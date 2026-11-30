@@ -37,10 +37,13 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
     try {
       response = await request(path, { method, body });
     } catch {
+      await audit(req.usuario.id, req.params.resource, id ?? "indisponivel", operation + "_INCERTA", fields).catch(() => {});
       return res.status(502).json({ erro: "Resultado incerto. Confira o registro no Bling antes de repetir." });
     }
     if (!response.ok) {
       await response.body?.cancel();
+      await audit(req.usuario.id, req.params.resource, id ?? "indisponivel", operation + "_ERRO",
+        [...fields, "status:" + response.status]).catch(() => {});
       return remoteError(res, response.status, response.status >= 500
         ? "Resultado incerto. Confira o registro no Bling antes de repetir."
         : "Operação não confirmada pelo Bling.");

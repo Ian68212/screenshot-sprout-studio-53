@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { q, pool, transaction, auditar } from "./db.js";
 import { exigir } from "./auth.js";
 import { createBlingClient } from "./bling-client.js";
-import { cents, compareFinanceRows, isBlingId, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance } from "./bling-finance.js";
+import { cents, compareFinanceRows, isBlingId, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance, reuseClosedFinanceDetails } from "./bling-finance.js";
 import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
@@ -454,6 +454,39 @@ const snapshotJobs=new Map();
 const snapshotFailures=new Map();
 const snapshotProgress=new Map();
 const reconciliationJobs = new Map();
+
+blingRouter.get("/integracao/resumo", admin, wrap(async (_req, res) => {
+  const [tokens, schedule, entries, registryTables] = await Promise.all([
+    q("SELECT updated_at, token_enc FROM rp_bling_tokens WHERE id=1"),
+    q(`SELECT resource, date_from, date_to FROM rp_bling_finance_schedule
+       ORDER BY last_requested DESC LIMIT 12`),
+    q(`SELECT user_id, resource, record_id, operation, fields, created_at
+       FROM rp_bling_write_audit ORDER BY id DESC LIMIT 30`),
+    q(`SELECT TABLE_NAME FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_bling_contact_links'`),
+  ]);
+  const periods = await Promise.all(schedule.map(async ({ resource, date_from: from, date_to: to }) => {
+    const key = snapshotKey(resource, from, to);
+    const stored = await readStored(key) ?? await readStored(legacySnapshotKey(resource, from, to));
+    return {
+      resource, from, to, updatedAt: stored?.updatedAt ?? null, records: stored?.data?.length ?? null,
+      durationMs: stored?.durationMs ?? null, detailQueries: stored?.detailQueries ?? null,
+      refreshing: snapshotJobs.has(key), statusBling: snapshotFailures.get(key)?.status ?? null,
+    };
+  }));
+  let scope = null;
+  if (configured() && tokens[0]?.token_enc) {
+    const raw = decrypt(tokens[0].token_enc).scope;
+    if (typeof raw === "string" && raw.length <= 2000 && /^[\w.,: -]+$/.test(raw)) scope = raw;
+  }
+  const registry = registryTables.length
+    ? (await q("SELECT COUNT(*) AS linked FROM rp_bling_contact_links"))[0].linked : null;
+  res.json({
+    configured: configured(), authorized: Boolean(tokens[0]), authorizedAt: tokens[0]?.updated_at ?? null,
+    scope, periods, registry, entries,
+  });
+}));
+
 function sortFinanceRows(rows) {
   return [...rows].sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)) ||
     String(a.id).localeCompare(String(b.id), "pt-BR", { numeric: true }));
@@ -481,19 +514,30 @@ async function fetchFinanceDueRows(resource, from, to) {
 
 async function buildFinanceSnapshot(resource, from, to, key) {
   const generation = cacheGeneration;
+  const startedAt = Date.now();
+  const previous = await readStored(key) ?? await readStored(legacySnapshotKey(resource, from, to));
   const ordered = await fetchFinanceDueRows(resource, from, to);
   const progress = { data: ordered, done: 0 };
   if (generation !== cacheGeneration) return;
   snapshotProgress.set(key, progress);
   const refs = new Map();
+  const previousById = new Map(previous?.data.map(row => [String(row.id), row]));
+  let detailQueries = 0;
 
-  for (const row of [...ordered].sort((a, b) => Number(isOpenFinance(b)) - Number(isOpenFinance(a)))) {
+  for (const row of ordered) {
+    if (isOpenFinance(row)) continue;
+    reuseClosedFinanceDetails(row, previousById.get(String(row.id)));
+    progress.done++;
+  }
+
+  for (const row of ordered.filter(isOpenFinance)) {
     if (generation !== cacheGeneration) return;
+    detailQueries++;
     const detail = await cachedDetail(resource, String(row.id));
     if (detail.status === 429) throw new Error("bling:429");
     if (!detail.data && detail.status !== 404) throw new Error("bling:" + (detail.status ?? 502));
     // A record removed during pagination cannot contribute to complete totals.
-    if (!detail.data) { row._geRemoved = true; continue; }
+    if (!detail.data) { row._geRemoved = true; progress.done++; continue; }
     const listValues = { situacao: row.situacao, vencimento: row.vencimento, valor: row.valor };
     const detailStatus = detail.data.situacao?.id ?? detail.data.situacao;
     const listStatus = row.situacao?.id ?? row.situacao;
@@ -521,7 +565,9 @@ async function buildFinanceSnapshot(resource, from, to, key) {
 
   if (generation !== cacheGeneration) return;
   const data = sortFinanceRows(ordered.filter(row => !row._geRemoved));
-  await saveStored(key, { data, updatedAt: Date.now() }, 604800);
+  await saveStored(key, {
+    data, updatedAt: Date.now(), durationMs: Date.now() - startedAt, detailQueries,
+  }, 604800);
 }
 
 function snapshotKey(resource, from, to) {
@@ -540,6 +586,7 @@ function startSnapshot(resource, from, to, key) {
       if (generation !== cacheGeneration) return;
       const status = /^bling:(\d{3})$/.exec(error.message)?.[1];
       snapshotFailures.set(key, { at: Date.now(), status: status ? Number(status) : null });
+      console.warn("[bling] Sincronização financeira incompleta", { resource, status: status ?? "indisponivel" });
       if (snapshotFailures.size > 100) snapshotFailures.delete(snapshotFailures.keys().next().value);
     })
     .finally(() => {
@@ -573,6 +620,8 @@ blingRouter.get("/financeiro/:resource/snapshot", admin, wrap(async (req, res) =
   res.json({
     data: stored?.data ?? null,
     updatedAt: stored?.updatedAt ?? null,
+    durationMs: stored?.durationMs ?? null,
+    detailQueries: stored?.detailQueries ?? null,
     partial: !stored && progress ? { ...progress, data: progress.data.filter(row => !row._geRemoved) } : null,
     refreshing: !!job,
     failed: !!failure && !job,

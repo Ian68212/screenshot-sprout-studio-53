@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 export const BLING_API = "https://api.bling.com.br/Api/v3/";
-const REQUEST_INTERVAL_MS = 360;
+const REQUEST_INTERVAL_MS = 400;
 
 export function createBlingClient({ accessToken, request = fetch, now = Date.now, wait = delay }) {
   let lastStart = -Infinity;
@@ -50,9 +50,18 @@ export function createBlingClient({ accessToken, request = fetch, now = Date.now
     const url = new URL(path, BLING_API);
     if (!url.href.startsWith(BLING_API)) throw new Error("invalid_bling_resource");
     const token = await accessToken();
-    const response = await send(url, method, body, token);
-    if (response.status !== 401 || method !== "GET") return response;
+    let response = await send(url, method, body, token);
+    if (method !== "GET") return response;
+    let activeToken = token;
+    if (response.status === 401) {
+      await response.body?.cancel();
+      activeToken = await accessToken(token);
+      response = await send(url, method, body, activeToken);
+    }
+    const backoff = blockedUntil - now();
+    if (response.status !== 429 || backoff > 2000) return response;
     await response.body?.cancel();
-    return send(url, method, body, await accessToken(token));
+    if (backoff > 0) await wait(backoff);
+    return send(url, method, body, activeToken);
   };
 }

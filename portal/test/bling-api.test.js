@@ -3,7 +3,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { contactPayload, normalizeCnpj, productPayload } from "../src/bling-catalog.js";
 import { readBlingFiscalDocument } from "../src/bling-fiscal.js";
-import { compareFinanceRows, financeOpenTotals } from "../src/bling-finance.js";
+import { compareFinanceRows, financeOpenTotals, reuseClosedFinanceDetails } from "../src/bling-finance.js";
 import { salesPeriods, summarizeCashMovements, summarizeSales } from "../src/bling-reports.js";
 
 test("valida documentos no cadastro sem alterar a identidade de registros existentes", () => {
@@ -66,4 +66,19 @@ test("decodifica o documento fiscal da especificação Bling e recusa outro tipo
   await assert.rejects(readBlingFiscalDocument(upstream("<html>"), "xml"), /invalid_document_format/);
   await assert.rejects(readBlingFiscalDocument(upstream(xml), "pdf"), /invalid_document_format/);
   await assert.rejects(readBlingFiscalDocument(Response.json({ data: [] }), "xml"), /invalid_document_envelope/);
+});
+
+
+test("reutiliza os detalhes de títulos encerrados que continuam iguais na lista", () => {
+  const current = { id: 4, situacao: 2, vencimento: "2026-12-01", valor: 120, contato: { id: 91 } };
+  const old = { ...current, saldo: 0, historico: "Descrição", contato: { id: 91, nome: "Teste" }, _geDone: true };
+  const same = structuredClone(current);
+  reuseClosedFinanceDetails(same, old);
+  assert.deepEqual(same, old);
+  const different = { ...current, contato: { id: 92 } };
+  reuseClosedFinanceDetails(different, old);
+  assert.equal(different.historico, undefined);
+  const open = { ...current, situacao: 3 };
+  reuseClosedFinanceDetails(open, old);
+  assert.equal(open.saldo, undefined);
 });

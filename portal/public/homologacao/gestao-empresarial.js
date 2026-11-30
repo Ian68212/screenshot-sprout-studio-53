@@ -44,7 +44,7 @@ async function geLoad(resource,page,forceRefresh=false){
  for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geHasMore=false;geDraw();const seq=++geSeq;
  const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";
  const tile=root.querySelector('[data-ge-resource="'+resource+'"]');root.querySelector("#ge-title").textContent=tile?.textContent.trim()||"Registros empresariais";
- try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?" · Falha na atualização; exibindo última sincronização":"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
+ try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?(payload.statusBling===429?" · Limite da API atingido; exibindo última sincronização":" · Falha na atualização; exibindo última sincronização"):"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
    const grouping=geReports[resource];
    const from=root.querySelector("#ge-report-from"),to=root.querySelector("#ge-report-to");
    if (!from.value || !to.value || from.dataset.resource !== resource) {
@@ -76,7 +76,7 @@ async function geLoad(resource,page,forceRefresh=false){
  }
  const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
-document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="catalog-search")geLoad(geResource,1);});
+document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="catalog-search")geLoad(geResource,1);});
 document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
 
 async function geDetail(resource,id){
@@ -322,7 +322,7 @@ function geMenus() {
      ["Produtos e Estoque", [["Estoque de Produtos","estoques"],["Previsão de Estoque"],["Sugestão de Compras"],["Sem Movimentação"],["Curva ABC"]]],
    ],
    Cadastros: [
-     ["Cadastros", [["Central de Cadastros Oficiais","cadastrosOficiais"],["Produtos","produtos"],["Clientes e fornecedores","contatos"],["Vendedores","vendedores"],["Funcionários","funcionarios"],["Contas Financeiras","portadores"],["Categorias Financeiras","categorias"],["Formas de pagamento","formas"],["Ver relatórios de cadastros"]]],
+     ["Cadastros", [["Central de Cadastros Oficiais","cadastrosOficiais"],["Situação da integração","integracaoBling"],["Produtos","produtos"],["Clientes e fornecedores","contatos"],["Vendedores","vendedores"],["Funcionários","funcionarios"],["Contas Financeiras","portadores"],["Categorias Financeiras","categorias"],["Formas de pagamento","formas"],["Ver relatórios de cadastros"]]],
      ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços"]]],
    ],
    Vendas: [
@@ -594,6 +594,44 @@ async function gePaymentDetails(resource, id, borderoId, detailsDialog) {
      };
      body.append(reverse);
    }
+ } catch (error) {
+   note.textContent = error.message;
+ }
+}
+
+async function geIntegrationStatus() {
+ const { dialog, body, note } = geWorkDialog("Integração Bling");
+ note.textContent = "Consultando a conexão e as sincronizações…";
+ try {
+   const status = await geBlingJson("integracao/resumo");
+   if (!dialog.open) return;
+   note.textContent = status.authorized && status.configured ? "Aplicativo autorizado" : "Autorização pendente";
+   const add = (tag, value, parent = body) => {
+     const item = document.createElement(tag);
+     item.textContent = value;
+     parent.append(item);
+     return item;
+   };
+   const date = value => value ? new Date(value).toLocaleString("pt-BR") : "—";
+   const list = (title, values, empty) => {
+     add("h4", title);
+     if (!values.length) return add("p", empty);
+     const ul = add("ul", "");
+     for (const value of values) add("li", value, ul);
+   };
+   add("p", "Escopos: " + (status.scope || "A sessão OAuth não informou os escopos."));
+   add("p", "Colaboradores vinculados: " + (status.registry ?? "Central ainda indisponível"));
+   list("Períodos sincronizados", status.periods.map(period => {
+     const label = period.resource === "pagar" ? "A pagar" : "A receber";
+     const duration = period.durationMs == null ? "" :
+       " · " + (period.durationMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s";
+     const state = period.refreshing ? " · Atualizando" : period.statusBling ? " · Bling " + period.statusBling : "";
+     return label + " · " + period.from + " a " + period.to + " · " + date(period.updatedAt) +
+       " · Títulos: " + (period.records ?? "—") + duration + state;
+   }), "Nenhuma sincronização registrada.");
+   list("Últimas operações", status.entries.map(entry => [
+     date(entry.created_at), entry.operation, entry.resource, "Registro " + entry.record_id, "Usuário " + entry.user_id
+   ].join(" · ")), "Nenhuma operação registrada.");
  } catch (error) {
    note.textContent = error.message;
  }

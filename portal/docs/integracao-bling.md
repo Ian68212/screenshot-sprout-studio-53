@@ -4,7 +4,7 @@
 
 O Express serve os painéis oficiais a partir dos arquivos em portal/public/homologacao e portal/public/painel/homologacao. Ambos carregam o mesmo JavaScript de Gestão Empresarial. O ambiente oficial tem implantação automática e o ponto de recuperação do MySQL foi conferido no painel da hospedagem.
 
-O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento, e a baixa enviava `valor` em vez de `valorRecebido`. Os retornos de listas podem omitir saldos. O valor original e o saldo de um título parcialmente liquidado representam valores diferentes.
+O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento, e a baixa enviava `valor` em vez de `valorRecebido`. Os retornos de listas podem omitir saldos. O valor original e o saldo de um título parcialmente liquidado representam valores diferentes. A sincronização nova consulta os detalhes dos títulos em aberto e reaproveita os detalhes já sincronizados de títulos encerrados sem alteração na listagem.
 
 ## Estado por funcionalidade
 
@@ -23,7 +23,7 @@ O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento,
 | Financeiro | Conciliação | Listagem e saldos dos títulos em aberto | Compara sincronização local com leitura ao vivo por ID, vencimento, situação, valor original e saldo. |
 | Financeiro | Caixas e bancos | Consulta oficial de caixas | Relatório de créditos, débitos e movimento líquido por conta. Saldo de fechamento e projeções pendentes. |
 | Financeiro | Remessas CNAB, conta digital, DAS MEI, GNRE/DARE-SP e espaço do contador | A referência consultada não lista endpoints equivalentes | Itens sem ação ativa. Boletos e remessas logísticas cobrem outros fluxos. |
-| Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Acesso de administrador validado no servidor. Delegação por operação, painel operacional, filas e webhooks pendentes. |
+| Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Acesso de administrador validado no servidor. A tela Situação da integração apresenta autorização, escopos informados pelo Bling, sincronizações, quantidade de vínculos e auditoria recente. Delegação por operação, filas e webhooks pendentes. |
 
 ## Dados, testes e recuperação
 

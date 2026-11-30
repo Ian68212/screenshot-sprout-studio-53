@@ -177,3 +177,13 @@ export function financeOpenTotals(rows) {
   }
   return { count, balance: missing ? null : balance / 100, missing };
 }
+
+export function reuseClosedFinanceDetails(listRow, previous) {
+  if (!previous?._geDone || isOpenFinance(listRow) ||
+      Number(listRow.situacao?.id ?? listRow.situacao) !== Number(previous.situacao?.id ?? previous.situacao) ||
+      listRow.vencimento !== previous.vencimento || cents(listRow.valor) !== cents(previous.valor)) return;
+  const currentContactId = listRow.contato?.id;
+  if (currentContactId != null && String(currentContactId) !== String(previous.contato?.id)) return;
+  const contact = listRow.contato?.nome ? listRow.contato : previous.contato;
+  Object.assign(listRow, { ...previous, ...listRow, contato: contact });
+}
