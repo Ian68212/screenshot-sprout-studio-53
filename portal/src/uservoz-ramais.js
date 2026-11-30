@@ -131,7 +131,19 @@ function webphoneDoRamal(ramal) {
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
   const url = webphoneDoRamal(ramal);
-  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null, webphoneDisponivel: Boolean(url), webphoneOrigem: url?.origin ?? null });
+  const ramais = ramal ? await q(
+    `SELECT r.numero, u.nome
+     FROM uservoz_ramais r
+     JOIN usuarios u ON u.id = r.usuario_id
+     WHERE r.ativo = 1 AND u.ativo = 1
+     ORDER BY u.nome, r.numero`,
+  ) : [];
+  res.set("Cache-Control", "no-store").json({
+    ramal: ramal?.numero ?? null,
+    webphoneDisponivel: Boolean(url),
+    webphoneOrigem: url?.origin ?? null,
+    ramais,
+  });
 }
 
 export async function abrirMeuWebphone(req, res) {
