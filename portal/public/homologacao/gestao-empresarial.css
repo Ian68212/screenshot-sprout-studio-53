@@ -115,3 +115,78 @@
 #ge-live .ge-data-table tbody tr:hover{background:#edf4ef}
 #ge-live .ge-summary h4{margin:0 0 10px}
 #ge-live .ge-summary p{margin:8px 0}
+
+#ge-live .ge-layout { position: relative; border-top: 3px solid #e88b33; }
+#ge-live .ge-menu summary { color: #183a58; min-height: 36px; box-sizing: border-box; }
+#ge-live .ge-menu summary::after { content: "⌄"; margin-inline-start: 0.5em; }
+#ge-live .ge-menu[open] summary { background: #e9f1f8; color: #173c5b; }
+#ge-live .ge-menu { position: static; }
+#ge-live .ge-dropdown {
+  top: 100%;
+  width: min(100%, 660px);
+  min-width: 0;
+  padding: 14px;
+  box-sizing: border-box;
+  background: white;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+#ge-live .ge-dropdown.ge-columns-2 { width: min(100%, 460px); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ge-live .ge-menu:not([open]) .ge-dropdown { display: none; }
+#ge-live .ge-dropdown section { min-width: 0; }
+#ge-live .ge-dropdown strong { display: block; padding: 7px 8px; color: #183a58; font-size: 12px; }
+#ge-live .ge-dropdown .ge-tile, #ge-live .ge-menu-unavailable {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  text-align: left;
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#ge-live .ge-dropdown .ge-tile:hover, #ge-live .ge-dropdown .ge-tile[aria-pressed="true"] { background: #e9f1f8; color: #173c5b; }
+#ge-live .ge-menu-unavailable { color: #667788; }
+#ge-live .ge-toolbar button:disabled { opacity: .5; cursor: default; }
+.ge-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ge-operation-dialog {
+  color: #24384b;
+  background: white;
+  width: min(580px, 92vw);
+  max-height: 85dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid #ccd7e2;
+  border-radius: 10px;
+}
+.ge-operation-dialog::backdrop { background: #0c22388a; }
+.ge-operation-dialog label { display: block; margin: 10px 0; }
+.ge-operation-dialog input, .ge-operation-dialog select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  margin-top: 4px;
+}
+.ge-operation-dialog button { color: #fff; background: #23435e; border: 0; border-radius: 6px; padding: 8px 12px; margin: 0 8px 8px 0; cursor: pointer; }
+.ge-operation-dialog button:disabled { opacity: .55; cursor: default; }
+.ge-operation-dialog dl { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 5px 10px; }
+.ge-operation-dialog dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  #ge-live .ge-dropdown, #ge-live .ge-dropdown.ge-columns-2 { grid-template-columns: 1fr; max-height: 58dvh; overflow: auto; }
+  #ge-live .ge-menu summary { min-height: 34px; padding-inline: 9px; }
+}
+
+.ge-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+}
+.ge-form-grid label { display: grid; gap: 4px; }
+.ge-form-grid input, .ge-form-grid select { width: 100%; min-width: 0; box-sizing: border-box; }
+.ge-form-grid button { justify-self: start; }
+.ge-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
+.ge-dialog-actions a { display: inline-block; text-decoration: none; }

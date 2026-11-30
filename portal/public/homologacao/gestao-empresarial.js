@@ -1,61 +1,212 @@
 "use strict";
 window.renderGestaoEmpresarial=function(perfil){
  if(perfil!=="admin")return '<section class="ge-wrap ge-restricted"><h3>Acesso restrito</h3><p>Disponível para administradores.</p></section>';
- return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:calc(100dvh - 115px);min-height:300px;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}#ge-live{height:calc(100dvh - 150px)!important}}#ge-live .ge-fin-menu .ge-dropdown{width:min(690px,70vw);display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:18px;padding:16px;background:white;z-index:30}#ge-live .ge-fin-menu:not([open]) .ge-dropdown{display:none}#ge-live .ge-fin-menu .ge-tile{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 4px;min-height:0;color:#334155}#ge-live .ge-fin-menu .ge-tile[aria-pressed=true]{background:#e1f3e7;color:#17683a}#ge-live .ge-fin-menu .ge-tile:disabled{opacity:.55;cursor:not-allowed}#ge-live .ge-fin-menu strong{display:block;margin-bottom:8px;font-size:12px}#ge-live .ge-fin-menu small{display:block;color:#64748b;font-size:10px}@media(max-width:700px){#ge-live .ge-fin-menu .ge-dropdown{grid-template-columns:1fr;max-height:60vh;overflow:auto;width:65vw}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout">'+Object.entries({Cadastros:{contatos:"Clientes e fornecedores",produtos:"Produtos"},Vendas:{vendas:"Pedidos de venda",notas:"Notas fiscais"},Compras:{compras:"Pedidos de compra"},Financeiro:{pagar:"Contas a pagar",receber:"Contas a receber",portadores:"Contas financeiras",categorias:"Categorias financeiras",formas:"Formas de pagamento"}}).map(([group,items])=>group==="Financeiro"?geFinanceMenu(): '<details class="ge-menu"><summary>'+group+' ▾</summary><div class="ge-dropdown">'+Object.entries(items).map(([k,v])=>'<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+k+'"><h4>'+v+'</h4></button>').join("")+'</div></details>').join("")+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><small>Filtros dos registros da página atual</small></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Em aberto e atrasadas</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
+ return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:calc(100dvh - 115px);min-height:300px;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}#ge-live{height:calc(100dvh - 150px)!important}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
 };
 let geSelected=new Set();
 let geComplete=false;
+let geHasMore=false;
+const geReports = Object.freeze({ relatorioMensal: "mes", relatorioDiario: "dia", relatorioCanal: "canal", relatorioCaixas: "caixas" });
+const geSalesReport = resource => Object.hasOwn(geReports,resource);
+const geOpenFinance = row => [1, 3, 6].includes(Number(row.situacao?.id ?? row.situacao));
+const geCanSettle = row => row._geDone && [1, 3].includes(Number(row.situacao?.id ?? row.situacao)) && Number.isFinite(Number(row.saldo)) && Number(row.saldo) > 0;
 let geRoot,geResource,gePage=1,geRows=[],geSeq=0;
 function geDraw(){
  const root=geRoot;if(!root?.isConnected)return;
+ const report=geSalesReport(geResource);root.querySelector("#ge-report-dates").hidden=!report;
  const term=root.querySelector("#ge-filter").value.toLocaleLowerCase("pt-BR");
+ const createButton = root.querySelector("[data-ge-action=catalog-add]");
+ const searchButton = root.querySelector("[data-ge-action=catalog-search]");
+ createButton.hidden = !["contatos","produtos"].includes(geResource);
+ searchButton.hidden = !["contatos","fornecedores","produtos"].includes(geResource);
+ createButton.textContent = geResource === "produtos" ? "+ Incluir produto ou serviço" : "+ Incluir contato";
  const out=root.querySelector("#ge-results");const scrollTop=out.scrollTop,scrollLeft=out.scrollLeft;out.replaceChildren();
- const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=geResource==="notas",nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const rows=geRows.filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term)&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?Number(x.situacao?.id??x.situacao)===1:Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
- const labels={id:"ID Bling",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
- const finance=["pagar","receber"].includes(geResource);root.classList.toggle("ge-finance",finance);for(const b of root.querySelectorAll("[data-ge-action=prev],[data-ge-action=next]"))b.hidden=finance;
- const summary=root.querySelector("#ge-summary");summary.hidden=!finance&&!nf;summary.replaceChildren();if(nf){const heading=document.createElement("h4");heading.textContent="Notas fiscais";const count=document.createElement("p");count.textContent=rows.length+" registros exibidos nesta página";const total=document.createElement("strong");const values=rows.map(r=>r.valorNota);total.textContent=values.length&&values.every(v=>v!=null&&v!==""&&Number.isFinite(Number(v)))?values.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"Total indisponível";const note=document.createElement("p");note.textContent="Total dos registros filtrados nesta página.";const refresh=document.createElement("button");refresh.type="button";refresh.className="ge-detail-button";refresh.textContent="Atualizar notas";refresh.onclick=()=>geLoad("notas",gePage);summary.append(heading,count,total,note,refresh);}
- if(finance){const include=document.createElement("button");include.type="button";include.className="ge-detail-button";include.textContent="+ Incluir conta";include.style.cssText="background:#25884b;color:white;border:0;width:100%;padding:9px;font-weight:600;margin-bottom:10px";include.onclick=()=>geCreateFinance(geResource);summary.append(include);const batch=document.createElement("button");batch.type="button";batch.textContent="Baixar selecionados";const chosen=rows.filter(r=>geSelected.has(String(r.id)));batch.disabled=!geComplete||!chosen.length||chosen.some(r=>!r._geDone||Number(r.situacao?.id??r.situacao)!==1||!Number.isFinite(Number(r.saldo))||Number(r.saldo)<=0);batch.onclick=()=>geBatchSettle(geResource,chosen);summary.append(batch);const heading=document.createElement("h4");heading.textContent="Informações";summary.append(heading);const count=document.createElement("p");count.textContent=geComplete?rows.length+" registros exibidos":"Sincronizando registros…";summary.append(count);const amounts=rows.map(r=>r.valor).filter(v=>v!=null&&v!==""&&Number.isFinite(Number(v)));const total=document.createElement("strong");total.textContent=amounts.length===rows.length&&rows.length?amounts.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):geComplete&&rows.length===0?"R$ 0,00":"—";total.style.cssText="display:block;font-size:18px;white-space:nowrap;margin:4px 0";summary.append(total);const note=document.createElement("p");note.textContent=geComplete?"Total dos registros filtrados.":"Aguardando sincronização completa.";summary.append(note);const selection=document.createElement("p");selection.id="ge-selection-count";selection.textContent="Selecionados: "+rows.filter(r=>geSelected.has(String(r.id))).length;summary.append(selection);const exportBtn=document.createElement("button");exportBtn.type="button";exportBtn.className="ge-detail-button";exportBtn.textContent="Exportar selecionados (CSV)";exportBtn.disabled=!geComplete;exportBtn.onclick=()=>geExport(rows.filter(r=>geSelected.has(String(r.id))));summary.append(exportBtn);const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent=geResource==="pagar"?"Imprimir agrupado por fornecedor":"Imprimir agrupado por cliente";printBtn.disabled=!geComplete||!rows.length;printBtn.onclick=()=>gePrintGrouped(rows.filter(r=>!geSelected.size||geSelected.has(String(r.id))),geResource);summary.append(printBtn);const reconcile=document.createElement("button");reconcile.type="button";reconcile.className="ge-detail-button";reconcile.textContent="Exportar conciliação do período";reconcile.style.cssText="width:100%;margin-top:8px";reconcile.disabled=!geComplete;reconcile.onclick=()=>{const cols=["id","contato","historico","numeroDocumento","vencimento","situacao","valor","saldo","formaPagamento","portador"];const safe=v=>{let t=String(v==null?"":typeof v==="object"?v.nome??v.descricao??v.id??"":v);if(/^[\s]*[=+@-]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"'};const csv=[cols.join(";"),...geRows.map(row=>cols.map(k=>safe(row[k])).join(";"))].join("\r\n");const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="conciliacao-"+geResource+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};summary.append(reconcile);const toolsTitle=document.createElement("h4");toolsTitle.textContent="Ferramentas de apoio";summary.append(toolsTitle);for(const [label,resource] of [["Contas financeiras","portadores"],["Gerenciar categorias (consulta)","categorias"],["Formas de pagamento","formas"]]){const link=document.createElement("button");link.type="button";link.className="ge-detail-button";link.textContent=label;link.style.cssText="display:block;width:100%;margin-top:5px;text-align:left";link.onclick=()=>geLoad(resource,1);summary.append(link)}}
+ const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=["notas","notasEntrada","nfce","nfse"].includes(geResource),nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const rows=geRows.filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term)&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?geOpenFinance(x):Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
+ const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
+ const finance=["pagar","receber"].includes(geResource);root.classList.toggle("ge-finance",finance);for(const b of root.querySelectorAll("[data-ge-action=prev],[data-ge-action=next]"))b.hidden=finance||report;
+ root.querySelector("[data-ge-action=prev]").disabled=gePage<=1;
+ root.querySelector("[data-ge-action=next]").disabled=!geHasMore;
+ const summary=root.querySelector("#ge-summary");summary.hidden=!finance&&!nf;summary.replaceChildren();if(nf){const heading=document.createElement("h4");heading.textContent="Notas fiscais";const count=document.createElement("p");count.textContent=rows.length+" registros exibidos nesta página";const total=document.createElement("strong");const values=rows.map(r=>r.valorNota??r.valor);total.textContent=values.length&&values.every(v=>v!=null&&v!==""&&Number.isFinite(Number(v)))?values.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"Total indisponível";const note=document.createElement("p");note.textContent="Total dos registros filtrados nesta página.";const refresh=document.createElement("button");refresh.type="button";refresh.className="ge-detail-button";refresh.textContent="Atualizar notas";refresh.onclick=()=>geLoad(geResource,gePage);summary.append(heading,count,total,note,refresh);}
+ if(finance){const include=document.createElement("button");include.type="button";include.className="ge-detail-button";include.textContent="+ Incluir conta";include.style.cssText="background:#25884b;color:white;border:0;width:100%;padding:9px;font-weight:600;margin-bottom:10px";include.onclick=()=>geCreateFinance(geResource);summary.append(include);const batch=document.createElement("button");batch.type="button";batch.textContent="Baixar selecionados";const chosen=rows.filter(r=>geSelected.has(String(r.id)));batch.disabled=!geComplete||!chosen.length||chosen.some(r=>!geCanSettle(r));batch.onclick=()=>geBatchSettle(geResource,chosen);summary.append(batch);const heading=document.createElement("h4");heading.textContent="Informações";summary.append(heading);const count=document.createElement("p");count.textContent=geComplete?rows.length+" registros exibidos":"Sincronizando registros…";summary.append(count);const amounts=rows.map(r=>stateFilter==="open"?r.saldo:r.valor).filter(v=>v!=null&&v!==""&&Number.isFinite(Number(v)));const total=document.createElement("strong");total.textContent=amounts.length===rows.length&&rows.length?amounts.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):geComplete&&rows.length===0?"R$ 0,00":"—";total.style.cssText="display:block;font-size:18px;white-space:nowrap;margin:4px 0";summary.append(total);const note=document.createElement("p");note.textContent=geComplete?(stateFilter==="open"?"Saldo em aberto dos registros filtrados.":"Valor original dos registros filtrados."):"Aguardando sincronização completa.";summary.append(note);const selection=document.createElement("p");selection.id="ge-selection-count";selection.textContent="Selecionados: "+rows.filter(r=>geSelected.has(String(r.id))).length;summary.append(selection);const exportBtn=document.createElement("button");exportBtn.type="button";exportBtn.className="ge-detail-button";exportBtn.textContent="Exportar selecionados (CSV)";exportBtn.disabled=!geComplete;exportBtn.onclick=()=>geExport(rows.filter(r=>geSelected.has(String(r.id))));summary.append(exportBtn);const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent=geResource==="pagar"?"Imprimir agrupado por fornecedor":"Imprimir agrupado por cliente";printBtn.disabled=!geComplete||!rows.length;printBtn.onclick=()=>gePrintGrouped(rows.filter(r=>!geSelected.size||geSelected.has(String(r.id))),geResource);summary.append(printBtn);const reconcile=document.createElement("button");reconcile.type="button";reconcile.className="ge-detail-button";reconcile.textContent="Exportar conciliação do período";reconcile.style.cssText="width:100%;margin-top:8px";reconcile.disabled=!geComplete;reconcile.onclick=()=>{const cols=["id","contato","historico","numeroDocumento","vencimento","situacao","valor","saldo","formaPagamento","portador"];const safe=v=>{let t=String(v==null?"":typeof v==="object"?v.nome??v.descricao??v.id??"":v);if(/^[\s]*[=+@-]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"'};const csv=[cols.join(";"),...geRows.map(row=>cols.map(k=>safe(row[k])).join(";"))].join("\r\n");const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="conciliacao-"+geResource+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};summary.append(reconcile);
+ const compare=document.createElement("button");compare.type="button";compare.textContent="Comparar com o Bling agora";compare.disabled=!geComplete;
+ compare.onclick=()=>geCompareFinance(geResource,from,to);summary.append(compare);
+ const toolsTitle=document.createElement("h4");toolsTitle.textContent="Ferramentas de apoio";summary.append(toolsTitle);for(const [label,resource] of [["Contas financeiras","portadores"],["Gerenciar categorias (consulta)","categorias"],["Formas de pagamento","formas"]]){const link=document.createElement("button");link.type="button";link.className="ge-detail-button";link.textContent=label;link.style.cssText="display:block;width:100%;margin-top:5px;text-align:left";link.onclick=()=>geLoad(resource,1);summary.append(link)}}
  Object.assign(labels,{historico:"Histórico",vencimento:"Vencimento",formaPagamento:"Forma de pagamento",numeroDocumento:"Nº documento",saldo:"Saldo",numeroIdentificacao:"Nº identificação",contato:geResource==="pagar"?"Fornecedor":"Cliente"});
  Object.assign(labels,{dataEmissao:"Emissão",valorNota:"Valor da nota",chaveAcesso:"Chave de acesso"});
- const keys=["categorias","portadores","formas"].includes(geResource)?["id","descricao","nome","tipo","situacao"]:geResource==="notas"?["numero","dataEmissao","contato","situacao","valorNota"]:finance?["contato","historico","formaPagamento","numeroIdentificacao","numeroDocumento","vencimento","valor","situacao"]:geResource==="contatos"?["id","nome","numeroDocumento","situacao"]:geResource==="produtos"?["id","nome","codigo","preco","situacao"]:geResource==="compras"?["numero","data","fornecedor","total","situacao","id"]:["numero","data","contato","valor","total","situacao","id"];
+ const keys=["categorias","portadores","formas"].includes(geResource)?["id","descricao","nome","tipo","situacao"]:nf?["numero","dataEmissao","contato","situacao",geResource==="nfse"?"valor":"valorNota"]:finance?["contato","historico","formaPagamento","numeroIdentificacao","numeroDocumento","vencimento","valor","saldo","situacao"]:geResource==="contatos"?["id","nome","numeroDocumento","situacao"]:geResource==="produtos"?["id","nome","codigo","preco","situacao"]:geExtraColumns[geResource]??["numero","data","contato","valor","total","situacao","id"];
  const table=document.createElement("table");table.className="ge-data-table";if(finance)table.style.fontSize="12px";const head=table.createTHead().insertRow();if(finance){const th=document.createElement("th");const all=document.createElement("input");all.type="checkbox";all.setAttribute("aria-label","Selecionar todos os registros exibidos");all.checked=rows.length>0&&rows.every(r=>geSelected.has(String(r.id)));all.onchange=()=>{for(const r of rows){if(all.checked)geSelected.add(String(r.id));else geSelected.delete(String(r.id))}geDraw()};th.append(all);head.append(th)}for(const k of keys){const th=document.createElement("th");th.textContent=labels[k]||k;if(["preco","valor","total","saldo","valorNota"].includes(k))th.className="ge-money";head.append(th)}
- const actionHead=document.createElement("th");actionHead.textContent="Detalhes";head.append(actionHead);const body=table.createTBody();for(const row of rows){const tr=body.insertRow();if(finance){const cb=document.createElement("input");cb.type="checkbox";cb.checked=geSelected.has(String(row.id));cb.setAttribute("aria-label","Selecionar lançamento "+row.id);cb.onchange=()=>{if(cb.checked)geSelected.add(String(row.id));else geSelected.delete(String(row.id));geDraw()};tr.insertCell().append(cb)}for(const k of keys){const v=row[k];const cell=tr.insertCell();if(finance)cell.style.padding="5px 7px";if(["preco","valor","total","saldo","valorNota"].includes(k)){cell.className="ge-money";cell.textContent=v!=null&&v!==""&&Number.isFinite(Number(v))?Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"—"}else if(["data","vencimento","dataEmissao"].includes(k)&&typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v)){cell.textContent=v.slice(0,10).split("-").reverse().join("/")}else if(k==="situacao"&&finance){const st=Number(v?.id??v),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());const overdue=row.vencimento&&row.vencimento<today;const label=st===1?(overdue?"Atrasada":row.vencimento===today?"Vencendo hoje":"Em aberto"):st===2?(geResource==="pagar"?"Paga":"Recebida"):st===3?"Parcial":st===4?"Devolvida":st===5?"Cancelada":String(v??"—");const pill=document.createElement("span");pill.className="ge-state "+(st===2?"paid":st===1&&overdue?"late":st===1||st===3?"open":"neutral");pill.textContent=label;cell.append(pill)}else if(k==="situacao"){cell.textContent=v==="A"?"Ativo":v==="I"?"Inativo":v==null?"—":typeof v==="object"?String(v.nome??v.id??"—"):String(v)}else if(finance&&["contato","formaPagamento"].includes(k)){cell.textContent=v?.nome??v?.descricao??(v?.id||Number(v)>0?(row._geDone?"Não identificado":"Carregando…"):"—")}else cell.textContent=v==null||v===""?"—":typeof v==="object"?String(v.nome??v.id??"—"):String(v)}const btn=document.createElement("button");btn.type="button";btn.textContent=finance?"⋮":"Abrir";btn.setAttribute("aria-label","Abrir detalhes do registro");btn.className="ge-detail-button";btn.addEventListener("click",()=>geDetail(geResource,row.id));const actions=tr.insertCell();actions.append(btn);if(finance&&row._geDone&&Number(row.situacao?.id??row.situacao)===1&&Number(row.saldo)>0){const settle=document.createElement("button");settle.type="button";settle.className="ge-detail-button";settle.textContent="Baixar";const resource=geResource;settle.onclick=()=>geSettleFinance(resource,row);actions.append(settle);if(Number(row.saldo)===Number(row.valor)){const del=document.createElement("button");del.type="button";del.className="ge-detail-button";del.textContent="Excluir";del.style.color="#a12626";del.onclick=async()=>{if(!confirm("Excluir definitivamente o lançamento "+row.id+" do ERP?"))return;del.disabled=true;try{const response=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id),{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmar:true})});const p=await response.json().catch(()=>({}));alert(response.ok&&p.ok?"Exclusão confirmada. "+(p.warning||""):p.erro||"Exclusão não confirmada. Confira no ERP antes de repetir.");if(response.ok&&p.ok&&geResource===resource)geLoad(resource,1);}catch{alert("Resultado incerto. Confira no ERP antes de repetir.");}};actions.append(del)}}}
+ const canOpen=!report&&!["funcionarios","estoques"].includes(geResource);
+ const actionHead=document.createElement("th");actionHead.textContent="Detalhes";if(canOpen)head.append(actionHead);const body=table.createTBody();for(const row of rows){const tr=body.insertRow();if(finance){const cb=document.createElement("input");cb.type="checkbox";cb.checked=geSelected.has(String(row.id));cb.setAttribute("aria-label","Selecionar lançamento "+row.id);cb.onchange=()=>{if(cb.checked)geSelected.add(String(row.id));else geSelected.delete(String(row.id));geDraw()};tr.insertCell().append(cb)}for(const k of keys){const v=row[k];const cell=tr.insertCell();if(finance)cell.style.padding="5px 7px";if(["preco","valor","total","saldo","valorNota"].includes(k)){cell.className="ge-money";cell.textContent=v!=null&&v!==""&&Number.isFinite(Number(v))?Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"—"}else if(["data","vencimento","dataEmissao"].includes(k)&&typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v)){cell.textContent=v.slice(0,10).split("-").reverse().join("/")}else if(k==="situacao"&&finance){const st=Number(v?.id??v),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());const overdue=row.vencimento&&row.vencimento<today;const label=st===1?(overdue?"Atrasada":row.vencimento===today?"Vencendo hoje":"Em aberto"):st===2?(geResource==="pagar"?"Paga":"Recebida"):st===3?"Parcial":st===4?"Devolvida":st===5?"Cancelada":st===6?"Devolvida parcialmente":st===7?"Confirmada":String(v??"—");const pill=document.createElement("span");pill.className="ge-state "+(st===2?"paid":st===1&&overdue?"late":st===1||st===3?"open":"neutral");pill.textContent=label;cell.append(pill)}else if(k==="situacao"){cell.textContent=v==="A"?"Ativo":v==="I"?"Inativo":v==null?"—":typeof v==="object"?String(v.nome??v.id??"—"):String(v)}else if(finance&&["contato","formaPagamento"].includes(k)){cell.textContent=v?.nome??v?.descricao??(v?.id||Number(v)>0?(row._geDone?"Não identificado":"Carregando…"):"—")}else cell.textContent=geDescribeValue(v)}const btn=document.createElement("button");btn.type="button";btn.textContent=finance?"⋮":"Abrir";btn.setAttribute("aria-label","Abrir detalhes do registro");btn.className="ge-detail-button";btn.addEventListener("click",()=>geDetail(geResource,row.id));if(!canOpen)continue;const actions=tr.insertCell();if(row.id)actions.append(btn);if(finance&&geCanSettle(row)){const settle=document.createElement("button");settle.type="button";settle.className="ge-detail-button";settle.textContent="Baixar";const resource=geResource;settle.onclick=()=>geSettleFinance(resource,row);actions.append(settle);if(Number(row.situacao?.id??row.situacao)===1&&Number(row.saldo)===Number(row.valor)){const del=document.createElement("button");del.type="button";del.className="ge-detail-button";del.textContent="Excluir";del.style.color="#a12626";del.onclick=async()=>{if(!confirm("Excluir definitivamente o lançamento "+row.id+" do ERP?"))return;del.disabled=true;try{const response=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id),{method:"DELETE",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true})});const p=await response.json().catch(()=>({}));alert(response.ok&&p.ok?"Exclusão confirmada. "+(p.warning||""):p.erro||"Exclusão não confirmada. Confira no ERP antes de repetir.");if(response.ok&&p.ok&&geResource===resource)geLoad(resource,1);}catch{alert("Resultado incerto. Confira no ERP antes de repetir.");}};actions.append(del)}}}
  if(rows.length){out.append(table);out.scrollTop=scrollTop;out.scrollLeft=scrollLeft;}else{const empty=document.createElement("div");empty.className="ge-empty";empty.textContent=finance&&!geComplete?"Preparando consulta…":"Nenhum registro para exibir.";out.append(empty)}
 }
-async function geLoad(resource,page){
+async function geLoad(resource,page,forceRefresh=false){
  const root=document.querySelector("#ge-live");if(!root)return;
- for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geDraw();const seq=++geSeq;
+ for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geHasMore=false;geDraw();const seq=++geSeq;
  const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";
  const tile=root.querySelector('[data-ge-resource="'+resource+'"]');root.querySelector("#ge-title").textContent=tile?.textContent.trim()||"Registros empresariais";
- try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url,{cache:"no-store"});if(!response.ok)throw Error("Consulta indisponível ("+response.status+")");const payload=await response.json();if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?" · Falha na atualização; exibindo última sincronização":"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error("Sincronização não concluída. Aguarde um minuto e tente novamente.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?pagina="+page+"&limite=20",{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error("Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];if(["pagar","receber"].includes(resource)){msg.textContent="Carregando detalhes financeiros…";await geEnrich(resource,geRows,seq);if(seq!==geSeq||!root.isConnected)return;}msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
+ try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?" · Falha na atualização; exibindo última sincronização":"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
+   const grouping=geReports[resource];
+   const from=root.querySelector("#ge-report-from"),to=root.querySelector("#ge-report-to");
+   if (!from.value || !to.value || from.dataset.resource !== resource) {
+     const today = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+     const [year, month] = today.split("-").map(Number);
+     const monthStart = (grouping === "canal" ? new Date(Date.UTC(year,month-24,1)) : new Date(Date.UTC(year,month-1,1))).toISOString().slice(0,10);
+     from.value = grouping === "mes" ? year + "-01-01" : monthStart;
+     to.value = today;
+     from.dataset.resource = resource;
+   }
+   const params = new URLSearchParams({from:from.value,to:to.value,agrupar:grouping});
+   const report = await geBlingJson("relatorios/" + (grouping === "caixas" ? "caixas" : "pedidos") + "?" + params);
+   if(seq!==geSeq||!root.isConnected)return;
+   geRows=report.data;
+   const criterion = grouping === "caixas"
+     ? "Créditos e débitos registrados por conta no período. O movimento líquido é a diferença entre os dois."
+     : "Pedidos por data de venda, incluindo todas as situações. O total representa o valor dos pedidos.";
+   msg.textContent = criterion + " · Consulta em " + new Date(report.updatedAt).toLocaleString("pt-BR");
+   geDraw();return;
+ }
+ const params=new URLSearchParams({pagina:page,limite:"20"});
+ if (["contatos","fornecedores","produtos"].includes(resource)) {
+   const search = root.querySelector("#ge-filter").value.trim();
+   if (search) params.set("pesquisa",search);
+ }
+ if(["notas","notasEntrada","nfce","nfse"].includes(resource)){
+   const from=root.querySelector("#ge-nfe-from").value,to=root.querySelector("#ge-nfe-to").value;
+   if(from||to){params.set("from",from);params.set("to",to)}
+ }
+ const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
-document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geRows.length===20)geLoad(geResource,gePage+1);if(a==="period")geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage)});
-document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-from","ge-nfe-to","ge-nfe-state"].includes(e.target.id))geDraw()});
+document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="catalog-search")geLoad(geResource,1);});
+document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
 
 async function geDetail(resource,id){
  if(!/^\d{1,18}$/.test(String(id)))return;
  const finance=["pagar","receber"].includes(resource),row=geRows.find(r=>String(r.id)===String(id));
  const dialog=document.createElement("dialog");dialog.className="ge-detail-dialog";Object.assign(dialog.style,{background:"#fff",color:"#24384b",width:"min(880px,92vw)",maxHeight:"85vh",border:"1px solid #dbe3eb",borderRadius:"10px",padding:"24px"});
- const title=document.createElement("h3");title.textContent=resource==="notas"?"Nota fiscal de saída":finance?(resource==="pagar"?"Conta a pagar":"Conta a receber"):"Detalhes do registro";
+ const title=document.createElement("h3");title.textContent=resource==="notas"?"Nota fiscal de saída":resource==="notasEntrada"?"Nota fiscal de entrada":finance?(resource==="pagar"?"Conta a pagar":"Conta a receber"):"Detalhes do registro";
  const close=document.createElement("button");close.textContent="Fechar";close.type="button";close.onclick=()=>dialog.close();Object.assign(close.style,{float:"right",background:"#fff",color:"#24384b",border:"1px solid #ccd7e2",padding:"8px 16px",borderRadius:"6px"});
  const body=document.createElement("div");body.textContent="Consultando Bling…";dialog.append(close,title,body);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
- const labels={id:"ID Bling",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
- const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return v.nome??v.descricao??JSON.stringify(v);return String(v)};
+ const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
+ const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return geDescribeValue(v);return String(v)};
  function draw(data){body.replaceChildren();const grid=document.createElement("div");Object.assign(grid.style,{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:"12px",marginTop:"20px"});Object.assign(labels,{dataEmissao:"Emissão",valorNota:"Valor da nota",chaveAcesso:"Chave de acesso"});
- const keys=geResource==="notas"?["numero","dataEmissao","contato","situacao","valorNota"]:finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_"))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
- if(resource==="contatos"){
- const edit=document.createElement("button");edit.type="button";edit.textContent="Editar contato";edit.className="ge-detail-button";dialog.insertBefore(edit,body);
- edit.onclick=async()=>{edit.disabled=true;try{
- const response=await fetch("/colaborador/api/bling/consulta/contatos/"+id,{cache:"no-store"});const payload=await response.json();if(!response.ok||!payload.data)throw Error("Cadastro indisponível.");
- if(!dialog.open)return;const form=document.createElement("form");const fields={nome:"Nome / razão social",fantasia:"Nome fantasia",email:"E-mail",telefone:"Telefone",celular:"Celular"};const inputs={};
- for(const [key,label] of Object.entries(fields)){const l=document.createElement("label");l.style.display="block";l.textContent=label;const input=document.createElement("input");input.value=payload.data[key]??"";input.maxLength=250;input.style.display="block";input.style.width="100%";l.append(input);form.append(l);inputs[key]=input;}
- const save=document.createElement("button");save.type="submit";save.textContent="Salvar no Bling";const note=document.createElement("p");form.append(save,note);body.replaceChildren(form);
- form.onsubmit=async e=>{e.preventDefault();const changes={};for(const [key,input] of Object.entries(inputs))if(input.value!==String(payload.data[key]??""))changes[key]=input.value;if(!Object.keys(changes).length){note.textContent="Nenhuma alteração.";return;}if(!confirm("Confirmar alteração deste cadastro no Bling?"))return;save.disabled=true;try{const res=await fetch("/colaborador/api/bling/contatos/"+id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});const result=await res.json();if(!res.ok||!result.ok)throw Error("Alteração não confirmada ("+(result.statusBling||res.status)+").");Object.assign(payload.data,changes);if(row)Object.assign(row,changes);geDraw();draw(payload.data);const ok=document.createElement("p");ok.textContent="Alteração confirmada pelo Bling.";body.prepend(ok);}catch(err){note.textContent=err.message;}finally{save.disabled=false;}};
- }catch(err){const note=document.createElement("p");note.textContent=err.message;body.append(note);}finally{edit.disabled=false;}};
+ const keys=finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_"))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
+ if (["contatos","fornecedores","produtos"].includes(resource)) {
+   const edit = document.createElement("button");
+   edit.type = "button";
+   edit.className = "ge-detail-button";
+   edit.textContent = "Editar cadastro";
+   edit.onclick = async () => {
+     edit.disabled = true;
+     const target = resource === "fornecedores" ? "contatos" : resource;
+     try {
+       const result = await geBlingJson("consulta/" + target + "/" + id);
+       if (dialog.open) geCatalogForm(target, result.data, dialog);
+     } catch (error) {
+       const message = document.createElement("p");
+       message.textContent = error.message;
+       body.prepend(message);
+     } finally {
+       edit.disabled = false;
+     }
+   };
+   dialog.insertBefore(edit,body);
  }
+
  if(row)draw(row);
- if(row?._geDone)return;
- try{const res=await fetch("/colaborador/api/bling/consulta/"+resource+"/"+id,{cache:"no-store"});const payload=await res.json();if(!res.ok)throw Error("Detalhe indisponível ("+(payload.statusBling||res.status)+")");if(!dialog.open)return;const data={...row,...payload.data};for(const k of ["contato","formaPagamento"])if(row?.[k]?.nome)data[k]=row[k];draw(data)}catch(e){if(dialog.open){const note=document.createElement("p");note.textContent=e.message;body.append(note)}}
+ if(row?._geDone&&!finance)return;
+ try{const res=await fetch("/colaborador/api/bling/consulta/"+resource+"/"+id,{cache:"no-store"});const payload=await res.json();if(!res.ok)throw Error("Detalhe indisponível ("+(payload.statusBling||res.status)+")");if(!dialog.open)return;const data={...row,...payload.data};for(const k of ["contato","formaPagamento"])if(row?.[k]?.nome)data[k]=row[k];draw(data);if(finance)geFinanceDetails(body,dialog,resource,data);else if (["notas","notasEntrada"].includes(resource)) geFiscalDocuments(body,data)}catch(e){if(dialog.open){const note=document.createElement("p");note.textContent=e.message;body.append(note)}}
+}
+
+function geCatalogForm(resource, record, details) {
+ const product = resource === "produtos";
+ const { dialog, body, note, close } = geWorkDialog(record ? "Editar cadastro" : product ? "Incluir produto ou serviço" : "Incluir contato");
+ const form = document.createElement("form");
+ form.className = "ge-form-grid";
+ const fields = {};
+ const add = (key, label, type, options = []) => {
+   const wrapper = document.createElement("label");
+   wrapper.textContent = label;
+   const input = document.createElement(options.length ? "select" : "input");
+   if (options.length) for (const [value, title] of options) input.append(new Option(title, value));
+   else input.type = type;
+   input.value = String(record?.[key] ?? (options[0]?.[0] || ""));
+   input.required = ["nome","codigo","numeroDocumento","tipo","situacao"].includes(key);
+   fields[key] = input;
+   wrapper.append(input);
+   form.append(wrapper);
+   return input;
+ };
+ add("nome", product ? "Nome" : "Nome ou razão social", "text").maxLength = product ? 120 : 250;
+ if (product) {
+   if (!record) {
+     add("codigo","Código SKU","text").maxLength = 60;
+     add("tipo","Tipo","", [["P","Produto"],["S","Serviço"]]);
+   }
+   add("unidade","Unidade","text").maxLength = 12;
+   const price = add("preco","Preço","number");
+   price.step = "0.01";
+   price.min = "0";
+   add("descricaoCurta","Descrição curta","text").maxLength = 500;
+ } else {
+   if (!record) {
+     add("tipo","Tipo de cadastro","", [["F","Pessoa física"],["J","Pessoa jurídica"]]);
+     add("numeroDocumento","CPF ou CNPJ","text").maxLength = 22;
+   }
+   add("fantasia","Nome fantasia","text").maxLength = 250;
+   add("email","E-mail","email").maxLength = 250;
+   add("telefone","Telefone","tel").maxLength = 40;
+   add("celular","Celular","tel").maxLength = 40;
+ }
+ add("situacao","Situação","", [["A","Ativo"],["I","Inativo"]]);
+ const submit = document.createElement("button");
+ submit.type = "submit";
+ submit.textContent = "Salvar no Bling";
+ form.append(submit);
+ body.append(form);
+ form.onsubmit = async event => {
+   event.preventDefault();
+   const values = {};
+   for (const [field, input] of Object.entries(fields)) {
+     if (record && String(record[field] ?? "") === input.value) continue;
+     if (field === "preco" && input.value === "") continue;
+     values[field] = field === "preco" ? Number(input.value) : input.value;
+   }
+   if (!Object.keys(values).length) {
+     note.textContent = "Nenhuma alteração.";
+     return;
+   }
+   if (!confirm("Confirmar o cadastro no Bling?")) return;
+   submit.disabled = true;
+   try {
+     const path = resource + (record ? "/" + record.id : "");
+     const result = await geBlingJson(path, { method: record ? "PATCH" : "POST", body: values });
+     note.textContent = result.warning || "Cadastro confirmado no Bling" + (result.id ? " · ID " + result.id : "") + ".";
+     form.remove();
+     close.textContent = "Concluir";
+     if (details?.open) details.close();
+     if (geRoot?.isConnected) geLoad(geResource, 1);
+   } catch (error) {
+     note.textContent = error.message;
+     submit.disabled = false;
+   }
+ };
+}
+
+function geFiscalDocuments(body, data) {
+ const key = String(data.chaveAcesso ?? "");
+ if (!/^\d{44}$/.test(key)) return;
+ const actions = document.createElement("div");
+ actions.className = "ge-dialog-actions";
+ for (const [format, label] of [["pdf","Baixar DANFE"],["xml","Baixar XML"]]) {
+   const link = document.createElement("a");
+   link.className = "ge-detail-button";
+   link.textContent = label;
+   link.href = "/colaborador/api/bling/fiscal/nfe/" + key + "/" + format;
+   link.target = "_blank";
+   link.rel = "noopener";
+   actions.append(link);
+ }
+ body.prepend(actions);
 }
 
 function geExport(rows){
@@ -66,18 +217,6 @@ function geExport(rows){
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="financeiro-"+geResource+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-const geLookupCache=new Map();
-let geQueue=Promise.resolve();
-function geLookup(resource,id,cache=false){
- if(!/^\d{1,18}$/.test(String(id))||Number(id)===0)return Promise.resolve(null);
- const key=resource+"/"+id;if(cache&&geLookupCache.has(key))return geLookupCache.get(key);
- const task=geQueue.then(async()=>{try{const res=await fetch("/colaborador/api/bling/consulta/"+key,{cache:"no-store"});if(!res.ok)return null;return (await res.json()).data??null}catch{return null}});
- geQueue=task.catch(()=>null);if(cache){geLookupCache.set(key,task);task.then(v=>{if(!v)geLookupCache.delete(key)});if(geLookupCache.size>500)geLookupCache.delete(geLookupCache.keys().next().value)}return task;
-}
-async function geEnrich(resource,rows,seq){
- const ordered=[...rows].sort((a,b)=>Number(Number(b.situacao?.id??b.situacao)===1)-Number(Number(a.situacao?.id??a.situacao)===1));let i=0;for(const row of ordered){if(seq!==geSeq)return;const d=await geLookup(resource,row.id);if(d)Object.assign(row,d);if(seq!==geSeq)return;for(const [k,r] of [["contato","contatos"],["formaPagamento","formas"]]){const v=row[k];if((v?.id||typeof v==="number")&&!v?.nome){const ref=await geLookup(r,v?.id??v,true);if(ref)row[k]={id:v?.id??v,nome:ref.nome??ref.descricao??String(v?.id??v)}}}row._geDone=true;const status=geRoot?.querySelector("#ge-message");if(status&&seq===geSeq)status.textContent="Detalhes processados: "+(i+1)+" de "+ordered.length;if(seq===geSeq&&geRoot?.isConnected&&(++i%5===0||i===ordered.length)){const out=geRoot.querySelector("#ge-results"),top=out.scrollTop;geDraw();out.scrollTop=top}}
-}
-
 async function geCreateFinance(resource){
  const d=document.createElement("dialog");d.style.cssText="width:min(580px,90vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #ccd7e2;border-radius:12px;background:white;color:#172b40";
  const title=document.createElement("h3");title.textContent=resource==="pagar"?"Incluir conta a pagar":"Incluir conta a receber";
@@ -86,7 +225,22 @@ async function geCreateFinance(resource){
  const contact=add("contato","Fornecedor ou cliente — ID Bling","text",true);contact.pattern="[0-9]+";
  const picker=document.createElement("div"),search=document.createElement("input"),results=document.createElement("select"),find=document.createElement("button"),status=document.createElement("small");
  search.type="search";search.placeholder="Pesquisar nome ou CPF/CNPJ";search.style.width="100%";results.size=5;results.style.width="100%";find.type="button";find.textContent="Pesquisar contatos";picker.append(search,find,status,results);contact.parentElement.before(picker);
- let sequence=0;find.onclick=async()=>{const term=search.value.trim().toLocaleLowerCase("pt-BR");if(term.length<2){status.textContent="Informe pelo menos dois caracteres.";return;}const seq=++sequence;find.disabled=true;results.replaceChildren();let count=0,complete=false;try{for(let page=1;page<=30;page++){const response=await fetch("/colaborador/api/bling/consulta/contatos?pagina="+page+"&limite=100");if(!response.ok)throw Error();const p=await response.json();if(!Array.isArray(p.data))throw Error();if(seq!==sequence||!d.isConnected)return;for(const row of p.data){if(row.id&&[row.nome,row.numeroDocumento,row.fantasia].some(v=>String(v??"").toLocaleLowerCase("pt-BR").includes(term))){results.append(new Option((row.nome||"Contato")+" · "+(row.numeroDocumento||row.id),String(row.id)));count++;}}status.textContent=count+" encontrados · página "+page;if(p.data.length<100){complete=true;break;}await new Promise(r=>setTimeout(r,450));}status.textContent=count+" encontrados"+(complete?"":" (busca limitada a 3.000 registros)");}catch{status.textContent="Busca interrompida; resultados parciais: "+count;}finally{find.disabled=false;}};
+ let sequence=0;
+ find.onclick=async()=>{
+   const term=search.value.trim();
+   if(term.length<2){status.textContent="Informe pelo menos dois caracteres.";return;}
+   const seq=++sequence;
+   find.disabled=true;
+   results.replaceChildren();
+   try {
+     const params=new URLSearchParams({pesquisa:term,limite:"50"});
+     const response=await geBlingJson("consulta/contatos?"+params);
+     if(seq!==sequence||!d.open)return;
+     for(const item of response.data) results.append(new Option(item.nome+" · "+(item.numeroDocumento??item.id),String(item.id)));
+     status.textContent=results.length===50?"Mostrando 50 contatos. Refine a pesquisa.":results.length+" contatos encontrados.";
+   } catch(error) { status.textContent=error.message; }
+   finally { find.disabled=false; }
+ };
  results.onchange=()=>{if(results.value)contact.value=results.value;};
  add("vencimento","Vencimento","date",true);const v=add("valor","Valor (R$)","number",true);v.min="0.01";v.step="0.01";
  for(const [k,label] of [["historico","Histórico"],["numeroDocumento","Número do documento"]])add(k,label,"text").maxLength=250;
@@ -95,7 +249,7 @@ async function geCreateFinance(resource){
  fetch("/colaborador/api/bling/consulta/"+ref+"?limite=100").then(async r=>{if(!r.ok)throw Error();const p=await r.json();if(!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)select.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));if(p.data.length===100)note.textContent="Seletores exibem até 100 registros por categoria.";}).catch(()=>{note.textContent="Uma lista auxiliar não pôde ser carregada.";});
  }
  const save=document.createElement("button");save.type="submit";save.textContent="Salvar no Bling";const close=document.createElement("button");close.type="button";close.textContent="Cancelar";close.onclick=()=>d.close();f.append(save,close,note);d.append(title,f);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal();
- f.onsubmit=async e=>{e.preventDefault();if(!confirm("Confirma a inclusão desta conta no Bling, sem efetuar pagamento?"))return;save.disabled=true;close.disabled=true;const data={};for(const [k,input] of Object.entries(fields))if(input.value)data[k]=k==="valor"?Number(input.value):input.value;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/incluir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const p=await r.json();if(!r.ok||!p.ok){note.textContent=(p.erro||"Operação não confirmada")+(p.statusBling?" (Bling "+p.statusBling+")":"");return;}note.textContent="Conta incluída no Bling. "+(p.warning||"ID: "+p.id);close.textContent="Fechar";for(const input of Object.values(fields))input.disabled=true;if(geResource===resource)geLoad(resource,1);}catch{note.textContent="Resultado incerto. Confira o Bling antes de repetir.";}finally{close.disabled=false;}};
+ f.onsubmit=async e=>{e.preventDefault();if(!confirm("Confirma a inclusão desta conta no Bling, sem efetuar pagamento?"))return;save.disabled=true;close.disabled=true;const data={};for(const [k,input] of Object.entries(fields))if(input.value)data[k]=k==="valor"?Number(input.value):input.value;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/incluir",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(data)});const p=await r.json();if(!r.ok||!p.ok){note.textContent=(p.erro||"Operação não confirmada")+(p.statusBling?" (Bling "+p.statusBling+")":"");return;}note.textContent="Conta incluída no Bling. "+(p.warning||"ID: "+p.id);close.textContent="Fechar";for(const input of Object.values(fields))input.disabled=true;if(geResource===resource)geLoad(resource,1);}catch{note.textContent="Resultado incerto. Confira o Bling antes de repetir.";}finally{close.disabled=false;}};
 }
 
 async function geSettleFinance(resource,row){
@@ -107,10 +261,15 @@ async function geSettleFinance(resource,row){
  const date=add("Data da baixa",document.createElement("input"));date.type="date";date.value=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const value=add("Valor da baixa (R$)",document.createElement("input"));value.type="number";value.min="0.01";value.max=String(row.saldo);value.step="0.01";value.value=Number(row.saldo).toFixed(2);
  const account=add("Conta financeira",document.createElement("select"));account.append(new Option("Selecione",""));
+ const adjustments={};
+ for(const [key,label] of [["juros","Juros"],["acrescimo","Acréscimo ou multa"],["desconto","Desconto"],["tarifa","Tarifa"]]){
+   const input=add(label+" (R$)",document.createElement("input"));
+   input.type="number";input.min="0";input.step="0.01";input.required=false;adjustments[key]=input;
+ }
  const save=document.createElement("button");save.type="submit";save.textContent="Confirmar baixa no Bling";save.disabled=true;
  const close=document.createElement("button");close.type="button";close.textContent="Cancelar";close.onclick=()=>d.close();form.append(save,close,note);d.append(title,info,form);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal();
  try{const r=await fetch("/colaborador/api/bling/consulta/portadores?limite=100");const p=await r.json();if(!r.ok||!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)account.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));save.disabled=account.options.length<2;}catch{note.textContent="Não foi possível carregar as contas financeiras.";return;}
- form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value)})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
+ form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adjustments).filter(([,input])=>input.value!=="").map(([key,input])=>[key,Number(input.value)]))})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
 }
 
 /* Fit only the active ERP workspace; restore external navigation when leaving. */
@@ -134,9 +293,71 @@ function geFitWorkspace(){
 new MutationObserver(geFitWorkspace).observe(document.documentElement,{childList:true,subtree:true});
 window.addEventListener("resize",geFitWorkspace);
 
-function geFinanceMenu(){
- const groups=[["Gestão financeira",[["Caixas e bancos","portadores"],["Contas a pagar","pagar"],["Contas a receber","receber"],["Remessas e retornos"],["Ficha financeira"],["Comissões"],["Controle de caixa"],["Faturamento agrupado"],["Ver relatórios financeiros"],["Categorias financeiras","categorias"],["Formas de pagamento","formas"]]],["Tributos e contabilidade",[["DAS MEI"],["GNRE e DARE-SP"],["Espaço meu contador"]]],["Soluções financeiras",[["Conta digital"]]]];
- return '<details class="ge-menu ge-fin-menu"><summary>Financeiro ▾</summary><div class="ge-dropdown">'+groups.map(([title,items])=>'<section><strong>'+title+'</strong>'+items.map(([label,key])=>key?'<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>':'<button type="button" class="ge-tile" disabled>'+label+'<small>Integração pendente</small></button>').join("")+'</section>').join("")+'</div></details>';
+const geExtraColumns=Object.freeze({
+ relatorioMensal:["periodo","pedidos","total","semValor"],
+ relatorioDiario:["periodo","pedidos","total","semValor"],
+ relatorioCanal:["periodo","pedidos","total","semValor"],
+ relatorioCaixas:["contaFinanceira","lancamentos","creditos","debitos","movimentoLiquido","incompletos"],
+ anuncios:["id","titulo","produto","loja","situacao","preco"],
+ ordensServico:["numero","data","contato","total","situacao"],
+ fornecedores:["id","nome","numeroDocumento","situacao"],
+ compras:["numero","data","fornecedor","total","situacao","id"],
+ vendedores:["id","contato","loja","comissao"],
+ categoriasProdutos:["id","descricao","categoriaPai"],
+ depositos:["id","descricao","situacao","padrao"],
+ ordensProducao:["numero","dataPrevisaoInicio","dataPrevisaoFinal","responsavel","deposito","situacao"],
+ propostas:["numero","data","contato","total","situacao"],
+ contratos:["numero","descricao","data","contato","valor","situacao"],
+ logisticas:["id","descricao","tipoIntegracao","situacao"],
+ caixas:["data","descricao","contato","contaFinanceira","valor","debCred","situacao"],
+ funcionarios:["id","nome","email","setor","cargo","situacao"],
+ estoques:["produto","saldoFisicoTotal","saldoVirtualTotal","depositos"],
+});
+
+function geMenus() {
+ const menus = {
+   "Meu Negócio": [
+     ["Vendas e Clientes", [["Mensal","relatorioMensal"],["Diário","relatorioDiario"],["Pedidos de Venda","vendas"],["Venda por Vendedor"],["Venda por Canal (24 meses)","relatorioCanal"],["Metas"],["Novos x Recorrentes"],["Atividade da Carteira"]]],
+     ["Gestão de Marketplaces", [["Margem por Pedido"],["Margem por SKU"],["Acompanhe no WhatsApp"]]],
+     ["Produtos e Estoque", [["Estoque de Produtos","estoques"],["Previsão de Estoque"],["Sugestão de Compras"],["Sem Movimentação"],["Curva ABC"]]],
+   ],
+   Cadastros: [
+     ["Cadastros", [["Central de Cadastros Oficiais","cadastrosOficiais"],["Produtos","produtos"],["Clientes e fornecedores","contatos"],["Vendedores","vendedores"],["Funcionários","funcionarios"],["Contas Financeiras","portadores"],["Categorias Financeiras","categorias"],["Formas de pagamento","formas"],["Ver relatórios de cadastros"]]],
+     ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços"]]],
+   ],
+   Vendas: [
+     ["Gestão", [["Gestão de anúncios","anuncios"],["Loja Virtual"],["Pedidos de venda","vendas"],["Notas fiscais de saída","notas"],["NFC-e","nfce"],["Frente de caixa"],["Importar pedidos manualmente"],["Propostas comerciais","propostas"],["Relatório avançado de vendas"],["Ver relatórios de vendas","relatorioMensal"]]],
+     ["Logística", [["Objetos de postagem"],["Logística reversa"],["Checkout de pedidos"],["Impressão automática de etiquetas"],["Bling Envios","logisticas"]]],
+     ["Serviços", [["Contratos","contratos"],["Ordens de serviço","ordensServico"],["CT-e"],["Notas de serviço","nfse"],["Cobranças"],["Relatórios de serviço"]]],
+   ],
+   Estoque: [
+     ["Compras", [["Pedidos de compra","compras"],["Notas fiscais de entrada","notasEntrada"],["Fornecedores","fornecedores"],["Sugestão de Compras"],["Check-in de Recebimentos"],["Ver relatórios de compras e estoque"]]],
+     ["Estoque", [["Lançamentos de estoque"],["Conferência de estoque","estoques"],["Ordens de produção","ordensProducao"],["Depósitos","depositos"],["Multiempresa"]]],
+   ],
+   Financeiro: [
+     ["Gestão financeira", [["Caixas e bancos","caixas"],["Contas a pagar","pagar"],["Contas a receber","receber"],["Remessas e retornos"],["Ficha financeira"],["Comissões"],["Controle de caixa"],["Faturamento agrupado"],["Ver relatórios financeiros","relatorioCaixas"]]],
+     ["Tributos e contabilidade", [["DAS MEI"],["GNRE e DARE-SP"],["Espaço meu contador"]]],
+     ["Soluções financeiras", [["Conta digital"]]],
+   ],
+ };
+ const tile=([label,key])=>key
+   ? '<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>'
+   : '<span class="ge-menu-unavailable">'+label+'</span>';
+ return Object.entries(menus).map(([name,groups])=>
+   '<details class="ge-menu"><summary>'+name+'</summary><div class="ge-dropdown ge-columns-'+groups.length+'">'+
+   groups.map(([title,items])=>'<section><strong>'+title+'</strong>'+items.map(tile).join("")+'</section>').join("")+
+   '</div></details>'
+ ).join("");
+}
+
+function geDescribeValue(value) {
+ if (value == null || value === "") return "—";
+ if (Array.isArray(value)) return value.map(geDescribeValue).join(" · ") || "—";
+ if (typeof value !== "object") return typeof value === "boolean" ? (value ? "Sim" : "Não") : String(value);
+ if (value.nome || value.descricao) return String(value.nome || value.descricao);
+ return Object.entries(value).map(([key,item])=>
+   key.replace(/([a-z])([A-Z])/g, "$1 $2")+ " · "+geDescribeValue(item)
+ ).join(" / ") || "—";
 }
 
 function gePrintGrouped(rows,resource){
@@ -155,7 +376,7 @@ function gePrintGrouped(rows,resource){
 }
 
 async function geBatchSettle(resource,rows){
- if(!geComplete||!rows.length||rows.some(r=>!r._geDone||Number(r.situacao?.id??r.situacao)!==1||!Number.isFinite(Number(r.saldo))||Number(r.saldo)<=0))return;
+ if(!geComplete||!rows.length||rows.some(r=>!geCanSettle(r)))return;
  const d=document.createElement("dialog");d.style.cssText="width:min(600px,90vw);padding:24px;border:1px solid #ccd7e2;border-radius:12px;background:white;color:#172b40";
  const add=(tag,t,parent=d)=>{const e=document.createElement(tag);e.textContent=t;parent.append(e);return e;};
  add("h3","Baixar "+rows.length+" lançamentos");
@@ -167,5 +388,345 @@ async function geBatchSettle(resource,rows){
  const save=add("button","Confirmar baixas",form);save.type="submit";save.disabled=true;const close=add("button","Cancelar",form);close.type="button";close.onclick=()=>d.close();const note=add("p","Carregando contas financeiras…",form);note.setAttribute("role","status");
  let running=false;d.addEventListener("cancel",e=>{if(running)e.preventDefault()});d.addEventListener("close",()=>d.remove());document.body.append(d);d.showModal();
  try{const res=await fetch("/colaborador/api/bling/consulta/portadores?limite=100");const p=await res.json();if(!res.ok||!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)account.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));save.disabled=account.options.length<2;note.textContent="As baixas serão enviadas individualmente, pelo saldo integral. O processamento para na primeira falha.";}catch{note.textContent="Não foi possível carregar contas financeiras.";return;}
- form.onsubmit=async e=>{e.preventDefault();if(running||save.disabled||!confirm("Confirmar "+rows.length+" baixas reais, total "+money(rows.reduce((a,r)=>a+Number(r.saldo),0))+"?"))return;running=true;save.disabled=true;close.disabled=true;date.disabled=true;account.disabled=true;let done=0;let failure="";for(const row of rows){note.textContent="Processando "+(done+1)+" de "+rows.length;try{const res=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(row.saldo)})});const p=await res.json();if(!res.ok||!p.ok){failure="Baixa não confirmada para ID "+row.id+". "+(p.erro||"Confira no ERP antes de repetir.");break;}done++;add("p","Confirmada: "+row.id,list);await new Promise(resolve=>setTimeout(resolve,500));}catch{failure="Resultado incerto para ID "+row.id+". Confira no ERP antes de repetir.";break;}}running=false;close.disabled=false;close.textContent="Fechar";note.textContent=done+" de "+rows.length+" baixas confirmadas. "+failure;if(geResource===resource)geLoad(resource,1);};
+ form.onsubmit=async e=>{e.preventDefault();if(running||save.disabled||!confirm("Confirmar "+rows.length+" baixas reais, total "+money(rows.reduce((a,r)=>a+Number(r.saldo),0))+"?"))return;running=true;save.disabled=true;close.disabled=true;date.disabled=true;account.disabled=true;let done=0;let failure="";for(const row of rows){note.textContent="Processando "+(done+1)+" de "+rows.length;try{const res=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(row.saldo),saldoEsperado:Number(row.saldo)})});const p=await res.json();if(!res.ok||!p.ok){failure="Baixa não confirmada para ID "+row.id+". "+(p.erro||"Confira no ERP antes de repetir.");break;}done++;add("p","Confirmada: "+row.id,list);await new Promise(resolve=>setTimeout(resolve,500));}catch{failure="Resultado incerto para ID "+row.id+". Confira no ERP antes de repetir.";break;}}running=false;close.disabled=false;close.textContent="Fechar";note.textContent=done+" de "+rows.length+" baixas confirmadas. "+failure;if(geResource===resource)geLoad(resource,1);};
+}
+
+async function geBlingJson(path, { method = "GET", body } = {}) {
+ const response = await fetch("/colaborador/api/bling/" + path, {
+   method,
+   cache: "no-store",
+   headers: body === undefined ? undefined : { "Content-Type": "application/json", "X-Portal": "1" },
+   body: body === undefined ? undefined : JSON.stringify(body),
+ });
+ const payload = await response.json().catch(() => ({}));
+ if (!response.ok) throw new Error(payload.erro || "Operação indisponível (" + response.status + ").");
+ return payload;
+}
+
+function geFinanceDetails(body, dialog, resource, data) {
+ const actions = document.createElement("div");
+ actions.className = "ge-detail-actions";
+ body.prepend(actions);
+ const addButton = (text, action) => {
+   const button = document.createElement("button");
+   button.type = "button";
+   button.textContent = text;
+   button.onclick = action;
+   actions.append(button);
+   return button;
+ };
+ if (Number(data.situacao?.id ?? data.situacao) === 1 &&
+     Number(data.saldo) > 0 && Number(data.saldo) === Number(data.valor) && !data.origem?.id &&
+     Array.isArray(data.borderos) && !data.borderos.length &&
+     (data.ocorrencia?.tipo == null || Number(data.ocorrencia.tipo) === 1)) {
+   addButton("Editar conta", () => geEditFinance(resource, data.id, dialog));
+ }
+ for (const item of Array.isArray(data.borderos) ? data.borderos : []) {
+   const id = String(item?.id ?? item);
+   if (/^[1-9]\d{0,17}$/.test(id)) {
+     addButton("Baixa " + id + " · Recibo e estorno", () => gePaymentDetails(resource, data.id, id, dialog));
+   }
+ }
+}
+
+function geWorkDialog(title) {
+ const dialog = document.createElement("dialog");
+ dialog.className = "ge-operation-dialog";
+ const heading = document.createElement("h3");
+ heading.textContent = title;
+ const close = document.createElement("button");
+ close.type = "button";
+ close.textContent = "Fechar";
+ close.onclick = () => dialog.close();
+ const body = document.createElement("div");
+ const note = document.createElement("p");
+ note.setAttribute("role", "status");
+ dialog.append(heading, body, note, close);
+ document.body.append(dialog);
+ dialog.addEventListener("close", () => dialog.remove(), { once: true });
+ dialog.showModal();
+ return { dialog, body, note, close };
+}
+
+async function geEditFinance(resource, id, detailsDialog) {
+ const { dialog, body, note, close } = geWorkDialog("Editar lançamento");
+ const path = "financeiro/" + resource + "/" + id;
+ note.textContent = "Consultando dados atuais…";
+ try {
+   const { revision, data } = await geBlingJson(path + "/editar");
+   if (!dialog.open) return;
+   const form = document.createElement("form");
+   const initial = {};
+   const inputs = {};
+   function field(key, label, input, value) {
+     const wrap = document.createElement("label");
+     wrap.textContent = label;
+     wrap.append(input);
+     form.append(wrap);
+     input.value = initial[key] = value == null ? "" : String(value);
+     inputs[key] = input;
+   }
+   for (const [key, label, type] of [
+     ["vencimento", "Vencimento", "date"], ["valor", "Valor original (R$)", "number"],
+     ["historico", "Histórico", "text"], ["numeroDocumento", "Número do documento", "text"],
+   ]) {
+     const input = document.createElement("input");
+     input.type = type;
+     input.required = key === "vencimento" || key === "valor";
+     input.min = key === "valor" ? "0.01" : "";
+     input.step = key === "valor" ? "0.01" : "";
+     input.maxLength = 250;
+     field(key, label, input, data[key]);
+   }
+   for (const [key, label, endpoint] of [
+     ["categoria", "Categoria financeira", "categorias"],
+     ["portador", "Conta financeira", "portadores"],
+     ["formaPagamento", "Forma de pagamento", "formas"],
+   ]) {
+     const select = document.createElement("select");
+     const value = data[key] == null ? "" : String(data[key]);
+     select.append(new Option(value ? "Atual · " + value : "Sem vínculo", value));
+     select.disabled = true;
+     field(key, label, select, value);
+     geBlingJson("consulta/" + endpoint + "?limite=100").then(({ data: rows }) => {
+       if (!dialog.open) return;
+       for (const row of rows) {
+         const rowId = String(row.id);
+         const name = row.descricao || row.nome || rowId;
+         if (rowId === value) select.options[0].textContent = name;
+         else select.append(new Option(name, rowId));
+       }
+       select.disabled = false;
+     }).catch(() => {
+       select.title = "Lista auxiliar indisponível. O valor atual será preservado.";
+     });
+   }
+   const submit = document.createElement("button");
+   submit.type = "submit";
+   submit.textContent = "Salvar no Bling";
+   form.append(submit);
+   body.append(form);
+   note.textContent = "";
+   form.onsubmit = async event => {
+     event.preventDefault();
+     const changes = {};
+     for (const [key, input] of Object.entries(inputs)) {
+       if (input.value !== initial[key]) changes[key] = key === "valor" ? Number(input.value) : input.value;
+     }
+     if (!Object.keys(changes).length) { note.textContent = "Nenhuma alteração."; return; }
+     if (!confirm("Salvar as alterações desta conta no Bling?")) return;
+     submit.disabled = close.disabled = true;
+     try {
+       const result = await geBlingJson(path, { method: "PUT", body: { revision, changes } });
+       form.remove();
+       note.textContent = result.warning || "Alteração confirmada.";
+       detailsDialog.close();
+       if (geResource === resource) geLoad(resource, 1);
+     } catch (error) {
+       note.textContent = error.message;
+       submit.disabled = false;
+     } finally {
+       close.disabled = false;
+     }
+   };
+ } catch (error) {
+   note.textContent = error.message;
+ }
+}
+
+async function gePaymentDetails(resource, id, borderoId, detailsDialog) {
+ const kind = resource === "pagar" ? "pagamento" : "recebimento";
+ const { dialog, body, note, close } = geWorkDialog("Registro de " + kind);
+ const path = "financeiro/" + resource + "/" + id + "/borderos/" + borderoId;
+ note.textContent = "Conferindo a baixa no Bling…";
+ try {
+   const evidence = await geBlingJson(path);
+   if (!dialog.open) return;
+   note.textContent = "";
+   const receipt = document.createElement("section");
+   const money = value => value == null ? "—" : Number(value).toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
+   const fields = [
+     ["Borderô", evidence.id], ["Conta", id], ["Data", evidence.data.split("-").reverse().join("/")],
+     [resource === "pagar" ? "Fornecedor" : "Cliente", evidence.contato ?? "Contato " + evidence.contatoId],
+     ["Documento", evidence.documento], ["Conta financeira", evidence.portador], ["Histórico", evidence.historico],
+     ["Valor registrado", money(evidence.valorPago)], ["Juros", money(evidence.juros)],
+     ["Desconto", money(evidence.desconto)], ["Acréscimo", money(evidence.acrescimo)], ["Tarifa", money(evidence.tarifa)],
+   ];
+   const list = document.createElement("dl");
+   for (const [label, value] of fields) {
+     const term = document.createElement("dt");
+     const entry = document.createElement("dd");
+     term.textContent = label;
+     entry.textContent = value == null || value === "" ? "—" : String(value);
+     list.append(term, entry);
+   }
+   receipt.append(list);
+   const print = document.createElement("button");
+   print.type = "button";
+   print.textContent = "Imprimir recibo";
+   print.onclick = () => {
+     const tab = window.open("", "_blank");
+     if (!tab) { note.textContent = "Permita a abertura da janela de impressão."; return; }
+     const heading = tab.document.createElement("h1");
+     heading.textContent = "Rodrinoxpro · Recibo de " + kind;
+     tab.document.title = heading.textContent;
+     tab.document.body.append(heading, tab.document.importNode(receipt, true));
+     tab.print();
+   };
+   body.append(receipt, print);
+
+   if (evidence.podeEstornar) {
+     const reverse = document.createElement("button");
+     reverse.type = "button";
+     reverse.textContent = "Estornar baixa";
+     reverse.onclick = async () => {
+       if (!confirm("Estornar este " + kind + " no Bling? A baixa do borderô " + borderoId + " será excluída.")) return;
+       reverse.disabled = print.disabled = close.disabled = true;
+       try {
+         const result = await geBlingJson(path, { method: "DELETE", body: { confirmar: true } });
+         body.replaceChildren();
+         note.textContent = result.warning || "Estorno confirmado pelo Bling.";
+         detailsDialog.close();
+         if (geResource === resource) geLoad(resource, 1);
+       } catch (error) {
+         note.textContent = error.message;
+       } finally { close.disabled = false; }
+     };
+     body.append(reverse);
+   }
+ } catch (error) {
+   note.textContent = error.message;
+ }
+}
+
+function geOfficialRegistry() {
+ const { dialog, body, note } = geWorkDialog("Central de Cadastros Oficiais");
+ const form = document.createElement("form");
+ const intro = document.createElement("p");
+ intro.textContent = "Vincule um colaborador já cadastrado a um contato do Bling. Confira o CPF no cadastro oficial de RH antes de confirmar.";
+ const addSelect = (label, searchHandler) => {
+   const wrapper = document.createElement("label");
+   wrapper.textContent = label;
+   const search = document.createElement("input");
+   search.type = "search";
+   search.maxLength = 160;
+   search.placeholder = "Pesquisar por nome";
+   wrapper.append(search);
+   const find = document.createElement("button");
+   find.type = "button";
+   find.textContent = "Pesquisar";
+   const options = document.createElement("select");
+   options.size = 5;
+   options.required = true;
+   options.setAttribute("aria-label", label);
+   find.onclick = async () => {
+     find.disabled = true;
+     options.replaceChildren();
+     try {
+       await searchHandler(search.value.trim(), options);
+     } catch (error) { note.textContent = error.message; }
+     finally { find.disabled = false; }
+   };
+   search.addEventListener("keydown", event => {
+     if (event.key === "Enter") { event.preventDefault(); find.click(); }
+   });
+   form.append(wrapper, find, options);
+   return { options, find };
+ };
+ const employee = addSelect("Colaborador da Rodrinoxpro", async (term, options) => {
+   const result = await geBlingJson("cadastros-oficiais/colaboradores?" + new URLSearchParams({ pesquisa: term }));
+   if (!dialog.open) return;
+   for (const row of result.data) {
+     const text = [row.nome, row.setor, row.ativo ? "" : "Inativo", row.blingId ? "Vinculado ao Bling · " + row.blingId : ""].filter(Boolean).join(" · ");
+     const option = new Option(text, String(row.id));
+     option.disabled = Boolean(row.blingId);
+     options.append(option);
+   }
+   note.textContent = result.more ? "Mais de 50 colaboradores encontrados. Refine a pesquisa." : "";
+ });
+ const contact = addSelect("Contato no Bling", async (term, options) => {
+   if (term.length < 2) { note.textContent = "Informe pelo menos dois caracteres para pesquisar no Bling."; return; }
+   const { data } = await geBlingJson("consulta/contatos?" + new URLSearchParams({ pesquisa: term, limite: "50" }));
+   if (!dialog.open) return;
+   for (const row of data) {
+     const document = String(row.numeroDocumento ?? "").replace(/\D/g, "");
+     if (document.length !== 11 || row.situacao === "E") continue;
+     options.append(new Option(row.nome + " · CPF final " + document.slice(-4) + " · ID " + row.id, String(row.id)));
+   }
+   note.textContent = options.length ? "" : "Nenhum contato de pessoa física encontrado nesta página.";
+ });
+ const cpfLabel = document.createElement("label");
+ cpfLabel.textContent = "CPF do colaborador";
+ const cpf = document.createElement("input");
+ cpf.type = "text";
+ cpf.inputMode = "numeric";
+ cpf.maxLength = 20;
+ cpf.autocomplete = "off";
+ cpf.required = true;
+ cpfLabel.append(cpf);
+ const submit = document.createElement("button");
+ submit.type = "submit";
+ submit.textContent = "Vincular cadastros existentes";
+ form.append(cpfLabel, submit);
+ body.append(intro, form);
+ employee.find.click();
+ form.onsubmit = async event => {
+   event.preventDefault();
+   if (!employee.options.value || !contact.options.value || !confirm("Confirma que os dois registros correspondem à mesma pessoa?")) return;
+   submit.disabled = true;
+   try {
+     await geBlingJson("cadastros-oficiais/colaboradores/" + employee.options.value + "/vinculo", {
+       method: "POST", body: { blingId: contact.options.value, cpf: cpf.value, confirmar: true },
+     });
+     employee.options.selectedOptions[0].disabled = true;
+     employee.options.selectedOptions[0].textContent += " · Vinculado";
+     employee.options.selectedIndex = -1;
+     cpf.value = "";
+     note.textContent = "Vínculo confirmado.";
+   } catch (error) {
+     note.textContent = error.message;
+   } finally {
+     submit.disabled = false;
+   }
+ };
+}
+
+async function geCompareFinance(resource, from, to) {
+ const { dialog, body, note } = geWorkDialog("Conciliação do período");
+ note.textContent = "Comparando a sincronização do portal com a listagem atual no Bling…";
+ try {
+   const path = "financeiro/" + resource + "/conciliacao?" + new URLSearchParams({ from, to });
+   let result;
+   while (dialog.open) {
+     result = await geBlingJson(path);
+     if (!result.pending) break;
+     if (result.total !== null) note.textContent = "Conferindo os saldos em aberto no Bling · " + result.checked + " de " + result.total;
+     await new Promise(resolve => setTimeout(resolve, 3000));
+   }
+   if (!dialog.open) return;
+   note.textContent = result.changes.length
+     ? result.changes.length + " lançamentos com diferenças na listagem."
+     : "Nenhuma diferença nos campos fornecidos pelas duas listagens.";
+   const summary = document.createElement("p");
+   summary.textContent = "Portal · " + result.savedCount + " registros em " +
+     new Date(result.savedAt).toLocaleString("pt-BR") + " · Bling · " + result.currentCount + " registros";
+   const criteria = document.createElement("p");
+   criteria.textContent = "Comparação por ID, vencimento, situação, valor original e saldo dos títulos em aberto.";
+   const money = value => value == null ? "—" : Number(value).toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
+   const balances = document.createElement("p");
+   const describeOpen = value => value.count + " em aberto · " +
+     (value.missing ? value.missing + " sem saldo informado" : money(value.balance));
+   balances.textContent = "Portal · " + describeOpen(result.savedOpen) + " | Bling · " + describeOpen(result.currentOpen);
+   body.append(summary, balances, criteria);
+   const describe = row => row ? [row.vencimento, "Situação " + row.situacao, money(row.valor), "Saldo " + money(row.saldo)].join(" · ") : "—";
+   const differences = document.createElement("ul");
+   for (const item of result.changes) {
+     const li = document.createElement("li");
+     li.textContent = item.id + " · " + item.tipo + " | Portal " + describe(item.anterior) + " | Bling " + describe(item.atual);
+     differences.append(li);
+   }
+   body.append(differences);
+ } catch (error) {
+   note.textContent = error.message;
+ }
 }

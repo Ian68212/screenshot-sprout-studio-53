@@ -33,6 +33,21 @@ jobs:
   portal:
     name: Testes do Portal do Colaborador
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: disposable-root
+          MARIADB_DATABASE: rodrinox_bling_test
+          MARIADB_USER: bling_test
+          MARIADB_PASSWORD: disposable-test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      BLING_TEST_MYSQL_URL: mysql://bling_test:disposable-test@127.0.0.1:3306/rodrinox_bling_test
     defaults:
       run:
         working-directory: portal
@@ -55,3 +70,14 @@ jobs:
       - run: node --check src/public-site.js
       - run: node --check src/email-corporativo.js
       - run: node --check public/homologacao/email-notificacoes.js
+      - name: Validar sintaxe da integração Bling
+        run: |
+          node --check src/bling-oauth.js
+          node --check src/bling-client.js
+          node --check src/bling-finance.js
+          node --check src/bling-finance-routes.js
+          node --check src/bling-registry.js
+          node --check src/bling-catalog.js
+          node --check src/bling-fiscal.js
+          node --check src/bling-reports.js
+          node --check public/homologacao/gestao-empresarial.js

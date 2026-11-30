@@ -254,7 +254,10 @@ r.use((req, res, next) => {
       && req.path === "/api/atendimento/enviar-anexo"
       && !!host && origin === "https://" + host
       && req.is("multipart/form-data");
-    if (!sameOriginTasks && !sameOriginAttachment) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    const sameOriginBling = req.path.startsWith("/api/bling/")
+      && origin === "https://rodrinoxpro.com.br"
+      && req.is("application/json");
+    if (!sameOriginTasks && !sameOriginAttachment && !sameOriginBling) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });

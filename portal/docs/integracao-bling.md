@@ -1,0 +1,36 @@
+# Integração Bling na Rodrinoxpro
+
+## Diagnóstico de 30/11/2026
+
+O Express serve os painéis oficiais a partir dos arquivos em portal/public/homologacao e portal/public/painel/homologacao. Ambos carregam o mesmo JavaScript de Gestão Empresarial. O ambiente oficial tem implantação automática e o ponto de recuperação do MySQL foi conferido no painel da hospedagem.
+
+O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento, e a baixa enviava `valor` em vez de `valorRecebido`. Os retornos de listas podem omitir saldos. O valor original e o saldo de um título parcialmente liquidado representam valores diferentes.
+
+## Estado por funcionalidade
+
+| Grupo | Recurso | Base | Estado |
+| --- | --- | --- | --- |
+| Conexão | OAuth, renovação, limites e cache | API e MySQL existentes | Cliente centralizado. Leituras podem renovar após 401. A escrita exige reconciliação após erro de resultado incerto. |
+| Meu Negócio | Pedidos por dia, mês e canal | Pedidos paginados | Relatórios por data da venda e ID de loja. Totais indisponíveis quando faltam valores. Metas, margens e Curva ABC dependem de regras e dados adicionais. |
+| Cadastros | Clientes, fornecedores, produtos e serviços | Contatos e produtos do Bling | Consulta, inclusão com verificação de CPF/CNPJ ou SKU, edição de campos selecionados e inativação. Exclusão, importação e edição em lote pendentes. |
+| Cadastros | Colaborador e contato externo | Usuários, tabela de vínculos e API de contatos | Vínculo manual por IDs com CPF conferido no Bling e confirmação do cadastro do RH. O cadastro de usuário não tem CPF. Outras entidades e integrações setoriais pendentes. |
+| Cadastros | Contas financeiras, categorias, depósitos, vendedores e formas de pagamento | API direta, conforme escopo | Consulta. Escritas pendentes. A referência pública consultada não lista um endpoint para listas de preço. |
+| Vendas | Pedidos, anúncios, notas, propostas, logística, contratos e ordens de serviço | API direta ou parcial | Consultas no menu. Escritas, ações fiscais e integração com PCP pendentes. |
+| Fiscal | XML e DANFE de NF-e | Endpoint oficial de documentos da NF-e | Download administrativo. A API entrega conteúdo em base64 compactado com GZIP. NFC-e e NFS-e têm endpoints próprios. |
+| Estoque | Saldos, depósitos, compras e ordens de produção | API direta ou parcial | Consultas disponíveis. Recebimento, inventário, movimentações e rastreabilidade interna pendentes. |
+| Financeiro | Edição, baixa, baixa parcial, baixa em lote, exclusão e estorno | Contas a pagar e receber e borderôs | Edição restrita a títulos em aberto sem baixa. Estorno restrito a um borderô individual vinculado. Baixa consulta o saldo real. Validação de gravações com respostas simuladas. |
+| Financeiro | Recibo | Baixa identificada no borderô | Impressão com data, valor pago e referência confirmados. Bloqueia correspondências ambíguas. |
+| Financeiro | Conciliação | Listagem e saldos dos títulos em aberto | Compara sincronização local com leitura ao vivo por ID, vencimento, situação, valor original e saldo. |
+| Financeiro | Caixas e bancos | Consulta oficial de caixas | Relatório de créditos, débitos e movimento líquido por conta. Saldo de fechamento e projeções pendentes. |
+| Financeiro | Remessas CNAB, conta digital, DAS MEI, GNRE/DARE-SP e espaço do contador | A referência consultada não lista endpoints equivalentes | Itens sem ação ativa. Boletos e remessas logísticas cobrem outros fluxos. |
+| Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Acesso de administrador validado no servidor. Delegação por operação, painel operacional, filas e webhooks pendentes. |
+
+## Dados, testes e recuperação
+
+- A Rodrinoxpro controla identidades internas, cargos, setores e acesso. O Bling permanece como fonte dos dados fiscais, comerciais, financeiros e de estoque que ele controla. O vínculo manual preserva os IDs e registra usuário, data e operação na auditoria.
+- A migração portal/migrations/20261130-bling-registry.js é aditiva e reexecutável. O primeiro acesso administrativo à Central cria a tabela se necessário. A migração preserva as tabelas existentes e deixa a vinculação a cargo do operador. Uma reversão de código pode preservar a tabela e o histórico.
+- Execute `cd portal && npm test`. O teste da migração exige `BLING_TEST_MYSQL_URL` apontando para o banco local e descartável `rodrinox_bling_test`. O workflow de validação usa um serviço MariaDB separado para esse teste.
+- Em produção, valide consultas, menus e acesso. Use respostas simuladas ou ambiente de testes autorizado para gravações financeiras, fiscais e de estoque.
+- Para conciliar o histórico, compare períodos e situações equivalentes. Registre os horários das leituras e compare os IDs. O Bling pode mudar entre páginas durante uma leitura.
+
+[Bling API V3](https://developer.bling.com.br/referencia) · [Limites](https://developer.bling.com.br/limites) · [Webhooks](https://developer.bling.com.br/webhooks).
