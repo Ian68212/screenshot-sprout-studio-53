@@ -94,6 +94,27 @@ document.addEventListener("click", e => {
   }
 });
 portalMenuToggle.addEventListener("click", () => setPortalMenu(!sidebar.classList.contains("open")));
+// On narrow screens the drawer overlays the content, including embedded modules.
+const mobileDrawer = window.matchMedia("(max-width: 780px)");
+const drawerBackdrop = document.createElement("div");
+drawerBackdrop.hidden = true;
+drawerBackdrop.setAttribute("aria-hidden", "true");
+drawerBackdrop.style.cssText = "position:fixed;inset:0;z-index:7999;background:transparent;";
+document.body.append(drawerBackdrop);
+function syncDrawerBackdrop() {
+  drawerBackdrop.hidden = !(mobileDrawer.matches && sidebar.classList.contains("open"));
+}
+new MutationObserver(syncDrawerBackdrop).observe(sidebar, { attributes: true, attributeFilter: ["class"] });
+mobileDrawer.addEventListener("change", syncDrawerBackdrop);
+drawerBackdrop.addEventListener("click", () => setPortalMenu(false));
+document.addEventListener("click", event => {
+  if (!mobileDrawer.matches || !sidebar.classList.contains("open")) return;
+  if (portalMenuToggle.contains(event.target)) return;
+  if (!sidebar.contains(event.target) || event.target.closest("#menu button, #menu a, #contractsNav")) {
+    setPortalMenu(false);
+  }
+}, true);
+syncDrawerBackdrop();
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && sidebar.classList.contains("open")) {
     setPortalMenu(false);
