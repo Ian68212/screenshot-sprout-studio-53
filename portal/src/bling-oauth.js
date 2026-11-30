@@ -10,6 +10,7 @@ const key=()=>crypto.createHash("sha256").update(process.env.BLING_TOKEN_KEY).di
 function encrypt(value){const iv=crypto.randomBytes(12),c=crypto.createCipheriv("aes-256-gcm",key(),iv);return Buffer.concat([iv,Buffer.concat([c.update(JSON.stringify(value)),c.final()]),c.getAuthTag()]).toString("base64")}
 let ready;
 function schema(){return ready ||= (async()=>{
+ await q("CREATE TABLE IF NOT EXISTS rp_bling_write_audit (id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id INT NOT NULL,resource VARCHAR(32) NOT NULL,record_id VARCHAR(32) NOT NULL,operation VARCHAR(16) NOT NULL,fields VARCHAR(255) NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
  await q("CREATE TABLE IF NOT EXISTS rp_bling_finance_schedule (resource VARCHAR(12) NOT NULL,date_from CHAR(10) NOT NULL,date_to CHAR(10) NOT NULL,last_requested DATETIME NOT NULL,PRIMARY KEY(resource,date_from,date_to)) ENGINE=InnoDB");
  await q("CREATE TABLE IF NOT EXISTS rp_bling_read_cache (cache_key CHAR(64) PRIMARY KEY,payload MEDIUMTEXT NOT NULL,expires_at DATETIME NOT NULL) ENGINE=InnoDB");
  await q("CREATE TABLE IF NOT EXISTS rp_bling_state (state_hash CHAR(64) PRIMARY KEY,user_id INT NOT NULL,expires_at DATETIME NOT NULL) ENGINE=InnoDB");
@@ -150,8 +151,9 @@ blingRouter.patch("/contatos/:id",admin,wrap(async(req,res)=>{
  if(!response.ok){await response.body?.cancel();return res.status(response.status===429?429:502).json({erro:"Alteração não confirmada pelo Bling.",statusBling:response.status});}
  await response.body?.cancel();
  detailCache.delete("contatos/"+id);
- await q("DELETE FROM rp_bling_read_cache WHERE cache_key=?",[hash("detail:contatos/"+id)]);
- res.json({ok:true,id});
+ let warning=null;
+ try{await q("DELETE FROM rp_bling_read_cache");await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,"contatos",id,"PATCH",Object.keys(body).join(",")]);}catch{warning="Alteração confirmada pelo Bling; atualização local ou auditoria pendente."}
+ res.json({ok:true,id,warning});
 }));
 const snapshotJobs=new Map();
 const snapshotFailures=new Map();
