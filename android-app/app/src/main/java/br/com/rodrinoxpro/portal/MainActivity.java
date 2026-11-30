@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
                         boolean audioRequested = false;
                         for (String resource : request.getResources()) {
                             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audioRequested = true;
-                            else { request.deny(); return; }
+                            else if (!embeddedWebphone) { request.deny(); return; }
                         }
                         if (!audioRequested) { request.deny(); return; }
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
