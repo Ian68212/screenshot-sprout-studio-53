@@ -102,6 +102,12 @@ public class MainActivity extends Activity {
                     boolean internalHost = host.equals("rodrinoxpro.com.br")
                         || host.endsWith(".rodrinoxpro.com.br");
                     if (scheme.equals("https") && internalHost) return false;
+                    // The embedded dialer must stay in this WebView when its frame navigates.
+                    boolean uservozFrame = !request.isForMainFrame()
+                        && "https".equalsIgnoreCase(scheme)
+                        && "suite.uservoz.com.br".equalsIgnoreCase(host)
+                        && (uri.getPort() == -1 || uri.getPort() == 443);
+                    if (uservozFrame) return false;
                     if (scheme.equals("http") || scheme.equals("https")
                         || scheme.equals("mailto") || scheme.equals("tel")) {
                         try {
