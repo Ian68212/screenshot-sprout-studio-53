@@ -130,7 +130,8 @@ function webphoneDoRamal(ramal) {
 
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
-  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null, webphoneDisponivel: Boolean(webphoneDoRamal(ramal)) });
+  const url = webphoneDoRamal(ramal);
+  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null, webphoneDisponivel: Boolean(url), webphoneOrigem: url?.origin ?? null });
 }
 
 export async function abrirMeuWebphone(req, res) {

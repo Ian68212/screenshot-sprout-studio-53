@@ -99,6 +99,11 @@ const upload = multer({
 });
 app.set("trust proxy", 1);
 const portalSecurity = helmet({ contentSecurityPolicy: { directives: { "script-src": ["'self'"] } } });
+const telefoniaSecurity = helmet({ contentSecurityPolicy: { directives: {
+  "script-src": ["'self'"],
+  "frame-src": ["'self'", "https://uservoz.com.br", "https://*.uservoz.com.br"],
+} } });
+const telefoniaPaths = new Set(["/oficial", "/homologacao", "/painel/oficial", "/painel/homologacao"].map(rota => BASE + rota));
 const mailReaderSecurity = helmet({
   contentSecurityPolicy: {
     directives: {
@@ -112,7 +117,9 @@ const mailReaderPaths = new Set([
   BASE + "/oficial/email-corporativo.html",
 ]);
 app.use((req, res, next) => {
-  const security = mailReaderPaths.has(req.path) ? mailReaderSecurity : portalSecurity;
+  const rota = req.path.replace(/\/$/, "");
+  const security = mailReaderPaths.has(req.path) ? mailReaderSecurity :
+    telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
 app.use(express.json({ limit: "100kb", verify(req,_res,buf){ if(req.originalUrl?.includes("/api/whatsapp-meta/webhook")) req.rawBody=Buffer.from(buf); } }));

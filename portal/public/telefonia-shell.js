@@ -15,7 +15,7 @@
   painel.className = "telefonia-conteudo";
   painel.id = "telefonia-conteudo";
   painel.hidden = true;
-  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p data-webphone-aviso></p><a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir discador UserVoz ↗</a></div>';
+  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p data-webphone-aviso></p><a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a><div data-webphone-embutido></div></div>';
   main.append(painel);
 
   const status = painel.querySelector(".telefonia-status");
@@ -24,6 +24,8 @@
   let aberto;
   let anterior;
   let consulta;
+  let webphone;
+  let origemWebphone;
 
   function fechar(restaurar = true) {
     if (!aberto) return;
@@ -37,6 +39,36 @@
     anterior = null;
   }
 
+  function montarWebphone(origem) {
+    if (webphone && origem === origemWebphone) return;
+    webphone?.remove();
+    webphone = null;
+    origemWebphone = origem;
+    if (!origem) return;
+
+    const discador = document.createElement("iframe");
+    discador.title = "Discador UserVoz";
+    discador.allow = "microphone " + origem;
+    discador.referrerPolicy = "no-referrer";
+    discador.src = "/colaborador/api/telefonia/discador";
+    discador.style.height = "48px";
+    discador.addEventListener("load", () => {
+      discador.contentWindow.postMessage(location.origin, origem);
+      discador.contentWindow.postMessage({ type: "suite-softphone-host", v: 1 }, origem);
+    });
+    webphone = discador;
+    status.querySelector("[data-webphone-embutido]").append(discador);
+  }
+
+  window.addEventListener("message", evento => {
+    if (!webphone || evento.source !== webphone.contentWindow || evento.origin !== origemWebphone) return;
+    let altura;
+    if (evento.data === "abrir") altura = 480;
+    else if (evento.data === "fechar" || evento.data === "close") altura = 48;
+    else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
+    if (Number.isFinite(altura) && altura > 0) webphone.style.height = Math.min(1000, Math.max(48, altura)) + "px";
+  });
+
   async function atualizarRamal() {
     consulta = new AbortController();
     const saida = status.querySelector("[role=status]");
@@ -48,10 +80,11 @@
     try {
       const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
       if (!resposta.ok) throw new Error();
-      const { ramal, webphoneDisponivel } = await resposta.json();
+      const { ramal, webphoneDisponivel, webphoneOrigem } = await resposta.json();
+      montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
       link.hidden = !webphoneDisponivel;
       if (ramal) aviso.textContent = webphoneDisponivel
-        ? "O teclado e o atendimento de chamadas abrem no discador da UserVoz em outra aba."
+        ? "Use o discador abaixo ou abra em outra aba."
         : "O discador web ainda não está configurado para este ramal.";
       saida.textContent = ramal ? "Seu ramal: " + ramal : "Nenhum ramal ativo está vinculado à sua conta.";
     } catch (erro) {
