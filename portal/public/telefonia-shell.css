@@ -1,0 +1,6 @@
+#sidebarAttendance #rp-attendance-dock .telefonia-atalho{--accent:#d0bcff;--border:#725d9c;--surface:#372c55;--highlight:#493968}
+main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
+.telefonia-conteudo[hidden],.telefonia-conteudo [hidden]{display:none!important}
+.telefonia-conteudo{min-width:0}.telefonia-conteudo iframe{display:block;width:100%;height:calc(100dvh - 30px);min-height:510px;border:0;background:#f2f5fa;border-radius:10px}
+.telefonia-status{margin:clamp(12px,3vw,36px);max-width:660px;padding:24px;border:1px solid #45607b;border-radius:14px;background:#102744;color:#f4f8ff}
+.telefonia-status h2{margin:0 0 12px}.telefonia-status p{margin:8px 0;color:#d4e5f6}

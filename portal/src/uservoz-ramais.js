@@ -104,4 +104,13 @@ router.put("/:numero", async (req, res, next) => {
   }
 });
 
+export async function consultarMeuRamal(req, res) {
+  await prepararTabela();
+  const [ramal] = await q(
+    "SELECT numero FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
+    [req.usuario.id],
+  );
+  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null });
+}
+
 export default router;

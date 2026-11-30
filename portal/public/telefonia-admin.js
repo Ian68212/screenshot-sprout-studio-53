@@ -1,3 +1,7 @@
+if (window.parent !== window && new URLSearchParams(location.search).get("embedded") === "1") {
+  document.body.classList.add("telefonia-embedded");
+}
+
 const elemento = id => document.getElementById(id);
 const formulario = elemento("ramal");
 const editor = elemento("editor");

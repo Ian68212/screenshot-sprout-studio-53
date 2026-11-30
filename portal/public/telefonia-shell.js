@@ -1,0 +1,88 @@
+(() => {
+  const dock = document.querySelector("#sidebarAttendance #rp-attendance-dock");
+  const main = document.querySelector("main");
+  if (!dock || !main) return;
+
+  const atalho = document.createElement("button");
+  atalho.type = "button";
+  atalho.className = "telefonia-atalho";
+  atalho.innerHTML = '<span class="rp-dock-icon" aria-hidden="true">☎</span><span>Ligação telefônica</span>';
+  dock.append(atalho);
+
+  const cadastro = document.getElementById("telefoniaAdminNav");
+  const painel = document.createElement("section");
+  painel.className = "telefonia-conteudo";
+  painel.id = "telefonia-conteudo";
+  painel.hidden = true;
+  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p>Fazer e receber chamadas pelo portal depende da conexão de voz com a UserVoz.</p></div>';
+  main.append(painel);
+
+  const status = painel.querySelector(".telefonia-status");
+  const botoes = [atalho, cadastro].filter(Boolean);
+  let frame;
+  let aberto;
+  let anterior;
+  let consulta;
+
+  function fechar(restaurar = true) {
+    if (!aberto) return;
+    consulta?.abort();
+    painel.hidden = true;
+    main.classList.remove("telefonia-aberta");
+    aberto.setAttribute("aria-expanded", "false");
+    aberto.classList.remove("active");
+    if (restaurar && anterior?.isConnected) anterior.classList.add("active");
+    aberto = null;
+    anterior = null;
+  }
+
+  async function atualizarRamal() {
+    consulta = new AbortController();
+    const saida = status.querySelector("[role=status]");
+    saida.textContent = "Consultando seu ramal…";
+    try {
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
+      if (!resposta.ok) throw new Error();
+      const { ramal } = await resposta.json();
+      saida.textContent = ramal ? "Seu ramal: " + ramal : "Nenhum ramal ativo está vinculado à sua conta.";
+    } catch (erro) {
+      if (erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
+    }
+  }
+
+  function abrir(botao) {
+    if (aberto === botao) return fechar();
+    fechar();
+    anterior = document.querySelector("#menu .active");
+    anterior?.classList.remove("active");
+    aberto = botao;
+    botao.setAttribute("aria-expanded", "true");
+    botao.classList.add("active");
+    if (botao === cadastro && !frame) {
+      frame = document.createElement("iframe");
+      frame.title = "Telefonia UserVoz · Administração";
+      frame.src = "/colaborador/telefonia-admin.html?embedded=1";
+      painel.append(frame);
+    }
+    if (frame) frame.hidden = botao !== cadastro;
+    status.hidden = botao !== atalho;
+    painel.hidden = false;
+    main.classList.add("telefonia-aberta");
+    if (matchMedia("(max-width: 780px)").matches) {
+      document.querySelector(".side")?.classList.remove("open");
+      document.getElementById("menuToggle")?.setAttribute("aria-expanded", "false");
+    }
+    if (botao === atalho) atualizarRamal();
+  }
+
+  for (const botao of botoes) {
+    botao.setAttribute("aria-controls", painel.id);
+    botao.setAttribute("aria-expanded", "false");
+    botao.addEventListener("click", () => abrir(botao));
+  }
+  document.addEventListener("click", evento => {
+    const outro = evento.target.closest("#menu button, #menu a, #rp-attendance-dock button, #rp-attendance-dock a");
+    if (outro && !botoes.includes(outro) && outro.id !== "contractsNav") fechar(false);
+    if (outro?.id === "contractsNav") fechar();
+  }, true);
+})();
