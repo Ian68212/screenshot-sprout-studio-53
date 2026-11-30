@@ -138,6 +138,21 @@ blingRouter.get("/consulta/:resource/:id",admin,wrap(async(req,res)=>{
  res.json(result);
 }));
 
+// Explicit, restricted contact mutation; no generic proxy.
+blingRouter.patch("/contatos/:id",admin,wrap(async(req,res)=>{
+ const id=req.params.id,body=req.body;
+ if(!/^\d{1,18}$/.test(id)||!body||typeof body!=="object"||Array.isArray(body))return res.sendStatus(400);
+ const fields=["nome","fantasia","email","telefone","celular"];
+ if(!Object.keys(body).length||Object.keys(body).some(k=>!fields.includes(k)||typeof body[k]!=="string"||body[k].length>250)||(Object.hasOwn(body,"nome")&&!body.nome.trim()))return res.status(400).json({erro:"Campos de contato inválidos."});
+ if(!configured())return res.sendStatus(503);
+ const token=await accessToken();
+ const response=await fetch("https://api.bling.com.br/Api/v3/contatos/"+id,{method:"PATCH",headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!response.ok){await response.body?.cancel();return res.status(response.status===429?429:502).json({erro:"Alteração não confirmada pelo Bling.",statusBling:response.status});}
+ await response.body?.cancel();
+ detailCache.delete("contatos/"+id);
+ await q("DELETE FROM rp_bling_read_cache WHERE cache_key=?",[hash("detail:contatos/"+id)]);
+ res.json({ok:true,id});
+}));
 const snapshotJobs=new Map();
 const snapshotFailures=new Map();
 const snapshotProgress=new Map();
