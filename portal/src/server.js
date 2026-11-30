@@ -1001,6 +1001,28 @@ r.post("/api/admin/ferramentas", exigir("admin.ferramentas"), wrap(async (req, r
     conexao?.release();
   }
 }));
+r.patch("/api/admin/ferramentas/:id", exigir("admin.ferramentas"), wrap(async (req,res) => {
+  await garantirColunaImagemFerramentas();
+  const id = Number(req.params.id);
+  const {nome,descricao,url,categoria,imagem_url,regras} = req.body || {};
+  if (!Number.isSafeInteger(id) || id<1 || typeof nome!=="string" || !nome.trim() || nome.trim().length>160 || typeof url!=="string" || url.length>500 || !/^(https:\/\/|\/(?!\/))/.test(url) || !["documentos","comunicados","treinamentos","ferramentas"].includes(categoria))
+    return res.status(400).json({erro:"Confira nome, link e categoria."});
+  if (imagem_url !== undefined && imagem_url !== null && !/^\/colaborador\/api\/site\/midias\/\d+\/arquivo$/.test(imagem_url)) return res.status(400).json({erro:"Imagem inválida."});
+  if (regras !== undefined && (!Array.isArray(regras) || !regras.length || regras.some(g=>!g || typeof g!=="object" || [g.setor_id,g.cargo_id].some(v=>v && (!Number.isSafeInteger(Number(v)) || Number(v)<1)) || (g.perfil && !PERFIS.includes(g.perfil))))) return res.status(400).json({erro:"Permissões inválidas."});
+  const cx=await pool.getConnection();
+  try {
+    await cx.beginTransaction();
+    const [[item]]=await cx.execute("SELECT * FROM ferramentas WHERE id=? FOR UPDATE",[id]);
+    if(!item){await cx.rollback();return res.status(404).json({erro:"Cadastro não encontrado."});}
+    await cx.execute("UPDATE ferramentas SET nome=?,descricao=?,url=?,categoria=?,imagem_url=? WHERE id=?",[nome.trim(),String(descricao||"").trim().slice(0,255)||null,url,categoria,imagem_url===undefined?item.imagem_url:imagem_url,id]);
+    if(regras!==undefined){
+      await cx.execute("DELETE FROM ferramenta_acessos WHERE ferramenta_id=?",[id]);
+      for(const g of regras) await cx.execute("INSERT INTO ferramenta_acessos (ferramenta_id,setor_id,cargo_id,perfil) VALUES (?,?,?,?)",[id,g.setor_id?Number(g.setor_id):null,g.cargo_id?Number(g.cargo_id):null,g.perfil||null]);
+    }
+    await cx.execute("INSERT INTO auditoria (usuario_id,acao,detalhe,ip) VALUES (?,?,?,?)",[req.usuario.id,"editou_ferramenta",String(id)+": "+nome,req.ip??null]);
+    await cx.commit();res.json({ok:true});
+  }catch(err){await cx.rollback();if(err.code==="ER_NO_REFERENCED_ROW_2")return res.status(400).json({erro:"Setor ou cargo inválido."});throw err;}finally{cx.release();}
+}));
 r.delete("/api/admin/ferramentas/:id", exigir("admin.ferramentas"), wrap(async (req, res) => {
   await garantirColunaImagemFerramentas();
   const id = Number(req.params.id);
