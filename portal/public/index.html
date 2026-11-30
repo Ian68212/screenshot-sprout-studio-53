@@ -106,36 +106,26 @@ button,input{font:inherit}
  .footer{font-size:11px;gap:10px;padding:0 16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
-/* O app instalado conserva a composição vertical original; o navegador usa o layout corporativo acima. */
-body[data-view="app"]{display:flex;align-items:center;justify-content:center;background:#03162d;overflow:hidden}
-body[data-view="app"] .browser-shell{display:block;position:relative;width:min(100vw,480px);height:auto;min-height:0;aspect-ratio:824/1600;max-height:100dvh;overflow:hidden;background-image:url("/colaborador/assets/login-original.jpeg");background-size:100% 100%;background-repeat:no-repeat;background-position:center}
-body[data-view="app"] .hero-panel,
-body[data-view="app"] .brand-lockup,
-body[data-view="app"] .welcome,
-body[data-view="app"] .back-link,
-body[data-view="app"] .benefits,
-body[data-view="app"] .footer,
-body[data-view="app"] .mobile-install{display:none!important}
-body[data-view="app"] .login-panel{position:absolute;inset:0;display:block;padding:0;background:transparent;min-height:0}
-body[data-view="app"] .login-form{position:absolute;inset:0;display:block}
-body[data-view="app"] .field{position:absolute;left:25.2%;width:65.8%;height:6.15%}
-body[data-view="app"] .field input{position:absolute;inset:0;width:100%;height:100%;padding:0 4px;border:1px solid transparent;border-radius:8px;background:transparent;color:#fff;font:500 clamp(14px,4.8vw,21px)/1.2 Inter,"Segoe UI",Arial,sans-serif;box-shadow:none}
-body[data-view="app"] .field input::placeholder{color:rgba(255,255,255,.68)}
-body[data-view="app"] .field input:focus{border-color:rgba(112,198,255,.9);background:rgba(0,20,42,.12)}
-body[data-view="app"] #email-field{top:36.45%}
-body[data-view="app"] #password-field{top:44.1%;width:55.5%}
-body[data-view="app"] .field-icon{display:none}
-body[data-view="app"] #toggle-password{position:absolute;top:44.1%;left:80.1%;right:auto;width:10.8%;height:6.1%;padding:0;transform:none;color:#fff}
-body[data-view="app"] #toggle-password svg{width:100%;height:100%;filter:drop-shadow(0 1px 2px #001)}
-body[data-view="app"] .erro{position:absolute;top:50.1%;left:13%;width:74%;min-height:0;color:#ffd0c8;text-align:center;font-size:clamp(10px,2.8vw,13px);text-shadow:0 1px 4px #001;pointer-events:none}
-body[data-view="app"] #submit{position:absolute;left:8.8%;top:52.35%;width:83.6%;height:6.35%;min-height:0;border-radius:30px;background:transparent;box-shadow:none;color:transparent}
-body[data-view="app"] #submit span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
-body[data-view="app"] #submit svg{display:none}
-body[data-view="app"] #forgot-password{position:absolute;left:20%;top:60.15%;width:60%;height:4.5%;padding:0;border:0;background:transparent;color:transparent;font-size:0}
-body[data-view="app"] .login-panel .mobile-install{display:none!important}
-@media(min-width:600px){
- body[data-view="app"] .browser-shell{width:min(calc(100dvh * .515),480px);max-height:calc(100dvh - 36px)}
-}
+/* Login do aplicativo com controles reais e rolagem quando o teclado abre. */
+body[data-view="app"]{display:block;background:#071a30;overflow:auto}
+body[data-view="app"] .browser-shell{display:grid;width:min(100%,480px);min-height:0;margin:0 auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;background:#071a30;overflow:visible}
+body[data-view="app"] .hero-panel{display:block;grid-area:2/1;aspect-ratio:1.65;background-image:linear-gradient(#071a30,transparent 35%),url("/colaborador/assets/login-original.jpeg");background-size:100% 100%,100% auto;background-position:center,bottom}
+body[data-view="app"] .login-panel{position:static;grid-area:1/1;display:block;padding:clamp(22px,6vw,36px);min-height:0;background:transparent;color:#fff}
+body[data-view="app"] .brand-lockup{justify-content:center;margin:0 0 22px}
+body[data-view="app"] .brand-lockup .brand-full-logo{display:block;width:min(100%,260px);height:100px;object-position:center}
+body[data-view="app"] .brand-mark,body[data-view="app"] .brand-copy,
+body[data-view="app"] .welcome,body[data-view="app"] .benefits,body[data-view="app"] .footer,
+body[data-view="app"] .mobile-install,body[data-view="app"] .back-link{display:none!important}
+body[data-view="app"] .login-form{grid-template-columns:minmax(0,1fr) 48px}
+body[data-view="app"] .login-form > *{grid-column:1/-1}
+body[data-view="app"] #password-field{grid-row:2}
+body[data-view="app"] #toggle-password{position:relative;inset:auto;transform:none;grid-column:2;grid-row:2;place-self:center;width:44px;height:44px;color:#e8f1fb}
+body[data-view="app"] .field input{min-width:0;color:#fff;background:#122b46;border-color:#456483;font-size:16px}
+body[data-view="app"] .field input::placeholder{color:#b9c9db}
+body[data-view="app"] .field-icon{color:#b9c9db}
+body[data-view="app"] .erro{color:#ffd0c8}
+body[data-view="app"] .erro:empty{display:none}
+body[data-view="app"] #forgot-password{color:#dcecff}
 #password-dialog{width:min(440px,calc(100% - 32px));max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:24px;background:#fff;color:#172b43}
 #password-dialog::backdrop{background:#132a45ab}
 #password-dialog input{display:block;width:100%;padding:9px;border:1px solid #a7b4c5;border-radius:6px}
