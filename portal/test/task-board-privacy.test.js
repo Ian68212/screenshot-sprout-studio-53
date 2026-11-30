@@ -141,12 +141,21 @@ test("board and attachment routes enforce project privacy before general grants"
  assert.deepEqual((await get("other")).state.tasks,[delegated]);
  assert.equal((await convert("owner","private")).status,200);
 
+ const taskTrash={trashId:"legacy-task-20",type:"task",task:delegated,deletedAt:new Date().toISOString()};
+ assert.equal((await put("admin",{...board,tasks:[],trash:[taskTrash]})).status,200);
+ assert.deepEqual((await get("owner")).state.trash,[taskTrash]);
+ assert.deepEqual((await get("other")).state.trash,[]);
+ assert.equal((await request("other","/attachments/20/2/download")).status,403);
+ assert.equal((await put("other",(await get("other")).state)).status,200);
+ assert.deepEqual(board.trash,[taskTrash]);
+ assert.equal((await put("admin",{...board,tasks:[delegated],trash:[]})).status,200);
+
  const project=board.projects.find(p=>p.id===10);
  const archived={...project,archivedAt:"2026-11-30"};
  assert.equal((await put("admin",{...board,projects:board.projects.map(p=>p.id===10?archived:p)})).status,200);
  assert.ok((await get("owner")).state.projects.some(p=>p.archivedAt));
  assert.ok(!(await get("other")).state.projects.some(p=>p.archivedAt));
- const entry={kind:"project",project:archived,tasks:[delegated],deletedAt:new Date().toISOString()};
+ const entry={type:"project",trashId:"legacy-project-10",project:archived,tasks:[delegated],deletedAt:new Date().toISOString()};
  assert.equal((await put("admin",{...board,projects:board.projects.filter(p=>p.id!==10),tasks:[],trash:[entry]})).status,200);
  assert.deepEqual((await get("owner")).state.trash,[entry]);
  assert.deepEqual((await get("other")).state.trash,[]);

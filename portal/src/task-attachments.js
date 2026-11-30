@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
-import { canReadProject, isPrivateProject } from "./task-board-privacy.js";
+import { canReadProject, findTaskInBoard, isPrivateProject } from "./task-board-privacy.js";
 import { taskPolicy } from "./access-profiles.js";
 import { uploadDriveFile, streamDriveFile, deleteDriveFile, startResumableDriveUpload, appendResumableDriveChunk } from "./drive-storage.js";
 
@@ -49,12 +49,10 @@ export async function taskDriveAttachments(taskIds, {includeLocal=false}={}) {
 async function access(req,taskId,action){
  const [board]=await q("SELECT state_json FROM rp_task_board WHERE id=1");
  if(!board)return false;
- const state=JSON.parse(board.state_json);
- const entry=state.trash.find(entry=>entry.tasks?.some(task=>String(task.id)===String(taskId)));
- const task=(entry?.tasks||state.tasks).find(t=>String(t.id)===String(taskId));
- if(!task)return false;
- const project=entry?.project||state.projects.find(p=>String(p.id)===String(task.projectId));
- if(!canReadProject(project,req.usuario)||entry&&action)return false;
+ const record=findTaskInBoard(JSON.parse(board.state_json),taskId);
+ if(!record)return false;
+ const {task,project,trashed}=record;
+ if(!canReadProject(project,req.usuario)||trashed&&action)return false;
  const owned=isPrivateProject(project)||Number(task.ownerId)===Number(req.usuario.id)||Number(task.createdById)===Number(req.usuario.id);
  if(!admin(req)&&!owned)return false;
  return !action||admin(req)||(await taskPolicy(req.usuario)).grants[action]===true;

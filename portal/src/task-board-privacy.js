@@ -8,13 +8,42 @@ export const isPrivateProject = project => project?.visibility === "private";
 export const canReadProject = (project, user) => Boolean(project) &&
  (!isPrivateProject(project) || user.perfil === "admin" || owner(project, user));
 
+const isProjectTrash = entry => (entry.kind ?? entry.type) === "project";
+const isTaskTrash = entry => (entry.kind ?? entry.type) === "task";
+
+function projectIndex(state) {
+ return new Map([...state.projects,...state.trash.filter(isProjectTrash).map(entry=>entry.project)]
+  .map(project=>[id(project.id),project]));
+}
+
+function canReadTrash(entry, projects, user) {
+ if (isProjectTrash(entry)) return canReadProject(entry.project,user);
+ if (!isTaskTrash(entry)) return false;
+ const project=projects.get(id(entry.task.projectId));
+ return project ? canReadProject(project,user) : user.perfil === "admin";
+}
+
+export function findTaskInBoard(state, taskId) {
+ let task=state.tasks.find(task=>id(task.id)===id(taskId));
+ const trashed=!task;
+ if (trashed) {
+  for (const entry of state.trash) {
+   if (isProjectTrash(entry)) task=entry.tasks.find(task=>id(task.id)===id(taskId));
+   if (isTaskTrash(entry) && id(entry.task.id)===id(taskId)) task=entry.task;
+   if (task) break;
+  }
+ }
+ return task && {task, project:projectIndex(state).get(id(task.projectId)), trashed};
+}
+
 export function visibleTaskBoard(state, user) {
+ const indexed = projectIndex(state);
  const projects = state.projects.filter(project => canReadProject(project, user));
  const projectIds = new Set(projects.map(project => id(project.id)));
  return {
   projects,
   tasks: state.tasks.filter(task => projectIds.has(id(task.projectId))),
-  trash: state.trash.filter(entry => entry.kind === "project" && canReadProject(entry.project, user))
+  trash: state.trash.filter(entry => canReadTrash(entry, indexed, user))
  };
 }
 
@@ -27,16 +56,20 @@ function indexBoard(state) {
   projects.set(id(project.id), project);
   return true;
  };
- const addTask = (task, project) => {
-  if (!validId(task?.id) || tasks.has(id(task.id)) || !project || id(task.projectId) !== id(project.id)) return false;
+ const addTask = (task, project, allowOrphan=false) => {
+  if (!validId(task?.id) || tasks.has(id(task.id)) || !validId(task.projectId) || (!project && !allowOrphan) || (project && id(task.projectId) !== id(project.id))) return false;
   tasks.set(id(task.id), task);
   return true;
  };
  if (!state.projects.every(addProject)) return null;
  if (!state.tasks.every(task => addTask(task, projects.get(id(task?.projectId))))) return null;
  for (const entry of state.trash) {
-  if (entry?.kind !== "project" || !Array.isArray(entry.tasks) || !addProject(entry.project) ||
-      !entry.tasks.every(task => addTask(task, entry.project))) return null;
+  if (!entry || (!isProjectTrash(entry) && !isTaskTrash(entry))) return null;
+  if (isProjectTrash(entry) && (!Array.isArray(entry.tasks) || !addProject(entry.project) ||
+      !entry.tasks.every(task => addTask(task, entry.project)))) return null;
+ }
+ for (const entry of state.trash.filter(isTaskTrash)) {
+  if (!addTask(entry.task,projects.get(id(entry.task?.projectId)),true)) return null;
  }
  return { projects, tasks };
 }
@@ -55,7 +88,7 @@ export function mergeTaskBoard(before, incoming, user) {
   if (hidden.has(key)) return blocked;
   const previous = prior.projects.get(key);
   if (!previous) {
-   if (!owner(project, user)) return blocked;
+   if (!owner(project, user) || [...prior.tasks.values()].some(task=>id(task.projectId)===key)) return blocked;
    continue;
   }
   if (!isDeepStrictEqual(previous.createdById, project.createdById) ||
@@ -68,8 +101,8 @@ export function mergeTaskBoard(before, incoming, user) {
  }
  for (const [key, task] of next.tasks) {
   const previous = prior.tasks.get(key);
-  if (!previous && retired.has(key)) return blocked;
-  if (previous && hidden.has(id(previous.projectId))) return blocked;
+  if (!previous && (retired.has(key) || !next.projects.has(id(task.projectId)))) return blocked;
+  if (previous && (hidden.has(id(previous.projectId)) || (!prior.projects.has(id(previous.projectId)) && user.perfil !== "admin"))) return blocked;
   const project = next.projects.get(id(task.projectId));
   if (previous && id(previous.projectId) !== id(task.projectId) &&
       (isPrivateProject(prior.projects.get(id(previous.projectId))) || isPrivateProject(project))) return blocked;
@@ -86,7 +119,7 @@ export function mergeTaskBoard(before, incoming, user) {
  // discard or replace tasks in the same save, including tasks in the trash.
  for (const [key, task] of prior.tasks) {
   if (visibilityChanges.has(id(task.projectId)) && !isDeepStrictEqual(task, next.tasks.get(key))) return blocked;
-  if (!hidden.has(id(task.projectId)) && !next.tasks.has(key)) retired.add(key);
+  if ((prior.projects.has(id(task.projectId)) ? !hidden.has(id(task.projectId)) : user.perfil === "admin") && !next.tasks.has(key)) retired.add(key);
  }
  return {
   newTasks: [...next.tasks.keys()].filter(key => !prior.tasks.has(key)),
@@ -95,7 +128,7 @@ export function mergeTaskBoard(before, incoming, user) {
    retiredTaskIds: [...retired],
    projects: [...incoming.projects, ...before.projects.filter(project => hidden.has(id(project.id)))],
    tasks: [...incoming.tasks, ...before.tasks.filter(task => hidden.has(id(task.projectId)))],
-   trash: [...incoming.trash, ...before.trash.filter(entry => hidden.has(id(entry.project.id)))]
+   trash: [...incoming.trash, ...before.trash.filter(entry => !canReadTrash(entry, prior.projects, user))]
   }
  };
 }
