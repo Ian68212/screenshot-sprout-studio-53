@@ -37,8 +37,15 @@
           <p role="status"></p>
           <p data-webphone-aviso></p>
         </div>
-        <div class="telefonia-teclado" data-webphone-embutido hidden></div>
+        <details data-painel-teclado hidden>
+          <summary>Teclado</summary>
+          <div class="telefonia-teclado" data-webphone-embutido hidden></div>
+        </details>
       </div>
+      <details data-lista-ramais hidden>
+        <summary>Ramais</summary>
+        <ul></ul>
+      </details>
     </div>`;
   main.append(painel);
 
@@ -105,6 +112,10 @@
     const links = status.querySelectorAll("[data-webphone]");
     const rotulo = status.querySelector("[data-ramal-label]");
     const teclado = status.querySelector("[data-webphone-embutido]");
+    const painelTeclado = status.querySelector("[data-painel-teclado]");
+    const listaRamais = status.querySelector("[data-lista-ramais]");
+    listaRamais.hidden = true;
+    painelTeclado.open = matchMedia("(max-width: 780px)").matches;
     rotulo.hidden = true;
     aviso.textContent = "";
     for (const link of links) link.hidden = true;
@@ -112,10 +123,17 @@
     try {
       const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
       if (!resposta.ok) throw new Error();
-      const { ramal, webphoneDisponivel, webphoneOrigem } = await resposta.json();
+      const { ramal, webphoneDisponivel, webphoneOrigem, ramais = [] } = await resposta.json();
       montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
       for (const link of links) link.hidden = !webphoneDisponivel;
       teclado.hidden = !webphoneDisponivel;
+      painelTeclado.hidden = !webphoneDisponivel;
+      listaRamais.querySelector("ul").replaceChildren(...ramais.map(({ numero, nome }) => {
+        const item = document.createElement("li");
+        item.textContent = numero + " · " + nome;
+        return item;
+      }));
+      listaRamais.hidden = !ramal;
       rotulo.hidden = !ramal;
       if (ramal) aviso.textContent = webphoneDisponivel
         ? "Digite um número ou ramal no discador. Permita o acesso ao microfone se o navegador solicitar."
