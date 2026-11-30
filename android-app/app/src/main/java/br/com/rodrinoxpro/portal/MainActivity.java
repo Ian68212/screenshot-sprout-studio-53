@@ -164,9 +164,18 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         Uri origin = request.getOrigin();
                         String host = origin == null ? null : origin.getHost();
+                        String currentUrl = webView == null ? null : webView.getUrl();
+                        Uri page = currentUrl == null ? Uri.EMPTY : Uri.parse(currentUrl);
+                        boolean embeddedWebphone = "suite.uservoz.com.br".equalsIgnoreCase(host)
+                            && (origin.getPort() == -1 || origin.getPort() == 443)
+                            && "https".equalsIgnoreCase(page.getScheme())
+                            && "rodrinoxpro.com.br".equalsIgnoreCase(page.getHost())
+                            && (page.getPort() == -1 || page.getPort() == 443)
+                            && page.getPath() != null && page.getPath().startsWith("/colaborador/");
+                        boolean portalOrigin = host != null && (host.equals("rodrinoxpro.com.br")
+                            || host.endsWith(".rodrinoxpro.com.br"));
                         if (origin == null || !"https".equalsIgnoreCase(origin.getScheme())
-                            || host == null || !(host.equals("rodrinoxpro.com.br")
-                            || host.endsWith(".rodrinoxpro.com.br"))) {
+                            || !(portalOrigin || embeddedWebphone)) {
                             request.deny();
                             return;
                         }
