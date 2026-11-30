@@ -106,3 +106,17 @@ main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
   .telefonia-status { padding-inline: 12px; }
   .telefonia-teclado { padding: 0; }
 }
+
+.telefonia-opcoes { position: relative; }
+.telefonia-opcoes summary { list-style: none; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #8494bb65; border-radius: 12px; cursor: pointer; font-size: 1.5rem; }
+.telefonia-opcoes summary::-webkit-details-marker { display: none; }
+.telefonia-menu { position: absolute; z-index: 2; top: calc(100% + 8px); right: 0; display: grid; gap: 4px; width: max-content; padding: 6px; border: 1px solid #53688c; border-radius: 12px; background: #172b47; box-shadow: 0 8px 20px #06112288; }
+.telefonia-menu button { padding: 10px 13px; border: 0; border-radius: 8px; background: transparent; color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.telefonia-menu button:hover, .telefonia-menu button:focus-visible { background: #dbcaff25; }
+@media (max-width: 780px) {
+  .telefonia-status:not([hidden]) { position: fixed; inset: 0; z-index: 9200; width: 100%; max-width: none; margin: 0; padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)); border: 0; border-radius: 0; overflow: auto; overscroll-behavior: contain; }
+  .telefonia-cabecalho { flex-wrap: nowrap; padding-bottom: 12px; }
+  .telefonia-corpo { display: grid; gap: 12px; padding-top: 12px; }
+  .telefonia-corpo:has(.telefonia-teclado:not([hidden])) .telefonia-ramal { display: none; }
+  .telefonia-teclado { padding: 0; border: 0; background: transparent; }
+}
