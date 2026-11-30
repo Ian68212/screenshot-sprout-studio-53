@@ -177,7 +177,10 @@ async function buildFinanceSnapshot(resource,from,to,k){
  let done=0;
  for(const row of [...rows.values()].sort((a,b)=>Number(Number(b.situacao)===1)-Number(Number(a.situacao)===1)||String(a.vencimento).localeCompare(String(b.vencimento)))){
   const detail=await cachedDetail(resource,String(row.id));if(!detail.data){if(detail.status===429)throw Error("rate_limit");continue;}
+  // Preserve current list status and due date: detail cache can predate the list.
+  const current={situacao:row.situacao,vencimento:row.vencimento,valor:row.valor,saldo:row.saldo};
   Object.assign(row,detail.data);
+  for(const [field,value] of Object.entries(current))if(value!==undefined&&value!==null)row[field]=value;
   for(const [field,type] of [["contato","contatos"],["formaPagamento","formas"]]){
    const v=row[field],id=String(v?.id??v??"");
    if(!/^\d{1,18}$/.test(id)||id==="0"||v?.nome||v?.descricao)continue;
@@ -194,7 +197,7 @@ async function buildFinanceSnapshot(resource,from,to,k){
 blingRouter.get("/financeiro/:resource/snapshot",admin,wrap(async(req,res)=>{
  const {resource}=req.params,{from,to}=req.query;
  if(!["pagar","receber"].includes(resource)||typeof from!=="string"||typeof to!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to)return res.sendStatus(400);
- const k="finance:"+resource+":"+from+":"+to;
+ const k="finance:v2:"+resource+":"+from+":"+to;
  await q("INSERT INTO rp_bling_finance_schedule(resource,date_from,date_to,last_requested) VALUES(?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE last_requested=UTC_TIMESTAMP()",[resource,from,to]);
  const stored=await readStored(k);
  let job=snapshotJobs.get(k);
@@ -211,7 +214,7 @@ async function refreshScheduledFinance(){
  const schedules=await q("SELECT resource,date_from,date_to FROM rp_bling_finance_schedule WHERE last_requested>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY) ORDER BY last_requested DESC LIMIT 12");
  for(const item of schedules){
   if(snapshotJobs.size)return;
-  const {resource,date_from:from,date_to:to}=item,k="finance:"+resource+":"+from+":"+to;
+  const {resource,date_from:from,date_to:to}=item,k="finance:v2:"+resource+":"+from+":"+to;
   if(!["pagar","receber"].includes(resource))continue;
   const stored=await readStored(k);
   if(snapshotJobs.size)return;
