@@ -74,6 +74,16 @@ async function saveStored(k,value,seconds){
  await q("INSERT INTO rp_bling_read_cache(cache_key,payload,expires_at) VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),expires_at=VALUES(expires_at)",[hash(k),encrypt(value),seconds]);
 }
 const resources=Object.freeze({formas:"formas-pagamentos",contatos:"contatos",produtos:"produtos",estoques:"estoques/saldos",notas:"nfe",vendas:"pedidos/vendas",compras:"pedidos/compras",receber:"contas/receber",pagar:"contas/pagar"});
+// Live read-only authentication probe; never exposes credentials or business records.
+blingRouter.get("/diagnostico",admin,wrap(async(req,res)=>{
+ if(!configured())return res.status(503).json({configured:false,connected:false});
+ let token;
+ try{token=await accessToken()}catch{return res.status(503).json({configured:true,connected:false,stage:"oauth"})}
+ const started=Date.now();
+ const response=await fetch("https://api.bling.com.br/Api/v3/contatos?pagina=1&limite=1",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
+ await response.body?.cancel();
+ res.status(response.ok?200:502).json({configured:true,connected:response.ok,stage:"api",statusBling:response.status,elapsedMs:Date.now()-started,mode:"read-only"});
+}));
 blingRouter.get("/consulta/:resource",admin,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({erro:"Configuração incompleta."});
  if(!Object.hasOwn(resources,req.params.resource))return res.sendStatus(404);
