@@ -92,7 +92,9 @@
     if (evento.data === "abrir") altura = 480;
     else if (evento.data === "fechar" || evento.data === "close") altura = 48;
     else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
-    if (Number.isFinite(altura) && altura > 0) webphone.style.height = Math.min(1000, Math.max(48, altura)) + "px";
+    if (!Number.isFinite(altura) || altura <= 0) return;
+    webphone.toggleAttribute("data-expandido", altura > 60);
+    webphone.style.height = Math.min(1000, Math.max(48, altura)) + "px";
   });
 
   async function atualizarRamal() {
