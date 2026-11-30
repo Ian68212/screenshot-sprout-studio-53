@@ -39,7 +39,7 @@ blingRouter.get("/callback",admin,wrap(async(req,res)=>{
  const data=await response.json();
  if(!response.ok||!data.access_token||!data.refresh_token)return res.status(502).json({erro:"Autorização Bling não concluída."});
  await q("INSERT INTO rp_bling_tokens(id,token_enc,connected_by) VALUES(1,?,?) ON DUPLICATE KEY UPDATE token_enc=VALUES(token_enc),connected_by=VALUES(connected_by)",[encrypt({...data,received_at:Date.now()}),req.usuario.id]);
- await q("DELETE FROM rp_bling_read_cache");await q("DELETE FROM rp_bling_finance_schedule");detailCache.clear();
+ await q("DELETE FROM rp_bling_read_cache");await q("DELETE FROM rp_bling_finance_schedule");detailCache.clear();snapshotProgress.clear();snapshotFailures.clear();
  res.type("text/plain").send("Autorização Bling armazenada. Sincronização ainda não ativada.");
 }));
 
@@ -114,7 +114,7 @@ async function cachedDetail(resource,id){
  const cacheKey=resource+"/"+id, cached=detailCache.get(cacheKey);
  if(cached&&cached.until>Date.now())return cached.data;
  if(detailPending.has(cacheKey))return detailPending.get(cacheKey);
- const stored=await readStored("detail:"+cacheKey);if(stored)return stored;
+ const stored=await readStored("detail:"+cacheKey);if(stored){detailCache.set(cacheKey,{data:stored,until:Date.now()+60000});if(detailCache.size>2000)detailCache.delete(detailCache.keys().next().value);return stored;}
  if(detailPending.has(cacheKey))return detailPending.get(cacheKey);
  const task=detailQueue.then(async()=>{
   const token=await accessToken();
@@ -182,7 +182,7 @@ blingRouter.get("/financeiro/:resource/snapshot",admin,wrap(async(req,res)=>{
  const stored=await readStored(k);
  let job=snapshotJobs.get(k);
  if((!stored||Date.now()-stored.updatedAt>300000)&&!job&&snapshotJobs.size<1&&(!snapshotFailures.has(k)||Date.now()-snapshotFailures.get(k)>60000)){
-  job=buildFinanceSnapshot(resource,from,to,k).then(()=>snapshotFailures.delete(k)).catch(()=>{snapshotFailures.set(k,Date.now());if(snapshotFailures.size>100)snapshotFailures.delete(snapshotFailures.keys().next().value)}).finally(()=>{snapshotJobs.delete(k);snapshotProgress.delete(k)});snapshotJobs.set(k,job);
+  job=buildFinanceSnapshot(resource,from,to,k).then(()=>snapshotFailures.delete(k)).catch(()=>{snapshotFailures.set(k,Date.now());if(snapshotFailures.size>100)snapshotFailures.delete(snapshotFailures.keys().next().value)}).finally(()=>{snapshotJobs.delete(k);if(!snapshotFailures.has(k))snapshotProgress.delete(k);else if(snapshotProgress.size>12)snapshotProgress.delete(snapshotProgress.keys().next().value)});snapshotJobs.set(k,job);
  }
  res.json({data:stored?.data??null,updatedAt:stored?.updatedAt??null,partial:stored?null:snapshotProgress.get(k)??null,refreshing:!!job,failed:snapshotFailures.has(k)&&!job});
 }));
@@ -200,7 +200,7 @@ async function refreshScheduledFinance(){
   if(snapshotJobs.size)return;
   if(stored&&Date.now()-stored.updatedAt<1800000)continue;
   if(snapshotFailures.has(k)&&Date.now()-snapshotFailures.get(k)<120000)continue;
-  const job=buildFinanceSnapshot(resource,from,to,k).then(()=>snapshotFailures.delete(k)).catch(()=>snapshotFailures.set(k,Date.now())).finally(()=>{snapshotJobs.delete(k);snapshotProgress.delete(k)});
+  const job=buildFinanceSnapshot(resource,from,to,k).then(()=>snapshotFailures.delete(k)).catch(()=>snapshotFailures.set(k,Date.now())).finally(()=>{snapshotJobs.delete(k);if(!snapshotFailures.has(k))snapshotProgress.delete(k);else if(snapshotProgress.size>12)snapshotProgress.delete(snapshotProgress.keys().next().value)});
   snapshotJobs.set(k,job);return;
  }
 }
