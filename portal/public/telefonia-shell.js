@@ -1,13 +1,14 @@
 (() => {
   const dock = document.querySelector("#sidebarAttendance #rp-attendance-dock");
   const main = document.querySelector("main");
-  if (!dock || !main) return;
+  if (!main) return;
 
   const atalho = document.createElement("button");
   atalho.type = "button";
   atalho.className = "telefonia-atalho";
   atalho.innerHTML = '<span class="rp-dock-icon" aria-hidden="true">☎</span><span>Ligação telefônica</span>';
-  dock.append(atalho);
+  if (dock) dock.append(atalho);
+  else document.getElementById("sidebarAttendance")?.append(atalho);
 
   const cadastro = document.getElementById("telefoniaAdminNav");
   const painel = document.createElement("section");
