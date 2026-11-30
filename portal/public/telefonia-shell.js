@@ -15,7 +15,24 @@
   painel.className = "telefonia-conteudo";
   painel.id = "telefonia-conteudo";
   painel.hidden = true;
-  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p data-webphone-aviso></p><a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a><div data-webphone-embutido></div></div>';
+  painel.innerHTML = `
+    <div class="telefonia-status" hidden>
+      <header class="telefonia-cabecalho">
+        <div class="telefonia-titulo">
+          <span class="telefonia-icone" aria-hidden="true">☎</span>
+          <h2>Ligação telefônica</h2>
+        </div>
+        <a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba <span aria-hidden="true">↗</span></a>
+      </header>
+      <div class="telefonia-corpo">
+        <div class="telefonia-ramal">
+          <p data-ramal-label hidden>Seu ramal</p>
+          <p role="status"></p>
+          <p data-webphone-aviso></p>
+        </div>
+        <div class="telefonia-teclado" data-webphone-embutido hidden></div>
+      </div>
+    </div>`;
   main.append(painel);
 
   const status = painel.querySelector(".telefonia-status");
@@ -74,6 +91,9 @@
     const saida = status.querySelector("[role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
     const link = status.querySelector("[data-webphone]");
+    const rotulo = status.querySelector("[data-ramal-label]");
+    const teclado = status.querySelector("[data-webphone-embutido]");
+    rotulo.hidden = true;
     aviso.textContent = "";
     link.hidden = true;
     saida.textContent = "Consultando seu ramal…";
@@ -83,10 +103,12 @@
       const { ramal, webphoneDisponivel, webphoneOrigem } = await resposta.json();
       montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
       link.hidden = !webphoneDisponivel;
+      teclado.hidden = !webphoneDisponivel;
+      rotulo.hidden = !ramal;
       if (ramal) aviso.textContent = webphoneDisponivel
-        ? "Use o discador abaixo ou abra em outra aba."
+        ? "Digite um número ou ramal no discador. Permita o acesso ao microfone se o navegador solicitar."
         : "O discador web ainda não está configurado para este ramal.";
-      saida.textContent = ramal ? "Seu ramal: " + ramal : "Nenhum ramal ativo está vinculado à sua conta.";
+      saida.textContent = ramal || "Nenhum ramal ativo está vinculado à sua conta.";
     } catch (erro) {
       if (erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
     }
