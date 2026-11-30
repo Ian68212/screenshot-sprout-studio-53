@@ -112,7 +112,8 @@ body[data-view="app"] .browser-shell{display:grid;width:min(100%,480px);min-heig
 body[data-view="app"] .hero-panel{display:block;grid-area:2/1;aspect-ratio:1.65;background-image:linear-gradient(#071a30,transparent 35%),url("/colaborador/assets/login-original.jpeg");background-size:100% 100%,100% auto;background-position:center,bottom}
 body[data-view="app"] .login-panel{position:static;grid-area:1/1;display:block;padding:clamp(22px,6vw,36px);min-height:0;background:transparent;color:#fff}
 body[data-view="app"] .brand-lockup{justify-content:center;margin:0 0 22px}
-body[data-view="app"] .brand-lockup .brand-full-logo{display:block;width:min(100%,260px);height:100px;object-position:center}
+.app-login-logo{display:none}
+body[data-view="app"] .brand-lockup .app-login-logo{display:block;width:min(100%,260px);height:100px;object-position:center}
 body[data-view="app"] .brand-mark,body[data-view="app"] .brand-copy,
 body[data-view="app"] .welcome,body[data-view="app"] .benefits,body[data-view="app"] .footer,
 body[data-view="app"] .mobile-install,body[data-view="app"] .back-link{display:none!important}
@@ -138,6 +139,7 @@ body[data-view="app"] #forgot-password{color:#dcecff}
   <section class="hero-panel" aria-label="Fachada da Rodrinox Pro"></section>
   <main class="login-panel">
     <div class="brand-lockup" id="login-brand" aria-label="Rodrinox Pro">
+      <img class="app-login-logo" src="/colaborador/assets/logo-horizontal-oficial-colorida.png" alt="Rodrinoxpro">
       <img class="brand-mark" src="/colaborador/assets/app-icon-original.jpeg" alt="">
       <div class="brand-copy">
         <div class="brand-name">Rodrinox<span>pro</span></div>
