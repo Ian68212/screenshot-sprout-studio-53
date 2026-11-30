@@ -49,7 +49,53 @@ async function carregar() {
   const { setores, cargos } = await api("admin/estrutura");
   document.querySelectorAll(".selSetor").forEach((s) => (s.innerHTML = opts(setores, "Qualquer / nenhum")));
   document.querySelectorAll(".selCargo").forEach((s) => (s.innerHTML = opts(cargos, "Qualquer / nenhum")));
-  lista.textContent = `Setores: ${setores.map((s) => s.nome).join(", ") || "—"} | Cargos: ${cargos.map((c) => c.nome).join(", ") || "—"}`;
+  lista.replaceChildren();
+  for (const [tipo, titulo, itens] of [["setores", "Setores cadastrados", setores], ["cargos", "Cargos cadastrados", cargos]]) {
+    const grupo = document.createElement("div");
+    grupo.style.marginTop = "1rem";
+    const cabecalho = document.createElement("strong");
+    cabecalho.textContent = titulo;
+    grupo.append(cabecalho);
+    for (const item of itens) {
+      const linha = document.createElement("div");
+      linha.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #dce3eb";
+      const nome = document.createElement("span");
+      nome.textContent = item.nome;
+      const botao = document.createElement("button");
+      botao.type = "button";
+      botao.className = "sec";
+      botao.textContent = "✎ Editar";
+      botao.setAttribute("aria-label", "Editar " + item.nome);
+      botao.addEventListener("click", () => {
+        const dialogo = document.createElement("dialog");
+        dialogo.style.cssText = "width:min(420px,90vw);border:1px solid #dce3eb;border-radius:12px;padding:20px";
+        dialogo.innerHTML = '<form><h3>Editar nome</h3><label>Novo nome<input name="nome" required maxlength="120"></label><p role="alert"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit">Salvar alteração</button><button type="button" class="sec">Cancelar</button></div></form>';
+        const formulario = dialogo.querySelector("form");
+        formulario.elements.nome.value = item.nome;
+        const salvar = formulario.querySelector("[type=submit]");
+        formulario.querySelector("[type=button]").onclick = () => dialogo.close();
+        dialogo.addEventListener("close", () => dialogo.remove(), {once:true});
+        formulario.addEventListener("submit", async e => {
+          e.preventDefault();
+          salvar.disabled = true;
+          try {
+            await api("admin/" + tipo + "/" + encodeURIComponent(item.id), {method:"PATCH",body:{nome:formulario.elements.nome.value.trim()}});
+            dialogo.close();
+            try { await carregar(); } catch (err) { alert("Nome salvo. Atualize a página: " + err.message); }
+          } catch (err) {
+            formulario.querySelector("[role=alert]").textContent = err.message;
+            salvar.disabled = false;
+          }
+        });
+        document.body.append(dialogo);
+        dialogo.showModal();
+        formulario.elements.nome.focus();
+      });
+      linha.append(nome, botao);
+      grupo.append(linha);
+    }
+    lista.append(grupo);
+  }
   const us = await api("admin/usuarios");
   tu.innerHTML = us.map((u) => `<tr data-autenticacao="${u.email ? "corporativo" : "interno"}"><td>${u.foto_url ? `<img src="${esc(u.foto_url)}?v=${Date.now()}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:50%">` : `<span style="display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#eaf2f8;color:#173b58;font-weight:700">${esc((u.nome||"R").split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase())}</span>`}</td><td>${esc(u.nome)}</td><td>${esc(u.email || u.username)}<br><small>${u.email ? "Acesso corporativo" : "Acesso interno"}</small></td><td>${esc(u.perfil)}</td><td>${esc(u.setor || "—")}</td><td>${esc(u.cargo || "—")}</td>
     <td>${u.ativo ? "Ativo" : "Inativo"}</td><td class="acoes-usuario">
