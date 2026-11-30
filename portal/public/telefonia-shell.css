@@ -128,3 +128,15 @@ main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
     min-height: 540px;
   }
 }
+
+.telefonia-browser { display: none; }
+@media (max-width: 780px) {
+  .telefonia-status .telefonia-browser:not([hidden]) {
+    display: block;
+    margin-top: 12px;
+    background: #dbcaff;
+    color: #362251;
+    font-weight: 700;
+    text-align: center;
+  }
+}
