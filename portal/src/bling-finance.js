@@ -187,3 +187,16 @@ export function reuseClosedFinanceDetails(listRow, previous) {
   const contact = listRow.contato?.nome ? listRow.contato : previous.contato;
   Object.assign(listRow, { ...previous, ...listRow, contato: contact });
 }
+
+
+export function financeCsv(rows, kind) {
+  const columns = kind === "conciliacao"
+    ? ["id", "contato", "historico", "numeroDocumento", "vencimento", "situacao", "valor", "saldo", "formaPagamento", "portador"]
+    : ["id", "contato", "historico", "formaPagamento", "numeroIdentificacao", "numeroDocumento", "vencimento", "valor", "situacao"];
+  const safe = value => {
+    let text = String(value == null ? "" : typeof value === "object" ? value.nome ?? value.descricao ?? value.id ?? "" : value);
+    if (/^\s*[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  };
+  return "\uFEFF" + [columns.join(";"), ...rows.map(row => columns.map(key => safe(row[key])).join(";"))].join("\r\n");
+}

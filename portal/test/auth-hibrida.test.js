@@ -20,9 +20,9 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   });
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port + "/colaborador/";
-  const chamar = (url, { cookie, method = "GET", body } = {}) => fetch(base + url, {
+  const chamar = (url, { cookie, method = "GET", body, origin } = {}) => fetch(base + url, {
     method, redirect: "manual", headers: {
-      "X-Portal": "1", "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}),
+      "X-Portal": "1", "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}),
     }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const cookieDe = (response) => response.headers.get("set-cookie")?.split(";")[0];
@@ -72,6 +72,20 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   assert.equal((await chamar("api/email-corporativo/minhas", { cookie: interno })).status, 403);
   assert.equal((await chamar("oficial/email-corporativo.html", { cookie: interno })).status, 403);
   assert.equal((await chamar("painel/oficial/", { cookie: interno })).status, 403);
+
+  // Conferir as autorizações reais sem enviar operações ao ERP.
+  const bling = (route, options = {}) => chamar("api/bling/" + route, { cookie: interno, ...options });
+  const grant = botoes => chamar("api/menu/regras", { cookie: adminCookie, method: "PUT",
+    body: { escopo: "usuario", alvo: String(id), botoes } });
+  assert.deepEqual((await (await bling("acessos")).json()).resources, []);
+  assert.equal((await bling("consulta/pagar")).status, 403);
+  assert.equal((await grant({ "bling.financeiro.ver": true })).status, 200);
+  assert.ok((await (await bling("acessos")).json()).resources.includes("pagar"));
+  assert.equal((await bling("cadastros-oficiais/colaboradores")).status, 403);
+  assert.equal((await bling("financeiro/pagar/exportar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 403);
+  assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 403);
+  assert.equal((await grant({ "bling.financeiro.baixar": true })).status, 200);
+  assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 400);
 
   const editar = (body) => chamar("api/admin/usuarios/" + id, { method: "PATCH", cookie: adminCookie, body });
   assert.equal((await editar({ senha: provisoria })).status, 200);

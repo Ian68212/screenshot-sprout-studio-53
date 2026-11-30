@@ -62,8 +62,9 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
     res.json({ ok: true, id: record, borderoId: isBlingId(borderoId) ? String(borderoId) : null, warning });
   }
 
-  function route(handler, { write: mutation = false, item = true } = {}) {
+  function route(handler, { action = "ver", item = true } = {}) {
     return guard(async (req, res) => {
+      const mutation = req.method !== "GET";
       const { resource, id } = req.params;
       if (!isFinanceResource(resource) || (item && !isBlingId(id))) return res.sendStatus(400);
       if (mutation && (!req.is("application/json") || req.get("origin") !== "https://rodrinoxpro.com.br")) {
@@ -71,14 +72,14 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
       }
       if (!mutation || !item) return handler(req, res);
       return lock(resource + "/" + id, () => handler(req, res), res);
-    });
+    }, action);
   }
 
   router.post("/financeiro/:resource/incluir", route((req, res) => {
     const body = createFinancePayload(req.body);
     if (!body) return res.status(400).json({ erro: "Confira o contato, o vencimento, o valor e os demais campos." });
     return write(req, res, { path: accountPath(req.params.resource), method: "POST", body, operation: "POST" });
-  }, { write: true, item: false }));
+  }, { action: "incluir", item: false }));
 
   router.get("/financeiro/:resource/:id/editar", route(async (req, res) => {
     const row = await lookup(res, accountPath(req.params.resource, req.params.id));
@@ -91,7 +92,7 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
       vencimento, valor, historico, numeroDocumento,
       categoria: categoria?.id, portador: (portador ?? contaContabil)?.id, formaPagamento: formaPagamento?.id,
     } });
-  }));
+  }, { action: "editar" }));
 
   router.put("/financeiro/:resource/:id", route(async (req, res) => {
     const { resource, id } = req.params;
@@ -106,7 +107,7 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
     const body = editFinancePayload(row, changes);
     if (!body) return res.status(400).json({ erro: "Conta ou campos inválidos para edição." });
     return write(req, res, { path, id, method: "PUT", body, operation: "EDICAO", fields: Object.keys(changes) });
-  }, { write: true }));
+  }, { action: "editar" }));
 
   router.post("/financeiro/:resource/:id/baixar", route(async (req, res) => {
     const { resource, id } = req.params;
@@ -120,7 +121,7 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
       return res.status(409).json({ erro: "O saldo mudou, está indisponível ou a conta não pode ser baixada. Atualize a consulta." });
     }
     return write(req, res, { path: path + "/baixar", id, method: "POST", body, operation: "BAIXA" });
-  }, { write: true }));
+  }, { action: "baixar" }));
 
   router.delete("/financeiro/:resource/:id", route(async (req, res) => {
     const { resource, id } = req.params;
@@ -133,7 +134,7 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
       return res.status(409).json({ erro: "Exclusão permitida somente para conta em aberto com saldo integral." });
     }
     return write(req, res, { path, id, method: "DELETE", operation: "EXCLUSAO" });
-  }, { write: true }));
+  }, { action: "excluir" }));
 
   async function paymentEvidence(req, res) {
     const { resource, id, borderoId } = req.params;
@@ -186,5 +187,5 @@ export function mountBlingFinance(router, { guard, request, lock, audit, invalid
       path: "borderos/" + req.params.borderoId, id: req.params.id, method: "DELETE", operation: "ESTORNO",
       fields: ["bordero:" + req.params.borderoId],
     });
-  }, { write: true }));
+  }, { action: "estornar" }));
 }

@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
+import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
 export const MENU_KEYS = Object.freeze(["documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
+const CONFIG_KEYS = [...MENU_KEYS, ...Object.keys(BLING_PERMISSIONS)];
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const SCOPES = new Set(["perfil","setor","cargo","usuario"]);
 const router = Router();
@@ -46,6 +48,11 @@ export function resolve(u, rows) {
   visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
   return visible;
 }
+export async function resolverAcessoBling(usuario) {
+  await schema();
+  const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao LIKE 'bling.%'");
+  return blingAccess(usuario, rules);
+}
 export async function podeAcessarEmail(usuario) {
   if (!usuario?.email) return false;
   await schema();
@@ -71,11 +78,11 @@ export async function exigirAtendimento(req,res,next) {
   catch(e) { next(e); }
 }
 router.get("/minhas", exigir("painel"), async (req,res,next) => {
-  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); res.set("Cache-Control","no-store").json({ inicio:true, botoes:resolve(req.usuario,rows) }); }
+  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;res.set("Cache-Control","no-store").json({ inicio:true, botoes }); }
   catch(e) { next(e); }
 });
 router.get("/regras", exigir("admin.usuarios"), async (_req,res,next) => {
-  try { await schema(); res.set("Cache-Control","no-store").json({ botoes:MENU_KEYS, regras:await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes ORDER BY escopo,alvo,botao") }); }
+  try { await schema(); res.set("Cache-Control","no-store").json({ botoes:CONFIG_KEYS, rotulos:BLING_PERMISSIONS, regras:await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes ORDER BY escopo,alvo,botao") }); }
   catch(e) { next(e); }
 });
 router.put("/regras", exigir("admin.usuarios"), async (req,res,next) => {
@@ -89,7 +96,7 @@ router.put("/regras", exigir("admin.usuarios"), async (req,res,next) => {
       return res.status(400).json({ erro:"Identificador inválido." });
     
     const keys = Object.keys(botoes);
-    if (!keys.length || keys.some(k => !MENU_KEYS.includes(k) || k === "admin.permissoes" && botoes[k] === false || (botoes[k] !== true && botoes[k] !== false && botoes[k] !== null)))
+    if (!keys.length || keys.some(k => !CONFIG_KEYS.includes(k) || k === "admin.permissoes" && botoes[k] === false || (botoes[k] !== true && botoes[k] !== false && botoes[k] !== null)))
       return res.status(400).json({ erro:"Envie somente botões válidos com true, false ou null (herdar)." });
     if (escopo === "usuario") {
       const [u] = await q("SELECT id,perfil FROM usuarios WHERE id=?", [Number(alvo)]);

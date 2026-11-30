@@ -73,6 +73,7 @@ jobs:
       - name: Validar sintaxe da integração Bling
         run: |
           node --check src/bling-oauth.js
+          node --check src/bling-access.js
           node --check src/bling-client.js
           node --check src/bling-finance.js
           node --check src/bling-finance-routes.js

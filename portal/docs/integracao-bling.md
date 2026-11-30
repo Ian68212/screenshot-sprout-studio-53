@@ -23,7 +23,7 @@ O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento,
 | Financeiro | Conciliação | Listagem e saldos dos títulos em aberto | Compara sincronização local com leitura ao vivo por ID, vencimento, situação, valor original e saldo. |
 | Financeiro | Caixas e bancos | Consulta oficial de caixas | Relatório de créditos, débitos e movimento líquido por conta. Saldo de fechamento e projeções pendentes. |
 | Financeiro | Remessas CNAB, conta digital, DAS MEI, GNRE/DARE-SP e espaço do contador | A referência consultada não lista endpoints equivalentes | Itens sem ação ativa. Boletos e remessas logísticas cobrem outros fluxos. |
-| Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Acesso de administrador validado no servidor. A tela Situação da integração apresenta autorização, escopos informados pelo Bling, sincronizações, quantidade de vínculos e auditoria recente. Delegação por operação, filas e webhooks pendentes. |
+| Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Consultas, escritas e exportação têm permissões por perfil, setor, cargo ou usuário. Todas as concessões começam desabilitadas para colaboradores e gestores. O servidor confere a regra efetiva. A tela Situação da integração apresenta autorização, escopos informados pelo Bling, sincronizações, quantidade de vínculos e auditoria recente. Filas e webhooks pendentes. |
 
 ## Dados, testes e recuperação
 

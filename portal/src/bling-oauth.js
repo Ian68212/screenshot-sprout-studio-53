@@ -2,8 +2,10 @@ import { Router } from "express";
 import crypto from "node:crypto";
 import { q, pool, transaction, auditar } from "./db.js";
 import { exigir } from "./auth.js";
+import { resolverAcessoBling } from "./menu-permissoes.js";
+import { blingResourcePermission } from "./bling-access.js";
 import { createBlingClient } from "./bling-client.js";
-import { cents, compareFinanceRows, isBlingId, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance, reuseClosedFinanceDetails } from "./bling-finance.js";
+import { cents, compareFinanceRows, isBlingId, financeCsv, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance, reuseClosedFinanceDetails } from "./bling-finance.js";
 import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
@@ -16,6 +18,31 @@ blingRouter.use((req, res, next) => {
   if (req.usuario?.senha_provisoria) return res.status(403).json({ erro: "Atualize sua senha para acessar a integração." });
   next();
 });
+function guardBling(...required) {
+  return async (req, res, next) => {
+    if (!req.usuario) return res.status(401).json({ erro: "Não autenticado." });
+    if (!req.usuario.ativo) return res.sendStatus(403);
+    try {
+      const access = await resolverAcessoBling(req.usuario);
+      if (!required.every(key => access.permissions[key] === true)) {
+        return res.status(403).json({ erro: "Você não tem permissão para esta operação do ERP." });
+      }
+      req.blingAccess = access;
+      next();
+    } catch {
+      res.status(503).json({ erro: "Não foi possível validar as permissões do ERP." });
+    }
+  };
+}
+
+function guardBlingResource(req, res, next) {
+  const permission = blingResourcePermission(req.params.resource);
+  if (!permission) return res.sendStatus(404);
+  return guardBling(permission)(req, res, next);
+}
+
+blingRouter.get("/acessos", guardBling(), (req, res) => res.json(req.blingAccess));
+
 const configured=()=>!!(process.env.BLING_CLIENT_ID && process.env.BLING_CLIENT_SECRET && process.env.BLING_REDIRECT_URI && process.env.BLING_TOKEN_KEY);
 const hash=s=>crypto.createHash("sha256").update(s).digest("hex");
 const key=()=>crypto.createHash("sha256").update(process.env.BLING_TOKEN_KEY).digest();
@@ -133,7 +160,7 @@ async function listPayload(path, res) {
   return null;
 }
 
-blingRouter.get("/consulta/funcionarios", admin, async (req, res) => {
+blingRouter.get("/consulta/funcionarios", guardBling("bling.colaboradores.ver"), async (req, res) => {
   const page = Number(req.query.pagina ?? 1);
   if (!Number.isSafeInteger(page) || page < 1 || page > 1000000) return res.sendStatus(400);
   try {
@@ -147,7 +174,7 @@ blingRouter.get("/consulta/funcionarios", admin, async (req, res) => {
   }
 });
 
-blingRouter.get("/fiscal/nfe/:key/:format", admin, wrap(async (req, res) => {
+blingRouter.get("/fiscal/nfe/:key/:format", guardBling("bling.fiscal.exportar"), wrap(async (req, res) => {
   const { key, format } = req.params;
   if (!/^\d{44}$/.test(key) || !["pdf", "xml"].includes(format)) return res.sendStatus(400);
   if (!configured()) return res.sendStatus(503);
@@ -181,7 +208,7 @@ async function reportRows(path, params, from, to, res, pageSize) {
   return null;
 }
 
-blingRouter.get("/relatorios/pedidos", admin, wrap(async (req, res) => {
+blingRouter.get("/relatorios/pedidos", guardBling("bling.relatorios.ver"), wrap(async (req, res) => {
   const { from, to, agrupar } = req.query;
   if (!["mes", "dia", "canal"].includes(agrupar)) return res.sendStatus(400);
   const periods = salesPeriods(from, to, agrupar === "canal" ? 2 : 1);
@@ -202,7 +229,7 @@ blingRouter.get("/relatorios/pedidos", admin, wrap(async (req, res) => {
   res.json(result);
 }));
 
-blingRouter.get("/relatorios/caixas", admin, wrap(async (req, res) => {
+blingRouter.get("/relatorios/caixas", guardBling("bling.relatorios.ver", "bling.financeiro.ver"), wrap(async (req, res) => {
   const { from, to } = req.query;
   if (!isFinancePeriod(from, to)) return res.status(400).json({ erro: "Informe um período válido de até um ano." });
   if (!configured()) return res.sendStatus(503);
@@ -217,7 +244,7 @@ blingRouter.get("/relatorios/caixas", admin, wrap(async (req, res) => {
   res.json(result);
 }));
 
-blingRouter.get("/consulta/:resource",admin,wrap(async(req,res)=>{
+blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({erro:"Configuração incompleta."});
  if(!Object.hasOwn(resources,req.params.resource))return res.sendStatus(404);
  const page=Number(req.query.pagina??1),limit=Number(req.query.limite??20);
@@ -317,7 +344,7 @@ async function cachedDetail(resource,id){
  detailPending.set(cacheKey,task);
  try{return await task}finally{if (detailPending.get(cacheKey) === task) detailPending.delete(cacheKey)}
 }
-blingRouter.get("/consulta/:resource/:id",admin,wrap(async(req,res)=>{
+blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)=>{
  const {resource,id}=req.params;
  if(!Object.hasOwn(resources,resource)||resource==="estoques"||!/^\d{1,18}$/.test(id))return res.sendStatus(400);
  if(!configured())return res.sendStatus(503);
@@ -367,7 +394,7 @@ async function writeCatalog(req, res, path, method, payload, existingId) {
 }
 
 for (const [resource, config] of Object.entries(catalogWrites)) {
-  blingRouter.post("/" + resource, admin, wrap(async (req, res) => {
+  blingRouter.post("/" + resource, guardBling("bling.cadastros.criar"), wrap(async (req, res) => {
     if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
     const payload = config.validate(req.body, true);
@@ -391,7 +418,7 @@ for (const [resource, config] of Object.entries(catalogWrites)) {
     }, res);
   }));
 
-  blingRouter.patch("/" + resource + "/:id", admin, wrap(async (req, res) => {
+  blingRouter.patch("/" + resource + "/:id", guardBling("bling.cadastros.editar"), wrap(async (req, res) => {
     const { id } = req.params;
     if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
@@ -437,7 +464,7 @@ function auditBlingWrite(user, resource, id, operation, fields) {
 }
 
 mountBlingFinance(blingRouter, {
-  guard: handler => [admin, wrap(handler)],
+  guard: (handler, action) => [guardBling("bling.financeiro." + action), wrap(handler)],
   request: blingRequest,
   lock: lockBlingRecord,
   invalidate: invalidateBlingCache,
@@ -597,7 +624,7 @@ function startSnapshot(resource, from, to, key) {
   snapshotJobs.set(key, job);
   return job;
 }
-blingRouter.get("/financeiro/:resource/snapshot", admin, wrap(async (req, res) => {
+blingRouter.get("/financeiro/:resource/snapshot", guardBling("bling.financeiro.ver"), wrap(async (req, res) => {
   const { resource } = req.params;
   const { from, to } = req.query;
   if (!isFinanceResource(resource) || !isFinancePeriod(from, to)) {
@@ -627,6 +654,25 @@ blingRouter.get("/financeiro/:resource/snapshot", admin, wrap(async (req, res) =
     failed: !!failure && !job,
     statusBling: failure?.status ?? null,
   });
+}));
+
+blingRouter.post("/financeiro/:resource/exportar", guardBling("bling.financeiro.exportar"), wrap(async (req, res) => {
+  if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+  const { resource } = req.params;
+  const { from, to, kind, ids } = req.body ?? {};
+  if (!isFinanceResource(resource) || !isFinancePeriod(from, to) || !["selecionados", "conciliacao"].includes(kind) ||
+      (kind === "selecionados" && (!Array.isArray(ids) || !ids.length || ids.length > 5000 || ids.some(id => !isBlingId(id))))) {
+    return res.sendStatus(400);
+  }
+  const stored = await readStored(snapshotKey(resource, from, to)) ?? await readStored(legacySnapshotKey(resource, from, to));
+  if (!stored?.data) return res.status(409).json({ erro: "Aguarde a sincronização do período antes de exportar." });
+  const selection = new Set(kind === "selecionados" ? ids.map(String) : []);
+  const rows = kind === "conciliacao" ? stored.data : stored.data.filter(row => selection.has(String(row.id)));
+  if (kind === "selecionados" && rows.length !== selection.size) {
+    return res.status(409).json({ erro: "A lista mudou. Atualize e selecione os lançamentos novamente." });
+  }
+  await auditar(req.usuario.id, "bling.financeiro.exportar", resource + " · " + kind + " · " + rows.length + " títulos", req.ip);
+  res.attachment(kind + "-" + resource + ".csv").type("text/csv; charset=utf-8").send(financeCsv(rows, kind));
 }));
 
 async function reconcileFinance(resource, from, to, stored, job) {
@@ -666,7 +712,7 @@ async function reconcileFinance(resource, from, to, stored, job) {
   };
 }
 
-blingRouter.get("/financeiro/:resource/conciliacao", admin, wrap(async (req, res) => {
+blingRouter.get("/financeiro/:resource/conciliacao", guardBling("bling.financeiro.ver"), wrap(async (req, res) => {
   const { resource } = req.params;
   const { from, to } = req.query;
   if (!isFinanceResource(resource) || !isFinancePeriod(from, to)) return res.sendStatus(400);
