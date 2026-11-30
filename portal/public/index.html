@@ -136,6 +136,10 @@ body[data-view="app"] .login-panel .mobile-install{display:none!important}
 @media(min-width:600px){
  body[data-view="app"] .browser-shell{width:min(calc(100dvh * .515),480px);max-height:calc(100dvh - 36px)}
 }
+#password-dialog{width:min(440px,calc(100% - 32px));max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:24px;background:#fff;color:#172b43}
+#password-dialog::backdrop{background:#132a45ab}
+#password-dialog input{display:block;width:100%;padding:9px;border:1px solid #a7b4c5;border-radius:6px}
+#password-dialog button{padding:9px;margin:4px}
 </style>
 </head>
 <body>
@@ -155,19 +159,19 @@ body[data-view="app"] .login-panel .mobile-install{display:none!important}
     <header class="welcome">
       <div class="eyebrow">ACESSO RESTRITO</div>
       <h1>Bem-vindo de volta</h1>
-      <p>Entre com suas credenciais corporativas para acessar o ambiente Rodrinox Pro.</p>
+      <p>Entre com seu e-mail corporativo ou nome de usuário.</p>
     </header>
 
     <form class="login-form" id="f" novalidate>
       <div class="field" id="email-field">
         <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2Z"/></svg>
-        <label class="sr-only" for="email">E-mail corporativo</label>
-        <input id="email" name="email" type="text" autocomplete="username" placeholder="E-mail corporativo" aria-label="E-mail corporativo" required>
+        <label class="sr-only" for="email">E-mail corporativo ou nome de usuário</label>
+        <input id="email" name="email" type="text" autocomplete="username" placeholder="E-mail corporativo ou nome de usuário" aria-label="E-mail corporativo ou nome de usuário" required>
       </div>
       <div class="field" id="password-field">
         <svg class="field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></svg>
-        <label class="sr-only" for="senha">Senha do e-mail corporativo</label>
-        <input id="senha" name="senha" type="password" autocomplete="current-password" placeholder="Senha do e-mail corporativo" aria-label="Senha do e-mail corporativo" required>
+        <label class="sr-only" for="senha">Senha</label>
+        <input id="senha" name="senha" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha" required>
       </div>
       <button id="toggle-password" type="button" aria-label="Mostrar senha" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>
@@ -176,6 +180,18 @@ body[data-view="app"] .login-panel .mobile-install{display:none!important}
       <button id="submit" type="submit"><span>Entrar com segurança</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg></button>
       <button id="forgot-password" type="button">Esqueci minha senha</button>
     </form>
+    <dialog id="password-dialog" aria-labelledby="password-title">
+      <form id="change-password">
+        <h2 id="password-title">Alterar senha do portal</h2>
+        <p id="password-instructions">Use pelo menos 12 caracteres na nova senha.</p>
+        <p><label>Senha atual <input name="atual" type="password" autocomplete="current-password" required></label></p>
+        <p><label>Nova senha <input name="nova" type="password" autocomplete="new-password" minlength="12" required></label></p>
+        <p><label>Confirme a nova senha <input name="confirmacao" type="password" autocomplete="new-password" required></label></p>
+        <p id="password-error" role="alert"></p>
+        <button type="submit">Salvar nova senha</button>
+        <button type="button" id="cancel-password">Cancelar</button>
+      </form>
+    </dialog>
 
     <a class="back-link" href="/" aria-label="Voltar ao site institucional">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4 10 14"/><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></svg>
@@ -201,7 +217,7 @@ body[data-view="app"] .login-panel .mobile-install{display:none!important}
   <footer class="footer"><strong>Rodrinox Pro</strong><span class="separator"></span><span class="tagline">Soluções, Inovação e Resultado</span></footer>
 </div>
 <script src="/colaborador/app.js?v=browser-layout-1"></script>
-<script src="/colaborador/login.js?v=official-route-20261111"></script>
+<script src="/colaborador/login.js?v=auth-hibrida-20261130"></script>
 <script src="/colaborador/pwa.js?v=browser-layout-1"></script>
 <script src="/colaborador/mobile-install.js?v=browser-layout-1"></script>
 <script src="/colaborador/login-visual.js?v=login-cms-1"></script>

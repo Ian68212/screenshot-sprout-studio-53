@@ -16,8 +16,24 @@ export async function q(sql, params = []) {
   return rows;
 }
 
-export async function auditar(usuarioId, acao, detalhe, ip) {
-  await q("INSERT INTO auditoria (usuario_id, acao, detalhe, ip) VALUES (?,?,?,?)", [
+export async function transaction(fn) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const execute = async (sql, params = []) => (await connection.execute(sql, params))[0];
+    const result = await fn(execute);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function auditar(usuarioId, acao, detalhe, ip, execute = q) {
+  await execute("INSERT INTO auditoria (usuario_id, acao, detalhe, ip) VALUES (?,?,?,?)", [
     usuarioId ?? null, acao, detalhe ? String(detalhe).slice(0, 500) : null, ip ?? null,
   ]);
 }

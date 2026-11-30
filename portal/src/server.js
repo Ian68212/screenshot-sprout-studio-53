@@ -1,3 +1,4 @@
+import { ensureAuthSchema } from "./auth-schema.js";
 import sstRouter from "./seguranca-trabalho.js";
 import contratosRouter from "./contratos.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
@@ -23,14 +24,14 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
-import { q, auditar, pool } from "./db.js";
-import { COOKIE, login, logout, carregarUsuario, exigir, gerarHash } from "./auth.js";
+import { q, auditar, pool, transaction } from "./db.js";
+import { COOKIE, login, logout, carregarUsuario, exigir, gerarHash, alterarSenha, usernameValido, senhaValida, mensagemSenha } from "./auth.js";
 import { PERFIS, podeVerFerramenta } from "./permissions.js";
 import { siteRouter } from "./site-cms.js";
 import { mediaRouter } from "./site-media.js";
 import { publicSiteRouter } from "./public-site.js";
-import menuPermissoesRouter, { atendentesDoPortal, exigirAtendimento, podeAcessarAtendimento, resolve as resolverMenu } from "./menu-permissoes.js";
-import emailCorporativoRouter, { conectarCaixaIndividualNoLogin } from "./email-corporativo.js";
+import menuPermissoesRouter, { atendentesDoPortal, exigirAtendimento, podeAcessarAtendimento, podeAcessarEmail, resolve as resolverMenu } from "./menu-permissoes.js";
+import emailCorporativoRouter, { memorizarSenhaDaCaixa, esquecerSenhaDaCaixa } from "./email-corporativo.js";
 import { profilePhotoRouter, ensureProfilePhotoSchema } from "./profile-photo.js";
 
 const BASE = process.env.BASE_PATH || "/colaborador";
@@ -136,7 +137,8 @@ async function garantirColunaImagemFerramentas() {
 r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   await new Promise((resolve, reject) => carregarUsuario(req, res, err => err ? reject(err) : resolve()));
   res.setHeader("Cache-Control", "no-store");
-  if (!req.usuario) return res.redirect(302, BASE + "/");
+  if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
+  if (req.path === "/email-corporativo.html" && !await podeAcessarEmail(req.usuario)) return res.sendStatus(403);
   if (req.baseUrl.endsWith("/painel/oficial") && req.usuario.perfil !== "admin")
     return res.status(403).type("text/plain").send("Acesso restrito a administradores da Rodrinox Pro.");
   next();
@@ -167,8 +169,15 @@ if (publicDir) {
 r.use("/painel/homologacao", wrap(async (req, res, next) => {
   await new Promise((resolve, reject) => carregarUsuario(req, res, (err) => err ? reject(err) : resolve()));
   res.setHeader("Cache-Control", "no-store");
-  if (!req.usuario) return res.redirect(302, BASE + "/");
+  if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
   if (req.usuario.perfil !== "admin") return res.status(403).type("text/plain").send("Acesso restrito a administradores da Rodrinox Pro.");
+  next();
+}));
+
+r.get("/homologacao/email-corporativo.html", wrap(async (req, res, next) => {
+  await carregarUsuario(req, res, () => {});
+  if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
+  if (!await podeAcessarEmail(req.usuario)) return res.sendStatus(403);
   next();
 }));
 
@@ -190,6 +199,12 @@ if (publicDir) {
   r.get("/", (_req, res) => res.status(500).type("text/plain").send("Portal: arquivos da interface não encontrados no servidor."));
 }
 r.use(wrap(carregarUsuario));
+r.use((req, res, next) => {
+  const permitidas = ["/api/eu", "/api/login", "/api/logout", "/api/senha"];
+  if (req.usuario?.senha_provisoria && req.path.startsWith("/api/") && !permitidas.includes(req.path))
+    return res.status(403).json({ erro: "Troque a senha provisória para continuar." });
+  next();
+});
 
 // CORS restrito ao site institucional para receber candidaturas sem expor a API administrativa.
 const siteOrigins = new Set(["https://rodrinoxpro.com.br", "https://www.rodrinoxpro.com.br"]);
@@ -236,25 +251,42 @@ r.use("/api/site/midias", mediaRouter);
 
 const limiteLogin = rateLimit({ windowMs: 15 * 60000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
-r.post("/api/login", limiteLogin, wrap(async (req, res) => {
-  const { email, senha } = req.body || {};
-  if (!email || !senha) return res.status(400).json({ erro: "Informe e-mail e senha" });
-  const s = await login(email, senha, req.ip);
-  if (s?.bloqueado) return res.status(423).json({ erro: "Acesso bloqueado temporariamente. Tente mais tarde." });
-  if (s?.indisponivel) return res.status(503).json({ erro: "Não foi possível validar seu e-mail na Hostinger agora. Tente novamente em alguns minutos." });
-  if (!s) return res.status(401).json({ erro: "E-mail ou senha incorretos" });
-  try { await conectarCaixaIndividualNoLogin(email, senha); } catch (error) { console.error("[email] Falha ao vincular caixa no login:", error?.message); }
-  res.cookie(COOKIE, s.token, {
-    // OAuth do Google retorna por navegação externa: Lax preserva a sessão no callback GET.
-    // HttpOnly, Secure em produção e o escopo de caminho continuam ativos.
-    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: BASE, maxAge: s.maxAge,
+function cookieSessao(res, sessao) {
+  res.set("Cache-Control", "no-store");
+  res.cookie(COOKIE, sessao.token, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: BASE, maxAge: sessao.maxAge,
   });
+}
+
+r.post("/api/login", limiteLogin, wrap(async (req, res) => {
+  const { identificador = req.body?.email, senha } = req.body || {};
+  if (typeof identificador !== "string" || !identificador.trim() || identificador.length > 190 ||
+      typeof senha !== "string" || !senha || senha.length > 1024)
+    return res.status(400).json({ erro: "Informe o e-mail corporativo ou nome de usuário e a senha." });
+  const sessao = await login(identificador, senha, req.ip);
+  if (sessao?.indisponivel) return res.status(503).json({ erro: "Serviço de autenticação temporariamente indisponível." });
+  if (!sessao) return res.status(401).json({ erro: "Não foi possível entrar. Confira suas credenciais ou tente mais tarde." });
+  if (sessao.email) memorizarSenhaDaCaixa(sessao.token, sessao.email, senha, sessao.maxAge);
+  cookieSessao(res, sessao);
   res.json({ ok: true });
 }));
 
 r.post("/api/logout", wrap(async (req, res) => {
-  await logout(req.cookies?.[COOKIE]);
+  const token = req.cookies?.[COOKIE];
+  await logout(token);
+  esquecerSenhaDaCaixa(token);
   res.clearCookie(COOKIE, { path: BASE });
+  res.json({ ok: true });
+}));
+
+r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
+  if (req.usuario.email) return res.status(403).json({ erro: "Altere a senha de sua caixa postal na Hostinger." });
+  const { atual, nova } = req.body || {};
+  if (typeof atual !== "string" || !atual || Buffer.byteLength(atual) > 72 || !senhaValida(nova))
+    return res.status(400).json({ erro: mensagemSenha });
+  const sessao = await alterarSenha(req.usuario, req.cookies[COOKIE], atual, nova, req.ip);
+  if (!sessao) return res.status(400).json({ erro: "Confira a senha atual e escolha uma senha diferente." });
+  cookieSessao(res, sessao);
   res.json({ ok: true });
 }));
 
@@ -610,7 +642,11 @@ r.get("/api/atendimento/diagnostico", exigir("painel"), wrap(async (req,res)=>{
 
 // Permissões de navegação: sessões reais e alterações exclusivas do administrador.
 r.use("/api/menu", menuPermissoesRouter);
-r.use("/api/email-corporativo", emailCorporativoRouter);
+r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {
+  if (!req.usuario.email) return res.status(403).json({ erro: "Uma caixa postal corporativa é necessária." });
+  if (!await podeAcessarEmail(req.usuario)) return res.status(403).json({ erro: "E-mail corporativo não autorizado." });
+  next();
+}), emailCorporativoRouter);
 r.use("/api/access-profiles", accessProfilesRouter);
 r.use("/api/tasks-official", tasksRouter);
 r.use("/api/task-attachments", taskAttachmentsRouter);
@@ -619,15 +655,12 @@ r.use("/api/bling", blingRouter);
 r.use("/api/atendimento/rodrinox", atendimentoRodrinoxRouter);
 r.use("/api/whatsapp-meta", whatsappMetaRouter);
 
-// Diretório interno: apenas usuários ativos, e-mail corporativo e setor cadastrado.
-// Não expõe cargos, perfis, telefones, senhas ou dados administrativos.
-// Diretório de responsáveis para o protótipo de tarefas: IDs reais e usuários ativos.
-// Apenas campos necessários à delegação; requer sessão autenticada.
+// Diretório de colaboradores ativos para delegação de tarefas.
 r.get("/api/tarefas/responsaveis", exigir("painel"), wrap(async (_req, res) => {
   await ensureProfilePhotoSchema();
   const rows = await q(`SELECT u.id, u.nome, u.email, u.foto_url, c.nome AS cargo, s.nome AS departamento
     FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id
-    WHERE u.ativo=1 AND LOWER(u.email) LIKE '%@rodrinoxpro.com.br'
+    WHERE u.ativo=1
     ORDER BY s.nome, u.nome`);
   res.json(rows.map(({id,nome,email,departamento,foto_url,cargo})=>({id,nome,email,foto_url:foto_url||null,cargo:cargo||null,departamento:departamento||"Sem departamento"})));
 }));
@@ -748,70 +781,104 @@ for (const tabela of ["setores", "cargos"]) {
 
 r.get("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (_req, res) => {
   await ensureProfilePhotoSchema();
-  res.json(await q(`SELECT u.id, u.nome, u.email, u.foto_url, u.perfil, u.ativo, u.setor_id, u.cargo_id, s.nome setor, c.nome cargo
+  await ensureAuthSchema();
+  res.json(await q(`SELECT u.id, u.nome, u.email, u.username, u.foto_url, u.perfil, u.ativo, u.setor_id, u.cargo_id, s.nome setor, c.nome cargo
     FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id ORDER BY u.nome`));
 }));
 
+const normalize = (value) => typeof value === "string" ? value.trim().toLowerCase() || null : null;
+const emailValido = (email) => email.length <= 190 && /^[^\s@]+@rodrinoxpro\.com\.br$/.test(email);
+const statusValido = (ativo) => [true, false, 0, 1].includes(ativo);
+const validarVinculo = (valor) => valor === "" || valor == null ? null : Number(valor);
+
 r.post("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (req, res) => {
-  const { nome, email, perfil = "colaborador", setor_id = null, cargo_id = null } = req.body || {};
-  if (!nome?.trim() || !email?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !PERFIS.includes(perfil))
-    return res.status(400).json({ erro: "Informe nome, e-mail válido e perfil." });
-  // O hash legado é aleatório: a senha real nunca é armazenada no portal.
-  const hashInutilizavel = await gerarHash(crypto.randomBytes(48).toString("hex"));
-  await q("INSERT INTO usuarios (nome, email, senha_hash, perfil, setor_id, cargo_id) VALUES (?,?,?,?,?,?)",
-    [nome.trim(), email.trim().toLowerCase(), hashInutilizavel, perfil, setor_id || null, cargo_id || null]);
-  await auditar(req.usuario.id, "criou_usuario", email, req.ip);
-  res.json({ ok: true });
+  const { nome, email, username, senha, perfil = "colaborador", setor_id, cargo_id, ativo = true } = req.body || {};
+  const caixa = normalize(email);
+  const usuario = normalize(username);
+  const setor = validarVinculo(setor_id), cargo = validarVinculo(cargo_id);
+  if (typeof nome !== "string" || !nome.trim() || nome.trim().length > 160 || !PERFIS.includes(perfil) ||
+      !statusValido(ativo) || [setor, cargo].some(id => id !== null && (!Number.isSafeInteger(id) || id < 1)))
+    return res.status(400).json({ erro: "Confira nome, perfil, setor, cargo e status." });
+  if (caixa && !emailValido(caixa)) return res.status(400).json({ erro: "Informe um e-mail corporativo válido da Rodrinoxpro." });
+  if ((!caixa || usuario) && !usernameValido(usuario || "")) return res.status(400).json({ erro: "Use de 3 a 64 caracteres no nome de usuário (letras, números, pontos, hífen ou sublinhado)." });
+  if (caixa ? Boolean(senha) : !senhaValida(senha))
+    return res.status(400).json({ erro: caixa ? "A senha corporativa é gerenciada pela Hostinger." : mensagemSenha });
+  await ensureAuthSchema();
+  const senhaHash = caixa ? null : await gerarHash(senha);
+  const id = await transaction(async execute => {
+    const result = await execute(`INSERT INTO usuarios (nome,email,username,senha_hash,senha_provisoria,perfil,setor_id,cargo_id,ativo)
+      VALUES (?,?,?,?,?,?,?,?,?)`, [nome.trim(), caixa, usuario, senhaHash, Number(!caixa), perfil, setor, cargo, Number(ativo)]);
+    await auditar(req.usuario.id, "criou_usuario", String(result.insertId), req.ip, execute);
+    return result.insertId;
+  });
+  res.json({ ok: true, id });
 }));
 
 r.patch("/api/admin/usuarios/:id", exigir("admin.usuarios"), wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ erro: "Identificador inválido." });
   const body = req.body || {};
-  if (Object.prototype.hasOwnProperty.call(body, "senha"))
-    return res.status(400).json({ erro: "A senha é gerenciada pela Hostinger. Altere-a nas configurações da caixa postal." });
-  const [alvo] = await q("SELECT id, perfil, ativo FROM usuarios WHERE id=?", [id]);
-  if (!alvo) return res.status(404).json({ erro: "Colaborador não encontrado." });
-  const campos = [];
-  const valores = [];
-  if (body.nome !== undefined) {
-    const nome = String(body.nome).trim();
-    if (!nome || nome.length > 160) return res.status(400).json({ erro: "Informe um nome válido (até 160 caracteres)." });
-    campos.push("nome=?"); valores.push(nome);
-  }
-  if (body.email !== undefined) {
-    const email = String(body.email).trim().toLowerCase();
-    if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 190) return res.status(400).json({ erro: "Informe um e-mail válido." });
-    campos.push("email=?"); valores.push(email);
-  }
-  if (body.perfil !== undefined) {
-    if (!PERFIS.includes(body.perfil)) return res.status(400).json({ erro: "Perfil inválido." });
-    if (id === req.usuario.id && body.perfil !== "admin") return res.status(400).json({ erro: "Você não pode retirar seu próprio perfil de administrador." });
-    campos.push("perfil=?"); valores.push(body.perfil);
-  }
-  for (const campo of ["setor_id", "cargo_id"]) {
-    if (body[campo] !== undefined) {
-      const valor = body[campo] === "" || body[campo] === null ? null : Number(body[campo]);
-      if (valor !== null && (!Number.isSafeInteger(valor) || valor < 1)) return res.status(400).json({ erro: "Setor ou cargo inválido." });
-      campos.push(campo + "=?"); valores.push(valor);
+  await ensureAuthSchema();
+  const senha = body.senha;
+  if (senha !== undefined && !senhaValida(senha)) return res.status(400).json({ erro: mensagemSenha });
+  const senhaHash = senha === undefined ? undefined : await gerarHash(senha);
+  const result = await transaction(async execute => {
+    const [alvo] = await execute("SELECT id, perfil, ativo, email, username FROM usuarios WHERE id=? FOR UPDATE", [id]);
+    if (!alvo) return { status: 404, erro: "Colaborador não encontrado." };
+    const campos = [], valores = [];
+    const add = (campo, valor) => { campos.push(campo + "=?"); valores.push(valor); };
+    const invalido = (erro) => ({ status: 400, erro });
+    const email = body.email === undefined ? alvo.email : normalize(body.email);
+    const username = body.username === undefined ? alvo.username : normalize(body.username);
+    if (email && email !== alvo.email && !emailValido(email)) return invalido("Informe um e-mail corporativo válido da Rodrinoxpro.");
+    if ((!email || username) && !usernameValido(username || "")) return invalido("Informe um nome de usuário válido e exclusivo.");
+    if (email && senhaHash) return invalido("A senha corporativa é gerenciada pela Hostinger.");
+    if (alvo.email && !email && !senhaHash) return invalido("Defina uma nova senha provisória para remover o e-mail corporativo.");
+    if (body.nome !== undefined) {
+      if (typeof body.nome !== "string" || !body.nome.trim() || body.nome.trim().length > 160) return invalido("Informe um nome válido.");
+      add("nome", body.nome.trim());
     }
-  }
-  if (body.ativo !== undefined) {
-    if (typeof body.ativo !== "boolean" && ![0, 1].includes(body.ativo)) return res.status(400).json({ erro: "Status inválido." });
-    const ativo = body.ativo ? 1 : 0;
-    if (id === req.usuario.id && !ativo) return res.status(400).json({ erro: "Você não pode desativar seu próprio acesso." });
-    if (!ativo && alvo.perfil === "admin" && alvo.ativo) {
-      const [contagem] = await q("SELECT COUNT(*) total FROM usuarios WHERE perfil='admin' AND ativo=1");
-      if (Number(contagem.total) <= 1) return res.status(400).json({ erro: "Não é possível desativar o último administrador ativo." });
+    if (body.perfil !== undefined) {
+      if (!PERFIS.includes(body.perfil)) return invalido("Perfil inválido.");
+      if (id === req.usuario.id && body.perfil !== "admin") return invalido("Você não pode retirar seu próprio perfil de administrador.");
+      add("perfil", body.perfil);
     }
-    campos.push("ativo=?"); valores.push(ativo);
-    if (!ativo) await q("DELETE FROM sessoes WHERE usuario_id=?", [id]);
-  }
-  if (!campos.length) return res.status(400).json({ erro: "Nenhuma informação para atualizar." });
-  valores.push(id);
-  await q("UPDATE usuarios SET " + campos.join(", ") + " WHERE id=?", valores);
-  await auditar(req.usuario.id, "alterou_usuario", String(id), req.ip);
-  res.json({ ok: true });
+    for (const campo of ["setor_id", "cargo_id"]) {
+      if (body[campo] === undefined) continue;
+      const valor = validarVinculo(body[campo]);
+      if (valor !== null && (!Number.isSafeInteger(valor) || valor < 1)) return invalido("Setor ou cargo inválido.");
+      add(campo, valor);
+    }
+    if (body.ativo !== undefined) {
+      if (!statusValido(body.ativo)) return invalido("Status inválido.");
+      if (id === req.usuario.id && !body.ativo) return invalido("Você não pode desativar seu próprio acesso.");
+      if (!body.ativo && alvo.perfil === "admin" && alvo.ativo) {
+        const [contagem] = await execute("SELECT COUNT(*) total FROM usuarios WHERE perfil='admin' AND ativo=1");
+        if (Number(contagem.total) <= 1) return invalido("Não é possível desativar o último administrador ativo.");
+      }
+      add("ativo", Number(body.ativo));
+    }
+    if (body.email !== undefined) add("email", email);
+    if (body.username !== undefined) add("username", username);
+    const trocouEmail = email !== alvo.email;
+    const revogar = trocouEmail || username !== alvo.username || !!senhaHash || body.ativo === false || body.ativo === 0;
+    if (trocouEmail || senhaHash) {
+      add("senha_hash", senhaHash ?? null);
+      add("senha_provisoria", Number(!!senhaHash));
+      add("tentativas_falhas", 0);
+      add("bloqueado_ate", null);
+    }
+    if (!campos.length) return invalido("Nenhuma informação para atualizar.");
+    if (revogar) campos.push("auth_revision=auth_revision+1");
+    await execute("UPDATE usuarios SET " + campos.join(", ") + " WHERE id=?", [...valores, id]);
+    if (revogar) await execute("DELETE FROM sessoes WHERE usuario_id=?", [id]);
+    await auditar(req.usuario.id, "alterou_usuario", String(id), req.ip, execute);
+    if (trocouEmail) await auditar(req.usuario.id, "alterou_email_corporativo", String(id), req.ip, execute);
+    if (senhaHash) await auditar(req.usuario.id, "redefiniu_senha_interna", String(id), req.ip, execute);
+    return { ok: true };
+  });
+  if (result.status) return res.status(result.status).json({ erro: result.erro });
+  res.json(result);
 }));
 
 r.delete("/api/admin/usuarios/:id", exigir("admin.usuarios"), wrap(async (req, res) => {

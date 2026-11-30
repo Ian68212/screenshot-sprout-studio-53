@@ -174,9 +174,9 @@ async function rtLoadAttachments(){
 }
 let rtSearch="",rtPriority="all",rtSort="default",rtProjectStatusFilter="todos";
 let rtPeople=[],rtPeopleError="",rtPicker=null;
-async function rtLoadPeople(){try{const result=await read("tarefas/responsaveis");if(!Array.isArray(result))throw Error("Resposta inválida");rtPeople=result.filter(p=>Number.isSafeInteger(Number(p.id))&&p.nome&&p.email);rtPeopleError="";}catch(e){rtPeople=[];rtPeopleError="Não foi possível carregar os colaboradores cadastrados.";console.error("[tarefas] diretório",e);}rtDraw();}
+async function rtLoadPeople(){try{const result=await read("tarefas/responsaveis");if(!Array.isArray(result))throw Error("Resposta inválida");rtPeople=result.filter(p=>Number.isSafeInteger(Number(p.id))&&p.nome);rtPeopleError="";}catch(e){rtPeople=[];rtPeopleError="Não foi possível carregar os colaboradores cadastrados.";console.error("[tarefas] diretório",e);}rtDraw();}
 function rtOpenPicker(taskId,kind){if(rtPrivateTask(rtState.tasks.find(t=>t.id===taskId)))return;rtPicker={taskId,kind};rtDraw();}
-function rtPersonLabel(p){return p.nome+" · "+p.departamento+" · "+p.email;}
+function rtPersonLabel(p){return [p.nome,p.departamento,p.email].filter(Boolean).join(" · ");}
 let rtHistoryOpen=null;
 const rtActor=()=>rtCurrentUser?.nome||"Usuário";
 function rtLog(task,event,details=""){(task.history??=[]).push({at:new Date().toISOString(),actor:rtActor(),event,details});}
@@ -411,9 +411,9 @@ document.addEventListener("click",e=>{
    const t=rtState.tasks.find(x=>x.id===Number(b.dataset.id));if(!t||rtPrivateTask(t)||!rtPicker||rtPicker.taskId!==t.id)return;
    const selector=b.closest(".rt-person-picker")?.querySelector(".rt-person-select:checked");const person=rtPeople.find(p=>Number(p.id)===Number(selector?.value));if(!person)return alert("Selecione um colaborador cadastrado.");
    let note="";if(rtPicker.kind==="handoff"){const response=prompt("Descreva a etapa concluída (opcional):","");if(response===null)return;note=response.trim().slice(0,600);}
-   const previous=t.owner;t.owner=person.nome;t.ownerId=person.id;t.ownerEmail=person.email;
-   if(rtPicker.kind==="handoff"){t.status="a_fazer";rtLog(t,"Etapa concluída e encaminhada",previous+" → "+person.nome+" ("+person.email+")"+(note?" | Entrega: "+note:""));rtHistoryOpen=null;}
-   else rtLog(t,"Responsável alterado",previous+" → "+person.nome+" ("+person.email+")");
+   const previous=t.owner;t.owner=person.nome;t.ownerId=person.id;t.ownerEmail=person.email||"";
+   if(rtPicker.kind==="handoff"){t.status="a_fazer";rtLog(t,"Etapa concluída e encaminhada",previous+" → "+person.nome+(person.email?" ("+person.email+")":"")+(note?" | Entrega: "+note:""));rtHistoryOpen=null;}
+   else rtLog(t,"Responsável alterado",previous+" → "+person.nome+(person.email?" ("+person.email+")":""));
    rtPicker=null;rtSave();rtDraw();return;
  }
  const task=rtState.tasks.find(t=>t.id===Number(b.dataset.id));

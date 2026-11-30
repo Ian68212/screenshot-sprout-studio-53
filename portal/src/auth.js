@@ -1,47 +1,85 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { q, auditar } from "./db.js";
+import { q, auditar, transaction } from "./db.js";
+import { ensureAuthSchema } from "./auth-schema.js";
 import { pode, MAX_TENTATIVAS, BLOQUEIO_MINUTOS } from "./permissions.js";
 import { validarSenhaHostinger, EmailAuthUnavailableError } from "./hostinger-auth.js";
 
 export const COOKIE = "rp_sessao";
-// Sessões persistentes no aplicativo; podem ser reduzidas por SESSION_HOURS no ambiente.
 const HORAS = Math.min(720, Math.max(1, Number(process.env.SESSION_HOURS || 720)));
 const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
+const dummyHash = "$2a$12$C6UzMDM.H6dfI/f/IKcEe.3dS1MGwu3tUy.CjG3qS7xY9l7N5A0bG";
+export const usernameValido = (username) => /^[a-z0-9][a-z0-9._-]{2,63}$/.test(username);
+export const senhaValida = (senha) => typeof senha === "string" && [...senha].length >= 12 && Buffer.byteLength(senha) <= 72;
+export const mensagemSenha = "Use uma senha de pelo menos 12 caracteres e até 72 bytes.";
+export const gerarHash = (senha) => bcrypt.hash(senha, 12);
+const bloqueado = (u) => u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date();
 
-export async function login(email, senha, ip) {
-  const endereco = String(email).trim().toLowerCase();
-  const [u] = await q("SELECT * FROM usuarios WHERE email = ?", [endereco]);
-  // A existência do cadastro no portal controla permissões; a senha é sempre validada no e-mail Hostinger.
-  if (!u) return null;
-  if (!u.ativo) return null;
-  if (u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date()) return { bloqueado: true };
+export async function login(identificador, senha, ip, validarCaixa = validarSenhaHostinger) {
+  await ensureAuthSchema();
+  const endereco = identificador.trim().toLowerCase();
+  const corporativo = endereco.includes("@");
+  const [u] = await q(corporativo
+    ? "SELECT * FROM usuarios WHERE email = ?"
+    : "SELECT * FROM usuarios WHERE username = ? AND email IS NULL", [endereco]);
+  if (!u?.ativo || bloqueado(u)) {
+    if (!corporativo) await bcrypt.compare(senha, dummyHash);
+    return null;
+  }
 
   let ok;
   try {
-    ok = await validarSenhaHostinger(endereco, String(senha));
+    ok = corporativo
+      ? await validarCaixa(u.email, senha)
+      : Buffer.byteLength(senha) <= 72 && await bcrypt.compare(senha, u.senha_hash || dummyHash) && !!u.senha_hash;
   } catch (error) {
     if (error instanceof EmailAuthUnavailableError) return { indisponivel: true };
     throw error;
   }
 
-  if (!ok) {
-    const n = u.tentativas_falhas + 1;
-    await q(
-      "UPDATE usuarios SET tentativas_falhas = ?, bloqueado_ate = ? WHERE id = ?",
-      [n >= MAX_TENTATIVAS ? 0 : n, n >= MAX_TENTATIVAS ? new Date(Date.now() + BLOQUEIO_MINUTOS * 60000) : null, u.id],
-    );
-    await auditar(u.id, "login_falhou", "Credencial de e-mail recusada pela Hostinger", ip);
-    return null;
-  }
+  // Validação IMAP/bcrypt fora da transação. A revisão impede que um login
+  // concorrente com uma migração ou redefinição emita uma sessão obsoleta.
+  return transaction(async execute => {
+    const [atual] = await execute("SELECT * FROM usuarios WHERE id=? FOR UPDATE", [u.id]);
+    if (!atual?.ativo || bloqueado(atual) || atual.auth_revision !== u.auth_revision) return null;
+    if (!ok) {
+      const n = atual.tentativas_falhas + 1;
+      const limitar = n >= MAX_TENTATIVAS;
+      await execute("UPDATE usuarios SET tentativas_falhas=?, bloqueado_ate=? WHERE id=?",
+        [limitar ? 0 : n, limitar ? new Date(Date.now() + BLOQUEIO_MINUTOS * 60000) : null, u.id]);
+      await auditar(u.id, "login_falhou", "Credenciais recusadas", ip, execute);
+      return null;
+    }
+    await execute("UPDATE usuarios SET tentativas_falhas=0, bloqueado_ate=NULL WHERE id=?", [u.id]);
+    const token = await criarSessao(u.id, execute);
+    await auditar(u.id, "login", corporativo ? "Hostinger (IMAP)" : "Senha do portal", ip, execute);
+    return { token, maxAge: HORAS * 3600000, email: u.email?.toLowerCase() };
+  });
+}
 
-  await q("UPDATE usuarios SET tentativas_falhas = 0, bloqueado_ate = NULL WHERE id = ?", [u.id]);
+async function criarSessao(id, execute) {
   const token = crypto.randomBytes(32).toString("hex");
-  await q("INSERT INTO sessoes (token_hash, usuario_id, expira_em) VALUES (?,?,?)", [
-    hash(token), u.id, new Date(Date.now() + HORAS * 3600000),
-  ]);
-  await auditar(u.id, "login", "Autenticado pela caixa postal Hostinger (IMAP)", ip);
-  return { token, maxAge: HORAS * 3600000 };
+  await execute("INSERT INTO sessoes (token_hash, usuario_id, expira_em) VALUES (?,?,?)",
+    [hash(token), id, new Date(Date.now() + HORAS * 3600000)]);
+  return token;
+}
+
+export async function alterarSenha(usuario, token, atual, nova, ip) {
+  const [u] = await q("SELECT senha_hash, auth_revision FROM usuarios WHERE id=? AND email IS NULL", [usuario.id]);
+  if (!u?.senha_hash || !await bcrypt.compare(atual, u.senha_hash)) return null;
+  if (await bcrypt.compare(nova, u.senha_hash)) return null;
+  const novoHash = await gerarHash(nova);
+  return transaction(async execute => {
+    const [conta] = await execute("SELECT auth_revision, ativo FROM usuarios WHERE id=? FOR UPDATE", [usuario.id]);
+    if (!conta?.ativo || conta.auth_revision !== u.auth_revision) return null;
+    const [sessao] = await execute("SELECT usuario_id FROM sessoes WHERE token_hash=? AND usuario_id=? AND expira_em>NOW()", [hash(token), usuario.id]);
+    if (!sessao) return null;
+    await execute("UPDATE usuarios SET senha_hash=?, senha_provisoria=0, auth_revision=auth_revision+1 WHERE id=?", [novoHash, usuario.id]);
+    await execute("DELETE FROM sessoes WHERE usuario_id=?", [usuario.id]);
+    const novoToken = await criarSessao(usuario.id, execute);
+    await auditar(usuario.id, "alterou_senha_interna", null, ip, execute);
+    return { token: novoToken, maxAge: HORAS * 3600000 };
+  });
 }
 
 export async function logout(token) {
@@ -52,15 +90,16 @@ export async function carregarUsuario(req, _res, next) {
   const token = req.cookies?.[COOKIE];
   req.usuario = null;
   if (token) {
+    await ensureAuthSchema();
     const [u] = await q(
-      `SELECT u.id, u.nome, u.email, u.perfil, u.setor_id, u.cargo_id, u.ativo,
-              s.nome AS setor, c.nome AS cargo
+      `SELECT u.id, u.nome, u.email, u.username, u.perfil, u.setor_id, u.cargo_id, u.ativo,
+              u.senha_provisoria, s.nome AS setor, c.nome AS cargo
          FROM sessoes x JOIN usuarios u ON u.id = x.usuario_id
          LEFT JOIN setores s ON s.id = u.setor_id LEFT JOIN cargos c ON c.id = u.cargo_id
         WHERE x.token_hash = ? AND x.expira_em > NOW()`,
       [hash(token)],
     );
-    if (u && u.ativo) req.usuario = { ...u, ativo: !!u.ativo };
+    if (u?.ativo) req.usuario = { ...u, ativo: true, senha_provisoria: !u.email && !!u.senha_provisoria };
   }
   next();
 }
@@ -70,6 +109,3 @@ export const exigir = (permissao) => (req, res, next) => {
   if (!pode(req.usuario, permissao)) return res.status(403).json({ erro: "Acesso negado" });
   next();
 };
-
-// Mantido apenas para compatibilidade com registros antigos; não autentica mais o usuário.
-export const gerarHash = (senha) => bcrypt.hash(senha, 12);

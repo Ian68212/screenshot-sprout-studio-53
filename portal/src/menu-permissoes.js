@@ -41,9 +41,16 @@ export function resolve(u, rows) {
     visible.atendimento = true;
     visible["atendimento.fila"] = true;
   }
+  if (!u.email) visible["link.email"] = false;
   visible.seguranca = true; // SST disponível a todos os usuários autenticados.
   visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
   return visible;
+}
+export async function podeAcessarEmail(usuario) {
+  if (!usuario?.email) return false;
+  await schema();
+  const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='link.email'");
+  return resolve(usuario, rows)["link.email"] === true;
 }
 export async function podeAcessarAtendimento(usuario) {
   if (!usuario?.ativo) return false;

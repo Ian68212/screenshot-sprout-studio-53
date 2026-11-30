@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureAuthSchema } from "../src/auth-schema.js";
 import { pool } from "../src/db.js";
 
 const sql = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "schema.sql"), "utf8");
@@ -16,5 +17,6 @@ const [imagemColuna] = await pool.query("SHOW COLUMNS FROM ferramentas LIKE 'ima
 if (!imagemColuna.length) {
   await pool.query("ALTER TABLE ferramentas ADD COLUMN imagem_url VARCHAR(500) NULL AFTER url");
 }
+await ensureAuthSchema();
 console.log(`Tabelas e migrações conferidas no banco ${process.env.DB_NAME}.`);
 await pool.end();

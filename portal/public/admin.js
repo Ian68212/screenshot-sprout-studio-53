@@ -1,3 +1,35 @@
+function sugerirUsuario(nome) {
+  const partes = nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, "").trim().split(/\s+/);
+  return (partes.length > 1 ? [partes[0], partes.at(-1)] : partes).join(".").slice(0, 64);
+}
+function atualizarAutenticacao(formulario) {
+  const { email, senha, username } = formulario.elements;
+  const corporativo = Boolean(email.value.trim());
+  senha.disabled = corporativo;
+  senha.required = !corporativo && (formulario.id === "fu" || formulario.dataset.tinhaEmail === "true");
+  if (corporativo) senha.value = "";
+  formulario.querySelector("[data-password]").hidden = corporativo;
+  formulario.querySelector("[data-auth-hint]").textContent = corporativo
+    ? "Acesso com a senha da caixa postal Hostinger."
+    : "Acesso pelo nome de usuário. Defina uma senha provisória no cadastro ou na redefinição.";
+  username.required = !corporativo;
+}
+function validarFotoColaborador(foto) {
+  if (foto && (!["image/jpeg","image/png","image/webp"].includes(foto.type) || foto.size > 3 * 1024 * 1024))
+    throw Error("Escolha JPG, PNG ou WebP de até 3 MB.");
+}
+async function salvarFotoColaborador(id, foto) {
+  if (!foto) return;
+  const dados = new FormData();
+  dados.append("foto", foto);
+  const response = await fetch(`/colaborador/api/perfil/foto/${encodeURIComponent(id)}`, {
+    method: "PUT", credentials: "same-origin", headers: { "X-Portal": "1" }, body: dados,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(result.erro || "Não foi possível salvar a foto.");
+}
+
 const form = (f) => Object.fromEntries(new FormData(f));
 let customAccessProfiles=[], customAccessAssignments=[];
 async function loadCustomAccessProfiles(){
@@ -19,13 +51,18 @@ async function carregar() {
   document.querySelectorAll(".selCargo").forEach((s) => (s.innerHTML = opts(cargos, "Qualquer / nenhum")));
   lista.textContent = `Setores: ${setores.map((s) => s.nome).join(", ") || "—"} | Cargos: ${cargos.map((c) => c.nome).join(", ") || "—"}`;
   const us = await api("admin/usuarios");
-  tu.innerHTML = us.map((u) => `<tr><td>${u.foto_url ? `<img src="${esc(u.foto_url)}?v=${Date.now()}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:50%">` : `<span style="display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#eaf2f8;color:#173b58;font-weight:700">${esc((u.nome||"R").split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase())}</span>`}</td><td>${esc(u.nome)}</td><td>${esc(u.email)}</td><td>${esc(u.perfil)}</td><td>${esc(u.setor || "—")}</td><td>${esc(u.cargo || "—")}</td>
+  tu.innerHTML = us.map((u) => `<tr data-autenticacao="${u.email ? "corporativo" : "interno"}"><td>${u.foto_url ? `<img src="${esc(u.foto_url)}?v=${Date.now()}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:50%">` : `<span style="display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#eaf2f8;color:#173b58;font-weight:700">${esc((u.nome||"R").split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase())}</span>`}</td><td>${esc(u.nome)}</td><td>${esc(u.email || u.username)}<br><small>${u.email ? "Acesso corporativo" : "Acesso interno"}</small></td><td>${esc(u.perfil)}</td><td>${esc(u.setor || "—")}</td><td>${esc(u.cargo || "—")}</td>
     <td>${u.ativo ? "Ativo" : "Inativo"}</td><td class="acoes-usuario">
       <button class="sec" data-acao="editar" data-id="${u.id}">Editar</button>
-      <button class="sec" data-acao="assinatura" data-id="${u.id}">Visualizar assinatura de e-mail</button>
+      ${u.email ? `<button class="sec" data-acao="assinatura" data-id="${u.id}">Visualizar assinatura de e-mail</button>` : `<button class="sec" data-acao="redefinir" data-id="${u.id}">Redefinir senha</button>`}
       <button class="sec" data-acao="status" data-id="${u.id}" data-ativo="${u.ativo ? 0 : 1}">${u.ativo ? "Desativar" : "Ativar"}</button>
       <button class="perigo" data-acao="excluir" data-id="${u.id}" data-nome="${esc(u.nome)}">Excluir</button>
     </td></tr>`).join("");
+  filtrarAutenticacao();
+}
+function filtrarAutenticacao() {
+  const filtro = document.getElementById("filtroAutenticacao").value;
+  for (const linha of tu.rows) linha.hidden = Boolean(filtro && linha.dataset.autenticacao !== filtro);
 }
 async function candidaturas() {
   const itens = await api("admin/candidaturas");
@@ -45,6 +82,17 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
   const eu = await api("eu");
   if (eu.perfil === "admin") {
     soAdmin.hidden = false;
+    document.getElementById("filtroAutenticacao").addEventListener("change", filtrarAutenticacao);
+    const formularioEdicao = document.getElementById("formEditarUsuario");
+    for (const formulario of [fu, formularioEdicao]) {
+      formulario.elements.email.addEventListener("input", () => atualizarAutenticacao(formulario));
+      formulario.elements.username.addEventListener("input", () => { formulario.dataset.usernameEditado = "true"; });
+      formulario.elements.nome.addEventListener("input", () => {
+        if (formulario.dataset.usernameEditado !== "true")
+          formulario.elements.username.value = sugerirUsuario(formulario.elements.nome.value);
+      });
+    }
+    atualizarAutenticacao(fu);
     await carregar();
     await loadCustomAccessProfiles();
     await candidaturas();
@@ -58,16 +106,23 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
     });
     fu.addEventListener("submit",async(e)=>{
       e.preventDefault();const error=document.getElementById("eu");error.textContent="";
-      const data=form(fu),profileId=data.access_profile_id;delete data.access_profile_id;
-      try{
-        await api("admin/usuarios",{method:"POST",body:data});
-        if(profileId){
-          const users=await api("admin/usuarios");
-          const user=users.find(u=>u.email?.toLowerCase()===data.email?.trim().toLowerCase());
-          if(!user)throw Error("Colaborador cadastrado, mas não foi possível localizar seu ID para atribuir o perfil.");
-          await assignCustomAccessProfile(user.id,profileId);
-        }
-        fu.reset();await carregar();await loadCustomAccessProfiles();
+      const data = form(fu), profileId = data.access_profile_id;
+      const foto = fu.elements.foto.files[0];
+      delete data.access_profile_id;
+      delete data.foto;
+      if (!data.senha) delete data.senha;
+      data.ativo = data.ativo === "1";
+      try {
+        validarFotoColaborador(foto);
+        const { id } = await api("admin/usuarios", { method: "POST", body: data });
+        fu.reset();
+        fu.dataset.usernameEditado = "false";
+        atualizarAutenticacao(fu);
+        await carregar();
+        if (profileId && data.perfil !== "admin") await assignCustomAccessProfile(id, profileId);
+        await salvarFotoColaborador(id, foto);
+        await carregar();
+        await loadCustomAccessProfiles();
       }catch(err){error.textContent=err.message;}
     });
     enviar(fs, "admin/setores"); enviar(fc, "admin/cargos");
@@ -142,7 +197,7 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
           await abrirAssinaturaColaborador(id);
           return;
         }
-        if (b.dataset.acao === "editar") {
+        if (["editar", "redefinir"].includes(b.dataset.acao)) {
           const usuarios = await api("admin/usuarios");
           const u = usuarios.find((item) => String(item.id) === String(id));
           if (!u) throw new Error("Colaborador não encontrado.");
@@ -152,6 +207,11 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
           const fotoPreview=document.getElementById("previewFotoUsuario");
           if(fotoPreview){fotoPreview.hidden=!u.foto_url;if(u.foto_url)fotoPreview.src=u.foto_url+"?v="+Date.now();}
           editarForm.elements.email.value = u.email || "";
+          editarForm.elements.username.value = u.username || "";
+          editarForm.elements.senha.value = "";
+          editarForm.dataset.tinhaEmail = String(Boolean(u.email));
+          editarForm.dataset.usernameEditado = String(Boolean(u.username));
+          atualizarAutenticacao(editarForm);
           editarForm.elements.perfil.value = u.perfil || "colaborador";
           await loadCustomAccessProfiles();
           editarForm.elements.access_profile_id.value=String(customAccessAssignments.find(a=>String(a.user_id)===String(u.id))?.profile_id||"");
@@ -159,6 +219,7 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
           editarForm.elements.setor_id.value = u.setor_id || "";
           editarForm.elements.cargo_id.value = u.cargo_id || "";
           dialog.showModal();
+          if (b.dataset.acao === "redefinir") editarForm.elements.senha.focus();
           return;
         }
         if (b.dataset.acao === "status") {
@@ -178,6 +239,7 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
       const dados = Object.fromEntries(new FormData(editarForm));
       const foto = editarForm.elements.foto?.files?.[0] || null;
       delete dados.foto;
+      if (!dados.senha) delete dados.senha;
       const id = dados.id;
       delete dados.id;
       const customProfileId=dados.access_profile_id;delete dados.access_profile_id;
@@ -186,13 +248,10 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
       const erro = document.getElementById("erroEditarUsuario");
       erro.textContent = "";
       try {
+        validarFotoColaborador(foto);
         await api(`admin/usuarios/${id}`, { method: "PATCH", body: dados });
-        if(foto){
-          if(!["image/jpeg","image/png","image/webp"].includes(foto.type)||foto.size>3*1024*1024)throw Error("Escolha JPG, PNG ou WebP de até 3 MB.");
-          const fd=new FormData();fd.append("foto",foto);
-          const response=await fetch(`/colaborador/api/perfil/foto/${encodeURIComponent(id)}`,{method:"PUT",credentials:"same-origin",headers:{"X-Portal":"1"},body:fd});
-          const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.erro||"Não foi possível salvar a foto.");
-        }
+        editarForm.elements.senha.value = "";
+        await salvarFotoColaborador(id, foto);
         if(dados.perfil!=="admin")await assignCustomAccessProfile(id,customProfileId);
         dialog.close();
         await carregar();
