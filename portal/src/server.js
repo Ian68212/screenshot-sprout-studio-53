@@ -777,6 +777,25 @@ for (const tabela of ["setores", "cargos"]) {
     await auditar(req.usuario.id, `criou_${tabela}`, nome, req.ip);
     res.json({ ok: true });
   }));
+  r.patch(`/api/admin/${tabela}/:id`, exigir("admin.estrutura"), wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const nome = typeof req.body?.nome === "string" ? req.body.nome.trim() : "";
+    if (!Number.isSafeInteger(id) || id < 1 || !nome || nome.length > 120)
+      return res.status(400).json({ erro: "Informe um nome válido (até 120 caracteres)." });
+    const [atual] = await q(`SELECT id,nome FROM ${tabela} WHERE id=?`, [id]);
+    if (!atual) return res.status(404).json({ erro: "Registro não encontrado." });
+    if (atual.nome === nome) return res.json({ ok: true });
+    const duplicados = await q(`SELECT id FROM ${tabela} WHERE nome=? AND id<>?`, [nome,id]);
+    if (duplicados.length) return res.status(409).json({ erro: "Já existe um registro com esse nome." });
+    try {
+      await q(`UPDATE ${tabela} SET nome=? WHERE id=?`, [nome,id]);
+    } catch (err) {
+      if (err.code === "ER_DUP_ENTRY") return res.status(409).json({ erro: "Já existe um registro com esse nome." });
+      throw err;
+    }
+    await auditar(req.usuario.id, `editou_${tabela}`, JSON.stringify({id, anterior: atual.nome, nome}), req.ip);
+    res.json({ ok: true });
+  }));
 }
 
 r.get("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (_req, res) => {
