@@ -9,6 +9,7 @@ import { googleDriveRouter } from "./google-drive-oauth.js";
 import { uploadDriveFile, readDriveFile, deleteDriveFile } from "./drive-storage.js";
 import chatInternoRouter from "./chat-interno.js";
 import pushNotificacoesRouter from "./push-notificacoes.js";
+import uservozRamaisRouter from "./uservoz-ramais.js";
 import gestaoArquivosRouter from "./gestao-arquivos.js";
 import { accessProfilesRouter } from "./access-profiles.js";
 import atendimentoRodrinoxRouter, { atribuirAtendimento, classificarChamadosCorporativos, reservarAtendimentoCorporativo } from "./atendimento-rodrinox.js";
@@ -184,6 +185,12 @@ r.get("/homologacao/email-corporativo.html", wrap(async (req, res, next) => {
 // Arquivos públicos do portal não dependem do MySQL nem de sessão.
 if (publicDir) {
   console.info("Portal: arquivos públicos servidos de", publicDir);
+  r.get("/telefonia-admin.html", wrap(carregarUsuario), (req, res, next) => {
+    if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
+    next();
+  }, exigir("admin.usuarios"), (_req, res) => {
+    res.set("Cache-Control", "no-store").sendFile(path.join(publicDir, "telefonia-admin.html"));
+  });
   r.use(express.static(publicDir, {
     index: "index.html",
     fallthrough: true,
@@ -295,6 +302,7 @@ r.use("/api/perfil", profilePhotoRouter);
 r.use("/api/chat-interno", chatInternoRouter);
 r.use("/api/propostas-comerciais", propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
+r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
 r.use("/api/sst", sstRouter);
 r.use("/api/contratos", contratosRouter);

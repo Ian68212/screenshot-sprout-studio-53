@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Telefonia UserVoz · Rodrinoxpro</title>
+<link rel="stylesheet" href="/colaborador/portal.css">
+<script src="/colaborador/telefonia-admin.js" defer></script>
+</head>
+<body class="admin-page">
+<header class="top"><strong>Rodrinoxpro · Telefonia UserVoz</strong><nav><a href="/colaborador/painel/oficial/">Voltar à administração</a></nav></header>
+<main>
+<section class="card">
+<h1>Ramais UserVoz</h1>
+<p id="configuracao" hidden>Configure a chave de proteção das credenciais no servidor para cadastrar senhas SIP.</p>
+<form id="ramal" class="row" hidden>
+<label>Ramal <input name="numero" inputmode="numeric" pattern="[0-9]{1,16}" required></label>
+<label>Colaborador <select name="usuarioId"></select></label>
+<label>Usuário SIP <input name="usuarioSip" maxlength="190" autocomplete="off"></label>
+<label>Senha SIP <input name="senha" type="password" maxlength="512" autocomplete="new-password" aria-describedby="senha-ajuda"></label>
+<span id="senha-ajuda">Ao editar, deixe a senha em branco para mantê-la com o mesmo usuário SIP.</span>
+<label><input name="ativo" type="checkbox"> Ativo no cadastro</label>
+<div><button type="submit">Salvar ramal</button> <button type="reset" class="sec">Novo ramal</button></div>
+</form>
+<p id="status" role="status"></p>
+<div class="tabela-responsiva"><table>
+<thead><tr><th>Ramal</th><th>Colaborador</th><th>Status</th><th>Ações</th></tr></thead>
+<tbody id="ramais"></tbody>
+</table></div>
+</section>
+</main>
+</body>
+</html>
