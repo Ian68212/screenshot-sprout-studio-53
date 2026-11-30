@@ -182,13 +182,13 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
       }
       preview.src = URL.createObjectURL(file); preview.hidden = false;
     });
+    let editandoFerramenta = null;
     async function carregarFerramentas() {
       const { ferramentas } = await api("admin/ferramentas");
       const tbody = document.getElementById("listaFerramentas");
       tbody.innerHTML = ferramentas.map((item) => `<tr>
         <td>${item.imagem_url ? `<img class="miniatura-ferramenta" src="${esc(item.imagem_url)}" alt="">` : "—"}</td>
-        <td>${esc(item.nome)}</td><td>${esc(item.categoria)}</td><td>${esc(item.descricao || "—")}</td>
-        <td><button type="button" class="perigo" data-excluir-ferramenta="${item.id}" data-nome="${esc(item.nome)}">Excluir</button></td>
+        <td style="white-space:normal;overflow-wrap:anywhere"><strong>${esc(item.nome)}</strong><div>${esc(item.categoria)}</div><div>${esc(item.descricao || "")}</div><div style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="sec" data-editar-ferramenta="${item.id}">✎ Editar</button><button type="button" class="perigo" data-excluir-ferramenta="${item.id}" data-nome="${esc(item.nome)}">Excluir</button></div></td>
       </tr>`).join("") || '<tr><td colspan="5">Nenhuma ferramenta ou documento cadastrado.</td></tr>';
     }
     ff.addEventListener("submit", async (e) => {
@@ -196,7 +196,7 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
       const erro = document.getElementById("ef"); erro.textContent = "";
       const d = form(ff);
       try {
-        let imagem_url = null;
+        let imagem_url = editandoFerramenta?.imagem_url || null;
         const arquivo = ff.elements.imagem.files[0];
         if (arquivo) {
           const dadosImagem = new FormData();
@@ -211,19 +211,48 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
           imagem_url = "/colaborador/api/site/midias/" + enviada.id + "/arquivo";
         }
         try {
-          await api("admin/ferramentas", { method: "POST", body: {
+          await api("admin/ferramentas" + (editandoFerramenta ? "/" + editandoFerramenta.id : ""), { method: editandoFerramenta ? "PATCH" : "POST", body: {
             nome: d.nome, url: d.url, descricao: d.descricao, categoria: d.categoria, imagem_url,
-            regras: d.setor_id || d.cargo_id || d.perfil ? [{ setor_id: d.setor_id, cargo_id: d.cargo_id, perfil: d.perfil }] : [{}]
+            regras: editandoFerramenta && (editandoFerramenta.preservar || ["setor_id","cargo_id","perfil"].every(k=>String(d[k]||"")===String(editandoFerramenta.regra[k]||""))) ? undefined : (d.setor_id || d.cargo_id || d.perfil ? [{ setor_id: d.setor_id, cargo_id: d.cargo_id, perfil: d.perfil }] : [{}])
           }});
         } catch (falhaCadastro) {
           throw new Error("A foto foi enviada, mas o cadastro não foi salvo: " + falhaCadastro.message);
         }
-        ff.reset(); preview.hidden = true; preview.removeAttribute("src");
+        cancelarEdicao();
         await carregarFerramentas();
         alert("Ferramenta ou documento cadastrado com sucesso.");
       } catch (err) { erro.textContent = err.message; }
     });
+    const cancelar = document.createElement("button");
+    cancelar.type="button"; cancelar.className="sec"; cancelar.textContent="Cancelar edição"; cancelar.hidden=true;
+    ff.querySelector("[type=submit]").after(cancelar);
+    function cancelarEdicao(){
+      editandoFerramenta=null;ff.reset();preview.hidden=true;preview.removeAttribute("src");cancelar.hidden=true;
+      ff.querySelector("[type=submit]").textContent="Salvar ferramenta";
+      for(const k of ["setor_id","cargo_id","perfil"])ff.elements[k].disabled=false;
+    }
+    cancelar.onclick=cancelarEdicao;
     document.getElementById("listaFerramentas").addEventListener("click", async (e) => {
+      const editar=e.target.closest("[data-editar-ferramenta]");
+      if(editar){
+        try{
+          const {ferramentas,regras}=await api("admin/ferramentas");
+          const item=ferramentas.find(x=>String(x.id)===editar.dataset.editarFerramenta);
+          if(!item)throw Error("Cadastro não encontrado.");
+          const rr=(regras||[]).filter(x=>String(x.ferramenta_id)===String(item.id));
+          cancelarEdicao();editandoFerramenta={...item,regra:rr[0]||{},preservar:rr.length>1};
+          for(const k of ["nome","url","descricao","categoria"])ff.elements[k].value=item[k]||"";
+          for(const k of ["setor_id","cargo_id","perfil"]){
+            ff.elements[k].value=editandoFerramenta.regra[k]||"";
+            if(editandoFerramenta.regra[k]&&!ff.elements[k].value)editandoFerramenta.preservar=true;
+          }
+          if(editandoFerramenta.preservar){for(const k of ["setor_id","cargo_id","perfil"])ff.elements[k].disabled=true;alert("Permissões especiais serão preservadas.");}
+          if(item.imagem_url){preview.src=item.imagem_url;preview.hidden=false;}
+          ff.querySelector("[type=submit]").textContent="Salvar alterações";cancelar.hidden=false;
+          ff.scrollIntoView({behavior:"smooth",block:"start"});ff.elements.nome.focus();
+        }catch(err){alert(err.message);}
+        return;
+      }
       const b = e.target.closest("button[data-excluir-ferramenta]");
       if (!b) return;
       if (!confirm(`Deseja excluir definitivamente "${b.dataset.nome}"? A imagem continuará na biblioteca de mídias e poderá ser reutilizada.`)) return;
