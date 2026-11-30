@@ -74,7 +74,7 @@ async function readStored(k){
 async function saveStored(k,value,seconds){
  await q("INSERT INTO rp_bling_read_cache(cache_key,payload,expires_at) VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),expires_at=VALUES(expires_at)",[hash(k),encrypt(value),seconds]);
 }
-const resources=Object.freeze({formas:"formas-pagamentos",contatos:"contatos",produtos:"produtos",estoques:"estoques/saldos",notas:"nfe",vendas:"pedidos/vendas",compras:"pedidos/compras",receber:"contas/receber",pagar:"contas/pagar"});
+const resources=Object.freeze({formas:"formas-pagamentos",categorias:"categorias/receitas-despesas",portadores:"contas-contabeis",contatos:"contatos",produtos:"produtos",estoques:"estoques/saldos",notas:"nfe",vendas:"pedidos/vendas",compras:"pedidos/compras",receber:"contas/receber",pagar:"contas/pagar"});
 // Live read-only authentication probe; never exposes credentials or business records.
 blingRouter.get("/diagnostico",admin,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({configured:false,connected:false});
@@ -154,6 +154,25 @@ blingRouter.patch("/contatos/:id",admin,wrap(async(req,res)=>{
  let warning=null;
  try{await q("DELETE FROM rp_bling_read_cache");await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,"contatos",id,"PATCH",Object.keys(body).join(",")]);}catch{warning="Alteração confirmada pelo Bling; atualização local ou auditoria pendente."}
  res.json({ok:true,id,warning});
+}));
+// Create an individual financial obligation; never automatically settle it.
+blingRouter.post("/financeiro/:resource/incluir",admin,wrap(async(req,res)=>{
+ const resource=req.params.resource,b=req.body;
+ if(!["pagar","receber"].includes(resource)||!req.is("application/json")||!b||typeof b!=="object"||Array.isArray(b))return res.sendStatus(400);
+ const id=v=>Number.isSafeInteger(Number(v))&&Number(v)>0&&/^\d+$/.test(String(v))?Number(v):null;
+ const date=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ if(!id(b.contato)||!date(b.vencimento)||typeof b.valor!=="number"||!Number.isFinite(b.valor)||b.valor<=0||b.valor>999999999||Math.abs(b.valor*100-Math.round(b.valor*100))>0.00001)return res.status(400).json({erro:"Contato, vencimento ou valor inválido."});
+ const payload={contato:{id:id(b.contato)},vencimento:b.vencimento,valor:b.valor,ocorrencia:{tipo:1}};
+ for(const f of ["categoria","portador","formaPagamento"]){if(b[f]){if(!id(b[f]))return res.sendStatus(400);payload[f]={id:id(b[f])}}}
+ for(const f of ["historico","numeroDocumento"]){if(b[f]!=null){if(typeof b[f]!=="string"||b[f].length>250)return res.sendStatus(400);payload[f]=b[f]}}
+ if(!configured())return res.sendStatus(503);
+ const token=await accessToken();
+ let response;try{response=await fetch("https://api.bling.com.br/Api/v3/"+resources[resource],{method:"POST",headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(15000)});}catch{return res.status(502).json({erro:"Resultado incerto. Confira o Bling antes de tentar novamente."})}
+ const result=await response.json().catch(()=>null);
+ if(!response.ok)return res.status(response.status===429?429:502).json({erro:"Inclusão não confirmada. Confira o Bling antes de repetir.",statusBling:response.status});
+ const record=String(result?.data?.id??result?.id??"");let warning=null;
+ try{await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,resource,record||"indisponivel","POST",Object.keys(payload).join(",")]);await q("DELETE FROM rp_bling_read_cache");detailCache.clear();}catch{warning="Conta criada; atualização local ou auditoria pendente."}
+ res.json({ok:true,id:record,warning});
 }));
 const snapshotJobs=new Map();
 const snapshotFailures=new Map();
