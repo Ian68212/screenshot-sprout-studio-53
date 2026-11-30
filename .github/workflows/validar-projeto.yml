@@ -77,6 +77,8 @@ jobs:
           node --check src/bling-client.js
           node --check src/bling-finance.js
           node --check src/bling-finance-routes.js
+          node --check src/bling-order-routes.js
+          node --check src/bling-orders.js
           node --check src/bling-registry.js
           node --check src/bling-catalog.js
           node --check src/bling-fiscal.js

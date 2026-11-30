@@ -22,7 +22,7 @@ async function geLoadAccess(shell) {
 }
 
 function geRenderModule() {
- return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:calc(100dvh - 115px);min-height:300px;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}#ge-live{height:calc(100dvh - 150px)!important}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
+ return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:calc(100dvh - 115px);min-height:300px;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}#ge-live{height:calc(100dvh - 150px)!important}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="order-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-order-filters" class="ge-toolbar" hidden><label>Pedidos de <input type="date" id="ge-order-from"></label><label>até <input type="date" id="ge-order-to"></label><button type="button" data-ge-action="order-period">Consultar período</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
 };
 let geSelected=new Set();
 let geComplete=false;
@@ -41,6 +41,11 @@ function geDraw(){
  createButton.hidden = !geCan("cadastros.criar") || !["contatos","produtos"].includes(geResource);
  searchButton.hidden = !["contatos","fornecedores","produtos"].includes(geResource);
  createButton.textContent = geResource === "produtos" ? "+ Incluir produto ou serviço" : "+ Incluir contato";
+ const order = geIsOrder(geResource);
+ const orderButton = root.querySelector("[data-ge-action=order-add]");
+ orderButton.hidden = !order || !geCan(geResource === "vendas" ? "vendas.criar" : "estoque.criar");
+ orderButton.textContent = geResource === "vendas" ? "+ Incluir pedido de venda" : "+ Incluir pedido de compra";
+ root.querySelector("#ge-order-filters").hidden = !order;
  const out=root.querySelector("#ge-results");const scrollTop=out.scrollTop,scrollLeft=out.scrollLeft;out.replaceChildren();
  const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=["notas","notasEntrada","nfce","nfse"].includes(geResource),nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const rows=geRows.filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term)&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?geOpenFinance(x):Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
  const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
@@ -91,13 +96,19 @@ async function geLoad(resource,page,forceRefresh=false){
    const search = root.querySelector("#ge-filter").value.trim();
    if (search) params.set("pesquisa",search);
  }
+ if (geIsOrder(resource)) {
+   const from = root.querySelector("#ge-order-from").value;
+   const to = root.querySelector("#ge-order-to").value;
+   if (from || to) { params.set("from", from); params.set("to", to); }
+   if (forceRefresh) params.set("atualizar", "1");
+ }
  if(["notas","notasEntrada","nfce","nfse"].includes(resource)){
    const from=root.querySelector("#ge-nfe-from").value,to=root.querySelector("#ge-nfe-to").value;
    if(from||to){params.set("from",from);params.set("to",to)}
  }
  const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
-document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="catalog-search")geLoad(geResource,1);});
+document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
 document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
 
 async function geDetail(resource,id){
@@ -110,7 +121,7 @@ async function geDetail(resource,id){
  const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
  const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return geDescribeValue(v);return String(v)};
  function draw(data){body.replaceChildren();const grid=document.createElement("div");Object.assign(grid.style,{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:"12px",marginTop:"20px"});Object.assign(labels,{dataEmissao:"Emissão",valorNota:"Valor da nota",chaveAcesso:"Chave de acesso"});
- const keys=finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_"))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
+ const keys=finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_")||(geIsOrder(resource)&&["itens","parcelas"].includes(k)))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
  if (geCan("cadastros.editar") && ["contatos","fornecedores","produtos"].includes(resource)) {
    const edit = document.createElement("button");
    edit.type = "button";
@@ -135,7 +146,313 @@ async function geDetail(resource,id){
 
  if(row)draw(row);
  if(row?._geDone&&!finance)return;
- try{const res=await fetch("/colaborador/api/bling/consulta/"+resource+"/"+id,{cache:"no-store"});const payload=await res.json();if(!res.ok)throw Error("Detalhe indisponível ("+(payload.statusBling||res.status)+")");if(!dialog.open)return;const data={...row,...payload.data};for(const k of ["contato","formaPagamento"])if(row?.[k]?.nome)data[k]=row[k];draw(data);if(finance)geFinanceDetails(body,dialog,resource,data);else if (["notas","notasEntrada"].includes(resource)) geFiscalDocuments(body,data)}catch(e){if(dialog.open){const note=document.createElement("p");note.textContent=e.message;body.append(note)}}
+ try{const res=await fetch("/colaborador/api/bling/consulta/"+resource+"/"+id,{cache:"no-store"});const payload=await res.json();if(!res.ok)throw Error("Detalhe indisponível ("+(payload.statusBling||res.status)+")");if(!dialog.open)return;const data={...row,...payload.data};for(const k of ["contato","formaPagamento"])if(row?.[k]?.nome)data[k]=row[k];draw(data);if(finance)geFinanceDetails(body,dialog,resource,data);else if(geIsOrder(resource))geOrderDetails(body,dialog,resource,data);else if (["notas","notasEntrada"].includes(resource)) geFiscalDocuments(body,data)}catch(e){if(dialog.open){const note=document.createElement("p");note.textContent=e.message;body.append(note)}}
+}
+
+function geIsOrder(resource) {
+ return resource === "vendas" || resource === "compras";
+}
+
+function geOrderField(form, title, type, settings = {}) {
+ const label = document.createElement("label");
+ const field = document.createElement(type === "textarea" ? type : "input");
+ if (type !== "textarea") field.type = type;
+ label.textContent = title;
+ Object.assign(field, settings);
+ label.append(field);
+ form.append(label);
+ return field;
+}
+
+function geOrderPicker(resource, type, title, selected) {
+ const area = document.createElement("div");
+ area.className = "ge-order-picker";
+ const search = geOrderField(area, title, "search", { maxLength: 100, placeholder: "Digite pelo menos dois caracteres" });
+ const searchButton = document.createElement("button");
+ searchButton.type = "button";
+ searchButton.textContent = "Buscar no Bling";
+ const options = document.createElement("select");
+ options.setAttribute("aria-label", "Resultados de " + title.toLocaleLowerCase("pt-BR"));
+ options.hidden = true;
+ const feedback = document.createElement("small");
+ feedback.setAttribute("role", "status");
+ area.append(searchButton, options, feedback);
+ let hits = [];
+ searchButton.onclick = async () => {
+   const term = search.value.trim();
+   if (term.length < 2) { feedback.textContent = "Digite pelo menos dois caracteres."; return; }
+   searchButton.disabled = true;
+   feedback.textContent = "Consultando…";
+   options.hidden = true;
+   try {
+     const { data } = await geBlingJson("pedidos/" + resource + "/referencias/" + type + "?q=" + encodeURIComponent(term));
+     hits = data;
+     options.replaceChildren(new Option("Selecione um resultado", ""));
+     for (const item of hits) {
+       options.add(new Option([item.nome, item.codigo, "ID " + item.id].filter(Boolean).join(" · "), item.id));
+     }
+     options.hidden = hits.length === 0;
+     feedback.textContent = hits.length ? "" : "Nenhum cadastro encontrado.";
+   } catch (error) {
+     feedback.textContent = error.message;
+   } finally {
+     searchButton.disabled = false;
+   }
+ };
+ options.onchange = () => {
+   const item = hits.find(result => result.id === options.value);
+   if (item) selected(item);
+ };
+ search.addEventListener("keydown", event => {
+   if (event.key === "Enter") { event.preventDefault(); searchButton.click(); }
+ });
+ return area;
+}
+
+function geOrderTicket(resource, value) {
+ try {
+   const key = "rp-bling-order-" + resource;
+   if (value === undefined) return sessionStorage.getItem(key);
+   if (value === null) sessionStorage.removeItem(key);
+   else sessionStorage.setItem(key, value);
+ } catch {
+   return null;
+ }
+}
+
+async function geCreateOrder(resource) {
+ const sales = resource === "vendas";
+ const { dialog, body, note, close } = geWorkDialog(sales ? "Incluir pedido de venda" : "Incluir pedido de compra");
+ const endpoint = "pedidos/" + resource;
+ const orderRead = id => {
+   dialog.close();
+   geDetail(resource, id);
+   if (geResource === resource) geLoad(resource, 1, true);
+ };
+ const startOver = () => {
+   geOrderTicket(resource, null);
+   dialog.close();
+   geCreateOrder(resource);
+ };
+ function receipt(state, id, warning) {
+   body.replaceChildren();
+   const button = document.createElement("button");
+   button.type = "button";
+   close.disabled = false;
+   if (state === "confirmed") {
+     note.textContent = "Pedido confirmado no Bling. ID " + id + "." + (warning ? " " + warning : "");
+     geOrderTicket(resource, null);
+     button.textContent = "Ver pedido";
+     button.onclick = () => orderRead(id);
+     if (geResource === resource) geLoad(resource, 1, true);
+   } else {
+     note.textContent = "O Bling ainda não confirmou o resultado. Confira a lista de pedidos antes de iniciar outro envio.";
+     button.textContent = "Conferi no Bling";
+     button.onclick = () => {
+       if (confirm("Você conferiu no Bling se este pedido já foi registrado?")) startOver();
+     };
+   }
+   body.append(button);
+ }
+
+ const previous = geOrderTicket(resource);
+ if (previous) {
+   note.textContent = "Conferindo o envio anterior…";
+   try {
+     const result = await geBlingJson(endpoint + "/envios/" + encodeURIComponent(previous));
+     if (dialog.open) receipt(result.state, result.id);
+     return;
+   } catch {
+     if (dialog.open) receipt("uncertain");
+     return;
+   }
+ }
+ const requestId = globalThis.crypto.randomUUID();
+ const form = document.createElement("form");
+ form.className = "ge-order-form";
+ const header = document.createElement("div");
+ header.className = "ge-form-grid";
+ const participant = sales ? "Cliente" : "Fornecedor";
+ const participantStatus = document.createElement("p");
+ participantStatus.textContent = participant + " pendente";
+ let participantId;
+ header.append(geOrderPicker(resource, "participantes", participant, item => {
+   participantId = item.id;
+   participantStatus.textContent = participant + " selecionado · " + item.nome;
+ }), participantStatus);
+ const today = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const date = geOrderField(header, "Data do pedido", "date", { required: true, value: today });
+ const due = geOrderField(header, "Previsão de entrega", "date", { required: true });
+ const departure = sales ? geOrderField(header, "Data de saída", "date", { required: true }) : null;
+ const reference = geOrderField(header, sales ? "Ordem de compra do cliente" : "Referência da compra", "text", { maxLength: 60 });
+ const observations = geOrderField(header, "Observações", "textarea", { rows: 2, maxLength: 2000 });
+ const items = document.createElement("div");
+ const rows = [];
+ const add = document.createElement("button");
+ add.type = "button";
+ add.textContent = "+ Adicionar item";
+ function addRow() {
+   if (rows.length >= 50) return;
+   const fieldset = document.createElement("fieldset");
+   const legend = document.createElement("legend");
+   legend.textContent = "Item do pedido";
+   fieldset.append(legend);
+   const row = { fieldset };
+   fieldset.append(geOrderPicker(resource, "produtos", "Produto", item => {
+     row.productId = item.id;
+     row.descricao.value = item.nome.slice(0, 120);
+     row.unidade.value = String(item.unidade ?? "").slice(0, 12);
+     if (sales && Number(item.preco) > 0) row.valor.value = item.preco;
+   }));
+   const description = row.descricao = geOrderField(fieldset, "Descrição", "text", { required: true, maxLength: 120 });
+   description.readOnly = true;
+   row.unidade = geOrderField(fieldset, "Unidade", "text", { maxLength: 12 });
+   row.quantidade = geOrderField(fieldset, "Quantidade", "number", { required: true, min: "0.0001", step: "0.0001", max: "1000000", value: "1" });
+   row.valor = geOrderField(fieldset, "Valor unitário (R$)", "number", { required: true, min: "0.0001", step: "0.0001", max: "100000000" });
+   const remove = document.createElement("button");
+   remove.type = "button";
+   remove.textContent = "Remover item";
+   remove.onclick = () => {
+     if (rows.length === 1) { note.textContent = "O pedido precisa ter ao menos um item."; return; }
+     rows.splice(rows.indexOf(row), 1);
+     fieldset.remove();
+     add.disabled = false;
+   };
+   fieldset.append(remove);
+   items.append(fieldset);
+   rows.push(row);
+   add.disabled = rows.length >= 50;
+ }
+ add.onclick = addRow;
+ addRow();
+ const save = document.createElement("button");
+ save.type = "submit";
+ save.textContent = "Criar pedido no Bling";
+ form.append(header, items, add, save);
+ body.append(form);
+ let sending = false;
+ dialog.addEventListener("cancel", event => { if (sending) event.preventDefault(); });
+ form.onsubmit = async event => {
+   event.preventDefault();
+   if (sending) return;
+   if (!participantId || rows.some(row => !row.productId)) { note.textContent = "Selecione o " + participant.toLowerCase() + " e todos os produtos no Bling."; return; }
+   if (due.value < date.value || (departure && departure.value < date.value)) { note.textContent = "As datas de entrega e de saída devem ser iguais ou posteriores à data do pedido."; return; }
+   if (!confirm("Confirma o registro deste pedido na conta da Rodrinoxpro no Bling?")) return;
+   const pedido = {
+     participanteId: participantId, data: date.value, dataPrevista: due.value, ...(departure ? { dataSaida: departure.value } : {}),
+     referencia: reference.value, observacoes: observations.value,
+     itens: rows.map(row => ({ produtoId: row.productId, descricao: row.descricao.value, unidade: row.unidade.value,
+       quantidade: row.quantidade.valueAsNumber, valor: row.valor.valueAsNumber })),
+   };
+   sending = save.disabled = close.disabled = true;
+   geOrderTicket(resource, requestId);
+   note.textContent = "Enviando ao Bling…";
+   try {
+     const response = await fetch("/colaborador/api/bling/" + endpoint, {
+       method: "POST", headers: { "Content-Type": "application/json", "X-Portal": "1" },
+       body: JSON.stringify({ requestId, pedido }),
+     });
+     const result = await response.json();
+     if (response.ok && result.state === "confirmed") receipt(result.state, result.id, result.aviso);
+     else if (result.state === "rejected") {
+       geOrderTicket(resource, null);
+       note.textContent = result.erro;
+     } else receipt("uncertain");
+   } catch {
+     receipt("uncertain");
+   } finally {
+     sending = save.disabled = close.disabled = false;
+   }
+ };
+}
+
+async function geEditSales(id, detail) {
+ const { dialog, body, note, close } = geWorkDialog("Editar pedido de venda");
+ note.textContent = "Conferindo o pedido no Bling…";
+ try {
+   const path = "pedidos/vendas/" + encodeURIComponent(id);
+   const { data, versao } = await geBlingJson(path + "/edicao");
+   if (!dialog.open) return;
+   note.textContent = "";
+   const form = document.createElement("form");
+   form.className = "ge-form-grid";
+   const fields = {
+     dataPrevista: geOrderField(form, "Previsão de entrega", "date", { value: data.dataPrevista ?? "" }),
+     numeroPedidoCompra: geOrderField(form, "Ordem de compra do cliente", "text", { value: data.numeroPedidoCompra, maxLength: 60 }),
+     observacoes: geOrderField(form, "Observações", "textarea", { value: data.observacoes, rows: 3, maxLength: 2000 }),
+     observacoesInternas: geOrderField(form, "Observações internas", "textarea", { value: data.observacoesInternas, rows: 3, maxLength: 2000 }),
+   };
+   const save = document.createElement("button");
+   save.type = "submit";
+   save.textContent = "Salvar no Bling";
+   form.append(save);
+   body.append(form);
+   dialog.addEventListener("cancel", event => { if (save.disabled) event.preventDefault(); });
+   form.onsubmit = async event => {
+     event.preventDefault();
+     const dados = Object.fromEntries(Object.entries(fields).filter(([key, input]) => input.value !== (data[key] ?? ""))
+       .map(([key, input]) => [key, input.value]));
+     if (!Object.keys(dados).length) { note.textContent = "Nenhuma alteração."; return; }
+     if (!confirm("Confirma a alteração do pedido no Bling?")) return;
+     save.disabled = close.disabled = true;
+     try {
+       const result = await geBlingJson(path, { method: "PATCH", body: { versao, dados } });
+       note.textContent = result.aviso || "Pedido atualizado no Bling.";
+       form.remove();
+       if (detail.open) detail.close();
+       if (geResource === "vendas") geLoad("vendas", gePage, true);
+     } catch (error) {
+       note.textContent = error.message;
+       save.disabled = false;
+     } finally {
+       close.disabled = false;
+     }
+   };
+ } catch (error) {
+   note.textContent = error.message;
+ }
+}
+
+function geOrderDetails(body, dialog, resource, data) {
+ const money = value => value == null ? "—" : Number(value).toLocaleString("pt-BR", {style:"currency",currency:"BRL"});
+ function table(title, fields, rows) {
+   if (!Array.isArray(rows) || !rows.length) return;
+   const heading = document.createElement("h4");
+   heading.textContent = title;
+   const wrap = document.createElement("div");
+   wrap.className = "ge-order-table";
+   const table = document.createElement("table");
+   table.className = "ge-data-table";
+   const header = table.createTHead().insertRow();
+   for (const [label] of fields) {
+     const th = document.createElement("th");
+     th.textContent = label;
+     th.scope = "col";
+     header.append(th);
+   }
+   const tbody = table.createTBody();
+   for (const row of rows) {
+     const tr = tbody.insertRow();
+     for (const [, read] of fields) tr.insertCell().textContent = read(row) ?? "—";
+   }
+   wrap.append(table);
+   body.append(heading, wrap);
+ }
+ table("Itens", [
+   ["Produto", item => item.descricao], ["Quantidade", item => item.quantidade],
+   ["Unidade", item => item.unidade], ["Valor unitário", item => money(item.valor)],
+ ], data.itens);
+ table("Parcelas", [
+   ["Vencimento", item => item.dataVencimento?.split("-").reverse().join("/")], ["Valor", item => money(item.valor)],
+ ], data.parcelas);
+ if (resource === "vendas" && geCan("vendas.editar") && data.situacao?.valor === 0) {
+   const edit = document.createElement("button");
+   edit.type = "button";
+   edit.textContent = "Editar previsão e observações";
+   edit.className = "ge-detail-button";
+   edit.onclick = () => geEditSales(data.id, dialog);
+   body.prepend(edit);
+ }
 }
 
 function geCatalogForm(resource, record, details) {

@@ -190,3 +190,22 @@
 .ge-form-grid button { justify-self: start; }
 .ge-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
 .ge-dialog-actions a { display: inline-block; text-decoration: none; }
+
+
+.ge-order-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  align-items: end;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px;
+  min-width: 0;
+  border: 1px solid #dbe3eb;
+  border-radius: 8px;
+}
+.ge-order-form fieldset label { display: grid; gap: 4px; min-width: 0; }
+.ge-order-form fieldset input, .ge-order-picker select { width: 100%; box-sizing: border-box; }
+.ge-order-picker { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.ge-order-picker button { justify-self: start; }
+.ge-order-form > button { margin: 6px 8px 0 0; }
+.ge-order-table { overflow-x: auto; }

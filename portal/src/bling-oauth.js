@@ -7,6 +7,7 @@ import { blingResourcePermission } from "./bling-access.js";
 import { createBlingClient } from "./bling-client.js";
 import { cents, compareFinanceRows, isBlingId, financeCsv, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance, reuseClosedFinanceDetails } from "./bling-finance.js";
 import { mountBlingFinance } from "./bling-finance-routes.js";
+import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
 import { readBlingFiscalDocument } from "./bling-fiscal.js";
@@ -244,6 +245,22 @@ blingRouter.get("/relatorios/caixas", guardBling("bling.relatorios.ver", "bling.
   res.json(result);
 }));
 
+async function blingSupplierType(res) {
+  const key = "lookup:contact-type:supplier";
+  const cached = await readStored(key);
+  if (cached) return cached.id;
+  const types = await listPayload("contatos/tipos", res);
+  if (!types) return null;
+  const matches = types.filter(type => String(type.descricao).trim().toLocaleLowerCase("pt-BR") === "fornecedor");
+  if (matches.length !== 1 || !isBlingId(matches[0].id)) {
+    res.status(409).json({ erro: "Não foi possível identificar o tipo de contato Fornecedor no Bling." });
+    return null;
+  }
+  const id = matches[0].id;
+  await saveStored(key, { id }, 3600);
+  return id;
+}
+
 blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({erro:"Configuração incompleta."});
  if(!Object.hasOwn(resources,req.params.resource))return res.sendStatus(404);
@@ -262,19 +279,19 @@ blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  for(const id of ids)url.searchParams.append("idsProdutos[]",id);
  }else{url.searchParams.set("pagina",String(page));url.searchParams.set("limite",String(limit))}
  if (req.params.resource === "fornecedores") {
-   const key = "lookup:contact-type:supplier";
-   let supplier = await readStored(key);
-   if (!supplier) {
-     const types = await listPayload("contatos/tipos", res);
-     if (!types) return;
-     const matches = types.filter(type => String(type.descricao).trim().toLocaleLowerCase("pt-BR") === "fornecedor");
-     if (matches.length !== 1 || !/^[1-9]\d{0,17}$/.test(String(matches[0].id))) {
-       return res.status(409).json({ erro: "Não foi possível identificar o tipo de contato Fornecedor no Bling." });
-     }
-     supplier = { id: matches[0].id };
-     await saveStored(key, supplier, 3600);
+   const supplier = await blingSupplierType(res);
+   if (!supplier) return;
+   url.searchParams.set("idTipoContato", String(supplier));
+ }
+ if (["vendas","compras"].includes(req.params.resource)) {
+   const { from, to } = req.query;
+   if ((from !== undefined || to !== undefined) && !isFinancePeriod(from, to)) {
+     return res.status(400).json({ erro: "Informe um período válido de até um ano." });
    }
-   url.searchParams.set("idTipoContato", String(supplier.id));
+   if (from && to) {
+     url.searchParams.set("dataInicial", from);
+     url.searchParams.set("dataFinal", to);
+   }
  }
  if (["contatos","fornecedores"].includes(req.params.resource) && typeof req.query.pesquisa === "string") {
    const term = req.query.pesquisa.trim();
@@ -299,7 +316,8 @@ blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  }
  if (req.params.resource === "caixas") url.searchParams.delete("limite");
  const listKey="list:v2:"+req.params.resource+":"+page+":"+url.toString();
- const stored=await readStored(listKey);if(stored)return res.json({...stored,cached:true});
+ const forceOrderRead = ["vendas", "compras"].includes(req.params.resource) && req.query.atualizar === "1";
+ const stored=forceOrderRead ? null : await readStored(listKey);if(stored)return res.json({...stored,cached:true});
  let response;
  try { response = await blingRequest(url); }
  catch { return res.status(503).json({erro:"Não foi possível consultar o Bling. Confira a conexão e a autorização."}); }
@@ -348,6 +366,15 @@ blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)
  const {resource,id}=req.params;
  if(!Object.hasOwn(resources,resource)||resource==="estoques"||!/^\d{1,18}$/.test(id))return res.sendStatus(400);
  if(!configured())return res.sendStatus(503);
+ if (["vendas", "compras"].includes(resource)) {
+   const response = await blingRequest(resources[resource] + "/" + id);
+   if (!response.ok) {
+     await response.body?.cancel().catch(() => {});
+     return res.status([403, 404, 429].includes(response.status) ? response.status : 502)
+       .json({ erro: "Não foi possível abrir o pedido no Bling.", statusBling: response.status });
+   }
+   return res.json(await response.json());
+ }
  const result=await cachedDetail(resource,id);
  if(result.status)return res.status(result.status===429?429:502).json({erro:"Detalhe indisponível",statusBling:result.status});
  res.json(result);
@@ -462,6 +489,16 @@ function auditBlingWrite(user, resource, id, operation, fields) {
   return q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",
     [user, resource, id, operation, fields.join(",")]);
 }
+
+mountBlingOrders(blingRouter, {
+  guard: (permission, handler) => [guardBling(permission), wrap(handler)],
+  request: blingRequest,
+  q,
+  lock: lockBlingRecord,
+  audit: auditBlingWrite,
+  configured,
+  supplierType: blingSupplierType,
+});
 
 mountBlingFinance(blingRouter, {
   guard: (handler, action) => [guardBling("bling.financeiro." + action), wrap(handler)],
