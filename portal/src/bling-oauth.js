@@ -115,6 +115,7 @@ async function cachedDetail(resource,id){
  if(cached&&cached.until>Date.now())return cached.data;
  if(detailPending.has(cacheKey))return detailPending.get(cacheKey);
  const stored=await readStored("detail:"+cacheKey);if(stored)return stored;
+ if(detailPending.has(cacheKey))return detailPending.get(cacheKey);
  const task=detailQueue.then(async()=>{
   const token=await accessToken();
   const response=await fetch("https://api.bling.com.br/Api/v3/"+resources[resource]+"/"+id,{headers:{Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
@@ -157,14 +158,14 @@ async function buildFinanceSnapshot(resource,from,to,k){
  const refs=new Map();
  snapshotProgress.set(k,{data:[...rows.values()].sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento))),done:0});
  let done=0;
- for(const row of [...rows.values()].sort((a,b)=>Number(b.situacao===1)-Number(a.situacao===1)||String(a.vencimento).localeCompare(String(b.vencimento)))){
+ for(const row of [...rows.values()].sort((a,b)=>Number(Number(b.situacao)===1)-Number(Number(a.situacao)===1)||String(a.vencimento).localeCompare(String(b.vencimento)))){
   const detail=await cachedDetail(resource,String(row.id));if(!detail.data){if(detail.status===429)throw Error("rate_limit");continue;}
   Object.assign(row,detail.data);
   for(const [field,type] of [["contato","contatos"],["formaPagamento","formas"]]){
    const v=row[field],id=String(v?.id??v??"");
    if(!/^\d{1,18}$/.test(id)||id==="0"||v?.nome||v?.descricao)continue;
    const refKey=type+"/"+id;
-   if(!refs.has(refKey)){const result=await cachedDetail(type,id);if(!result.data){if(result.status===429)throw Error("rate_limit");continue;}refs.set(refKey,result.data)}
+   if(!refs.has(refKey)){const result=await cachedDetail(type,id);if(!result.data){if(result.status===429)throw Error("rate_limit");throw Error("reference_unavailable");}refs.set(refKey,result.data)}
    const ref=refs.get(refKey);if(!ref)continue;row[field]={id,nome:ref.nome??ref.descricao??"Não identificado"};
   }
   row._geDone=true;snapshotProgress.get(k).done=++done;
