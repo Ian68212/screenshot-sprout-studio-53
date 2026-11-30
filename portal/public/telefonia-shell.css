@@ -2,8 +2,107 @@
 main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
 .telefonia-conteudo[hidden],.telefonia-conteudo [hidden]{display:none!important}
 .telefonia-conteudo{min-width:0}.telefonia-conteudo iframe{display:block;width:100%;height:calc(100dvh - 30px);min-height:510px;border:0;background:#f2f5fa;border-radius:10px}
-.telefonia-status{margin:clamp(12px,3vw,36px);max-width:660px;padding:24px;border:1px solid #45607b;border-radius:14px;background:#102744;color:#f4f8ff}
-.telefonia-status h2{margin:0 0 12px}.telefonia-status p{margin:8px 0;color:#d4e5f6}
-
-.telefonia-status [data-webphone-embutido] iframe{width:100%;max-width:340px;min-height:0;max-height:75dvh;margin-top:12px;background:transparent;border-radius:8px}
-.telefonia-status [data-webphone]{display:inline-block;margin-top:8px;color:#c4dbff}
+.telefonia-status {
+  max-width: 960px;
+  width: calc(100% - 24px);
+  box-sizing: border-box;
+  margin: clamp(12px, 4vw, 56px) auto;
+  padding: clamp(16px, 3.5vw, 40px);
+  border: 1px solid #334766;
+  border-radius: 24px;
+  background: radial-gradient(ellipse at top right, #413063 0%, transparent 60%), #11233b;
+  color: #f4f8ff;
+  box-shadow: 0 20px 48px #030b1b55;
+}
+.telefonia-cabecalho,
+.telefonia-titulo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.telefonia-cabecalho {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #8494bb38;
+}
+.telefonia-titulo h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.8vw, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+.telefonia-icone {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 14px;
+  background: #dbcaff;
+  color: #362251;
+  font-size: 1.25rem;
+}
+.telefonia-status [data-webphone] {
+  padding: 9px 13px;
+  border: 1px solid #b7a5e566;
+  border-radius: 10px;
+  color: #f1e8ff;
+  text-decoration: none;
+  font-size: .875rem;
+}
+.telefonia-status [data-webphone]:hover,
+.telefonia-status [data-webphone]:focus-visible {
+  background: #dbcaff25;
+}
+.telefonia-corpo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  padding-top: 24px;
+}
+.telefonia-ramal {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.telefonia-ramal p {
+  margin: 0;
+  color: #d4e0f2;
+}
+.telefonia-ramal [data-ramal-label] {
+  color: #dbcaff;
+  font-weight: 600;
+}
+.telefonia-ramal [data-ramal-label]:not([hidden]) + [role="status"] {
+  margin: 4px 0 14px;
+  color: #fff;
+  font-size: clamp(2.8rem, 6vw, 4rem);
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.telefonia-ramal [data-webphone-aviso] {
+  max-width: 32ch;
+  line-height: 1.55;
+}
+.telefonia-teclado {
+  display: grid;
+  place-items: center;
+  flex: 1 1 340px;
+  min-width: 0;
+  padding: clamp(0px, calc((100% - 280px) / 2), 12px);
+  border: 1px solid #b7a5e530;
+  border-radius: 18px;
+  background: #0b1729;
+}
+.telefonia-status [data-webphone-embutido] iframe {
+  width: min(100%, 272px);
+  min-height: 0;
+  background: transparent;
+  border-radius: 0;
+}
+@media (max-width: 420px) {
+  .telefonia-status { padding-inline: 12px; }
+  .telefonia-teclado { padding: 0; }
+}
