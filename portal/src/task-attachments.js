@@ -5,6 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
+import { canReadProject, isPrivateProject } from "./task-board-privacy.js";
 import { taskPolicy } from "./access-profiles.js";
 import { uploadDriveFile, streamDriveFile, deleteDriveFile, startResumableDriveUpload, appendResumableDriveChunk } from "./drive-storage.js";
 
@@ -18,7 +19,8 @@ const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:10*1024*102
 }}).single("arquivo");
 let ready;
 async function schema(){
- if(!ready)ready=q(`CREATE TABLE IF NOT EXISTS rp_task_attachments (
+ if(!ready)ready=(async()=>{
+ await q(`CREATE TABLE IF NOT EXISTS rp_task_attachments (
  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
  task_id VARCHAR(120) NOT NULL,
  stored_name VARCHAR(80) NOT NULL,
@@ -26,25 +28,36 @@ async function schema(){
  mime_type VARCHAR(150) NOT NULL,
  file_size INT UNSIGNED NOT NULL,
  uploaded_by INT NOT NULL,
+ drive_file_id VARCHAR(200) NULL,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  INDEX(task_id)
- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(e=>{ready=null;throw e});
- await ready;
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
  const cols=await q("SHOW COLUMNS FROM rp_task_attachments LIKE 'drive_file_id'");
  if(!cols.length)await q("ALTER TABLE rp_task_attachments ADD COLUMN drive_file_id VARCHAR(200) NULL");
+ })().catch(e=>{ready=null;throw e});
  return ready;
 }
-const wrap=fn=>async(req,res,next)=>{try{await schema();await fn(req,res);}catch(e){next(e)}};
+const wrap=fn=>async(req,res,next)=>{try{await schema();await fn(req,res,next);}catch(e){next(e)}};
 const admin=req=>req.usuario.perfil==="admin";
+export async function taskDriveAttachments(taskIds, {includeLocal=false}={}) {
+ if (!taskIds.length) return [];
+ await schema();
+ return q("SELECT task_id,drive_file_id FROM rp_task_attachments WHERE task_id IN ("+
+  taskIds.map(()=>"?").join(",")+")"+(includeLocal?"":" AND drive_file_id IS NOT NULL"),taskIds);
+}
+
 async function access(req,taskId,action){
  const [board]=await q("SELECT state_json FROM rp_task_board WHERE id=1");
  if(!board)return false;
- const task=(JSON.parse(board.state_json).tasks||[]).find(t=>String(t.id)===String(taskId));
+ const state=JSON.parse(board.state_json);
+ const entry=state.trash.find(entry=>entry.tasks?.some(task=>String(task.id)===String(taskId)));
+ const task=(entry?.tasks||state.tasks).find(t=>String(t.id)===String(taskId));
  if(!task)return false;
- const policy=await taskPolicy(req.usuario);
- const owned=Number(task.ownerId)===Number(req.usuario.id)||Number(task.createdById)===Number(req.usuario.id);
+ const project=entry?.project||state.projects.find(p=>String(p.id)===String(task.projectId));
+ if(!canReadProject(project,req.usuario)||entry&&action)return false;
+ const owned=isPrivateProject(project)||Number(task.ownerId)===Number(req.usuario.id)||Number(task.createdById)===Number(req.usuario.id);
  if(!admin(req)&&!owned)return false;
- return !action||admin(req)||policy.grants[action]===true;
+ return !action||admin(req)||(await taskPolicy(req.usuario)).grants[action]===true;
 }
 taskAttachmentsRouter.get("/:taskId",wrap(async(req,res)=>{
  if(!await access(req,req.params.taskId))return res.status(403).json({erro:"Sem acesso à tarefa"});
@@ -57,7 +70,8 @@ taskAttachmentsRouter.post("/:taskId",wrap(async(req,res,next)=>{
   if(err)return next(err);
   if(!req.file)return res.status(400).json({erro:"Arquivo ausente ou formato não permitido"});
   try{
-   const driveId=await uploadDriveFile({category:"Tarefas",name:req.file.originalname,mime:req.file.mimetype,buffer:req.file.buffer});
+   if(!await access(req,req.params.taskId,"tasks.attachments.upload"))return res.sendStatus(403);
+   const driveId=await uploadDriveFile({category:"Tarefas",ownerOnly:true,name:req.file.originalname,mime:req.file.mimetype,buffer:req.file.buffer});
    let out;
    try{out=await q("INSERT INTO rp_task_attachments(task_id,stored_name,original_name,mime_type,file_size,uploaded_by,drive_file_id) VALUES (?,?,?,?,?,?,?)",
     [req.params.taskId,crypto.randomUUID(),path.basename(req.file.originalname).slice(0,255),req.file.mimetype,req.file.size,req.usuario.id,driveId]);}
@@ -102,7 +116,7 @@ taskAttachmentsRouter.post("/:taskId/start",wrap(async(req,res)=>{
  for(const [k,v] of sessions)if(v.expires<Date.now())sessions.delete(k);
  if(sessions.size>=100)return res.sendStatus(429);
  const type=typeof mime==="string"&&/^[\w.+-]+\/[\w.+-]+$/.test(mime)?mime:"application/octet-stream";
- const url=await startResumableDriveUpload({category:"Tarefas",name:path.basename(name),mime:type,size});
+ const url=await startResumableDriveUpload({category:"Tarefas",ownerOnly:true,name:path.basename(name),mime:type,size});
  const token=crypto.randomUUID();sessions.set(token,{url,name:path.basename(name).slice(0,255),size,type,task:req.params.taskId,user:req.usuario.id,offset:0,expires:Date.now()+3600000,busy:false});res.json({token});
 }));
 taskAttachmentsRouter.post("/:taskId/chunk/:token",wrap(async(req,res,next)=>{
@@ -112,6 +126,7 @@ taskAttachmentsRouter.post("/:taskId/chunk/:token",wrap(async(req,res,next)=>{
  chunkUpload(req,res,async err=>{try{
  if(err)throw err;
  const b=req.file?.buffer;if(!b||b.length!==Math.min(4*1024*1024,v.size-v.offset)||Number(req.body.offset)!==v.offset)return res.status(400).json({erro:"Bloco inválido"});
+ if(!await access(req,v.task,"tasks.attachments.upload"))return res.sendStatus(403);
  const result=await appendResumableDriveChunk(v.url,b,v.offset,v.size,v.type);v.offset=result.nextOffset;
  if(result.complete){sessions.delete(req.params.token);try{await q("INSERT INTO rp_task_attachments(task_id,stored_name,original_name,mime_type,file_size,uploaded_by,drive_file_id) VALUES (?,?,?,?,?,?,?)",[v.task,crypto.randomUUID(),v.name,v.type,v.size,v.user,result.id]);}catch(e){await deleteDriveFile(result.id).catch(()=>{});throw e;}await auditar(v.user,"anexou_documento_tarefa",v.task,req.ip);}
  res.json({complete:result.complete,nextOffset:v.offset});

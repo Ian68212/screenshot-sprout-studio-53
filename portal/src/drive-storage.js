@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { q } from "./db.js";
 import { driveAccessToken } from "./google-drive-oauth.js";
 
 // Arquivos privados: não criar permissões públicas no Google Drive.
@@ -30,11 +31,12 @@ async function folder(name,parent){
  }
  folders.set(cacheKey,id);return id;
 }
-export async function uploadDriveFile({category,name,mime,buffer}){
+export async function uploadDriveFile({category,name,mime,buffer,ownerOnly=false}){
  if(!Buffer.isBuffer(buffer)||!buffer.length)throw Error("Arquivo vazio");
  if(buffer.length>25*1024*1024)throw Error("Arquivo acima de 25 MB");
  const root=await folder(rootName);
  const parent=await folder(category,root);
+ if(ownerOnly&&!await driveFileIsOwnerOnly(parent))throw Error("A pasta de anexos no Google Drive precisa ser privada.");
  const metadata={name:String(name||"arquivo").slice(0,200),parents:[parent],description:"Arquivo privado do portal Rodrinox Pro"};
  const boundary="rp"+crypto.randomUUID().replace(/-/g,"");
  const head=Buffer.from("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+"\r\n--"+boundary+"\r\nContent-Type: "+(mime||"application/octet-stream")+"\r\n\r\n");
@@ -43,8 +45,18 @@ export async function uploadDriveFile({category,name,mime,buffer}){
  const response=await google("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size",{method:"POST",headers:{"Content-Type":"multipart/related; boundary="+boundary},body});
  return (await response.json()).id;
 }
+async function rejectTaskAttachment(id){
+ try {
+  const [attachment]=await q("SELECT id FROM rp_task_attachments WHERE drive_file_id=? LIMIT 1",[id]);
+  if(attachment)throw Error("Anexo disponível apenas no módulo de tarefas.");
+ } catch(e) {
+  // Databases predating Drive attachments cannot have a Drive reference here.
+  if(e.code!=="ER_NO_SUCH_TABLE"&&e.code!=="ER_BAD_FIELD")throw e;
+ }
+}
 export async function readDriveFile(id){
  if(!/^[A-Za-z0-9_-]{10,}$/.test(String(id)))throw Error("Identificador de arquivo inválido");
+ await rejectTaskAttachment(id);
  const response=await google(api+"/"+encodeURIComponent(id)+"?alt=media");
  return Buffer.from(await response.arrayBuffer());
 }
@@ -54,8 +66,9 @@ export async function deleteDriveFile(id){
 }
 
 /** Inicia upload retomável no Google. A URL de sessão permanece apenas no servidor. */
-export async function startResumableDriveUpload({category,name,mime,size}){
+export async function startResumableDriveUpload({category,name,mime,size,ownerOnly=false}){
  const root=await folder(rootName),parent=await folder(category,root);
+ if(ownerOnly&&!await driveFileIsOwnerOnly(parent))throw Error("A pasta de anexos no Google Drive precisa ser privada.");
  const response=await google("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",{
   method:"POST",
   headers:{"Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":mime||"application/octet-stream","X-Upload-Content-Length":String(size)},
@@ -118,4 +131,18 @@ export async function trashManagedDriveFile(id){
 
 export async function uploadManagedDriveFile({category,name,mime,buffer}){
  return uploadDriveFile({category,name,mime,buffer});
+}
+
+// A portal ACL cannot revoke access granted directly by Google Drive.
+export async function driveFileIsOwnerOnly(id) {
+ const fileUrl = api + "/" + encodeURIComponent(id);
+ const file = await (await google(fileUrl + "?supportsAllDrives=true&fields=ownedByMe,shared,driveId,trashed")).json();
+ if (!file.ownedByMe || file.shared || file.driveId || file.trashed) return false;
+ const url = new URL(fileUrl + "/permissions");
+ url.searchParams.set("supportsAllDrives", "true");
+ url.searchParams.set("fields", "nextPageToken,permissions(type,role)");
+ const result = await (await google(url)).json();
+ if (result.nextPageToken || result.permissions?.length !== 1 ||
+     result.permissions[0].type !== "user" || result.permissions[0].role !== "owner") return false;
+ return true;
 }

@@ -21,9 +21,12 @@ router.get("/listar",wrap(async(req,res)=>{
  const chatMap=new Map(chat.map(x=>[x.drive_id,x]));
  const site=await q("SELECT caminho FROM site_midias WHERE caminho LIKE 'gdrive:%'").catch(()=>[]);
  const siteIds=new Set(site.map(x=>x.caminho.slice(7)));
- const tasks=await q("SELECT drive_file_id FROM rp_task_attachments WHERE drive_file_id IS NOT NULL").catch(()=>[]);
+ const tasks=await q("SELECT drive_file_id FROM rp_task_attachments WHERE drive_file_id IS NOT NULL").catch(e=>{
+  if(e.code==="ER_NO_SUCH_TABLE"||e.code==="ER_BAD_FIELD")return [];
+  throw e;
+ });
  const taskIds=new Set(tasks.map(x=>x.drive_file_id));
- res.set("Cache-Control","no-store").json({files:files.map(f=>({...f,chat:chatMap.get(f.id)||null,origem:siteIds.has(f.id)?"Mídias do site":taskIds.has(f.id)?"Tarefas":chatMap.has(f.id)?"Chat Interno":null,emUso:siteIds.has(f.id)||taskIds.has(f.id)||chatMap.has(f.id)})),nextPageToken:data.nextPageToken||null});
+ res.set("Cache-Control","no-store").json({files:files.map(f=>({...f,webViewLink:taskIds.has(f.id)?undefined:f.webViewLink,chat:chatMap.get(f.id)||null,origem:siteIds.has(f.id)?"Mídias do site":taskIds.has(f.id)?"Tarefas":chatMap.has(f.id)?"Chat Interno":null,emUso:siteIds.has(f.id)||taskIds.has(f.id)||chatMap.has(f.id)})),nextPageToken:data.nextPageToken||null});
 }));
 router.get("/categorias",(_req,res)=>res.json({categories}));
 router.post("/adicionar",upload.single("arquivo"),wrap(async(req,res)=>{

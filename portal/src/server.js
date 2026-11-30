@@ -926,9 +926,11 @@ r.delete("/api/admin/ferramentas/:id", exigir("admin.ferramentas"), wrap(async (
   res.json({ ok: true });
 }));
 
-r.get("/api/admin/auditoria", exigir("admin.auditoria"), wrap(async (_req, res) => {
+r.get("/api/admin/auditoria", exigir("admin.auditoria"), wrap(async (req, res) => {
   res.json(await q(`SELECT a.acao, a.detalhe, a.ip, a.criado_em, u.email FROM auditoria a
-    LEFT JOIN usuarios u ON u.id=a.usuario_id ORDER BY a.id DESC LIMIT 200`));
+    LEFT JOIN usuarios u ON u.id=a.usuario_id
+    WHERE (? = 1 OR a.acao NOT IN ('anexou_documento_tarefa','excluiu_documento_tarefa'))
+    ORDER BY a.id DESC LIMIT 200`, [req.usuario.perfil==="admin"?1:0]));
 }));
 
 r.use((err, req, res, _next) => {

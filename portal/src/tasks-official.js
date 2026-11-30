@@ -1,7 +1,11 @@
+import { isDeepStrictEqual as same } from "node:util";
 import { Router } from "express";
 import { q } from "./db.js";
 import { exigir } from "./auth.js";
 import { taskPolicy } from "./access-profiles.js";
+import { mergeTaskBoard, visibleTaskBoard } from "./task-board-privacy.js";
+import { taskDriveAttachments } from "./task-attachments.js";
+import { driveFileIsOwnerOnly } from "./drive-storage.js";
 export const tasksRouter = Router();
 tasksRouter.use(exigir("painel"));
 let setupPromise;
@@ -94,23 +98,29 @@ tasksRouter.get("/board",wrap(async(req,res)=>{
  const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  res.setHeader("Cache-Control","no-store");
  const policy=await taskPolicy(req.usuario);
- res.json({revision:Number(row.revision),state:JSON.parse(row.state_json),permissions:policy,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
+ res.json({revision:Number(row.revision),state:visibleTaskBoard(JSON.parse(row.state_json),req.usuario),permissions:policy,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
 }));
 tasksRouter.put("/board",wrap(async(req,res)=>{
  const state=req.body?.state,revision=req.body?.revision;
  if(!state||!Array.isArray(state.projects)||!Array.isArray(state.tasks)||!Array.isArray(state.trash)||!Number.isSafeInteger(revision))return res.status(400).json({erro:"Estado inválido"});
  if(state.projects.length>1000||state.tasks.length>10000||state.trash.length>10000)return res.status(413).json({erro:"Limite excedido"});
- const json=JSON.stringify(state);if(json.length>3000000)return res.status(413).json({erro:"Dados excedem 3 MB"});
  const [current]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  if(!current||Number(current.revision)!==revision)return res.status(409).json({erro:"O quadro foi alterado. Atualize antes de salvar."});
+ const stored=JSON.parse(current.state_json);
+ const merged=mergeTaskBoard(stored,state,req.usuario);
+ if(merged.error)return res.status(403).json({erro:merged.error});
+ const json=JSON.stringify(merged.state);
+ if(merged.state.projects.length>1000||merged.state.tasks.length>10000||merged.state.trash.length>10000||json.length>3000000)
+   return res.status(413).json({erro:"Limite do quadro excedido"});
  if(!admin(req)){
    const policy=await taskPolicy(req.usuario);
    const grants=policy.grants;
-   const before=JSON.parse(current.state_json);
+   const before=visibleTaskBoard(stored,req.usuario);
    const userId=Number(req.usuario.id);
-   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+   const ownedPrivateProjects=new Set(before.projects.filter(p=>p.visibility==="private"&&Number(p.createdById)===userId).map(p=>String(p.id)));
    const allowed=(task)=>{
      if(policy.scope==="all")return true;
+     if(ownedPrivateProjects.has(String(task.projectId)))return true;
      if(Number(task.ownerId)===userId||Number(task.createdById)===userId)return true;
      if(policy.scope==="sector")return false; // Sem identificador de setor no quadro legado: negar por padrão.
      return false;
@@ -125,7 +135,14 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
      const old=previousProjects.get(String(p.id));
      if(!old&&!has("projects.create"))return deny("Sem permissão para criar projetos.");
      if(!old&&Number(p.createdById)!==userId)return deny("Criador do projeto inválido.");
-     if(old&&!same(old,p)&&!has("projects.edit"))return deny("Sem permissão para editar projetos.");
+     if(old&&!same(old,p)&&!has("projects.edit")){
+       const changed=Object.keys({...old,...p}).filter(field=>!same(old[field],p[field]));
+       const history=old.history||[];
+       const privacyOnly=Number(old.createdById)===userId&&changed.includes("visibility")&&
+         changed.every(field=>field==="visibility"||field==="history")&&
+         (!changed.includes("history")||Array.isArray(p.history)&&same(history,p.history.slice(0,history.length)));
+       if(!privacyOnly)return deny("Sem permissão para editar projetos.");
+     }
    }
    for(const p of before.projects)if(!currentProjects.has(String(p.id)))return deny("Exclusão de projetos restrita ao administrador.");
    const previous=new Map(before.tasks.map(t=>[String(t.id),t]));
@@ -163,6 +180,15 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
    }
  }
 
+ if(merged.newTasks.length && (await taskDriveAttachments(merged.newTasks, { includeLocal:true })).length)
+   return res.status(403).json({erro:"Identificadores ou registros do quadro inválidos."});
+ if(merged.conversions.length){
+   const attachments=await taskDriveAttachments(merged.conversions);
+   for(const attachment of attachments){
+     if(!await driveFileIsOwnerOnly(attachment.drive_file_id).catch(()=>false))
+       return res.status(409).json({erro:"O Google Drive não confirmou a privacidade dos anexos. Revise as permissões do arquivo e da pasta antes de tornar o projeto pessoal."});
+   }
+ }
  const result=await q("UPDATE rp_task_board SET state_json=?,revision=revision+1 WHERE id=1 AND revision=?",[json,revision]);
  if(!result.affectedRows)return res.status(409).json({erro:"Outro usuário atualizou o quadro. Recarregue antes de salvar."});
  res.json({revision:revision+1});
