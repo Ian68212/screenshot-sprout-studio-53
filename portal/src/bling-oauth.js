@@ -174,6 +174,24 @@ blingRouter.post("/financeiro/:resource/incluir",admin,wrap(async(req,res)=>{
  try{await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,resource,record||"indisponivel","POST",Object.keys(payload).join(",")]);await q("DELETE FROM rp_bling_read_cache");detailCache.clear();}catch{warning="Conta criada; atualização local ou auditoria pendente."}
  res.json({ok:true,id:record,warning});
 }));
+// Financial settlement is never retried automatically.
+const settlementPending=new Set();
+blingRouter.post("/financeiro/:resource/:id/baixar",admin,wrap(async(req,res)=>{
+ const {resource,id}=req.params,b=req.body;
+ if(!["pagar","receber"].includes(resource)||!/^\d{1,18}$/.test(id)||!req.is("application/json")||!b||b.confirmar!==true)return res.sendStatus(400);
+ const origin=req.get("origin");if(origin&&origin!=="https://rodrinoxpro.com.br")return res.sendStatus(403);
+ if(typeof b.data!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.data)||!Number.isFinite(Date.parse(b.data))||new Date(b.data).toISOString().slice(0,10)!==b.data||!Number.isSafeInteger(b.portador)||b.portador<=0||typeof b.valor!=="number"||!Number.isFinite(b.valor)||b.valor<=0||Math.abs(b.valor*100-Math.round(b.valor*100))>0.00001)return res.sendStatus(400);
+ const k=resource+"/"+id;if(settlementPending.has(k))return res.status(409).json({erro:"Baixa em andamento."});settlementPending.add(k);
+ try{
+ const token=await accessToken(),url="https://api.bling.com.br/Api/v3/"+resources[resource]+"/"+id,headers={Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json"};
+ const live=await fetch(url,{headers,redirect:"error",signal:AbortSignal.timeout(15000)});if(!live.ok)return res.status(502).json({erro:"Não foi possível conferir a conta atual."});
+ const {data}=await live.json();if(!data||Number(data.situacao?.id??data.situacao)!==1||data.saldo==null||!Number.isFinite(Number(data.saldo))||b.valor>Number(data.saldo))return res.status(409).json({erro:"Conta não está em aberto ou saldo insuficiente/indisponível."});
+ let response;try{response=await fetch(url+"/baixar",{method:"POST",headers,body:JSON.stringify({data:b.data,portador:{id:b.portador},valor:b.valor}),redirect:"error",signal:AbortSignal.timeout(15000)});}catch{return res.status(502).json({erro:"Resultado incerto. Confira a conta no Bling antes de repetir."})}
+ if(!response.ok){await response.body?.cancel();return res.status(502).json({erro:"Baixa não confirmada. Confira no Bling.",statusBling:response.status});}
+ await response.body?.cancel();let warning=null;detailCache.clear();try{await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,resource,id,"BAIXA","data,portador,valor"]);await q("DELETE FROM rp_bling_read_cache");}catch{warning="Baixa confirmada; atualização local ou auditoria pendente."}
+ res.json({ok:true,warning});
+ }finally{settlementPending.delete(k)}
+}));
 const snapshotJobs=new Map();
 const snapshotFailures=new Map();
 const snapshotProgress=new Map();
