@@ -120,3 +120,11 @@ main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
   .telefonia-corpo:has(.telefonia-teclado:not([hidden])) .telefonia-ramal { display: none; }
   .telefonia-teclado { padding: 0; border: 0; background: transparent; }
 }
+
+/* Reserva espaço para os controles inferiores quando o widget está expandido. */
+@media (max-width: 780px) {
+  .telefonia-status [data-webphone-embutido] iframe[data-expandido] {
+    width: 100%;
+    min-height: 540px;
+  }
+}
