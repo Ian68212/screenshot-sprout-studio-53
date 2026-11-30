@@ -30,6 +30,7 @@
           </div>
         </details>
       </header>
+      <a class="telefonia-browser" data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Ligar pelo navegador ↗</a>
       <div class="telefonia-corpo">
         <div class="telefonia-ramal">
           <p data-ramal-label hidden>Seu ramal</p>
@@ -101,19 +102,19 @@
     consulta = new AbortController();
     const saida = status.querySelector("[role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
-    const link = status.querySelector("[data-webphone]");
+    const links = status.querySelectorAll("[data-webphone]");
     const rotulo = status.querySelector("[data-ramal-label]");
     const teclado = status.querySelector("[data-webphone-embutido]");
     rotulo.hidden = true;
     aviso.textContent = "";
-    link.hidden = true;
+    for (const link of links) link.hidden = true;
     saida.textContent = "Consultando seu ramal…";
     try {
       const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
       if (!resposta.ok) throw new Error();
       const { ramal, webphoneDisponivel, webphoneOrigem } = await resposta.json();
       montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
-      link.hidden = !webphoneDisponivel;
+      for (const link of links) link.hidden = !webphoneDisponivel;
       teclado.hidden = !webphoneDisponivel;
       rotulo.hidden = !ramal;
       if (ramal) aviso.textContent = webphoneDisponivel
