@@ -112,3 +112,23 @@ async function geSettleFinance(resource,row){
  try{const r=await fetch("/colaborador/api/bling/consulta/portadores?limite=100");const p=await r.json();if(!r.ok||!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)account.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));save.disabled=account.options.length<2;}catch{note.textContent="Não foi possível carregar as contas financeiras.";return;}
  form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value)})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
 }
+
+/* Fit only the active ERP workspace; restore external navigation when leaving. */
+let geFitRoot=null,geBackControl=null,geBackDisplay="";
+function geFitWorkspace(){
+ const root=document.getElementById("ge-live");
+ if(!root||!root.getClientRects().length){
+  if(geBackControl){geBackControl.style.display=geBackDisplay;geBackControl=null;}
+  geFitRoot=null;return;
+ }
+ if(geFitRoot!==root){
+  geFitRoot=root;
+  const back=[...document.querySelectorAll("button,a")].find(el=>!root.contains(el)&&el.getClientRects().length&&el.textContent.trim().replace(/^←\s*/,"")==="Voltar ao início");
+  if(back){geBackControl=back;geBackDisplay=back.style.display;back.style.display="none";}
+  requestAnimationFrame(()=>{if(root.isConnected&&geFitRoot===root&&geRoot!==root)geLoad("pagar",1);});
+ }
+ const height=Math.max(240,Math.floor(window.innerHeight-root.getBoundingClientRect().top-12));
+ if(root.style.height!==height+"px")root.style.setProperty("height",height+"px","important");
+}
+new MutationObserver(geFitWorkspace).observe(document.documentElement,{childList:true,subtree:true});
+window.addEventListener("resize",geFitWorkspace);
