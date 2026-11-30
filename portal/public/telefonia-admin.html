@@ -5,30 +5,53 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Telefonia UserVoz · Rodrinoxpro</title>
-<link rel="stylesheet" href="/colaborador/portal.css">
-<script src="/colaborador/telefonia-admin.js" defer></script>
+<link rel="stylesheet" href="/colaborador/telefonia-admin.css?v=dashboard-1">
+<script src="/colaborador/telefonia-admin.js?v=dashboard-1" defer></script>
 </head>
-<body class="admin-page">
-<header class="top"><strong>Rodrinoxpro · Telefonia UserVoz</strong><nav><a href="/colaborador/painel/oficial/">Voltar à administração</a></nav></header>
-<main>
-<section class="card">
-<h1>Ramais UserVoz</h1>
-<p id="configuracao" hidden>Configure a chave de proteção das credenciais no servidor para cadastrar senhas SIP.</p>
-<form id="ramal" class="row" hidden>
-<label>Ramal <input name="numero" inputmode="numeric" pattern="[0-9]{1,16}" required></label>
-<label>Colaborador <select name="usuarioId"></select></label>
-<label>Usuário SIP <input name="usuarioSip" maxlength="190" autocomplete="off"></label>
-<label>Senha SIP <input name="senha" type="password" maxlength="512" autocomplete="new-password" aria-describedby="senha-ajuda"></label>
-<span id="senha-ajuda">Ao editar, deixe a senha em branco para mantê-la com o mesmo usuário SIP.</span>
-<label><input name="ativo" type="checkbox"> Ativo no cadastro</label>
-<div><button type="submit">Salvar ramal</button> <button type="reset" class="sec">Novo ramal</button></div>
-</form>
-<p id="status" role="status"></p>
-<div class="tabela-responsiva"><table>
-<thead><tr><th>Ramal</th><th>Colaborador</th><th>Status</th><th>Ações</th></tr></thead>
-<tbody id="ramais"></tbody>
-</table></div>
-</section>
+<body>
+<header class="top"><div class="top-inner"><strong>Rodrinoxpro</strong><a href="/colaborador/painel/oficial/">← Administração</a></div></header>
+<main class="workspace">
+  <div class="page-heading">
+    <div><h1>Telefonia UserVoz</h1><p>Gerencie os ramais, os responsáveis e as credenciais SIP.</p></div>
+    <button class="primary" id="novo" disabled>+ Novo ramal</button>
+  </div>
+  <dl class="indicadores">
+    <div><dt>Ramais cadastrados</dt><dd id="total">—</dd></div>
+    <div><dt>Ativos no cadastro</dt><dd id="ativos">—</dd></div>
+    <div><dt>Sem colaborador</dt><dd id="sem-vinculo">—</dd></div>
+    <div><dt>Com senha SIP</dt><dd id="credenciais">—</dd></div>
+  </dl>
+  <p class="notice" id="configuracao" hidden>A proteção das credenciais SIP precisa ser configurada no servidor para salvar senhas.</p>
+  <section class="panel" aria-labelledby="lista-titulo">
+    <div class="panel-header">
+      <h2 id="lista-titulo">Ramais</h2>
+      <div class="filters">
+        <label>Pesquisar <input id="busca" type="search" placeholder="Ramal ou colaborador"></label>
+        <label>Situação <select id="filtro"><option value="">Todos</option><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="sem-vinculo">Sem colaborador</option><option value="sem-senha">Sem senha SIP</option></select></label>
+      </div>
+    </div>
+    <p id="status" class="feedback" role="status"></p>
+    <table aria-labelledby="lista-titulo">
+      <thead><tr><th scope="col">Ramal</th><th scope="col">Colaborador</th><th scope="col">Usuário SIP</th><th scope="col">Senha SIP</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+      <tbody id="ramais"></tbody>
+    </table>
+    <p id="resultado" class="result" aria-live="polite">Carregando ramais…</p>
+  </section>
 </main>
+<dialog id="editor" aria-labelledby="editor-titulo">
+  <form id="ramal">
+    <div class="editor-header"><h2 id="editor-titulo">Novo ramal</h2><button type="button" id="fechar" aria-label="Fechar edição">×</button></div>
+    <div class="fields">
+      <label>Ramal <input name="numero" inputmode="numeric" pattern="[0-9]{1,16}" required></label>
+      <label>Colaborador <select name="usuarioId"></select></label>
+      <label>Usuário SIP <input name="usuarioSip" maxlength="190" autocomplete="off"></label>
+      <label>Senha SIP <input name="senha" type="password" maxlength="512" autocomplete="new-password" aria-describedby="senha-ajuda"></label>
+      <small class="wide" id="senha-ajuda"></small>
+      <label class="toggle wide"><input name="ativo" type="checkbox"> Ativo no cadastro</label>
+    </div>
+    <p class="feedback" id="erro-editor" role="alert"></p>
+    <div class="actions"><button type="button" id="cancelar">Cancelar</button><button class="primary" type="submit">Salvar ramal</button></div>
+  </form>
+</dialog>
 </body>
 </html>

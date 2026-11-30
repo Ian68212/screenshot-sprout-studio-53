@@ -1,8 +1,15 @@
-const formulario = document.getElementById("ramal");
-const tabela = document.getElementById("ramais");
-const status = document.getElementById("status");
+const elemento = id => document.getElementById(id);
+const formulario = elemento("ramal");
+const editor = elemento("editor");
 const campos = formulario.elements;
+const status = elemento("status");
+const erroEditor = elemento("erro-editor");
+const novo = elemento("novo");
 const endpoint = "/colaborador/api/admin/telefonia/ramais";
+let ramais = [];
+let pessoas = new Map();
+let carregado = false;
+let salvando = false;
 
 async function requisitar(url, opcoes) {
   const resposta = await fetch(url, opcoes);
@@ -11,58 +18,117 @@ async function requisitar(url, opcoes) {
   return dados;
 }
 
-async function carregarRamais() {
-  const { ramais, pessoas, credenciaisConfiguradas } = await requisitar(endpoint);
-  document.getElementById("configuracao").hidden = credenciaisConfiguradas;
-  campos.senha.disabled = !credenciaisConfiguradas;
-  campos.usuarioId.replaceChildren(new Option("Sem vínculo", ""));
-  const nomes = new Map();
-  const vinculados = new Set(ramais.map(ramal => String(ramal.usuario_id)));
-  for (const pessoa of pessoas) {
-    const id = String(pessoa.id);
-    const nome = pessoa.nome + (pessoa.ativo ? "" : " (inativo)");
-    nomes.set(id, nome);
-    if (pessoa.ativo || vinculados.has(id)) campos.usuarioId.add(new Option(nome, id));
-  }
+const normalizar = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+const responsavel = ramal => pessoas.get(String(ramal.usuario_id));
 
-  tabela.replaceChildren();
-  for (const ramal of ramais) {
-    const linha = tabela.insertRow();
-    linha.insertCell().textContent = ramal.numero;
-    linha.insertCell().textContent = nomes.get(String(ramal.usuario_id)) || "Sem vínculo";
-    linha.insertCell().textContent = ramal.ativo ? "Ativo" : "Inativo";
-    const editar = document.createElement("button");
-    editar.type = "button";
-    editar.className = "sec";
-    editar.textContent = "Editar";
-    editar.setAttribute("aria-label", "Editar ramal " + ramal.numero);
-    editar.onclick = () => {
-      campos.numero.value = ramal.numero;
-      campos.numero.readOnly = true;
-      campos.usuarioId.value = nomes.has(String(ramal.usuario_id)) ? String(ramal.usuario_id) : "";
-      campos.usuarioSip.value = ramal.usuario_sip;
-      campos.ativo.checked = Boolean(ramal.ativo);
-      campos.senha.value = "";
-      campos.senha.placeholder = ramal.tem_senha ? "Senha cadastrada" : "";
-      campos.usuarioId.focus();
-    };
-    linha.insertCell().append(editar);
+function celula(linha, rotulo, texto, classe) {
+  const campo = linha.insertCell();
+  campo.dataset.label = rotulo;
+  if (!classe) {
+    campo.textContent = texto;
+    return campo;
   }
-  formulario.hidden = false;
+  const selo = document.createElement("span");
+  selo.className = classe;
+  selo.textContent = texto;
+  campo.append(selo);
+  return campo;
 }
 
-formulario.addEventListener("reset", () => {
-  campos.numero.readOnly = false;
-  campos.senha.placeholder = "";
-});
+function renderizar() {
+  if (!carregado) return;
+  const consulta = normalizar(elemento("busca").value);
+  const filtros = {
+    ativos: ramal => Boolean(ramal.ativo),
+    inativos: ramal => !ramal.ativo,
+    "sem-vinculo": ramal => !responsavel(ramal),
+    "sem-senha": ramal => !ramal.tem_senha,
+  };
+  const filtrar = filtros[elemento("filtro").value];
+  const visiveis = ramais.filter(ramal =>
+    (!filtrar || filtrar(ramal)) &&
+    normalizar([ramal.numero, ramal.usuario_sip, responsavel(ramal)?.nome].join(" ")).includes(consulta)
+  );
+  const tabela = elemento("ramais");
+  tabela.replaceChildren();
+  for (const ramal of visiveis) {
+    const linha = tabela.insertRow();
+    const pessoa = responsavel(ramal);
+    celula(linha, "Ramal", ramal.numero);
+    celula(linha, "Colaborador", pessoa ? pessoa.nome + (pessoa.ativo ? "" : " (inativo)") : "Sem vínculo");
+    celula(linha, "Usuário SIP", ramal.usuario_sip || "—");
+    celula(linha, "Senha SIP", ramal.tem_senha ? "Cadastrada" : "Pendente", ramal.tem_senha ? "badge positive" : "badge");
+    celula(linha, "Situação", ramal.ativo ? "Ativo" : "Inativo", ramal.ativo ? "badge positive" : "badge");
+    const editar = document.createElement("button");
+    editar.type = "button";
+    editar.textContent = "Editar";
+    editar.setAttribute("aria-label", "Editar ramal " + ramal.numero);
+    editar.onclick = () => abrirEditor(ramal);
+    celula(linha, "Ações", "").append(editar);
+  }
+  elemento("resultado").textContent = !ramais.length ? "Nenhum ramal cadastrado." :
+    !visiveis.length ? "Nenhum ramal corresponde aos filtros." : visiveis.length + " de " + ramais.length + " ramais";
+}
+
+async function carregarRamais() {
+  const dados = await requisitar(endpoint);
+  ramais = dados.ramais;
+  pessoas = new Map(dados.pessoas.map(pessoa => [String(pessoa.id), pessoa]));
+  elemento("configuracao").hidden = dados.credenciaisConfiguradas;
+  campos.senha.disabled = !dados.credenciaisConfiguradas;
+  elemento("total").textContent = ramais.length;
+  elemento("ativos").textContent = ramais.filter(ramal => ramal.ativo).length;
+  elemento("sem-vinculo").textContent = ramais.filter(ramal => !responsavel(ramal)).length;
+  elemento("credenciais").textContent = ramais.filter(ramal => ramal.tem_senha).length;
+  carregado = true;
+  novo.disabled = false;
+  renderizar();
+}
+
+function abrirEditor(ramal) {
+  formulario.reset();
+  erroEditor.textContent = "";
+  elemento("editor-titulo").textContent = ramal ? "Editar ramal " + ramal.numero : "Novo ramal";
+  campos.numero.readOnly = Boolean(ramal);
+  campos.numero.value = ramal?.numero ?? "";
+  const vinculo = String(ramal?.usuario_id ?? "");
+  campos.usuarioId.replaceChildren(new Option("Sem vínculo", ""));
+  for (const [id, pessoa] of pessoas) {
+    if (pessoa.ativo || id === vinculo) campos.usuarioId.add(new Option(pessoa.nome + (pessoa.ativo ? "" : " (inativo)"), id));
+  }
+  campos.usuarioId.value = responsavel(ramal ?? {}) ? vinculo : "";
+  campos.usuarioSip.value = ramal?.usuario_sip ?? "";
+  campos.ativo.checked = Boolean(ramal?.ativo);
+  campos.senha.placeholder = ramal?.tem_senha ? "Senha cadastrada" : "";
+  elemento("senha-ajuda").textContent = ramal?.tem_senha
+    ? "Deixe a senha em branco para mantê-la com o mesmo usuário SIP."
+    : "Para ativar o ramal, informe o usuário SIP, a senha e o colaborador.";
+  editor.showModal();
+  (ramal ? campos.usuarioId : campos.numero).focus();
+}
+
+novo.onclick = () => abrirEditor();
+for (const id of ["fechar", "cancelar"]) elemento(id).onclick = () => editor.close();
+editor.addEventListener("close", () => { campos.senha.value = ""; });
+editor.addEventListener("cancel", event => { if (salvando) event.preventDefault(); });
+elemento("busca").addEventListener("input", renderizar);
+elemento("filtro").addEventListener("change", renderizar);
 
 formulario.addEventListener("submit", async event => {
   event.preventDefault();
-  const botao = event.submitter || formulario.querySelector("[type=submit]");
-  botao.disabled = true;
+  if (salvando) return;
+  erroEditor.textContent = "";
+  if (!campos.numero.readOnly && ramais.some(ramal => ramal.numero === campos.numero.value)) {
+    erroEditor.textContent = "Esse ramal já existe. Abra-o pela opção Editar.";
+    return;
+  }
+  salvando = true;
+  const botoes = [...formulario.querySelectorAll("button")];
+  botoes.forEach(botao => { botao.disabled = true; });
   status.textContent = "";
+  const numero = campos.numero.value;
   try {
-    await requisitar(endpoint + "/" + encodeURIComponent(campos.numero.value), {
+    await requisitar(endpoint + "/" + encodeURIComponent(numero), {
       method: "PUT",
       headers: { "Content-Type": "application/json", "X-Portal": "1" },
       body: JSON.stringify({
@@ -72,18 +138,24 @@ formulario.addEventListener("submit", async event => {
         ativo: campos.ativo.checked,
       }),
     });
-    formulario.reset();
+    editor.close();
     try {
       await carregarRamais();
-      status.textContent = "Ramal salvo.";
+      status.textContent = "Ramal " + numero + " salvo.";
+      const editar = [...elemento("ramais").querySelectorAll("button")].find(botao => botao.getAttribute("aria-label") === "Editar ramal " + numero);
+      (editar || novo).focus();
     } catch {
       status.textContent = "Ramal salvo. Recarregue a página para atualizar a lista.";
     }
   } catch (error) {
-    status.textContent = error.message;
+    erroEditor.textContent = error.message;
   } finally {
-    botao.disabled = false;
+    salvando = false;
+    botoes.forEach(botao => { botao.disabled = false; });
   }
 });
 
-carregarRamais().catch(error => { status.textContent = error.message; });
+carregarRamais().catch(error => {
+  status.textContent = error.message;
+  elemento("resultado").textContent = "Lista indisponível.";
+});
