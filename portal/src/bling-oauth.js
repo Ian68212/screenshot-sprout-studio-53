@@ -192,6 +192,23 @@ blingRouter.post("/financeiro/:resource/:id/baixar",admin,wrap(async(req,res)=>{
  res.json({ok:true,warning});
  }finally{settlementPending.delete(k)}
 }));
+blingRouter.delete("/financeiro/:resource/:id",admin,wrap(async(req,res)=>{
+ const {resource,id}=req.params;
+ if(!["pagar","receber"].includes(resource)||!/^\d{1,18}$/.test(id)||!req.is("application/json")||req.body?.confirmar!==true)return res.sendStatus(400);
+ if(req.get("origin")!=="https://rodrinoxpro.com.br")return res.sendStatus(403);
+ const k=resource+"/"+id;if(settlementPending.has(k))return res.sendStatus(409);settlementPending.add(k);
+ try{
+ const token=await accessToken(),url="https://api.bling.com.br/Api/v3/"+resources[resource]+"/"+id,headers={Authorization:"Bearer "+token,Accept:"application/json"};
+ const live=await fetch(url,{headers,redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!live.ok)return res.status(502).json({erro:"Não foi possível conferir a conta."});
+ const {data}=await live.json();
+ if(!data||Number(data.situacao?.id??data.situacao)!==1||data.saldo==null||Number(data.saldo)!==Number(data.valor)||!(Number(data.valor)>0))return res.status(409).json({erro:"Exclusão permitida somente para conta aberta com saldo integral confirmado."});
+ let response;try{response=await fetch(url,{method:"DELETE",headers,redirect:"error",signal:AbortSignal.timeout(15000)});}catch{return res.status(502).json({erro:"Resultado incerto. Confira no ERP antes de repetir."});}
+ if(!response.ok)return res.status(502).json({erro:"Exclusão não confirmada.",statusBling:response.status});
+ detailCache.clear();let warning=null;try{await q("DELETE FROM rp_bling_read_cache");await q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",[req.usuario.id,resource,id,"DELETE",""]);}catch{warning="Exclusão confirmada; atualização local ou auditoria pendente."}
+ res.json({ok:true,warning});
+ }finally{settlementPending.delete(k)}
+}));
 const snapshotJobs=new Map();
 const snapshotFailures=new Map();
 const snapshotProgress=new Map();
