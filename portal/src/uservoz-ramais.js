@@ -104,13 +104,40 @@ router.put("/:numero", async (req, res, next) => {
   }
 });
 
-export async function consultarMeuRamal(req, res) {
+async function ramalAtivo(usuarioId) {
   await prepararTabela();
   const [ramal] = await q(
-    "SELECT numero FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
-    [req.usuario.id],
+    "SELECT numero, usuario_sip FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
+    [usuarioId],
   );
-  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null });
+  return ramal;
+}
+
+function webphoneDoRamal(ramal) {
+  if (ramal?.numero !== "100") return null;
+  let url;
+  try {
+    url = new URL(process.env.USERVOZ_WEBPHONE_100_URL ?? "");
+  } catch {
+    return null;
+  }
+  const dominio = url.hostname === "uservoz.com.br" || url.hostname.endsWith(".uservoz.com.br");
+  if (!dominio || url.origin !== "https://" + url.hostname || url.username || url.password || url.hash ||
+      url.pathname !== "/suite/softphone_web.php" || !url.searchParams.get("token") ||
+      url.searchParams.get("ramal") !== ramal.usuario_sip) return null;
+  return url;
+}
+
+export async function consultarMeuRamal(req, res) {
+  const ramal = await ramalAtivo(req.usuario.id);
+  res.set("Cache-Control", "no-store").json({ ramal: ramal?.numero ?? null, webphoneDisponivel: Boolean(webphoneDoRamal(ramal)) });
+}
+
+export async function abrirMeuWebphone(req, res) {
+  const url = webphoneDoRamal(await ramalAtivo(req.usuario.id));
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  if (!url) return res.status(404).json({ erro: "Discador web indisponível para este ramal." });
+  return res.redirect(303, url.href);
 }
 
 export default router;

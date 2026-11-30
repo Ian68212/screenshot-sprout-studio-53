@@ -15,7 +15,7 @@
   painel.className = "telefonia-conteudo";
   painel.id = "telefonia-conteudo";
   painel.hidden = true;
-  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p>Fazer e receber chamadas pelo portal depende da conexão de voz com a UserVoz.</p></div>';
+  painel.innerHTML = '<div class="telefonia-status" hidden><h2>Ligação telefônica</h2><p role="status"></p><p data-webphone-aviso></p><a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir discador UserVoz ↗</a></div>';
   main.append(painel);
 
   const status = painel.querySelector(".telefonia-status");
@@ -40,11 +40,19 @@
   async function atualizarRamal() {
     consulta = new AbortController();
     const saida = status.querySelector("[role=status]");
+    const aviso = status.querySelector("[data-webphone-aviso]");
+    const link = status.querySelector("[data-webphone]");
+    aviso.textContent = "";
+    link.hidden = true;
     saida.textContent = "Consultando seu ramal…";
     try {
       const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
       if (!resposta.ok) throw new Error();
-      const { ramal } = await resposta.json();
+      const { ramal, webphoneDisponivel } = await resposta.json();
+      link.hidden = !webphoneDisponivel;
+      if (ramal) aviso.textContent = webphoneDisponivel
+        ? "O teclado e o atendimento de chamadas abrem no discador da UserVoz em outra aba."
+        : "O discador web ainda não está configurado para este ramal.";
       saida.textContent = ramal ? "Seu ramal: " + ramal : "Nenhum ramal ativo está vinculado à sua conta.";
     } catch (erro) {
       if (erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
