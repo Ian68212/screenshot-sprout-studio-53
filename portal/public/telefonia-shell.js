@@ -22,7 +22,13 @@
           <span class="telefonia-icone" aria-hidden="true">☎</span>
           <h2>Ligação telefônica</h2>
         </div>
-        <a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba <span aria-hidden="true">↗</span></a>
+        <details class="telefonia-opcoes">
+          <summary aria-label="Opções da telefonia">⋮</summary>
+          <div class="telefonia-menu">
+            <button type="button" data-voltar-portal>Voltar ao portal</button>
+            <a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
+          </div>
+        </details>
       </header>
       <div class="telefonia-corpo">
         <div class="telefonia-ramal">
@@ -36,6 +42,8 @@
   main.append(painel);
 
   const status = painel.querySelector(".telefonia-status");
+  const opcoes = status.querySelector(".telefonia-opcoes");
+  status.querySelector("[data-voltar-portal]").addEventListener("click", () => fechar());
   const botoes = [atalho, cadastro].filter(Boolean);
   let frame;
   let aberto;
@@ -47,6 +55,7 @@
   function fechar(restaurar = true) {
     if (!aberto) return;
     consulta?.abort();
+    opcoes.open = false;
     painel.hidden = true;
     main.classList.remove("telefonia-aberta");
     aberto.setAttribute("aria-expanded", "false");
