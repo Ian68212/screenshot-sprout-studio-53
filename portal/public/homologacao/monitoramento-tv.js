@@ -107,7 +107,12 @@ function renderSalesDistribution(d){
  ring.textContent=d.total.toLocaleString("pt-BR");ring.style.fontSize="clamp(16px,2vw,30px)";
  for(const [id,n] of groups.slice(0,3)){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),count=document.createElement("b");name.textContent=typeof d.nomesSituacoes?.[id]==="string"&&d.nomesSituacoes[id].trim()?d.nomesSituacoes[id]:"Situação "+id;count.textContent=n.toLocaleString("pt-BR");row.append(name,count);orders.append(row);}
  if(groups.length>3){const note=document.createElement("small");note.textContent="+"+(groups.length-3)+" outras situações";orders.append(note);}
- line.textContent="Total cadastrado · todas as situações";
+ line.replaceChildren();line.style.cssText="display:block;font-size:.72em;margin:5px 0;padding:4px 0";
+ const p=d.previsoes,keys=["hoje","proximos7","anteriores","posteriores","semData"];
+ const heading=document.createElement("small");heading.textContent="Previsões · todas as situações";line.append(heading);
+ if(!p||!keys.every(k=>Number.isSafeInteger(p[k])&&p[k]>=0)||keys.reduce((s,k)=>s+p[k],0)!==d.total){const note=document.createElement("div");note.textContent="Datas previstas indisponíveis";line.append(note);return;}
+ const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;margin-top:4px";
+ for(const [label,key] of [["Hoje","hoje"],["Próximos 7 dias","proximos7"],["Datas anteriores","anteriores"],["Sem data","semData"],["Após 7 dias","posteriores"]]){const cell=document.createElement("div");cell.style.cssText="display:flex;justify-content:space-between;gap:4px";const name=document.createElement("span"),n=document.createElement("b");name.textContent=label;n.textContent=p[key].toLocaleString("pt-BR");cell.append(name,n);grid.append(cell);}line.append(grid);
 }
 async function refreshSalesOrders(){
  const card=$("kpis").children[2],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
