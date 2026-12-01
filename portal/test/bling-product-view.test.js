@@ -3,7 +3,8 @@ import { once } from "node:events";
 import test from "node:test";
 import express from "express";
 import { productPayload } from "../src/bling-catalog.js";
-import { mountProductView } from "../src/bling-product-view.js";
+import { catalogProduct, mountProductView } from "../src/bling-product-view.js";
+import { createProductSync } from "../src/bling-product-sync.js";
 
 test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta GTIN documentado", async t => {
   const app = express();
@@ -97,4 +98,78 @@ test("alterar categoria mantém o PATCH restrito ao identificador documentado", 
   assert.equal(productPayload({ categoria: { id: "20" } }), null);
   assert.equal(productPayload({ categoria: { id: 20, outro: true } }), null);
   assert.equal(productPayload({ categoria: { id: 20 } }, true), null);
+});
+
+test("catálogo sincronizado serve contagem, estoque e ficha sem consultar o Bling", async t => {
+  const products = Array.from({ length: 103 }, (_, index) => ({ id: index + 100, nome: "Produto " + index, preco: 0 }));
+  const saved = new Map(products.slice(0, 12).map(product => ["ficha:" + product.id, {
+    updatedAt: Date.now(),
+    data: { ...product, unidade: "UN", gtin: "7891234567890", categoria: { id: 53 }, estoque: { localizacao: "A4" } },
+  }]));
+  const upstream = [];
+  let online = true;
+  const dependencies = {
+    async request(path) {
+      upstream.push(path);
+      assert.equal(online, true);
+      const url = new URL(path, "https://example.test");
+      const page = Number(url.searchParams.get("pagina"));
+      const ids = url.searchParams.getAll("idsProdutos[]");
+      const data = {
+        "/produtos": products.slice((page - 1) * 100, page * 100),
+        "/estoques/saldos": ids.map(id => ({ produto: { id }, saldoFisicoTotal: 0, depositos: [{ id: 5, saldoFisico: 0 }] })),
+        "/categorias/produtos": [{ id: 53, descricao: "EPI" }],
+        "/depositos": [{ id: 5, descricao: "Almoxarifado" }],
+        "/produtos/fornecedores": [{ id: 71, produto: { id: 100 }, fornecedor: { id: 88 } }],
+      };
+      return Response.json({ data: data[url.pathname] ?? [] });
+    },
+    readSnapshots: async keys => Object.fromEntries(keys.filter(key => saved.has(key)).map(key => [key, saved.get(key)])),
+    writeSnapshot: async (key, value) => saved.set(key, value),
+    removeSnapshots: async keys => keys ? keys.forEach(key => saved.delete(key)) : saved.clear(),
+    catalogProduct,
+  };
+  const hot = createProductSync(dependencies);
+  await hot.warm();
+  assert.equal(upstream.filter(path => path.startsWith("produtos?")).length, 2);
+  assert.equal(upstream.filter(path => path.startsWith("estoques/saldos?")).length, 2);
+
+  const sync = createProductSync(dependencies);
+  const app = express();
+  mountProductView(app, {
+    guard: (_permission, handler) => (req, res) => {
+      req.blingAccess = { permissions: { "bling.estoque.ver": req.get("x-stock") === "yes" } };
+      return handler(req, res);
+    },
+    request: dependencies.request,
+    configured: () => true, generation: () => 1,
+    readStored: async () => null,
+    sync,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const call = async (path, stock = true) => {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + "/catalogo/produtos" + path,
+      { headers: { "x-stock": stock ? "yes" : "no" } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const before = upstream.length;
+  online = false;
+  const list = await call("?previa=1&limite=8&fichas=1");
+  assert.equal(list.quantidade, 103);
+  assert.equal(list.paginas, 13);
+  assert.equal(list.consultarQuantidade, false);
+  assert.equal(list.data[0].unidade, "UN");
+  assert.equal(list.data[0].estoque, 0);
+  assert.equal(list.data[0].saldos.depositos[0].nome, "Almoxarifado");
+  assert.equal(list.data[0].ficha.categoria.descricao, "EPI");
+  assert.equal((await call("/100/ficha", false)).data.estoque, undefined);
+  assert.equal((await call("?previa=1&limite=8&fichas=1", false)).data[0].estoque, undefined);
+  assert.equal((await call("/100/fornecedores")).data[0].fornecedor.id, 88);
+  assert.equal(upstream.length, before);
+  await sync.invalidate("100", { nome: "Produto corrigido", preco: 30 });
+  assert.equal(saved.has("ficha:100"), false);
+  assert.equal(saved.get("catalogo").products[0].nome, "Produto corrigido");
 });

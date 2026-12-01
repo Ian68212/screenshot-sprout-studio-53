@@ -933,6 +933,8 @@ dialog.ge-nfe-editor {
 .ge-product-facts dd { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ge-product-supplier { margin-bottom: 12px; padding: 12px; border: 1px solid #dbe5ed; border-radius: 6px; }
 .ge-product-saved { margin: 0; color: #236346; font-size: 12px; }
+.ge-product-more { grid-column: 1 / -1; }
+.ge-product-more summary { cursor: pointer; padding-block: 6px; font-weight: 600; }
 @container ge-workspace (width < 850px) {
   .ge-product-sheet-body { grid-template-columns: minmax(0, 1fr); }
 }

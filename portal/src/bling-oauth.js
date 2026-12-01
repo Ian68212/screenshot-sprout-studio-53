@@ -10,7 +10,8 @@ import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
-import { mountProductView } from "./bling-product-view.js";
+import { catalogProduct, mountProductView } from "./bling-product-view.js";
+import { createProductSync } from "./bling-product-sync.js";
 import { mountBlingOutgoingNfe } from "./bling-nfe-routes.js";
 import { readBlingFiscalDocument } from "./bling-fiscal.js";
 import { salesPeriods, summarizeCashMovements, summarizeSales } from "./bling-reports.js";
@@ -89,7 +90,8 @@ blingRouter.get("/callback",admin,wrap(async(req,res)=>{
  const data=await response.json();
  if(!response.ok||!data.access_token||!data.refresh_token)return res.status(502).json({erro:"Autorização Bling não concluída."});
  await q("INSERT INTO rp_bling_tokens(id,token_enc,connected_by) VALUES(1,?,?) ON DUPLICATE KEY UPDATE token_enc=VALUES(token_enc),connected_by=VALUES(connected_by)",[encrypt({...data,received_at:Date.now()}),req.usuario.id]);
- await invalidateBlingCache();await q("DELETE FROM rp_bling_finance_schedule");
+ await Promise.all([invalidateBlingCache(), productSync.invalidate()]);
+ await q("DELETE FROM rp_bling_finance_schedule");
  res.type("text/plain").send("Autorização Bling armazenada. A integração está disponível no módulo Gestão Empresarial.");
 }));
 
@@ -128,6 +130,27 @@ async function readStored(k){
 async function saveStored(k,value,seconds){
  await q("INSERT INTO rp_bling_read_cache(cache_key,payload,expires_at) VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),expires_at=VALUES(expires_at)",[hash(k),encrypt(value),seconds]);
 }
+const productCacheKey = name => "p:" + hash(name).slice(2);
+const placeholders = items => items.map(() => "?").join(",");
+const productSync = createProductSync({
+  request: blingRequest,
+  catalogProduct,
+  async readSnapshots(names) {
+    const keys = names.map(productCacheKey);
+    const rows = await q("SELECT cache_key,payload FROM rp_bling_read_cache WHERE cache_key IN (" + placeholders(keys) + ") AND expires_at>UTC_TIMESTAMP()", keys);
+    const saved = new Map(rows.map(row => [row.cache_key, row.payload]));
+    return Object.fromEntries(names.filter((name, index) => saved.has(keys[index]))
+      .map(name => [name, decrypt(saved.get(productCacheKey(name)))]));
+  },
+  async writeSnapshot(name, value, seconds) {
+    await q("INSERT INTO rp_bling_read_cache(cache_key,payload,expires_at) VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND)) ON DUPLICATE KEY UPDATE payload=VALUES(payload),expires_at=VALUES(expires_at)",
+      [productCacheKey(name), encrypt(value), seconds]);
+  },
+  async removeSnapshots(names) {
+    if (names) await q("DELETE FROM rp_bling_read_cache WHERE cache_key IN (" + placeholders(names) + ")", names.map(productCacheKey));
+    else await q("DELETE FROM rp_bling_read_cache WHERE cache_key LIKE 'p:%'");
+  },
+});
 const resources = Object.freeze({
   fornecedores: "contatos", vendedores: "vendedores", depositos: "depositos",
   categoriasProdutos: "categorias/produtos", ordensProducao: "ordens-producao",
@@ -414,6 +437,7 @@ async function writeCatalog(req, res, path, method, payload, existingId) {
   const id = String(existingId ?? data?.id ?? "");
   const outcomes = await Promise.allSettled([
     invalidateBlingCache(),
+    ...(path.split("/")[0] === "produtos" && isBlingId(id) ? [productSync.invalidate(id, payload)] : []),
     auditBlingWrite(req.usuario.id, path.split("/")[0], id || "indisponivel", method, Object.keys(payload)),
   ]);
   let warning = outcomes.some(outcome => outcome.status === "rejected")
@@ -465,7 +489,7 @@ async function invalidateBlingCache() {
   snapshotFailures.clear();
   snapshotProgress.clear();
   reconciliationJobs.clear();
-  await q("DELETE FROM rp_bling_read_cache");
+  await q("DELETE FROM rp_bling_read_cache WHERE cache_key NOT LIKE 'p:%'");
 }
 
 async function lockBlingRecord(record, action, res) {
@@ -495,6 +519,7 @@ function auditBlingWrite(user, resource, id, operation, fields) {
 mountProductView(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, cachedDetail, readStored, saveStored, configured, generation: () => cacheGeneration,
+  sync: productSync,
 });
 
 mountBlingOutgoingNfe(blingRouter, {
@@ -813,3 +838,12 @@ async function refreshScheduledFinance() {
 }
 const financeTimer=setInterval(()=>refreshScheduledFinance().catch(()=>{}),60000);
 financeTimer.unref();
+
+async function warmProductCatalog() {
+  if (!configured()) return;
+  await schema();
+  const [authorized] = await q("SELECT id FROM rp_bling_tokens WHERE id=1");
+  if (authorized) await productSync.warm();
+}
+setTimeout(() => warmProductCatalog().catch(() => {}), 1000).unref();
+setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unref();

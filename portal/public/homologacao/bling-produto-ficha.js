@@ -74,9 +74,27 @@ const taxLabels = {
   valorPisFixo: "PIS fixo", valorCofinsFixo: "COFINS fixo", codigoANP: "Código ANP", descricaoANP: "Descrição ANP",
   percentualGLP: "GLP (%)", percentualGasNacional: "Gás nacional (%)", percentualGasImportado: "Gás importado (%)",
   valorPartida: "Valor de partida", dadosAdicionais: "Dados adicionais",
+  tipoArmamento: "Tipo de armamento", descricaoCompletaArmamento: "Descrição do armamento",
+  grupoProduto: "Grupo tributário",
 };
 
-export function showProductSheet(sheet, { id, request, can, close }) {
+function fieldLabel(key) {
+  const text = key.replace(/([a-z\d])([A-Z])/g, "$1 $2");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function formatValue(value) {
+  if (value == null || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  if (Array.isArray(value)) return value.map(formatValue).join("\n") || "—";
+  if (typeof value === "object") {
+    return Object.entries(value).filter(([, item]) => item != null && item !== "")
+      .map(([key, item]) => fieldLabel(key) + " · " + formatValue(item)).join("\n") || "—";
+  }
+  return String(value);
+}
+
+export function showProductSheet(sheet, { id, initial, balance, request, can, close }) {
   const creating = id == null;
   const title = node("h4", creating ? "Incluir produto ou serviço" : "Cadastro do produto");
   title.tabIndex = -1;
@@ -193,7 +211,7 @@ export function showProductSheet(sheet, { id, request, can, close }) {
       });
       if (creating || visited.has(index)) return;
       visited.add(index);
-      if (index === 2 && can("estoque.ver")) void loadStock(panels[index].panel);
+      if (index === 2 && can("estoque.ver")) void loadStock(panels[index].panel, balance);
       if (index === 3 && can("estoque.ver")) void loadSuppliers(panels[index].panel, 1);
     }
     tabstrip.onkeydown = event => {
@@ -228,6 +246,20 @@ export function showProductSheet(sheet, { id, request, can, close }) {
     add(extra, "descricaoCurta", "Descrição curta", { type: "textarea", maxLength: 500 });
     add(extra, "descricaoComplementar", "Descrição complementar", { type: "textarea", maxLength: 5000 });
     add(extra, "observacoes", "Observações", { type: "textarea", maxLength: 5000 });
+    add(extra, "descricaoEmbalagemDiscreta", "Descrição discreta da embalagem", { type: "textarea", editableField: false });
+    const additional = {
+      idProdutoPai: "Produto pai", linhaProduto: "Linha de produto", estrutura: "Composição",
+      variacoes: "Variações", camposCustomizados: "Campos personalizados", duns: "Códigos DUN",
+      artigoPerigoso: "Artigo perigoso", dataAlteracao: "Última alteração", linkExterno: "Link externo",
+    };
+    const custom = Object.entries(additional).filter(([key]) => product[key] != null && product[key] !== "" &&
+      (!Array.isArray(product[key]) || product[key].length));
+    if (custom.length) {
+      const more = node("details", null, { className: "ge-product-more" });
+      more.append(node("summary", "Mais dados do cadastro"));
+      facts(more, custom.map(([key, label]) => [label, formatValue(product[key])]));
+      extra.append(more);
+    }
     panels[0].panel.append(extra);
 
     const gallery = grid("ge-product-gallery");
@@ -237,19 +269,31 @@ export function showProductSheet(sheet, { id, request, can, close }) {
       gallery.append(frame);
     });
     panels[1].panel.append(photoset.length ? gallery : node("p", "Nenhuma imagem cadastrada."));
+    const video = https(product.midia?.video?.url);
+    if (video) panels[1].panel.append(node("a", "Abrir vídeo do produto", { href: video, target: "_blank", rel: "noopener noreferrer" }));
     if (can("estoque.ver") && !creating) {
       const stock = product.estoque ?? {};
       facts(panels[2].panel, [["Estoque mínimo", stock.minimo], ["Estoque máximo", stock.maximo],
         ["Cross-docking", stock.crossdocking], ["Localização", stock.localizacao || null]]);
     } else if (!creating) panels[2].panel.append(node("p", "Seu perfil não tem acesso aos detalhes de estoque."));
     if (!creating && !can("estoque.ver")) panels[3].panel.append(node("p", "Seu perfil não tem acesso aos fornecedores."));
+    if (!creating && can("estoque.ver") && product.fornecedor?.contato?.id) {
+      const supplier = product.fornecedor;
+      const details = node("div");
+      details.append(node("h5", "Fornecedor padrão"));
+      facts(details, [["Fornecedor", supplier.contato.nome || "Fornecedor " + supplier.contato.id],
+        ["Código no fornecedor", supplier.codigo || null],
+        ["Preço de compra", supplier.precoCompra == null ? null : currency.format(supplier.precoCompra)],
+        ["Custo", supplier.precoCusto == null ? null : currency.format(supplier.precoCusto)]]);
+      panels[3].panel.append(details);
+    }
     if (creating) {
       panels[2].panel.append(node("p", "Salve o produto para consultar o estoque."));
       panels[3].panel.append(node("p", "Salve o produto para consultar os fornecedores."));
     }
     const tax = product.tributacao ?? {};
-    const taxes = Object.entries(taxLabels).filter(([key]) => ["origem", "ncm", "cest"].includes(key) || (tax[key] != null && tax[key] !== ""));
-    facts(panels[4].panel, taxes.map(([key, label]) => [label, tax[key] === "" ? null : tax[key]]));
+    const taxes = new Set(["origem", "ncm", "cest", ...Object.keys(tax)]);
+    facts(panels[4].panel, [...taxes].map(key => [taxLabels[key] ?? fieldLabel(key), formatValue(tax[key])]));
 
     side.append(node("h5", "Dados do cadastro"));
     facts(side, [["Situação", statusLabels[product.situacao] ?? (creating ? "Novo cadastro" : "—")],
@@ -262,13 +306,16 @@ export function showProductSheet(sheet, { id, request, can, close }) {
     cancel.hidden = !editable;
   }
 
-  async function loadStock(panel) {
-    const balances = grid();
-    balances.append(node("p", "Consultando saldos por depósito…", { role: "status" }));
+  async function loadStock(panel, savedBalance) {
+    const balances = node("div");
+    if (!savedBalance) balances.append(node("p", "Consultando saldos por depósito…", { role: "status" }));
     panel.append(balances);
     try {
-      const { data } = await request("consulta/estoques?" + new URLSearchParams({ ids: id }));
-      const stock = data.find(row => String(row.produto?.id) === id);
+      let stock = savedBalance;
+      if (!stock) {
+        const { data } = await request("consulta/estoques?" + new URLSearchParams({ ids: id }));
+        stock = data.find(row => String(row.produto?.id) === id);
+      }
       balances.replaceChildren();
       if (!stock) return balances.append(node("p", "Nenhum saldo retornado pelo Bling."));
       facts(balances, [["Saldo físico", stock.saldoFisicoTotal], ["Saldo disponível", stock.saldoVirtualTotal]]);
@@ -277,10 +324,11 @@ export function showProductSheet(sheet, { id, request, can, close }) {
         balances.append(deposits);
         const drawDeposits = names => {
           deposits.replaceChildren();
-          facts(deposits, stock.depositos.map(item => [names.get(String(item.id)) || "Depósito " + item.id,
+          facts(deposits, stock.depositos.map(item => [item.nome || names.get(String(item.id)) || "Depósito " + item.id,
             item.saldoFisico == null ? "—" : number.format(item.saldoFisico)]));
         };
         drawDeposits(new Map());
+        if (stock.depositos.every(item => item.nome)) return;
         const locations = await request("consulta/depositos?limite=100").catch(() => null);
         if (locations) drawDeposits(new Map(locations.data.map(item => [String(item.id), item.descricao])));
       }
@@ -290,7 +338,9 @@ export function showProductSheet(sheet, { id, request, can, close }) {
   }
 
   async function loadSuppliers(panel, page) {
-    panel.replaceChildren(node("p", "Consultando fornecedores…", { role: "status" }));
+    const loading = node("p", "Consultando fornecedores…", { role: "status" });
+    if (page > 1 || panel.querySelector("article")) panel.replaceChildren();
+    panel.append(loading);
     try {
       const { data, hasMore } = await request("catalogo/produtos/" + id + "/fornecedores?" + new URLSearchParams({ pagina: page }));
       panel.replaceChildren();
@@ -314,15 +364,18 @@ export function showProductSheet(sheet, { id, request, can, close }) {
       if (page > 1) panel.append(control("Anterior", () => loadSuppliers(panel, page - 1)));
       if (hasMore) panel.append(control("Próxima", () => loadSuppliers(panel, page + 1)));
     } catch (error) {
-      panel.replaceChildren(node("p", error.message), control("Tentar novamente", () => loadSuppliers(panel, page)));
+      const retry = control("Tentar novamente", () => { retry.remove(); loading.remove(); void loadSuppliers(panel, page); });
+      loading.textContent = error.message;
+      panel.append(retry);
     }
   }
 
   async function load() {
     if (creating) return draw({});
+    if (String(initial?.id) === id) return draw(initial);
     note.textContent = "Consultando produto no Bling…";
     try {
-      const { data } = await request("consulta/produtos/" + id);
+      const { data } = await request("catalogo/produtos/" + id + "/ficha");
       if (!sheet.isConnected) return;
       if (String(data?.id) !== id) throw new Error("Cadastro indisponível.");
       note.textContent = "";

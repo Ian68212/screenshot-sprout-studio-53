@@ -1,4 +1,4 @@
-import { showProductSheet } from "./bling-produto-ficha.js?v=erp-ficha-produto-20261201";
+import { showProductSheet } from "./bling-produto-ficha.js?v=erp-catalogo-sincronizado-20261201";
 
 const endpoint = "catalogo/produtos";
 const bling = "https://bling.com.br/produtos.php#list";
@@ -173,14 +173,15 @@ export function mountProducts(root, { request, can, dialog }) {
     load(true);
   }
 
-  function open(id) {
+  function open(product) {
     if (sheet || disposed) return;
     restoreFocus = document.activeElement;
     sheet = element("section", null, { className: "ge-product-sheet" });
     sheet.setAttribute("aria-label", "Ficha do produto");
     root.hidden = true;
     root.after(sheet);
-    leaveSheet = showProductSheet(sheet, { id, request, can, close: showList });
+    leaveSheet = showProductSheet(sheet, { id: product?.id, initial: product?.ficha,
+      balance: product?.saldos, request, can, close: showList });
   }
 
   function setDensity(useCompact) {
@@ -316,7 +317,7 @@ export function mountProducts(root, { request, can, dialog }) {
   function productActions(product) {
     const modal = dialog(product.nome || "Produto");
     const run = operation => { modal.dialog.close(); operation(); };
-    modal.body.append(button("Abrir cadastro", () => run(() => open(product.id))));
+    modal.body.append(button("Abrir cadastro", () => run(() => open(product))));
     if (can("cadastros.editar") && product.situacao !== "E") {
       modal.body.append(button("Editar preço", () => run(() => editPrice(product))),
         button("Incluir categoria", () => run(() => changeCategory([product]))));
@@ -402,7 +403,7 @@ export function mountProducts(root, { request, can, dialog }) {
       tr.insertCell().append(check);
       photo(tr.insertCell(), row);
       const description = tr.insertCell();
-      description.append(button(row.nome || "Abrir cadastro", () => open(row.id),
+      description.append(button(row.nome || "Abrir cadastro", () => open(row),
         { class: "ge-product-name", title: row.nome }));
       const context = [states[row.situacao], formats[row.formato] || (row.tipo === "S" || row.tipo === "N" ? "Serviço" : "")].filter(Boolean);
       if (context.length) description.append(element("span", context.join(" · "), { className: "ge-product-state" }));
@@ -431,14 +432,14 @@ export function mountProducts(root, { request, can, dialog }) {
   }
 
   async function enrich(current) {
-    const ids = rows.map(row => row.id);
+    const ids = rows.filter(row => !row.estoqueCarregado).map(row => row.id);
     const active = () => !disposed && current === revision;
-    if (!ids.length) return;
-    if (can("estoque.ver")) {
+    if (ids.length && can("estoque.ver")) {
       request("consulta/estoques?" + new URLSearchParams({ ids: ids.join(",") })).then(({ data }) => {
         if (!active()) return;
         const stock = new Map(data.map(row => [String(row.produto?.id), row]));
         rows.forEach((row, index) => {
+          if (row.estoqueCarregado) return;
           const info = stock.get(row.id);
           row.estoqueCarregado = true;
           if (typeof info?.saldoFisicoTotal === "number" && Number.isFinite(info.saldoFisicoTotal)) {
@@ -449,7 +450,11 @@ export function mountProducts(root, { request, can, dialog }) {
         });
       }).catch(() => {
         if (!active()) return;
-        rows.forEach((row, index) => { row.estoqueCarregado = true; stockCell(body.rows[index].cells[6], row); });
+        rows.forEach((row, index) => {
+          if (row.estoqueCarregado) return;
+          row.estoqueCarregado = true;
+          stockCell(body.rows[index].cells[6], row);
+        });
         status.textContent = "Produtos carregados. Estoque indisponível na consulta.";
       });
     }
@@ -490,6 +495,7 @@ export function mountProducts(root, { request, can, dialog }) {
     const query = new URLSearchParams(params);
     query.set("pagina", String(page));
     query.set("limite", String(size));
+    query.set("fichas", "1");
     if (force) query.set("atualizar", "1");
     const preview = new URLSearchParams(query);
     if (page === 1 && !query.get("pesquisa")) preview.set("previa", "1");
@@ -502,6 +508,7 @@ export function mountProducts(root, { request, can, dialog }) {
       page = result.pagina;
       totalPages = result.paginas;
       quantity.textContent = result.consultarQuantidade ? "Calculando…" : String(result.quantidade) + (result.completo ? "" : "+");
+      quantity.title = result.sincronizadoEm ? "Última sincronização em " + new Date(result.sincronizadoEm).toLocaleString("pt-BR") : "";
       status.textContent = rows.length + " produto(s) nesta página";
       loading = false;
       draw();

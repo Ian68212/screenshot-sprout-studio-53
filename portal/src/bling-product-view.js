@@ -4,7 +4,6 @@ const prefix = "/catalogo/produtos";
 const pageSizeMax = 20;
 const metadataTtl = 900;
 const sourceLimit = 100;
-const pageLimit = 20;
 const base = { pagina: "1", limite: "100" };
 const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
@@ -52,7 +51,27 @@ export function catalogProduct(row) {
     unidade: str(row.unidade), gtin: str(row.gtin) };
 }
 
-export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation }) {
+function visibleDetail(data, stockAccess) {
+  if (stockAccess) return data;
+  const { estoque, fornecedor, precoCusto, variacoes, ...visible } = data;
+  if (Array.isArray(variacoes)) visible.variacoes = variacoes.map(item => visibleDetail(item, false));
+  return visible;
+}
+
+function nameCategory(data, snapshot) {
+  const category = data.categoria;
+  const name = snapshot?.categories?.[String(category?.id)];
+  return name && !category.descricao ? { ...data, categoria: { ...category, descricao: name } } : data;
+}
+
+function nameDeposits(stock, snapshot) {
+  if (!Array.isArray(stock.depositos)) return stock;
+  return { ...stock, depositos: stock.depositos.map(item => ({ ...item,
+    nome: snapshot?.deposits?.[String(item.id)] || item.nome,
+  })) };
+}
+
+export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation, sync }) {
   const jobs = new Map();
   const detailKey = id => "produto:visual:v2:" + id;
 
@@ -61,7 +80,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     const stored = await readStored(key).catch(() => null);
     if (stored) return stored;
     const version = generation();
-    const { data } = await cachedDetail("produtos", id);
+    const { data } = await (sync ? sync.detail(id) : cachedDetail("produtos", id));
     if (String(data?.id) !== id) return null;
     const details = { unidade: str(data.unidade), gtin: str(data.gtin), ...productImages(data) };
     if (version === generation()) await saveStored(key, details, metadataTtl).catch(() => {});
@@ -97,16 +116,19 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
       const products = new Map((firstPage?.products ?? []).map(row => [row.id, row]));
       let complete = firstPage?.complete ?? false;
       let nextPage = firstPage?.nextPage ?? false;
-      for (let page = firstPage ? 2 : 1; !complete && page <= (singlePage ? 1 : pageLimit); page++) {
+      for (let page = firstPage ? 2 : 1; !complete; page++) {
         const query = new URLSearchParams(params);
         query.set("pagina", String(page));
         const rows = await getList("produtos?" + query);
+        const previousCount = products.size;
         for (const row of rows) {
           const product = catalogProduct(row);
           if (product) products.set(product.id, product);
         }
         nextPage = rows.length >= sourceLimit;
         if (!nextPage) { complete = true; break; }
+        if (singlePage) break;
+        if (products.size === previousCount) throw new Error("O Bling repetiu a página de resultados.");
       }
       const result = { products: [...products.values()], complete, nextPage };
       if (revision === generation()) await saveStored(key, result, singlePage ? 90 : 180).catch(() => {});
@@ -123,13 +145,17 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     const params = productQuery(query);
     const refresh = req.query.atualizar === "1";
     try {
+      const snapshot = await sync?.getCatalog(refresh).catch(() => null);
+      const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.loja && !query.de && !query.ate;
       const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa;
-      const catalog = await catalogRows(params, refresh, fast);
+      const catalog = defaultCatalog && snapshot ? { products: snapshot.products, complete: true }
+        : await catalogRows(params, refresh, fast);
+      const stockAccess = req.blingAccess?.permissions["bling.estoque.ver"] === true;
       const term = fold(query.pesquisa);
       let products = catalog.products;
       if (term) {
         const matching = new Map(products.filter(row => [row.nome, row.codigo, row.gtin].some(text => fold(text).includes(term))).map(row => [row.id, row]));
-        if (/^(\d{8}|\d{12,14})$/.test(term)) {
+        if (/^(\d{8}|\d{12,14})$/.test(term) && !(defaultCatalog && snapshot?.gtinIndexed)) {
           params.set("gtins[]", term);
           const gtin = await catalogRows(params, refresh, true);
           for (const product of gtin.products) matching.set(product.id, product);
@@ -139,15 +165,34 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
       const totalPages = Math.max(1, Math.ceil(products.length / query.limite));
       const page = Math.min(query.pagina, totalPages);
       const visible = req.query.somenteTotal === "1" ? [] : products.slice((page - 1) * query.limite, page * query.limite);
+      const saved = await sync?.readDetails(visible.map(product => product.id)).catch(() => ({}));
       const data = await Promise.all(visible.map(async product => {
-        const detail = await readStored(detailKey(product.id)).catch(() => null);
-        return detail ? { ...product, unidade: detail.unidade || product.unidade, gtin: detail.gtin || product.gtin,
+        const ficha = saved?.[product.id]?.data;
+        const detail = ficha ? { unidade: str(ficha.unidade), gtin: str(ficha.gtin), ...productImages(ficha) }
+          : await readStored(detailKey(product.id)).catch(() => null);
+        const stock = stockAccess ? snapshot?.stock[product.id] : null;
+        const row = detail ? { ...product, unidade: detail.unidade || product.unidade, gtin: detail.gtin || product.gtin,
           imagem: detail.imagem || product.imagem, imagensAlternativas: [...new Set([
             ...(detail.imagensAlternativas ?? []), ...(detail.imagem && product.imagem && detail.imagem !== product.imagem ? [product.imagem] : []),
           ])], detalhesCarregados: true } : product;
+        if (stock) Object.assign(row, { estoque: num(stock.saldoFisicoTotal), saldos: nameDeposits(stock, snapshot), estoqueCarregado: true });
+        if (ficha && req.query.fichas === "1") row.ficha = visibleDetail(nameCategory(ficha, snapshot), stockAccess);
+        return row;
       }));
       res.json({ data, pagina: page, paginas: totalPages, quantidade: products.length, completo: catalog.complete,
-        consultarQuantidade: fast && !catalog.complete });
+        consultarQuantidade: fast && !catalog.complete, sincronizadoEm: defaultCatalog ? snapshot?.updatedAt : undefined });
+    } catch (error) { sendError(res, error); }
+  }));
+
+  router.get(prefix + "/:id/ficha", read(async (req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    const { id } = req.params;
+    if (!isBlingId(id)) return res.sendStatus(400);
+    try {
+      const result = await (sync ? sync.detail(id) : cachedDetail("produtos", id));
+      if (String(result?.data?.id) !== id) return sendError(res, { status: result?.status ?? 404 });
+      const snapshot = await sync?.getCatalog().catch(() => null);
+      res.json({ data: visibleDetail(nameCategory(result.data, snapshot), req.blingAccess?.permissions["bling.estoque.ver"] === true) });
     } catch (error) { sendError(res, error); }
   }));
 
@@ -183,6 +228,12 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     if (!isBlingId(id) || typeof pagina !== "string" || !/^[1-9]\d{0,2}$/.test(pagina)) return res.sendStatus(400);
     try {
       const limit = 10;
+      const snapshot = await sync?.getCatalog().catch(() => null);
+      if (snapshot?.suppliers && snapshot.products.some(product => product.id === id)) {
+        const rows = snapshot.suppliers[id] ?? [];
+        const offset = (Number(pagina) - 1) * limit;
+        return res.json({ data: rows.slice(offset, offset + limit), hasMore: rows.length > offset + limit });
+      }
       const params = new URLSearchParams({ idProduto: id, pagina, limite: String(limit) });
       const rows = await getList("produtos/fornecedores?" + params);
       res.json({ data: rows, hasMore: rows.length >= limit });
