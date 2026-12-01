@@ -1,3 +1,4 @@
+import monitoramentoRouter from "./monitoramento.js";
 import { ensureAuthSchema } from "./auth-schema.js";
 import sstRouter from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
@@ -677,6 +678,7 @@ r.get("/api/atendimento/diagnostico", exigir("painel"), wrap(async (req,res)=>{
 
 // Permissões de navegação: sessões reais e alterações exclusivas do administrador.
 r.use("/api/menu", menuPermissoesRouter);
+r.use("/api/monitoramento", monitoramentoRouter);
 r.use("/api/rh", rhRouter);
 r.use("/api/prontuarios", prontuariosRouter);
 r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {
