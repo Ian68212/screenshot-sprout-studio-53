@@ -31,27 +31,27 @@
 .cp-hero-brand::after {
   content:"";position:absolute;inset:1%;border:1px solid #9ed1ff38;border-radius:50%;
   box-shadow:0 0 12px #3986ff30;pointer-events:none;
-  animation:cp-brand-halo 3s ease-in-out;
+  animation:cp-brand-halo 3s ease-in-out infinite;
 }
 .cp-brand-logo,.cp-brand-wheel {
   position:absolute;inset:7%;width:86%;height:86%;border-radius:50%;object-fit:contain;
 }
 .cp-brand-wheel {
   mask-image:radial-gradient(circle closest-side,transparent 81%,#000 84% 93%,transparent 96%);
-  animation:cp-brand-turn 5s linear;
+  animation:cp-brand-turn 5s linear infinite;
 }
 .cp-brand-ticks,.cp-brand-ring,.cp-brand-orbit {position:absolute;border-radius:50%;pointer-events:none;}
 .cp-brand-ticks {
   inset:0;background:repeating-conic-gradient(#a7cef761 0deg 1deg,transparent 1deg 12deg);
   mask-image:radial-gradient(circle closest-side,transparent 92%,#000 95% 98%,transparent 100%);
-  animation:cp-brand-turn 24s linear .2 reverse both;
+  animation:cp-brand-turn 24s linear infinite reverse;
 }
 .cp-brand-ring {
   inset:3%;background:conic-gradient(transparent 0 20%,#3cbfff 26%,#d9faff 29%,transparent 32% 65%,#ff9a28 74%,#ffe4ad 77%,transparent 80%);
   mask-image:radial-gradient(circle closest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));
-  animation:cp-brand-turn 3s linear;
+  animation:cp-brand-turn 3s linear infinite;
 }
-.cp-brand-orbit {inset:2%;animation:cp-brand-turn 6s linear .8 reverse both;}
+.cp-brand-orbit {inset:2%;animation:cp-brand-turn 6s linear infinite reverse;}
 .cp-brand-orbit::before,.cp-brand-orbit::after {
   content:"";position:absolute;left:calc(50% - 1.5px);top:-1px;width:3px;height:3px;border-radius:50%;
   background:#b9f1ff;box-shadow:0 0 6px 1px #2597ff;
