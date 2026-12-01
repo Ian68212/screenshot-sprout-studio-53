@@ -1,10 +1,11 @@
+import { moduleLevel } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
 
 export const accessProfilesRouter = Router();
 accessProfilesRouter.use(exigir("admin.usuarios"));
-export const TASK_ACTIONS = Object.freeze(["projects.view","projects.create","projects.edit","tasks.create","tasks.assign","tasks.due","tasks.priority","tasks.checklist","tasks.comment","tasks.recurrence","tasks.delete","tasks.history","tasks.status","tasks.all","tasks.attachments.upload","tasks.attachments.delete"]);
+export const TASK_ACTIONS = Object.freeze(["projects.view","projects.create","projects.edit","projects.archive","projects.archived.view","projects.delete","trash.view","trash.restore","tasks.create","tasks.assign","tasks.due","tasks.priority","tasks.checklist","tasks.comment","tasks.recurrence","tasks.delete","tasks.history","tasks.status","tasks.all","tasks.attachments.upload","tasks.attachments.delete"]);
 let initialized;
 async function schema() {
   if (!initialized) initialized = (async () => {
@@ -81,7 +82,9 @@ accessProfilesRouter.put("/users/:userId",wrap(async(req,res)=>{
 
 export async function taskPolicy(user) {
  await schema();
- if(user.perfil==="admin")return {scope:"all",grants:Object.fromEntries(TASK_ACTIONS.map(k=>[k,true])),custom:false};
+ const level=await moduleLevel(user,"tarefas","colaborador");
+ if(level==="none")return {scope:"own",grants:Object.fromEntries(TASK_ACTIONS.map(k=>[k,false])),custom:true};
+ if(level==="admin")return {scope:"all",grants:Object.fromEntries(TASK_ACTIONS.map(k=>[k,true])),custom:user.perfil!=="admin"};
  const [row]=await q("SELECT p.scope,p.grants_json FROM rp_access_profile_users a JOIN rp_access_profiles p ON p.id=a.profile_id WHERE a.user_id=? AND p.active=1",[user.id]);
  if(row)return {scope:row.scope,grants:JSON.parse(row.grants_json),custom:true};
  return {scope:"own",grants:{"projects.view":true,"tasks.status":true,"tasks.comment":true,"tasks.history":true},custom:false};

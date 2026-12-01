@@ -68,7 +68,15 @@ async function refreshStockAvailability(){
  for(const [name,count] of [["Produtos com saldo informado",d.conhecidos],["Com saldo positivo",d.positivos],...(Number.isSafeInteger(d.zerados)&&Number.isSafeInteger(d.negativos)&&d.zerados>=0&&d.negativos>=0&&d.zerados+d.negativos===d.conhecidos-d.positivos?[["Com saldo zerado",d.zerados],["Com saldo negativo",d.negativos]]:[["Com saldo zero ou negativo",d.conhecidos-d.positivos]])]){
  const row=document.createElement("div");row.className="row";const label=document.createElement("span"),value=document.createElement("b");label.textContent=name;value.textContent=count.toLocaleString("pt-BR");row.append(label,value);stock.append(row);
  }
- const note=document.createElement("small");note.textContent="Fonte: Bling · produtos com saldo conhecido";stock.append(note);
+ const groups=Array.isArray(d.categorias)?d.categorias.filter(g=>typeof g.nome==="string"&&g.id!=="sem_categoria_informada"&&Number.isSafeInteger(g.conhecidos)&&g.conhecidos>0&&Number.isSafeInteger(g.positivos)&&g.positivos>=0&&g.positivos<=g.conhecidos).sort((a,b)=>b.conhecidos-a.conhecidos):[];
+ const note=document.createElement("small");note.textContent=groups.length?"Disponibilidade · maiores categorias":"Categorias ainda não identificadas no Bling";stock.append(note);
+ for(const g of groups.slice(0,3)){
+ const item=document.createElement("div");item.style.marginTop="5px";
+ const row=document.createElement("div");row.style.cssText="display:flex;justify-content:space-between;gap:6px;font-size:.75em";
+ const name=document.createElement("span");name.style.cssText="overflow:hidden;text-overflow:ellipsis;white-space:nowrap";name.textContent=g.nome;name.title=g.nome;
+ const value=document.createElement("b");value.textContent=g.positivos+"/"+g.conhecidos;row.append(name,value);
+ const track=document.createElement("div");track.className="track";track.style.height="5px";const fill=document.createElement("div");fill.style.cssText="height:100%;background:#67c9a3;width:"+Math.round(100*g.positivos/g.conhecidos)+"%";track.append(fill);item.append(row,track);stock.append(item);
+ }
  }
 
  }catch{ring.textContent="—";ring.style.background="";label.textContent="Dados indisponíveis";line.textContent="Aguardando saldos do Bling";if($("stock"))$("stock").textContent="Dados de estoque indisponíveis";}
