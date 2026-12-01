@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import crypto from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 
@@ -20,9 +21,9 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   });
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port + "/colaborador/";
-  const chamar = (url, { cookie, method = "GET", body, origin } = {}) => fetch(base + url, {
+  const chamar = (url, { cookie, method = "GET", body, origin, appDevice } = {}) => fetch(base + url, {
     method, redirect: "manual", headers: {
-      "X-Portal": "1", "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}),
+      "X-Portal": "1", "Content-Type": "application/json", ...(appDevice ? { "User-Agent": "RodrinoxDevice/1" } : {}), ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}),
     }, body: body === undefined ? undefined : JSON.stringify(body),
   });
   const cookieDe = (response) => response.headers.get("set-cookie")?.split(";")[0];
@@ -67,6 +68,33 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   assert.equal((await chamar("api/eu", { cookie: primeiroCookie })).status, 401);
   const interno = cookieDe(troca);
   assert.equal((await chamar("oficial/", { cookie: interno })).status, 200);
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const der = publicKey.export({ type: "spki", format: "der" });
+  const deviceId = crypto.createHash("sha256").update(der).digest("hex");
+  const appPost = (path, body, cookie) => chamar("api/" + path, { method: "POST", body, cookie, appDevice: true });
+  const deviceLogin = () => appPost("login", {
+    identificador: "matheus.silva", senha: senhaNova, chaveDispositivo: der.toString("base64"),
+  });
+  const renovarApp = async () => {
+    const desafioResponse = await appPost("sessao-app/desafio", { id: deviceId });
+    assert.equal(desafioResponse.status, 200);
+    const { desafio } = await desafioResponse.json();
+    const assinatura = crypto.sign("sha256",
+      Buffer.from(`rodrinoxpro:sessao-app:v1:${deviceId}:${desafio}`), privateKey).toString("base64");
+    const dados = { id: deviceId, desafio, assinatura };
+    const resposta = await appPost("sessao-app/renovar", dados);
+    assert.equal(resposta.status, 200);
+    assert.equal((await appPost("sessao-app/renovar", dados)).status, 401);
+    return cookieDe(resposta);
+  };
+  const sessaoAppOriginal = cookieDe(await deviceLogin());
+  assert.ok(sessaoAppOriginal);
+  const appRenovado = await renovarApp();
+  assert.equal((await chamar("api/eu", { cookie: sessaoAppOriginal })).status, 401);
+  assert.equal((await chamar("api/eu", { cookie: appRenovado })).status, 200);
+  assert.equal((await appPost("logout", {}, appRenovado)).status, 200);
+  assert.equal((await appPost("sessao-app/desafio", { id: deviceId })).status, 401);
+  assert.ok(cookieDe(await deviceLogin()));
   const lista = await chamar("api/tarefas/responsaveis", { cookie: interno });
   assert.ok((await lista.json()).some(pessoa => pessoa.id === id && pessoa.email === null));
   assert.equal((await chamar("api/email-corporativo/minhas", { cookie: interno })).status, 403);
@@ -89,6 +117,7 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
 
   const editar = (body) => chamar("api/admin/usuarios/" + id, { method: "PATCH", cookie: adminCookie, body });
   assert.equal((await editar({ senha: provisoria })).status, 200);
+  assert.equal((await appPost("sessao-app/desafio", { id: deviceId })).status, 401);
   assert.equal((await chamar("api/eu", { cookie: interno })).status, 401);
   for (let i = 0; i < MAX_TENTATIVAS; i++) assert.equal((await entrar("matheus.silva", senhaNova)).status, 401);
   assert.equal((await entrar("matheus.silva", provisoria)).status, 401);

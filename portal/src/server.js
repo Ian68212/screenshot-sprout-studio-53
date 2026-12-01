@@ -30,7 +30,8 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { q, auditar, pool, transaction } from "./db.js";
-import { COOKIE, login, logout, carregarUsuario, exigir, gerarHash, alterarSenha, usernameValido, senhaValida, mensagemSenha } from "./auth.js";
+import { chaveDispositivo, criarDesafio, renovarDispositivo } from "./auth-dispositivo.js";
+import { COOKIE, login, logout, criarSessaoDispositivo, carregarUsuario, exigir, gerarHash, alterarSenha, usernameValido, senhaValida, mensagemSenha } from "./auth.js";
 import { PERFIS, podeVerFerramenta } from "./permissions.js";
 import { siteRouter } from "./site-cms.js";
 import { mediaRouter } from "./site-media.js";
@@ -281,12 +282,34 @@ function cookieSessao(res, sessao) {
   });
 }
 
+const clienteDispositivo = req => /(?:^|\s)RodrinoxDevice\/1(?:\s|$)/.test(req.get("User-Agent") || "");
+const limiteDispositivo = rateLimit({ windowMs: 60000, limit: 40, standardHeaders: true, legacyHeaders: false });
+
+r.post("/api/sessao-app/desafio", limiteDispositivo, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!clienteDispositivo(req)) return res.sendStatus(404);
+  const desafio = await criarDesafio(req.body?.id);
+  if (!desafio) return res.sendStatus(401);
+  res.json({ desafio });
+}));
+
+r.post("/api/sessao-app/renovar", limiteDispositivo, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!clienteDispositivo(req)) return res.sendStatus(404);
+  const { id, desafio, assinatura } = req.body || {};
+  const sessao = await renovarDispositivo(id, desafio, assinatura, criarSessaoDispositivo);
+  if (!sessao) return res.sendStatus(401);
+  cookieSessao(res, sessao);
+  res.json({ ok: true });
+}));
+
 r.post("/api/login", limiteLogin, wrap(async (req, res) => {
   const { identificador = req.body?.email, senha } = req.body || {};
   if (typeof identificador !== "string" || !identificador.trim() || identificador.length > 190 ||
       typeof senha !== "string" || !senha || senha.length > 1024)
     return res.status(400).json({ erro: "Informe o e-mail corporativo ou nome de usuário e a senha." });
-  const sessao = await login(identificador, senha, req.ip);
+  const dispositivo = clienteDispositivo(req) ? chaveDispositivo(req.body?.chaveDispositivo) : null;
+  const sessao = await login(identificador, senha, req.ip, undefined, dispositivo);
   if (sessao?.indisponivel) return res.status(503).json({ erro: "Serviço de autenticação temporariamente indisponível." });
   if (!sessao) return res.status(401).json({ erro: "Não foi possível entrar. Confira suas credenciais ou tente mais tarde." });
   if (sessao.usuario) {
@@ -301,7 +324,7 @@ r.post("/api/login", limiteLogin, wrap(async (req, res) => {
 }));
 
 r.post("/api/logout", wrap(async (req, res) => {
-  await logout(req.cookies?.[COOKIE]);
+  await logout(req.cookies?.[COOKIE], clienteDispositivo(req));
   res.clearCookie(COOKIE, { path: BASE });
   res.json({ ok: true });
 }));
@@ -311,7 +334,8 @@ r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
   const { atual, nova } = req.body || {};
   if (typeof atual !== "string" || !atual || Buffer.byteLength(atual) > 72 || !senhaValida(nova))
     return res.status(400).json({ erro: mensagemSenha });
-  const sessao = await alterarSenha(req.usuario, req.cookies[COOKIE], atual, nova, req.ip);
+  const dispositivo = clienteDispositivo(req) ? chaveDispositivo(req.body?.chaveDispositivo) : null;
+  const sessao = await alterarSenha(req.usuario, req.cookies[COOKIE], atual, nova, req.ip, dispositivo);
   if (!sessao) return res.status(400).json({ erro: "Confira a senha atual e escolha uma senha diferente." });
   cookieSessao(res, sessao);
   res.json({ ok: true });

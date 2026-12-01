@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { q, auditar, transaction } from "./db.js";
+import { garantirDispositivos, vincularDispositivo, revogarDispositivo } from "./auth-dispositivo.js";
 import { ensureAuthSchema } from "./auth-schema.js";
 import { pode, MAX_TENTATIVAS, BLOQUEIO_MINUTOS } from "./permissions.js";
 import { validarSenhaHostinger, EmailAuthUnavailableError } from "./hostinger-auth.js";
@@ -15,7 +16,7 @@ export const mensagemSenha = "Use uma senha de pelo menos 12 caracteres e até 7
 export const gerarHash = (senha) => bcrypt.hash(senha, 12);
 const bloqueado = (u) => u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date();
 
-export async function login(identificador, senha, ip, validarCaixa = validarSenhaHostinger) {
+export async function login(identificador, senha, ip, validarCaixa = validarSenhaHostinger, dispositivo = null) {
   await ensureAuthSchema();
   const endereco = identificador.trim().toLowerCase();
   const corporativo = endereco.includes("@");
@@ -37,6 +38,8 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
     throw error;
   }
 
+  if (ok && dispositivo) await garantirDispositivos();
+
   // Validação IMAP/bcrypt fora da transação. A revisão impede que um login
   // concorrente com uma migração ou redefinição emita uma sessão obsoleta.
   return transaction(async execute => {
@@ -52,6 +55,7 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
     }
     await execute("UPDATE usuarios SET tentativas_falhas=0, bloqueado_ate=NULL WHERE id=?", [u.id]);
     const token = await criarSessao(u.id, execute);
+    if (dispositivo && (atual.email || !atual.senha_provisoria)) await vincularDispositivo(execute, dispositivo, atual, token);
     await auditar(u.id, "login", corporativo ? "Hostinger (IMAP)" : "Senha do portal", ip, execute);
     const usuario = corporativo ? {
       id: atual.id, email: atual.email.trim().toLowerCase(), perfil: atual.perfil,
@@ -68,11 +72,16 @@ async function criarSessao(id, execute) {
   return token;
 }
 
-export async function alterarSenha(usuario, token, atual, nova, ip) {
+export async function criarSessaoDispositivo(id, execute) {
+  return { token: await criarSessao(id, execute), maxAge: HORAS * 3600000 };
+}
+
+export async function alterarSenha(usuario, token, atual, nova, ip, dispositivo = null) {
   const [u] = await q("SELECT senha_hash, auth_revision FROM usuarios WHERE id=? AND email IS NULL", [usuario.id]);
   if (!u?.senha_hash || !await bcrypt.compare(atual, u.senha_hash)) return null;
   if (await bcrypt.compare(nova, u.senha_hash)) return null;
   const novoHash = await gerarHash(nova);
+  if (dispositivo) await garantirDispositivos();
   return transaction(async execute => {
     const [conta] = await execute("SELECT auth_revision, ativo FROM usuarios WHERE id=? FOR UPDATE", [usuario.id]);
     if (!conta?.ativo || conta.auth_revision !== u.auth_revision) return null;
@@ -81,13 +90,25 @@ export async function alterarSenha(usuario, token, atual, nova, ip) {
     await execute("UPDATE usuarios SET senha_hash=?, senha_provisoria=0, auth_revision=auth_revision+1 WHERE id=?", [novoHash, usuario.id]);
     await execute("DELETE FROM sessoes WHERE usuario_id=?", [usuario.id]);
     const novoToken = await criarSessao(usuario.id, execute);
+    if (dispositivo) await vincularDispositivo(execute, dispositivo, {
+      id: usuario.id, auth_revision: conta.auth_revision + 1,
+    }, novoToken);
     await auditar(usuario.id, "alterou_senha_interna", null, ip, execute);
     return { token: novoToken, maxAge: HORAS * 3600000 };
   });
 }
 
-export async function logout(token) {
-  if (token) await q("DELETE FROM sessoes WHERE token_hash = ?", [hash(token)]);
+export async function logout(token, doApp = false) {
+  if (!token) return;
+  if (!doApp) {
+    await q("DELETE FROM sessoes WHERE token_hash = ?", [hash(token)]);
+    return;
+  }
+  await garantirDispositivos();
+  await transaction(async execute => {
+    await revogarDispositivo(execute, token);
+    await execute("DELETE FROM sessoes WHERE token_hash = ?", [hash(token)]);
+  });
 }
 
 export async function carregarUsuario(req, _res, next) {

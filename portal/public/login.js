@@ -49,7 +49,7 @@ troca.addEventListener("submit", async event => {
   const salvar = troca.querySelector('button[type="submit"]');
   salvar.disabled = true;
   try {
-    await api("senha", { method: "POST", body: { atual, nova } });
+    await api("senha", { method: "POST", body: { atual, nova, chaveDispositivo: window.rpAndroidDeviceKey } });
     troca.reset();
     location.replace(destino(usuarioAtual));
   } catch (error) {
@@ -81,7 +81,7 @@ form.addEventListener("submit", async (event) => {
   try {
     await api("login", {
       method: "POST",
-      body: { identificador: emailInput.value.trim(), senha: senhaInput.value }
+      body: { identificador: emailInput.value.trim(), senha: senhaInput.value, chaveDispositivo: window.rpAndroidDeviceKey }
     });
     senhaInput.value = "";
     abrirSessao(await api("eu"));
