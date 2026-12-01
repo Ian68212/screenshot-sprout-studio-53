@@ -70,7 +70,6 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
   const desligar = form.querySelector("[data-desligar]");
   const cartao = form.querySelector(".telefonia-chamada-recebida");
   const audio = form.querySelector("audio");
-  const proprioRamal = ramais.find(ramal => ramal.identificadorSip === configuracao.login);
   let sessao;
   let registrada = false;
   let atendendo = false;
@@ -82,7 +81,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
 
   const cliente = new UserAgent({
     uri: UserAgent.makeURI(`sip:${configuracao.login}@${configuracao.dominio}`),
-    displayName: proprioRamal?.nome || configuracao.login,
+    contactName: configuracao.login,
     authorizationUsername: configuracao.login,
     authorizationHa1: SIGNATURA_FICTICIA,
     hackViaTcp: true,

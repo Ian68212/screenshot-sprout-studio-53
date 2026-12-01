@@ -156,7 +156,7 @@
       atual.alternativo = true;
       mostrarWebphone(origem);
     };
-    import("./telefonia-discador.js?v=fixo-20261201").then(async ({ montarDiscadorFixo }) => {
+    import("./telefonia-discador.js?v=fixo-20261201-2").then(async ({ montarDiscadorFixo }) => {
       if (discador !== atual) return;
       atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais);
       ativarUserVoz.hidden = !origem;
