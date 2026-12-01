@@ -60,6 +60,9 @@
   const tecladoFixo = status.querySelector("[data-discador-fixo]");
   const tecladoUserVoz = status.querySelector("[data-webphone-embutido]");
   const ativarUserVoz = status.querySelector("[data-ativar-uservoz]");
+  const telaMovel = matchMedia("(max-width: 780px)");
+  const larguraWebphone = 288;
+  const alturaMinimaWebphone = 480;
   status.querySelector("[data-voltar-portal]").addEventListener("click", () => fechar());
   const botoes = [atalho, cadastro].filter(Boolean);
   let frame;
@@ -70,13 +73,30 @@
   let origemWebphone;
   let discador;
   let origemAlternativa;
+  let ajusteWebphone;
+
+  function ajustarWebphone() {
+    if (ajusteWebphone) return;
+    ajusteWebphone = requestAnimationFrame(() => {
+      ajusteWebphone = null;
+      if (!webphone || !tecladoUserVoz.clientWidth) return;
+      const padding = getComputedStyle(tecladoUserVoz);
+      const larguraUtil = tecladoUserVoz.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+      const rolagem = telaMovel.matches ? status.scrollTop : main.scrollTop + window.scrollY;
+      const topo = tecladoUserVoz.getBoundingClientRect().top + rolagem;
+      const alturaUtil = window.innerHeight - topo - 44;
+      // Em janelas muito baixas, preserve o tamanho dos controles e permita rolar a página.
+      const escala = Math.min(webphone.hasAttribute("data-expandido") ? 1.6 : 1,
+        larguraUtil / larguraWebphone, Math.max(.85, alturaUtil / webphone.height));
+      tecladoUserVoz.style.setProperty("--webphone-escala", escala.toFixed(3));
+    });
+  }
 
   if (typeof ResizeObserver === "function") {
-    new ResizeObserver(([medida]) => {
-      const escala = Math.max(1, Math.min(1.6, (medida.contentRect.width - 8) / 288));
-      tecladoUserVoz.style.setProperty("--webphone-escala", escala.toFixed(3));
-    }).observe(tecladoUserVoz);
+    const observarLayout = new ResizeObserver(ajustarWebphone);
+    for (const elemento of [tecladoUserVoz, status.querySelector(".telefonia-ramal")]) observarLayout.observe(elemento);
   }
+  window.addEventListener("resize", ajustarWebphone);
 
   ativarUserVoz.addEventListener("click", async () => {
     if (!discador || !origemAlternativa) return;
@@ -114,6 +134,8 @@
 
     const discador = document.createElement("iframe");
     discador.title = "Discador UserVoz";
+    discador.width = larguraWebphone;
+    discador.height = alturaMinimaWebphone;
     discador.allow = "microphone " + origem;
     discador.referrerPolicy = "no-referrer";
     discador.src = "/colaborador/api/telefonia/discador";
@@ -130,6 +152,7 @@
     tecladoUserVoz.hidden = !origem;
     ativarUserVoz.hidden = true;
     montarWebphone(origem);
+    ajustarWebphone();
     for (const link of status.querySelectorAll("[data-webphone]")) link.hidden = !origem;
   }
 
@@ -174,14 +197,15 @@
   window.addEventListener("message", evento => {
     if (!webphone || evento.source !== webphone.contentWindow || evento.origin !== origemWebphone) return;
     let altura;
-    if (evento.data === "abrir") altura = 480;
+    if (evento.data === "abrir") altura = alturaMinimaWebphone;
     else if (evento.data === "fechar" || evento.data === "close") altura = 48;
     else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
     if (!Number.isFinite(altura) || altura <= 0) return;
     const expandido = altura > 60;
     dicaRecolhido.hidden = expandido;
     webphone.toggleAttribute("data-expandido", expandido);
-    webphone.style.height = Math.min(1000, Math.max(480, altura)) + "px";
+    webphone.height = Math.min(1000, Math.max(alturaMinimaWebphone, altura));
+    ajustarWebphone();
   });
 
   async function atualizarRamal() {
@@ -266,7 +290,7 @@
     status.hidden = botao !== atalho;
     painel.hidden = false;
     main.classList.add("telefonia-aberta");
-    if (matchMedia("(max-width: 780px)").matches) {
+    if (telaMovel.matches) {
       document.querySelector(".side")?.classList.remove("open");
       document.getElementById("menuToggle")?.setAttribute("aria-expanded", "false");
     }

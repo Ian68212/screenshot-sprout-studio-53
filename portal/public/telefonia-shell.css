@@ -3,6 +3,7 @@
 }
 main.telefonia-aberta > :not(.telefonia-conteudo),
 .telefonia-conteudo[hidden], .telefonia-conteudo [hidden] { display:none !important; }
+main.telefonia-aberta:has(.telefonia-status:not([hidden])) { overflow-y:auto; }
 .telefonia-conteudo { min-width:0; }
 .telefonia-conteudo > iframe {
   display:block; width:100%; height:calc(100dvh - 30px); min-height:510px;
@@ -10,8 +11,9 @@ main.telefonia-aberta > :not(.telefonia-conteudo),
 }
 .telefonia-status {
   --phone-text:#f4f7ff; --phone-muted:#b3c5df; --phone-line:#364b66;
-  width:min(calc(100% - 24px), 1160px); margin:24px auto; box-sizing:border-box;
-  padding:clamp(16px, 2.2vw, 28px); border:1px solid var(--phone-line); border-radius:24px;
+  width:100%; margin:clamp(10px, 2dvh, 20px) 0; box-sizing:border-box;
+  padding:clamp(12px, 2dvh, 22px); border:1px solid var(--phone-line); border-radius:20px;
+  container-type:inline-size;
   color:var(--phone-text); background:radial-gradient(ellipse at top right, #243451, transparent 62%), #102238;
   box-shadow:0 18px 46px #030b1b45;
 }
@@ -19,7 +21,7 @@ main.telefonia-aberta > :not(.telefonia-conteudo),
   display:flex; align-items:center; gap:14px;
 }
 .telefonia-cabecalho {
-  justify-content:space-between; padding-bottom:18px; border-bottom:1px solid var(--phone-line);
+  justify-content:space-between; padding-bottom:12px; border-bottom:1px solid var(--phone-line);
 }
 .telefonia-titulo h2 {
   margin:0; font-size:clamp(1.3rem, 2.65vw, 2rem); line-height:1.15; letter-spacing:-.035em;
@@ -46,12 +48,12 @@ main.telefonia-aberta > :not(.telefonia-conteudo),
 .telefonia-menu :is(button, a):is(:hover, :focus-visible) { background:#dbcaff25; }
 .telefonia-status .telefonia-browser { display:none; }
 .telefonia-corpo {
-  display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.12fr);
-  align-items:start; gap:16px; padding-top:16px;
+  display:grid; grid-template-columns:minmax(0, min(42%, 550px)) minmax(0, 1fr);
+  gap:12px; padding-top:12px;
 }
 .telefonia-ramal {
   grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px;
-  padding:12px 16px; background:#1a2d46; border:1px solid var(--phone-line); border-radius:14px;
+  padding:8px 14px; background:#1a2d46; border:1px solid var(--phone-line); border-radius:12px;
 }
 .telefonia-ramal p { margin:0; }
 .telefonia-ramal [data-ramal-label] { color:#dacbff; font-weight:650; }
@@ -61,21 +63,21 @@ main.telefonia-aberta > :not(.telefonia-conteudo),
 .telefonia-ramal [data-webphone-aviso] { flex:1 1 225px; font-size:.85rem; color:var(--phone-muted); }
 .telefonia-ramal [data-webphone-aviso]:empty { display:none; }
 .telefonia-corpo > section {
-  min-width:0; padding:16px; border:1px solid var(--phone-line); border-radius:16px; background:#152a43;
+  min-width:0; padding:12px; border:1px solid var(--phone-line); border-radius:16px; background:#152a43;
 }
 .telefonia-corpo > section > header {
-  display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:12px;
+  display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:10px;
 }
+.telefonia-corpo > [data-painel-teclado][hidden] + [data-lista-ramais] { grid-column:1/-1; }
 .telefonia-corpo h3 { margin:0; font-size:1rem; }
 .telefonia-teclado {
   position:relative; display:grid; place-items:center; min-width:0;
-  padding:8px 0; border:1px solid #2d405a; border-radius:14px;
+  padding:8px; border:1px solid #2d405a; border-radius:14px;
   background:radial-gradient(ellipse at center top, #20334c, transparent 76%), #102036;
 }
 .telefonia-teclado iframe {
-  display:block; width:min(100%, 288px); height:480px; border:0; background:transparent;
+  display:block; border:0; background:transparent; zoom:var(--webphone-escala, 1);
 }
-.telefonia-teclado iframe[data-expandido] { zoom:var(--webphone-escala, 1); }
 .telefonia-teclado [data-webphone-recolhido] {
   position:absolute; inset:38% 12% auto; margin:0; color:var(--phone-muted);
   text-align:center; font-size:.88rem; pointer-events:none;
@@ -107,7 +109,7 @@ main.telefonia-aberta > :not(.telefonia-conteudo),
 }
 .telefonia-copiar:hover { background:#514270; }
 .telefonia-status :focus-visible { outline:2px solid #d5c4ff; outline-offset:3px; }
-@media (max-width:960px) {
+@container (max-width:680px) {
   .telefonia-corpo { grid-template-columns:minmax(0, 1fr); }
 }
 @media (max-width:780px) {
