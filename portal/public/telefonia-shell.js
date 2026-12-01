@@ -84,10 +84,10 @@
       const larguraUtil = tecladoUserVoz.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
       const rolagem = telaMovel.matches ? status.scrollTop : main.scrollTop + window.scrollY;
       const topo = tecladoUserVoz.getBoundingClientRect().top + rolagem;
-      const alturaUtil = window.innerHeight - topo - 44;
+      const alturaUtil = telaMovel.matches ? window.innerHeight - topo - 44 : tecladoUserVoz.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
       // Em janelas muito baixas, preserve o tamanho dos controles e permita rolar a página.
       const escala = Math.min(webphone.hasAttribute("data-expandido") ? 1.6 : 1,
-        larguraUtil / larguraWebphone, Math.max(.85, alturaUtil / webphone.height));
+        larguraUtil / larguraWebphone, Math.max(.1, alturaUtil / webphone.height));
       tecladoUserVoz.style.setProperty("--webphone-escala", escala.toFixed(3));
     });
   }
