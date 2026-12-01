@@ -1,7 +1,7 @@
 import { Router, raw } from "express";
 import crypto from "node:crypto";
 import { enviarPushSemBloquear } from "./push-notificacoes.js";
-import { q } from "./db.js";
+import { q, transaction, auditar } from "./db.js";
 import { exigir } from "./auth.js";
 import multer from "multer";
 import { uploadDriveFile, readDriveFile, deleteDriveFile, startResumableDriveUpload, appendResumableDriveChunk, streamDriveFile } from "./drive-storage.js";
@@ -91,6 +91,23 @@ router.get("/mensagens/:id", fail(async (req,res) => {
     ORDER BY m.id DESC LIMIT 100) x ORDER BY id ASC`,[id,outro,outro,id]);
   await q("UPDATE chat_interno_mensagens SET lido_em=NOW() WHERE remetente_id=? AND destinatario_id=? AND lido_em IS NULL",[outro,id]);
   res.set("Cache-Control","no-store").json({pessoa:p,mensagens});
+}));
+router.delete("/mensagens/:id", fail(async (req,res) => {
+  if(req.usuario.perfil !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({erro:"Mensagem inválida"});
+  const result=await transaction(async execute=>{
+    const [m]=await execute("SELECT id,remetente_id,destinatario_id,texto FROM chat_interno_mensagens WHERE id=? FOR UPDATE",[id]);
+    if(!m) return 404;
+    const [a]=await execute("SELECT mensagem_id FROM chat_interno_anexos WHERE mensagem_id=?",[id]);
+    if(a || String(m.texto).startsWith("📎 ")) return 409;
+    await execute("DELETE FROM chat_interno_mensagens WHERE id=?",[id]);
+    await auditar(req.usuario.id,"chat_mensagem_excluida",JSON.stringify({mensagem_id:id,remetente_id:m.remetente_id,destinatario_id:m.destinatario_id}),req.ip,execute);
+    return 200;
+  });
+  if(result===404) return res.status(404).json({erro:"Mensagem não encontrada"});
+  if(result===409) return res.status(409).json({erro:"Anexos não podem ser excluídos por este recurso"});
+  res.json({ok:true});
 }));
 router.post("/mensagens", fail(async (req,res) => {
   const id=req.usuario.id, outro=Number(req.body?.destinatario_id), texto=String(req.body?.texto??"").trim();
