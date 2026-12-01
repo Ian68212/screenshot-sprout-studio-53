@@ -114,6 +114,21 @@ async function refreshMessages(force=false){
     if(String(m.anexo_mime||"").startsWith("audio/")){link.textContent="🎤 Mensagem de voz";const player=el("audio");player.controls=true;player.preload="none";player.src=link.href;bubble.append(player);}else bubble.append(link,el("span","attachment-size",Math.ceil(Number(m.anexo_tamanho||0)/1024)+" KB • Baixar arquivo"));
   }
   bubble.append(el("small","",when(m.criado_em)+(mine?(m.lido_em?"  ✓✓":"  ✓"):"")));
+  if(me.perfil==="admin"&&!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
+   const remove=el("button","chat-admin-delete","Excluir para todos");
+   remove.type="button";
+   remove.style.cssText="display:block;margin:4px 0 0 auto;background:transparent;border:0;color:inherit;opacity:.75;font-size:11px;cursor:pointer";
+   remove.setAttribute("aria-label","Excluir mensagem para todos");
+   remove.onclick=async()=>{
+    if(!window.confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
+    remove.disabled=true;
+    try{
+     await api("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE",headers:{"X-Portal":"1"}});
+     await refreshMessages(true);await refreshPeople();
+    }catch(e){$("state").textContent=e.message;remove.disabled=false;}
+   };
+   bubble.append(remove);
+  }
   area.append(bubble);
  }
  if(force||nearBottom)area.scrollTop=area.scrollHeight;
