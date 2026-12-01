@@ -108,8 +108,15 @@ function renderSalesDistribution(d){
  for(const [id,n] of groups.slice(0,3)){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),count=document.createElement("b");name.textContent=typeof d.nomesSituacoes?.[id]==="string"&&d.nomesSituacoes[id].trim()?d.nomesSituacoes[id]:"Situação "+id;count.textContent=n.toLocaleString("pt-BR");row.append(name,count);orders.append(row);}
  if(groups.length>3){const note=document.createElement("small");note.textContent="+"+(groups.length-3)+" outras situações";orders.append(note);}
  line.replaceChildren();line.style.cssText="display:block;font-size:.72em;margin:5px 0;padding:4px 0";
+ const priorities=d.prioridades;
+ if(priorities&&["ativos","atrasados","hoje","proximos7","semData"].every(k=>Number.isSafeInteger(priorities[k])&&priorities[k]>=0)&&priorities.ativos<=d.total&&priorities.atrasados+priorities.hoje+priorities.proximos7+priorities.semData<=priorities.ativos){
+ const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px";
+ for(const [label,key,color] of [["Ativos","ativos","#60a5fa"],["Atrasados","atrasados","#ef7777"],["Para hoje","hoje","#f4c45d"],["Próximos 7 dias","proximos7","#60a5fa"],["Sem previsão","semData","#aab9c8"]]){
+ const cell=document.createElement("div");cell.style.cssText="display:flex;justify-content:space-between;gap:4px";const name=document.createElement("span"),value=document.createElement("b");name.textContent=label;value.textContent=priorities[key].toLocaleString("pt-BR");value.style.color=color;cell.append(name,value);grid.append(cell);}
+ const heading=document.createElement("small");heading.textContent="Prioridades · pedidos ativos configurados";line.append(heading,grid);return;
+ }
  const p=d.previsoes,keys=["hoje","proximos7","anteriores","posteriores","semData"];
- const heading=document.createElement("small");heading.textContent="Previsões · todas as situações";line.append(heading);
+ const heading=document.createElement("small");heading.textContent="Previsões gerais · prioridades não configuradas";line.append(heading);
  if(!p||!keys.every(k=>Number.isSafeInteger(p[k])&&p[k]>=0)||keys.reduce((s,k)=>s+p[k],0)!==d.total){const note=document.createElement("div");note.textContent="Datas previstas indisponíveis";line.append(note);return;}
  const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;margin-top:4px";
  for(const [label,key] of [["Hoje","hoje"],["Próximos 7 dias","proximos7"],["Datas anteriores","anteriores"],["Sem data","semData"],["Após 7 dias","posteriores"]]){const cell=document.createElement("div");cell.style.cssText="display:flex;justify-content:space-between;gap:4px";const name=document.createElement("span"),n=document.createElement("b");name.textContent=label;n.textContent=p[key].toLocaleString("pt-BR");cell.append(name,n);grid.append(cell);}line.append(grid);
