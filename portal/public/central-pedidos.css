@@ -103,7 +103,7 @@
 .cp-form label {display:grid;gap:5px;min-width:0;flex:1 1 142px;color:var(--cp-muted);font-size:.82rem;}
 .cp-form input,.cp-form select,.cp-form textarea {box-sizing:border-box;width:100%;min-height:38px;min-width:0;padding:7px 9px;border:1px solid var(--cp-line);border-radius:7px;background:var(--cp-bg);color:var(--cp-text);font:inherit;font-size:.9rem;}
 .cp-form textarea {resize:vertical;}
-.cp .cp-transfer {box-sizing:border-box;flex:1 1 100%;padding:12px;border:1px solid var(--cp-line);border-radius:8px;background:var(--cp-bg);}
+.cp-dialog .cp-transfer {box-sizing:border-box;flex:1 1 100%;padding:12px;border:1px solid var(--cp-line);border-radius:8px;background:var(--cp-bg);}
 .cp-transfer strong {display:flex;align-items:center;gap:7px;color:#b8dcfa;}
 .cp-transfer p {margin:6px 0 8px;color:var(--cp-muted);font-size:.875rem;}
 .cp-transfer input {max-width:32rem;}
