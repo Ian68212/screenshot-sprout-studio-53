@@ -166,6 +166,15 @@ router.delete("/admissoes/:id/convite",admin,wrap(async(req,res)=>{
  const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);await initInvites();
  await transaction(async run=>{await run("UPDATE rp_admissao_convites SET revogado_em=NOW() WHERE admissao_id=? AND revogado_em IS NULL",[id]);await auditar(req.usuario.id,"admissao_convite_revogado",id,req.ip,run);});res.json({ok:true});
 }));
+router.get("/admissoes/:id/cadastro",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ await initAdmissions();
+ const [a]=await q("SELECT id,nome,email,telefone,setor,cargo,estado,revisao FROM rp_admissoes_digitais WHERE id=?",[id]);if(!a)return res.sendStatus(404);
+ const tables=await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_admissao_cadastros'");
+ const rows=tables.length?await q("SELECT dados,enviado_em FROM rp_admissao_cadastros WHERE admissao_id=?",[id]):[];
+ const row=rows[0];await auditar(req.usuario.id,"admissao_cadastro_visualizado",id,req.ip);
+ res.json({admissao:a,cadastro:row?{dados:typeof row.dados==="string"?JSON.parse(row.dados):row.dados,enviado_em:row.enviado_em}:null});
+}));
 router.get("/admissoes",admin,wrap(async(req,res)=>{
  await initAdmissions();const page=Number(req.query.pagina||1);if(!Number.isInteger(page)||page<1||page>10000)return res.sendStatus(400);
  const rows=await q("SELECT id,nome,email,telefone,setor,cargo,estado,revisao,criado_em,atualizado_em FROM rp_admissoes_digitais ORDER BY id DESC LIMIT 51 OFFSET "+((page-1)*50));
@@ -179,7 +188,7 @@ router.post("/admissoes",admin,wrap(async(req,res)=>{
 router.put("/admissoes/:id/estado",admin,wrap(async(req,res)=>{
  const id=req.params.id,{estado,revisao}=req.body||{};if(!/^[1-9]\d*$/.test(id)||!Number.isInteger(revisao)||revisao<1)return res.sendStatus(400);
  const transitions={pre_cadastro:["em_documentacao","cancelado"],em_documentacao:["em_validacao","cancelado"],em_validacao:["em_documentacao","documentacao_validada","cancelado"],documentacao_validada:["em_validacao","cancelado"]};
- await initAdmissions();const result=await transaction(async run=>{const [row]=await run("SELECT estado,revisao FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(Number(row.revisao)!==revisao||!transitions[row.estado]?.includes(estado))return 409;await run("UPDATE rp_admissoes_digitais SET estado=?,revisao=revisao+1 WHERE id=?",[estado,id]);await auditar(req.usuario.id,"admissao_estado",id+" "+row.estado+" -> "+estado,req.ip,run);return 200;});if(result!==200)return res.sendStatus(result);res.json({ok:true});
+ await initAdmissions();const result=await transaction(async run=>{const [row]=await run("SELECT estado,revisao FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(Number(row.revisao)!==revisao||!transitions[row.estado]?.includes(estado))return 409;if(estado==="documentacao_validada"){const tables=await run("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_admissao_cadastros'");if(!tables.length)return 409;const submitted=await run("SELECT admissao_id FROM rp_admissao_cadastros WHERE admissao_id=?",[id]);if(!submitted.length)return 409;}await run("UPDATE rp_admissoes_digitais SET estado=?,revisao=revisao+1 WHERE id=?",[estado,id]);await auditar(req.usuario.id,"admissao_estado",id+" "+row.estado+" -> "+estado,req.ip,run);return 200;});if(result!==200)return res.sendStatus(result);res.json({ok:true});
 }));
 router.get("/:id",wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
