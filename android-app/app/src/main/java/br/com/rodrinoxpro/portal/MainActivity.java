@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private String webphonePanel;
     private String portalMenu;
     private String portalHome;
+    private String portalAppearance;
     private WebphoneAudioRoute webphoneAudio;
     private final ExecutorService directoryExecutor = Executors.newSingleThreadExecutor();
     private boolean directoryLoading;
@@ -141,6 +142,10 @@ public class MainActivity extends Activity {
             resetWebphoneDiagnostics();
             stopWebphoneAudio();
             if (portalMenu == null) portalMenu = readAsset("portal-menu.js");
+            if (portalAppearance == null) {
+                portalAppearance = "(function(appearanceCss){" + readAsset("portal-appearance.js") + "\n})("
+                    + JSONObject.quote(readAsset("portal-appearance.css")) + ");";
+            }
             if (portalHome == null) {
                 portalHome = "(function(homeCss){" + readAsset("portal-home.js") + "\n})("
                     + JSONObject.quote(readAsset("portal-home.css")) + ");";
@@ -438,6 +443,7 @@ public class MainActivity extends Activity {
             view.evaluateJavascript(PORTAL_DIALER_ENTRY, null);
             view.evaluateJavascript(portalMenu, null);
             view.evaluateJavascript(portalHome, null);
+            view.evaluateJavascript(portalAppearance, null);
             handlePortalSection();
             verifyPortalSession();
         }
