@@ -336,7 +336,7 @@ blingRouter.get("/monitoramento/pedidos",(req,res,next)=>{const p=blingResourceP
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  if(!configured())return res.sendStatus(503);
- const key="monitoramento:pedidos:situacoes:v4";const cached=await readStored(key);if(cached)return res.json(cached);
+ const key="monitoramento:pedidos:situacoes:v5";const cached=await readStored(key);if(cached)return res.json(cached);
  const seen=new Set(),situacoes={},nomesSituacoes={},previsoesPorSituacao={};
  const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const limite=new Date(hoje+"T00:00:00Z");limite.setUTCDate(limite.getUTCDate()+7);
@@ -351,7 +351,12 @@ blingRouter.get("/monitoramento/pedidos",(req,res,next)=>{const p=blingResourceP
  const group=previsoesPorSituacao[status]??={hoje:0,proximos7:0,anteriores:0,posteriores:0,semData:0};group[bucket]++;
 
  }
- if(rows.length<100){const result={total:seen.size,situacoes,nomesSituacoes,previsoesPorSituacao,previsoes:{...previsoes,dataReferencia:hoje,escopo:"todas_as_situacoes"},consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
+ if(rows.length<100){const configuredIds=String(process.env.BLING_MONITORAMENTO_SITUACOES_ATIVAS||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const valid=configuredIds.length>0&&configuredIds.every(x=>/^\d+$/.test(x));
+ const activeIds=new Set(configuredIds);
+ const prioridades=valid?{ativos:0,atrasados:0,hoje:0,proximos7:0,semData:0}:null;
+ if(prioridades)for(const [id,g] of Object.entries(previsoesPorSituacao)){if(!activeIds.has(id))continue;prioridades.ativos+=situacoes[id];prioridades.atrasados+=g.anteriores;prioridades.hoje+=g.hoje;prioridades.proximos7+=g.proximos7;prioridades.semData+=g.semData;}
+ const result={total:seen.size,situacoes,nomesSituacoes,previsoesPorSituacao,prioridades,previsoes:{...previsoes,dataReferencia:hoje,escopo:"todas_as_situacoes"},consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
  }
  return res.status(422).json({erro:"Consulta de pedidos incompleta"});
 }));
