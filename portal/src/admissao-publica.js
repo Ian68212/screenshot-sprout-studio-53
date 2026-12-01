@@ -63,4 +63,13 @@ router.post("/documentos",(req,res,next)=>process.env.RP_ADMISSAO_DOCUMENTOS==="
  });if(result!==201)return res.sendStatus(result);committed=true;res.status(201).json({ok:true,categoria:category});
  }finally{if(driveId&&!committed)await deleteDriveFile(driveId).catch(()=>{});}
 }));
+router.post("/documentos/consultar",wrap(async(req,res)=>{
+ if(process.env.RP_ADMISSAO_DOCUMENTOS!=="true")return res.sendStatus(503);
+ const h=hash(req.body?.token);if(!h||!await available())return res.sendStatus(404);
+ const [candidate]=await q("SELECT a.id FROM rp_admissao_convites c JOIN rp_admissoes_digitais a ON a.id=c.admissao_id WHERE c.token_hash=? AND c.expira_em>NOW() AND c.revogado_em IS NULL AND c.usado_em IS NULL AND a.estado IN ('pre_cadastro','em_documentacao')",[h]);if(!candidate)return res.sendStatus(404);
+ await initDocs();
+ const tables=await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_admissao_documento_analises'");
+ const docs=await q(tables.length?"SELECT d.categoria,COALESCE(a.status,'pendente') status,CASE WHEN a.status='correcao' THEN a.justificativa ELSE NULL END justificativa FROM rp_admissao_documentos d LEFT JOIN rp_admissao_documento_analises a ON a.id=(SELECT MAX(x.id) FROM rp_admissao_documento_analises x WHERE x.documento_id=d.id) WHERE d.admissao_id=?":"SELECT categoria,'pendente' status,NULL justificativa FROM rp_admissao_documentos WHERE admissao_id=?",[candidate.id]);
+ res.json({documentos:docs});
+}));
 export default router;
