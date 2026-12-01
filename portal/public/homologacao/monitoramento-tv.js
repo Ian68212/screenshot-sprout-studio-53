@@ -20,3 +20,11 @@ async function refreshExternal(){try{
  $("strip").replaceChildren();const items=[...ticker,...headlines];for(const x of [...items,...items]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
 }catch{$("weather").textContent="Clima indisponível";$("fx").textContent="Cotação indisponível";news.textContent="G1 · conexão indisponível";headlines=[]}}
 refreshExternal();setInterval(refreshExternal,300000);setInterval(showHeadline,14000);
+/* Galeria institucional: somente imagens publicadas no site. */
+(()=>{const layers=[...document.querySelectorAll(".hero-photo")];if(layers.length!==2)return;
+const fallback="/colaborador/assets/hero-laser-homologacao.jpg";let photos=[fallback],current=-1,active=0,busy=false;
+function preload(url){return new Promise(resolve=>{const img=new Image();img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=url})}
+async function advance(){if(busy)return;busy=true;try{for(let i=0;i<photos.length;i++){current=(current+1)%photos.length;const url=photos[current];if(!await preload(url))continue;const next=1-active;layers[next].style.backgroundImage="url("+JSON.stringify(url)+")";layers[next].classList.add("active");layers[active].classList.remove("active");active=next;break}}finally{busy=false}}
+async function refresh(){try{const r=await fetch("/colaborador/api/public/site",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)return;const d=await r.json();const ids=(d.itens||[]).filter(x=>/^(image\/)(jpeg|png|webp)$/.test(x.imagem_mime||"")&&Number.isSafeInteger(Number(x.imagem_id))&&Number(x.imagem_id)>0&&!/vaga|recrut|noticia/i.test(x.tipo||"")).map(x=>Number(x.imagem_id));photos=[fallback,...[...new Set(ids)].slice(0,20).map(id=>"/colaborador/api/public/site/midias/"+id)];}catch{}}
+advance();refresh();setInterval(()=>{if(photos.length>1)advance()},8000);setInterval(refresh,300000);
+})();
