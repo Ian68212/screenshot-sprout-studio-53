@@ -53,7 +53,11 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
     await execute("UPDATE usuarios SET tentativas_falhas=0, bloqueado_ate=NULL WHERE id=?", [u.id]);
     const token = await criarSessao(u.id, execute);
     await auditar(u.id, "login", corporativo ? "Hostinger (IMAP)" : "Senha do portal", ip, execute);
-    return { token, maxAge: HORAS * 3600000, email: u.email?.toLowerCase() };
+    const usuario = corporativo ? {
+      id: atual.id, email: atual.email.trim().toLowerCase(), perfil: atual.perfil,
+      setor_id: atual.setor_id, cargo_id: atual.cargo_id, auth_revision: atual.auth_revision,
+    } : null;
+    return { token, maxAge: HORAS * 3600000, usuario };
   });
 }
 

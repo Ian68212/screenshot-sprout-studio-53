@@ -23,7 +23,7 @@ function isCredentialError(error) {
 
 /**
  * Confere a senha diretamente no IMAP da Hostinger.
- * A senha é usada somente nesta conexão e nunca é persistida nem registrada.
+ * O adaptador apenas valida a senha e não registra credenciais.
  */
 export async function validarSenhaHostinger(email, senha) {
   const client = new ImapFlow({
@@ -36,6 +36,7 @@ export async function validarSenhaHostinger(email, senha) {
     greetingTimeout: TIMEOUT,
     connectionTimeout: TIMEOUT,
   });
+  client.on("error", () => client.close());
 
   let conectado = false;
   try {

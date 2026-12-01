@@ -33,7 +33,7 @@ import { siteRouter } from "./site-cms.js";
 import { mediaRouter } from "./site-media.js";
 import { publicSiteRouter } from "./public-site.js";
 import menuPermissoesRouter, { atendentesDoPortal, exigirAtendimento, podeAcessarAtendimento, podeAcessarEmail, resolve as resolverMenu } from "./menu-permissoes.js";
-import emailCorporativoRouter, { memorizarSenhaDaCaixa, esquecerSenhaDaCaixa } from "./email-corporativo.js";
+import emailCorporativoRouter, { salvarSenhaDaCaixaDoLogin } from "./email-corporativo.js";
 import { profilePhotoRouter, ensureProfilePhotoSchema } from "./profile-photo.js";
 
 const BASE = process.env.BASE_PATH || "/colaborador";
@@ -284,15 +284,19 @@ r.post("/api/login", limiteLogin, wrap(async (req, res) => {
   const sessao = await login(identificador, senha, req.ip);
   if (sessao?.indisponivel) return res.status(503).json({ erro: "Serviço de autenticação temporariamente indisponível." });
   if (!sessao) return res.status(401).json({ erro: "Não foi possível entrar. Confira suas credenciais ou tente mais tarde." });
-  if (sessao.email) memorizarSenhaDaCaixa(sessao.token, sessao.email, senha, sessao.maxAge);
+  if (sessao.usuario) {
+    try {
+      if (await podeAcessarEmail(sessao.usuario)) await salvarSenhaDaCaixaDoLogin(sessao.usuario, senha);
+    } catch (error) {
+      console.error("[email] Falha ao gravar a credencial do login corporativo", error.code || error.name);
+    }
+  }
   cookieSessao(res, sessao);
   res.json({ ok: true });
 }));
 
 r.post("/api/logout", wrap(async (req, res) => {
-  const token = req.cookies?.[COOKIE];
-  await logout(token);
-  esquecerSenhaDaCaixa(token);
+  await logout(req.cookies?.[COOKIE]);
   res.clearCookie(COOKIE, { path: BASE });
   res.json({ ok: true });
 }));

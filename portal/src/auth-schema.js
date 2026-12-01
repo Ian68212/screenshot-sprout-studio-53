@@ -29,13 +29,6 @@ async function migrate() {
     if (!byName.has("senha_provisoria")) changes.push("ADD senha_provisoria TINYINT(1) NOT NULL DEFAULT 0");
     if (!byName.has("auth_revision")) changes.push("ADD auth_revision INT UNSIGNED NOT NULL DEFAULT 0");
     if (changes.length) await connection.query("ALTER TABLE usuarios " + changes.join(", "));
-    const [[{ total }]] = await connection.query(`SELECT COUNT(*) AS total FROM information_schema.COLUMNS
-      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='email_caixas'
-        AND COLUMN_NAME IN ('cred_enc','cred_iv','cred_tag')`);
-    if (Number(total) === 3) {
-      await connection.query(`UPDATE email_caixas SET cred_enc=NULL, cred_iv=NULL, cred_tag=NULL
-        WHERE tipo='individual' AND (cred_enc IS NOT NULL OR cred_iv IS NOT NULL OR cred_tag IS NOT NULL)`);
-    }
   } finally {
     try {
       if (locked) await connection.query("SELECT RELEASE_LOCK(CONCAT('rodri-auth:', SHA1(DATABASE())))");
