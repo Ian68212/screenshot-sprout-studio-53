@@ -105,7 +105,7 @@ function renderSalesDistribution(d){
  const groups=Object.entries(d?.situacoes||{}).filter(([id,n])=>/^\d+$/.test(id)&&Number.isSafeInteger(n)&&n>=0).sort((a,b)=>b[1]-a[1]);
  if(!d||groups.reduce((sum,g)=>sum+g[1],0)!==d.total){ring.textContent="—";orders.textContent="Dados indisponíveis";line.textContent="Aguardando pedidos do Bling";return;}
  ring.textContent=d.total.toLocaleString("pt-BR");ring.style.fontSize="clamp(16px,2vw,30px)";
- for(const [id,n] of groups.slice(0,3)){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),count=document.createElement("b");name.textContent="Situação "+id;count.textContent=n.toLocaleString("pt-BR");row.append(name,count);orders.append(row);}
+ for(const [id,n] of groups.slice(0,3)){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),count=document.createElement("b");name.textContent=typeof d.nomesSituacoes?.[id]==="string"&&d.nomesSituacoes[id].trim()?d.nomesSituacoes[id]:"Situação "+id;count.textContent=n.toLocaleString("pt-BR");row.append(name,count);orders.append(row);}
  if(groups.length>3){const note=document.createElement("small");note.textContent="+"+(groups.length-3)+" outras situações";orders.append(note);}
  line.textContent="Total cadastrado · todas as situações";
 }
