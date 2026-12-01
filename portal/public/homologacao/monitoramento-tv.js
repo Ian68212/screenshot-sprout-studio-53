@@ -97,10 +97,22 @@ async function refreshEmailInbox(){
 }
 refreshEmailInbox();setInterval(refreshEmailInbox,300000);
 
+function renderSalesDistribution(d){
+ const orders=$("orders"),section=orders?.closest("section");if(!section)return;
+ section.querySelector("h2").textContent="Pedidos por situação";
+ const ring=section.querySelector(".ring"),line=section.querySelector(".line");
+ orders.replaceChildren();
+ const groups=Object.entries(d?.situacoes||{}).filter(([id,n])=>/^\d+$/.test(id)&&Number.isSafeInteger(n)&&n>=0).sort((a,b)=>b[1]-a[1]);
+ if(!d||groups.reduce((sum,g)=>sum+g[1],0)!==d.total){ring.textContent="—";orders.textContent="Dados indisponíveis";line.textContent="Aguardando pedidos do Bling";return;}
+ ring.textContent=d.total.toLocaleString("pt-BR");ring.style.fontSize="clamp(16px,2vw,30px)";
+ for(const [id,n] of groups.slice(0,3)){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),count=document.createElement("b");name.textContent="Situação "+id;count.textContent=n.toLocaleString("pt-BR");row.append(name,count);orders.append(row);}
+ if(groups.length>3){const note=document.createElement("small");note.textContent="+"+(groups.length-3)+" outras situações";orders.append(note);}
+ line.textContent="Total cadastrado · todas as situações";
+}
 async function refreshSalesOrders(){
  const card=$("kpis").children[2],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
  labels[0].textContent="Pedidos de venda";
- try{const r=await fetch("/colaborador/api/bling/monitoramento/pedidos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Todas as situações";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis");}
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/pedidos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Todas as situações";renderSalesDistribution(d);}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis");renderSalesDistribution(null);}
 }
 refreshSalesOrders();setInterval(refreshSalesOrders,300000);
 
