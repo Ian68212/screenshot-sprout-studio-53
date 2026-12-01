@@ -1,0 +1,260 @@
+import { zipSync } from "fflate";
+import { PDFDocument } from "pdf-lib";
+import { createNfeOpsTable } from "../migrations/20261201-bling-nfe-ops.js";
+import { isBlingId } from "./bling-finance.js";
+import { readBlingFiscalDocument } from "./bling-fiscal.js";
+import { filterOutgoing, fiscalKey, nfeListPath, nfeOutFilters, nfeOutRow, nfeSelection, statusNfe } from "./bling-nfe-saidas.js";
+
+const prefix = "/fiscal/saidas";
+const pageSize = 20;
+const maxBlingPages = 6;
+const writeActions = {
+  gerar: { permission: "incluir", method: "POST", path: id => "pedidos/vendas/" + id + "/gerar-nfe" },
+  enviar: { permission: "enviar", method: "POST", path: id => "nfe/" + id + "/enviar?enviarEmail=false" },
+  excluir: { permission: "excluir", method: "DELETE", path: id => "nfe?" + new URLSearchParams({ "idsNotas[]": id }) },
+};
+const refusedStatuses = new Set([400, 401, 403, 404, 422, 429]);
+const officialOrigin = req => req.is("application/json") && req.get("origin") === "https://rodrinoxpro.com.br";
+
+class BlingFailure extends Error {
+  constructor(status) { super("Bling request failed"); this.status = status; }
+}
+
+function requestFailed(res, error, message) {
+  return res.status([403, 404, 429].includes(error.status) ? error.status : 502)
+    .json({ erro: message, statusBling: error.status ?? null });
+}
+
+export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, readStored, saveStored, q, lock, audit, configured }) {
+  const activeLists = new Map();
+  let operationSchema;
+
+  async function getJson(path) {
+    const response = await request(path);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new BlingFailure(response.status);
+    }
+    return (await response.json())?.data;
+  }
+
+  async function loadList(filters) {
+    const situations = filters.situacao ? [filters.situacao] : ["", "2"];
+    const groups = await Promise.all(situations.map(async situation => {
+      const notes = [];
+      for (let page = 1; page <= maxBlingPages; page++) {
+        const rows = await getJson(nfeListPath(filters, page, situation));
+        if (!Array.isArray(rows)) throw new Error("Invalid Bling list");
+        notes.push(...rows.map(nfeOutRow).filter(Boolean).filter(row => !situation || row.situacao === Number(situation)));
+        if (rows.length < 100) return { notes, complete: true };
+      }
+      return { notes, complete: false };
+    }));
+    const notes = new Map();
+    for (const group of groups) for (const row of group.notes) notes.set(row.id, row);
+    return { notes: [...notes.values()], complete: groups.every(group => group.complete), updated: new Date().toISOString() };
+  }
+
+  async function getList(filters, refresh) {
+    const key = "nfe:saidas:v1:" + [filters.de, filters.ate, filters.situacao].join(":");
+    if (activeLists.has(key)) return activeLists.get(key);
+    if (!refresh) {
+      const stored = await readStored(key);
+      if (stored) return stored;
+    }
+    if (activeLists.has(key)) return activeLists.get(key);
+    if (activeLists.size >= 4) throw new BlingFailure(429);
+    const job = loadList(filters).then(async result => {
+      await saveStored(key, result, 55).catch(() => {});
+      return result;
+    }).finally(() => activeLists.delete(key));
+    activeLists.set(key, job);
+    return job;
+  }
+
+  router.get(prefix, guard("bling.fiscal.ver", async (req, res) => {
+    const filters = nfeOutFilters(req.query);
+    if (!filters) return res.status(400).json({ erro: "Confira as datas e os filtros. Use um período de até um ano." });
+    if (!configured()) return res.sendStatus(503);
+    let result;
+    try { result = await getList(filters, req.query.atualizar === "1"); }
+    catch (error) { return requestFailed(res, error, "Não foi possível consultar as notas fiscais no Bling."); }
+    const rows = filterOutgoing(result.notes, filters);
+    const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    const page = Math.min(pages, filters.pagina);
+    res.json({
+      data: rows.slice((page - 1) * pageSize, page * pageSize), pagina: page, paginas: pages,
+      quantidade: rows.length, completo: result.complete, atualizadoEm: result.updated,
+      valores: Object.fromEntries(rows.map(row => [row.id, row.valorCentavos])),
+    });
+  }));
+
+  router.get(prefix + "/canais", guard("bling.fiscal.ver", async (_req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    try {
+      const key = "nfe:canais:v1";
+      let channels = await readStored(key);
+      if (!channels) {
+        const rows = await getJson("canais-venda?pagina=1&limite=100");
+        if (!Array.isArray(rows)) throw new Error("Invalid channel list");
+        channels = rows.filter(row => isBlingId(row?.id) && typeof row.descricao === "string")
+          .map(row => ({ id: String(row.id), descricao: row.descricao }));
+        await saveStored(key, channels, 600).catch(() => {});
+      }
+      res.json({ data: channels });
+    } catch (error) {
+      requestFailed(res, error, "Não foi possível consultar os canais de venda.");
+    }
+  }));
+
+  router.get(prefix + "/valores", guard("bling.fiscal.ver", async (req, res) => {
+    const ids = nfeSelection(typeof req.query.ids === "string" ? req.query.ids.split(",") : null, 12);
+    if (!ids) return res.sendStatus(400);
+    if (!configured()) return res.sendStatus(503);
+    const results = await Promise.all(ids.map(async id => {
+      try {
+        const { data } = await cachedDetail("notas", id);
+        const row = nfeOutRow(data);
+        return [id, row?.id === id ? row.valorCentavos : null];
+      } catch { return [id, null]; }
+    }));
+    res.json({ data: Object.fromEntries(results) });
+  }));
+
+  router.post(prefix + "/documentos", guard("bling.fiscal.exportar", async (req, res) => {
+    if (!officialOrigin(req)) return res.sendStatus(403);
+    const { formato } = req.body ?? {};
+    const ids = nfeSelection(req.body?.ids, 15);
+    if (!ids || !["pdf", "xml"].includes(formato)) return res.sendStatus(400);
+    if (!configured()) return res.sendStatus(503);
+    const files = [];
+    let size = 0;
+    try {
+      for (const id of ids) {
+        const note = await getJson("nfe/" + id);
+        if (String(note?.id) !== id || Number(note.tipo) !== 1 || !fiscalKey(note.chaveAcesso)) throw new BlingFailure(404);
+        const key = note.chaveAcesso;
+        const document = await request("nfe/documento/" + key + "?formato=" + formato);
+        if (!document.ok) {
+          await document.body?.cancel().catch(() => {});
+          throw new BlingFailure(document.status);
+        }
+        const bytes = await readBlingFiscalDocument(document, formato);
+        size += bytes.byteLength;
+        if (size > 24 * 1024 * 1024) return res.status(413).json({ erro: "Selecione menos notas. Os arquivos ultrapassam 24 MB." });
+        files.push([key, bytes]);
+      }
+      let output;
+      if (formato === "xml") {
+        output = zipSync(Object.fromEntries(files.map(([key, bytes]) => ["nfe-" + key + ".xml", bytes])));
+      } else if (files.length === 1) output = files[0][1];
+      else {
+        const merged = await PDFDocument.create();
+        for (const [, bytes] of files) {
+          const part = await PDFDocument.load(bytes, { updateMetadata: false });
+          if (merged.getPageCount() + part.getPageCount() > 250) {
+            return res.status(413).json({ erro: "Selecione menos notas. Os DANFEs ultrapassam 250 páginas." });
+          }
+          const pages = await merged.copyPages(part, part.getPageIndices());
+          for (const page of pages) merged.addPage(page);
+        }
+        output = await merged.save();
+      }
+      await audit(req.usuario.id, "notas", "lote", "NFE_EXPORTADA", [formato, "quantidade:" + ids.length]).catch(() => {});
+      res.attachment(formato === "pdf" ? "danfe-saida.pdf" : "nfe-saida-xml.zip").send(Buffer.from(output));
+    } catch (error) {
+      requestFailed(res, error, "Há nota selecionada sem documento disponível. Confira a situação ou baixe a nota separadamente.");
+    }
+  }));
+
+  async function previewOrder(id) {
+    const order = await getJson("pedidos/vendas/" + id);
+    if (String(order?.id) !== id) throw new BlingFailure(404);
+    return {
+      numero: String(order.numero ?? ""),
+      cliente: typeof order.contato?.nome === "string" ? order.contato.nome : "",
+      notaId: isBlingId(order.notaFiscal?.id) ? String(order.notaFiscal.id) : null,
+    };
+  }
+
+  router.get(prefix + "/pedidos", guard("bling.fiscal.incluir", async (req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    if (typeof req.query.numero !== "string" || !/^\d{1,12}$/.test(req.query.numero)) return res.sendStatus(400);
+    const number = Number(req.query.numero);
+    try {
+      const rows = await getJson("pedidos/vendas?" + new URLSearchParams({ numero: String(number), pagina: "1", limite: "30" }));
+      if (!Array.isArray(rows)) throw new Error("Invalid sale list");
+      res.json({ data: rows.filter(row => isBlingId(row?.id) && Number(row.numero) === number)
+        .map(row => ({ id: String(row.id), numero: String(row.numero), cliente: row.contato?.nome ?? "" })) });
+    } catch (error) { requestFailed(res, error, "Não foi possível localizar o número do pedido no Bling."); }
+  }));
+
+  router.get(prefix + "/pedido/:id", guard("bling.fiscal.incluir", async (req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    if (!isBlingId(req.params.id)) return res.sendStatus(400);
+    try { res.json(await previewOrder(req.params.id)); }
+    catch (error) { requestFailed(res, error, "Pedido de venda não localizado no Bling."); }
+  }));
+
+  for (const [operation, action] of Object.entries(writeActions)) {
+    router.post(prefix + "/" + operation + "/:id", guard("bling.fiscal." + action.permission, async (req, res) => {
+      if (!officialOrigin(req)) return res.sendStatus(403);
+      if (!configured()) return res.sendStatus(503);
+      const id = req.params.id;
+      if (!isBlingId(id) || req.body?.confirmar !== true) return res.sendStatus(400);
+      operationSchema ||= q(createNfeOpsTable).catch(error => { operationSchema = null; throw error; });
+      await operationSchema;
+      return lock("nfe/" + (operation === "gerar" ? "pedido/" : "nota/") + id, async () => {
+        const [previous] = await q("SELECT operation, state, nfe_id FROM rp_bling_nfe_ops WHERE record_id=? AND " +
+          (operation === "gerar" ? "operation='gerar'" : "operation IN ('enviar','excluir')") +
+          " ORDER BY operation=? DESC LIMIT 1", [id, operation]);
+        if (previous?.operation === operation && previous.state === "confirmed") {
+          return res.json({ estado: "confirmado", id: previous.nfe_id, repetido: true });
+        }
+        if (previous) return res.status(409).json({ erro: "Já existe operação registrada. Confira o documento diretamente no Bling." });
+        try {
+          if (operation === "gerar") {
+            const order = await previewOrder(id);
+            if (order.notaId) return res.status(409).json({ erro: "Este pedido já tem uma nota vinculada.", id: order.notaId });
+          } else {
+            const note = await getJson("nfe/" + id);
+            if (String(note?.id) !== id || Number(note.tipo) !== 1) return res.sendStatus(404);
+            if (statusNfe(note) !== 1) return res.status(409).json({ erro: "A operação exige uma NF-e de saída pendente." });
+          }
+        } catch (error) {
+          return requestFailed(res, error, "Não foi possível confirmar a situação atual no Bling.");
+        }
+        await q("INSERT INTO rp_bling_nfe_ops (operation,record_id,user_id) VALUES (?,?,?)", [operation, id, req.usuario.id]);
+        let response;
+        let confirmed = false;
+        let noteId = operation === "gerar" ? null : id;
+        try {
+          response = await request(action.path(id), { method: action.method });
+          if (response.ok && operation !== "enviar") {
+            const payload = await response.json();
+            if (operation === "gerar") {
+              const generated = payload.idNotaFiscal ?? payload.data?.idNotaFiscal;
+              if (isBlingId(generated)) { noteId = String(generated); confirmed = true; }
+            } else confirmed = payload.data?.idsExcluidos?.some(value => String(value) === id) === true;
+          } else {
+            confirmed = response.ok;
+            await response.body?.cancel().catch(() => {});
+          }
+        } catch {
+          // Uma falha de conexão pode ter chegado depois da operação no Bling.
+        }
+        if (response && refusedStatuses.has(response.status)) {
+          await q("DELETE FROM rp_bling_nfe_ops WHERE operation=? AND record_id=?", [operation, id]);
+          await audit(req.usuario.id, "notas", id, "NFE_RECUSADA", [operation, "status:" + response.status]).catch(() => {});
+          return res.status([403, 404, 429].includes(response.status) ? response.status : 422)
+            .json({ erro: "O Bling recusou esta operação. Revise a nota ou a permissão do aplicativo.", statusBling: response.status });
+        }
+        await q("UPDATE rp_bling_nfe_ops SET state=?, nfe_id=? WHERE operation=? AND record_id=?",
+          [confirmed ? "confirmed" : "uncertain", noteId, operation, id]);
+        await audit(req.usuario.id, "notas", noteId ?? id, confirmed ? "NFE_CONFIRMADA" : "NFE_INCERTA", [operation]).catch(() => {});
+        if (!confirmed) return res.status(502).json({ erro: "O resultado não foi confirmado. Consulte o Bling antes de tomar outra ação." });
+        res.json({ estado: "confirmado", id: noteId });
+      }, res);
+    }));
+  }
+}

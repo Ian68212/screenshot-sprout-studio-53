@@ -65,8 +65,56 @@ function geDraw(){
  const actionHead=document.createElement("th");actionHead.textContent="Detalhes";if(canOpen)head.append(actionHead);const body=table.createTBody();for(const row of rows){const tr=body.insertRow();if(finance){const cb=document.createElement("input");cb.type="checkbox";cb.checked=geSelected.has(String(row.id));cb.setAttribute("aria-label","Selecionar lançamento "+row.id);cb.onchange=()=>{if(cb.checked)geSelected.add(String(row.id));else geSelected.delete(String(row.id));geDraw()};tr.insertCell().append(cb)}for(const k of keys){const v=row[k];const cell=tr.insertCell();if(finance)cell.style.padding="5px 7px";if(["preco","valor","total","saldo","valorNota"].includes(k)){cell.className="ge-money";cell.textContent=v!=null&&v!==""&&Number.isFinite(Number(v))?Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"—"}else if(["data","vencimento","dataEmissao"].includes(k)&&typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v)){cell.textContent=v.slice(0,10).split("-").reverse().join("/")}else if(k==="situacao"&&finance){const st=Number(v?.id??v),today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());const overdue=row.vencimento&&row.vencimento<today;const label=st===1?(overdue?"Atrasada":row.vencimento===today?"Vencendo hoje":"Em aberto"):st===2?(geResource==="pagar"?"Paga":"Recebida"):st===3?"Parcial":st===4?"Devolvida":st===5?"Cancelada":st===6?"Devolvida parcialmente":st===7?"Confirmada":String(v??"—");const pill=document.createElement("span");pill.className="ge-state "+(st===2?"paid":st===1&&overdue?"late":st===1||st===3?"open":"neutral");pill.textContent=label;cell.append(pill)}else if(k==="situacao"){cell.textContent=v==="A"?"Ativo":v==="I"?"Inativo":v==null?"—":typeof v==="object"?String(v.nome??v.id??"—"):String(v)}else if(finance&&["contato","formaPagamento"].includes(k)){cell.textContent=v?.nome??v?.descricao??(v?.id||Number(v)>0?(row._geDone?"Não identificado":"Carregando…"):"—")}else cell.textContent=geDescribeValue(v)}const btn=document.createElement("button");btn.type="button";btn.textContent=finance?"⋮":"Abrir";btn.setAttribute("aria-label","Abrir detalhes do registro");btn.className="ge-detail-button";btn.addEventListener("click",()=>geDetail(geResource,row.id));if(!canOpen)continue;const actions=tr.insertCell();if(row.id)actions.append(btn);if(finance&&geCanSettle(row)){const settle=document.createElement("button");settle.type="button";settle.className="ge-detail-button";settle.textContent="Baixar";const resource=geResource;settle.onclick=()=>geSettleFinance(resource,row);if(geCan("financeiro.baixar"))actions.append(settle);if(geCan("financeiro.excluir")&&Number(row.situacao?.id??row.situacao)===1&&Number(row.saldo)===Number(row.valor)){const del=document.createElement("button");del.type="button";del.className="ge-detail-button";del.textContent="Excluir";del.style.color="#a12626";del.onclick=async()=>{if(!confirm("Excluir definitivamente o lançamento "+row.id+" do ERP?"))return;del.disabled=true;try{const response=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id),{method:"DELETE",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true})});const p=await response.json().catch(()=>({}));alert(response.ok&&p.ok?"Exclusão confirmada. "+(p.warning||""):p.erro||"Exclusão não confirmada. Confira no ERP antes de repetir.");if(response.ok&&p.ok&&geResource===resource)geLoad(resource,1);}catch{alert("Resultado incerto. Confira no ERP antes de repetir.");}};actions.append(del)}}}
  if(rows.length){out.append(table);out.scrollTop=scrollTop;out.scrollLeft=scrollLeft;}else{const empty=document.createElement("div");empty.className="ge-empty";empty.textContent=finance&&!geComplete?"Preparando consulta…":"Nenhum registro para exibir.";out.append(empty)}
 }
+let geOutgoing;
+let geDescribeNfeStatus;
+
+async function geShowOutgoing(root) {
+ if (geOutgoing?.view.isConnected && geOutgoing.view.parentNode === root) return;
+ geOutgoing?.dispose?.();
+ geSeq++;
+ geRoot = root;
+ geResource = "notas";
+ geRows = [];
+ const panel = root.querySelector(".ge-panel");
+ panel.hidden = true;
+ const view = document.createElement("section");
+ view.className = "ge-nfe-out";
+ view.setAttribute("aria-label", "Notas fiscais de saída");
+ view.textContent = "Abrindo notas fiscais de saída…";
+ panel.after(view);
+ const entry = geOutgoing = { view };
+ try {
+   const module = await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-saidas-20261201");
+   if (geOutgoing !== entry || !view.isConnected) return;
+   geDescribeNfeStatus = module.describeNfeStatus;
+   entry.dispose = module.mountOutgoingNfe(view, {
+     request: geBlingJson, can: geCan, open: id => geDetail("notas", id),
+     dialog: geWorkDialog,
+   });
+ } catch {
+   if (geOutgoing === entry) {
+     view.textContent = "Não foi possível abrir as notas fiscais. ";
+     const retry = document.createElement("button");
+     retry.type = "button";
+     retry.textContent = "Tentar novamente";
+     retry.onclick = () => { view.remove(); geOutgoing = null; geLoad("notas", 1); };
+     view.append(retry);
+   }
+ }
+}
+
 async function geLoad(resource,page,forceRefresh=false){
  const root=document.querySelector("#ge-live");if(!root||!geCanView(resource))return;
+ if (resource === "notas") {
+   for (const tile of root.querySelectorAll("[data-ge-resource]")) tile.setAttribute("aria-pressed", String(tile.dataset.geResource === resource));
+   return geShowOutgoing(root);
+ }
+ if (geOutgoing) {
+   geOutgoing.dispose?.();
+   geOutgoing.view.remove();
+   geOutgoing = null;
+   root.querySelector(".ge-panel").hidden = false;
+ }
  for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geHasMore=false;geDraw();const seq=++geSeq;
  const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";
  const tile=root.querySelector('[data-ge-resource="'+resource+'"]');root.querySelector("#ge-title").textContent=tile?.textContent.trim()||"Registros empresariais";
@@ -119,7 +167,7 @@ async function geDetail(resource,id){
  const close=document.createElement("button");close.textContent="Fechar";close.type="button";close.onclick=()=>dialog.close();Object.assign(close.style,{float:"right",background:"#fff",color:"#24384b",border:"1px solid #ccd7e2",padding:"8px 16px",borderRadius:"6px"});
  const body=document.createElement("div");body.textContent="Consultando Bling…";dialog.append(close,title,body);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
  const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
- const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return geDescribeValue(v);return String(v)};
+ const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&resource==="notas"&&geDescribeNfeStatus)return geDescribeNfeStatus(v);if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return geDescribeValue(v);return String(v)};
  function draw(data){body.replaceChildren();const grid=document.createElement("div");Object.assign(grid.style,{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:"12px",marginTop:"20px"});Object.assign(labels,{dataEmissao:"Emissão",valorNota:"Valor da nota",chaveAcesso:"Chave de acesso"});
  const keys=finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_")||(geIsOrder(resource)&&["itens","parcelas"].includes(k)))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
  if (geCan("cadastros.editar") && ["contatos","fornecedores","produtos"].includes(resource)) {
@@ -638,6 +686,7 @@ function geFitWorkspace(){
  }
  const root=document.getElementById("ge-live");
  if(!root||!root.getClientRects().length){
+  if (geOutgoing && !geOutgoing.view.isConnected) { geOutgoing.dispose?.(); geOutgoing = null; }
   if(geBackControl){geBackControl.style.display=geBackDisplay;geBackControl=null;}
   geFitRoot=null;return;
  }

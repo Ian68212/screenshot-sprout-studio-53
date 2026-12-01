@@ -25,6 +25,14 @@ O snapshot anterior buscava as páginas antes de aplicar o filtro de vencimento,
 | Financeiro | Remessas CNAB, conta digital, DAS MEI, GNRE/DARE-SP e espaço do contador | A referência consultada não lista endpoints equivalentes | Itens sem ação ativa. Boletos e remessas logísticas cobrem outros fluxos. |
 | Administração | Permissões e auditoria | Sessão e auditoria da Rodrinoxpro | Consultas, escritas e exportação têm permissões por perfil, setor, cargo ou usuário. Todas as concessões começam desabilitadas para colaboradores e gestores. O servidor confere a regra efetiva. A tela Situação da integração apresenta autorização, escopos informados pelo Bling, sincronizações, quantidade de vínculos e auditoria recente. Filas e webhooks pendentes. |
 
+## NF-e de saída
+
+A tela fiscal combina a consulta normal com a consulta de canceladas para incluir todas as situações. Pesquisa e filtros são aplicados sobre a listagem do período, e o portal consulta os valores oficiais nos detalhes e indica a cobertura antes de apresentar o total. A listagem mostra quando o tamanho do período excede o limite da consulta. O canal usa o identificador da loja vinculada retornado pelo Bling.
+
+Ações disponíveis com permissões distintas: incluir a partir de um pedido de venda, transmitir pendentes à SEFAZ, excluir pendentes, gerar DANFE consolidado e exportar XML em ZIP. Revisar pendentes abre uma consulta própria. Agrupamento de arquivos e operações fiscais aceitam até 15 notas por ação. O retorno da transmissão indica aceite da operação pelo Bling, e a situação fiscal precisa ser consultada para confirmar a autorização.
+
+Envios, exclusões e geração a partir de pedidos usam a migração portal/migrations/20261201-bling-nfe-ops.js para manter o estado e evitar repetir uma operação de resultado incerto. As ações fiscais são verificadas com respostas simuladas. A inclusão manual, o envio de dados para loja virtual e o DANFE simplificado ficam disponíveis pela interface do Bling.
+
 ## Dados, testes e recuperação
 
 - A Rodrinoxpro controla identidades internas, cargos, setores e acesso. O Bling permanece como fonte dos dados fiscais, comerciais, financeiros e de estoque que ele controla. O vínculo manual preserva os IDs e registra usuário, data e operação na auditoria.

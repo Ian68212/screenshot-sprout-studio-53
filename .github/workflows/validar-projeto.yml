@@ -82,5 +82,8 @@ jobs:
           node --check src/bling-registry.js
           node --check src/bling-catalog.js
           node --check src/bling-fiscal.js
+          node --check src/bling-nfe-saidas.js
+          node --check src/bling-nfe-routes.js
+          node --check public/homologacao/bling-nfe-saidas.js
           node --check src/bling-reports.js
           node --check public/homologacao/gestao-empresarial.js
