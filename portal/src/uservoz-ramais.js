@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { createCipheriv, randomBytes } from "node:crypto";
+import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
 
@@ -131,10 +132,12 @@ function webphoneDoRamal(ramal) {
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
   const url = webphoneDoRamal(ramal);
+  if (ramal) await ensureProfilePhotoSchema();
   const ramais = ramal ? await q(
-    `SELECT r.numero, u.nome
+    `SELECT r.numero, u.nome, u.foto_url, c.nome AS cargo
      FROM uservoz_ramais r
      JOIN usuarios u ON u.id = r.usuario_id
+     LEFT JOIN cargos c ON c.id = u.cargo_id
      WHERE r.ativo = 1 AND u.ativo = 1
      ORDER BY u.nome, r.numero`,
   ) : [];
