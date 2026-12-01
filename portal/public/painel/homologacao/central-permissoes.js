@@ -136,10 +136,53 @@ async function assignProfile(){
  }finally{btn.disabled=false;btn.textContent="Aplicar ao colaborador"}
 }
 
+async function openModuleLevels(){
+ const root=document.getElementById("adminContent");
+ root.innerHTML='<div class="mp-wrap"><div class="mp-intro"><h3>Níveis de acesso por módulo</h3><p>Configuração individual. Os níveis serão aplicados conforme a integração de cada módulo ao servidor.</p><button id="ml-back" type="button">Voltar</button></div><div class="mp-controls"><label>Colaborador<select id="ml-user"></select></label></div><div id="ml-list" class="mp-list"></div><div class="mp-footer"><span id="ml-status" role="status"></span><button id="ml-save" type="button" disabled>Salvar níveis</button></div></div>';
+ const $=id=>document.getElementById(id);
+ const user=$("ml-user"),area=$("ml-list"),status=$("ml-status"),save=$("ml-save");
+ const names={...labels,inicio:"Início",monitoramento:"Monitoramento",contratos:"Contratos","rh.gerenciar":"Painel do RH",rh:"Meu RH",qualidade:"Setor Teste de Qualidade",telefonia:"Telefonia UserVoz","admin.email":"Gerenciar Caixas de E-mail",propostas:"Propostas Comerciais","chat-interno":"Chat Interno","atendimento.fila":"Central de Atendimento · Fila","link.email":"Minha caixa de e-mails","link.drive":"Gestão de Arquivos · Google Drive"};
+ user.innerHTML='<option value="">Selecione um colaborador</option>'+options(people,"id","nome");
+ $("ml-back").onclick=()=>window.abrirCentralPermissoes(people,structure);
+ let revision=0,loaded=null;
+ user.onchange=async()=>{
+  const token=++revision,id=user.value;loaded=null;save.disabled=true;area.replaceChildren();
+  if(!id){status.textContent="Selecione um colaborador.";return;}
+  status.textContent="Carregando...";
+  try{
+   const data=await api("niveis/"+encodeURIComponent(id));
+   if(token!==revision||!area.isConnected)return;
+   loaded=data;
+   for(const key of data.modulos){
+    const row=document.createElement("label");row.className="mp-item";
+    const name=document.createElement("span");name.textContent=names[key]||key;
+    const select=document.createElement("select");select.dataset.module=key;
+    const locked=data.perfil==="admin"||data.protegidos.includes(key);
+    const choices=locked?[["admin",data.perfil==="admin"?"Administrador geral":"Reservado ao administrador geral"]]:[["","Manter acesso atual"],["none","Sem acesso"],["colaborador","Colaborador"],["admin","Administrador"]];
+    for(const [v,t] of choices)select.add(new Option(t,v));
+    select.value=locked?"admin":data.niveis[key]||"";select.disabled=locked;
+    row.append(name,select);area.append(row);
+   }
+   save.disabled=data.perfil==="admin";status.textContent=data.perfil==="admin"?"Administrador geral protegido.":"Selecione os níveis desejados. A aplicação efetiva depende da integração do módulo.";
+  }catch(e){if(token===revision)status.textContent=e.message;}
+ };
+ save.onclick=async()=>{
+  if(!loaded||!user.value)return;
+  const id=user.value,niveis={};
+  area.querySelectorAll("select[data-module]").forEach(s=>{if(!s.disabled&&s.value&&s.value!==loaded.niveis[s.dataset.module])niveis[s.dataset.module]=s.value;});
+  if(!Object.keys(niveis).length){status.textContent="Nenhuma alteração selecionada.";return;}
+  if(!confirm("Salvar os níveis de acesso selecionados?"))return;
+  save.disabled=true;user.disabled=true;
+  try{await api("niveis/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({niveis})});await user.onchange();status.textContent="Níveis registrados. A autorização efetiva depende da integração de cada módulo.";}
+  catch(e){status.textContent=e.message;save.disabled=false;}
+  finally{user.disabled=false;}
+ };
+}
 window.abrirCentralPermissoes=async function(p,s){
  people=Array.isArray(p)?p:[];structure=s||structure;
  const root=document.getElementById("adminContent");
  root.innerHTML='<div class="mp-wrap"><div class="mp-intro"><h3>Central de Permissões</h3><button type="button" id="mp-profiles"><span>Perfis personalizados</span><small>Gestão de Tarefas · Configurar acessos →</small></button><p>Configure a visibilidade do menu por perfil, setor, cargo ou colaborador. Regras individuais têm prioridade sobre as demais. Os itens administrativos são exclusivos de administradores.</p></div><div class="mp-controls"><label>Aplicar a<select id="mp-scope"><option value="usuario">Colaborador</option><option value="setor">Setor</option><option value="cargo">Cargo / função</option><option value="perfil">Perfil</option></select></label><label>Selecionar<select id="mp-target"></select></label><div id="mp-person-preview" hidden></div></div><div class="mp-list" id="mp-list"><p>Carregando permissões...</p></div><div class="mp-footer"><span id="mp-status">Início permanece visível para todos.</span><button id="mp-save" type="button">Salvar permissões</button></div><p class="mp-note">Este controle personaliza o menu. O acesso às páginas e aos dados confidenciais exige autorização independente no servidor. Perfis administrativos não podem ser bloqueados aqui.</p></div>';
+ const levelsButton=document.createElement("button");levelsButton.type="button";levelsButton.textContent="Níveis de acesso por módulo";levelsButton.onclick=openModuleLevels;document.getElementById("mp-profiles").after(levelsButton);
  document.getElementById("mp-profiles").addEventListener("click",openCustomProfiles);
  document.getElementById("mp-scope").addEventListener("change",targets);
  document.getElementById("mp-target").addEventListener("change",paint);
