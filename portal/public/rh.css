@@ -55,6 +55,13 @@
 .rh-table .rh-protocol { border: 0; padding: 5px; min-height: 34px; background: transparent; color: #b7ddff; text-align: left; }
 .rh-table .rh-protocol:hover { text-decoration: underline; }
 .rh-status { display: inline-block; max-width: 100%; padding: 4px 8px; border-radius: 6px; background: #2a435a; color: #f0f8ff; font-size: 12px; font-weight: 680; }
+.rh-status.rh-status-enviado {
+  display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px;
+  border: 1px solid #38747b; border-radius: 8px; background: #173d46; color: #e0fffa;
+}
+.rh-status-enviado svg { flex: 0 0 16px; width: 16px; height: 16px; color: #87ddd1; }
+.rh-status-enviado strong, .rh-status-enviado small { display: block; line-height: 1.3; }
+.rh-status-enviado small { font-size: 11px; color: #b7e4de; font-weight: 550; }
 .rh-status[data-status="em_analise"] { background: #174a80; color: #e1f1ff; }
 .rh-status[data-status="aguardando"] { background: #694900; color: #fff1ca; }
 .rh-status[data-status="concluido"] { background: #185138; color: #e0fbe9; }

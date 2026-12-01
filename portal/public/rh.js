@@ -30,6 +30,7 @@
     concluir: "Concluir atendimento", complementar: "Enviar complemento",
   };
   const tituloAcao = (acao, pedido) => acao === "assumir" && pedido.status === "recebido" ? "Iniciar análise" : actions[acao];
+  const statusEnviado = "Aguardando validação";
   const camposAcao = { avaliar: "Parecer do RH", autorizar: "Decisão do RH", nao_autorizar: "Motivo da decisão", concluir: "Retorno final" };
   const contagem = value => value > 99 ? "99+" : String(value);
   const empty = text => `<p class="rh-empty" role="status">${escape(text)}</p>`;
@@ -46,7 +47,7 @@
       </span><span>${escape(nome)}</span></span>`;
   }
 
-  let counts = { minhas: 0, equipe: 0, documentos: 0, pendentes: 0 };
+  let counts = { minhas: 0, minhas_revisao: "0", equipe: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
   let atualizarPainelAberto;
 
@@ -145,7 +146,13 @@
     const views = painelRh
       ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
       : { minhas: "Minhas solicitações", documentos: "Meus documentos" };
-    const badges = value => `<span class="rh-status" data-status="${escape(value)}">${escape(estados[value])}</span>`;
+    function badges(value) {
+      if (!painelRh && value === "recebido") {
+        return `<span class="rh-status rh-status-enviado" data-status="recebido">${icon("ponto")}
+          <span><strong>Enviado</strong><small>${statusEnviado}</small></span></span>`;
+      }
+      return `<span class="rh-status" data-status="${escape(value)}">${escape(estados[value])}</span>`;
+    }
     const mostrarHistorico = item => `${item.nao_lido ? '<span class="rh-dot" title="Atualização pendente" aria-label="Atualização pendente"></span>' : ""}`;
     let view = Object.hasOwn(views, atalho) ? atalho : painelRh ? "equipe" : "minhas";
     let pagina = 1;
@@ -295,7 +302,7 @@
           ${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}
         </dl>
         <h4>Histórico</h4>
-        <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(labels[evento.acao])}</strong>${badges(evento.status)}</div>
+        <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(!painelRh && evento.acao === "enviado" ? "Solicitação enviada" : labels[evento.acao])}</strong>${badges(evento.status)}</div>
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
           ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
           ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
@@ -372,7 +379,7 @@
         ${fileInput(false)}`, "Enviar solicitação", async body => {
         const novo = await api("/solicitacoes", body);
         return () => {
-          mensagemNaTela(`Solicitação ${novo.protocolo} recebida.`);
+          mensagemNaTela(`Solicitação ${novo.protocolo} enviada. ${statusEnviado} pelo RH.`);
           pagina = 1;
           carregarLista();
           abrirPedido(novo.id);
@@ -496,12 +503,13 @@
       if (!ativo()) return;
       const sino = root.querySelector(".rh-bell strong");
       if (sino) sino.textContent = contagem(counts.pendentes);
+      const minhasAtualizadas = counts.minhas_revisao !== anteriores.minhas_revisao || counts.minhas > anteriores.minhas;
       if (view === "equipe" && (counts.pendentes !== anteriores.pendentes || counts.equipe > anteriores.equipe) ||
-          view === "minhas" && counts.minhas > anteriores.minhas ||
+          view === "minhas" && minhasAtualizadas ||
           view === "documentos" && counts.documentos > anteriores.documentos) {
         carregarLista();
       }
-      if (view === "minhas" && counts.minhas > anteriores.minhas && selected && !root.querySelector("dialog[open]")) {
+      if (view === "minhas" && minhasAtualizadas && selected && !root.querySelector("dialog[open]")) {
         abrirPedido(selected.id, false);
       }
     };

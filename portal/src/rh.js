@@ -355,13 +355,15 @@ router.get("/notificacoes", wrap(async (req, res) => {
   const contar = (campo, nome, condicao, params) => q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p ${juntarLeituras}
     WHERE ${condicao} AND ${campoNaoLido(campo)}`, [usuario, nome, ...params]);
   const [[proprias], [externas], [arquivos], [pendentes]] = await Promise.all([
-    req.acessoRh.pessoal ? contar("versao_colaborador", "colaborador", "p.usuario_id=?", [usuario]) : [],
+    req.acessoRh.pessoal ? q(`SELECT COALESCE(SUM(${campoNaoLido("versao_colaborador")}),0) AS total,
+      COALESCE(SUM(p.versao_colaborador),0) AS revisao FROM rp_rh_pedidos p ${juntarLeituras}
+      WHERE p.usuario_id=?`, [usuario, "colaborador", usuario]) : [],
     req.acessoRh.equipe ? contar("versao_equipe", "equipe", "1=1", []) : [],
     req.acessoRh.pessoal ? q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]) : [],
     req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pendenciaResposta}`) : [],
   ]);
-  res.json({ minhas: Number(proprias?.total || 0), equipe: Number(externas?.total || 0),
-    documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
+  res.json({ minhas: Number(proprias?.total || 0), minhas_revisao: String(proprias?.revisao ?? 0),
+    equipe: Number(externas?.total || 0), documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
 }));
 
 router.post("/solicitacoes/:id/leitura", wrap(async (req, res) => {
