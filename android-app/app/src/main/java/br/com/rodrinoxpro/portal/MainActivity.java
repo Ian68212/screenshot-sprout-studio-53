@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private boolean openingWebphone;
     private String webphonePanel;
+    private String portalMenu;
     private WebphoneAudioRoute webphoneAudio;
     private final ExecutorService directoryExecutor = Executors.newSingleThreadExecutor();
     private boolean directoryLoading;
@@ -138,6 +139,7 @@ public class MainActivity extends Activity {
             openingWebphone = false;
             resetWebphoneDiagnostics();
             stopWebphoneAudio();
+            if (portalMenu == null) portalMenu = readAsset("portal-menu.js");
             if (webphonePanel == null) {
                 webphonePanel = "(function(panelCss){" + readAsset("webphone-panel.js") + "\n})("
                     + JSONObject.quote(readAsset("webphone-panel.css")) + ");";
@@ -429,6 +431,7 @@ public class MainActivity extends Activity {
         } else if (view == portalView && isHttpsHost(page, "rodrinoxpro.com.br")
             && page.getPath() != null && page.getPath().startsWith("/colaborador/")) {
             view.evaluateJavascript(PORTAL_DIALER_ENTRY, null);
+            view.evaluateJavascript(portalMenu, null);
             handlePortalSection();
             verifyPortalSession();
         }
