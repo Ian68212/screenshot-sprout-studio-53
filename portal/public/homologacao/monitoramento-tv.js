@@ -62,7 +62,16 @@ async function refreshStockAvailability(){
  section.querySelector("h2").textContent="Disponibilidade de materiais";
  const ring=section.querySelector(".ring"),label=section.querySelector(".ringbox small"),line=section.querySelector(".line");
  try{const r=await fetch("/colaborador/api/bling/monitoramento/estoque",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(d.percentual==null)throw Error();ring.textContent=d.percentual+"%";ring.style.borderColor="#2c3c4d";ring.style.background="radial-gradient(circle,#17283a 60%,transparent 61%),conic-gradient(#67c9a3 "+d.percentual+"%,#2c3c4d 0)";label.textContent="Produtos com saldo positivo";line.textContent=d.positivos+" de "+d.conhecidos+" produtos com saldo informado";
- }catch{ring.textContent="—";ring.style.background="";label.textContent="Dados indisponíveis";line.textContent="Aguardando saldos do Bling";}
+ const stock=$("stock");
+ if(stock&&Number.isSafeInteger(d.positivos)&&Number.isSafeInteger(d.conhecidos)&&d.positivos>=0&&d.conhecidos>=d.positivos){
+ stock.replaceChildren();
+ for(const [name,count] of [["Produtos com saldo informado",d.conhecidos],["Com saldo positivo",d.positivos],["Com saldo zero ou negativo",d.conhecidos-d.positivos]]){
+ const row=document.createElement("div");row.className="row";const label=document.createElement("span"),value=document.createElement("b");label.textContent=name;value.textContent=count.toLocaleString("pt-BR");row.append(label,value);stock.append(row);
+ }
+ const note=document.createElement("small");note.textContent="Fonte: Bling · produtos com saldo conhecido";stock.append(note);
+ }
+
+ }catch{ring.textContent="—";ring.style.background="";label.textContent="Dados indisponíveis";line.textContent="Aguardando saldos do Bling";if($("stock"))$("stock").textContent="Dados de estoque indisponíveis";}
 }
 refreshStockAvailability();setInterval(refreshStockAvailability,300000);
 
