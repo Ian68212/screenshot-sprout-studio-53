@@ -24,6 +24,7 @@ async function requisitar(url, opcoes) {
 
 const normalizar = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
 const responsavel = ramal => pessoas.get(String(ramal.usuario_id));
+const prontoParaAtribuir = ramal => Boolean(ramal.ativo && ramal.usuario_id === null && ramal.tem_webphone);
 
 function celula(linha, rotulo, texto, classe) {
   const campo = linha.insertCell();
@@ -44,6 +45,7 @@ function renderizar() {
   const consulta = normalizar(elemento("busca").value);
   const filtros = {
     ativos: ramal => Boolean(ramal.ativo),
+    prontos: prontoParaAtribuir,
     inativos: ramal => !ramal.ativo,
     "sem-vinculo": ramal => !responsavel(ramal),
     "sem-senha": ramal => !ramal.tem_senha,
@@ -58,16 +60,18 @@ function renderizar() {
   for (const ramal of visiveis) {
     const linha = tabela.insertRow();
     const pessoa = responsavel(ramal);
+    const pronto = prontoParaAtribuir(ramal);
     celula(linha, "Ramal", ramal.numero);
     celula(linha, "Colaborador", pessoa ? pessoa.nome + (pessoa.ativo ? "" : " (inativo)") : "Sem vínculo");
     celula(linha, "Usuário SIP", ramal.usuario_sip || "—");
     celula(linha, "Senha SIP", ramal.tem_senha ? "Cadastrada" : "Pendente", ramal.tem_senha ? "badge positive" : "badge");
     celula(linha, "Discador web", ramal.tem_webphone ? "Configurado" : "Pendente", ramal.tem_webphone ? "badge positive" : "badge");
-    celula(linha, "Situação", ramal.ativo ? "Ativo" : "Inativo", ramal.ativo ? "badge positive" : "badge");
+    celula(linha, "Situação", pronto ? "Pronto para atribuição" : ramal.ativo ? "Ativo" : "Inativo",
+      pronto ? "badge ready" : ramal.ativo ? "badge positive" : "badge");
     const editar = document.createElement("button");
     editar.type = "button";
-    editar.textContent = "Editar";
-    editar.setAttribute("aria-label", "Editar ramal " + ramal.numero);
+    editar.textContent = pronto ? "Atribuir" : "Editar";
+    editar.setAttribute("aria-label", editar.textContent + " ramal " + ramal.numero);
     editar.onclick = () => abrirEditor(ramal);
     celula(linha, "Ações", "").append(editar);
   }
@@ -84,7 +88,7 @@ async function carregarRamais() {
   campos.linkWebphone.disabled = !dados.credenciaisConfiguradas;
   elemento("total").textContent = ramais.length;
   elemento("ativos").textContent = ramais.filter(ramal => ramal.ativo).length;
-  elemento("sem-vinculo").textContent = ramais.filter(ramal => !responsavel(ramal)).length;
+  elemento("prontos").textContent = ramais.filter(prontoParaAtribuir).length;
   elemento("credenciais").textContent = ramais.filter(ramal => ramal.tem_senha).length;
   carregado = true;
   novo.disabled = false;
@@ -108,7 +112,7 @@ function abrirEditor(ramal) {
   campos.senha.placeholder = ramal?.tem_senha ? "Senha cadastrada" : "";
   elemento("senha-ajuda").textContent = ramal?.tem_senha
     ? "Deixe a senha em branco para mantê-la com o mesmo usuário SIP."
-    : "Para ativar o ramal, informe o usuário SIP, a senha e o colaborador.";
+    : "Informe o usuário e a senha SIP para ativar o ramal.";
   campos.linkWebphone.placeholder = ramal?.tem_webphone ? "Link configurado" : "";
   elemento("webphone-ajuda").textContent = ramal?.tem_webphone
     ? "Deixe em branco para manter o discador configurado para o mesmo usuário SIP."
@@ -156,7 +160,7 @@ formulario.addEventListener("submit", async event => {
     try {
       await carregarRamais();
       status.textContent = "Ramal " + numero + " salvo.";
-      const editar = [...elemento("ramais").querySelectorAll("button")].find(botao => botao.getAttribute("aria-label") === "Editar ramal " + numero);
+      const editar = [...elemento("ramais").querySelectorAll("button")].find(botao => botao.getAttribute("aria-label").endsWith(" ramal " + numero));
       (editar || novo).focus();
     } catch {
       status.textContent = "Ramal salvo. Recarregue a página para atualizar a lista.";

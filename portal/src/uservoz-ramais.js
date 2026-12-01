@@ -126,8 +126,13 @@ router.put("/:numero", async (req, res, next) => {
       const webphone = url
         ? cifrarCredencial(url.href, chave, contextoWebphone(numero, login))
         : anterior?.usuario_sip === login ? anterior.link_webphone_cifrado : null;
-      if (ativo && (!usuarioId || !login || !credencial || !chave)) {
-        return "Para ativar, vincule um colaborador e configure as credenciais SIP.";
+      if (ativo && (!login || !credencial || !chave)) {
+        return "Configure as credenciais SIP para ativar o ramal.";
+      }
+      if (ativo && usuarioId === null && !webphoneDoRamal({
+        numero, usuario_sip: login, link_webphone_cifrado: webphone,
+      }, chave)) {
+        return "Configure o link da UserVoz para deixar o ramal pronto para atribuição.";
       }
 
       if (anterior) {
@@ -152,7 +157,10 @@ router.put("/:numero", async (req, res, next) => {
 async function ramalAtivo(usuarioId) {
   await prepararTabela();
   const [ramal] = await q(
-    "SELECT numero, usuario_sip, link_webphone_cifrado FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
+    `SELECT r.numero, r.usuario_sip, r.link_webphone_cifrado
+     FROM uservoz_ramais r
+     JOIN usuarios u ON u.id = r.usuario_id AND u.ativo = 1
+     WHERE r.usuario_id = ? AND r.ativo = 1 AND r.senha_sip_cifrada IS NOT NULL`,
     [usuarioId],
   );
   return ramal;

@@ -12,6 +12,7 @@ button{border:1px solid #becddd;border-radius:8px;background:white;color:var(--n
 :focus-visible{outline:3px solid #3d8aea;outline-offset:2px}
 table{border-collapse:collapse;width:100%;text-align:left;font-size:.9rem}thead{background:#eaf0f8;color:#344e6c}th,td{padding:11px 16px;border-top:1px solid var(--line);overflow-wrap:anywhere}td:last-child,th:last-child{text-align:right}td:first-child{font-weight:750}tbody tr:hover{background:#f7faff}
 .badge{display:inline-block;padding:3px 8px;border-radius:999px;background:#edf1f6;color:#445872;font-size:.78rem;font-weight:650}.positive{background:#def5e8;color:#165934}
+.badge.ready{background:#e1edff;color:#184d8b}
 .result,.feedback,.notice{font-size:.88rem}.result,.feedback:not(:empty){padding:11px 20px}.result{border-top:1px solid var(--line);color:var(--muted)}.feedback{color:#264e79}.notice{padding:12px 15px;background:#fff0d7;color:#714400;border-radius:8px;margin-bottom:14px}
 dialog{width:min(600px,calc(100% - 24px));max-height:calc(100% - 24px);padding:0;border:1px solid var(--line);border-radius:14px;color:inherit;box-shadow:0 18px 60px #10274450}dialog::backdrop{background:#10274499}
 .editor-header,.actions{padding:16px 20px}.editor-header{border-bottom:1px solid var(--line)}.editor-header button{font-size:1.3rem;line-height:1}.actions{justify-content:flex-end;border-top:1px solid var(--line)}
