@@ -140,3 +140,30 @@ main.telefonia-aberta > :not(.telefonia-conteudo){display:none!important}
     text-align: center;
   }
 }
+
+/* Central de telefonia: discador e diretório sempre visíveis. */
+.telefonia-status{max-width:1180px;margin:24px auto;padding:26px;background:#102238}
+.telefonia-cabecalho{padding-bottom:18px}
+.telefonia-corpo{display:grid;grid-template-columns:minmax(290px, .9fr) minmax(300px,1.2fr);align-items:start;gap:18px}
+.telefonia-ramal{grid-column:1/-1;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px;background:#222e48;border:1px solid #43516d;border-radius:14px}
+.telefonia-ramal [data-ramal-label]:not([hidden]) + [role="status"]{font-size:30px;margin:0}
+.telefonia-ramal [data-webphone-aviso]{max-width:none;font-size:13px;color:#b5c5db}
+.telefonia-corpo>section{min-width:0;padding:18px;border:1px solid #344861;border-radius:16px;background:#142941}
+.telefonia-corpo h3{margin:0 0 14px;font-size:17px;color:#f4f8ff}
+.telefonia-teclado{padding:8px;background:#0b192c}
+.telefonia-status [data-webphone-embutido] iframe{width:min(100%,320px);min-height:480px}
+.telefonia-corpo [data-lista-ramais] header{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.telefonia-corpo [data-ramais-total]{font-size:12px;color:#b7c7df}
+.telefonia-corpo input[type=search]{box-sizing:border-box;width:100%;padding:12px;border:1px solid #425a76;border-radius:10px;background:#0e2035;color:white;font:inherit}
+.telefonia-corpo ul{list-style:none;padding:0;margin:12px 0;max-height:480px;overflow:auto}
+.telefonia-corpo li{display:flex;align-items:center;gap:12px;padding:14px 4px;border-bottom:1px solid #ffffff14}
+.telefonia-avatar{position:relative;display:grid;place-items:center;flex:0 0 46px;height:46px;border-radius:50%;overflow:hidden;background:#3d3965;color:#e9dcff;font-weight:700}
+.telefonia-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.telefonia-pessoa{flex:1;min-width:0;display:grid;gap:5px}
+.telefonia-pessoa strong{font-size:14px;overflow-wrap:anywhere}
+.telefonia-pessoa small{color:#b6c7df;font-size:12px}
+.telefonia-copiar{flex:none;border:1px solid #685b92;background:#393054;color:#f1e8ff;padding:9px;border-radius:9px;cursor:pointer}
+.telefonia-copiar:hover{background:#514270}
+.telefonia-corpo [data-ramais-feedback]{font-size:12px;color:#c9d9ee;min-height:1em}
+@media(max-width:900px){.telefonia-corpo{grid-template-columns:minmax(0,1fr)}.telefonia-corpo:has(.telefonia-teclado:not([hidden])) .telefonia-ramal{display:flex}.telefonia-status{padding:14px}.telefonia-corpo>section{padding:12px}}
+@media(max-width:780px){.telefonia-status:not([hidden]){margin:0}.telefonia-status [data-webphone-embutido] iframe{width:min(100%,320px)}}
