@@ -133,6 +133,29 @@ app.use((req, res, next) => {
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
+app.post(BASE + "/api/bling/eventos-estoque", express.raw({type:"application/json", limit:"100kb"}), async (req,res,next) => {
+  try {
+    const secret = process.env.BLING_CLIENT_SECRET;
+    const company = process.env.BLING_COMPANY_ID;
+    if (!secret || !company) return res.sendStatus(503);
+    const signature = req.get("X-Bling-Signature-256") || "";
+    if (!Buffer.isBuffer(req.body) || !/^sha256=[0-9a-f]{64}$/i.test(signature)) return res.sendStatus(401);
+    const digest = crypto.createHmac("sha256",secret).update(req.body).digest();
+    if (!crypto.timingSafeEqual(digest,Buffer.from(signature.slice(7),"hex"))) return res.sendStatus(401);
+    const event = JSON.parse(req.body.toString("utf8"));
+    if (String(event.companyId) !== company || !/^stock\.(created|updated|deleted)$/.test(event.event)) return res.sendStatus(204);
+    if (!/^[\da-f-]{36}$/i.test(event.eventId) || !Number.isFinite(Date.parse(event.date))) return res.sendStatus(400);
+    await ensureStockEvents();
+    await q("INSERT INTO rp_stock_events (event_id,company_id,event_time) VALUES (?,?,?) ON DUPLICATE KEY UPDATE event_id=event_id",
+      [event.eventId,company,Date.parse(event.date)]);
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+let stockSchema;
+function ensureStockEvents() {
+  return stockSchema ||= q("CREATE TABLE IF NOT EXISTS rp_stock_events (event_id CHAR(36) PRIMARY KEY,company_id VARCHAR(64) NOT NULL,event_time BIGINT NOT NULL,INDEX(company_id,event_time))")
+    .catch(error => { stockSchema=null; throw error; });
+}
 app.use(express.json({ limit: "100kb", verify(req,_res,buf){ if(req.originalUrl?.includes("/api/whatsapp-meta/webhook")) req.rawBody=Buffer.from(buf); } }));
 app.use(cookieParser());
 
@@ -530,6 +553,18 @@ async function whatsappConnections(){
  const rows=contactRows(data);
  return (Array.isArray(rows)?rows:[]).filter(s=>digiId(s.id)&&!s.archivedAt&&!s.deletedAt&&/^whatsapp(?:-|$)/i.test(s.type||"")).map(s=>({id:s.id,name:s.name||"WhatsApp"}));
 }
+r.get("/api/monitoramento/movimentos",exigir("painel"),wrap(async(req,res)=>{
+ const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+ if(!resolverMenu(req.usuario,rules).monitoramento)return res.sendStatus(403);
+ res.set("Cache-Control","no-store");
+ if(!process.env.BLING_COMPANY_ID)return res.json({total:null});
+ await ensureStockEvents();
+ const date=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const start=Date.parse(date+"T00:00:00-03:00");
+ const [row]=await q("SELECT COUNT(*) total FROM rp_stock_events WHERE company_id=? AND event_time>=? AND event_time<?",[process.env.BLING_COMPANY_ID,start,start+86400000]);
+ const [first]=await q("SELECT event_id FROM rp_stock_events WHERE company_id=? LIMIT 1",[process.env.BLING_COMPANY_ID]);
+ res.json({total:first?Number(row.total):null});
+}));
 r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolverMenu(req.usuario,rules).monitoramento)return res.sendStatus(403);
@@ -538,19 +573,34 @@ r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{
  const services=await whatsappConnections();
  const ids=new Set(services.map(s=>String(s.id)));
  if(!ids.size)return res.status(503).json({erro:"Nenhuma conexão WhatsApp identificada"});
- const seen=new Set();let total=0;
- for(let page=1;page<=30;page++){
- const params=new URLSearchParams({page:String(page),perPage:"100",query:JSON.stringify({where:{isOpen:true},page,perPage:100})});
- const payload=await chamarDigiSac("/tickets?"+params);
- const rows=Array.isArray(payload)?payload:[payload?.rows,payload?.data,payload?.items,payload?.results].find(Array.isArray);
- if(!rows)return res.status(502).json({erro:"Formato de atendimentos desconhecido"});
- let fresh=0;
- for(const t of rows){if(![true,1,"true","1"].includes(t.isOpen))continue;const service=String(t.serviceId??t.service?.id??t.contact?.serviceId??"");if(!service||!t.id)return res.status(502).json({erro:"Conexão do atendimento não identificada"});if(seen.has(String(t.id)))continue;seen.add(String(t.id));fresh++;if(ids.has(service))total++;}
- if(rows.length<100)return res.json({total});
- if(!fresh)return res.status(502).json({erro:"Paginação não confirmada"});
+ const now=Date.now();
+ const day=new Date(now).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const start=Date.parse(day+"T00:00:00-03:00");
+ const seen=new Set();
+ let total=0;
+ for(let page=1;;page++){
+   const query={where:{createdAt:{$gte:new Date(start).toISOString(),$lte:new Date(now).toISOString()}},order:[["createdAt","DESC"],["id","DESC"]],page,perPage:100};
+   const params=new URLSearchParams({page:String(page),perPage:"100",query:JSON.stringify(query)});
+   const payload=await chamarDigiSac("/messages?"+params);
+   const rows=Array.isArray(payload)?payload:[payload?.rows,payload?.data,payload?.items,payload?.results].find(Array.isArray);
+   if(!rows)throw Error("Resposta de mensagens inválida");
+   const previous=seen.size;
+   for(const message of rows){
+     const at=Date.parse(message.createdAt);
+     if(!message.id||!Number.isFinite(at))throw Error("Mensagem sem identificação ou data");
+     if(seen.has(message.id))continue;
+     seen.add(message.id);
+     if(at<start||at>now)continue;
+     if(message.isFromMe===true||message.fromMe===true||message.direction==="outbound"||["user","system","bot"].includes(message.origin))continue;
+     if(!(message.isFromMe===false||message.fromMe===false||message.direction==="inbound"||message.origin==="contact"))throw Error("Direção desconhecida");
+     const service=message.serviceId||message.service?.id||message.contact?.serviceId;
+     if(!service)throw Error("Canal desconhecido");
+     if(ids.has(String(service)))total++;
+   }
+   if(!rows.length||Date.parse(rows.at(-1).createdAt)<start||Number(payload.lastPage)===page||
+     (rows.length<100&&!payload.nextPage&&!(Number(payload.lastPage)>page)))return res.json({total});
+   if(seen.size===previous)throw Error("Página repetida");
  }
- return res.status(502).json({erro:"Limite de consulta atingido"});
-
  }catch{res.status(502).json({erro:"Atendimentos indisponíveis"});}
 }));
 r.get("/api/atendimento/conexoes-whatsapp",wrap(async(req,res)=>{

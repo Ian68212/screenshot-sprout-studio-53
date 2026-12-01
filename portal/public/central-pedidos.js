@@ -616,6 +616,7 @@
 
   const initial = new URLSearchParams(location.search).get("pedido");
   function openInitial() {
+    if (window.__rpPedidosNavReady && !nav.hidden && new URLSearchParams(location.search).get("centralPedidos")==="1") nav.click();
     if (window.__rpPedidosNavReady && initial && /^[1-9]\d*$/.test(initial)) navigateOrder(initial);
   }
   window.addEventListener("rp-pedidos-nav-ready", openInitial);
