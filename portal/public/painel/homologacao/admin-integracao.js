@@ -111,6 +111,21 @@ if(adminTab)show(adminTab.dataset.adminTab);
  if(kind==="aso")for(const row of data){const p=document.createElement("p");p.textContent=row.tipo+" · "+String(row.realizado).slice(0,10)+" · "+(row.vencimento?String(row.vencimento).slice(0,10):"Sem vencimento informado")+" · "+({vigente:"Vigente",vencido:"Vencido",a_vencer:"A vencer",sem_validade:"Sem validade informada"}[row.status]||"");integrations.append(p);}
  }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
  nav.append(button("Dados bancários",()=>loadProtected("banco")),button("Saúde ocupacional",()=>loadProtected("aso")));
+ const devLabels={avaliacao:"Avaliações",feedback:"Feedbacks",competencia:"Competências",meta:"Metas",pdi:"PDI"};
+ const loadDevelopment=async(kind="avaliacao")=>{show(integrations);integrations.replaceChildren();const token=Symbol();integrations.requestToken=token;const msg=document.createElement("p");msg.setAttribute("role","status");msg.textContent="Carregando...";const tabs=document.createElement("nav");for(const [k,label] of Object.entries(devLabels))tabs.append(button(label,()=>loadDevelopment(k)));integrations.append(tabs,msg);
+ const url="/colaborador/api/prontuarios/"+id+"/desenvolvimento";
+ try{const rows=await request(url);if(integrations.requestToken!==token)return;msg.textContent=devLabels[kind];const f=document.createElement("form");f.style.cssText="display:grid;gap:10px;margin:12px 0";
+ const field=(label,type,max)=>{const l=document.createElement("label"),i=document.createElement(type==="textarea"?"textarea":"input");l.textContent=label;if(type!=="textarea")i.type=type;if(max)i.maxLength=max;l.append(i);f.append(l);return i;};
+ const title=field("Título","text",150),desc=field("Descrição","textarea",2000);title.required=desc.required=true;
+ const rating=["avaliacao","competencia"].includes(kind)?field("Nota de 1 a 5 (opcional)","number"):null;if(rating){rating.min="1";rating.max="5";rating.step="1";}
+ const due=["meta","pdi"].includes(kind)?field("Prazo (opcional)","date"):null;const save=document.createElement("button");save.textContent="Registrar";f.append(save);integrations.append(f);
+ f.onsubmit=async ev=>{ev.preventDefault();save.disabled=true;try{await request(url,{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({tipo:kind,titulo:title.value,descricao:desc.value,nota:rating?.value?Number(rating.value):null,prazo:due?.value||null})});if(integrations.requestToken===token)await loadDevelopment(kind);}catch(err){msg.textContent=err.message;save.disabled=false;}};
+ const selected=rows.filter(r=>r.tipo===kind);if(!selected.length){const p=document.createElement("p");p.textContent="Nenhum registro.";integrations.append(p);}
+ for(const r of selected){const card=document.createElement("article"),h=document.createElement("strong"),p=document.createElement("p"),meta=document.createElement("small");card.className="admin-panel";h.textContent=r.titulo;p.textContent=r.descricao;meta.textContent=String(r.criado_em).slice(0,10)+(r.nota!=null?" · Nota "+r.nota+"/5":"")+(r.prazo?" · Prazo "+String(r.prazo).slice(0,10):"");card.append(h,p,meta);
+ if(["meta","pdi"].includes(kind)){const bar=document.createElement("progress"),n=document.createElement("input");bar.max=100;bar.value=r.progresso;n.type="number";n.min="0";n.max="100";n.step="1";n.value=r.progresso;n.setAttribute("aria-label","Progresso percentual");card.append(bar,n,button("Atualizar progresso",async()=>{if(!n.checkValidity()||n.value==="")return;try{await request(url+"/"+r.id+"/progresso",{method:"PUT",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({progresso:Number(n.value)})});if(integrations.requestToken===token)await loadDevelopment(kind);}catch(err){msg.textContent=err.message;}}));}integrations.append(card);}
+ }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
+ nav.append(button("Desenvolvimento profissional",()=>loadDevelopment()));
+
 
 
 
