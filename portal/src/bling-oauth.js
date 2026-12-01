@@ -325,6 +325,20 @@ blingRouter.get("/monitoramento/estoque",(req,res,next)=>guardBling(blingResourc
  }
  return res.status(422).json({erro:"Consulta de estoque incompleta"});
 }));
+blingRouter.get("/monitoramento/pedidos",(req,res,next)=>{const p=blingResourcePermission("vendas");return p?guardBling(p)(req,res,next):res.sendStatus(403)},wrap(async(req,res)=>{
+ const {resolve}=await import("./menu-permissoes.js");
+ const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+ if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
+ if(!configured())return res.sendStatus(503);
+ const key="monitoramento:pedidos:situacoes:v1";const cached=await readStored(key);if(cached)return res.json(cached);
+ const seen=new Set(),situacoes={};
+ for(let page=1;page<=50;page++){
+ const rows=await listPayload("pedidos/vendas?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);if(!rows)return;
+ for(const row of rows){const id=String(row.id??""),status=String(row.situacao?.id??row.situacao??"");if(!/^\d+$/.test(id)||!/^\d+$/.test(status))return res.status(502).json({erro:"Situação de pedido não identificada"});if(seen.has(id))continue;seen.add(id);situacoes[status]=(situacoes[status]||0)+1;}
+ if(rows.length<100){const result={total:seen.size,situacoes,consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
+ }
+ return res.status(422).json({erro:"Consulta de pedidos incompleta"});
+}));
 blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({erro:"Configuração incompleta."});
  if(!Object.hasOwn(resources,req.params.resource))return res.sendStatus(404);
