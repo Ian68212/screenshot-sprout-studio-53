@@ -71,6 +71,13 @@
   let discador;
   let origemAlternativa;
 
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(([medida]) => {
+      const escala = Math.max(1, Math.min(1.6, (medida.contentRect.width - 8) / 288));
+      tecladoUserVoz.style.setProperty("--webphone-escala", escala.toFixed(3));
+    }).observe(tecladoUserVoz);
+  }
+
   ativarUserVoz.addEventListener("click", async () => {
     if (!discador || !origemAlternativa) return;
     const atual = discador;
@@ -171,7 +178,9 @@
     else if (evento.data === "fechar" || evento.data === "close") altura = 48;
     else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
     if (!Number.isFinite(altura) || altura <= 0) return;
-    dicaRecolhido.hidden = altura > 60;
+    const expandido = altura > 60;
+    dicaRecolhido.hidden = expandido;
+    webphone.toggleAttribute("data-expandido", expandido);
     webphone.style.height = Math.min(1000, Math.max(480, altura)) + "px";
   });
 
