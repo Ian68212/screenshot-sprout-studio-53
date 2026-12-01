@@ -17,6 +17,26 @@
     encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const show = value => escape(value ?? "—");
+  const searchText = value => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const photoUrl = value => /^(?:\/(?!\/)|https:\/\/)/i.test(value || "") ? value : "";
+  function personCard(person, full = false) {
+    if (!person?.nome) return '<span class="cp-unassigned">Sem responsável</span>';
+    const initials = person.nome.trim().split(/\s+/).slice(0, 2).map(part => [...part][0]).join("").toUpperCase();
+    const photo = photoUrl(person.foto_url);
+    const position = [person.cargo, person.departamento].filter(Boolean).join(" · ");
+    return `<span class="cp-person"><span class="cp-avatar" aria-hidden="true">${escape(initials)}
+      ${photo ? `<img src="${escape(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
+      <span class="cp-person-info"><strong>${escape(person.nome)}</strong>${full ? `
+      ${position ? `<span>${escape(position)}</span>` : ""}<span class="cp-person-email">${escape(person.email || "Sem e-mail cadastrado")}</span>` : ""}</span></span>`;
+  }
+
+  function orderPerson(order) {
+    return { nome: order.responsavel_interno, foto_url: order.responsavel_foto };
+  }
+
+  document.addEventListener("error", event => {
+    if (event.target.matches?.(".cp-avatar img")) event.target.remove();
+  }, true);
   const stamp = value => value ? new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short",
   }).format(new Date(value)) : "—";
@@ -142,19 +162,73 @@
     try {
       const { rows, total, page } = await api("/pedidos?" + state);
       if (token !== newestList || !root.isConnected) return;
-      list.innerHTML = rows.length ? `<div class="cp-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th></tr></thead><tbody>
+      root.querySelector(".cp-result-count").textContent = `${total} ${total === 1 ? "pedido" : "pedidos"}`;
+      list.innerHTML = rows.length ? `<div class="cp-table cp-order-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th></tr></thead><tbody>
         ${rows.map(order => `<tr><td><button type="button" class="cp-link" data-order="${order.id}">#${show(order.numero)}</button>
           ${order.nao_visto ? '<span class="cp-unread">Ainda não vi</span>' : ""}${order.nunca_visto ? '<span class="cp-unread">Ninguém abriu</span>' : ""}
           <small>${show(order.cliente)}</small><span>${show(order.descricao)}</span></td>
           <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
           <td>${stamp(order.recebido_em)}</td><td><span class="cp-status" data-status="${escape(order.status)}">${show(statusNames[order.status])}</span></td>
-          <td>${show(order.responsavel_interno)}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          <td>${personCard(orderPerson(order))}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
         : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>';
       if (total > 40) list.insertAdjacentHTML("beforeend", `<div class="cp-pagination"><button type="button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>Anterior</button>
         <span>Página ${page} de ${Math.ceil(total / 40)}</span><button type="button" data-page="${page + 1}" ${page * 40 >= total ? "disabled" : ""}>Próxima</button></div>`);
     } catch (error) {
       if (token === newestList) list.textContent = error.message;
     }
+  }
+
+  function renderAssignees(form, users, pedido) {
+    if (!form.isConnected) return;
+    const current = String(pedido.responsavel_id ?? "");
+    const search = form.querySelector('input[type="search"]');
+    const emailFilter = form.querySelector("select");
+    const input = form.elements.responsavel_id;
+    const preview = form.querySelector(".cp-assignee-current");
+    const save = form.querySelector('button[type="submit"]');
+    const results = form.querySelector(".cp-assignee-options");
+    const byName = new Intl.Collator("pt-BR", { sensitivity: "base" });
+    const people = users.slice().sort((a, b) => byName.compare(a.nome, b.nome));
+    const directory = new Map(people.map(user => [String(user.id), user]));
+    const indexes = people.map(user => searchText([user.nome, user.cargo, user.departamento, user.email].filter(Boolean).join(" ")));
+
+    function updatePreview(value) {
+      preview.innerHTML = personCard(directory.get(value), true);
+      if (value === current && value && !directory.has(value)) {
+        preview.innerHTML = `${personCard(orderPerson(pedido))}<small>Colaborador inativo ou indisponível.</small>`;
+      }
+      save.disabled = value === current;
+    }
+
+    results.innerHTML = [{ id: "" }, ...people].map(user => `<label class="cp-assignee-option">
+      <input type="radio" name="candidato" value="${escape(user.id)}" ${String(user.id) === current ? "checked" : ""}>
+      ${personCard(user, true)}</label>`).join("");
+    const rows = [...results.querySelectorAll(".cp-assignee-option")].slice(1);
+    const empty = form.querySelector(".cp-assignee-empty");
+
+    function filterPeople() {
+      const terms = searchText(search.value.trim()).split(/\s+/);
+      const email = emailFilter.value;
+      let shown = 0;
+      rows.forEach((row, index) => {
+        const user = people[index];
+        row.hidden = Boolean(email && Boolean(user.email) !== (email === "com")) || !terms.every(term => indexes[index].includes(term));
+        if (!row.hidden) shown++;
+      });
+      empty.hidden = shown !== 0;
+    }
+
+    search.oninput = filterPeople;
+    search.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+    emailFilter.onchange = filterPeople;
+    results.onchange = event => {
+      input.value = event.target.value;
+      updatePreview(input.value);
+    };
+    form.querySelector(".cp-assignee-picker").hidden = false;
+    form.querySelector(".cp-assignee-loading").hidden = true;
+    updatePreview(current);
+    filterPeople();
   }
 
   function itemsTable(items) {
@@ -217,7 +291,7 @@
       ${title("Cliente", show(pedido.cliente))}${title("Restaurante", show(pedido.restaurante))}${title("CNPJ", show(pedido.cnpj))}
       ${title("Emissão", day(pedido.emissao))}${title("Recebimento", stamp(pedido.recebido_em))}
       ${title("Status", show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
-      ${title("Responsável interno", show(pedido.responsavel_interno))}${title("Prazo", day(pedido.prazo))}
+      ${title("Responsável interno", personCard(orderPerson(pedido)))}${title("Prazo", day(pedido.prazo))}
     </dl>
     <h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
@@ -226,8 +300,16 @@
       ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
       <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
     </form>` : ""}
-    ${p.delegar ? `<form data-operation="delegate" class="cp-form"><label>Responsável interno<select name="responsavel_id" disabled><option value="">Carregando…</option></select></label>
-      <button type="submit" disabled>Salvar responsável</button></form>` : ""}
+    ${p.delegar ? `<form data-operation="delegate" class="cp-form cp-assignee">
+      <input type="hidden" name="responsavel_id" value="${escape(pedido.responsavel_id)}">
+      <div class="cp-assignee-header"><h4>Responsável interno</h4><div class="cp-assignee-current" aria-live="polite">${personCard(orderPerson(pedido))}</div>
+        <span class="cp-assignee-loading" role="status">Carregando colaboradores…</span></div>
+      <details class="cp-assignee-picker" hidden><summary>Escolher colaborador</summary>
+        <div class="cp-assignee-filters"><label>Buscar colaborador<input type="search" autocomplete="off" placeholder="Nome, cargo, setor ou e-mail"></label>
+          <label>Conta de e-mail<select><option value="">Todos</option><option value="com">Com e-mail</option><option value="sem">Sem e-mail</option></select></label></div>
+        <fieldset class="cp-assignee-options" aria-label="Colaboradores ativos"></fieldset>
+        <p class="cp-assignee-empty" role="status" hidden>Nenhum colaborador corresponde aos filtros.</p>
+      </details><button type="submit" disabled>Salvar responsável</button></form>` : ""}
     <div class="cp-actions">
     ${p.pcp && !hasPCP && !terminal ? '<button type="button" data-command="pcp">Encaminhar ao PCP</button>' : ""}
     ${p.arquivar ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
@@ -269,7 +351,10 @@
       form.querySelector("button").disabled = false;
     }
 
-    if (p.delegar) api("/responsaveis").then(users => options('[data-operation="delegate"]', users.map(user => [user.id, user.nome]), "Sem responsável", pedido.responsavel_id)).catch(error => report(error.message));
+    const assigneeForm = body.querySelector(".cp-assignee");
+    if (assigneeForm) api("/responsaveis").then(users => renderAssignees(assigneeForm, users, pedido)).catch(error => {
+      assigneeForm.querySelector(".cp-assignee-loading").textContent = error.message;
+    });
     if (p.tarefas && !hasTask && !terminal) api("/projetos").then(projects => {
       if (projects.length) options('[data-operation="task"]', projects.map(project => [project.id, project.name]), "Selecione um projeto", "");
       else body.querySelector("[data-project-status]").textContent = "Crie um projeto de equipe na Gestão de Tarefas.";
@@ -299,6 +384,7 @@
       const form = event.target;
       const fields = Object.fromEntries(new FormData(form));
       const button = event.submitter || form.querySelector("button");
+      if (button?.disabled) return;
       const operations = {
         status: () => change(button, "", "PATCH", { status: fields.status, tipo: fields.tipo || null, prazo: fields.prazo || null }),
         delegate: () => change(button, "", "PATCH", { responsavel_id: fields.responsavel_id || null }),
@@ -382,7 +468,8 @@
         <div class="cp-actions"><button type="submit">Filtrar</button><button type="button" data-clear>Limpar</button>
           ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
           ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
-        </div></form><div class="cp-results" aria-live="polite"></div></div>`;
+        </div></form><div class="cp-results-head"><h3>Pedidos</h3><span class="cp-result-count" aria-live="polite"></span></div>
+        <div class="cp-results" aria-live="polite"></div></div>`;
     drawMetrics(root);
     syncForm(root.querySelector("form"), state);
     const active = navRequest;

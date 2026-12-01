@@ -1,4 +1,5 @@
 import centralPedidosRouter from "./central-pedidos.js";
+import { colaboradoresAtivos } from "./colaboradores-diretorio.js";
 import { iniciarPedidosWorker } from "./central-pedidos-import.js";
 import admissaoPublicaRouter from "./admissao-publica.js";
 import monitoramentoRouter from "./monitoramento.js";
@@ -749,11 +750,7 @@ r.use("/api/whatsapp-meta", whatsappMetaRouter);
 
 // Diretório de colaboradores ativos para delegação de tarefas.
 r.get("/api/tarefas/responsaveis", exigir("painel"), wrap(async (_req, res) => {
-  await ensureProfilePhotoSchema();
-  const rows = await q(`SELECT u.id, u.nome, u.email, u.foto_url, c.nome AS cargo, s.nome AS departamento
-    FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id
-    WHERE u.ativo=1
-    ORDER BY s.nome, u.nome`);
+  const rows = await colaboradoresAtivos();
   res.json(rows.map(({id,nome,email,departamento,foto_url,cargo})=>({id,nome,email,foto_url:foto_url||null,cargo:cargo||null,departamento:departamento||"Sem departamento"})));
 }));
 

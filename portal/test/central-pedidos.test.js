@@ -102,6 +102,11 @@ test("integra importação, autorização, auditoria, PCP e tarefas com o banco 
   } });
   await ok("/api/menu/niveis/" + users.Leitor, "Admin", "PUT", { niveis: { "central-pedidos": "colaborador" } });
   assert.equal((await api("/resumo", "Bloqueado"))[0], 403);
+  assert.equal((await api("/responsaveis", "Leitor"))[0], 403);
+  const inactive = await q("INSERT INTO usuarios (nome,username,perfil,ativo) VALUES (?,?,?,0)", ["Inativo", "inativo" + run, "colaborador"]);
+  const candidates = await ok("/responsaveis");
+  assert.ok(candidates.some(({ id, email }) => id === users.Bloqueado && email === null));
+  assert.ok(!candidates.some(({ id }) => id === inactive.insertId));
   assert.equal((await api("/api/central-pedidos/oficial/resumo"))[0], 404);
   const number = "7" + BigInt("0x" + run).toString().slice(0, 9);
   const item = { ...order, numero: number };
@@ -126,6 +131,11 @@ test("integra importação, autorização, auditoria, PCP e tarefas com o banco 
   assert.equal((await ok("/resumo", "Operador")).avisos.length, 0);
   assert.ok((await ok("/resumo")).avisos.some(order => order.id === pedido.id));
   assert.equal((await api(path, "Leitor", "PATCH", { status: "em_analise" }))[0], 403);
+  assert.equal((await api(path, "Leitor", "PATCH", { responsavel_id: users.Bloqueado }))[0], 403);
+  assert.equal((await api(path, "Admin", "PATCH", { responsavel_id: inactive.insertId }))[0], 400);
+  await ok(path, "Admin", "PATCH", { responsavel_id: users.Bloqueado });
+  assert.equal((await ok(path)).pedido.responsavel_id, users.Bloqueado);
+  assert.equal((await api("/resumo", "Bloqueado"))[0], 403);
   await ok(path, "Admin", "PATCH", { status: "em_analise", tipo: "avaliacao", prazo: "2026-12-14", responsavel_id: users.Operador });
   await ok(path + "/comentarios", "Operador", "POST", { texto: "Análise iniciada." });
   const complementary = new FormData();

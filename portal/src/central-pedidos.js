@@ -7,7 +7,8 @@ import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { taskPolicy } from "./access-profiles.js";
 import { canReadProject, findTaskInBoard } from "./task-board-privacy.js";
 import { ensureTaskBoard } from "./tasks-official.js";
-import { pedidoMode, pedidoPermissions, usuariosComAcesso } from "./central-pedidos-access.js";
+import { pedidoMode, pedidoPermissions } from "./central-pedidos-access.js";
+import { colaboradoresAtivos } from "./colaboradores-diretorio.js";
 import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { evento, guardarArquivo, nomeArquivo, sincronizarPedidos } from "./central-pedidos-import.js";
 import { decodificarPedidos } from "./pedidos-mcd.js";
@@ -150,10 +151,11 @@ router.get("/resumo", handle(async (req, res) => {
 }));
 
 router.get("/pedidos", handle(async (req, res) => {
+  await ensureProfilePhotoSchema();
   const { sql, params } = filters(req.query, req.usuario.id);
   const page = Math.min(100000, validId(req.query.pagina) ? Number(req.query.pagina) : 1);
   const [rows, [total]] = await Promise.all([
-    q(`SELECT ${fields},${unread} AS nao_visto,${neverRead} AS nunca_visto ${sql} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 40 OFFSET ?`,
+    q(`SELECT ${fields},u.foto_url AS responsavel_foto,${unread} AS nao_visto,${neverRead} AS nunca_visto ${sql} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 40 OFFSET ?`,
       [...params, (page - 1) * 40]),
     q(`SELECT COUNT(*) AS total ${sql}`, params),
   ]);
@@ -208,8 +210,7 @@ router.get("/integracao/erros/:id", handle(async (req, res) => {
 
 router.get("/responsaveis", handle(async (req, res) => {
   action(req, "delegar");
-  const users = await usuariosComAcesso();
-  res.json(users.map(({ id, nome }) => ({ id, nome })));
+  res.json(await colaboradoresAtivos());
 }));
 
 router.get("/projetos", handle(async (req, res) => {
@@ -234,7 +235,8 @@ router.get("/pcp", handle(async (req, res) => {
 router.get("/pedidos/:id", handle(async (req, res) => {
   const { id } = req.params;
   if (!validId(id)) fail(404, "Pedido não encontrado.");
-  const [pedido] = await q(`SELECT ${fields},p.versao_id ${orderJoins} WHERE p.id=?`, [id]);
+  await ensureProfilePhotoSchema();
+  const [pedido] = await q(`SELECT ${fields},u.foto_url AS responsavel_foto,p.versao_id ${orderJoins} WHERE p.id=?`, [id]);
   if (!pedido) fail(404, "Pedido não encontrado.");
   const queries = [
     q("SELECT * FROM cp_itens WHERE versao_id=? ORDER BY ordem", [pedido.versao_id]),
@@ -326,21 +328,17 @@ function mutation(work) {
   });
 }
 
-router.patch("/pedidos/:id", handle(async (req, res, next) => {
-  const responsavel = req.body?.responsavel_id;
-  if (responsavel != null) {
-    action(req, "delegar");
-    if (!validId(responsavel) || !(await usuariosComAcesso()).some(u => String(u.id) === String(responsavel))) {
-      fail(400, "Selecione um responsável com acesso aos pedidos.");
-    }
-  }
-  next();
-}), mutation(async (req, order, execute) => {
+router.patch("/pedidos/:id", mutation(async (req, order, execute) => {
   const updates = { status: "status", tipo: "status", prazo: "status", arquivado: "arquivar", responsavel_id: "delegar" };
   const received = Object.entries(req.body || {});
   if (!received.length || received.some(([key]) => !Object.hasOwn(updates, key))) fail(400, "Alteração inválida.");
   for (const [key] of received) action(req, updates[key]);
-  const { status, tipo, prazo, arquivado } = req.body;
+  const { status, tipo, prazo, arquivado, responsavel_id: responsavel } = req.body;
+  if (responsavel != null) {
+    if (!validId(responsavel)) fail(400, "Selecione um colaborador ativo.");
+    const [user] = await execute("SELECT id FROM usuarios WHERE id=? AND ativo=1 FOR UPDATE", [responsavel]);
+    if (!user) fail(400, "Selecione um colaborador ativo.");
+  }
   if (status !== undefined && !statuses.includes(status)) fail(400, "Status inválido.");
   if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
   if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");
