@@ -7,6 +7,7 @@ export const assuntosRh = Object.freeze({
   holerite: "Holerite",
   beneficios: "Benefícios",
   atendimento: "Falar com o RH",
+  cadastro: "Atualização cadastral",
 });
 
 export const estadosRh = Object.freeze({
