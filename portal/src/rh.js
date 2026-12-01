@@ -231,6 +231,18 @@ router.use((req, res, next) => {
   }).catch(next);
 });
 
+// Self-service: identity comes exclusively from the authenticated session.
+router.get("/meu-cadastro",wrap(async(req,res)=>{
+ equipe(req,"colaborador");
+ const [u]=await q("SELECT id,nome,email FROM usuarios WHERE id=? AND ativo=1",[req.usuario.id]);if(!u)throw new ErroRh(404,"Cadastro indisponível.");
+ const exists=(await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_prontuarios'")).length>0;
+ const [p]=exists?await q("SELECT dados FROM rp_prontuarios WHERE usuario_id=?",[u.id]):[];
+ const raw=typeof p?.dados==="string"?JSON.parse(p.dados):p?.dados||{};
+ const fields=["nome_social","cep","logradouro","numero","complemento","bairro","cidade","uf","celular","email_pessoal"];
+ const dados=Object.fromEntries(fields.map(k=>[k,typeof raw[k]==="string"?raw[k]:""]));
+ await auditar(req.usuario.id,"rh_consultou_proprio_cadastro",String(u.id),req.ip);
+ res.json({nome:u.nome,email_corporativo:u.email,dados});
+}));
 router.get("/configuracao", (req, res) => res.json({ ...req.acessoRh, assuntos: assuntosRh, estados: estadosRh }));
 
 router.get("/solicitacoes", wrap(async (req, res) => {
