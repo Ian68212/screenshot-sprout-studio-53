@@ -336,12 +336,12 @@ blingRouter.get("/monitoramento/pedidos",(req,res,next)=>{const p=blingResourceP
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  if(!configured())return res.sendStatus(503);
- const key="monitoramento:pedidos:situacoes:v1";const cached=await readStored(key);if(cached)return res.json(cached);
- const seen=new Set(),situacoes={};
+ const key="monitoramento:pedidos:situacoes:v2";const cached=await readStored(key);if(cached)return res.json(cached);
+ const seen=new Set(),situacoes={},nomesSituacoes={};
  for(let page=1;page<=50;page++){
  const rows=await listPayload("pedidos/vendas?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);if(!rows)return;
- for(const row of rows){const id=String(row.id??""),status=String(row.situacao?.id??row.situacao??"");if(!/^\d+$/.test(id)||!/^\d+$/.test(status))return res.status(502).json({erro:"Situação de pedido não identificada"});if(seen.has(id))continue;seen.add(id);situacoes[status]=(situacoes[status]||0)+1;}
- if(rows.length<100){const result={total:seen.size,situacoes,consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
+ for(const row of rows){const id=String(row.id??""),status=String(row.situacao?.id??row.situacao??"");if(!/^\d+$/.test(id)||!/^\d+$/.test(status))return res.status(502).json({erro:"Situação de pedido não identificada"});if(seen.has(id))continue;seen.add(id);situacoes[status]=(situacoes[status]||0)+1;const nome=row.situacao?.nome??row.situacao?.descricao;if(typeof nome==='string'&&nome.trim())nomesSituacoes[status]=nome.trim().slice(0,120);}
+ if(rows.length<100){const result={total:seen.size,situacoes,nomesSituacoes,consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
  }
  return res.status(422).json({erro:"Consulta de pedidos incompleta"});
 }));
