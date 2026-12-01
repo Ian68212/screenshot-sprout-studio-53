@@ -12,4 +12,3 @@ export const pedidoActions = Object.freeze({
   integracao: "Administrar sincronização de pedidos",
 });
 export const pedidoModuleKeys = ["central-pedidos", ...Object.keys(pedidoActions).map(action => "pedidos." + action)];
-
