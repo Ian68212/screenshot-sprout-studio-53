@@ -28,6 +28,7 @@ const tables = [
     versao_colaborador INT UNSIGNED NOT NULL DEFAULT 0,
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    excluido_em DATETIME NULL,
     INDEX rh_pedidos_usuario (usuario_id,id),
     INDEX rh_pedidos_status (status,id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -76,6 +77,14 @@ const tables = [
 function garantirTabelas() {
   schema ??= (async () => {
     for (const sql of tables) await q(sql);
+    const [coluna] = await q("SHOW COLUMNS FROM rp_rh_pedidos LIKE 'excluido_em'");
+    if (!coluna) {
+      try {
+        await q("ALTER TABLE rp_rh_pedidos ADD COLUMN excluido_em DATETIME NULL");
+      } catch (error) {
+        if (error.code !== "ER_DUP_FIELDNAME") throw error;
+      }
+    }
   })().catch(error => { schema = null; throw error; });
   return schema;
 }
@@ -168,9 +177,11 @@ function visao(req, origem) {
   return { gerenciar, campo, nome };
 }
 
-const escopoPedido = gerenciar => gerenciar ? "1=1" : "p.usuario_id=?";
+const pedidoAtivo = "p.excluido_em IS NULL";
+const escopoPedido = gerenciar => gerenciar ? pedidoAtivo : `${pedidoAtivo} AND p.usuario_id=?`;
 const juntarLeituras = "LEFT JOIN rp_rh_leituras l ON l.pedido_id=p.id AND l.usuario_id=? AND l.visao=?";
 const campoNaoLido = campo => `(p.${campo}>COALESCE(l.versao,0))`;
+const totalNaoLido = campo => `COALESCE(SUM(${pedidoAtivo} AND ${campoNaoLido(campo)}),0)`;
 const camposPedido = `p.id,p.usuario_id,p.assunto,p.status,p.responsavel_id,p.versao,UNIX_TIMESTAMP(p.criado_em) AS criado_em,UNIX_TIMESTAMP(p.atualizado_em) AS atualizado_em,
   COALESCE(u.nome,'Colaborador removido') AS colaborador, r.nome AS responsavel`;
 const juntarPessoas = "LEFT JOIN usuarios u ON u.id=p.usuario_id LEFT JOIN usuarios r ON r.id=p.responsavel_id";
@@ -249,7 +260,7 @@ router.get("/solicitacoes", wrap(async (req, res) => {
       FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras}
       WHERE ${where.join(" AND ")} ORDER BY p.atualizado_em DESC,p.id DESC LIMIT 26 OFFSET ?`,
     [req.usuario.id, nome, ...params, (pagina - 1) * 25]),
-    gerenciar ? q("SELECT status,COUNT(*) AS total FROM rp_rh_pedidos GROUP BY status") : [],
+    gerenciar ? q(`SELECT p.status,COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pedidoAtivo} GROUP BY p.status`) : [],
   ]);
   res.json({ itens: rows.slice(0, 25).map(formatarPedido), proxima: rows.length > 25,
     totais: Object.fromEntries(totals.map(({ status, total }) => [status, Number(total)])) });
@@ -350,20 +361,38 @@ router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (re
   res.json({ ok: true });
 }));
 
+router.post("/solicitacoes/:id/excluir", exigirEquipe, limiteEscrita, wrap(async (req, res) => {
+  const id = identificador(req.params.id);
+  const versao = identificador(req.body?.versao);
+  await transaction(async execute => {
+    const [pedido] = await execute("SELECT versao,excluido_em FROM rp_rh_pedidos WHERE id=? FOR UPDATE", [id]);
+    if (!pedido) throw new ErroRh(404, "Solicitação não encontrada.");
+    if (pedido.excluido_em) return;
+    if (pedido.versao !== versao) throw new ErroRh(409, "O pedido foi atualizado. Abra o protocolo novamente antes de excluir.");
+    const novaVersao = pedido.versao + 1;
+    await execute("UPDATE rp_rh_pedidos SET excluido_em=NOW(),versao=?,versao_colaborador=? WHERE id=?",
+      [novaVersao, novaVersao, id]);
+    await auditar(req.usuario.id, "rh_excluiu_solicitacao", protocolo(id), req.ip, execute);
+  });
+  res.json({ ok: true });
+}));
+
 router.get("/notificacoes", wrap(async (req, res) => {
   const usuario = req.usuario.id;
-  const contar = (campo, nome, condicao, params) => q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p ${juntarLeituras}
-    WHERE ${condicao} AND ${campoNaoLido(campo)}`, [usuario, nome, ...params]);
   const [[proprias], [externas], [arquivos], [pendentes]] = await Promise.all([
-    req.acessoRh.pessoal ? q(`SELECT COALESCE(SUM(${campoNaoLido("versao_colaborador")}),0) AS total,
+    // Inclui a revisão de protocolos excluídos para atualizar listas já abertas no Meu RH.
+    req.acessoRh.pessoal ? q(`SELECT ${totalNaoLido("versao_colaborador")} AS total,
       COALESCE(SUM(p.versao_colaborador),0) AS revisao FROM rp_rh_pedidos p ${juntarLeituras}
       WHERE p.usuario_id=?`, [usuario, "colaborador", usuario]) : [],
-    req.acessoRh.equipe ? contar("versao_equipe", "equipe", "1=1", []) : [],
+    req.acessoRh.equipe ? q(`SELECT ${totalNaoLido("versao_equipe")} AS total,
+      COALESCE(SUM(p.excluido_em IS NOT NULL),0) AS exclusoes
+      FROM rp_rh_pedidos p ${juntarLeituras}`, [usuario, "equipe"]) : [],
     req.acessoRh.pessoal ? q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]) : [],
-    req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pendenciaResposta}`) : [],
+    req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pedidoAtivo} AND ${pendenciaResposta}`) : [],
   ]);
   res.json({ minhas: Number(proprias?.total || 0), minhas_revisao: String(proprias?.revisao ?? 0),
-    equipe: Number(externas?.total || 0), documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
+    equipe: Number(externas?.total || 0), equipe_exclusoes: Number(externas?.exclusoes || 0),
+    documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
 }));
 
 router.post("/solicitacoes/:id/leitura", wrap(async (req, res) => {
@@ -423,8 +452,11 @@ router.post("/documentos", exigirEquipe, limiteEscrita, upload, wrap(async (req,
 
 router.get("/arquivos/:id", wrap(async (req, res) => {
   const id = identificador(req.params.id);
-  const [arquivo] = await q(`SELECT id,evento_id,usuario_id,nome,mime,bytes FROM rp_rh_arquivos
-    WHERE id=? AND (usuario_id=? OR ?=1)`, [id, req.usuario.id, Number(req.acessoRh.equipe)]);
+  const [arquivo] = await q(`SELECT a.id,a.evento_id,a.usuario_id,a.nome,a.mime,a.bytes
+    FROM rp_rh_arquivos a LEFT JOIN rp_rh_eventos e ON e.id=a.evento_id
+    LEFT JOIN rp_rh_pedidos p ON p.id=e.pedido_id
+    WHERE a.id=? AND (a.usuario_id=? OR ?=1) AND (a.evento_id IS NULL OR (p.id IS NOT NULL AND ${pedidoAtivo}))`,
+  [id, req.usuario.id, Number(req.acessoRh.equipe)]);
   if (!arquivo) throw new ErroRh(404, "Arquivo não encontrado.");
   if (!arquivo.evento_id && arquivo.usuario_id === req.usuario.id) {
     await q("UPDATE rp_rh_arquivos SET lido_em=NOW() WHERE id=? AND lido_em IS NULL", [id]);

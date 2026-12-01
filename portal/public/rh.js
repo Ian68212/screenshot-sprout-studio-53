@@ -48,7 +48,7 @@
       </span><span>${escape(nome)}</span></span>`;
   }
 
-  let counts = { minhas: 0, minhas_revisao: "0", equipe: 0, documentos: 0, pendentes: 0 };
+  let counts = { minhas: 0, minhas_revisao: "0", equipe: 0, equipe_exclusoes: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
   let atualizarPainelAberto;
 
@@ -61,7 +61,7 @@
       } : {}),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.erro || "Não foi possível carregar o RH.");
+    if (!response.ok) throw Object.assign(new Error(data.erro || "Não foi possível carregar o RH."), { status: response.status });
     return data;
   }
 
@@ -180,7 +180,7 @@
       const action = manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
-        <header class="rh-heading"><h2>${manage ? "Painel do RH" : "Meu RH"}</h2>
+        <header class="rh-heading"><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>
           <div class="rh-heading-actions">
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
@@ -311,7 +311,10 @@
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
           ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
           ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
-        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${acao === "validar" ? "rh-validar" : acao === principal ? "rh-primary" : ""}">${acao === "validar" ? icon("check") : ""}${escape(tituloAcao(acao, pedido))}</button>`).join("")}</footer>` : ""}`;
+        ${disponiveis.length || manage ? `<footer>
+          ${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${acao === "validar" ? "rh-validar" : acao === principal ? "rh-primary" : ""}">${acao === "validar" ? icon("check") : ""}${escape(tituloAcao(acao, pedido))}</button>`).join("")}
+          ${manage ? '<button type="button" data-rh-do="excluir" class="rh-excluir">Excluir protocolo</button>' : ""}
+        </footer>` : ""}`;
     }
 
     async function abrirPedido(id, focar = true) {
@@ -336,16 +339,16 @@
         }
       } catch (error) {
         if (seq === detalhesEmCurso) mensagemNaTela(error.message);
-        if (seq === detalhesEmCurso && selected?.id !== id) limparSelecao();
+        if (seq === detalhesEmCurso && (error.status === 404 || selected?.id !== id)) limparSelecao();
       }
     }
 
-    function modal(title, content, enviarLabel, onSend) {
+    function modal(title, content, enviarLabel, onSend, destrutivo = false) {
       const dialog = document.createElement("dialog");
       dialog.className = "rh-dialog";
       dialog.setAttribute("aria-label", title);
       dialog.innerHTML = `<form><h3>${escape(title)}</h3>${content}<p class="rh-form-message" role="alert"></p>
-        <footer><button type="button" data-rh-cancel>Cancelar</button><button type="submit" class="rh-primary">${escape(enviarLabel)}</button></footer></form>`;
+        <footer><button type="button" data-rh-cancel ${destrutivo ? "autofocus" : ""}>Cancelar</button><button type="submit" class="${destrutivo ? "rh-excluir" : "rh-primary"}">${escape(enviarLabel)}</button></footer></form>`;
       root.append(dialog);
       const form = dialog.querySelector("form");
       const submit = form.querySelector('[type="submit"]');
@@ -434,6 +437,23 @@
       }
     }
 
+    function excluirPedido() {
+      const pedido = selected;
+      if (view !== "equipe" || !pedido) return;
+      modal("Excluir protocolo",
+        `<p>Excluir <strong>${escape(pedido.protocolo)}</strong> de ${escape(pedido.colaborador)}? O protocolo e seus anexos deixarão de aparecer para o RH e para o colaborador.</p>`,
+        "Confirmar exclusão", async () => {
+          await api(`/solicitacoes/${pedido.id}/excluir`, { versao: pedido.versao });
+          return () => {
+            limparSelecao();
+            mensagemNaTela(`Protocolo ${pedido.protocolo} excluído.`);
+            carregarLista();
+            verificarAvisos();
+            root.querySelector(".rh-heading h2")?.focus();
+          };
+        }, true);
+    }
+
     async function atualizarPedido(acao, button) {
       const pedido = selected;
       if (!pedido?.acoes?.includes(acao) || !Object.hasOwn(actions, acao)) return;
@@ -493,6 +513,7 @@
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
       if (rhDo === "nova") novoPedido(rhSubject);
+      if (rhDo === "excluir") excluirPedido();
       if (rhDo === "pendentes") {
         trocarVisao("equipe", !somentePendentes);
         root.querySelector(".rh-bell")?.focus();
@@ -530,12 +551,14 @@
       const sino = root.querySelector(".rh-bell strong");
       if (sino) sino.textContent = contagem(counts.pendentes);
       const minhasAtualizadas = counts.minhas_revisao !== anteriores.minhas_revisao || counts.minhas > anteriores.minhas;
-      if (view === "equipe" && (counts.pendentes !== anteriores.pendentes || counts.equipe > anteriores.equipe) ||
+      const houveExclusaoNaEquipe = counts.equipe_exclusoes !== anteriores.equipe_exclusoes;
+      if (view === "equipe" && (houveExclusaoNaEquipe || counts.pendentes !== anteriores.pendentes || counts.equipe > anteriores.equipe) ||
           view === "minhas" && minhasAtualizadas ||
           view === "documentos" && counts.documentos > anteriores.documentos) {
         carregarLista();
       }
-      if (view === "minhas" && minhasAtualizadas && selected && !root.querySelector("dialog[open]")) {
+      if ((view === "minhas" && minhasAtualizadas || view === "equipe" && houveExclusaoNaEquipe) &&
+          selected && !root.querySelector("dialog[open]")) {
         abrirPedido(selected.id, false);
       }
     };
