@@ -62,7 +62,19 @@ if(adminTab)show(adminTab.dataset.adminTab);
  uploadForm.onsubmit=async ev=>{ev.preventDefault();submit.disabled=true;try{await request(base,{method:"POST",headers:{"X-Portal":"1"},body:new FormData(uploadForm)});await loadDocs();}catch(err){msg.textContent=err.message;submit.disabled=false;}};
  for(const row of rows){if(!/^\d+$/.test(String(row.id)))continue;const url=base+"/"+row.id,card=document.createElement("article"),name=document.createElement("strong"),meta=document.createElement("p"),download=document.createElement("a"),history=document.createElement("div");card.className="admin-panel";name.textContent=row.nome;meta.textContent=row.categoria+" · "+(row.arquivado?"Arquivado":({sem_validade:"Sem validade",vencido:"Vencido",a_vencer:"A vencer",vigente:"Vigente"}[row.status_validade]||""))+(row.validade?" · "+String(row.validade).slice(0,10):"");download.href=url;download.textContent="Baixar documento";card.append(name,meta,download,button("Versões anteriores",async()=>{history.replaceChildren();try{const versions=await request(url+"/versoes");if(!versions.length)history.textContent="Nenhuma versão anterior.";for(const v of versions){if(!/^\d+$/.test(String(v.id)))continue;const a=document.createElement("a");a.href=url+"/versoes/"+v.id;a.textContent=v.nome+" · "+String(v.substituido_em||"");a.style.display="block";history.append(a);}}catch(err){history.textContent=err.message;}}),history);docs.append(card);}
  }catch(err){msg.textContent=err.message;}};
- nav.append(button("Dados cadastrais",()=>{form.hidden=false;docs.hidden=true;}),button("Documentos",()=>{form.hidden=true;docs.hidden=false;loadDocs();}));
+ const integrations=document.createElement("section");integrations.hidden=true;body.append(integrations);
+ const show=section=>{for(const el of [form,docs,integrations])el.hidden=el!==section;};
+ const loadIntegration=async kind=>{show(integrations);integrations.replaceChildren();const status=document.createElement("p");status.setAttribute("role","status");status.textContent="Carregando...";integrations.append(status);
+ const token=Symbol();integrations.requestToken=token;
+ try{const data=await request("/colaborador/api/prontuarios/"+id+"/integracoes");if(integrations.requestToken!==token)return;const rows=data[kind];if(!Array.isArray(rows)){status.textContent="Consulta não disponível para este perfil ou módulo.";return;}status.textContent=rows.length+" registro(s) vinculado(s)";
+ const date=v=>v?String(v).slice(0,10):"Não informado";
+ for(const row of rows){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";
+ if(kind==="contratos"){title.textContent=row.titulo;detail.textContent="Número: "+(row.numero||"—")+" · Início: "+date(row.inicio)+" · Vencimento: "+(row.vencimento?date(row.vencimento):"Sem validade")+" · "+(row.arquivado_em?"Arquivado":row.vencimento&&date(row.vencimento)<new Date().toISOString().slice(0,10)?"Vencido":"Não arquivado");}
+ else{title.textContent="RH-"+String(row.id).padStart(4,"0")+" · "+row.assunto;detail.textContent="Status: "+row.status+" · Criado: "+date(row.criado_em)+" · Atualizado: "+date(row.atualizado_em);}
+ card.append(title,detail);integrations.append(card);}
+ }catch(err){if(integrations.requestToken===token)status.textContent=err.message;}};
+ nav.append(button("Dados cadastrais",()=>show(form)),button("Documentos",()=>{show(docs);loadDocs();}),button("Contratos",()=>loadIntegration("contratos")),button("Solicitações RH",()=>loadIntegration("rh")));
+
 
  let revisao=p.revisao;
  form.addEventListener("submit",async ev=>{ev.preventDefault();save.disabled=true;status.textContent="Salvando...";
