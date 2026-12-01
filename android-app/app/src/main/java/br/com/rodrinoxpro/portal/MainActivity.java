@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import java.lang.ref.WeakReference;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
@@ -55,6 +56,8 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 7102;
     private static final int MICROPHONE_PERMISSION_REQUEST = 7103;
     private static final int CONTACT_PHONE_REQUEST = 7104;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 7105;
+    private static WeakReference<MainActivity> currentActivity = new WeakReference<>(null);
     private static final String PORTAL_DIALER_ENTRY =
         "(() => {"
         + "if (location.origin !== 'https://rodrinoxpro.com.br' || window.rpAndroidDialerEntry) return;"
@@ -70,6 +73,16 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView webView;
+    private WebView portalView;
+    private WebView phoneView;
+    private boolean appVisible;
+    private boolean sessionCheck;
+    private boolean foregroundLine;
+    private boolean ringingOnLockScreen;
+    private long portalUser;
+    private String pendingSection;
+    private String pendingAnswer;
+    private final Runnable verifySession = this::verifyPortalSession;
     private View messageView;
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
@@ -104,7 +117,15 @@ public class MainActivity extends Activity {
         setContentView(root);
         webphoneAudio = new WebphoneAudioRoute(this);
         hideSystemBars();
+        currentActivity = new WeakReference<>(this);
+        PortalNotifications.channels(this);
         createAndLoadWebView();
+        receiveNotificationIntent(getIntent());
+        if (Build.VERSION.SDK_INT >= 33 && !getPreferences(MODE_PRIVATE).getBoolean("avisos-solicitados", false)
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("avisos-solicitados", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
+        }
     }
 
     private void createAndLoadWebView() {
@@ -116,225 +137,247 @@ public class MainActivity extends Activity {
                 webphonePanel = "(function(panelCss){" + readAsset("webphone-panel.js") + "\n})("
                     + JSONObject.quote(readAsset("webphone-panel.css")) + ");";
             }
-            if (webView != null) {
-                root.removeView(webView);
-                webView.destroy();
+            closePhone();
+            if (portalView != null) {
+                root.removeView(portalView);
+                portalView.destroy();
             }
-            if (messageView != null) {
-                root.removeView(messageView);
-                messageView = null;
-            }
-            webView = new WebView(this);
-            root.addView(webView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            ));
+            hideMessage();
+            portalView = createWebView();
+            webView = portalView;
+            root.addView(portalView, fillWindow());
+            handler.removeCallbacks(loadTimeout);
+            handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
+            portalView.loadUrl(PORTAL_URL);
+        } catch (Throwable error) {
+            showMessage("Falha ao iniciar o aplicativo: " + error.getClass().getSimpleName(), "Tentar novamente");
+        }
+    }
 
-            WebSettings settings = webView.getSettings();
-            settings.setJavaScriptEnabled(true);
-            settings.setDomStorageEnabled(true);
-            settings.setDatabaseEnabled(true);
-            settings.setLoadsImagesAutomatically(true);
-            settings.setJavaScriptCanOpenWindowsAutomatically(false);
-            settings.setSupportMultipleWindows(false);
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(true);
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-            settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0");
+    private FrameLayout.LayoutParams fillWindow() {
+        return new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+    }
 
-            CookieManager cookies = CookieManager.getInstance();
-            cookies.setAcceptCookie(true);
-            cookies.setAcceptThirdPartyCookies(webView, true);
+    private WebView createWebView() {
+        final WebView configured = new WebView(this);
+        WebSettings settings = configured.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0");
 
-            webView.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    Uri uri = request.getUrl();
-                    String scheme = uri.getScheme() == null ? "" : uri.getScheme();
-                    String host = uri.getHost() == null ? "" : uri.getHost();
-                    boolean internalHost = host.equals("rodrinoxpro.com.br")
-                        || host.endsWith(".rodrinoxpro.com.br");
-                    if (request.isForMainFrame()) {
-                        if (isHttpsHost(uri, "rodrinoxpro.com.br")
-                            && PORTAL_DIALER_PATH.equals(uri.getPath())) {
-                            // Keep the portal cookie on the authenticated request that redirects to UserVoz.
-                            openingWebphone = true;
-                            return false;
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(configured, true);
+
+        configured.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+                String host = uri.getHost() == null ? "" : uri.getHost();
+                boolean internalHost = host.equals("rodrinoxpro.com.br")
+                    || host.endsWith(".rodrinoxpro.com.br");
+                if (request.isForMainFrame()) {
+                    if (isHttpsHost(uri, "rodrinoxpro.com.br")
+                        && PORTAL_DIALER_PATH.equals(uri.getPath())) {
+                        // Keep the portal cookie on the authenticated request that redirects to UserVoz.
+                        if (view == portalView) {
+                            openPhone();
+                            return true;
                         }
-                        boolean allowWebphone = isWebphone(uri)
-                            && (openingWebphone || isWebphone(pageUri(view)));
-                        openingWebphone = false;
-                        if (allowWebphone) return false;
-                        if (isWebphone(uri)) return true;
-                    } else if (isHttpsHost(uri, WEBPHONE_HOST)) {
-                        return false;
+                        openingWebphone = view == phoneView;
+                        return view != phoneView;
                     }
-                    if (scheme.equals("https") && internalHost) return false;
-                    if (scheme.equals("http") || scheme.equals("https")
-                        || scheme.equals("mailto") || scheme.equals("tel")) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                        } catch (ActivityNotFoundException ignored) { }
+                    boolean allowWebphone = view == phoneView && isWebphone(uri)
+                        && (openingWebphone || isWebphone(pageUri(view)));
+                    if (view == phoneView) openingWebphone = false;
+                    if (allowWebphone) return false;
+                    if (isWebphone(uri)) return true;
+                    if (view == phoneView) {
+                        if (isHttpsHost(uri, "rodrinoxpro.com.br")) {
+                            handler.post(() -> { if (view == phoneView) closePhone(); });
+                        }
                         return true;
                     }
+                } else if (isHttpsHost(uri, WEBPHONE_HOST)) {
+                    return false;
+                }
+                if (scheme.equals("https") && internalHost) return false;
+                if (scheme.equals("http") || scheme.equals("https")
+                    || scheme.equals("mailto") || scheme.equals("tel")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (ActivityNotFoundException ignored) { }
                     return true;
                 }
+                return true;
+            }
 
-                @Override
-                public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (view == phoneView) {
                     resetWebphoneDiagnostics();
                     stopWebphoneAudio();
-                    view.getSettings().setMediaPlaybackRequiresUserGesture(!isWebphone(Uri.parse(url)));
+                }
+                view.getSettings().setMediaPlaybackRequiresUserGesture(!isWebphone(Uri.parse(url)));
+                if (view == webView) {
                     handler.removeCallbacks(loadTimeout);
                     handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
                 }
+            }
 
-                @Override
-                public void onPageCommitVisible(WebView view, String url) {
-                    openingWebphone = false;
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                if (view == phoneView) openingWebphone = false;
+                if (view == webView) {
                     handler.removeCallbacks(loadTimeout);
                     hideMessage();
-                    Uri page = Uri.parse(url);
-                    if (isHttpsHost(page, "rodrinoxpro.com.br") && PORTAL_DIALER_PATH.equals(page.getPath())) {
-                        showMessage("O discador não está disponível para esse ramal.",
-                            "Voltar ao portal", MainActivity.this::onBackPressed);
-                    } else {
-                        prepareDialer(view, page);
-                    }
                 }
+                Uri page = Uri.parse(url);
+                if (view == phoneView && !isWebphone(page)) {
+                    closePhone();
+                    if (pendingSection != null && PortalNotifications.PHONE.equals(pendingSection)) pendingSection = null;
+                } else prepareDialer(view, page);
+            }
 
-                @Override
-                public void onPageFinished(WebView view, String url) {
-                    prepareDialer(view, Uri.parse(url));
-                }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                prepareDialer(view, Uri.parse(url));
+            }
 
-                @Override
-                public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                    if (request.isForMainFrame()) {
-                        handler.removeCallbacks(loadTimeout);
-                        showMessage("Não foi possível carregar o portal. Confira a internet e tente novamente.", "Tentar novamente");
-                    }
-                }
-
-                @Override
-                public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
-                    if (request.isForMainFrame() && response.getStatusCode() >= 500) {
-                        handler.removeCallbacks(loadTimeout);
-                        showMessage("O servidor do portal respondeu com erro (" + response.getStatusCode() + "). Tente novamente mais tarde.", "Tentar novamente");
-                    }
-                }
-
-                @Override
-                public void onReceivedSslError(WebView view, SslErrorHandler sslHandler, SslError error) {
-                    sslHandler.cancel();
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && view == webView) {
                     handler.removeCallbacks(loadTimeout);
-                    showMessage("Não foi possível validar a conexão segura com o portal. Atualize o Android System WebView e tente novamente.", "Tentar novamente");
+                    showMessage("Não foi possível carregar o portal. Confira a internet e tente novamente.", "Tentar novamente");
                 }
+            }
 
-                @Override
-                public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (view == webView && request.isForMainFrame() && response.getStatusCode() >= 500) {
                     handler.removeCallbacks(loadTimeout);
-                    stopWebphoneAudio();
+                    showMessage("O servidor do portal respondeu com erro (" + response.getStatusCode() + "). Tente novamente mais tarde.", "Tentar novamente");
+                }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler sslHandler, SslError error) {
+                sslHandler.cancel();
+                if (view == phoneView && view != webView) { closePhone(); return; }
+                handler.removeCallbacks(loadTimeout);
+                showMessage("Não foi possível validar a conexão segura com o portal. Atualize o Android System WebView e tente novamente.", "Tentar novamente");
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view == phoneView) {
+                    closePhone();
+                } else if (view == portalView) {
+                    handler.removeCallbacks(loadTimeout);
                     root.removeView(view);
                     view.destroy();
-                    webView = null;
+                    portalView = null;
+                    if (view == webView) webView = null;
                     showMessage("O componente de navegação do Android foi encerrado. Toque para reiniciar o aplicativo.", "Reiniciar");
-                    return true;
                 }
-            });
+                return true;
+            }
+        });
 
-            webView.setWebChromeClient(new WebChromeClient() {
-                @Override
-                public boolean onConsoleMessage(ConsoleMessage message) {
-                    Uri source = message.sourceId() == null ? Uri.EMPTY : Uri.parse(message.sourceId());
-                    if (!isHttpsHost(source, WEBPHONE_HOST) || !WEBPHONE_SCRIPT_PATH.equals(source.getPath())) {
-                        return super.onConsoleMessage(message);
+        configured.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage message) {
+                Uri source = message.sourceId() == null ? Uri.EMPTY : Uri.parse(message.sourceId());
+                if (!isHttpsHost(source, WEBPHONE_HOST) || !WEBPHONE_SCRIPT_PATH.equals(source.getPath())) {
+                    return super.onConsoleMessage(message);
+                }
+                if (configured != webView || !canGrantMicrophone(source)) return true;
+                String text = message.message();
+                if (text.startsWith("Falha na transferência (REFER):")) {
+                    evaluateInDialer("window.rpAndroidTransferFailed?.();");
+                } else if (text.endsWith("Inviter.invite")) {
+                    handler.removeCallbacks(showWebphoneFailure);
+                    webphoneDiagnostics.beginOutgoingCall();
+                } else if (webphoneDiagnostics.observe(text)) {
+                    handler.removeCallbacks(showWebphoneFailure);
+                    handler.postDelayed(showWebphoneFailure, 450L);
+                }
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    Uri origin = request.getOrigin();
+                    boolean webphoneOrigin = isHttpsHost(origin, WEBPHONE_HOST);
+                    if (configured != webView || !canGrantMicrophone(origin)) {
+                        request.deny();
+                        return;
                     }
-                    if (!canGrantMicrophone(source)) return true;
-                    String text = message.message();
-                    if (text.startsWith("Falha na transferência (REFER):")) {
-                        evaluateInDialer("window.rpAndroidTransferFailed?.();");
-                    } else if (text.endsWith("Inviter.invite")) {
-                        handler.removeCallbacks(showWebphoneFailure);
-                        webphoneDiagnostics.beginOutgoingCall();
-                    } else if (webphoneDiagnostics.observe(text)) {
-                        handler.removeCallbacks(showWebphoneFailure);
-                        handler.postDelayed(showWebphoneFailure, 450L);
+                    boolean audioRequested = false;
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audioRequested = true;
+                        else if (!webphoneOrigin) { request.deny(); return; }
                     }
-                    return true;
-                }
-
-                @Override
-                public void onPermissionRequest(PermissionRequest request) {
-                    runOnUiThread(() -> {
-                        Uri origin = request.getOrigin();
-                        boolean webphoneOrigin = isHttpsHost(origin, WEBPHONE_HOST);
-                        if (!canGrantMicrophone(origin)) {
-                            request.deny();
-                            return;
-                        }
-                        boolean audioRequested = false;
-                        for (String resource : request.getResources()) {
-                            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audioRequested = true;
-                            else if (!webphoneOrigin) { request.deny(); return; }
-                        }
-                        if (!audioRequested) { request.deny(); return; }
-                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                        } else {
-                            if (pendingMicrophoneRequest != null) pendingMicrophoneRequest.deny();
-                            pendingMicrophoneRequest = request;
-                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION_REQUEST);
-                        }
-                    });
-                }
-
-                @Override
-                public void onPermissionRequestCanceled(PermissionRequest request) {
-                    runOnUiThread(() -> {
-                        if (pendingMicrophoneRequest == request) pendingMicrophoneRequest = null;
-                    });
-                }
-
-                @Override
-                public void onProgressChanged(WebView view, int newProgress) {
-                    if (progress != null) {
-                        progress.setProgress(newProgress);
-                        progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+                    if (!audioRequested) { request.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    } else {
+                        if (pendingMicrophoneRequest != null) pendingMicrophoneRequest.deny();
+                        pendingMicrophoneRequest = request;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION_REQUEST);
                     }
-                }
+                });
+            }
 
-                @Override
-                public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                    if (filePathCallback != null) filePathCallback.onReceiveValue(null);
-                    filePathCallback = callback;
-                    try {
-                        startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
-                        return true;
-                    } catch (Exception ex) {
-                        filePathCallback = null;
-                        Toast.makeText(MainActivity.this, "Não foi possível abrir os arquivos.", Toast.LENGTH_SHORT).show();
-                        return false;
-                    }
-                }
-            });
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (pendingMicrophoneRequest == request) pendingMicrophoneRequest = null;
+                });
+            }
 
-            webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                if (configured == webView && progress != null) {
+                    progress.setProgress(newProgress);
+                    progress.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (ActivityNotFoundException ignored) {
-                    Toast.makeText(this, "Não há aplicativo disponível para abrir este arquivo.", Toast.LENGTH_SHORT).show();
+                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (Exception ex) {
+                    filePathCallback = null;
+                    Toast.makeText(MainActivity.this, "Não foi possível abrir os arquivos.", Toast.LENGTH_SHORT).show();
+                    return false;
                 }
-            });
+            }
+        });
 
-            handler.removeCallbacks(loadTimeout);
-            handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
-            webView.loadUrl(PORTAL_URL);
-        } catch (Throwable error) {
-            showMessage("Falha ao iniciar o aplicativo: " + error.getClass().getSimpleName()
-                + (error.getMessage() == null ? "" : " — " + error.getMessage()), "Tentar novamente");
-        }
+        configured.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (ActivityNotFoundException ignored) {
+                Toast.makeText(this, "Não há aplicativo disponível para abrir este arquivo.", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        return configured;
     }
 
     private static Uri pageUri(WebView view) {
@@ -352,45 +395,241 @@ public class MainActivity extends Activity {
     }
 
     private void prepareDialer(WebView view, Uri page) {
-        if (view != webView || !page.equals(pageUri(view))) return;
-        if (isWebphone(page)) {
+        if (!page.equals(pageUri(view))) return;
+        if (view == phoneView && isWebphone(page)) {
             view.evaluateJavascript(webphonePanel, null);
             handler.removeCallbacks(refreshWebphoneAudio);
             handler.post(refreshWebphoneAudio);
-        } else if (isHttpsHost(page, "rodrinoxpro.com.br")
+        } else if (view == portalView && isHttpsHost(page, "rodrinoxpro.com.br")
             && page.getPath() != null && page.getPath().startsWith("/colaborador/")) {
             view.evaluateJavascript(PORTAL_DIALER_ENTRY, null);
+            handlePortalSection();
+            verifyPortalSession();
+        }
+    }
+
+    private void verifyPortalSession() {
+        handler.removeCallbacks(verifySession);
+        if (isFinishing() || isDestroyed() || portalView == null || sessionCheck) return;
+        String cookie = CookieManager.getInstance().getCookie(PortalRequest.API);
+        if (cookie == null || cookie.isEmpty()) {
+            if (portalUser > 0) signOutNative();
+            return;
+        }
+        sessionCheck = true;
+        directoryExecutor.execute(() -> {
+            long owner = -1;
+            Boolean canReceive = null;
+            try {
+                owner = ((JSONObject) PortalRequest.json("eu", cookie, null)).getLong("id");
+                canReceive = ((JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null))
+                    .optBoolean("webphoneDisponivel");
+            } catch (IOException error) {
+                if ("Portal respondeu 401".equals(error.getMessage())) owner = 0;
+            } catch (Exception ignored) {}
+            final long checkedUser = owner;
+            final Boolean activeRamal = canReceive;
+            handler.post(() -> {
+                sessionCheck = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (!cookie.equals(CookieManager.getInstance().getCookie(PortalRequest.API))) {
+                    verifyPortalSession();
+                    return;
+                }
+                if (checkedUser == 0) signOutNative();
+                else if (checkedUser > 0) {
+                    if (portalUser != checkedUser) {
+                        if (portalUser != 0) closePhone();
+                        portalUser = checkedUser;
+                        CookieManager.getInstance().flush();
+                        InboxNotificationsWorker.schedule(this);
+                        InboxNotificationsWorker.refresh(this);
+                    }
+                    if (Boolean.TRUE.equals(activeRamal)) {
+                        if (phoneView == null && appVisible) preparePhone();
+                        if (PortalNotifications.PHONE.equals(pendingSection)) openPhone();
+                    } else if (Boolean.FALSE.equals(activeRamal)) closePhone();
+                    handlePortalSection();
+                }
+                if (portalUser > 0) handler.postDelayed(verifySession, 90000L);
+            });
+        });
+    }
+
+    private void signOutNative() {
+        if (portalUser > 0) InboxNotificationsWorker.signOut(this);
+        portalUser = 0;
+        pendingSection = null;
+        closePhone();
+    }
+
+    private void preparePhone() {
+        if (phoneView != null || portalView == null) return;
+        phoneView = createWebView();
+        phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        root.addView(phoneView, 0, fillWindow());
+        openingWebphone = true;
+        phoneView.loadUrl(PortalRequest.ORIGIN + PORTAL_DIALER_PATH);
+    }
+
+    private void openPhone() {
+        preparePhone();
+        if (phoneView == null) return;
+        hideMessage();
+        webView = phoneView;
+        phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        phoneView.bringToFront();
+        phoneView.requestFocus();
+        pendingSection = null;
+    }
+
+    private void showPortal() {
+        if (portalView == null) return;
+        clearCallScreen();
+        hideMessage();
+        if (phoneView != null) phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        webView = portalView;
+        portalView.bringToFront();
+        portalView.requestFocus();
+    }
+
+    private void closePhone() {
+        stopWebphoneAudio();
+        PortalNotifications.endCall(this);
+        clearCallScreen();
+        if (foregroundLine) stopService(new Intent(this, WebphoneForegroundService.class));
+        foregroundLine = false;
+        openingWebphone = false;
+        pendingAnswer = null;
+        if (phoneView == null) return;
+        WebView old = phoneView;
+        phoneView = null;
+        if (webView == old) showPortal();
+        root.removeView(old);
+        old.destroy();
+    }
+
+    private void keepLineAwake() {
+        if (!appVisible || foregroundLine || !PortalNotifications.permitted(this)) return;
+        Intent service = new Intent(this, WebphoneForegroundService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            foregroundLine = true;
+        } catch (IllegalStateException | SecurityException ignored) {
+            // Alguns fabricantes podem impedir o início do serviço quando o app perde o foco.
         }
     }
 
     private void refreshWebphoneAudio() {
-        WebView current = webView;
+        WebView current = phoneView;
         if (isDestroyed() || !isWebphone(pageUri(current))) return;
         current.evaluateJavascript(
             "location.origin === 'https://suite.uservoz.com.br' "
             + "&& location.pathname === '/suite/softphone_web.php' "
-            + "&& window.rpAndroidDialerState ? window.rpAndroidDialerState() : 0",
+            + "&& window.rpAndroidDialerState ? window.rpAndroidDialerState() : null",
             state -> {
-                if (current != webView || isDestroyed() || !isWebphone(pageUri(current))) return;
+                if (current != phoneView || isDestroyed() || !isWebphone(pageUri(current))) return;
                 updateDialerState(state);
                 handler.removeCallbacks(refreshWebphoneAudio);
-                handler.postDelayed(refreshWebphoneAudio, 275L);
+                handler.postDelayed(refreshWebphoneAudio, appVisible ? 275L : 900L);
             });
     }
 
     private void updateDialerState(String state) {
-        int value = 0;
-        if (state != null && state.matches("[0-9]{1,2}")) value = Integer.parseInt(state);
-        int route = value % 4;
-        webphoneAudio.select(route <= 2 ? route : 0);
-        int action = value / 4;
-        if (action == 1 && route == 0) pickPhoneContact();
-        else if (action == 2 || (action == 3 && route != 0)) showExtensions(action == 3);
+        if (state == null || !state.startsWith("{")) return;
+        try {
+            JSONObject status = new JSONObject(state);
+            int route = status.optInt("route");
+            webphoneAudio.select(route >= 0 && route <= 2 ? route : 0);
+            if (status.optBoolean("online")) keepLineAwake();
+            if (status.optBoolean("ringing")) {
+                PortalNotifications.incoming(this, status.optString("caller"));
+                if (pendingAnswer != null && PortalNotifications.isRingingKey(pendingAnswer) && appVisible) {
+                    pendingAnswer = null;
+                    openPhone();
+                    evaluateInDialer("window.rpAndroidAnswer?.();");
+                }
+            } else {
+                PortalNotifications.endCall(this);
+                clearCallScreen();
+            }
+            int action = status.optInt("action");
+            if (webView != phoneView || ringingOnLockScreen) return;
+            if (action == 1 && route == 0) pickPhoneContact();
+            else if (action == 2 || (action == 3 && route != 0)) showExtensions(action == 3);
+            else if (action == 4) showPortal();
+        } catch (JSONException ignored) {}
+    }
+
+    static void declineCurrentRamal() {
+        MainActivity activity = currentActivity.get();
+        if (activity != null && !activity.isDestroyed()) {
+            activity.handler.post(() -> {
+                activity.evaluateInDialer("window.rpAndroidDecline?.();");
+            });
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        receiveNotificationIntent(intent);
+    }
+
+    private void receiveNotificationIntent(Intent intent) {
+        String section = intent == null ? null : intent.getStringExtra(PortalNotifications.PORTAL_SECTION);
+        if (section == null) return;
+        pendingSection = PortalNotifications.section(section);
+        if (pendingSection == null) return;
+        String key = intent.getStringExtra(PortalNotifications.ANSWER_KEY);
+        if (PortalNotifications.isRingingKey(key)) pendingAnswer = key;
+        if (PortalNotifications.PHONE.equals(pendingSection)) {
+            String wakeKey = intent.getStringExtra(PortalNotifications.SHOW_CALL);
+            if (Build.VERSION.SDK_INT >= 27 && PortalNotifications.isRingingKey(wakeKey)) {
+                ringingOnLockScreen = true;
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+            }
+            if (portalUser > 0 || phoneView != null) openPhone();
+        } else {
+            showPortal();
+            handlePortalSection();
+        }
+    }
+
+    private void clearCallScreen() {
+        if (Build.VERSION.SDK_INT >= 27 && ringingOnLockScreen) {
+            ringingOnLockScreen = false;
+            setTurnScreenOn(false);
+            setShowWhenLocked(false);
+        }
+    }
+
+    private void handlePortalSection() {
+        if (pendingSection == null || portalView == null || PortalNotifications.PHONE.equals(pendingSection)) return;
+        Uri page = pageUri(portalView);
+        if (!isHttpsHost(page, "rodrinoxpro.com.br") || page.getPath() == null) return;
+        if (!page.getPath().startsWith("/colaborador/oficial")) {
+            if (portalUser > 0 && !"/colaborador/oficial/".equals(page.getPath())) {
+                portalView.loadUrl(PortalRequest.ORIGIN + "/colaborador/oficial/");
+            }
+            return;
+        }
+        String label = PortalNotifications.MAIL.equals(pendingSection) ? "Minha caixa de e-mails"
+            : PortalNotifications.ATTENDANCE.equals(pendingSection) ? "Central de Atendimento" : "Chat Interno";
+        String section = pendingSection;
+        portalView.evaluateJavascript(
+            "(() => { const n=" + JSONObject.quote(label) + "; const e=[...document.querySelectorAll('button,a')].find(x=>x.textContent.trim().toLocaleLowerCase('pt-BR').includes(n.toLocaleLowerCase('pt-BR'))); if (!e) return false; e.click(); return true; })()",
+            clicked -> {
+                if (section.equals(pendingSection) && "true".equals(clicked)) pendingSection = null;
+            });
     }
 
     private void evaluateInDialer(String command) {
-        if (!isWebphone(pageUri(webView))) return;
-        webView.evaluateJavascript(
+        if (!isWebphone(pageUri(phoneView))) return;
+        phoneView.evaluateJavascript(
             "if (location.origin === 'https://suite.uservoz.com.br' "
             + "&& location.pathname === '/suite/softphone_web.php') { " + command + " }",
             null);
@@ -643,27 +882,36 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
-        if (webView != null) webView.onResume();
+        appVisible = true;
+        if (portalView != null) portalView.onResume();
+        if (phoneView != null) phoneView.onResume();
+        if (portalUser > 0) InboxNotificationsWorker.refresh(this);
+        verifyPortalSession();
     }
 
     @Override
     protected void onPause() {
-        if (webView != null) webView.onPause();
+        appVisible = false;
+        if (portalView != null) portalView.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(loadTimeout);
+        handler.removeCallbacks(verifySession);
+        if (currentActivity.get() == this) currentActivity = new WeakReference<>(null);
+        closePhone();
         directoryExecutor.shutdownNow();
         resetWebphoneDiagnostics();
         stopWebphoneAudio();
         if (pendingMicrophoneRequest != null) { pendingMicrophoneRequest.deny(); pendingMicrophoneRequest = null; }
         if (filePathCallback != null) filePathCallback.onReceiveValue(null);
-        if (webView != null) {
-            webView.destroy();
-            webView = null;
+        if (portalView != null) {
+            portalView.destroy();
+            portalView = null;
         }
+        webView = null;
         super.onDestroy();
     }
 }

@@ -119,7 +119,7 @@
     for (const digit of digits) digit.disabled = busy && !active;
     if (returning && !busy) {
       returning = false;
-      history.back();
+      nextAction = 4;
     }
   }
 
@@ -210,13 +210,13 @@
   });
   pick("back").addEventListener("click", () => {
     const { busy, ringing } = readState();
-    if (!busy) return history.back();
+    if (!busy) { nextAction = 4; return; }
     if (!confirm("Encerrar a chamada e voltar ao portal?")) return;
     const action = control(ringing ? "btnReject" : "btnHangup");
     if (action) {
       returning = true;
       action.click();
-    } else history.back();
+    } else nextAction = 4;
   });
   document.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -230,7 +230,13 @@
   });
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
   window.rpAndroidDialerState = () => {
-    const result = window.rpAndroidAudioRoute() + 4 * nextAction;
+    const { phone, ringing, state } = readState();
+    const caller = phone?.incomingSession?.remoteIdentity?.uri?.user || "";
+    const result = {
+      route: window.rpAndroidAudioRoute(), action: nextAction, ringing,
+      online: Boolean(phone?.registerer && ["disponivel", "iniciando", "emChamada", "cancelando"].includes(state)),
+      caller: String(caller).slice(0, 64),
+    };
     nextAction = 0;
     return result;
   };
@@ -257,6 +263,8 @@
       refresh();
     }
   };
+  window.rpAndroidAnswer = () => { if (readState().ringing) control("btnAnswer")?.click(); };
+  window.rpAndroidDecline = () => { if (readState().ringing) control("btnReject")?.click(); };
   window.rpAndroidTransferFailed = () => feedback("A central não concluiu a transferência.");
   refresh();
   setInterval(refresh, 240);
