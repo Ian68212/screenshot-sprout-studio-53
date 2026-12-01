@@ -11,13 +11,23 @@ function init(){return schema??=(async()=>{
  await q("CREATE TABLE IF NOT EXISTS rp_prontuarios (usuario_id INT NOT NULL PRIMARY KEY, dados JSON NOT NULL, revisao INT UNSIGNED NOT NULL DEFAULT 1, atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
  await q("CREATE TABLE IF NOT EXISTS rp_prontuario_permissoes (usuario_id INT NOT NULL PRIMARY KEY, visualizar BOOLEAN NOT NULL DEFAULT FALSE, editar BOOLEAN NOT NULL DEFAULT FALSE)");
 })().catch(e=>{schema=null;throw e;});}
+const scopes=["cadastro","documentos","integracoes","sst","trabalhista","checklist","banco","aso","desenvolvimento","linha-do-tempo","alertas"];
+let scopeSchema;
+function initScopes(){return scopeSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_escopos (usuario_id INT NOT NULL, escopo VARCHAR(40) NOT NULL, visualizar BOOLEAN NOT NULL, editar BOOLEAN NOT NULL, PRIMARY KEY(usuario_id,escopo))").catch(e=>{scopeSchema=null;throw e;});}
 router.use(exigir("painel"),wrap(async(req,res,next)=>{
  res.set("Cache-Control","private, no-store");
  await init();
  const admin=req.usuario.perfil==="admin";
  const [p]=admin?[]:await q("SELECT visualizar,editar FROM rp_prontuario_permissoes WHERE usuario_id=?",[req.usuario.id]);
- if(!admin&&!p?.visualizar)return res.sendStatus(403);
- req.prontuarioEditar=admin||!!p?.editar;next();
+ if(admin){req.prontuarioEditar=true;return next();}
+ await initScopes();
+ const parts=req.path.split("/").filter(Boolean),scope=parts.length===1?"cadastro":parts[1];
+ if(!/^[1-9]\d*$/.test(parts[0]||"")||!scopes.includes(scope))return res.sendStatus(403);
+ const [grant]=await q("SELECT visualizar,editar FROM rp_prontuario_escopos WHERE usuario_id=? AND escopo=?",[req.usuario.id,scope]);
+ if(!p?.visualizar||!grant?.visualizar)return res.sendStatus(403);
+ req.prontuarioEditar=!!p.editar&&!!grant.editar;
+ if(!["GET","HEAD"].includes(req.method)&&!req.prontuarioEditar)return res.sendStatus(403);
+ next();
 }));
 const admin=(req,res,next)=>req.usuario.perfil==="admin"?next():res.sendStatus(403);
 const edit=(req,res,next)=>req.prontuarioEditar?next():res.sendStatus(403);
@@ -30,6 +40,14 @@ router.put("/permissoes/:id",admin,wrap(async(req,res)=>{
 }));
 router.get("/permissoes",admin,wrap(async(req,res)=>{
  res.json(await q("SELECT u.id,u.nome,COALESCE(p.visualizar,0) visualizar,COALESCE(p.editar,0) editar FROM usuarios u LEFT JOIN rp_prontuario_permissoes p ON p.usuario_id=u.id ORDER BY u.nome"));
+}));
+router.get("/permissoes/:id/escopos",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initScopes();const rows=await q("SELECT escopo,visualizar,editar FROM rp_prontuario_escopos WHERE usuario_id=?",[id]);res.json(scopes.map(escopo=>({escopo,visualizar:false,editar:false,...rows.find(r=>r.escopo===escopo),restrito:!["cadastro","documentos","integracoes"].includes(escopo)})));
+}));
+router.put("/permissoes/:id/escopos",admin,wrap(async(req,res)=>{
+ const id=req.params.id,items=req.body?.escopos;if(!/^[1-9]\d*$/.test(id)||!Array.isArray(items)||items.length!==scopes.length||new Set(items.map(x=>x?.escopo)).size!==scopes.length||items.some(x=>!scopes.includes(x?.escopo)||typeof x.visualizar!=="boolean"||typeof x.editar!=="boolean"||(x.editar&&!x.visualizar)||(!["cadastro","documentos","integracoes"].includes(x.escopo)&&(x.visualizar||x.editar))))return res.sendStatus(400);
+ await initScopes();const ok=await transaction(async run=>{if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;await run("DELETE FROM rp_prontuario_escopos WHERE usuario_id=?",[id]);for(const x of items)await run("INSERT INTO rp_prontuario_escopos VALUES(?,?,?,?)",[id,x.escopo,x.visualizar,x.editar]);await run("INSERT INTO rp_prontuario_permissoes VALUES(?,?,?) ON DUPLICATE KEY UPDATE visualizar=VALUES(visualizar),editar=VALUES(editar)",[id,items.some(x=>x.visualizar),items.some(x=>x.editar)]);await auditar(req.usuario.id,"prontuario_escopos_atualizados",id,req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
 }));
 router.get("/:id/integracoes",wrap(async(req,res)=>{
  const id=req.params.id;
