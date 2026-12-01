@@ -81,6 +81,19 @@ if(adminTab)show(adminTab.dataset.adminTab);
  }catch(err){if(integrations.requestToken===token)status.textContent=err.message;}};
  nav.append(button("Dados cadastrais",()=>show(form)),button("Documentos",()=>{show(docs);loadDocs();}),button("Contratos",()=>loadIntegration("contratos")),button("Solicitações RH",()=>loadIntegration("rh")));
  nav.append(button("Segurança do Trabalho",()=>loadSst(false)),button("Treinamentos",()=>loadSst(true)));
+ const laborLabels={salario:"Salários",beneficio:"Benefícios",ferias:"Férias",afastamento:"Afastamentos",cargo:"Cargos e transferências",admissao:"Admissão",desligamento:"Desligamento"};
+ const loadLabor=async kind=>{show(integrations);integrations.replaceChildren();const token=Symbol();integrations.requestToken=token;const msg=document.createElement("p");msg.setAttribute("role","status");msg.textContent="Carregando...";integrations.append(msg);
+ const url="/colaborador/api/prontuarios/"+id+"/trabalhista";
+ try{const rows=await request(url);if(integrations.requestToken!==token)return;msg.textContent=laborLabels[kind];const f=document.createElement("form");f.style.cssText="display:grid;gap:10px;margin:12px 0";
+ const field=(label,type,required)=>{const l=document.createElement("label"),i=document.createElement("input");l.textContent=label;i.type=type;i.required=required;i.style.cssText="display:block;width:100%;box-sizing:border-box;padding:8px";l.append(i);f.append(l);return i;};
+ const start=field("Data de início","date",true),end=field("Data de término (opcional)","date",false),amount=["salario","beneficio"].includes(kind)?field("Valor em reais","number",kind==="salario"):null;if(amount){amount.min="0";amount.step="0.01";}
+ const desc=field("Descrição do registro","text",true);desc.maxLength=300;const save=document.createElement("button");save.textContent="Adicionar ao histórico";f.append(save);integrations.append(f);
+ f.onsubmit=async ev=>{ev.preventDefault();save.disabled=true;try{await request(url,{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({tipo:kind,inicio:start.value,fim:end.value||null,valor:amount?.value||null,descricao:desc.value})});if(integrations.requestToken===token)await loadLabor(kind);}catch(err){msg.textContent=err.message;save.disabled=false;}};
+ const selected=rows.filter(r=>r.tipo===kind);if(!selected.length){const p=document.createElement("p");p.textContent="Nenhum registro cadastrado.";integrations.append(p);}
+ for(const r of selected){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";title.textContent=r.descricao;detail.textContent=String(r.inicio).slice(0,10)+(r.fim?" até "+String(r.fim).slice(0,10):"")+(r.valor!=null?" · "+Number(r.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"");card.append(title,detail);integrations.append(card);}
+ }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
+ for(const [kind,label] of Object.entries(laborLabels))nav.append(button(label,()=>loadLabor(kind)));
+
 
 
 
