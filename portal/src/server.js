@@ -10,7 +10,8 @@ import { googleDriveRouter } from "./google-drive-oauth.js";
 import { uploadDriveFile, readDriveFile, deleteDriveFile } from "./drive-storage.js";
 import chatInternoRouter from "./chat-interno.js";
 import pushNotificacoesRouter from "./push-notificacoes.js";
-import uservozRamaisRouter, { abrirMeuWebphone, consultarMeuRamal } from "./uservoz-ramais.js";
+import uservozRamaisRouter, { abrirMeuWebphone, assinarMeuRamal, consultarMeuRamal, limitarAssinaturaSip } from "./uservoz-ramais.js";
+import { SERVIDOR_SIP } from "./uservoz-sip.js";
 import gestaoArquivosRouter from "./gestao-arquivos.js";
 import { accessProfilesRouter } from "./access-profiles.js";
 import atendimentoRodrinoxRouter, { atribuirAtendimento, classificarChamadosCorporativos, reservarAtendimentoCorporativo } from "./atendimento-rodrinox.js";
@@ -102,6 +103,7 @@ app.set("trust proxy", 1);
 const portalSecurity = helmet({ contentSecurityPolicy: { directives: { "script-src": ["'self'"] } } });
 const telefoniaSecurity = helmet({ contentSecurityPolicy: { directives: {
   "script-src": ["'self'"],
+  "connect-src": ["'self'", SERVIDOR_SIP],
   "frame-src": ["'self'", "https://uservoz.com.br", "https://*.uservoz.com.br"],
   "img-src": ["'self'", "data:", "https:"],
 } } });
@@ -320,6 +322,7 @@ r.use("/api/propostas-comerciais", propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
 r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
 r.get("/api/telefonia/meu-ramal", exigir("painel"), wrap(consultarMeuRamal));
+r.post("/api/telefonia/assinar", exigir("painel"), limitarAssinaturaSip, wrap(assinarMeuRamal));
 r.get("/api/telefonia/discador", (req, res, next) => {
   if (req.get("Sec-Fetch-Dest") !== "document") return next();
   res.set("Cache-Control", "no-store");

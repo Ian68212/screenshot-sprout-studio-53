@@ -26,6 +26,7 @@
           <summary aria-label="Opções da telefonia">⋮</summary>
           <div class="telefonia-menu">
             <button type="button" data-voltar-portal>Voltar ao portal</button>
+            <button type="button" data-ativar-uservoz hidden>Usar Webphone da UserVoz</button>
             <a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
           </div>
         </details>
@@ -39,6 +40,7 @@
         </div>
         <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
           <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
+          <div data-discador-fixo hidden></div>
           <div class="telefonia-teclado" data-webphone-embutido hidden>
             <p data-webphone-recolhido hidden>Para abrir o teclado, clique no telefone verde abaixo.</p>
           </div>
@@ -55,6 +57,9 @@
   const status = painel.querySelector(".telefonia-status");
   const opcoes = status.querySelector(".telefonia-opcoes");
   const dicaRecolhido = status.querySelector("[data-webphone-recolhido]");
+  const tecladoFixo = status.querySelector("[data-discador-fixo]");
+  const tecladoUserVoz = status.querySelector("[data-webphone-embutido]");
+  const ativarUserVoz = status.querySelector("[data-ativar-uservoz]");
   status.querySelector("[data-voltar-portal]").addEventListener("click", () => fechar());
   const botoes = [atalho, cadastro].filter(Boolean);
   let frame;
@@ -63,6 +68,21 @@
   let consulta;
   let webphone;
   let origemWebphone;
+  let discador;
+  let origemAlternativa;
+
+  ativarUserVoz.addEventListener("click", async () => {
+    if (!discador || !origemAlternativa) return;
+    const atual = discador;
+    ativarUserVoz.disabled = true;
+    await atual.componente?.parar();
+    if (discador === atual) {
+      atual.alternativo = true;
+      mostrarWebphone(origemAlternativa);
+      opcoes.open = false;
+    }
+    ativarUserVoz.disabled = false;
+  });
 
   function fechar(restaurar = true) {
     if (!aberto) return;
@@ -98,6 +118,52 @@
     status.querySelector("[data-webphone-embutido]").append(discador);
   }
 
+  function mostrarWebphone(origem) {
+    tecladoFixo.hidden = true;
+    tecladoUserVoz.hidden = !origem;
+    ativarUserVoz.hidden = true;
+    montarWebphone(origem);
+    for (const link of status.querySelectorAll("[data-webphone]")) link.hidden = !origem;
+  }
+
+  function mostrarDiscador(configuracao, origem, ramais) {
+    origemAlternativa = origem;
+    if (!configuracao || !window.WebSocket || !window.RTCPeerConnection) {
+      discador?.componente?.parar();
+      discador = null;
+      mostrarWebphone(origem);
+      return;
+    }
+    if (discador?.login === configuracao.login) {
+      if (discador.alternativo) mostrarWebphone(origem);
+      else {
+        tecladoFixo.hidden = false;
+        ativarUserVoz.hidden = !discador.componente;
+        discador.componente?.atualizarRamais(ramais);
+      }
+      return;
+    }
+    discador?.componente?.parar();
+    const atual = { login: configuracao.login };
+    discador = atual;
+    montarWebphone(null);
+    tecladoUserVoz.hidden = true;
+    tecladoFixo.hidden = false;
+    tecladoFixo.textContent = "Carregando discador…";
+    for (const link of status.querySelectorAll("[data-webphone]")) link.hidden = true;
+    const exibirAlternativa = () => {
+      if (discador !== atual) return;
+      atual.alternativo = true;
+      mostrarWebphone(origem);
+    };
+    import("./telefonia-discador.js?v=fixo-20261201").then(async ({ montarDiscadorFixo }) => {
+      if (discador !== atual) return;
+      atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais);
+      ativarUserVoz.hidden = !origem;
+      if (!await atual.componente.conectar()) exibirAlternativa();
+    }).catch(exibirAlternativa);
+  }
+
   window.addEventListener("message", evento => {
     if (!webphone || evento.source !== webphone.contentWindow || evento.origin !== origemWebphone) return;
     let altura;
@@ -114,26 +180,22 @@
     consulta = requisicao;
     const saida = status.querySelector(".telefonia-ramal [role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
-    const links = status.querySelectorAll("[data-webphone]");
     const rotulo = status.querySelector("[data-ramal-label]");
-    const teclado = status.querySelector("[data-webphone-embutido]");
     const painelTeclado = status.querySelector("[data-painel-teclado]");
     const listaRamais = status.querySelector("[data-lista-ramais]");
     listaRamais.hidden = true;
     painelTeclado.hidden = true;
     rotulo.hidden = true;
     aviso.textContent = "";
-    for (const link of links) link.hidden = true;
     saida.textContent = "Consultando seu ramal…";
     try {
-      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: requisicao.signal });
+      const testeFixo = new URLSearchParams(location.search).get("discador") === "fixo";
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal" + (testeFixo ? "?discador=fixo" : ""), { signal: requisicao.signal });
       if (!resposta.ok) throw new Error();
-      const { ramal, webphoneDisponivel, webphoneOrigem, ramais = [] } = await resposta.json();
+      const { ramal, webphoneDisponivel, webphoneOrigem, discadorFixo, ramais = [] } = await resposta.json();
       if (requisicao.signal.aborted) return;
-      montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
-      for (const link of links) link.hidden = !webphoneDisponivel;
-      teclado.hidden = !webphoneDisponivel;
-      painelTeclado.hidden = !webphoneDisponivel;
+      mostrarDiscador(discadorFixo, webphoneDisponivel ? webphoneOrigem : null, ramais);
+      painelTeclado.hidden = !webphoneDisponivel && !discadorFixo;
       const busca = listaRamais.querySelector("input");
       const feedback = listaRamais.querySelector("[data-ramais-feedback]");
       const normalizar = texto => texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
@@ -152,8 +214,15 @@
           const title=document.createElement("strong");title.textContent=nome;
           const sub=document.createElement("small");sub.textContent=(cargo?cargo+" · ":"")+"Ramal "+numero+(String(numero)===String(ramal)?" · Você":"");
           info.append(title,sub);
-          const btn=document.createElement("button");btn.type="button";btn.className="telefonia-copiar";btn.textContent="Copiar "+numero;btn.title="Copiar número para o discador";
-          btn.onclick=async()=>{try{await navigator.clipboard.writeText(String(numero));feedback.textContent="Ramal "+numero+" copiado. Cole no discador.";}catch{feedback.textContent="Digite "+numero+" no discador."; }};
+          const btn=document.createElement("button");btn.type="button";btn.className="telefonia-copiar";btn.textContent="Usar "+numero;btn.title="Usar número no discador";
+          btn.onclick=async()=>{
+            if (discador?.componente && !discador.alternativo) {
+              discador.componente.selecionar(String(numero));
+              return;
+            }
+            try { await navigator.clipboard.writeText(String(numero)); feedback.textContent = "Ramal " + numero + " copiado. Cole no discador."; }
+            catch { feedback.textContent = "Digite " + numero + " no discador."; }
+          };
           item.append(avatar,info,btn);return item;
         }));
         feedback.textContent = filtrados.length ? "" : "Nenhum ramal encontrado.";

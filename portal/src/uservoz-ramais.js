@@ -1,8 +1,10 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
+import { DOMINIO_SIP, SERVIDOR_SIP, respostaDigestSip } from "./uservoz-sip.js";
 
 const router = Router();
 router.use(exigir("admin.usuarios"), (_req, res, next) => {
@@ -53,13 +55,13 @@ function contextoWebphone(numero, usuarioSip) {
   return ["webphone", numero, usuarioSip];
 }
 
-function lerLinkWebphone(ramal, chave) {
-  if (!ramal.link_webphone_cifrado || !chave) return "";
+function lerCredencial(credencial, chave, identificadores) {
+  if (!credencial || !chave) return "";
   try {
-    const bytes = Buffer.from(ramal.link_webphone_cifrado, "base64");
+    const bytes = Buffer.from(credencial, "base64");
     const decipher = createDecipheriv("aes-256-gcm", chave, bytes.subarray(0, 12));
     decipher.setAuthTag(bytes.subarray(12, 28));
-    decipher.setAAD(Buffer.from(JSON.stringify(contextoWebphone(ramal.numero, ramal.usuario_sip))));
+    decipher.setAAD(Buffer.from(JSON.stringify(identificadores)));
     return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
   } catch {
     return "";
@@ -157,7 +159,7 @@ router.put("/:numero", async (req, res, next) => {
 async function ramalAtivo(usuarioId) {
   await prepararTabela();
   const [ramal] = await q(
-    `SELECT r.numero, r.usuario_sip, r.link_webphone_cifrado
+    `SELECT r.numero, r.usuario_sip, r.link_webphone_cifrado, r.senha_sip_cifrada
      FROM uservoz_ramais r
      JOIN usuarios u ON u.id = r.usuario_id AND u.ativo = 1
      WHERE r.usuario_id = ? AND r.ativo = 1 AND r.senha_sip_cifrada IS NOT NULL`,
@@ -184,16 +186,28 @@ function validarUrlWebphone(valor, usuarioSip) {
 
 function webphoneDoRamal(ramal, chave = chaveTelefonia()) {
   if (!ramal || !/^\d{1,16}$/.test(ramal.numero)) return null;
-  return validarUrlWebphone(lerLinkWebphone(ramal, chave), ramal.usuario_sip)
+  return validarUrlWebphone(lerCredencial(ramal.link_webphone_cifrado, chave, contextoWebphone(ramal.numero, ramal.usuario_sip)), ramal.usuario_sip)
     ?? validarUrlWebphone(process.env[`USERVOZ_WEBPHONE_${ramal.numero}_URL`], ramal.usuario_sip);
+}
+
+function configuracaoDiscadorFixo(ramal, url = webphoneDoRamal(ramal)) {
+  if (process.env.USERVOZ_DISCADOR_FIXO === "0" || url?.hostname !== DOMINIO_SIP ||
+      !/^[a-z0-9_.-]{1,64}$/i.test(ramal.usuario_sip) || !chaveTelefonia()) return null;
+  return { login: ramal.usuario_sip, dominio: DOMINIO_SIP, servidor: SERVIDOR_SIP };
+}
+
+function podeUsarDiscadorFixo(req, teste = true) {
+  return process.env.USERVOZ_DISCADOR_FIXO === "1" ||
+    (req.usuario.perfil === "admin" && teste);
 }
 
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
   const url = webphoneDoRamal(ramal);
+  const discadorFixo = podeUsarDiscadorFixo(req, req.query.discador === "fixo") ? configuracaoDiscadorFixo(ramal, url) : null;
   if (ramal) await ensureProfilePhotoSchema();
   const ramais = ramal ? await q(
-    `SELECT r.numero, u.nome, u.foto_url, c.nome AS cargo
+    `SELECT ${discadorFixo ? "r.usuario_sip AS identificadorSip, " : ""}r.numero, u.nome, u.foto_url, c.nome AS cargo
      FROM uservoz_ramais r
      JOIN usuarios u ON u.id = r.usuario_id
      LEFT JOIN cargos c ON c.id = u.cargo_id
@@ -204,8 +218,25 @@ export async function consultarMeuRamal(req, res) {
     ramal: ramal?.numero ?? null,
     webphoneDisponivel: Boolean(url),
     webphoneOrigem: url?.origin ?? null,
+    discadorFixo,
     ramais,
   });
+}
+
+export const limitarAssinaturaSip = rateLimit({
+  windowMs: 60000, limit: 45, keyGenerator: req => String(req.usuario.id),
+  standardHeaders: true, legacyHeaders: false,
+});
+
+export async function assinarMeuRamal(req, res) {
+  res.set("Cache-Control", "no-store");
+  if (!podeUsarDiscadorFixo(req)) return res.sendStatus(404);
+  const ramal = await ramalAtivo(req.usuario.id);
+  if (!configuracaoDiscadorFixo(ramal)) return res.sendStatus(404);
+  const senha = lerCredencial(ramal.senha_sip_cifrada, chaveTelefonia(), [ramal.numero, ramal.usuario_sip]);
+  const assinatura = respostaDigestSip(req.body, ramal.usuario_sip, senha);
+  if (!assinatura) return res.status(422).json({ erro: "Desafio SIP inválido." });
+  return res.json({ assinatura });
 }
 
 export async function abrirMeuWebphone(req, res) {
