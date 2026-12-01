@@ -67,7 +67,7 @@
 /* Central DigiSac: navegação nativa no celular, sem alterar desktop. */
 .ca-mobile-top,.ca-mobile-bottom{display:none}
 @media(max-width:760px){
- #items.ca-root{position:fixed!important;inset:0!important;z-index:990!important;background:#fff!important;display:flex!important;flex-direction:column!important;padding:0!important;margin:0!important;width:100vw!important;height:100dvh!important;overflow:hidden!important}
+ #items.ca-root{position:fixed!important;inset:66px 0 0!important;z-index:6900!important;background:#fff!important;display:flex!important;flex-direction:column!important;padding:0!important;margin:0!important;width:100vw!important;height:auto!important;overflow:hidden!important}
  .ca-root .ca-head,.ca-root .ca-banner,.ca-root .ca-panel{display:none!important}
  .ca-root .ca-mobile-top{height:64px;min-height:64px;display:flex;align-items:center;gap:14px;background:#314d80;color:white;padding:0 16px;font-size:24px}
  .ca-root .ca-mobile-top strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:22px;font-weight:650}
@@ -105,7 +105,6 @@
 
 /* Ajustes mobile Rodrinox Pro: menu de ações e isolamento dos botões flutuantes. */
 @media(max-width:760px){
- #items.ca-root{z-index:2147483000!important}
  .ca-root .ca-mobile-top{position:relative;z-index:2}
  .ca-root .ca-mobile-menu{position:absolute;top:56px;right:12px;width:min(270px,85vw);background:white;color:#19344e;border-radius:12px;box-shadow:0 12px 36px #0004;border:1px solid #d9e4ed;padding:7px;z-index:30}
  .ca-root .ca-mobile-menu[hidden]{display:none!important}

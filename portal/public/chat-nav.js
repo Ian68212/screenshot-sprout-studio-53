@@ -87,6 +87,7 @@ function setChatOpen(open){
   chatWindow.hidden=!open;
   workspace?.classList.toggle("rp-chat-open",open);
   for(const trigger of chatTriggers)trigger.setAttribute("aria-expanded",String(open));
+  attendanceButton.setAttribute("aria-expanded",String(!open && isAttendanceOpen()));
 }
 
 function closeDrawer(){
@@ -96,6 +97,7 @@ function closeDrawer(){
 function openChatWindow(){
   if(mobile.matches && !workspace){location.assign(chatUrl);return;}
   closeDrawer();
+  document.dispatchEvent(new CustomEvent("rp-portal-module-opening", { detail: "chat" }));
   if(!chatFrame.hasAttribute("src"))chatFrame.src=chatUrl+"?embedded=1";
   setChatOpen(true);
   chatFrame.focus();
@@ -115,9 +117,17 @@ function toggleChatWindow(){
 }
 
 window.addEventListener("rp-open-internal-chat",openChatWindow);
+document.addEventListener("rp-portal-module-opening", event => {
+  if (event.detail !== "chat" && !chatWindow.hidden) closeChatWindow();
+});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!chatWindow.hidden)closeChatWindow();});
 
 function toggleAttendance(){
+  if(!chatWindow.hidden){
+    closeDrawer();
+    closeChatWindow();
+    if(isAttendanceOpen())return;
+  }
   if(isAttendanceOpen()){
     const restore=returnFromAttendance;
     returnFromAttendance=null;
@@ -126,7 +136,7 @@ function toggleAttendance(){
     return;
   }
 
-  const module=document.querySelector('#menu [data-module][aria-current="page"]');
+  const module=sidebar?.querySelector('[data-module][aria-current="page"]');
   const selected=document.querySelector('#menu button.active:not([hidden])');
   returnFromAttendance=module?()=>module.click():selected?()=>selected.click():null;
   const alert=document.getElementById("ca-global-alert");
@@ -144,7 +154,7 @@ dock.addEventListener("click",e=>{
 if(attendanceTab){
   const syncAttendance=()=>{
     const open=isAttendanceOpen();
-    attendanceButton.setAttribute("aria-expanded",String(open));
+    attendanceButton.setAttribute("aria-expanded",String(open && chatWindow.hidden));
     if(!open)returnFromAttendance=null;
   };
   new MutationObserver(syncAttendance).observe(attendanceTab,{attributes:true,attributeFilter:["class"]});
@@ -158,7 +168,7 @@ document.addEventListener("click",e=>{
     toggleChatWindow();
     return;
   }
-  if(e.target.closest('#menu button, #menu a, [data-sidebar-email], [data-open="whatsapp"], .telefonia-atalho, #ca-global-alert')){
+  if(e.target.closest('#menu button, #menu a, #ca-global-alert')){
     closeChatWindow();
   }
 },true);

@@ -275,6 +275,7 @@
   function abrir(botao) {
     if (aberto === botao) return fechar();
     fechar();
+    document.dispatchEvent(new CustomEvent("rp-portal-module-opening", { detail: "telefonia" }));
     anterior = document.querySelector("#menu .active");
     anterior?.classList.remove("active");
     aberto = botao;
@@ -302,6 +303,9 @@
     botao.setAttribute("aria-expanded", "false");
     botao.addEventListener("click", () => abrir(botao));
   }
+  document.addEventListener("rp-portal-module-opening", evento => {
+    if (evento.detail !== "telefonia") fechar(false);
+  });
   document.addEventListener("click", evento => {
     const outro = evento.target.closest("#menu button, #menu a, #rp-attendance-dock button, #rp-attendance-dock a");
     if (outro && !botoes.includes(outro) && outro.id !== "contractsNav") fechar(false);

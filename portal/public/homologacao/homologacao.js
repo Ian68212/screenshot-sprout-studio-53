@@ -63,6 +63,7 @@ function openPortalModule() {
     if (!portalModule.hidden) openTab("inicio");
     return;
   }
+  document.dispatchEvent(new CustomEvent("rp-portal-module-opening", { detail: "iframe" }));
   setPortalMenu(false);
   work.classList.add("module-open");
   portalModule.hidden = false;
@@ -74,6 +75,10 @@ function openPortalModule() {
     else link.removeAttribute("aria-current");
   }
 }
+
+document.addEventListener("rp-portal-module-opening", event => {
+  if (event.detail !== "iframe") closePortalModule();
+});
 
 sidebar.addEventListener("click", event => {
   const link = event.target.closest("a[data-module]");

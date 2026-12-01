@@ -113,9 +113,17 @@ main.telefonia-aberta:has(.telefonia-status:not([hidden])) { overflow-y:auto; }
   .telefonia-corpo { grid-template-columns:minmax(0, 1fr); }
 }
 @media (max-width:780px) {
+  .work:has(> main.telefonia-aberta .telefonia-status:not([hidden])) {
+    display:flex; flex-direction:column; height:100dvh !important; padding-bottom:0;
+  }
+  .work:has(> main.telefonia-aberta .telefonia-status:not([hidden])) > .top { flex:none; }
+  main.telefonia-aberta:has(.telefonia-status:not([hidden])) {
+    flex:1; min-height:0 !important; padding:0 !important; overflow:hidden !important;
+  }
+  main.telefonia-aberta .telefonia-conteudo:has(> .telefonia-status:not([hidden])) { height:100%; }
   .telefonia-status:not([hidden]) {
-    position:fixed; inset:0; z-index:9200; width:100%; margin:0; border:0; border-radius:0;
-    padding:max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+    height:100%; margin:0; border:0; border-radius:0;
+    padding:12px 14px max(12px, env(safe-area-inset-bottom));
     overflow:auto; overscroll-behavior:contain;
   }
   .telefonia-cabecalho { padding-bottom:12px; }
