@@ -6,7 +6,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
 import { resolverAcessoRh } from "./menu-permissoes.js";
-import { assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
+import { acoesDisponiveisRh, assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
 
 const router = Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
@@ -172,6 +172,12 @@ const campoNaoLido = campo => `(p.${campo}>COALESCE(l.versao,0))`;
 const camposPedido = `p.id,p.usuario_id,p.assunto,p.status,p.responsavel_id,p.versao,UNIX_TIMESTAMP(p.criado_em) AS criado_em,UNIX_TIMESTAMP(p.atualizado_em) AS atualizado_em,
   COALESCE(u.nome,'Colaborador removido') AS colaborador, r.nome AS responsavel`;
 const juntarPessoas = "LEFT JOIN usuarios u ON u.id=p.usuario_id LEFT JOIN usuarios r ON r.id=p.responsavel_id";
+// Ler ou assumir o protocolo não substitui a resposta ao último envio do colaborador.
+const pendenciaResposta = `(p.status IN ('recebido','em_analise') AND (
+  SELECT e.origem FROM rp_rh_eventos e
+  WHERE e.pedido_id=p.id AND e.acao<>'assumir'
+  ORDER BY e.id DESC LIMIT 1
+)='colaborador')`;
 
 async function adicionarArquivo(execute, { arquivo, usuario, autor, evento = null, titulo = arquivo.nome, chave = null }) {
   const result = await execute(`INSERT INTO rp_rh_arquivos
@@ -217,6 +223,7 @@ router.get("/solicitacoes", wrap(async (req, res) => {
   const { gerenciar, campo, nome } = visao(req, req.query.visao);
   const where = [escopoPedido(gerenciar)];
   const params = gerenciar ? [] : [req.usuario.id];
+  if (gerenciar && req.query.pendentes === "1") where.push(pendenciaResposta);
   const busca = limpar(req.query.busca).slice(0, 160);
   if (busca) {
     const termo = busca.replace(/[!%_]/g, "!$&");
@@ -234,7 +241,7 @@ router.get("/solicitacoes", wrap(async (req, res) => {
   const pagina = req.query.pagina === undefined ? 1 : identificador(req.query.pagina);
   if (pagina > 1000000) throw new ErroRh(400, "Página inválida.");
   const [rows, totals] = await Promise.all([
-    q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido
+    q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido${gerenciar ? `, ${pendenciaResposta} AS pendente_resposta` : ""}
       FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras}
       WHERE ${where.join(" AND ")} ORDER BY p.atualizado_em DESC,p.id DESC LIMIT 26 OFFSET ?`,
     [req.usuario.id, nome, ...params, (pagina - 1) * 25]),
@@ -258,7 +265,7 @@ router.get("/solicitacoes/:id", wrap(async (req, res) => {
     FROM rp_rh_eventos e LEFT JOIN usuarios u ON u.id=e.autor_id
     LEFT JOIN rp_rh_arquivos a ON a.evento_id=e.id WHERE e.pedido_id=? ORDER BY e.id`, [id]);
   await auditar(req.usuario.id, "rh_consultou_solicitacao", protocolo(id), req.ip);
-  res.json({ ...formatarPedido(pedido), eventos });
+  res.json({ ...formatarPedido(pedido), eventos, acoes: acoesDisponiveisRh(pedido, gerenciar) });
 }));
 
 router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
@@ -342,12 +349,14 @@ router.get("/notificacoes", wrap(async (req, res) => {
   const usuario = req.usuario.id;
   const contar = (campo, nome, condicao, params) => q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p ${juntarLeituras}
     WHERE ${condicao} AND ${campoNaoLido(campo)}`, [usuario, nome, ...params]);
-  const [[proprias], [externas], [arquivos]] = await Promise.all([
+  const [[proprias], [externas], [arquivos], [pendentes]] = await Promise.all([
     contar("versao_colaborador", "colaborador", "p.usuario_id=?", [usuario]),
     req.acessoRh.equipe ? contar("versao_equipe", "equipe", "1=1", []) : [],
     q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]),
+    req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pendenciaResposta}`) : [],
   ]);
-  res.json({ minhas: Number(proprias.total), equipe: Number(externas?.total || 0), documentos: Number(arquivos.total) });
+  res.json({ minhas: Number(proprias.total), equipe: Number(externas?.total || 0),
+    documentos: Number(arquivos.total), pendentes: Number(pendentes?.total || 0) });
 }));
 
 router.post("/solicitacoes/:id/leitura", wrap(async (req, res) => {

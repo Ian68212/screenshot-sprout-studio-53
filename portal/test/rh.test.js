@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolve } from "../src/menu-permissoes.js";
-import { dataRhValida, transicaoRh } from "../src/rh-politicas.js";
+import { acoesDisponiveisRh, dataRhValida, transicaoRh } from "../src/rh-politicas.js";
 
 test("RH libera pedidos próprios e protege a fila por permissão específica", () => {
   const admin = { id: 1, perfil: "admin", setor: "Financeiro" };
@@ -18,13 +18,29 @@ test("RH libera pedidos próprios e protege a fila por permissão específica", 
   assert.equal(resolve(admin, [{ ...deny, alvo: 1, permitido: 1 }])["rh.gerenciar"], true);
 });
 
-test("RH registra o ciclo de análise e preserva pedidos concluídos", () => {
+test("RH exige avaliação antes de autorizar, negar ou concluir", () => {
   assert.equal(transicaoRh("recebido", "assumir", true), "em_analise");
-  assert.equal(transicaoRh("em_analise", "pedir_complemento", true), "aguardando");
+  assert.equal(transicaoRh("recebido", "avaliar", true), null);
+  assert.equal(transicaoRh("em_analise", "autorizar", true), null);
+  assert.equal(transicaoRh("em_analise", "concluir", true), null);
+  assert.equal(transicaoRh("em_analise", "avaliar", false), null);
+  assert.equal(transicaoRh("em_analise", "avaliar", true), "avaliado");
+  assert.equal(transicaoRh("avaliado", "autorizar", false), null);
+  assert.equal(transicaoRh("avaliado", "autorizar", true), "autorizado");
+  assert.equal(transicaoRh("avaliado", "nao_autorizar", true), "nao_autorizado");
+  assert.equal(transicaoRh("avaliado", "concluir", true), "concluido");
+  for (const status of ["autorizado", "nao_autorizado", "concluido"]) {
+    assert.deepEqual(acoesDisponiveisRh({ status }, true), []);
+  }
+});
+
+test("RH pede complementos e volta a analisar quando o colaborador responde", () => {
+  assert.equal(transicaoRh("avaliado", "pedir_complemento", true), "aguardando");
+  assert.deepEqual(acoesDisponiveisRh({ status: "aguardando" }, false), ["complementar"]);
   assert.equal(transicaoRh("aguardando", "complementar", false), "em_analise");
-  assert.equal(transicaoRh("em_analise", "concluir", false), null);
-  assert.equal(transicaoRh("em_analise", "concluir", true), "concluido");
-  assert.equal(transicaoRh("concluido", "responder", true), null);
+  assert.equal(transicaoRh("aguardando", "autorizar", true), null);
+  assert.equal(acoesDisponiveisRh({ status: "em_analise", responsavel_id: 1 }, true).includes("assumir"), false);
+  assert.equal(transicaoRh("recebido", "toString", true), null);
   assert.equal(dataRhValida("2024-02-29"), true);
   assert.equal(dataRhValida("2026-02-29"), false);
 });

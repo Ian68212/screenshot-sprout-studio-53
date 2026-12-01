@@ -10,10 +10,13 @@ export const assuntosRh = Object.freeze({
 });
 
 export const estadosRh = Object.freeze({
-  recebido: "Recebido",
-  em_analise: "Em análise",
+  recebido: "Recebida",
+  em_analise: "Em andamento",
   aguardando: "Aguardando complemento",
-  concluido: "Concluído",
+  avaliado: "Avaliada",
+  autorizado: "Autorizada",
+  nao_autorizado: "Não autorizada",
+  concluido: "Concluída",
 });
 
 export function setorRh(setor) {
@@ -21,14 +24,28 @@ export function setorRh(setor) {
   return nome === "rh" || nome === "recursos humanos";
 }
 
+const atendimentoRh = {
+  recebido: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando" },
+  em_analise: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando", avaliar: "avaliado" },
+  aguardando: { assumir: "aguardando", responder: "aguardando", pedir_complemento: "aguardando" },
+  avaliado: {
+    assumir: "avaliado", responder: "avaliado", pedir_complemento: "aguardando",
+    autorizar: "autorizado", nao_autorizar: "nao_autorizado", concluir: "concluido",
+  },
+};
+
+function fluxoRh(status, equipe) {
+  if (!equipe) return status === "aguardando" ? { complementar: "em_analise" } : {};
+  return Object.hasOwn(atendimentoRh, status) ? atendimentoRh[status] : {};
+}
+
 export function transicaoRh(status, acao, equipe) {
-  if (!Object.hasOwn(estadosRh, status) || status === "concluido") return null;
-  if (!equipe) return acao === "complementar" && status === "aguardando" ? "em_analise" : null;
-  if (acao === "assumir") return status === "recebido" ? "em_analise" : status;
-  if (acao === "responder") return status === "recebido" ? "em_analise" : status;
-  if (acao === "pedir_complemento") return "aguardando";
-  if (acao === "concluir") return "concluido";
-  return null;
+  const fluxo = fluxoRh(status, equipe);
+  return Object.hasOwn(fluxo, acao) ? fluxo[acao] : null;
+}
+
+export function acoesDisponiveisRh(pedido, equipe) {
+  return Object.keys(fluxoRh(pedido.status, equipe)).filter(acao => acao !== "assumir" || !pedido.responsavel_id);
 }
 
 export function dataRhValida(valor) {

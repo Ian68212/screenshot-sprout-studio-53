@@ -10,28 +10,36 @@
     ponto: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     documento: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
     atendimento: '<path d="M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5A9 9 0 1 1 21 11.5z"/>',
+    sino: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
     adicionar: '<path d="M12 5v14m-7-7h14"/>',
   };
   const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
   const labels = {
-    recebido: "Recebidas", em_analise: "Em análise", aguardando: "Aguardando complemento", concluido: "Concluídas",
-    enviado: "Solicitação enviada", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
+    recebido: "Recebidas", em_analise: "Em andamento", aguardando: "Aguardando complemento", avaliado: "Avaliadas",
+    autorizado: "Autorizadas", nao_autorizado: "Não autorizadas", concluido: "Concluídas",
+    enviado: "Solicitação enviada e recebida", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
     responder: "Resposta do RH", pedir_complemento: "Complemento solicitado", concluir: "Solicitação concluída",
-    complementar: "Complemento enviado",
+    complementar: "Complemento enviado", avaliar: "Solicitação avaliada",
+    autorizar: "Solicitação autorizada", nao_autorizar: "Solicitação não autorizada",
   };
   const timestamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
   const date = value => value ? String(value).slice(0, 10).split("-").reverse().join("/") : "";
   const actions = {
     assumir: "Assumir atendimento", responder: "Responder", pedir_complemento: "Pedir complemento",
-    concluir: "Concluir", complementar: "Enviar complemento",
+    avaliar: "Registrar avaliação", autorizar: "Autorizar solicitação", nao_autorizar: "Não autorizar solicitação",
+    concluir: "Concluir atendimento", complementar: "Enviar complemento",
   };
+  const tituloAcao = (acao, pedido) => acao === "assumir" && pedido.status === "recebido" ? "Iniciar análise" : actions[acao];
+  const camposAcao = { avaliar: "Parecer do RH", autorizar: "Decisão do RH", nao_autorizar: "Motivo da decisão", concluir: "Retorno final" };
+  const contagem = value => value > 99 ? "99+" : String(value);
   const empty = text => `<p class="rh-empty" role="status">${escape(text)}</p>`;
   const fileInput = required => `<label>Anexo <input name="arquivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" ${required ? "required" : ""}><small>PDF, JPG, PNG ou WebP de até 5 MB.</small></label>`;
   const atestadoPeriodo = '<label>Início do afastamento <input type="date" name="data_inicio" required></label><label>Fim do afastamento <input type="date" name="data_fim"></label>';
   const arquivoLink = (id, text) => `<a class="rh-file" href="${base}/arquivos/${Number(id)}" download>${icon("documento")}${escape(text)}</a>`;
   const options = entries => entries.map(([key, label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join("");
-  let counts = { minhas: 0, equipe: 0, documentos: 0 };
+  let counts = { minhas: 0, equipe: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
+  let atualizarPainelAberto;
 
   async function api(path, body) {
     const response = await fetch(base + path, {
@@ -50,8 +58,11 @@
     if (busyNotification) return;
     busyNotification = true;
     try {
-      counts = await api("/notificacoes");
-      const total = counts.minhas + counts.equipe + counts.documentos;
+      const anteriores = counts;
+      const notificacoes = await api("/notificacoes");
+      counts = { ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
+      const total = counts.minhas + counts.pendentes + counts.documentos;
+      atualizarPainelAberto?.(anteriores);
       window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
       const button = document.querySelector('#menu [data-tab="rh"]');
       if (!button) return;
@@ -59,9 +70,11 @@
       if (!badge) {
         badge = document.createElement("span");
         badge.className = "rh-count";
+        badge.innerHTML = `${icon("sino")}<span></span>`;
+        badge.setAttribute("aria-hidden", "true");
         button.append(badge);
       }
-      badge.textContent = total > 99 ? "99+" : String(total);
+      badge.lastElementChild.textContent = contagem(total);
       badge.hidden = !total;
       button.setAttribute("aria-label", total ? `RH, ${total} atualizações` : "RH");
     } catch {
@@ -85,7 +98,7 @@
     }
     verificarAvisos();
   };
-  window.addEventListener("rp-open-rh", () => abrirAtalho(counts.equipe ? "equipe" : counts.minhas ? "minhas" : counts.documentos ? "documentos" : ""));
+  window.addEventListener("rp-open-rh", () => abrirAtalho(counts.pendentes ? "pendentes" : counts.minhas ? "minhas" : counts.documentos ? "documentos" : ""));
   setInterval(() => { if (!document.hidden) verificarAvisos(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verificarAvisos(); });
 
@@ -117,6 +130,7 @@
     let selected = null;
     let pessoas;
     let filter = {};
+    let somentePendentes = view === "equipe" && atalho === "pendentes";
     const ativo = () => root.isConnected && !root.closest("#details")?.hidden;
     const telaEquipe = () => view === "equipe" || view === "equipeDocs";
     const telaDocumentos = () => view === "documentos" || view === "equipeDocs";
@@ -131,11 +145,16 @@
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
         <header class="rh-heading"><h2>${manage ? "Painel do RH" : "Meu RH"}</h2>
-          ${action ? `<button type="button" class="rh-primary" data-rh-do="${action}">${icon("adicionar")}${actionText[action]}</button>` : ""}
+          <div class="rh-heading-actions">
+            ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
+              ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
+            </button>` : ""}
+            ${action ? `<button type="button" class="rh-primary" data-rh-do="${action}">${icon("adicionar")}${actionText[action]}</button>` : ""}
+          </div>
         </header>
-        <nav class="rh-nav" aria-label="Área de RH">
+        <div class="rh-nav" role="group" aria-label="Área de RH">
           ${Object.entries(views).map(([key, label]) => `<button type="button" data-rh-view="${key}" aria-pressed="${key === view}">${label}</button>`).join("")}
-        </nav>
+        </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<div class="rh-grid">${quick.map(([key,label]) =>
           `<button type="button" class="rh-quick" data-rh-do="nova" data-rh-subject="${key}">${icon(key)}${label}</button>`).join("")}</div>` : ""}
@@ -154,7 +173,7 @@
     }
 
     function tabelaPedidos(itens) {
-      if (!itens.length) return empty("Nenhuma solicitação encontrada.");
+      if (!itens.length) return empty(somentePendentes ? "Nenhuma solicitação aguardando resposta." : "Nenhuma solicitação encontrada.");
       const manage = telaEquipe();
       return `<div class="rh-table-wrap"><table class="rh-table"><thead><tr>
         <th scope="col">Protocolo</th>${manage ? '<th scope="col">Colaborador</th>' : ""}
@@ -164,7 +183,7 @@
           <td><button type="button" class="rh-protocol" data-rh-id="${Number(item.id)}">${mostrarHistorico(item)}${escape(item.protocolo)}</button></td>
           ${manage ? `<td>${escape(item.colaborador)}</td>` : ""}
           <td>${escape(assuntos[item.assunto])}</td>${manage ? "" : `<td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>`}
-          <td>${badges(item.status)}</td></tr>`).join("")}
+          <td>${badges(item.status)}${manage && item.pendente_resposta ? '<small class="rh-pending-label">Para responder</small>' : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     }
 
@@ -185,7 +204,7 @@
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
       const docs = telaDocumentos();
-      const params = new URLSearchParams({ visao: visao(), pagina, ...filter });
+      const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
       area.setAttribute("aria-busy", "true");
       if (!area.firstChild) area.innerHTML = empty("Carregando…");
       try {
@@ -195,7 +214,7 @@
         if (view === "equipe") {
           root.querySelector(".rh-totals").innerHTML = Object.keys(estados).map(key =>
             `<button type="button" class="rh-total" data-rh-status="${key}" aria-pressed="${filter.status === key}">
-              <span>${labels[key]}</span><strong>${Number(data.totais[key] || 0)}</strong>
+              <span>${escape(labels[key] || estados[key])}</span><strong>${Number(data.totais[key] || 0)}</strong>
             </button>`).join("");
         }
       } catch (error) {
@@ -220,7 +239,7 @@
         form.innerHTML = `<label>Buscar <input type="search" name="busca" maxlength="160" placeholder="Colaborador ou protocolo"></label>
           <label>Assunto <select name="assunto"><option value="">Todos</option>${options(Object.entries(assuntos))}</select></label>
           <label>Status <select name="status"><option value="">Todos</option>${options(Object.entries(estados))}</select></label>
-          <button type="submit">Filtrar</button>`;
+          <button type="submit">Filtrar</button>${somentePendentes ? '<small class="rh-filter-indicator">Mostrando somente pedidos para responder</small>' : ""}`;
       }
       for (const [key, value] of Object.entries(filter)) form.elements.namedItem(key).value = value;
     }
@@ -236,9 +255,9 @@
 
     function pintarPedido(aside, pedido) {
       const manage = telaEquipe();
-      const disponiveis = pedido.status === "concluido" ? [] : manage
-        ? [...(pedido.responsavel_id ? [] : ["assumir"]), "responder", "pedir_complemento", "concluir"]
-        : pedido.status === "aguardando" ? ["complementar"] : [];
+      const ordem = ["assumir", "avaliar", "autorizar", "complementar", "responder", "pedir_complemento", "nao_autorizar", "concluir"];
+      const disponiveis = ordem.filter(acao => pedido.acoes?.includes(acao));
+      const principal = disponiveis[0];
       const pares = [
         ["Protocolo", pedido.protocolo], ...(manage ? [["Colaborador", pedido.colaborador]] : []),
         ["Responsável", pedido.responsavel], ["Data", date(pedido.data_inicio)], ["Fim", date(pedido.data_fim)],
@@ -249,11 +268,11 @@
         ${badges(pedido.status)}
         <dl>${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}</dl>
         <h4>Histórico</h4>
-        <ol class="rh-history">${pedido.eventos.map(evento => `<li><strong>${escape(labels[evento.acao])}</strong>
+        <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(labels[evento.acao])}</strong>${badges(evento.status)}</div>
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
           ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
           ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
-        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${["responder", "complementar"].includes(acao) ? "rh-primary" : ""}">${actions[acao]}</button>`).join("")}</footer>` : ""}`;
+        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${acao === principal ? "rh-primary" : ""}">${escape(tituloAcao(acao, pedido))}</button>`).join("")}</footer>` : ""}`;
     }
 
     async function abrirPedido(id, focar = true) {
@@ -384,9 +403,10 @@
       const requireFile = acao === "complementar" && ["atestado", "documento"].includes(pedido.assunto) &&
         !pedido.eventos.some(evento => evento.origem === "colaborador" && evento.arquivo_id);
       const periodo = acao === "complementar" && pedido.assunto === "atestado" && !pedido.data_inicio ? atestadoPeriodo : "";
-      modal(actions[acao], assumir ? `<p>Você ficará responsável pelo protocolo ${escape(pedido.protocolo)}.</p>`
-        : `<label>${acao === "concluir" ? "Decisão" : "Mensagem"} <textarea name="mensagem" maxlength="2000" rows="3" ${acao !== "complementar" ? "required" : ""}></textarea></label>${periodo ? `<div class="rh-form-fields">${periodo}</div>` : ""}${fileInput(requireFile)}`,
-      assumir ? "Assumir" : acao === "concluir" ? "Concluir" : "Enviar", async body => {
+      const titulo = tituloAcao(acao, pedido);
+      modal(titulo, assumir ? `<p>Você ficará responsável pelo protocolo ${escape(pedido.protocolo)}.</p>`
+        : `<label>${camposAcao[acao] || "Mensagem"} <textarea name="mensagem" maxlength="2000" rows="3" ${acao !== "complementar" ? "required" : ""}></textarea></label>${periodo ? `<div class="rh-form-fields">${periodo}</div>` : ""}${fileInput(requireFile)}`,
+      assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", async body => {
         body.set("acao", acao);
         body.set("visao", origem);
         body.set("versao", pedido.versao);
@@ -395,8 +415,9 @@
       });
     }
 
-    function trocarVisao(next) {
+    function trocarVisao(next, pendentes = false) {
       view = next;
+      somentePendentes = pendentes;
       filter = {};
       pagina = 1;
       detalhesEmCurso++;
@@ -412,6 +433,10 @@
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
       if (rhDo === "nova") novoPedido(rhSubject);
+      if (rhDo === "pendentes") {
+        trocarVisao("equipe", !somentePendentes);
+        root.querySelector(".rh-bell")?.focus();
+      }
       if (rhDo === "solicitar" || rhDo === "publicar") documentoEquipe(rhDo === "solicitar");
       if (rhId) abrirPedido(Number(rhId));
       if (rhAction) atualizarPedido(rhAction);
@@ -440,9 +465,23 @@
       if (event.target.matches(".rh-filters select")) event.target.form.requestSubmit();
     });
 
+    atualizarPainelAberto = anteriores => {
+      if (!ativo()) return;
+      const sino = root.querySelector(".rh-bell strong");
+      if (sino) sino.textContent = contagem(counts.pendentes);
+      if (view === "equipe" && (counts.pendentes !== anteriores.pendentes || counts.equipe > anteriores.equipe) ||
+          view === "minhas" && counts.minhas > anteriores.minhas ||
+          view === "documentos" && counts.documentos > anteriores.documentos) {
+        carregarLista();
+      }
+      if (view === "minhas" && counts.minhas > anteriores.minhas && selected && !root.querySelector("dialog[open]")) {
+        abrirPedido(selected.id, false);
+      }
+    };
     head();
     montarFiltros();
     carregarLista();
+    verificarAvisos();
     if (atalho === "nova") novoPedido();
   };
 })();
