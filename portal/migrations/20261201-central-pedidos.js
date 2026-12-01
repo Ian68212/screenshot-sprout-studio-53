@@ -85,7 +85,7 @@ const definitions = [
   `cp_ordens_servico (
     pedido_id BIGINT UNSIGNED PRIMARY KEY, versao_id BIGINT UNSIGNED NOT NULL,
     ator_id BIGINT UNSIGNED NOT NULL, marcador VARCHAR(64) NOT NULL UNIQUE,
-    contato_id VARCHAR(18) NOT NULL, op_id VARCHAR(18) NOT NULL, op_numero VARCHAR(18) NOT NULL,
+    contato_id VARCHAR(18) NOT NULL, op_id VARCHAR(18) NULL, op_numero VARCHAR(18) NULL,
     data_os DATE NOT NULL, tipo VARCHAR(32) NOT NULL, prazo DATE NULL,
     bling_id VARCHAR(18) NULL UNIQUE, bling_numero VARCHAR(32) NULL,
     FOREIGN KEY (pedido_id) REFERENCES cp_pedidos(id)
@@ -100,6 +100,10 @@ export function ensurePedidosSchema() {
   ready ??= (async () => {
     for (const definition of definitions) {
       await q(`CREATE TABLE IF NOT EXISTS ${definition} ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    }
+    const productionColumns = await q("SHOW COLUMNS FROM cp_ordens_servico WHERE Field IN ('op_id','op_numero')");
+    if (productionColumns.some(column => column.Null === "NO")) {
+      await q("ALTER TABLE cp_ordens_servico MODIFY op_id VARCHAR(18) NULL, MODIFY op_numero VARCHAR(18) NULL");
     }
   })().catch(error => { ready = undefined; throw error; });
   return ready;

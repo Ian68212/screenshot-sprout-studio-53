@@ -113,7 +113,8 @@ export function buildServiceOrder(order, items, transfer) {
       ...items.map(line)
     ].join("\n"),
     observacoesInternas: [
-      transfer.marcador, `Central de Pedidos #${order.numero}`, `Ordem de produção #${transfer.op_numero}`,
+      transfer.marcador, `Central de Pedidos #${order.numero}`,
+      transfer.op_numero && `Ordem de produção #${transfer.op_numero}`,
       `Classificação ${transfer.tipo}`, order.responsavel_interno && `Responsável interno ${order.responsavel_interno}`
     ].filter(Boolean).join("\n")
   };
@@ -121,12 +122,19 @@ export function buildServiceOrder(order, items, transfer) {
 
 async function confirmOrder(transfer, id, number) {
   return transaction(async execute => {
-    await execute("SELECT id FROM cp_pedidos WHERE id=? FOR UPDATE", [transfer.pedido_id]);
+    const [order] = await execute("SELECT status FROM cp_pedidos WHERE id=? FOR UPDATE", [transfer.pedido_id]);
     const [current] = await execute("SELECT bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=? AND marcador=?",
       [transfer.pedido_id, transfer.marcador]);
     if (!current) fail(409, pendingOrderMessage, "ordem_pendente");
     if (current.bling_id) return current;
     const bling_numero = number == null ? null : String(number).slice(0, 32);
+    const [pcp] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [transfer.pedido_id]);
+    if (!pcp) {
+      await execute("INSERT INTO cp_vinculos VALUES (?,'pcp',?,?,UTC_TIMESTAMP(3))",
+        [transfer.pedido_id, transfer.pedido_id, transfer.ator_id]);
+      await evento(execute, transfer.pedido_id, transfer.ator_id, "encaminhado_pcp",
+        { statusAnterior: order.status, tipo: transfer.tipo });
+    }
     await execute("UPDATE cp_ordens_servico SET bling_id=?,bling_numero=? WHERE pedido_id=?", [id, bling_numero, transfer.pedido_id]);
     await execute("UPDATE cp_pedidos SET status=?,tipo=?,prazo=? WHERE id=?",
       [statusEnviadoOS, transfer.tipo, transfer.prazo, transfer.pedido_id]);
@@ -164,22 +172,23 @@ export async function enviarOrdemServico({ bling, orderId, userId, canCreateCont
   if (!order) fail(404, "Pedido não encontrado.");
   if (order.arquivado || !podeEnviarOS(order.status)) fail(409, "O pedido precisa estar ativo e analisado para seguir para a OS.");
   if (!tipo) fail(409, "Classifique o pedido antes de enviar para ordem de serviço.");
-  if (!order.op_numero) fail(409, "Encaminhe o pedido ao PCP e vincule o número da ordem de produção já emitida no Bling.");
-  const production = await findRecord(bling, "ordens-producao", {}, row => String(row.numero) === String(order.op_numero),
-    "consultar a ordem de produção");
-  if (!production) fail(409, "A ordem de produção vinculada não foi localizada no Bling. Confira seu número no PCP.");
+  const production = order.op_numero
+    ? await findRecord(bling, "ordens-producao", {}, row => String(row.numero) === String(order.op_numero), "consultar a ordem de produção")
+    : null;
+  if (order.op_numero && !production) fail(409, "A ordem de produção vinculada não foi localizada no Bling. Confira seu número no PCP.");
   // Verifica a consulta do módulo antes de tentar criar um contato.
   await page(bling, "ordens/servico", { dataInicial: today, dataFinal: today }, 1, "consultar ordens de serviço");
   const items = await q("SELECT codigo,descricao,observacao,quantidade,reais,dolares FROM cp_itens WHERE versao_id=? ORDER BY ordem", [order.versao_id]);
   const contact = await findContact(bling, order, razaoSocial, userId, canCreateContact);
   const transfer = {
     pedido_id: order.id, versao_id: order.versao_id, ator_id: userId, marcador: "Rodrinoxpro CP " + randomUUID(),
-    contato_id: contact, op_id: String(production.id), op_numero: String(production.numero), data_os: today, tipo, prazo,
+    contato_id: contact, op_id: production ? String(production.id) : null,
+    op_numero: production ? String(production.numero) : null, data_os: today, tipo, prazo,
   };
   const payload = buildServiceOrder(order, items, transfer);
   await transaction(async execute => {
     const [current] = await execute(`SELECT p.status,p.versao_id,p.arquivado,p.tipo,${isoDate("p.prazo")} prazo,l.referencia op_numero
-      FROM cp_pedidos p JOIN cp_vinculos l ON l.pedido_id=p.id AND l.tipo='op' WHERE p.id=? FOR UPDATE`, [order.id]);
+      FROM cp_pedidos p LEFT JOIN cp_vinculos l ON l.pedido_id=p.id AND l.tipo='op' WHERE p.id=? FOR UPDATE`, [order.id]);
     if (!current || current.arquivado || current.status !== order.status || current.versao_id !== order.versao_id ||
         current.op_numero !== order.op_numero || current.tipo !== order.tipo || current.prazo !== order.prazo) {
       fail(409, "O pedido mudou durante a preparação. Reabra-o e confira os dados.");

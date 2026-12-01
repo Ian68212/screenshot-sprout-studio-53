@@ -412,6 +412,8 @@ router.post("/pedidos/:id/pcp", mutation(async (req, order, execute) => {
   action(req, "pcp");
   const [link] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
   if (link) return link;
+  const [transfer] = await execute("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=? AND bling_id IS NULL", [order.id]);
+  if (transfer) fail(409, "Verifique o envio da ordem de serviço antes de encaminhar ao PCP.");
   if (order.arquivado || ["cancelado",statusEnviadoOS].includes(order.status) ||
       (order.status === "concluido" && (req.body?.paraOrdemServico !== true || !await serviceOrderAccess(req)))) fail(409, "Pedido inativo.");
   if (!order.tipo) fail(409, "Classifique o pedido antes de encaminhar ao PCP.");
@@ -427,11 +429,12 @@ router.post("/pedidos/:id/op", mutation(async (req, order, execute) => {
   if (!validId(referencia)) fail(400, "Informe o número da ordem de produção existente.");
   const [pcp] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
   if (!pcp || order.arquivado || order.status === statusEnviadoOS) fail(409, "O pedido precisa estar ativo e encaminhado ao PCP.");
+  const [transfer] = await execute("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
+  if (transfer) fail(409, "Verifique o envio da ordem de serviço antes de alterar o vínculo da produção.");
   const [existing] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='op'", [order.id]);
   if (existing) {
     if (String(existing.referencia) === String(referencia)) return existing;
-    const [transfer] = await execute("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
-    if (req.body?.corrigir !== true || transfer || !await serviceOrderAccess(req)) fail(409, "O pedido já tem uma ordem de produção vinculada.");
+    if (req.body?.corrigir !== true || !await serviceOrderAccess(req)) fail(409, "O pedido já tem uma ordem de produção vinculada.");
   }
   try {
     if (existing) {
