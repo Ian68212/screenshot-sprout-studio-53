@@ -1,3 +1,4 @@
+import { moduleLevel } from "./module-access.js";
 import { Router } from "express";
 import multer from "multer";
 import fs from "node:fs/promises";
@@ -54,8 +55,11 @@ async function access(req,taskId,action){
  const {task,project,trashed}=record;
  if(!canReadProject(project,req.usuario)||trashed&&action)return false;
  const owned=isPrivateProject(project)||Number(task.ownerId)===Number(req.usuario.id)||Number(task.createdById)===Number(req.usuario.id);
- if(!admin(req)&&!owned)return false;
- return !action||admin(req)||(await taskPolicy(req.usuario)).grants[action]===true;
+ const level=await moduleLevel(req.usuario,"tarefas","colaborador");
+ if(level==="none")return false;
+ const policy=await taskPolicy(req.usuario);
+ if(!admin(req)&&level!=="admin"&&!owned)return false;
+ return !action||admin(req)||policy.grants[action]===true;
 }
 taskAttachmentsRouter.get("/:taskId",wrap(async(req,res)=>{
  if(!await access(req,req.params.taskId))return res.status(403).json({erro:"Sem acesso à tarefa"});
