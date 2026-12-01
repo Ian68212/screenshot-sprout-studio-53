@@ -383,6 +383,7 @@ $("search").addEventListener("input",drawPeople);
   if(!r.ok){location.href="/colaborador/";return;}me=await r.json();
   const back=document.querySelector(".back");
   if(!embedded)back.href=me.perfil==="admin"?"/colaborador/painel/oficial/":"/colaborador/oficial/";
+  if(me.perfil==="admin")installModeration();
   await heartbeat();await refreshPeople();
   setInterval(async()=>{
    const state=$("state");
@@ -395,3 +396,50 @@ $("search").addEventListener("input",drawPeople);
   },15000);
  }catch(err){$("people").textContent="Não foi possível carregar: "+err.message;}
 })();
+
+function installModeration(){
+ const trigger=el("button","rh-chat-shortcut","Moderação de conversas");
+ trigger.type="button";document.querySelector(".contacts header").append(trigger);
+ const dialog=el("dialog");dialog.style.cssText="width:min(760px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #888;border-radius:12px;background:#172b38;color:white";
+ const close=el("button","","Fechar"),title=el("h2","","Moderação administrativa"),list=el("select"),area=el("div"),older=el("button","","Carregar mensagens anteriores"),status=el("p");
+ close.type=older.type="button";list.setAttribute("aria-label","Selecionar conversa");
+ dialog.append(close,title,list,status,area,older);document.body.append(dialog);
+ let pair=null,before=null,revision=0;
+ close.onclick=()=>dialog.close();
+ async function load(append=false){
+  const token=++revision;
+  if(!pair)return;
+  const current=pair;
+  try{
+   const data=await api("/moderacao/mensagens/"+current.a+"/"+current.b+(append&&before?"?before="+before:""));
+   if(token!==revision)return;
+   if(!append)area.replaceChildren();
+   for(const m of data.mensagens){
+    const row=el("div");row.style.cssText="padding:12px 0;border-bottom:1px solid #53616a";
+    row.append(el("strong","",m.remetente+" · "+when(m.criado_em)),el("p","",m.anexo_nome?"Anexo protegido: "+m.anexo_nome:m.texto));
+    if(!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
+     const del=el("button","","Excluir para todos");del.type="button";
+     del.onclick=async()=>{
+      if(!confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
+      del.disabled=true;
+      try{await api("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE",headers:{"X-Portal":"1"}});row.remove();await refreshPeople();await refreshMessages();}
+      catch(e){status.textContent=e.message;del.disabled=false;}
+     };row.append(del);
+    }area.append(row);
+   }
+   before=data.mensagens.at(-1)?.id||null;older.hidden=data.mensagens.length<100;
+   status.textContent=area.children.length?"Consulta administrativa registrada na auditoria.":"Nenhuma mensagem.";
+  }catch(e){if(token===revision)status.textContent=e.message;}
+ }
+ older.onclick=()=>load(true);
+ trigger.onclick=async()=>{
+  if(!dialog.open)dialog.showModal();area.replaceChildren();list.replaceChildren();older.hidden=true;pair=null;revision++;status.textContent="Carregando conversas…";
+  try{
+   const data=await api("/moderacao/conversas");
+   list.append(new Option("Selecione uma conversa",""));
+   data.conversas.forEach((c,i)=>list.append(new Option(c.nome_a+" ↔ "+c.nome_b,String(i))));
+   list.onchange=()=>{pair=list.value===""?null:data.conversas[Number(list.value)];before=null;revision++;area.replaceChildren();older.hidden=true;if(pair)load();};
+   status.textContent="Selecione os participantes.";
+  }catch(e){status.textContent=e.message;}
+ };
+}
