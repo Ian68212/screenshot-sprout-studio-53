@@ -1,3 +1,4 @@
+import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
@@ -135,5 +136,33 @@ router.put("/regras", exigir("admin.usuarios"), async (req,res,next) => {
     await auditar(req.usuario.id,"atualizou_permissoes_menu",`${escopo}:${alvo} - ${keys.join(",")}`,req.ip);
     res.json({ ok:true });
   } catch(e) { next(e); }
+});
+router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
+ try{
+  if(req.usuario.perfil!=="admin")return res.status(403).json({erro:"Acesso exclusivo do administrador geral"});
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({erro:"Colaborador inválido"});
+  const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
+  if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
+  await ensureModuleAccess();
+  const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[id]);
+  res.set("Cache-Control","no-store").json({modulos:MODULE_KEYS,perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+ }catch(e){next(e)}
+});
+router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
+ try{
+  if(req.usuario.perfil!=="admin")return res.status(403).json({erro:"Acesso exclusivo do administrador geral"});
+  const id=Number(req.params.id), levels=req.body?.niveis;
+  if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
+  const entries=Object.entries(levels);
+  if(!entries.length||entries.some(([k,v])=>!MODULE_KEYS.includes(k)||k==="admin.permissoes"||!MODULE_LEVELS.includes(v)))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
+  if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
+  if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});
+  await ensureModuleAccess();
+  await q("INSERT INTO usuario_acesso_modulo (usuario_id,modulo,nivel,atualizado_por) VALUES "+entries.map(()=>"(?,?,?,?)").join(",")+" ON DUPLICATE KEY UPDATE nivel=VALUES(nivel), atualizado_por=VALUES(atualizado_por)",entries.flatMap(([k,v])=>[id,k,v,req.usuario.id]));
+  await auditar(req.usuario.id,"atualizou_niveis_modulo",JSON.stringify({usuario_id:id,niveis:levels}),req.ip);
+  res.json({ok:true});
+ }catch(e){next(e)}
 });
 export default router;
