@@ -10,7 +10,7 @@
   };
   const typeNames = { fabricacao: "Fabricação", manutencao: "Manutenção", avaliacao: "Avaliação técnica", assistencia: "Assistência", outros: "Outros serviços" };
   const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
-    atrasados: "Atrasados", ...statusNames };
+    atrasados: "Atrasados" };
   const iconPaths = {
     orders: "M3 4h2l2.3 10h11L21 7H6 M9 20h.01 M17 20h.01",
     package: "m3 7 9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7.5 5l9 4v3",
@@ -32,6 +32,9 @@
   const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", ...statusIcons };
   const icon = key => `<svg class="cp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${iconPaths[key]}"></path></svg>`;
+  const metricCards = labels => Object.entries(labels).map(([key, label]) => `<button type="button" data-metric="${key}" aria-pressed="false">
+    <span class="cp-metric-icon">${icon(metricIcons[key])}</span><span class="cp-metric-label">${label}</span><strong>—</strong>
+    </button>`).join("");
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
@@ -142,9 +145,8 @@
   }
 
   function drawMetrics(root) {
-    const cards = root.querySelector(".cp-metrics");
-    if (!cards || !summary) return;
-    for (const button of cards.querySelectorAll("button")) {
+    if (!summary) return;
+    for (const button of root.querySelectorAll("[data-metric]")) {
       const key = button.dataset.metric;
       button.querySelector("strong").textContent = summary.counts[key] ?? "—";
     }
@@ -187,7 +189,7 @@
       list.innerHTML = rows.length ? `<div class="cp-table cp-order-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th><th>Ações</th></tr></thead><tbody>
         ${rows.map(order => `<tr><td><div class="cp-order-label">${icon("package")}<button type="button" class="cp-link" data-order="${order.id}">#${show(order.numero)}</button>
           ${order.nao_visto ? '<span class="cp-unread">Ainda não vi</span>' : ""}${order.nunca_visto ? '<span class="cp-unread">Ninguém abriu</span>' : ""}</div>
-          <small>${show(order.cliente)}</small><span>${show(order.descricao)}</span></td>
+          <small class="cp-order-client">${show(order.cliente)}</small><span class="cp-order-description">${show(order.descricao)}</span></td>
           <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
           <td><span class="cp-received">${icon("calendar")}<time datetime="${escape(order.recebido_em)}">${stamp(order.recebido_em)}</time></span></td>
           <td><span class="cp-status" data-status="${escape(order.status)}">${icon(statusIcons[order.status] || "package")}${show(statusNames[order.status])}</span></td>
@@ -484,9 +486,11 @@
     const p = summary.permissions;
     root.innerHTML = `<header class="cp-hero">
         <div class="cp-hero-mark">${icon("orders")}</div><h2>Central de Pedidos</h2>
-      </header><div class="cp-metrics">${Object.entries(metricNames).map(([key, value]) => `<button type="button" data-metric="${key}" aria-pressed="false">
-        <span class="cp-metric-icon">${icon(metricIcons[key])}</span><span class="cp-metric-label">${value}</span><strong>—</strong></button>`).join("")}</div>
-      <div class="cp-surface"><h3 class="cp-filter-title">${icon("filter")}Filtros</h3><form class="cp-form cp-filters">
+      </header><div class="cp-indicators">
+        <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
+        <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>
+      </div>
+      <section class="cp-surface cp-filter-surface" aria-label="Filtros de pedidos"><h3 class="cp-filter-title">${icon("filter")}Filtros</h3><form class="cp-form cp-filters">
         ${Object.entries(fieldNames).map(([key, label]) => `<label>${label}<input name="${key}" type="${["inicio","fim"].includes(key) ? "date" : "search"}"></label>`).join("")}
         ${select("status", "Status", statusNames, "", "Todos")}
         ${select("visualizacao", "Visualização", { minha:"Ainda não vi", nenhuma:"Ninguém abriu", visualizado:"Já aberto por alguém" }, "", "Todas")}
@@ -494,8 +498,9 @@
         <div class="cp-actions"><button type="submit">${icon("search")}Filtrar</button><button type="button" data-clear>Limpar</button>
           ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
           ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
-        </div></form><div class="cp-results-head"><h3>Pedidos</h3><span class="cp-result-count" aria-live="polite"></span></div>
-        <div class="cp-results" aria-live="polite"></div></div>`;
+        </div></form></section>
+      <section class="cp-list-surface" aria-label="Lista de pedidos"><div class="cp-results-head"><h3>Pedidos</h3>
+        <span class="cp-result-count" aria-live="polite"></span></div><div class="cp-results" aria-live="polite"></div></section>`;
     drawMetrics(root);
     syncForm(root.querySelector("form"), state);
     const active = navRequest;
