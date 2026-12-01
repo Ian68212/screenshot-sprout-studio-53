@@ -11,6 +11,27 @@
   const typeNames = { fabricacao: "Fabricação", manutencao: "Manutenção", avaliacao: "Avaliação técnica", assistencia: "Assistência", outros: "Outros serviços" };
   const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
     atrasados: "Atrasados", ...statusNames };
+  const iconPaths = {
+    orders: "M3 4h2l2.3 10h11L21 7H6 M9 20h.01 M17 20h.01",
+    package: "m3 7 9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7.5 5l9 4v3",
+    calendar: "M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M7 3v6 M17 3v6 M3 11h18 M8 15h2 M14 15h2 M8 18h2",
+    chart: "M3 20h18 M6 16v-4 M12 16V8 M18 16V4",
+    eye: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z M14.5 12a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0z",
+    alert: "M10.4 4.8a1.8 1.8 0 0 1 3.2 0l7.3 13a1.6 1.6 0 0 1-1.4 2.4h-15a1.6 1.6 0 0 1-1.4-2.4z M12 9v4 M12 16.5h.01",
+    search: "M16 10.5a5.5 5.5 0 1 0-11 0 5.5 5.5 0 0 0 11 0z M15 15l5 5",
+    clock: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0z M12 7v5l3 2",
+    forward: "M3 12h17 M14 6l6 6-6 6",
+    production: "M3 21V8l6 4V8l6 4V4h4l2 17z M7 17h2 M12 17h2 M17 17h1",
+    truck: "M2 6h12v10H2z M14 9h4l3 3v4h-7 M8 18a2 2 0 1 0-4 0 2 2 0 0 0 4 0z M19 18a2 2 0 1 0-4 0 2 2 0 0 0 4 0z",
+    check: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0z M8 12l2.5 2.5L16 9",
+    cancel: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0z M9 9l6 6 M15 9l-6 6",
+    filter: "M3 5h18l-7 8v5l-4 2v-7z",
+  };
+  const statusIcons = { novo: "package", em_analise: "search", planejamento: "clock", pcp: "forward",
+    producao: "production", expedicao: "truck", concluido: "check", cancelado: "cancel" };
+  const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", ...statusIcons };
+  const icon = key => `<svg class="cp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${iconPaths[key]}"></path></svg>`;
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
@@ -163,13 +184,16 @@
       const { rows, total, page } = await api("/pedidos?" + state);
       if (token !== newestList || !root.isConnected) return;
       root.querySelector(".cp-result-count").textContent = `${total} ${total === 1 ? "pedido" : "pedidos"}`;
-      list.innerHTML = rows.length ? `<div class="cp-table cp-order-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th></tr></thead><tbody>
-        ${rows.map(order => `<tr><td><button type="button" class="cp-link" data-order="${order.id}">#${show(order.numero)}</button>
-          ${order.nao_visto ? '<span class="cp-unread">Ainda não vi</span>' : ""}${order.nunca_visto ? '<span class="cp-unread">Ninguém abriu</span>' : ""}
+      list.innerHTML = rows.length ? `<div class="cp-table cp-order-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th><th>Ações</th></tr></thead><tbody>
+        ${rows.map(order => `<tr><td><div class="cp-order-label">${icon("package")}<button type="button" class="cp-link" data-order="${order.id}">#${show(order.numero)}</button>
+          ${order.nao_visto ? '<span class="cp-unread">Ainda não vi</span>' : ""}${order.nunca_visto ? '<span class="cp-unread">Ninguém abriu</span>' : ""}</div>
           <small>${show(order.cliente)}</small><span>${show(order.descricao)}</span></td>
           <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
-          <td>${stamp(order.recebido_em)}</td><td><span class="cp-status" data-status="${escape(order.status)}">${show(statusNames[order.status])}</span></td>
-          <td>${personCard(orderPerson(order))}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+          <td><span class="cp-received">${icon("calendar")}<time datetime="${escape(order.recebido_em)}">${stamp(order.recebido_em)}</time></span></td>
+          <td><span class="cp-status" data-status="${escape(order.status)}">${icon(statusIcons[order.status] || "package")}${show(statusNames[order.status])}</span></td>
+          <td>${personCard(orderPerson(order))}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td>
+          <td><button type="button" class="cp-view-order" data-order="${order.id}" aria-label="Visualizar pedido #${show(order.numero)}"
+            title="Visualizar pedido">${icon("eye")}</button></td></tr>`).join("")}</tbody></table></div>`
         : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>';
       if (total > 40) list.insertAdjacentHTML("beforeend", `<div class="cp-pagination"><button type="button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>Anterior</button>
         <span>Página ${page} de ${Math.ceil(total / 40)}</span><button type="button" data-page="${page + 1}" ${page * 40 >= total ? "disabled" : ""}>Próxima</button></div>`);
@@ -451,21 +475,23 @@
 
   window.renderCentralPedidos = async function renderCentralPedidos(container) {
     const root = document.createElement("section");
-    root.className = "cp";
+    root.className = "cp cp-dashboard";
     container.replaceChildren(root);
     activeRoot = root;
     root.textContent = "Carregando Central de Pedidos…";
     if (!summary && !await refreshSummary()) { root.textContent = "Central de Pedidos indisponível."; return; }
     if (!root.isConnected) return;
     const p = summary.permissions;
-    root.innerHTML = `<div class="cp-metrics">${Object.entries(metricNames).map(([key, value]) => `<button type="button" data-metric="${key}" aria-pressed="false">
-      <span>${value}</span><strong>—</strong></button>`).join("")}</div>
-      <div class="cp-surface"><form class="cp-form cp-filters">
+    root.innerHTML = `<header class="cp-hero">
+        <div class="cp-hero-mark">${icon("orders")}</div><h2>Central de Pedidos</h2>
+      </header><div class="cp-metrics">${Object.entries(metricNames).map(([key, value]) => `<button type="button" data-metric="${key}" aria-pressed="false">
+        <span class="cp-metric-icon">${icon(metricIcons[key])}</span><span class="cp-metric-label">${value}</span><strong>—</strong></button>`).join("")}</div>
+      <div class="cp-surface"><h3 class="cp-filter-title">${icon("filter")}Filtros</h3><form class="cp-form cp-filters">
         ${Object.entries(fieldNames).map(([key, label]) => `<label>${label}<input name="${key}" type="${["inicio","fim"].includes(key) ? "date" : "search"}"></label>`).join("")}
         ${select("status", "Status", statusNames, "", "Todos")}
         ${select("visualizacao", "Visualização", { minha:"Ainda não vi", nenhuma:"Ninguém abriu", visualizado:"Já aberto por alguém" }, "", "Todas")}
         ${select("arquivado", "Arquivamento", { 1:"Arquivados" }, "", "Ativos")}
-        <div class="cp-actions"><button type="submit">Filtrar</button><button type="button" data-clear>Limpar</button>
+        <div class="cp-actions"><button type="submit">${icon("search")}Filtrar</button><button type="button" data-clear>Limpar</button>
           ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
           ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
         </div></form><div class="cp-results-head"><h3>Pedidos</h3><span class="cp-result-count" aria-live="polite"></span></div>
