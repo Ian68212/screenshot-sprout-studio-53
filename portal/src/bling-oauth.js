@@ -336,12 +336,20 @@ blingRouter.get("/monitoramento/pedidos",(req,res,next)=>{const p=blingResourceP
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  if(!configured())return res.sendStatus(503);
- const key="monitoramento:pedidos:situacoes:v2";const cached=await readStored(key);if(cached)return res.json(cached);
+ const key="monitoramento:pedidos:situacoes:v3";const cached=await readStored(key);if(cached)return res.json(cached);
  const seen=new Set(),situacoes={},nomesSituacoes={};
+ const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const limite=new Date(hoje+"T00:00:00Z");limite.setUTCDate(limite.getUTCDate()+7);
+ const ate=limite.toISOString().slice(0,10),previsoes={hoje:0,proximos7:0,anteriores:0,posteriores:0,semData:0};
+
  for(let page=1;page<=50;page++){
  const rows=await listPayload("pedidos/vendas?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);if(!rows)return;
- for(const row of rows){const id=String(row.id??""),status=String(row.situacao?.id??row.situacao??"");if(!/^\d+$/.test(id)||!/^\d+$/.test(status))return res.status(502).json({erro:"Situação de pedido não identificada"});if(seen.has(id))continue;seen.add(id);situacoes[status]=(situacoes[status]||0)+1;const nome=row.situacao?.nome??row.situacao?.descricao;if(typeof nome==='string'&&nome.trim())nomesSituacoes[status]=nome.trim().slice(0,120);}
- if(rows.length<100){const result={total:seen.size,situacoes,nomesSituacoes,consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
+ for(const row of rows){const id=String(row.id??""),status=String(row.situacao?.id??row.situacao??"");if(!/^\d+$/.test(id)||!/^\d+$/.test(status))return res.status(502).json({erro:"Situação de pedido não identificada"});if(seen.has(id))continue;seen.add(id);situacoes[status]=(situacoes[status]||0)+1;const nome=row.situacao?.nome??row.situacao?.descricao;if(typeof nome==='string'&&nome.trim())nomesSituacoes[status]=nome.trim().slice(0,120);
+ const data=String(row.dataPrevista??"").slice(0,10);const parsed=new Date(data+"T00:00:00Z");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(data)||!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==data||data.startsWith("0000"))previsoes.semData++;
+ else if(data===hoje)previsoes.hoje++;else if(data<hoje)previsoes.anteriores++;else if(data<=ate)previsoes.proximos7++;else previsoes.posteriores++;
+ }
+ if(rows.length<100){const result={total:seen.size,situacoes,nomesSituacoes,previsoes:{...previsoes,dataReferencia:hoje,escopo:"todas_as_situacoes"},consultadoEm:new Date().toISOString()};await saveStored(key,result,300);return res.json(result);}
  }
  return res.status(422).json({erro:"Consulta de pedidos incompleta"});
 }));
