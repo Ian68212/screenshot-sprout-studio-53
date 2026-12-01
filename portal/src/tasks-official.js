@@ -104,7 +104,7 @@ tasksRouter.get("/board",wrap(async(req,res)=>{
  const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  res.setHeader("Cache-Control","no-store");
  const policy=await taskPolicy(req.usuario);
- res.json({revision:Number(row.revision),state:visibleTaskBoard(JSON.parse(row.state_json),req.usuario),permissions:policy,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
+ res.json({revision:Number(row.revision),state:visibleTaskBoard(JSON.parse(row.state_json),req.usuario),permissions:policy,moduleLevel:req.tasksLevel,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
 }));
 tasksRouter.put("/board",wrap(async(req,res)=>{
  const state=req.body?.state,revision=req.body?.revision;
@@ -118,7 +118,7 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
  const json=JSON.stringify(merged.state);
  if(merged.state.projects.length>1000||merged.state.tasks.length>10000||merged.state.trash.length>10000||json.length>3000000)
    return res.status(413).json({erro:"Limite do quadro excedido"});
- if(!admin(req)){
+ if(req.tasksLevel!=="admin"){
    const policy=await taskPolicy(req.usuario);
    const grants=policy.grants;
    const before=visibleTaskBoard(stored,req.usuario);
