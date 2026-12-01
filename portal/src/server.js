@@ -525,6 +525,21 @@ async function whatsappConnections(){
  const rows=contactRows(data);
  return (Array.isArray(rows)?rows:[]).filter(s=>digiId(s.id)&&!s.archivedAt&&!s.deletedAt&&/^whatsapp(?:-|$)/i.test(s.type||"")).map(s=>({id:s.id,name:s.name||"WhatsApp"}));
 }
+r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{
+ const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+ if(!resolverMenu(req.usuario,rules).monitoramento)return res.sendStatus(403);
+ res.set("Cache-Control","no-store");
+ try{
+ const services=await whatsappConnections();
+ const ids=new Set(services.map(s=>s.id));
+ const params=new URLSearchParams({perPage:"100",query:JSON.stringify({where:{isOpen:true},perPage:100})});
+ const payload=await chamarDigiSac("/tickets?"+params);
+ const rows=contactRows(payload);
+ if(!Array.isArray(rows)||rows.length>=100||rows.some(t=>t.isOpen!==true||!t.serviceId||!t.id))return res.status(502).json({erro:"Contagem completa não confirmada"});
+ const total=new Set(rows.filter(t=>ids.has(t.serviceId)).map(t=>t.id)).size;
+ res.json({total});
+ }catch{res.status(502).json({erro:"Atendimentos indisponíveis"});}
+}));
 r.get("/api/atendimento/conexoes-whatsapp",wrap(async(req,res)=>{
  res.set("Cache-Control","no-store");try{res.json(await whatsappConnections());}catch(e){res.status(502).json({erro:"Não foi possível consultar as conexões de WhatsApp."});}
 }));
