@@ -100,9 +100,10 @@ const limpar = valor => typeof valor === "string" ? valor.trim() : "";
 const protocolo = id => `RH-${String(id).padStart(4, "0")}`;
 const formatarPedido = ({ id, nao_lido, ...pedido }) => ({ id, protocolo: protocolo(id), nao_lido: Boolean(nao_lido), ...pedido });
 const equipe = (req, origem) => {
-  if (origem !== "equipe") return false;
-  if (!req.acessoRh.equipe) throw new ErroRh(403, "Acesso exclusivo à equipe de RH.");
-  return true;
+  const gerenciar = origem === "equipe";
+  if (gerenciar && !req.acessoRh.equipe) throw new ErroRh(403, "Acesso exclusivo à equipe de RH.");
+  if (!gerenciar && !req.acessoRh.pessoal) throw new ErroRh(403, "Meu RH indisponível para este perfil.");
+  return gerenciar;
 };
 const exigirEquipe = (req, _res, next) => {
   if (!req.acessoRh.equipe) return next(new ErroRh(403, "Acesso exclusivo à equipe de RH."));
@@ -211,13 +212,13 @@ router.use(exigir("painel"));
 router.use((req, res, next) => {
   res.set("Cache-Control", "no-store, private");
   resolverAcessoRh(req.usuario).then(access => {
-    if (!access.permitido) return next(new ErroRh(403, "Acesso ao RH indisponível para este perfil."));
+    if (!access.pessoal && !access.equipe) return next(new ErroRh(403, "Acesso ao RH indisponível para este perfil."));
     req.acessoRh = access;
     return garantirTabelas().then(() => next());
   }).catch(next);
 });
 
-router.get("/configuracao", (req, res) => res.json({ equipe: req.acessoRh.equipe, assuntos: assuntosRh, estados: estadosRh }));
+router.get("/configuracao", (req, res) => res.json({ ...req.acessoRh, assuntos: assuntosRh, estados: estadosRh }));
 
 router.get("/solicitacoes", wrap(async (req, res) => {
   const { gerenciar, campo, nome } = visao(req, req.query.visao);
@@ -350,13 +351,13 @@ router.get("/notificacoes", wrap(async (req, res) => {
   const contar = (campo, nome, condicao, params) => q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p ${juntarLeituras}
     WHERE ${condicao} AND ${campoNaoLido(campo)}`, [usuario, nome, ...params]);
   const [[proprias], [externas], [arquivos], [pendentes]] = await Promise.all([
-    contar("versao_colaborador", "colaborador", "p.usuario_id=?", [usuario]),
+    req.acessoRh.pessoal ? contar("versao_colaborador", "colaborador", "p.usuario_id=?", [usuario]) : [],
     req.acessoRh.equipe ? contar("versao_equipe", "equipe", "1=1", []) : [],
-    q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]),
+    req.acessoRh.pessoal ? q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]) : [],
     req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pendenciaResposta}`) : [],
   ]);
-  res.json({ minhas: Number(proprias.total), equipe: Number(externas?.total || 0),
-    documentos: Number(arquivos.total), pendentes: Number(pendentes?.total || 0) });
+  res.json({ minhas: Number(proprias?.total || 0), equipe: Number(externas?.total || 0),
+    documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
 }));
 
 router.post("/solicitacoes/:id/leitura", wrap(async (req, res) => {

@@ -64,19 +64,8 @@
       const total = counts.minhas + counts.pendentes + counts.documentos;
       atualizarPainelAberto?.(anteriores);
       window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
-      const button = document.querySelector('#menu [data-tab="rh"]');
-      if (!button) return;
-      let badge = button.querySelector(".rh-count");
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "rh-count";
-        badge.innerHTML = `${icon("sino")}<span></span>`;
-        badge.setAttribute("aria-hidden", "true");
-        button.append(badge);
-      }
-      badge.lastElementChild.textContent = contagem(total);
-      badge.hidden = !total;
-      button.setAttribute("aria-label", total ? `RH, ${total} atualizações` : "RH");
+      atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos);
+      atualizarSinoMenu("rh.gerenciar", "Painel do RH", counts.pendentes);
     } catch {
       // A sessão pode ter terminado ou o módulo pode estar desabilitado.
     } finally {
@@ -84,25 +73,45 @@
     }
   }
 
-  function abrirAtalho(modo) {
-    if (!document.querySelector('#menu [data-tab="rh"]:not([hidden])') || typeof window.openTab !== "function") return;
-    window.openTab("rh", modo);
+  function atualizarSinoMenu(aba, nome, total) {
+    const button = document.querySelector(`#menu [data-tab="${aba}"]`);
+    if (!button) return;
+    let badge = button.querySelector(".rh-count");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "rh-count";
+      badge.innerHTML = `${icon("sino")}<span></span>`;
+      badge.setAttribute("aria-hidden", "true");
+      button.append(badge);
+    }
+    badge.lastElementChild.textContent = contagem(total);
+    badge.hidden = !total;
+    button.setAttribute("aria-label", total ? `${nome}, ${total} atualizações` : nome);
+  }
+
+  function abrirAtalho(aba, modo) {
+    if (!document.querySelector(`#menu [data-tab="${aba}"]:not([hidden])`) || typeof window.openTab !== "function") return;
+    window.openTab(aba, modo);
   }
 
   window.iniciarAtalhoRh = () => {
     const url = new URL(location.href);
-    if (url.searchParams.get("rh") === "nova") {
+    const modo = url.searchParams.get("rh");
+    if (modo === "nova" || modo === "painel") {
       url.searchParams.delete("rh");
       history.replaceState(history.state, "", url);
-      abrirAtalho("nova");
+      abrirAtalho(modo === "painel" ? "rh.gerenciar" : "rh", modo);
     }
     verificarAvisos();
   };
-  window.addEventListener("rp-open-rh", () => abrirAtalho(counts.pendentes ? "pendentes" : counts.minhas ? "minhas" : counts.documentos ? "documentos" : ""));
+  window.addEventListener("rp-open-rh", () => {
+    if (counts.pendentes) abrirAtalho("rh.gerenciar", "pendentes");
+    else abrirAtalho("rh", counts.documentos && !counts.minhas ? "documentos" : "minhas");
+  });
   setInterval(() => { if (!document.hidden) verificarAvisos(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verificarAvisos(); });
 
-  window.renderRh = async (target, atalho) => {
+  window.renderRh = async (target, painelRh, atalho) => {
     const root = document.createElement("section");
     root.className = "rh-app";
     root.innerHTML = empty("Carregando RH…");
@@ -117,13 +126,16 @@
     if (!root.isConnected) return;
 
     const { assuntos, estados } = config;
-    const views = {
-      ...(config.equipe ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" } : {}),
-      minhas: "Minhas solicitações", documentos: "Meus documentos",
-    };
+    if (painelRh ? !config.equipe : config.pessoal === false) {
+      root.innerHTML = empty("Esta área do RH não está liberada para o seu perfil.");
+      return;
+    }
+    const views = painelRh
+      ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
+      : { minhas: "Minhas solicitações", documentos: "Meus documentos" };
     const badges = value => `<span class="rh-status" data-status="${escape(value)}">${escape(estados[value])}</span>`;
     const mostrarHistorico = item => `${item.nao_lido ? '<span class="rh-dot" title="Atualização pendente" aria-label="Atualização pendente"></span>' : ""}`;
-    let view = Object.hasOwn(views, atalho) ? atalho : config.equipe && atalho !== "nova" ? "equipe" : "minhas";
+    let view = Object.hasOwn(views, atalho) ? atalho : painelRh ? "equipe" : "minhas";
     let pagina = 1;
     let listaEmCurso = 0;
     let detalhesEmCurso = 0;

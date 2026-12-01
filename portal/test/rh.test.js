@@ -7,15 +7,20 @@ test("RH libera pedidos próprios e protege a fila por permissão específica", 
   const admin = { id: 1, perfil: "admin", setor: "Financeiro" };
   const colaborador = { id: 2, perfil: "colaborador", setor: "Produção" };
   const analista = { id: 3, perfil: "colaborador", setor: "Recursos Humanos", setor_id: 4 };
-  for (const usuario of [admin, colaborador]) {
-    assert.equal(resolve(usuario, []).rh, true);
-    assert.equal(resolve(usuario, [])["rh.gerenciar"], false);
-  }
+  assert.equal(resolve(admin, []).rh, true);
+  assert.equal(resolve(admin, [])["rh.gerenciar"], true);
+  assert.equal(resolve(colaborador, []).rh, true);
+  assert.equal(resolve(colaborador, [])["rh.gerenciar"], false);
   assert.equal(resolve(analista, [])["rh.gerenciar"], true);
   const allow = { escopo: "setor", alvo: 4, botao: "rh.gerenciar", permitido: 1 };
   const deny = { escopo: "usuario", alvo: 3, botao: "rh.gerenciar", permitido: 0 };
   assert.equal(resolve(analista, [allow, deny])["rh.gerenciar"], false);
-  assert.equal(resolve(admin, [{ ...deny, alvo: 1, permitido: 1 }])["rh.gerenciar"], true);
+  assert.equal(resolve(admin, [{ ...deny, alvo: 1 }])["rh.gerenciar"], false);
+  const hideOwn = { escopo: "usuario", alvo: 2, botao: "rh", permitido: 0 };
+  const allowManager = { ...deny, alvo: 2, permitido: 1 };
+  const delegado = resolve(colaborador, [hideOwn, allowManager]);
+  assert.equal(delegado.rh, false);
+  assert.equal(delegado["rh.gerenciar"], true);
 });
 
 test("RH exige avaliação antes de autorizar, negar ou concluir", () => {

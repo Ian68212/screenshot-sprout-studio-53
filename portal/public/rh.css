@@ -121,5 +121,5 @@
 .rh-status[data-status="autorizado"] { background: #185138; color: #e0fbe9; }
 .rh-status[data-status="nao_autorizado"] { background: #722f3b; color: #ffe7eb; }
 .rh-history-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-#menu [data-tab="rh"] .rh-count { display: inline-flex; gap: 4px; width: auto; padding: 2px 6px; }
-#menu [data-tab="rh"] .rh-count svg { width: 13px; height: 13px; fill: none; stroke: currentColor; }
+#menu :is([data-tab="rh"],[data-tab="rh.gerenciar"]) .rh-count { display: inline-flex; gap: 4px; width: auto; padding: 2px 6px; }
+#menu :is([data-tab="rh"],[data-tab="rh.gerenciar"]) .rh-count svg { width: 13px; height: 13px; fill: none; stroke: currentColor; }
