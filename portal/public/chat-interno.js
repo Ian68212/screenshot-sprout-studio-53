@@ -1,7 +1,9 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const app=document.querySelector(".app");
-let me=null,selected=null,people=[],lastSignature="",previousUnread=null;
+const embedded=window.parent!==window;
+document.body.classList.toggle("embedded-chat",embedded);
+let me=null,selected=null,people=[],lastSignature=null,previousUnread=null;
 async function api(path,options={}){
  const r=await fetch("/colaborador/api/chat-interno"+path,{credentials:"same-origin",cache:"no-store",...options});
  if(r.status===401){location.href="/colaborador/";throw Error("Sessão encerrada");}
@@ -12,26 +14,54 @@ async function api(path,options={}){
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function when(value){if(!value)return "";const d=new Date(value);return Number.isNaN(d.getTime())?"":d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
 function initials(name){return name.trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();}
+function showAvatar(avatar,name,url){
+ avatar.textContent=initials(name);
+ if(!url)return;
+ const photo=el("img");
+ photo.alt="";
+ photo.loading="lazy";
+ photo.addEventListener("error",()=>{if(avatar.contains(photo))avatar.textContent=initials(name);});
+ photo.src=url;
+ avatar.replaceChildren(photo);
+}
+function recentTime(value){
+ const date=new Date(value);
+ return date.toDateString()===new Date().toDateString()
+  ? date.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})
+  : date.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"});
+}
 function drawPeople(){
- const search=$("search").value.toLocaleLowerCase("pt-BR");
+ const search=$("search").value.trim().toLocaleLowerCase("pt-BR");
  const area=$("people");area.replaceChildren();
  const found=people.filter(p=>p.nome.toLocaleLowerCase("pt-BR").includes(search));
  if(!found.length)area.append(el("div","empty","Nenhum colaborador encontrado."));
  for(const p of found){
   const b=el("button","person"+(p.id===selected?" active":""));
-  b.type="button";const avatar=el("span","avatar",initials(p.nome));if(p.foto_url){avatar.textContent="";const img=el("img");img.src=p.foto_url;img.alt="";img.loading="lazy";img.onerror=()=>{avatar.textContent=initials(p.nome)};avatar.append(img);}b.append(avatar);
-  const body=el("span","person-body"),title=el("span","person-name");
-  title.append(el("span","",p.nome),el("span","presence "+(Number(p.online)===1?"online":"offline"),Number(p.online)===1?"Online":"Offline"));
-  if(Number(p.nao_lidas)>0)title.append(el("span","count",String(p.nao_lidas)));
-  body.append(title,el("small","",p.ultima||p.setor||"Iniciar conversa"));
-  b.append(body);b.addEventListener("click",()=>openChat(p.id));area.append(b);
+  b.type="button";
+  if(p.id===selected)b.setAttribute("aria-current","true");
+  const online=Number(p.online)===1;
+  const avatar=el("span",online?"avatar online":"avatar");
+  avatar.setAttribute("role","img");
+  avatar.setAttribute("aria-label",online?"Online":"Offline");
+  showAvatar(avatar,p.nome,p.foto_url);
+  const body=el("span","person-body"),meta=el("span","person-meta");
+  body.append(el("span","person-name",p.nome),el("span","person-preview",p.ultima||p.setor||"Iniciar conversa"));
+  if(p.ultima_em)meta.append(el("span","",recentTime(p.ultima_em)));
+  if(Number(p.nao_lidas)>0){
+   const count=el("span","count",String(p.nao_lidas));
+   count.setAttribute("aria-label",p.nao_lidas+" mensagens não lidas");
+   meta.append(count);
+  }
+  b.append(avatar,body,meta);
+  b.addEventListener("click",()=>openChat(p.id));
+  area.append(b);
  }
 }
 async function refreshPeople(){
  const data=await api("/conversas");
  people=data.conversas;
  const total=people.reduce((sum,p)=>sum+Number(p.nao_lidas||0),0);
- $("badge").textContent=total?"("+total+" novas)":"";
+ $("badge").textContent=total?total+(total===1?" não lida":" não lidas"):"";
  document.title=(total?"("+total+") ":"")+"Chat Interno | Rodrinox Pro";
  if(previousUnread!==null && total>previousUnread && document.hidden && "Notification" in window && Notification.permission==="granted"){
   new Notification("Rodrinox Pro • Chat interno",{body:"Você recebeu uma nova mensagem.",tag:"rodrinox-chat"});
@@ -42,16 +72,27 @@ async function refreshPeople(){
 function updatePeerPresence(){
  const p=people.find(x=>Number(x.id)===Number(selected));
  const node=$("peerPresence");if(!node)return;
- node.className="peer-presence "+(Number(p?.online)===1?"online":"offline");
- node.textContent=Number(p?.online)===1?"● Online":"○ Offline";
+ const online=Number(p?.online)===1;
+ node.classList.toggle("online",online);
+ node.textContent=online?"Online":"Offline";
 }
 async function heartbeat(){if(document.visibilityState!=="visible")return;try{await api("/presenca",{method:"POST",headers:{"X-Portal":"1"}})}catch(_){} }
 async function openChat(id){
- selected=id;lastSignature="";app.classList.add("chat-open");drawPeople();updatePeerPresence();
- const p=people.find(x=>x.id===id);$("peer").textContent=p?.nome||"Colaborador";
- const photo=$("peerPhoto");if(photo){photo.replaceChildren();if(p?.foto_url){const img=el("img");img.src=p.foto_url;img.alt="";photo.append(img);}else photo.textContent=initials(p?.nome||"Colaborador");}
- $("startCall").disabled=false;$("message").disabled=false;$("send").disabled=false;$("attach").disabled=false;$("recordVoice").disabled=false;$("message").focus();
- await refreshMessages(true);
+ selected=id;lastSignature=null;app.classList.add("chat-open");drawPeople();updatePeerPresence();
+ const p=people.find(x=>x.id===id),name=p?.nome||"Colaborador";
+ $("peer").textContent=name;
+ showAvatar($("peerPhoto"),name,p?.foto_url);
+ $("chatWelcome").hidden=true;
+ $("conversationHeader").hidden=false;
+ $("composer").hidden=false;
+ const messages=$("messages");
+ messages.hidden=false;
+ messages.replaceChildren(el("div","empty","Carregando mensagens…"));
+ $("startCall").disabled=false;$("message").disabled=false;$("send").disabled=false;$("attach").disabled=false;$("recordVoice").disabled=false;
+ if(matchMedia("(max-width:700px)").matches)$("mobileBack").focus();
+ else $("message").focus();
+ try{await refreshMessages(true);}
+ catch(error){if(id===selected)messages.replaceChildren(el("div","empty",error.message));}
 }
 async function refreshMessages(force=false){
  if(!selected)return;
@@ -130,10 +171,16 @@ async function sendAttachment(file){
 }
 let voiceRecorder=null,voiceChunks=[],voiceBlob=null,voiceUrl=null,voiceStream=null,voiceRecipient=null;
 const voiceButton=$("recordVoice"),voicePreview=$("voicePreview");
+function indicateRecording(recording){
+ const label=recording?"Parar gravação":"Gravar mensagem de voz";
+ voiceButton.classList.toggle("recording",recording);
+ voiceButton.title=label;
+ voiceButton.setAttribute("aria-label",label);
+}
 function voiceCleanup(){
  if(voiceStream){voiceStream.getTracks().forEach(t=>t.stop());voiceStream=null}
  if(voiceUrl){URL.revokeObjectURL(voiceUrl);voiceUrl=null}
- voiceBlob=null;voiceChunks=[];voicePreview.hidden=true;voiceButton.textContent="🎤";voiceButton.classList.remove("recording");
+ voiceBlob=null;voiceChunks=[];voicePreview.hidden=true;indicateRecording(false);
 }
 voiceButton.addEventListener("click",async()=>{
  if(voiceRecorder?.state==="recording"){voiceRecorder.stop();voiceButton.disabled=true;return}
@@ -151,10 +198,10 @@ voiceButton.addEventListener("click",async()=>{
    voiceBlob=new Blob(voiceChunks,{type:voiceRecorder.mimeType||"audio/webm"});
    if(voiceBlob.size>10*1024*1024){$("state").textContent="Áudio excede 10 MB. Grave uma mensagem mais curta.";voiceCleanup();return}
    voiceUrl=URL.createObjectURL(voiceBlob);$("voicePlayer").src=voiceUrl;voicePreview.hidden=false;
-   voiceButton.disabled=false;voiceButton.textContent="🎤";voiceButton.classList.remove("recording");
+   voiceButton.disabled=false;indicateRecording(false);
    $("state").textContent="Ouça antes de enviar.";
   };
-  voiceRecorder.start();voiceButton.textContent="■ Parar";voiceButton.classList.add("recording");
+  voiceRecorder.start();indicateRecording(true);
   $("state").textContent="Gravando áudio... clique para parar.";
  }catch(e){voiceCleanup();$("state").textContent=e.name==="NotAllowedError"?"Permita o uso do microfone no navegador.":"Não foi possível iniciar a gravação."}
 });
@@ -310,15 +357,26 @@ setInterval(pollCalls,1800);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollCalls()});
 
 $("message").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("composer").requestSubmit();}});
-$("mobileBack").addEventListener("click",()=>app.classList.remove("chat-open"));
+$("mobileBack").addEventListener("click",()=>{
+ app.classList.remove("chat-open");
+ $("people").querySelector(".active")?.focus();
+});
 $("search").addEventListener("input",drawPeople);
 (async()=>{
  try{
   const r=await fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"});
   if(!r.ok){location.href="/colaborador/";return;}me=await r.json();
   const back=document.querySelector(".back");
-  if(back&&!document.documentElement.classList.contains("rp-embedded"))back.href=me.perfil==="admin"?"/colaborador/painel/oficial/":"/colaborador/oficial/";
+  if(!embedded)back.href=me.perfil==="admin"?"/colaborador/painel/oficial/":"/colaborador/oficial/";
   await heartbeat();await refreshPeople();
-  setInterval(async()=>{try{await heartbeat();await refreshPeople();if(selected)await refreshMessages();$("state").textContent="";}catch(err){$("state").textContent="Sem conexão";}},15000);
+  setInterval(async()=>{
+   const state=$("state");
+   try{
+    await heartbeat();
+    await refreshPeople();
+    if(app.classList.contains("chat-open")&&!window.frameElement?.parentElement.hidden)await refreshMessages();
+    if(state.textContent==="Sem conexão")state.textContent="";
+   }catch{state.textContent="Sem conexão";}
+  },15000);
  }catch(err){$("people").textContent="Não foi possível carregar: "+err.message;}
 })();

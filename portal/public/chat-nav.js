@@ -17,10 +17,16 @@ const style=document.createElement("style");style.textContent=`
 body.rp-no-dock #rp-attendance-dock{display:grid!important}
 @media(min-width:781px){body{padding-bottom:0!important}}
 @media(max-width:780px){#rp-attendance-dock{right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:min(320px,calc(100vw - 20px))}#rp-attendance-dock button{min-height:45px;font-size:11px;padding:7px 6px}#rp-attendance-dock .rp-dock-icon svg{width:21px;height:21px}body:not(:has(#sidebarAttendance)){padding-bottom:70px}}
-#rp-chat-window{position:fixed;right:18px;bottom:88px;width:min(520px,calc(100vw - 36px));height:min(650px,calc(100dvh - 125px));z-index:99990;display:flex;flex-direction:column;background:#09243c;border:1px solid #426784;border-radius:14px;box-shadow:0 16px 55px #0009;overflow:hidden}#rp-chat-window[hidden]{display:none!important}#rp-chat-window.rp-chat-maximized{inset:12px 12px 12px var(--rp-chat-left,12px);width:auto;height:auto;border-radius:10px}#rp-chat-window .rp-chat-window-bar{display:flex;align-items:center;gap:10px;min-height:44px;padding:7px 10px 7px 15px;background:#123a58;color:white;font:700 13px system-ui,Arial}#rp-chat-window .rp-chat-window-bar strong{flex:1}#rp-chat-window .rp-chat-window-bar button{background:#234f70;color:white;border:1px solid #50718b;border-radius:7px;padding:5px 9px;cursor:pointer;font:700 14px system-ui,Arial}#rp-chat-window iframe{width:100%;flex:1;min-height:0;border:0;background:#09243c}#rp-chat-window.rp-chat-maximized iframe{width:100%}@media(max-width:780px){
- body:not(:has(#sidebarAttendance)) > #rp-chat-window{display:none!important}
- body:has(#sidebarAttendance) > #rp-chat-window{inset:64px 10px 10px;width:auto;height:auto}
- body:has(#sidebarAttendance) .side.open{z-index:99995!important}
+#rp-chat-window{flex:1;min-height:0;min-width:0;overflow:hidden;background:#0a1b2d}
+#rp-chat-window[hidden]{display:none!important}
+#rp-chat-window iframe{display:block;width:100%;height:100%;border:0}
+body > #rp-chat-window{position:fixed;inset:0 0 80px;z-index:99990}
+.work.rp-chat-open{height:100dvh!important;display:flex;flex-direction:column;overflow:hidden!important;padding-bottom:0}
+.work.rp-chat-open > :is(main,#portalModule){display:none}
+@media(min-width:781px){.work.rp-chat-open > .top{display:none}}
+@media(max-width:780px){
+ .work.rp-chat-open > .top{flex:none}
+ .work.rp-chat-open > #rp-chat-window{flex-basis:0}
 }
 #menu button[data-tab=chat-interno].rp-chat-nav-alert:after{content:"";display:inline-block;width:10px;height:10px;margin-left:7px;border-radius:50%;background:#ff2934;box-shadow:0 0 0 3px #ff293455;animation:rp-dot-blink .55s steps(2,end) infinite;vertical-align:middle}
 #menu button[data-tab=chat-interno].rp-chat-nav-alert{animation:rp-nav-flash .7s steps(2,end) infinite}
@@ -52,46 +58,62 @@ if (emailShortcut) {
 }
 (sidebarAttendance || document.body).append(dock);
 const chatDockButton=dock.querySelector('[data-open="chat"]');const chatDockCount=document.createElement("span");chatDockCount.className="rp-dock-count";chatDockCount.hidden=true;chatDockCount.setAttribute("aria-label","Mensagens não lidas");chatDockButton.append(chatDockCount);
-const chatWindow=document.createElement("section");chatWindow.id="rp-chat-window";chatWindow.hidden=true;chatWindow.setAttribute("aria-label","Janela do Chat Interno");chatWindow.innerHTML='<div class="rp-chat-window-bar"><strong>Chat Interno · Rodrinoxpro</strong><button type="button" data-window="maximize" title="Maximizar chat" aria-label="Maximizar chat">□</button><button type="button" data-window="close" title="Fechar chat" aria-label="Fechar chat">×</button></div><iframe title="Chat Interno Rodrinoxpro" loading="lazy"></iframe>';document.body.append(chatWindow);const chatFrame=chatWindow.querySelector("iframe"),maximizeButton=chatWindow.querySelector('[data-window="maximize"]');const attendanceButton=dock.querySelector('[data-open="whatsapp"]');
+const sidebar=sidebarAttendance?.closest(".side");
+const workspace=sidebar?.closest(".shell")?.querySelector(":scope > .work");
+const mobile=matchMedia("(max-width:780px)");
+const menuToggle=document.getElementById("menuToggle");
+const chatTabSelector='#menu button[data-tab="chat-interno"]';
+const chatTriggers=[chatDockButton,...document.querySelectorAll(chatTabSelector)];
+const chatWindow=document.createElement("section");
+chatWindow.id="rp-chat-window";
+chatWindow.hidden=true;
+chatWindow.setAttribute("aria-label","Chat Interno");
+const chatFrame=document.createElement("iframe");
+chatFrame.title="Chat Interno Rodrinox Pro";
+chatWindow.append(chatFrame);
+(workspace || document.body).append(chatWindow);
+const attendanceButton=dock.querySelector('[data-open="whatsapp"]');
 const attendanceTab=document.querySelector('#menu [data-tab="atendimento"]');
 const isAttendanceOpen=()=>Boolean(attendanceTab?.classList.contains("active"));
 let returnFromAttendance=null;
 
-chatDockButton.setAttribute("aria-controls",chatWindow.id);
-chatDockButton.setAttribute("aria-expanded","false");
+for(const trigger of chatTriggers){
+  trigger.setAttribute("aria-controls",chatWindow.id);
+  trigger.setAttribute("aria-expanded","false");
+}
 attendanceButton.setAttribute("aria-expanded","false");
 
+function setChatOpen(open){
+  chatWindow.hidden=!open;
+  workspace?.classList.toggle("rp-chat-open",open);
+  for(const trigger of chatTriggers)trigger.setAttribute("aria-expanded",String(open));
+}
+
+function closeDrawer(){
+  if(mobile.matches && sidebar?.classList.contains("open"))menuToggle?.click();
+}
+
 function openChatWindow(){
-  if(window.matchMedia("(max-width:780px)").matches){
-    const sidebar=dock.closest(".side");
-    if(!sidebar){location.assign(chatUrl);return;}
-    if(sidebar.classList.contains("open"))document.getElementById("menuToggle")?.click();
-  }
-  if(!chatFrame.getAttribute("src"))chatFrame.src=chatUrl+"?compact=1";
-  chatWindow.hidden=false;
-  chatDockButton.setAttribute("aria-expanded","true");
+  if(mobile.matches && !workspace){location.assign(chatUrl);return;}
+  closeDrawer();
+  if(!chatFrame.hasAttribute("src"))chatFrame.src=chatUrl+"?embedded=1";
+  setChatOpen(true);
   chatFrame.focus();
 }
 
 function closeChatWindow(){
-  chatWindow.hidden=true;
-  chatDockButton.setAttribute("aria-expanded","false");
+  setChatOpen(false);
 }
 
 function toggleChatWindow(){
   if(chatWindow.hidden)openChatWindow();
-  else closeChatWindow();
+  else{
+    closeDrawer();
+    closeChatWindow();
+    if(mobile.matches)menuToggle?.focus();
+  }
 }
 
-chatWindow.querySelector('[data-window="close"]').onclick=closeChatWindow;
-maximizeButton.onclick=()=>{
-  const sidebar=dock.closest(".side");
-  chatWindow.style.setProperty("--rp-chat-left",sidebar?sidebar.getBoundingClientRect().right+12+"px":"12px");
-  const full=chatWindow.classList.toggle("rp-chat-maximized");
-  maximizeButton.textContent=full?"❐":"□";
-  maximizeButton.title=full?"Restaurar tamanho":"Maximizar chat";
-  maximizeButton.setAttribute("aria-label",maximizeButton.title);
-};
 window.addEventListener("rp-open-internal-chat",openChatWindow);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!chatWindow.hidden)closeChatWindow();});
 
@@ -129,10 +151,16 @@ if(attendanceTab){
   syncAttendance();
 }
 document.addEventListener("click",e=>{
-  if(!e.target.closest('button[data-tab="chat-interno"]'))return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  toggleChatWindow();
+  const trigger=e.target.closest(chatTabSelector);
+  if(trigger && !trigger.hidden){
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    toggleChatWindow();
+    return;
+  }
+  if(e.target.closest('#menu button, #menu a, [data-sidebar-email], [data-open="whatsapp"], .telefonia-atalho, #ca-global-alert')){
+    closeChatWindow();
+  }
 },true);
 const alertCounts={}, alertSelectors={whatsapp:'[data-open="whatsapp"]',chat:'[data-open="chat"]',email:'[data-sidebar-email]'};let audio,queued=false,lastBeep=0,repeatTimer=null;const hasPending=()=>Object.values(alertCounts).some(n=>n>0);function syncRepeat(){if(!hasPending()){clearTimeout(repeatTimer);repeatTimer=null;queued=false;return}if(repeatTimer!==null)return;beep();repeatTimer=setTimeout(function repeat(){repeatTimer=null;syncRepeat()},11000)}
 const alertStyle=document.createElement("style");alertStyle.textContent='#rp-attendance-dock .rp-strong-alert{animation:rpStrongAlert 1.2s ease-in-out infinite!important;outline:2px solid var(--accent,#a5d2ff)}@keyframes rpStrongAlert{50%{background:var(--highlight,#244e78);box-shadow:inset 0 0 0 2px var(--accent,#a5d2ff),0 0 12px var(--accent,#a5d2ff)}}@media(prefers-reduced-motion:reduce){#rp-attendance-dock .rp-strong-alert{animation:none!important}}';document.head.append(alertStyle);

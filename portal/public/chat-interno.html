@@ -1,1 +1,92 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>Chat Interno | Rodrinox Pro</title><link rel="stylesheet" href="/colaborador/chat-interno.css?v=20261118-compact"></head><body><script>if(new URLSearchParams(location.search).get("compact")==="1")document.body.classList.add("compact-chat");</script><div class="app"><aside class="contacts"><header><a class="back" href="/colaborador/oficial/">← Sair do chat</a><h1>Chat interno <span id="badge"></span></h1><p>Conversas privadas da equipe</p><p><a class="rh-chat-shortcut" href="/colaborador/oficial/?rh=nova" target="_top">Abrir solicitação ao RH ↗</a></p><input id="search" type="search" placeholder="Pesquisar colaborador" aria-label="Pesquisar colaborador"></header><div id="people" class="people">Carregando colaboradores...</div></aside><main class="conversation"><div class="conversation-header"><span id="peerPhoto" class="avatar" aria-hidden="true"></span><button id="mobileBack" aria-label="Voltar às conversas">←</button><div><strong id="peer">Selecione um colaborador</strong><small id="peerSub">Mensagens privadas • Rodrinox Pro</small><small id="peerPresence" class="peer-presence offline">○ Offline</small></div><button id="startCall" type="button" disabled title="Ligar para colaborador" aria-label="Ligar para colaborador">📞</button><span id="state"></span><div id="uploadProgress" hidden><progress id="uploadBar" max="100" value="0"></progress></div></div><div id="messages" class="messages"><div class="empty">Escolha um colega para iniciar uma conversa.</div></div><form id="composer"><input id="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.txt,.zip" hidden><button id="attach" type="button" title="Anexar documento" aria-label="Anexar documento" disabled>📎</button><textarea id="message" placeholder="Escreva uma mensagem..." rows="1" maxlength="3000" disabled></textarea><button id="recordVoice" type="button" title="Gravar mensagem de voz" aria-label="Gravar mensagem de voz" disabled>🎤</button><button id="send" type="submit" disabled>Enviar ➤</button></form><div id="voicePreview" class="voice-preview" hidden><audio id="voicePlayer" controls></audio><button id="voiceCancel" type="button">Descartar</button><button id="voiceSend" type="button">Enviar áudio</button></div><div id="callPanel" class="call-panel" hidden><strong id="callTitle">Chamada de áudio</strong><p id="callStatus">Conectando...</p><audio id="callAudio" autoplay playsinline></audio><div class="call-controls"><button id="acceptCall" type="button" hidden>Atender</button><button id="declineCall" type="button" hidden>Recusar</button><button id="muteCall" type="button" hidden>Silenciar</button><button id="hangupCall" type="button">Encerrar</button></div></div></main></div><script src="/colaborador/chat-interno.js?v=20261116-fullscreen" defer></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Chat Interno | Rodrinox Pro</title>
+  <link rel="stylesheet" href="/colaborador/chat-interno.css?v=painel-20261201">
+</head>
+<body>
+  <div class="app">
+    <aside class="contacts" aria-labelledby="chatTitle">
+      <header>
+        <a class="back" href="/colaborador/oficial/">← Voltar ao portal</a>
+        <div class="contacts-title">
+          <h1 id="chatTitle">Chat interno</h1>
+          <span id="badge" aria-live="polite"></span>
+        </div>
+        <a class="rh-chat-shortcut" href="/colaborador/oficial/?rh=nova" target="_top">Abrir solicitação ao RH ↗</a>
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input id="search" type="search" placeholder="Pesquisar colaborador" aria-label="Pesquisar colaborador">
+        </label>
+      </header>
+      <div id="people" class="people" aria-label="Conversas">Carregando colaboradores…</div>
+    </aside>
+
+    <main class="conversation" aria-label="Conversa">
+      <div id="chatWelcome" class="welcome">
+        <span class="welcome-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M19 11.5a6.5 6.5 0 0 1-6.5 6.5H5l1.25-3.2A6.5 6.5 0 1 1 19 11.5Z"/><path d="M20 9a5.5 5.5 0 0 1 0 9.4l1 2.1h-4"/><path d="M10 11.5h.01m2.5 0h.01m2.5 0h.01"/></svg>
+        </span>
+        <h2>Suas conversas da equipe</h2>
+        <p>Selecione um colaborador para conversar.</p>
+      </div>
+
+      <header id="conversationHeader" class="conversation-header" hidden>
+        <button id="mobileBack" type="button" class="icon-button" aria-label="Voltar às conversas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        </button>
+        <span id="peerPhoto" class="avatar" aria-hidden="true"></span>
+        <div class="peer">
+          <strong id="peer"></strong>
+          <small id="peerPresence" class="presence"></small>
+        </div>
+        <button id="startCall" class="icon-button" type="button" disabled title="Ligar para colaborador" aria-label="Ligar para colaborador">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.7a15 15 0 0 0 5.8 5.8L16 13l5 2v4c0 1.1-.9 2-2 2C10.2 21 3 13.8 3 5c0-1.1.9-2 2-2Z"/></svg>
+        </button>
+      </header>
+      <div id="messages" class="messages" aria-label="Mensagens" tabindex="0" hidden></div>
+      <div class="chat-feedback">
+        <span id="state" role="status"></span>
+        <div id="uploadProgress" hidden>
+          <progress id="uploadBar" max="100" value="0" aria-label="Envio do arquivo"></progress>
+        </div>
+      </div>
+      <div id="voicePreview" class="voice-preview" hidden>
+        <audio id="voicePlayer" controls></audio>
+        <button id="voiceCancel" type="button">Descartar</button>
+        <button id="voiceSend" type="button">Enviar áudio</button>
+      </div>
+      <form id="composer" hidden>
+        <input id="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.txt,.zip" hidden>
+        <button id="attach" class="icon-button" type="button" title="Anexar documento" aria-label="Anexar documento" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.6 1.6 0 0 1-2.3-2.3L16 7"/></svg>
+        </button>
+        <textarea id="message" placeholder="Escreva uma mensagem…" aria-label="Mensagem" rows="1" maxlength="3000" disabled></textarea>
+        <button id="recordVoice" class="icon-button" type="button" title="Gravar mensagem de voz" aria-label="Gravar mensagem de voz" disabled>
+          <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>
+          <svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        </button>
+        <button id="send" class="icon-button" type="submit" title="Enviar mensagem" aria-label="Enviar mensagem" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7 18-3.5-7.5L3 10 21 3ZM21 3 10.5 13.5"/></svg>
+        </button>
+      </form>
+    </main>
+
+    <div id="callPanel" class="call-panel" hidden>
+      <strong id="callTitle">Chamada de áudio</strong>
+      <p id="callStatus">Conectando…</p>
+      <audio id="callAudio" autoplay playsinline></audio>
+      <div class="call-controls">
+        <button id="acceptCall" type="button" hidden>Atender</button>
+        <button id="declineCall" type="button" hidden>Recusar</button>
+        <button id="muteCall" type="button" hidden>Silenciar</button>
+        <button id="hangupCall" type="button">Encerrar</button>
+      </div>
+    </div>
+  </div>
+  <script src="/colaborador/chat-interno.js?v=painel-20261201" defer></script>
+</body>
+</html>
