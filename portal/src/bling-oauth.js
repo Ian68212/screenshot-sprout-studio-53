@@ -10,6 +10,7 @@ import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
+import { mountProductView } from "./bling-product-view.js";
 import { mountBlingOutgoingNfe } from "./bling-nfe-routes.js";
 import { readBlingFiscalDocument } from "./bling-fiscal.js";
 import { salesPeriods, summarizeCashMovements, summarizeSales } from "./bling-reports.js";
@@ -490,6 +491,11 @@ function auditBlingWrite(user, resource, id, operation, fields) {
   return q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",
     [user, resource, id, operation, fields.join(",")]);
 }
+
+mountProductView(blingRouter, {
+  guard: (permission, handler) => [guardBling(permission), wrap(handler)],
+  request: blingRequest, cachedDetail, readStored, saveStored, configured, generation: () => cacheGeneration,
+});
 
 mountBlingOutgoingNfe(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],

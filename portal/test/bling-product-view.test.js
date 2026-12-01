@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import test from "node:test";
+import express from "express";
+import { productPayload } from "../src/bling-catalog.js";
+import { mountProductView } from "../src/bling-product-view.js";
+
+test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta GTIN documentado", async t => {
+  const app = express();
+  const recent = Array.from({ length: 100 }, (_, i) => ({ id: i + 100, nome: "Produto " + i, codigo: "A-" + i, preco: 0 }));
+  const last = { id: 290, nome: "Chapéu de oficina", codigo: "CD-99", preco: 8 };
+  const cache = new Map();
+  mountProductView(app, {
+    guard: (permission, handler) => (req, res) => req.get("x-test") === permission ? handler(req, res) : res.sendStatus(403),
+    request: async path => {
+      const url = new URL(path, "https://example.test");
+      if (url.searchParams.get("gtins[]") === "7891234567890") return Response.json({ data: [last] });
+      return Response.json({ data: url.searchParams.get("pagina") === "1" ? recent : [last] });
+    },
+    cachedDetail: async (_resource, id) => ({ data: { id: Number(id), unidade: "UN", imagemURL: "javascript:ignored" } }),
+    readStored: async key => cache.get(key),
+    saveStored: async (key, data) => cache.set(key, data),
+    generation: () => 1,
+    configured: () => true,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const call = (suffix, allowed = true) => fetch("http://127.0.0.1:" + server.address().port + "/catalogo/produtos" + suffix,
+    { headers: allowed ? { "x-test": "bling.cadastros.ver" } : {} });
+  assert.equal((await call("", false)).status, 403);
+  assert.equal((await call("?tipo=desconhecido")).status, 400);
+  const preview = await (await call("?previa=1")).json();
+  assert.equal(preview.consultarQuantidade, true);
+  assert.equal(preview.data.length, 20);
+  const full = await (await call("?pagina=6")).json();
+  assert.equal(full.quantidade, 101);
+  assert.equal(full.data[0].id, "290");
+  for (const term of ["chapeu", "cd-99", "7891234567890"]) {
+    const found = await (await call("?pesquisa=" + term)).json();
+    assert.equal(found.quantidade, 1);
+    assert.equal(found.data[0].id, "290");
+  }
+  const detail = await (await call("/detalhes?ids=290")).json();
+  assert.deepEqual(detail.data["290"], { unidade: "UN", imagem: "", gtin: "" });
+});
+
+test("alterar categoria mantém o PATCH restrito ao identificador documentado", () => {
+  assert.deepEqual(productPayload({ categoria: { id: 20 } }), { categoria: { id: 20 } });
+  assert.equal(productPayload({ categoria: { id: "20" } }), null);
+  assert.equal(productPayload({ categoria: { id: 20, outro: true } }), null);
+  assert.equal(productPayload({ categoria: { id: 20 } }, true), null);
+});

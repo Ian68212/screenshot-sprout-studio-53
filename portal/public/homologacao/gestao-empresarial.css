@@ -495,3 +495,37 @@ dialog.ge-nfe-editor {
     gap: 8px;
   }
 }
+
+#ge-live .ge-products-top .ge-products-include { margin-inline-start: auto; min-width: 175px; font-weight: 700; }
+.ge-products-chips { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.ge-products .ge-products-chips button { padding: 1px 3px; border: 0; color: #287849; background: transparent; }
+.ge-products-grid { min-height: 230px; }
+.ge-products-list { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; }
+.ge-products-list .ge-nfe-scroll { flex: 1; }
+.ge-products-list .ge-nfe-toolbar { flex: none; }
+.ge-products .ge-products-density { font-size: 12px; font-weight: 400; margin-inline-start: auto; }
+#ge-live .ge-products-table { min-width: 590px; background: white; }
+#ge-live .ge-products-table th { background: #f7f8fa; font-weight: 500; white-space: nowrap; }
+#ge-live .ge-products-table td { padding: 7px 8px; border-bottom: 1px solid #e4e8eb; vertical-align: middle; height: 50px; }
+#ge-live .ge-products-table td:nth-child(3) { width: 41%; }
+#ge-live .ge-products-table td:nth-child(6), #ge-live .ge-products-table td:nth-child(7) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#ge-live .ge-products-table td:nth-child(2) { min-width: 36px; }
+#ge-live .ge-products-table td:nth-child(2) :is(img, .ge-product-placeholder) {
+  width: 34px; height: 34px; box-sizing: border-box; object-fit: contain; border-radius: 4px; border: 1px solid #e5e9ec; vertical-align: middle;
+}
+#ge-live .ge-product-placeholder { display: inline-grid; place-items: center; color: #7e8a95; }
+#ge-live .ge-products-table td button { background: transparent; border: 0; padding: 3px 1px; text-align: start; }
+#ge-live .ge-products-table td button:hover { text-decoration: underline; }
+#ge-live .ge-products-table td:nth-child(6) button { color: #28864e; }
+#ge-live .ge-products-table td input[type=checkbox], #ge-live .ge-products-table th input[type=checkbox] {
+  width: 14px; height: 14px; min-width: 0; accent-color: #2d9f58;
+}
+#ge-live .ge-products-table .ge-nfe-selected { background: #eef5f0; }
+#ge-live .ge-products-table.ge-products-compact td { height: 32px; padding-block: 3px; }
+#ge-live .ge-products-table.ge-products-compact td:nth-child(2) :is(img, .ge-product-placeholder) { width: 23px; height: 23px; }
+.ge-products .ge-nfe-more[open] a { padding: 4px; }
+@media (max-width: 850px) {
+  .ge-products-list { flex: 1 0 175px; }
+  .ge-products-grid { flex: 0 0 auto; }
+  .ge-products-list .ge-nfe-scroll { max-height: 45dvh; }
+}

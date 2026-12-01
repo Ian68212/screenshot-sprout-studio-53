@@ -47,6 +47,7 @@ export function productPayload(body, create = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const fields = {
     nome: 120, unidade: 12, descricaoCurta: 500, preco: null, situacao: 1,
+    ...(!create ? { categoria: null } : {}),
     ...(create ? { codigo: 60, tipo: 1 } : {}),
   };
   const payload = {};
@@ -54,7 +55,10 @@ export function productPayload(body, create = false) {
   if (!entries.length) return null;
   for (const [key, value] of entries) {
     if (!Object.hasOwn(fields, key)) return null;
-    if (key === "preco") {
+    if (key === "categoria") {
+      if (!value || !Number.isSafeInteger(value.id) || value.id <= 0 || Object.keys(value).length !== 1) return null;
+      payload.categoria = { id: value.id };
+    } else if (key === "preco") {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 999999999) return null;
       payload[key] = value;
     } else {
