@@ -28,3 +28,14 @@ async function advance(){if(busy)return;busy=true;try{for(let i=0;i<photos.lengt
 async function refresh(){try{const r=await fetch("/colaborador/api/public/site",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)return;const d=await r.json();const ids=(d.itens||[]).filter(x=>/^(image\/)(jpeg|png|webp)$/.test(x.imagem_mime||"")&&Number.isSafeInteger(Number(x.imagem_id))&&Number(x.imagem_id)>0&&!/vaga|recrut|noticia/i.test(x.tipo||"")).map(x=>Number(x.imagem_id));photos=[fallback,...[...new Set(ids)].slice(0,20).map(id=>"/colaborador/api/public/site/midias/"+id)];}catch{}}
 advance();refresh();setInterval(()=>{if(photos.length>1)advance()},8000);setInterval(refresh,300000);
 })();
+
+/* Indicadores agregados de projetos compartilhados. */
+async function refreshProjects(){
+ const area=$("projects");if(!area)return;
+ try{const r=await fetch("/colaborador/api/monitoramento/projetos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const d=await r.json();
+ area.replaceChildren();
+ for(const [label,value] of [["Projetos empresariais",d.projetos],["Tarefas concluídas",d.tarefas==null?null:d.concluidas+" / "+d.tarefas],["Progresso geral",d.progresso==null?null:d.progresso+"%"]]){const row=document.createElement("div");row.className="row";const name=document.createElement("span"),val=document.createElement("b");name.textContent=label;val.textContent=value??"—";row.append(name,val);area.append(row)}
+ const track=document.createElement("div");track.className="track";const fill=document.createElement("div");fill.style.cssText="height:100%;background:#f89b50;transition:width 1s ease;width:"+Math.max(0,Math.min(100,Number(d.progresso)||0))+"%";track.append(fill);area.append(track);
+ }catch{area.textContent="Projetos · dados indisponíveis";}
+}
+refreshProjects();setInterval(refreshProjects,15000);
