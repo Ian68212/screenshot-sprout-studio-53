@@ -73,7 +73,19 @@ jobs:
 
       - name: Build debug APK for direct installation
         working-directory: android-app
-        run: gradle --no-daemon assembleDebug
+        env:
+          TEST_KEYSTORE_BASE64: ${{ secrets.RODRINOX_ANDROID_TEST_KEYSTORE_BASE64 }}
+          RODRINOX_ANDROID_TEST_PASSWORD: ${{ secrets.RODRINOX_ANDROID_TEST_PASSWORD }}
+        run: |
+          if [[ "${{ github.ref }}" == 'refs/heads/android-base-aprovada-v1.0.28' && -n "$TEST_KEYSTORE_BASE64" ]]; then
+            test -n "$RODRINOX_ANDROID_TEST_PASSWORD"
+            umask 077
+            export RODRINOX_ANDROID_TEST_KEYSTORE="$RUNNER_TEMP/rodrinox-test.p12"
+            trap 'rm -f "$RODRINOX_ANDROID_TEST_KEYSTORE"' EXIT
+            base64 --decode <<< "$TEST_KEYSTORE_BASE64" > "$RODRINOX_ANDROID_TEST_KEYSTORE"
+          fi
+          unset TEST_KEYSTORE_BASE64
+          gradle --no-daemon assembleDebug
 
       - name: Rename APK
         run: |
