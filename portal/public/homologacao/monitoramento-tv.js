@@ -1,0 +1,13 @@
+"use strict";
+const $=id=>document.getElementById(id);
+function fit(){$("stage").style.transform="translate(-50%,-50%) scale("+Math.min(innerWidth/1920,innerHeight/1080)+")"}addEventListener("resize",fit);fit();
+function clock(){const d=new Date();$("clock").textContent=d.toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo"});$("date").textContent=d.toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",weekday:"short",day:"numeric",month:"short",year:"numeric"})}clock();setInterval(clock,1000);
+$("full").onclick=()=>document.documentElement.requestFullscreen?.().catch(()=>{});
+$("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos ativos","Movimentos de estoque","E-mails recebidos","Atendimentos WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
+function rows(id,labels,bars=false){$(id).innerHTML=labels.map(x=>'<div class="row"><span>'+x+'</span><b>—</b></div>'+(bars?'<div class="track"></div>':'')).join("")}
+rows("production",["Corte a laser","Dobra","Soldagem TIG / laser","Montagem"],true);rows("stock",["Chapas inox 304","Chapas inox 430","Consumíveis de solda","Peças acabadas"]);rows("projects",["Cuba + cilindro do evaporador","Engenharia e documentação","Projetos especiais"],true);rows("orders",["Produção","Separação","Expedição"]);$("chart").innerHTML=["S","T","Q","Q","S","S","Hoje"].map(x=>"<div>—<i></i>"+x+"</div>").join("");
+const ticker=["Rodrinoxpro · Soluções, inovação e resultados","Projeto internacional · cuba e cilindro do evaporador","Indicadores operacionais · aguardando integração"];for(const x of [...ticker,...ticker]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
+async function json(url){const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();return r.json()}
+async function weather(){try{const d=await json("https://api.open-meteo.com/v1/forecast?latitude=-23.19&longitude=-46.88&current=temperature_2m&timezone=America%2FSao_Paulo");$("weather").textContent=Math.round(d.current.temperature_2m)+"°C · Open-Meteo"}catch{$("weather").textContent="Clima indisponível"}}
+async function fx(){try{const d=await json("https://economia.awesomeapi.com.br/json/last/USD-BRL");$("fx").textContent="US$ 1 = "+Number(d.USDBRL.bid).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:4})+" BRL · AwesomeAPI"}catch{$("fx").textContent="Cotação indisponível"}}
+weather();fx();setInterval(weather,900000);setInterval(fx,300000);
