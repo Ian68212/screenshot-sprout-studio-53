@@ -92,6 +92,25 @@ router.get("/mensagens/:id", fail(async (req,res) => {
   await q("UPDATE chat_interno_mensagens SET lido_em=NOW() WHERE remetente_id=? AND destinatario_id=? AND lido_em IS NULL",[outro,id]);
   res.set("Cache-Control","no-store").json({pessoa:p,mensagens});
 }));
+const chatAdmin=(req,res,next)=>req.usuario.perfil==="admin"?next():res.status(403).json({erro:"Acesso exclusivo de administradores"});
+router.get("/moderacao/conversas",chatAdmin,fail(async(req,res)=>{
+ const conversas=await q(`SELECT c.a,c.b,u.nome AS nome_a,v.nome AS nome_b,c.ultima
+ FROM (SELECT LEAST(remetente_id,destinatario_id) AS a,GREATEST(remetente_id,destinatario_id) AS b,MAX(id) AS ultima
+ FROM chat_interno_mensagens GROUP BY a,b) c
+ JOIN usuarios u ON u.id=c.a JOIN usuarios v ON v.id=c.b ORDER BY c.ultima DESC`);
+ res.set("Cache-Control","no-store").json({conversas});
+}));
+router.get("/moderacao/mensagens/:a/:b",chatAdmin,fail(async(req,res)=>{
+ const a=Number(req.params.a),b=Number(req.params.b),before=Number(req.query.before||Number.MAX_SAFE_INTEGER);
+ if(![a,b,before].every(x=>Number.isSafeInteger(x)&&x>0)||a===b)return res.status(400).json({erro:"Conversa inválida"});
+ const mensagens=await q(`SELECT m.id,m.remetente_id,m.texto,m.criado_em,u.nome AS remetente,a.nome AS anexo_nome
+ FROM chat_interno_mensagens m JOIN usuarios u ON u.id=m.remetente_id
+ LEFT JOIN chat_interno_anexos a ON a.mensagem_id=m.id
+ WHERE m.id<? AND ((m.remetente_id=? AND m.destinatario_id=?) OR (m.remetente_id=? AND m.destinatario_id=?))
+ ORDER BY m.id DESC LIMIT 100`,[before,a,b,b,a]);
+ await auditar(req.usuario.id,"chat_moderacao_consulta",JSON.stringify({participantes:[a,b]}),req.ip);
+ res.set("Cache-Control","no-store").json({mensagens});
+}));
 router.delete("/mensagens/:id", fail(async (req,res) => {
   if(req.usuario.perfil !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
   const id=Number(req.params.id);
