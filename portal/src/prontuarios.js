@@ -1,3 +1,5 @@
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { zipSync, strToU8 } from "fflate";
 import crypto from "node:crypto";
 import multer from "multer";
 import { uploadDriveFile, driveFileIsOwnerOnly, streamDriveFile, deleteDriveFile } from "./drive-storage.js";
@@ -97,6 +99,37 @@ router.get("/dashboard",admin,wrap(async(req,res)=>{
  const indicadores={};for(const [key,tables,sql] of metrics){indicadores[key]=tables.every(t=>available.has(t))&&(key!=="documentos_vencidos"||process.env.RP_PRONTUARIO_DOCUMENTOS==="true")?Number((await q(sql))[0].total):null;}
  await auditar(req.usuario.id,"prontuario_dashboard_visualizado","consolidado",req.ip);
  res.json({usuarios,setores,indicadores,atualizado_em:new Date().toISOString()});
+}));
+const xmlText=v=>String(v??"").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[ch]));
+function workbook(rows){
+ const sheet=rows.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>'<c r="'+String.fromCharCode(65+j)+(i+1)+'" t="inlineStr"><is><t xml:space="preserve">'+xmlText(v)+'</t></is></c>').join("")+'</row>').join("");
+ const files={
+ "[Content_Types].xml":'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+ "_rels/.rels":'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+ "xl/workbook.xml":'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Colaboradores" sheetId="1" r:id="rId1"/></sheets></workbook>',
+ "xl/_rels/workbook.xml.rels":'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+ "xl/worksheets/sheet1.xml":'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+sheet+'</sheetData></worksheet>'};
+ return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([k,v])=>[k,strToU8(v)]))));
+}
+router.get("/exportacoes/colaboradores.xlsx",admin,wrap(async(req,res)=>{
+ const status=req.query.status||"todos";if(!["todos","ativos","inativos"].includes(status))return res.sendStatus(400);
+ const rows=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios "+(status==="todos"?"":status==="ativos"?"WHERE ativo=1":"WHERE ativo=0")+" ORDER BY nome,id LIMIT 10001");
+ if(rows.length>10000)return res.status(413).json({erro:"Relatório excede 10 mil registros; refine o filtro."});
+ const bytes=workbook([["ID","Nome","E-mail corporativo","Acesso","Setor ID","Cargo ID"],...rows.map(u=>[u.id,u.nome,u.email,Number(u.ativo)===1?"Ativo":"Inativo",u.setor_id,u.cargo_id])]);
+ await auditar(req.usuario.id,"prontuario_exportacao_xlsx",status,req.ip);
+ res.attachment("rodrinoxpro-colaboradores.xlsx").type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(bytes);
+}));
+router.get("/:id/exportacao.pdf",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ const [u]=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios WHERE id=?",[id]);if(!u)return res.sendStatus(404);
+ const [p]=await q("SELECT dados FROM rp_prontuarios WHERE usuario_id=?",[id]);const data=typeof p?.dados==="string"?JSON.parse(p.dados):p?.dados||{};
+ const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+ const clean=v=>Array.from(String(v??"—")).map(ch=>{try{font.encodeText(ch);return ch;}catch{return "?";}}).join("").replace(/[\r\n\t]/g," ");
+ let page,y;const newPage=()=>{page=pdf.addPage([595,842]);page.drawRectangle({x:0,y:770,width:595,height:72,color:rgb(.06,.16,.26)});page.drawText("RODRINOXPRO | Gestão de Pessoas",{x:36,y:803,size:17,font:bold,color:rgb(1,1,1)});page.drawText("CONFIDENCIAL - Uso administrativo",{x:36,y:782,size:10,font,color:rgb(1,1,1)});y=740;};newPage();
+ const line=(label,value)=>{const str=clean(label+": "+(value??"—"));let chunk="";for(const ch of str){if(font.widthOfTextAtSize(chunk+ch,11)>520){if(y<45)newPage();page.drawText(chunk,{x:36,y,size:11,font});y-=17;chunk="";}chunk+=ch;}if(y<45)newPage();page.drawText(chunk,{x:36,y,size:11,font});y-=22;};
+ line("Colaborador",u.nome);line("ID",u.id);line("E-mail corporativo",u.email);line("Acesso",Number(u.ativo)===1?"Ativo":"Inativo");line("Setor ID",u.setor_id);line("Cargo ID",u.cargo_id);
+ if(req.query.contato==="1"){for(const [k,label] of Object.entries({nome_social:"Nome social",celular:"Celular",email_pessoal:"E-mail pessoal",cep:"CEP",logradouro:"Logradouro",numero:"Número",complemento:"Complemento",bairro:"Bairro",cidade:"Cidade",uf:"UF"}))line(label,data[k]);}
+ line("Emitido em",new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}));const bytes=Buffer.from(await pdf.save());await auditar(req.usuario.id,"prontuario_exportacao_pdf",id,req.ip);res.attachment("rodrinoxpro-prontuario-"+id+".pdf").type("application/pdf").send(bytes);
 }));
 router.get("/:id",wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
