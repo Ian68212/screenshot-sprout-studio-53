@@ -93,6 +93,16 @@ if(adminTab)show(adminTab.dataset.adminTab);
  for(const r of selected){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";title.textContent=r.descricao;detail.textContent=String(r.inicio).slice(0,10)+(r.fim?" até "+String(r.fim).slice(0,10):"")+(r.valor!=null?" · "+Number(r.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"");card.append(title,detail);integrations.append(card);}
  }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
  for(const [kind,label] of Object.entries(laborLabels))nav.append(button(label,()=>loadLabor(kind)));
+ const loadChecklist=async(processo,ciclo="1")=>{show(integrations);integrations.replaceChildren();const token=Symbol();integrations.requestToken=token;
+ const heading=document.createElement("h3");heading.textContent="Checklist de "+(processo==="admissao"?"admissão":"desligamento");const cycle=document.createElement("input");cycle.type="number";cycle.min="1";cycle.max="999999999";cycle.step="1";cycle.value=ciclo;cycle.setAttribute("aria-label","Ciclo do processo");const msg=document.createElement("p");msg.setAttribute("role","status");msg.textContent="Carregando...";
+ integrations.append(heading,document.createTextNode("Ciclo: "),cycle,button("Consultar ciclo",()=>{if(cycle.checkValidity()&&cycle.value)loadChecklist(processo,cycle.value);}),msg);
+ const url="/colaborador/api/prontuarios/"+id+"/checklist/"+processo+"/"+ciclo;
+ try{const rows=await request(url);if(integrations.requestToken!==token)return;const progress=()=>{const n=rows.filter(r=>r.concluido).length;msg.textContent=n+" de "+rows.length+" concluídos · "+Math.round(100*n/rows.length)+"%";};progress();
+ for(const row of rows){const label=document.createElement("label"),check=document.createElement("input"),detail=document.createElement("small");label.style.cssText="display:block;padding:12px;border-bottom:1px solid #42627d";check.type="checkbox";check.checked=!!row.concluido;detail.textContent=row.atualizado_em?" · Última atualização: "+String(row.atualizado_em).slice(0,16):"";label.append(check,document.createTextNode(" "+row.titulo),detail);integrations.append(label);
+ check.onchange=async()=>{check.disabled=true;try{await request(url+"/"+row.item,{method:"PUT",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({concluido:check.checked})});row.concluido=check.checked;if(integrations.requestToken===token)await loadChecklist(processo,ciclo);}catch(err){check.checked=!!row.concluido;msg.textContent=err.message;}finally{check.disabled=false;}};}
+ }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
+ nav.append(button("Checklist admissional",()=>loadChecklist("admissao")),button("Checklist demissional",()=>loadChecklist("desligamento")));
+
 
 
 
