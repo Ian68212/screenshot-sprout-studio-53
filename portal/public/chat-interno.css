@@ -90,3 +90,5 @@ body.compact-chat #recordVoice{flex:none}
 body.compact-chat #send{padding:0 10px;font-size:12px}
 body.compact-chat .voice-preview{padding:8px}
 body.compact-chat .call-panel{position:absolute}
+
+.rh-chat-shortcut { color: #b6dfff; font-weight: 650; }

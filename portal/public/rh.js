@@ -1,0 +1,448 @@
+(() => {
+  "use strict";
+
+  const base = "/colaborador/api/rh";
+  const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+  const icons = {
+    atestado: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-6 3v6m-3-3h6"/>',
+    ponto: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    documento: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
+    atendimento: '<path d="M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5A9 9 0 1 1 21 11.5z"/>',
+    adicionar: '<path d="M12 5v14m-7-7h14"/>',
+  };
+  const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
+  const labels = {
+    recebido: "Recebidas", em_analise: "Em análise", aguardando: "Aguardando complemento", concluido: "Concluídas",
+    enviado: "Solicitação enviada", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
+    responder: "Resposta do RH", pedir_complemento: "Complemento solicitado", concluir: "Solicitação concluída",
+    complementar: "Complemento enviado",
+  };
+  const timestamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
+  const date = value => value ? String(value).slice(0, 10).split("-").reverse().join("/") : "";
+  const actions = {
+    assumir: "Assumir atendimento", responder: "Responder", pedir_complemento: "Pedir complemento",
+    concluir: "Concluir", complementar: "Enviar complemento",
+  };
+  const empty = text => `<p class="rh-empty" role="status">${escape(text)}</p>`;
+  const fileInput = required => `<label>Anexo <input name="arquivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" ${required ? "required" : ""}><small>PDF, JPG, PNG ou WebP de até 5 MB.</small></label>`;
+  const atestadoPeriodo = '<label>Início do afastamento <input type="date" name="data_inicio" required></label><label>Fim do afastamento <input type="date" name="data_fim"></label>';
+  const arquivoLink = (id, text) => `<a class="rh-file" href="${base}/arquivos/${Number(id)}" download>${icon("documento")}${escape(text)}</a>`;
+  const options = entries => entries.map(([key, label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join("");
+  let counts = { minhas: 0, equipe: 0, documentos: 0 };
+  let busyNotification = false;
+
+  async function api(path, body) {
+    const response = await fetch(base + path, {
+      credentials: "same-origin", cache: "no-store",
+      ...(body ? {
+        method: "POST", headers: { "X-Portal": "1", ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+        body: body instanceof FormData ? body : JSON.stringify(body),
+      } : {}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.erro || "Não foi possível carregar o RH.");
+    return data;
+  }
+
+  async function verificarAvisos() {
+    if (busyNotification) return;
+    busyNotification = true;
+    try {
+      counts = await api("/notificacoes");
+      const total = counts.minhas + counts.equipe + counts.documentos;
+      window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
+      const button = document.querySelector('#menu [data-tab="rh"]');
+      if (!button) return;
+      let badge = button.querySelector(".rh-count");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "rh-count";
+        button.append(badge);
+      }
+      badge.textContent = total > 99 ? "99+" : String(total);
+      badge.hidden = !total;
+      button.setAttribute("aria-label", total ? `RH, ${total} atualizações` : "RH");
+    } catch {
+      // A sessão pode ter terminado ou o módulo pode estar desabilitado.
+    } finally {
+      busyNotification = false;
+    }
+  }
+
+  function abrirAtalho(modo) {
+    if (!document.querySelector('#menu [data-tab="rh"]:not([hidden])') || typeof window.openTab !== "function") return;
+    window.openTab("rh", modo);
+  }
+
+  window.iniciarAtalhoRh = () => {
+    const url = new URL(location.href);
+    if (url.searchParams.get("rh") === "nova") {
+      url.searchParams.delete("rh");
+      history.replaceState(history.state, "", url);
+      abrirAtalho("nova");
+    }
+    verificarAvisos();
+  };
+  window.addEventListener("rp-open-rh", () => abrirAtalho(counts.equipe ? "equipe" : counts.minhas ? "minhas" : counts.documentos ? "documentos" : ""));
+  setInterval(() => { if (!document.hidden) verificarAvisos(); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) verificarAvisos(); });
+
+  window.renderRh = async (target, atalho) => {
+    const root = document.createElement("section");
+    root.className = "rh-app";
+    root.innerHTML = empty("Carregando RH…");
+    target.replaceChildren(root);
+    let config;
+    try {
+      config = await api("/configuracao");
+    } catch (error) {
+      root.innerHTML = empty(error.message);
+      return;
+    }
+    if (!root.isConnected) return;
+
+    const { assuntos, estados } = config;
+    const views = {
+      ...(config.equipe ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" } : {}),
+      minhas: "Minhas solicitações", documentos: "Meus documentos",
+    };
+    const badges = value => `<span class="rh-status" data-status="${escape(value)}">${escape(estados[value])}</span>`;
+    const mostrarHistorico = item => `${item.nao_lido ? '<span class="rh-dot" title="Atualização pendente" aria-label="Atualização pendente"></span>' : ""}`;
+    let view = Object.hasOwn(views, atalho) ? atalho : config.equipe && atalho !== "nova" ? "equipe" : "minhas";
+    let pagina = 1;
+    let listaEmCurso = 0;
+    let detalhesEmCurso = 0;
+    let selected = null;
+    let pessoas;
+    let filter = {};
+    const ativo = () => root.isConnected && !root.closest("#details")?.hidden;
+    const telaEquipe = () => view === "equipe" || view === "equipeDocs";
+    const telaDocumentos = () => view === "documentos" || view === "equipeDocs";
+    const visao = () => telaEquipe() ? "equipe" : "colaborador";
+    const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
+    const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
+    const quick = [["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
+    const head = () => {
+      const manage = telaEquipe();
+      const docs = telaDocumentos();
+      const action = manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
+      const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
+      root.innerHTML = `
+        <header class="rh-heading"><h2>${manage ? "Painel do RH" : "Meu RH"}</h2>
+          ${action ? `<button type="button" class="rh-primary" data-rh-do="${action}">${icon("adicionar")}${actionText[action]}</button>` : ""}
+        </header>
+        <nav class="rh-nav" aria-label="Área de RH">
+          ${Object.entries(views).map(([key, label]) => `<button type="button" data-rh-view="${key}" aria-pressed="${key === view}">${label}</button>`).join("")}
+        </nav>
+        <p class="rh-feedback" role="status"></p>
+        ${view === "minhas" ? `<div class="rh-grid">${quick.map(([key,label]) =>
+          `<button type="button" class="rh-quick" data-rh-do="nova" data-rh-subject="${key}">${icon(key)}${label}</button>`).join("")}</div>` : ""}
+        ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
+        ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
+        <div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+    };
+
+    function paginacao(next) {
+      if (pagina === 1 && !next) return "";
+      return `<div class="rh-pagination">
+        <button type="button" data-rh-page="-1" ${pagina === 1 ? "disabled" : ""}>Anterior</button>
+        <span>Página ${pagina}</span>
+        <button type="button" data-rh-page="1" ${!next ? "disabled" : ""}>Próxima</button>
+      </div>`;
+    }
+
+    function tabelaPedidos(itens) {
+      if (!itens.length) return empty("Nenhuma solicitação encontrada.");
+      const manage = telaEquipe();
+      return `<div class="rh-table-wrap"><table class="rh-table"><thead><tr>
+        <th scope="col">Protocolo</th>${manage ? '<th scope="col">Colaborador</th>' : ""}
+        <th scope="col">Assunto</th>${manage ? "" : '<th scope="col">Enviado em</th>'}<th scope="col">Status</th>
+        </tr></thead><tbody>
+        ${itens.map(item => `<tr class="${item.id === selected?.id ? "rh-selected" : ""}">
+          <td><button type="button" class="rh-protocol" data-rh-id="${Number(item.id)}">${mostrarHistorico(item)}${escape(item.protocolo)}</button></td>
+          ${manage ? `<td>${escape(item.colaborador)}</td>` : ""}
+          <td>${escape(assuntos[item.assunto])}</td>${manage ? "" : `<td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>`}
+          <td>${badges(item.status)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+    }
+
+    function tabelaDocumentos(itens) {
+      if (!itens.length) return empty("Nenhum documento disponibilizado.");
+      return `<div class="rh-table-wrap"><table class="rh-table"><thead><tr>
+        <th scope="col">Documento</th>${telaEquipe() ? '<th scope="col">Colaborador</th>' : ""}
+        <th scope="col">Publicado em</th><th scope="col">Arquivo</th>
+        </tr></thead><tbody>
+        ${itens.map(item => `<tr><td>${mostrarHistorico({ nao_lido: !telaEquipe() && !item.lido_em })}${escape(item.titulo)}</td>
+          ${telaEquipe() ? `<td>${escape(item.colaborador)}</td>` : ""}
+          <td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>
+          <td>${arquivoLink(item.id, "Baixar")}</td></tr>`).join("")}
+      </tbody></table></div>`;
+    }
+
+    async function carregarLista() {
+      const seq = ++listaEmCurso;
+      const area = root.querySelector(".rh-list");
+      const docs = telaDocumentos();
+      const params = new URLSearchParams({ visao: visao(), pagina, ...filter });
+      area.setAttribute("aria-busy", "true");
+      if (!area.firstChild) area.innerHTML = empty("Carregando…");
+      try {
+        const data = await api(`/${docs ? "documentos" : "solicitacoes"}?${params}`);
+        if (!ativo() || seq !== listaEmCurso) return;
+        area.innerHTML = (docs ? tabelaDocumentos(data.itens) : tabelaPedidos(data.itens)) + paginacao(data.proxima);
+        if (view === "equipe") {
+          root.querySelector(".rh-totals").innerHTML = Object.keys(estados).map(key =>
+            `<button type="button" class="rh-total" data-rh-status="${key}" aria-pressed="${filter.status === key}">
+              <span>${labels[key]}</span><strong>${Number(data.totais[key] || 0)}</strong>
+            </button>`).join("");
+        }
+      } catch (error) {
+        if (seq === listaEmCurso) area.innerHTML = empty(error.message);
+      } finally {
+        if (seq === listaEmCurso) area.removeAttribute("aria-busy");
+      }
+    }
+
+    async function montarFiltros() {
+      const form = root.querySelector(".rh-filters");
+      if (!form) return;
+      if (view === "equipeDocs") {
+        try {
+          const list = await carregarPessoas();
+          if (!form.isConnected) return;
+          form.innerHTML = `<label>Colaborador <select name="usuario_id"><option value="">Todos</option>${options(list.map(p => [p.id, p.nome]))}</select></label>`;
+        } catch (error) {
+          mensagemNaTela(error.message);
+        }
+      } else {
+        form.innerHTML = `<label>Buscar <input type="search" name="busca" maxlength="160" placeholder="Colaborador ou protocolo"></label>
+          <label>Assunto <select name="assunto"><option value="">Todos</option>${options(Object.entries(assuntos))}</select></label>
+          <label>Status <select name="status"><option value="">Todos</option>${options(Object.entries(estados))}</select></label>
+          <button type="submit">Filtrar</button>`;
+      }
+      for (const [key, value] of Object.entries(filter)) form.elements.namedItem(key).value = value;
+    }
+
+    function limparSelecao() {
+      detalhesEmCurso++;
+      selected = null;
+      const aside = root.querySelector(".rh-detail");
+      aside.replaceChildren();
+      aside.hidden = true;
+      root.querySelector(".rh-selected")?.classList.remove("rh-selected");
+    }
+
+    function pintarPedido(aside, pedido) {
+      const manage = telaEquipe();
+      const disponiveis = pedido.status === "concluido" ? [] : manage
+        ? [...(pedido.responsavel_id ? [] : ["assumir"]), "responder", "pedir_complemento", "concluir"]
+        : pedido.status === "aguardando" ? ["complementar"] : [];
+      const pares = [
+        ["Protocolo", pedido.protocolo], ...(manage ? [["Colaborador", pedido.colaborador]] : []),
+        ["Responsável", pedido.responsavel], ["Data", date(pedido.data_inicio)], ["Fim", date(pedido.data_fim)],
+        ["Horário correto", pedido.horario], ["Tipo de documento", pedido.tipo_documento],
+      ];
+      aside.innerHTML = `<header><h3 tabindex="-1">${escape(assuntos[pedido.assunto])}</h3>
+          <button type="button" data-rh-close aria-label="Fechar solicitação">×</button></header>
+        ${badges(pedido.status)}
+        <dl>${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}</dl>
+        <h4>Histórico</h4>
+        <ol class="rh-history">${pedido.eventos.map(evento => `<li><strong>${escape(labels[evento.acao])}</strong>
+          <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
+          ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
+          ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
+        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${["responder", "complementar"].includes(acao) ? "rh-primary" : ""}">${actions[acao]}</button>`).join("")}</footer>` : ""}`;
+    }
+
+    async function abrirPedido(id, focar = true) {
+      const seq = ++detalhesEmCurso;
+      const origem = visao();
+      const aside = root.querySelector(".rh-detail");
+      aside.hidden = false;
+      aside.innerHTML = empty("Carregando protocolo…");
+      try {
+        const pedido = await api(`/solicitacoes/${id}?visao=${origem}`);
+        if (!ativo() || seq !== detalhesEmCurso) return;
+        selected = pedido;
+        pintarPedido(aside, pedido);
+        root.querySelector(".rh-selected")?.classList.remove("rh-selected");
+        const rowButton = root.querySelector(`[data-rh-id="${Number(id)}"]`);
+        rowButton?.closest("tr").classList.add("rh-selected");
+        if (focar) aside.querySelector("h3").focus();
+        if (pedido.nao_lido) {
+          await api(`/solicitacoes/${id}/leitura`, { visao: origem, versao: pedido.versao });
+          rowButton?.querySelector(".rh-dot")?.remove();
+          verificarAvisos();
+        }
+      } catch (error) {
+        if (seq === detalhesEmCurso) mensagemNaTela(error.message);
+        if (seq === detalhesEmCurso && selected?.id !== id) limparSelecao();
+      }
+    }
+
+    function modal(title, content, enviarLabel, onSend) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "rh-dialog";
+      dialog.setAttribute("aria-label", title);
+      dialog.innerHTML = `<form><h3>${escape(title)}</h3>${content}<p class="rh-form-message" role="alert"></p>
+        <footer><button type="button" data-rh-cancel>Cancelar</button><button type="submit" class="rh-primary">${escape(enviarLabel)}</button></footer></form>`;
+      root.append(dialog);
+      const form = dialog.querySelector("form");
+      const submit = form.querySelector('[type="submit"]');
+      const cancel = form.querySelector("[data-rh-cancel]");
+      const status = form.querySelector(".rh-form-message");
+      const chave = crypto.randomUUID();
+      const previous = document.activeElement;
+      cancel.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("close", () => { dialog.remove(); previous?.focus(); }, { once: true });
+      dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        submit.disabled = cancel.disabled = true;
+        status.textContent = "";
+        try {
+          const body = new FormData(form);
+          body.set("chave", chave);
+          const callback = await onSend(body);
+          dialog.close();
+          callback?.();
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          submit.disabled = cancel.disabled = false;
+        }
+      });
+      dialog.showModal();
+      return form;
+    }
+
+    function novoPedido(assuntoInicial) {
+      const form = modal("Nova solicitação", `
+        <label>Assunto <select name="assunto">${options(Object.entries(assuntos))}</select></label>
+        <div class="rh-form-fields"></div>
+        <label>Descrição <textarea name="mensagem" maxlength="2000" rows="3"></textarea></label>
+        ${fileInput(false)}`, "Enviar solicitação", async body => {
+        const novo = await api("/solicitacoes", body);
+        return () => {
+          mensagemNaTela(`Solicitação ${novo.protocolo} recebida.`);
+          pagina = 1;
+          carregarLista();
+          abrirPedido(novo.id);
+          verificarAvisos();
+        };
+      });
+      const select = form.elements.assunto;
+      select.value = assuntoInicial || "atestado";
+      const campos = form.querySelector(".rh-form-fields");
+      const preencher = () => {
+        const assunto = select.value;
+        campos.innerHTML = {
+          atestado: atestadoPeriodo,
+          ponto: '<label>Data do ajuste <input type="date" name="data_inicio" required></label><label>Horário correto <input type="time" name="horario" required></label>',
+          documento: '<label>Tipo de documento <input name="tipo_documento" maxlength="120" required></label>',
+        }[assunto] || "";
+        form.elements.arquivo.required = ["atestado", "documento"].includes(assunto);
+        form.elements.mensagem.required = !["atestado", "documento"].includes(assunto);
+        form.elements.mensagem.closest("label").firstChild.textContent = assunto === "ponto" ? "Motivo do ajuste " : "Descrição ";
+      };
+      preencher();
+      select.addEventListener("change", preencher);
+    }
+
+    async function documentoEquipe(solicitar) {
+      try {
+        const list = await carregarPessoas();
+        if (!ativo()) return;
+        if (!list.length) return mensagemNaTela("Nenhum colaborador ativo encontrado.");
+        const campo = solicitar
+          ? `<label>Assunto <select name="assunto">${options([["atestado", assuntos.atestado], ["documento", assuntos.documento]])}</select></label>
+             <label>Orientação ao colaborador <textarea name="mensagem" required maxlength="2000" rows="3"></textarea></label>`
+          : `<label>Título <input name="titulo" required maxlength="160"></label>${fileInput(true)}`;
+        modal(solicitar ? "Solicitar documento" : "Publicar documento", `
+          <label>Colaborador <select name="usuario_id" required><option value="">Selecionar</option>${options(list.map(p => [p.id, p.nome]))}</select></label>${campo}`,
+        solicitar ? "Enviar pedido" : "Publicar", async body => {
+          if (solicitar) body.set("visao", "equipe");
+          const result = await api(solicitar ? "/solicitacoes" : "/documentos", body);
+          return () => {
+            mensagemNaTela(solicitar ? `Solicitação ${result.protocolo} enviada ao colaborador.` : "Documento disponibilizado ao colaborador.");
+            carregarLista();
+            if (solicitar) abrirPedido(result.id);
+          };
+        });
+      } catch (error) {
+        mensagemNaTela(error.message);
+      }
+    }
+
+    function atualizarPedido(acao) {
+      const pedido = selected;
+      if (!pedido || !Object.hasOwn(actions, acao)) return;
+      const origem = visao();
+      const assumir = acao === "assumir";
+      const requireFile = acao === "complementar" && ["atestado", "documento"].includes(pedido.assunto) &&
+        !pedido.eventos.some(evento => evento.origem === "colaborador" && evento.arquivo_id);
+      const periodo = acao === "complementar" && pedido.assunto === "atestado" && !pedido.data_inicio ? atestadoPeriodo : "";
+      modal(actions[acao], assumir ? `<p>Você ficará responsável pelo protocolo ${escape(pedido.protocolo)}.</p>`
+        : `<label>${acao === "concluir" ? "Decisão" : "Mensagem"} <textarea name="mensagem" maxlength="2000" rows="3" ${acao !== "complementar" ? "required" : ""}></textarea></label>${periodo ? `<div class="rh-form-fields">${periodo}</div>` : ""}${fileInput(requireFile)}`,
+      assumir ? "Assumir" : acao === "concluir" ? "Concluir" : "Enviar", async body => {
+        body.set("acao", acao);
+        body.set("visao", origem);
+        body.set("versao", pedido.versao);
+        await api(`/solicitacoes/${pedido.id}/respostas`, body);
+        return () => { mensagemNaTela("Solicitação atualizada."); carregarLista(); abrirPedido(pedido.id); verificarAvisos(); };
+      });
+    }
+
+    function trocarVisao(next) {
+      view = next;
+      filter = {};
+      pagina = 1;
+      detalhesEmCurso++;
+      selected = null;
+      head();
+      montarFiltros();
+      carregarLista();
+    }
+
+    root.addEventListener("click", event => {
+      const target = event.target.closest("button, .rh-file");
+      if (!target) return;
+      const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
+      if (rhView && rhView !== view) trocarVisao(rhView);
+      if (rhDo === "nova") novoPedido(rhSubject);
+      if (rhDo === "solicitar" || rhDo === "publicar") documentoEquipe(rhDo === "solicitar");
+      if (rhId) abrirPedido(Number(rhId));
+      if (rhAction) atualizarPedido(rhAction);
+      if (target.hasAttribute("data-rh-close")) {
+        const id = selected?.id;
+        limparSelecao();
+        root.querySelector(`[data-rh-id="${Number(id)}"]`)?.focus();
+      }
+      if (rhStatus) {
+        const form = root.querySelector(".rh-filters");
+        form.elements.status.value = form.elements.status.value === rhStatus ? "" : rhStatus;
+        form.requestSubmit();
+      }
+      if (rhPage) { pagina += Number(rhPage); limparSelecao(); carregarLista(); }
+      if (target.matches(".rh-file")) setTimeout(verificarAvisos, 2000);
+    });
+    root.addEventListener("submit", event => {
+      if (!event.target.matches(".rh-filters")) return;
+      event.preventDefault();
+      filter = Object.fromEntries(new FormData(event.target));
+      pagina = 1;
+      limparSelecao();
+      carregarLista();
+    });
+    root.addEventListener("change", event => {
+      if (event.target.matches(".rh-filters select")) event.target.form.requestSubmit();
+    });
+
+    head();
+    montarFiltros();
+    carregarLista();
+    if (atalho === "nova") novoPedido();
+  };
+})();

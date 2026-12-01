@@ -2,10 +2,12 @@ import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
 import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
+import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
 export const MENU_KEYS = Object.freeze(["documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
-const CONFIG_KEYS = [...MENU_KEYS, ...Object.keys(BLING_PERMISSIONS)];
+const RH_MANAGER_KEY = "rh.gerenciar";
+const CONFIG_KEYS = [...MENU_KEYS, RH_MANAGER_KEY, ...Object.keys(BLING_PERMISSIONS)];
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const SCOPES = new Set(["perfil","setor","cargo","usuario"]);
 const router = Router();
@@ -31,6 +33,7 @@ function target(u, scope) {
 }
 export function resolve(u, rows) {
   const visible = Object.fromEntries(MENU_KEYS.map(k => [k, (k === "atendimento" || k === "atendimento.fila") ? u.perfil === "admin" : (!ADMIN_KEYS.has(k) || u.perfil === "admin")]));
+  visible[RH_MANAGER_KEY] = setorRh(u.setor);
   // Mais específico prevalece: perfil < setor < cargo < usuário.
   for (const scope of ["perfil","setor","cargo","usuario"]) {
     const alvo = target(u, scope);
@@ -47,6 +50,12 @@ export function resolve(u, rows) {
   visible.seguranca = true; // SST disponível a todos os usuários autenticados.
   visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
   return visible;
+}
+export async function resolverAcessoRh(usuario) {
+  await schema();
+  const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao IN ('rh','rh.gerenciar')");
+  const access = resolve(usuario, rows);
+  return { permitido: access.rh, equipe: access.rh && access[RH_MANAGER_KEY] };
 }
 export async function resolverAcessoBling(usuario) {
   await schema();
@@ -82,7 +91,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   catch(e) { next(e); }
 });
 router.get("/regras", exigir("admin.usuarios"), async (_req,res,next) => {
-  try { await schema(); res.set("Cache-Control","no-store").json({ botoes:CONFIG_KEYS, rotulos:BLING_PERMISSIONS, regras:await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes ORDER BY escopo,alvo,botao") }); }
+  try { await schema(); res.set("Cache-Control","no-store").json({ botoes:CONFIG_KEYS, rotulos:{...BLING_PERMISSIONS,[RH_MANAGER_KEY]:"RH · Gerenciar solicitações e documentos"}, regras:await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes ORDER BY escopo,alvo,botao") }); }
   catch(e) { next(e); }
 });
 router.put("/regras", exigir("admin.usuarios"), async (req,res,next) => {

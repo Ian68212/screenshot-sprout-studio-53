@@ -1,0 +1,430 @@
+import path from "node:path";
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import multer from "multer";
+import { fileTypeFromBuffer } from "file-type";
+import { exigir } from "./auth.js";
+import { auditar, q, transaction } from "./db.js";
+import { resolverAcessoRh } from "./menu-permissoes.js";
+import { assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
+
+const router = Router();
+const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+let schema;
+const tables = [
+  `CREATE TABLE IF NOT EXISTS rp_rh_pedidos (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT NOT NULL,
+    assunto VARCHAR(24) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    responsavel_id INT NULL,
+    data_inicio DATE NULL,
+    data_fim DATE NULL,
+    horario TIME NULL,
+    tipo_documento VARCHAR(120) NULL,
+    versao INT UNSIGNED NOT NULL DEFAULT 1,
+    versao_equipe INT UNSIGNED NOT NULL DEFAULT 0,
+    versao_colaborador INT UNSIGNED NOT NULL DEFAULT 0,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX rh_pedidos_usuario (usuario_id,id),
+    INDEX rh_pedidos_status (status,id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS rp_rh_eventos (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    pedido_id BIGINT UNSIGNED NOT NULL,
+    autor_id INT NOT NULL,
+    acao VARCHAR(24) NOT NULL,
+    origem ENUM('equipe','colaborador') NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    mensagem TEXT NOT NULL,
+    chave CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY rh_eventos_operacao (autor_id,chave),
+    INDEX rh_eventos_pedido (pedido_id,id),
+    FOREIGN KEY (pedido_id) REFERENCES rp_rh_pedidos(id) ON DELETE RESTRICT
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS rp_rh_arquivos (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    evento_id BIGINT UNSIGNED NULL,
+    usuario_id INT NOT NULL,
+    autor_id INT NOT NULL,
+    chave CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    titulo VARCHAR(160) NOT NULL,
+    nome VARCHAR(200) NOT NULL,
+    mime VARCHAR(50) NOT NULL,
+    tamanho INT UNSIGNED NOT NULL,
+    bytes MEDIUMBLOB NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lido_em DATETIME NULL,
+    UNIQUE KEY rh_arquivos_operacao (autor_id,chave),
+    INDEX rh_arquivos_usuario (usuario_id,evento_id,id),
+    INDEX rh_arquivos_evento (evento_id),
+    FOREIGN KEY (evento_id) REFERENCES rp_rh_eventos(id) ON DELETE RESTRICT
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS rp_rh_leituras (
+    pedido_id BIGINT UNSIGNED NOT NULL,
+    usuario_id INT NOT NULL,
+    visao ENUM('equipe','colaborador') NOT NULL,
+    versao INT UNSIGNED NOT NULL,
+    PRIMARY KEY (pedido_id,usuario_id,visao),
+    FOREIGN KEY (pedido_id) REFERENCES rp_rh_pedidos(id) ON DELETE RESTRICT
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+];
+
+function garantirTabelas() {
+  schema ??= (async () => {
+    for (const sql of tables) await q(sql);
+  })().catch(error => { schema = null; throw error; });
+  return schema;
+}
+
+class ErroRh extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { files: 1, fileSize: 5 * 1024 * 1024, fields: 12, fieldSize: 8500, parts: 14 },
+}).single("arquivo");
+const limiteEscrita = rateLimit({ windowMs: 60000, limit: 25, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: req => String(req.usuario.id),
+  message: { erro: "Aguarde um minuto antes de enviar novamente." },
+});
+const extensoes = new Set(["pdf", "jpg", "png", "webp"]);
+
+const limpar = valor => typeof valor === "string" ? valor.trim() : "";
+const protocolo = id => `RH-${String(id).padStart(4, "0")}`;
+const formatarPedido = ({ id, nao_lido, ...pedido }) => ({ id, protocolo: protocolo(id), nao_lido: Boolean(nao_lido), ...pedido });
+const equipe = (req, origem) => {
+  if (origem !== "equipe") return false;
+  if (!req.acessoRh.equipe) throw new ErroRh(403, "Acesso exclusivo à equipe de RH.");
+  return true;
+};
+const exigirEquipe = (req, _res, next) => {
+  if (!req.acessoRh.equipe) return next(new ErroRh(403, "Acesso exclusivo à equipe de RH."));
+  next();
+};
+
+function identificador(valor) {
+  const id = Number(valor);
+  if (typeof valor !== "string" && typeof valor !== "number" ||
+      !/^\d+$/.test(String(valor)) || !Number.isSafeInteger(id) || id < 1) {
+    throw new ErroRh(400, "Identificador inválido.");
+  }
+  return id;
+}
+
+function chaveOperacao(valor) {
+  const chave = limpar(valor).toLowerCase();
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(chave)) {
+    throw new ErroRh(400, "Identificador da operação inválido.");
+  }
+  return chave;
+}
+
+async function conferirArquivo(file) {
+  if (!file) return null;
+  const tipo = await fileTypeFromBuffer(file.buffer).catch(() => null);
+  if (!tipo || !extensoes.has(tipo.ext)) throw new ErroRh(400, "Envie um PDF ou uma imagem JPG, PNG ou WebP válida.");
+  const base = path.basename(file.originalname.replace(/\\/g, "/")).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 190);
+  return { nome: base || `documento.${tipo.ext}`, mime: tipo.mime, buffer: file.buffer };
+}
+
+function detalhesIniciais(body, assunto, abertoPeloRh, arquivo) {
+  const { data_inicio: data, data_fim: fim, horario } = body;
+  const tipo = limpar(body.tipo_documento);
+  const mensagem = limpar(body.mensagem);
+  if (mensagem.length > 2000 || tipo.length > 120) throw new ErroRh(400, "Reduza o tamanho do texto informado.");
+  if (abertoPeloRh || !["atestado", "ponto", "documento"].includes(assunto)) {
+    if (!mensagem) throw new ErroRh(400, "Descreva a solicitação.");
+  }
+  if (!abertoPeloRh && ["atestado", "documento"].includes(assunto) && !arquivo) {
+    throw new ErroRh(400, "Anexe o documento para enviar a solicitação.");
+  }
+  if (assunto === "ponto" && !abertoPeloRh) {
+    if (!dataRhValida(data) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(horario || "") || !mensagem) {
+      throw new ErroRh(400, "Informe a data, o horário correto e o motivo do ajuste.");
+    }
+    return [data, null, horario, null, mensagem];
+  }
+  if (assunto === "atestado" && !abertoPeloRh) {
+    if (!dataRhValida(data) || fim && (!dataRhValida(fim) || fim < data)) throw new ErroRh(400, "Confira o período informado.");
+    return [data, fim || null, null, null, mensagem];
+  }
+  if (assunto === "documento" && !abertoPeloRh && !tipo) throw new ErroRh(400, "Informe o tipo de documento.");
+  return [null, null, null, assunto === "documento" ? tipo || null : null, mensagem];
+}
+
+function visao(req, origem) {
+  const gerenciar = equipe(req, origem);
+  const campo = gerenciar ? "versao_equipe" : "versao_colaborador";
+  const nome = gerenciar ? "equipe" : "colaborador";
+  return { gerenciar, campo, nome };
+}
+
+const escopoPedido = gerenciar => gerenciar ? "1=1" : "p.usuario_id=?";
+const juntarLeituras = "LEFT JOIN rp_rh_leituras l ON l.pedido_id=p.id AND l.usuario_id=? AND l.visao=?";
+const campoNaoLido = campo => `(p.${campo}>COALESCE(l.versao,0))`;
+const camposPedido = `p.id,p.usuario_id,p.assunto,p.status,p.responsavel_id,p.versao,UNIX_TIMESTAMP(p.criado_em) AS criado_em,UNIX_TIMESTAMP(p.atualizado_em) AS atualizado_em,
+  COALESCE(u.nome,'Colaborador removido') AS colaborador, r.nome AS responsavel`;
+const juntarPessoas = "LEFT JOIN usuarios u ON u.id=p.usuario_id LEFT JOIN usuarios r ON r.id=p.responsavel_id";
+
+async function adicionarArquivo(execute, { arquivo, usuario, autor, evento = null, titulo = arquivo.nome, chave = null }) {
+  const result = await execute(`INSERT INTO rp_rh_arquivos
+    (evento_id,usuario_id,autor_id,chave,titulo,nome,mime,tamanho,bytes) VALUES (?,?,?,?,?,?,?,?,?)`,
+  [evento, usuario, autor, chave, titulo, arquivo.nome, arquivo.mime, arquivo.buffer.length, arquivo.buffer]);
+  return result.insertId;
+}
+
+async function salvarEvento(execute, { id, autor, acao, origem, status, mensagem, chave, arquivo, usuario }) {
+  const result = await execute(`INSERT INTO rp_rh_eventos (pedido_id,autor_id,acao,origem,status,mensagem,chave)
+    VALUES (?,?,?,?,?,?,?)`, [id, autor, acao, origem, status, mensagem, chave]);
+  if (arquivo) await adicionarArquivo(execute, { arquivo, usuario, autor, evento: result.insertId });
+}
+
+// Encaminha cópias de um mesmo envio ao protocolo já gravado, inclusive em requisições simultâneas.
+async function gravarPedido(autor, chave, gravar) {
+  const existente = async () => (await q("SELECT pedido_id FROM rp_rh_eventos WHERE autor_id=? AND chave=?", [autor, chave]))[0];
+  const anterior = await existente();
+  if (anterior) return anterior.pedido_id;
+  try {
+    return await transaction(gravar);
+  } catch (error) {
+    if (error.code !== "ER_DUP_ENTRY") throw error;
+    const salvo = await existente();
+    if (!salvo) throw error;
+    return salvo.pedido_id;
+  }
+}
+
+router.use(exigir("painel"));
+router.use((req, res, next) => {
+  res.set("Cache-Control", "no-store, private");
+  resolverAcessoRh(req.usuario).then(access => {
+    if (!access.permitido) return next(new ErroRh(403, "Acesso ao RH indisponível para este perfil."));
+    req.acessoRh = access;
+    return garantirTabelas().then(() => next());
+  }).catch(next);
+});
+
+router.get("/configuracao", (req, res) => res.json({ equipe: req.acessoRh.equipe, assuntos: assuntosRh, estados: estadosRh }));
+
+router.get("/solicitacoes", wrap(async (req, res) => {
+  const { gerenciar, campo, nome } = visao(req, req.query.visao);
+  const where = [escopoPedido(gerenciar)];
+  const params = gerenciar ? [] : [req.usuario.id];
+  const busca = limpar(req.query.busca).slice(0, 160);
+  if (busca) {
+    const termo = busca.replace(/[!%_]/g, "!$&");
+    where.push("(u.nome LIKE ? ESCAPE '!' OR CAST(p.id AS CHAR)=?)");
+    params.push(`%${termo}%`, busca.replace(/^RH-/i, "").replace(/^0+(?=\d)/, ""));
+  }
+  if (Object.hasOwn(assuntosRh, req.query.assunto)) {
+    where.push("p.assunto=?");
+    params.push(req.query.assunto);
+  }
+  if (Object.hasOwn(estadosRh, req.query.status)) {
+    where.push("p.status=?");
+    params.push(req.query.status);
+  }
+  const pagina = req.query.pagina === undefined ? 1 : identificador(req.query.pagina);
+  if (pagina > 1000000) throw new ErroRh(400, "Página inválida.");
+  const [rows, totals] = await Promise.all([
+    q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido
+      FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras}
+      WHERE ${where.join(" AND ")} ORDER BY p.atualizado_em DESC,p.id DESC LIMIT 26 OFFSET ?`,
+    [req.usuario.id, nome, ...params, (pagina - 1) * 25]),
+    gerenciar ? q("SELECT status,COUNT(*) AS total FROM rp_rh_pedidos GROUP BY status") : [],
+  ]);
+  res.json({ itens: rows.slice(0, 25).map(formatarPedido), proxima: rows.length > 25,
+    totais: Object.fromEntries(totals.map(({ status, total }) => [status, Number(total)])) });
+}));
+
+router.get("/solicitacoes/:id", wrap(async (req, res) => {
+  const id = identificador(req.params.id);
+  const { gerenciar, campo, nome } = visao(req, req.query.visao);
+  const [pedido] = await q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido,
+    DATE_FORMAT(p.data_inicio,'%Y-%m-%d') AS data_inicio,DATE_FORMAT(p.data_fim,'%Y-%m-%d') AS data_fim,
+    TIME_FORMAT(p.horario,'%H:%i') AS horario,p.tipo_documento
+    FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras} WHERE p.id=? AND ${escopoPedido(gerenciar)}`,
+  [req.usuario.id, nome, id, ...(gerenciar ? [] : [req.usuario.id])]);
+  if (!pedido) throw new ErroRh(404, "Solicitação não encontrada.");
+  const eventos = await q(`SELECT e.id,e.acao,e.origem,e.status,e.mensagem,UNIX_TIMESTAMP(e.criado_em) AS criado_em,
+    COALESCE(u.nome,'Usuário removido') AS autor,a.id AS arquivo_id,a.nome AS arquivo_nome
+    FROM rp_rh_eventos e LEFT JOIN usuarios u ON u.id=e.autor_id
+    LEFT JOIN rp_rh_arquivos a ON a.evento_id=e.id WHERE e.pedido_id=? ORDER BY e.id`, [id]);
+  await auditar(req.usuario.id, "rh_consultou_solicitacao", protocolo(id), req.ip);
+  res.json({ ...formatarPedido(pedido), eventos });
+}));
+
+router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
+  const body = req.body || {};
+  const gerenciar = equipe(req, body.visao);
+  const autor = req.usuario.id;
+  const usuario = gerenciar ? identificador(body.usuario_id) : autor;
+  const chave = chaveOperacao(body.chave);
+  const assunto = limpar(body.assunto);
+  if (!Object.hasOwn(assuntosRh, assunto) || gerenciar && !["atestado", "documento"].includes(assunto)) {
+    throw new ErroRh(400, "Selecione um assunto válido.");
+  }
+  const arquivo = await conferirArquivo(req.file);
+  const [data, fim, horario, tipo, mensagem] = detalhesIniciais(body, assunto, gerenciar, arquivo);
+  const status = gerenciar ? "aguardando" : "recebido";
+  const id = await gravarPedido(autor, chave, async execute => {
+    if (gerenciar) {
+      const [pessoa] = await execute("SELECT id FROM usuarios WHERE id=? AND ativo=1 FOR UPDATE", [usuario]);
+      if (!pessoa) throw new ErroRh(404, "Colaborador ativo não encontrado.");
+    }
+    const result = await execute(`INSERT INTO rp_rh_pedidos
+      (usuario_id,assunto,status,responsavel_id,data_inicio,data_fim,horario,tipo_documento,versao_equipe,versao_colaborador)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, [usuario, assunto, status, gerenciar ? autor : null, data, fim, horario, tipo, gerenciar ? 0 : 1, gerenciar ? 1 : 0]);
+    await salvarEvento(execute, { id: result.insertId, autor, acao: gerenciar ? "solicitado_pelo_rh" : "enviado",
+      origem: gerenciar ? "equipe" : "colaborador", status, mensagem, chave, arquivo, usuario });
+    await auditar(autor, "rh_abriu_solicitacao", protocolo(result.insertId), req.ip, execute);
+    return result.insertId;
+  });
+  res.status(201).json({ id, protocolo: protocolo(id) });
+}));
+
+router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (req, res) => {
+  const id = identificador(req.params.id);
+  const body = req.body || {};
+  const { gerenciar, nome } = visao(req, body.visao);
+  const autor = req.usuario.id;
+  const acao = limpar(body.acao);
+  const chave = chaveOperacao(body.chave);
+  const versao = identificador(body.versao);
+  const mensagem = limpar(body.mensagem);
+  const arquivo = await conferirArquivo(req.file);
+  if (mensagem.length > 2000 || gerenciar && !mensagem && acao !== "assumir" || !gerenciar && !mensagem && !arquivo) {
+    throw new ErroRh(400, "Informe a resposta ou o complemento solicitado (até 2.000 caracteres).");
+  }
+  const registrado = await gravarPedido(autor, chave, async execute => {
+    const [pedido] = await execute(`SELECT p.id,p.usuario_id,p.status,p.assunto,p.responsavel_id,p.versao,p.data_inicio
+      FROM rp_rh_pedidos p WHERE p.id=? AND ${escopoPedido(gerenciar)} FOR UPDATE`,
+    [id, ...(gerenciar ? [] : [autor])]);
+    if (!pedido) throw new ErroRh(404, "Solicitação não encontrada.");
+    const [copia] = await execute("SELECT pedido_id FROM rp_rh_eventos WHERE autor_id=? AND chave=?", [autor, chave]);
+    if (copia) return copia.pedido_id;
+    if (pedido.versao !== versao) throw new ErroRh(409, "O pedido foi atualizado. Abra o protocolo novamente para continuar.");
+    const status = transicaoRh(pedido.status, acao, gerenciar);
+    if (!status) throw new ErroRh(409, "Esta ação não está disponível para o estado atual da solicitação.");
+    if (!gerenciar && !arquivo && ["atestado", "documento"].includes(pedido.assunto)) {
+      const [anexo] = await execute(`SELECT a.id FROM rp_rh_arquivos a JOIN rp_rh_eventos e ON e.id=a.evento_id
+        WHERE e.pedido_id=? AND e.origem='colaborador' LIMIT 1`, [id]);
+      if (!anexo) throw new ErroRh(400, "Anexe o documento solicitado.");
+    }
+    let data = null, fim = null;
+    if (!gerenciar && pedido.assunto === "atestado" && !pedido.data_inicio) {
+      data = body.data_inicio;
+      fim = body.data_fim || null;
+      if (!dataRhValida(data) || fim && (!dataRhValida(fim) || fim < data)) throw new ErroRh(400, "Confira o período informado.");
+    }
+    const responsavel = gerenciar && (acao === "assumir" || !pedido.responsavel_id) ? autor : pedido.responsavel_id;
+    if (acao === "assumir" && responsavel === pedido.responsavel_id && status === pedido.status) return id;
+    const campo = gerenciar ? "versao_colaborador" : "versao_equipe";
+    const novaVersao = pedido.versao + 1;
+    await execute(`UPDATE rp_rh_pedidos SET status=?,responsavel_id=?,versao=?,${campo}=?,data_inicio=COALESCE(?,data_inicio),data_fim=COALESCE(?,data_fim),atualizado_em=NOW() WHERE id=?`,
+      [status, responsavel, novaVersao, novaVersao, data, fim, id]);
+    await salvarEvento(execute, { id, autor, acao, origem: nome, status, mensagem, chave, arquivo, usuario: pedido.usuario_id });
+    await auditar(autor, "rh_atualizou_solicitacao", `${protocolo(id)} ${acao}`, req.ip, execute);
+    return id;
+  });
+  if (Number(registrado) !== id) throw new ErroRh(409, "Identificador já utilizado em outro pedido.");
+  res.json({ ok: true });
+}));
+
+router.get("/notificacoes", wrap(async (req, res) => {
+  const usuario = req.usuario.id;
+  const contar = (campo, nome, condicao, params) => q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p ${juntarLeituras}
+    WHERE ${condicao} AND ${campoNaoLido(campo)}`, [usuario, nome, ...params]);
+  const [[proprias], [externas], [arquivos]] = await Promise.all([
+    contar("versao_colaborador", "colaborador", "p.usuario_id=?", [usuario]),
+    req.acessoRh.equipe ? contar("versao_equipe", "equipe", "1=1", []) : [],
+    q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]),
+  ]);
+  res.json({ minhas: Number(proprias.total), equipe: Number(externas?.total || 0), documentos: Number(arquivos.total) });
+}));
+
+router.post("/solicitacoes/:id/leitura", wrap(async (req, res) => {
+  const id = identificador(req.params.id);
+  const versao = identificador(req.body?.versao);
+  const { gerenciar, nome } = visao(req, req.body?.visao);
+  await q(`INSERT INTO rp_rh_leituras (pedido_id,usuario_id,visao,versao)
+    SELECT p.id,?,?,LEAST(p.versao,?) FROM rp_rh_pedidos p WHERE p.id=? AND ${escopoPedido(gerenciar)}
+    ON DUPLICATE KEY UPDATE versao=GREATEST(rp_rh_leituras.versao,VALUES(versao))`,
+  [req.usuario.id, nome, versao, id, ...(gerenciar ? [] : [req.usuario.id])]);
+  res.json({ ok: true });
+}));
+
+router.get("/colaboradores", exigirEquipe, wrap(async (_req, res) => {
+  res.json(await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome,id"));
+}));
+
+router.get("/documentos", wrap(async (req, res) => {
+  const gerenciar = equipe(req, req.query.visao);
+  const pagina = req.query.pagina === undefined ? 1 : identificador(req.query.pagina);
+  if (pagina > 1000000) throw new ErroRh(400, "Página inválida.");
+  const dono = gerenciar ? (req.query.usuario_id ? identificador(req.query.usuario_id) : null) : req.usuario.id;
+  const rows = await q(`SELECT a.id,a.titulo,a.nome,a.tamanho,UNIX_TIMESTAMP(a.criado_em) AS criado_em,a.lido_em,
+    COALESCE(u.nome,'Colaborador removido') AS colaborador
+    FROM rp_rh_arquivos a LEFT JOIN usuarios u ON u.id=a.usuario_id
+    WHERE a.evento_id IS NULL ${dono ? "AND a.usuario_id=?" : ""} ORDER BY a.id DESC LIMIT 26 OFFSET ?`,
+  [...(dono ? [dono] : []), (pagina - 1) * 25]);
+  res.json({ itens: rows.slice(0, 25), proxima: rows.length > 25 });
+}));
+
+router.post("/documentos", exigirEquipe, limiteEscrita, upload, wrap(async (req, res) => {
+  const body = req.body || {};
+  const usuario = identificador(body.usuario_id);
+  const autor = req.usuario.id;
+  const chave = chaveOperacao(body.chave);
+  const titulo = limpar(body.titulo);
+  const arquivo = await conferirArquivo(req.file);
+  if (!arquivo || !titulo || titulo.length > 160) throw new ErroRh(400, "Informe um título e selecione o arquivo.");
+  let id;
+  try {
+    id = await transaction(async execute => {
+      const [pessoa] = await execute("SELECT id FROM usuarios WHERE id=? AND ativo=1 FOR UPDATE", [usuario]);
+      if (!pessoa) throw new ErroRh(404, "Colaborador ativo não encontrado.");
+      const novo = await adicionarArquivo(execute, { arquivo, usuario, autor, titulo, chave });
+      await auditar(autor, "rh_publicou_documento", String(novo), req.ip, execute);
+      return novo;
+    });
+  } catch (error) {
+    if (error.code !== "ER_DUP_ENTRY") throw error;
+    const [salvo] = await q("SELECT id FROM rp_rh_arquivos WHERE autor_id=? AND chave=?", [autor, chave]);
+    if (!salvo) throw error;
+    id = salvo.id;
+  }
+  res.status(201).json({ id });
+}));
+
+router.get("/arquivos/:id", wrap(async (req, res) => {
+  const id = identificador(req.params.id);
+  const [arquivo] = await q(`SELECT id,evento_id,usuario_id,nome,mime,bytes FROM rp_rh_arquivos
+    WHERE id=? AND (usuario_id=? OR ?=1)`, [id, req.usuario.id, Number(req.acessoRh.equipe)]);
+  if (!arquivo) throw new ErroRh(404, "Arquivo não encontrado.");
+  if (!arquivo.evento_id && arquivo.usuario_id === req.usuario.id) {
+    await q("UPDATE rp_rh_arquivos SET lido_em=NOW() WHERE id=? AND lido_em IS NULL", [id]);
+  }
+  await auditar(req.usuario.id, "rh_baixou_arquivo", String(id), req.ip);
+  res.attachment(arquivo.nome).type(arquivo.mime).send(arquivo.bytes);
+}));
+
+router.use((error, req, res, _next) => {
+  if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
+  if (error instanceof multer.MulterError) {
+    const grande = error.code === "LIMIT_FILE_SIZE";
+    return res.status(grande ? 413 : 400).json({ erro: grande ? "O arquivo deve ter até 5 MB." : "Confira os campos e envie apenas um arquivo." });
+  }
+  // Campos e anexos do RH nunca devem aparecer nos logs de erro.
+  console.error("[rh] falha na operação", { method: req.method, code: error?.code || "INTERNO" });
+  res.status(500).json({ erro: "Não foi possível concluir a operação do RH. Tente novamente." });
+});
+
+export default router;

@@ -19,7 +19,7 @@ function paint(){
  const adminTarget=(scope==="perfil"&&target==="admin")||(scope==="usuario"&&selectedUser?.perfil==="admin");
  area.innerHTML='<div class="mp-always">⌂ Início <span>Sempre visível</span></div>'+state.botoes.map(key=>{
  const isAdmin=key.startsWith("admin.");
- const operational=key.startsWith("bling.");
+ const operational=key.startsWith("bling.") || key === "rh.gerenciar";
  if(isAdmin&&!adminTarget)return '<div class="mp-item mp-locked"><span>'+esc(state.rotulos?.[key]||labels[key]||key)+'</span><span class="mp-lock">🔒 Exclusivo de administradores</span></div>';
  if(key==="admin.permissoes")return '<div class="mp-item mp-locked"><span>Permissões de Acesso</span><span class="mp-lock">Sempre visível ao administrador</span></div>';
  const found=state.regras.find(r=>r.escopo===scope&&r.alvo===target&&r.botao===key);

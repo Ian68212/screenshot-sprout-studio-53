@@ -1,5 +1,6 @@
 import { ensureAuthSchema } from "./auth-schema.js";
 import sstRouter from "./seguranca-trabalho.js";
+import rhRouter from "./rh.js";
 import contratosRouter from "./contratos.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
 import { tasksRouter } from "./tasks-official.js";
@@ -667,6 +668,7 @@ r.get("/api/atendimento/diagnostico", exigir("painel"), wrap(async (req,res)=>{
 
 // Permissões de navegação: sessões reais e alterações exclusivas do administrador.
 r.use("/api/menu", menuPermissoesRouter);
+r.use("/api/rh", rhRouter);
 r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {
   if (!req.usuario.email) return res.status(403).json({ erro: "Uma caixa postal corporativa é necessária." });
   if (!await podeAcessarEmail(req.usuario)) return res.status(403).json({ erro: "E-mail corporativo não autorizado." });
