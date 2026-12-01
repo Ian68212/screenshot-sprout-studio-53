@@ -1,3 +1,5 @@
+import multer from "multer";
+import { uploadDriveFile, driveFileIsOwnerOnly, streamDriveFile, deleteDriveFile } from "./drive-storage.js";
 import { Router } from "express";
 import { q, transaction, auditar } from "./db.js";
 import { exigir } from "./auth.js";
@@ -62,5 +64,42 @@ router.put("/:id",edit,wrap(async(req,res)=>{
  await run("INSERT INTO rp_prontuarios(usuario_id,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados),revisao=revisao+1",[u.id,JSON.stringify(dados)]);
  await auditar(req.usuario.id,"prontuario_atualizado",String(u.id),req.ip,run);return 200;
  });if(result!==200)return res.sendStatus(result);res.json({ok:true,revisao:rev+1});
+}));
+// Documentos privados: habilitação somente após validação das rotas gerais de Drive.
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1}});
+const categorias=new Set(["Pessoais","Admissionais","Trabalhistas","Profissionais","Complementares"]);
+let docSchema;
+function initDocs(){return docSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_documentos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, categoria VARCHAR(50) NOT NULL, nome VARCHAR(200) NOT NULL, mime VARCHAR(100) NOT NULL, drive_id VARCHAR(200) NOT NULL UNIQUE, validade DATE NULL, criado_por INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(usuario_id))").catch(e=>{docSchema=null;throw e;});}
+const docsEnabled=(req,res,next)=>process.env.RP_PRONTUARIO_DOCUMENTOS==="true"?next():res.status(503).json({erro:"Documentos aguardando homologação"});
+router.get("/:id/documentos",docsEnabled,wrap(async(req,res)=>{
+ if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
+ await initDocs();
+ await auditar(req.usuario.id,"prontuario_documentos_listados",req.params.id,req.ip);
+ res.json(await q("SELECT id,categoria,nome,mime,validade,criado_em FROM rp_prontuario_documentos WHERE usuario_id=? ORDER BY id DESC",[req.params.id]));
+}));
+router.post("/:id/documentos",docsEnabled,edit,upload.single("arquivo"),wrap(async(req,res)=>{
+ const id=req.params.id,categoria=req.body?.categoria,validade=req.body?.validade||null,f=req.file;
+ if(!/^[1-9]\d*$/.test(id)||!categorias.has(categoria)||!f||!["application/pdf","image/jpeg","image/png"].includes(f.mimetype)|| (validade&&!/^\d{4}-\d{2}-\d{2}$/.test(validade)))return res.sendStatus(400);
+ const [u]=await q("SELECT id FROM usuarios WHERE id=?",[id]);if(!u)return res.sendStatus(404);
+ await initDocs();
+ const nome=String(f.originalname).replace(/[\x00-\x1f\x7f]/g,"").slice(0,200);
+ const drive=await uploadDriveFile({category:"RH - Prontuarios Privados",name:nome,mime:f.mimetype,buffer:f.buffer,ownerOnly:true});
+ try{
+ if(!await driveFileIsOwnerOnly(drive))throw Error("Arquivo não privado");
+ await transaction(async run=>{
+ await run("INSERT INTO rp_prontuario_documentos(usuario_id,categoria,nome,mime,drive_id,validade,criado_por) VALUES(?,?,?,?,?,?,?)",[id,categoria,nome,f.mimetype,drive,validade,req.usuario.id]);
+ await auditar(req.usuario.id,"prontuario_documento_adicionado",id,req.ip,run);
+ });
+ }catch(e){await deleteDriveFile(drive).catch(()=>{});throw e;}
+ res.status(201).json({ok:true});
+}));
+router.get("/:id/documentos/:doc",docsEnabled,wrap(async(req,res)=>{
+ if(!/^[1-9]\d*$/.test(req.params.id)||!/^[1-9]\d*$/.test(req.params.doc))return res.sendStatus(400);
+ await initDocs();
+ const [d]=await q("SELECT nome,drive_id FROM rp_prontuario_documentos WHERE usuario_id=? AND id=?",[req.params.id,req.params.doc]);if(!d)return res.sendStatus(404);
+ if(!await driveFileIsOwnerOnly(d.drive_id))return res.sendStatus(403);
+ await auditar(req.usuario.id,"prontuario_documento_baixado",String(req.params.doc),req.ip);
+ res.set("Content-Type","application/octet-stream");res.set("X-Content-Type-Options","nosniff");res.set("Content-Disposition","attachment; filename*=UTF-8''"+encodeURIComponent(d.nome));
+ await streamDriveFile(d.drive_id,res);
 }));
 export default router;
