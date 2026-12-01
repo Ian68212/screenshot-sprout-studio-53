@@ -35,6 +35,9 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://rodrinoxpro.com.br/colaborador/";
+    private static final String PORTAL_DIALER_PATH = "/colaborador/api/telefonia/discador";
+    private static final String WEBPHONE_HOST = "suite.uservoz.com.br";
+    private static final String WEBPHONE_PATH = "/suite/softphone_web.php";
     private static final int FILE_CHOOSER_REQUEST = 7102;
     private static final int MICROPHONE_PERMISSION_REQUEST = 7103;
     private PermissionRequest pendingMicrophoneRequest;
@@ -45,6 +48,7 @@ public class MainActivity extends Activity {
     private View messageView;
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean openingWebphone;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable loadTimeout = () -> showMessage(
         "O portal demorou para responder. Verifique sua conexão e tente novamente.",
@@ -62,6 +66,7 @@ public class MainActivity extends Activity {
 
     private void createAndLoadWebView() {
         try {
+            openingWebphone = false;
             if (webView != null) {
                 root.removeView(webView);
                 webView.destroy();
@@ -101,37 +106,22 @@ public class MainActivity extends Activity {
                     String host = uri.getHost() == null ? "" : uri.getHost();
                     boolean internalHost = host.equals("rodrinoxpro.com.br")
                         || host.endsWith(".rodrinoxpro.com.br");
-                    boolean browserDialer = request.isForMainFrame()
-                        && "https".equalsIgnoreCase(scheme)
-                        && "rodrinoxpro.com.br".equalsIgnoreCase(host)
-                        && (uri.getPort() == -1 || uri.getPort() == 443)
-                        && "/colaborador/api/telefonia/discador".equals(uri.getPath());
-                    if (browserDialer) {
-                        Intent browserTab = new Intent(Intent.ACTION_VIEW, uri);
-                        Bundle customTabOptions = new Bundle();
-                        customTabOptions.putBinder("android.support.customtabs.extra.SESSION", null);
-                        browserTab.putExtras(customTabOptions);
-                        browserTab.setPackage("com.android.chrome");
-                        try {
-                            startActivity(browserTab);
-                        } catch (ActivityNotFoundException chromeUnavailable) {
-                            browserTab.setPackage(null);
-                            try {
-                                startActivity(browserTab);
-                            } catch (ActivityNotFoundException noBrowser) {
-                                Toast.makeText(MainActivity.this,
-                                    "Instale um navegador para abrir o discador.", Toast.LENGTH_SHORT).show();
-                            }
+                    if (request.isForMainFrame()) {
+                        if (isHttpsHost(uri, "rodrinoxpro.com.br")
+                            && PORTAL_DIALER_PATH.equals(uri.getPath())) {
+                            // Keep the portal cookie on the authenticated request that redirects to UserVoz.
+                            openingWebphone = true;
+                            return false;
                         }
-                        return true;
+                        boolean allowWebphone = isWebphone(uri)
+                            && (openingWebphone || isWebphone(pageUri(view)));
+                        openingWebphone = false;
+                        if (allowWebphone) return false;
+                        if (isWebphone(uri)) return true;
+                    } else if (isHttpsHost(uri, WEBPHONE_HOST)) {
+                        return false;
                     }
                     if (scheme.equals("https") && internalHost) return false;
-                    // The embedded dialer must stay in this WebView when its frame navigates.
-                    boolean uservozFrame = !request.isForMainFrame()
-                        && "https".equalsIgnoreCase(scheme)
-                        && "suite.uservoz.com.br".equalsIgnoreCase(host)
-                        && (uri.getPort() == -1 || uri.getPort() == 443);
-                    if (uservozFrame) return false;
                     if (scheme.equals("http") || scheme.equals("https")
                         || scheme.equals("mailto") || scheme.equals("tel")) {
                         try {
@@ -144,12 +134,14 @@ public class MainActivity extends Activity {
 
                 @Override
                 public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    view.getSettings().setMediaPlaybackRequiresUserGesture(!isWebphone(Uri.parse(url)));
                     handler.removeCallbacks(loadTimeout);
                     handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
                 }
 
                 @Override
                 public void onPageCommitVisible(WebView view, String url) {
+                    openingWebphone = false;
                     handler.removeCallbacks(loadTimeout);
                     hideMessage();
                 }
@@ -193,26 +185,15 @@ public class MainActivity extends Activity {
                 public void onPermissionRequest(PermissionRequest request) {
                     runOnUiThread(() -> {
                         Uri origin = request.getOrigin();
-                        String host = origin == null ? null : origin.getHost();
-                        String currentUrl = webView == null ? null : webView.getUrl();
-                        Uri page = currentUrl == null ? Uri.EMPTY : Uri.parse(currentUrl);
-                        boolean embeddedWebphone = "suite.uservoz.com.br".equalsIgnoreCase(host)
-                            && (origin.getPort() == -1 || origin.getPort() == 443)
-                            && "https".equalsIgnoreCase(page.getScheme())
-                            && "rodrinoxpro.com.br".equalsIgnoreCase(page.getHost())
-                            && (page.getPort() == -1 || page.getPort() == 443)
-                            && page.getPath() != null && page.getPath().startsWith("/colaborador/");
-                        boolean portalOrigin = host != null && (host.equals("rodrinoxpro.com.br")
-                            || host.endsWith(".rodrinoxpro.com.br"));
-                        if (origin == null || !"https".equalsIgnoreCase(origin.getScheme())
-                            || !(portalOrigin || embeddedWebphone)) {
+                        boolean webphoneOrigin = isHttpsHost(origin, WEBPHONE_HOST);
+                        if (!canGrantMicrophone(origin)) {
                             request.deny();
                             return;
                         }
                         boolean audioRequested = false;
                         for (String resource : request.getResources()) {
                             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audioRequested = true;
-                            else if (!embeddedWebphone) { request.deny(); return; }
+                            else if (!webphoneOrigin) { request.deny(); return; }
                         }
                         if (!audioRequested) { request.deny(); return; }
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -270,6 +251,33 @@ public class MainActivity extends Activity {
             showMessage("Falha ao iniciar o aplicativo: " + error.getClass().getSimpleName()
                 + (error.getMessage() == null ? "" : " — " + error.getMessage()), "Tentar novamente");
         }
+    }
+
+    private static Uri pageUri(WebView view) {
+        String url = view == null ? null : view.getUrl();
+        return url == null ? Uri.EMPTY : Uri.parse(url);
+    }
+
+    private static boolean isHttpsHost(Uri uri, String host) {
+        return uri != null && "https".equalsIgnoreCase(uri.getScheme())
+            && host.equalsIgnoreCase(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443);
+    }
+
+    private static boolean isWebphone(Uri uri) {
+        return isHttpsHost(uri, WEBPHONE_HOST) && WEBPHONE_PATH.equals(uri.getPath());
+    }
+
+    private boolean canGrantMicrophone(Uri origin) {
+        if (origin == null || !"https".equalsIgnoreCase(origin.getScheme())) return false;
+        String host = origin.getHost();
+        if (host != null && (host.equals("rodrinoxpro.com.br") || host.endsWith(".rodrinoxpro.com.br"))) {
+            return true;
+        }
+        Uri page = pageUri(webView);
+        String path = page.getPath();
+        return isHttpsHost(origin, WEBPHONE_HOST)
+            && (isWebphone(page) || (isHttpsHost(page, "rodrinoxpro.com.br")
+                && path != null && path.startsWith("/colaborador/")));
     }
 
     private void showMessage(String message, String buttonText) {
@@ -343,7 +351,8 @@ public class MainActivity extends Activity {
         if (requestCode == MICROPHONE_PERMISSION_REQUEST && pendingMicrophoneRequest != null) {
             PermissionRequest request = pendingMicrophoneRequest;
             pendingMicrophoneRequest = null;
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && canGrantMicrophone(request.getOrigin())) {
                 request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
             } else {
                 request.deny();
