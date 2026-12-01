@@ -1,5 +1,6 @@
 import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
+import { createNfeMovementsTable } from "../migrations/20261201-bling-nfe-movimentos.js";
 import { createNfeOpsTable } from "../migrations/20261201-bling-nfe-ops.js";
 import { isBlingId } from "./bling-finance.js";
 import { mountManualNfe } from "./bling-nfe-manual.js";
@@ -29,6 +30,7 @@ function requestFailed(res, error, message) {
 export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, readStored, saveStored, q, lock, audit, configured }) {
   const activeLists = new Map();
   let operationSchema;
+  let movementsSchema;
 
   async function getJson(path) {
     const response = await request(path);
@@ -198,6 +200,77 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
     try { res.json(await previewOrder(req.params.id)); }
     catch (error) { requestFailed(res, error, "Pedido de venda não localizado no Bling."); }
   }));
+
+  router.get(prefix + "/depositos", guard("bling.fiscal.estoque", async (_req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    try {
+      const rows = await getJson("depositos?pagina=1&limite=100&situacao=1");
+      if (!Array.isArray(rows)) throw new Error("Invalid warehouse list");
+      res.json({ data: rows.filter(row => isBlingId(row?.id) && typeof row.descricao === "string")
+        .map(row => ({ id: String(row.id), descricao: row.descricao })) });
+    } catch (error) { requestFailed(res, error, "Não foi possível consultar os depósitos no Bling."); }
+  }));
+
+  for (const group of ["contas", "estoque"]) {
+    router.post(prefix + "/movimentos/" + group + "/:id", guard("bling.fiscal." + group, async (req, res) => {
+      if (!officialOrigin(req)) return res.sendStatus(403);
+      if (!configured()) return res.sendStatus(503);
+      const { id } = req.params;
+      const { acao, deposito, confirmar } = req.body ?? {};
+      if (!isBlingId(id) || confirmar !== true || !["lancar", "estornar"].includes(acao) ||
+        (deposito != null && (group !== "estoque" || acao !== "lancar" || !isBlingId(deposito)))) return res.sendStatus(400);
+      const warehouse = deposito == null ? null : String(deposito);
+      movementsSchema ||= q(createNfeMovementsTable).catch(error => { movementsSchema = null; throw error; });
+      await movementsSchema;
+      return lock("nfe/nota/" + id, async () => {
+        try {
+          const note = await getJson("nfe/" + id);
+          if (String(note?.id) !== id || Number(note.tipo) !== 1) return res.sendStatus(404);
+          const allowed = acao === "lancar" ? [1, 4, 5, 6] : [1, 2, 4, 5, 6, 9];
+          if (!allowed.includes(statusNfe(note))) return res.status(409).json({ erro: "A situação fiscal atual impede esta operação." });
+          if (warehouse) {
+            const stored = await getJson("depositos/" + warehouse);
+            if (String(stored?.id) !== warehouse || Number(stored.situacao) !== 1) {
+              return res.status(400).json({ erro: "Selecione um depósito ativo." });
+            }
+          }
+        } catch (error) { return requestFailed(res, error, "Não foi possível confirmar a nota ou o depósito no Bling."); }
+        const [previous] = await q("SELECT acao,estado,deposito,usuario_id FROM rp_bling_nfe_movimentos WHERE nfe_id=? AND grupo=?", [id, group]);
+        if (previous && previous.estado !== "confirmado") {
+          return res.status(409).json({ erro: "Há um resultado pendente de conferência no Bling para esta nota." });
+        }
+        if (previous?.acao === acao) {
+          if (previous.deposito === warehouse) return res.json({ estado: "confirmado", repetido: true });
+          return res.status(409).json({ erro: "Já existe um lançamento para esta nota. Confira o depósito antes de estornar." });
+        }
+        await q(`INSERT INTO rp_bling_nfe_movimentos (nfe_id,grupo,acao,estado,deposito,usuario_id) VALUES (?,?,?,'pendente',?,?)
+          ON DUPLICATE KEY UPDATE acao=VALUES(acao),estado=VALUES(estado),deposito=VALUES(deposito),usuario_id=VALUES(usuario_id)`,
+        [id, group, acao, warehouse, req.usuario.id]);
+        let response;
+        try {
+          response = await request("nfe/" + id + "/" + acao + "-" + group + (warehouse ? "/" + warehouse : ""), { method: "POST" });
+          await response.body?.cancel().catch(() => {});
+        } catch {
+          // A alteração pode ter sido concluída no Bling antes da perda de conexão.
+        }
+        if (response && refusedStatuses.has(response.status)) {
+          if (previous) {
+            await q("UPDATE rp_bling_nfe_movimentos SET acao=?,estado=?,deposito=?,usuario_id=? WHERE nfe_id=? AND grupo=?",
+              [previous.acao, previous.estado, previous.deposito, previous.usuario_id, id, group]);
+          } else await q("DELETE FROM rp_bling_nfe_movimentos WHERE nfe_id=? AND grupo=?", [id, group]);
+          await audit(req.usuario.id, "notas", id, "NFE_RECUSADA", [acao, group, "status:" + response.status]).catch(() => {});
+          return res.status([403, 429].includes(response.status) ? response.status : 422)
+            .json({ erro: "O Bling recusou a operação. Confira os lançamentos e a permissão do aplicativo.", statusBling: response.status });
+        }
+        const confirmed = response?.status === 204;
+        await q("UPDATE rp_bling_nfe_movimentos SET estado=? WHERE nfe_id=? AND grupo=?",
+          [confirmed ? "confirmado" : "incerto", id, group]);
+        await audit(req.usuario.id, "notas", id, confirmed ? "NFE_CONFIRMADA" : "NFE_INCERTA", [acao, group]).catch(() => {});
+        if (!confirmed) return res.status(502).json({ erro: "O resultado não foi confirmado. Confira o lançamento no Bling." });
+        return res.json({ estado: "confirmado" });
+      }, res);
+    }));
+  }
 
   for (const [operation, action] of Object.entries(writeActions)) {
     router.post(prefix + "/" + operation + "/:id", guard("bling.fiscal." + action.permission, async (req, res) => {

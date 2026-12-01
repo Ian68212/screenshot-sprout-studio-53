@@ -37,6 +37,7 @@ async function startApp(t, upstream, detail = async (_resource, id) => ({ data: 
   const cache = new Map();
   const operations = new Map();
   const manual = new Map();
+  const movements = new Map();
   const requestLog = [];
   mountBlingOutgoingNfe(app, {
     guard: (permission, handler) => (req, res, next) => {
@@ -53,6 +54,20 @@ async function startApp(t, upstream, detail = async (_resource, id) => ({ data: 
     saveStored: async (key, result) => cache.set(key, result),
     q: async (sql, args = []) => {
       if (sql.includes("CREATE TABLE")) return;
+      if (sql.includes("rp_bling_nfe_movimentos")) {
+        if (sql.startsWith("SELECT")) {
+          const row = movements.get(args.join("/"));
+          return row ? [{ ...row }] : [];
+        }
+        if (sql.startsWith("INSERT")) {
+          movements.set(args.slice(0, 2).join("/"), { acao: args[2], estado: "pendente", deposito: args[3], usuario_id: args[4] });
+        } else if (sql.startsWith("DELETE")) movements.delete(args.join("/"));
+        else if (args.length === 3) movements.get(args.slice(1).join("/")).estado = args[0];
+        else if (args.length === 6) {
+          movements.set(args.slice(4).join("/"), { acao: args[0], estado: args[1], deposito: args[2], usuario_id: args[3] });
+        } else assert.fail(sql);
+        return;
+      }
       if (sql.includes("rp_bling_nfe_manual")) {
         if (sql.startsWith("SELECT")) return manual.has(args[0]) ? [manual.get(args[0])] : [];
         if (sql.startsWith("INSERT")) manual.set(args[0], { state: "pending", payload_hash: args[1], user_id: args[2] });
@@ -237,4 +252,33 @@ test("a chave única da inclusão manual protege o número fiscal entre sessões
     await connection.rollback();
     await connection.end();
   }
+});
+
+test("lança e estorna estoque em depósito ativo com permissão específica e sem duplicar o movimento", async t => {
+  const api = await startApp(t, (path, options) => {
+    if (options?.method === "POST") return new Response(null, { status: 204 });
+    if (path === "depositos/44") return Response.json({ data: { id: 44, situacao: 1 } });
+    return Response.json({ data: invoice });
+  });
+  const path = "/movimentos/estoque/20";
+  const body = { acao: "lancar", deposito: "44", confirmar: true };
+  assert.equal((await api.call(path, { permission: "contas", body })).status, 403);
+  const send = payload => api.call(path, { permission: "estoque", body: payload });
+  assert.equal((await send(body)).status, 200);
+  assert.equal((await (await send(body)).json()).repetido, true);
+  assert.equal((await send({ acao: "estornar", confirmar: true })).status, 200);
+  assert.deepEqual(api.requestLog.filter(([, options]) => options?.method === "POST").map(([path]) => path),
+    ["nfe/20/lancar-estoque/44", "nfe/20/estornar-estoque"]);
+});
+
+test("recusa estorno financeiro repetido após resultado incerto", async t => {
+  const api = await startApp(t, (_path, options) => {
+    if (options?.method === "POST") throw new Error("connection lost");
+    return Response.json({ data: invoice });
+  });
+  const send = acao => api.call("/movimentos/contas/20", { permission: "contas", body: { acao, confirmar: true } });
+  assert.equal((await send("estornar")).status, 502);
+  assert.equal((await send("estornar")).status, 409);
+  assert.equal((await send("lancar")).status, 409);
+  assert.equal(api.requestLog.filter(([, options]) => options?.method === "POST").length, 1);
 });

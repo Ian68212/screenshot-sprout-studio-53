@@ -330,3 +330,111 @@ dialog.ge-nfe-editor {
 @media (max-width: 580px) {
   dialog.ge-nfe-editor { width: calc(100vw - 20px); box-sizing: border-box; padding: 12px; }
 }
+
+/* Tela fiscal e formulário de saída */
+.ge-nfe-out {
+  --nfe-green: #2d9f58;
+  --nfe-ink: #314455;
+  gap: 8px;
+  background: #f7f8fa;
+  border-color: #e8ebee;
+  border-radius: 6px;
+  padding: 10px 9px;
+}
+.ge-nfe-top, .ge-nfe-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ge-nfe-top h4 { font-size: 22px; color: var(--nfe-ink); }
+.ge-nfe-out .ge-nfe-top select {
+  max-width: min(100%, 260px);
+  border: 0;
+  border-left: 1px solid #d4dbdf;
+  border-radius: 0;
+  background: transparent;
+  color: #267344;
+  font-weight: 700;
+}
+.ge-nfe-top-actions { margin-left: auto; }
+.ge-nfe-top-actions .ge-nfe-primary { min-width: 185px; font-weight: 700; padding: 8px 12px; }
+.ge-nfe-out .ge-nfe-primary { background: var(--nfe-green); border-color: var(--nfe-green); }
+.ge-nfe-filters { align-items: flex-start; }
+.ge-nfe-search { display: flex; gap: 5px; flex: 0 1 425px; }
+#ge-live .ge-nfe-search input { flex: 1; color: var(--nfe-ink); background: #fff; border-color: #dbe0e4; }
+.ge-nfe-out .ge-nfe-current-period { color: #286c42; white-space: nowrap; }
+.ge-nfe-advanced { display: flex; position: relative; }
+.ge-nfe-advanced > summary, .ge-nfe-more > summary { cursor: pointer; color: #27764b; font-weight: 700; padding: 7px 8px; }
+.ge-nfe-advanced[open] {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: end;
+  background: #fff;
+  border: 1px solid #dce0e3;
+  border-radius: 6px;
+  padding: 7px;
+}
+.ge-nfe-advanced[open] > :not(summary) { display: inline-grid; margin: 4px; }
+.ge-nfe-toolbar > button { font-size: 17px; font-weight: 700; line-height: 1; padding: 4px 8px; color: #27764b; }
+.ge-nfe-toolbar p { font-size: 12px; color: #536574; margin: 0; }
+.ge-nfe-grid { grid-template-columns: minmax(0, 1fr) minmax(178px, 208px); gap: 13px; }
+.ge-nfe-scroll { border: 0; border-radius: 0; }
+#ge-live .ge-nfe-table { border-collapse: separate; background: white; color: #263947; }
+#ge-live .ge-nfe-table th { background: #f7f8fa; color: #344857; font-weight: 500; padding: 9px 7px; }
+#ge-live .ge-nfe-table td { border-bottom: 1px solid #dce2e5; padding: 6px 7px; height: 32px; box-sizing: border-box; }
+#ge-live .ge-nfe-table td:first-child { width: 34px; }
+#ge-live .ge-nfe-table td:nth-child(4) { width: 44%; }
+#ge-live .ge-nfe-table td:last-child { width: 50px; text-align: center; }
+#ge-live .ge-nfe-table td button { background: none; border-color: transparent; color: #293d4a; padding: 1px 5px; line-height: 1.5; }
+#ge-live .ge-nfe-table td button:hover { background: #e6f2e9; color: #196541; }
+#ge-live .ge-nfe-table tr:hover td, #ge-live .ge-nfe-table tr.ge-nfe-selected td { background: #edf2f5; }
+#ge-live .ge-nfe-table input[type=checkbox] { accent-color: var(--nfe-green); }
+.ge-nfe-badge { border-radius: 12px; font-weight: 600; }
+.ge-nfe-badge.issued { background: #dbe9fa; color: #225da0; }
+.ge-nfe-badge.cancelled { background: #f9d768; color: #5d430f; }
+.ge-nfe-sidebar { background: white; box-shadow: 0 1px 5px #283e4b10; padding: 9px 11px; }
+.ge-nfe-sidebar h5 { margin-top: 14px; font-size: 15px; }
+.ge-nfe-sidebar strong { color: #2a8050; }
+.ge-nfe-sidebar .ge-nfe-actions { gap: 0; }
+.ge-nfe-sidebar .ge-nfe-actions button { padding: 10px 5px; border: 0; border-bottom: 1px solid #e6ecee; border-radius: 0; }
+.ge-nfe-sidebar button:not(:disabled):hover { color: #206b41; background: #f4f9f6; }
+.ge-nfe-more[open] > button, .ge-nfe-more[open] > a { display: block; margin: 4px 0; }
+.ge-nfe-sidebar p:empty, .ge-nfe-sidebar small:empty { display: none; }
+
+dialog.ge-nfe-editor {
+  width: calc(100vw - 28px);
+  max-height: calc(100dvh - 28px);
+  border: 1px solid #dde5e8;
+  border-radius: 7px;
+  background: #f7f8fa;
+  padding: 0 14px 14px;
+}
+.ge-nfe-editor-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border-bottom: 1px solid #e6eaee;
+  padding: 11px 2px;
+}
+.ge-nfe-editor-header h3 { margin: 0 auto 0 8px; font-size: 23px; color: #34485a; }
+.ge-nfe-editor-header button { margin: 0; min-width: 136px; font-weight: 700; }
+.ge-nfe-editor-header button:not(.ge-nfe-primary) { background: white; color: #27794a; border: 1px solid #45985f; }
+.ge-nfe-editor-header button.ge-nfe-primary { background: #2d9f58; }
+.ge-nfe-editor .ge-nfe-form { background: white; padding: 12px; }
+.ge-nfe-form fieldset { border: 0; border-bottom: 1px solid #e4ebef; border-radius: 0; padding: 11px 0; }
+.ge-nfe-form legend { padding-left: 0; color: #354b5b; }
+.ge-nfe-form input, .ge-nfe-form select, .ge-nfe-form textarea { border-color: #d1dadf; min-height: 32px; }
+.ge-nfe-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+.ge-nfe-product-row { background: #f7f8fa; }
+@media (max-width: 850px) {
+  .ge-nfe-grid { display: flex; }
+  .ge-nfe-sidebar { max-height: none; }
+  .ge-nfe-top-actions { margin-left: 0; }
+}
+@media (max-width: 530px) {
+  .ge-nfe-editor-header h3 { flex-basis: 100%; font-size: 19px; }
+  .ge-nfe-editor-header button { min-width: 90px; }
+}

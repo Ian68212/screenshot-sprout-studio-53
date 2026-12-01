@@ -1,4 +1,4 @@
-import { createManualInvoice } from "./bling-nfe-manual.js?v=fiscal-formulario-20261201";
+import { createManualInvoice } from "./bling-nfe-manual.js?v=fiscal-operacao-20261201";
 
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",
@@ -103,14 +103,24 @@ export function mountOutgoingNfe(root, options) {
   from.value = period.de;
   to.value = period.ate;
   const clear = button("Limpar");
-  filters.append(label("Pesquisar", search), label("Emissão de", from), label("até", to),
-    label("Situação", status), label("Canal de venda", channel), create("button", "Filtrar", { type: "submit" }), clear);
+  const advanced = create("details", null, { className: "ge-nfe-advanced" });
+  advanced.append(create("summary", "Filtros"), label("Emissão de", from), label("Até", to), label("Situação", status),
+    create("button", "Aplicar filtros", { type: "submit" }), clear);
+  const searchBox = create("div", null, { className: "ge-nfe-search" });
+  search.setAttribute("aria-label", "Pesquisar notas fiscais");
+  searchBox.append(search, create("button", "Buscar", { type: "submit" }));
+  const currentPeriod = button("", () => { advanced.open = !advanced.open; if (advanced.open) from.focus(); });
+  currentPeriod.className = "ge-nfe-current-period";
+  filters.append(searchBox, currentPeriod, advanced);
 
   const heading = create("div", null, { className: "ge-nfe-top" });
-  const title = create("h4", "Notas fiscais de saída");
+  const title = create("h4", "Notas Fiscais de Saída");
+  channel.options[0].textContent = "Todas as lojas";
+  channel.setAttribute("aria-label", "Loja ou canal de venda");
+  const topActions = create("div", null, { className: "ge-nfe-top-actions" });
   const resultLine = create("p");
   resultLine.setAttribute("role", "status");
-  heading.append(title, resultLine);
+  heading.append(title, channel, topActions);
   const grid = create("div", null, { className: "ge-nfe-grid" });
   const scroll = create("div", null, { className: "ge-nfe-scroll" });
   const sidebar = create("aside", null, { className: "ge-nfe-sidebar" });
@@ -121,7 +131,7 @@ export function mountOutgoingNfe(root, options) {
   const selectCell = create("th");
   selectCell.append(pageSelect);
   header.append(selectCell);
-  for (const name of ["Número", "Emissão", "Cliente", "Situação", "Valor da nota", "Detalhes"]) {
+  for (const name of ["Número", "Data emissão", "Nome", "Situação", "Valor (R$)", "Ações"]) {
     header.append(create("th", name, { scope: "col" }));
   }
   const rows = table.createTBody();
@@ -129,11 +139,15 @@ export function mountOutgoingNfe(root, options) {
   const previous = button("Anterior");
   const next = button("Próxima");
   const where = create("span");
-  const refresh = button("Atualizar");
-  pagination.append(previous, where, next, refresh);
+  const refresh = button("↻", () => { if (!busy) load(true); });
+  refresh.setAttribute("aria-label", "Atualizar notas");
+  refresh.title = "Atualizar notas";
+  const toolbar = create("div", null, { className: "ge-nfe-toolbar" });
+  toolbar.append(refresh, resultLine);
+  pagination.append(previous, where, next);
   scroll.append(table);
   grid.append(scroll, sidebar);
-  root.replaceChildren(heading, filters, grid, pagination);
+  root.replaceChildren(heading, filters, toolbar, grid, pagination);
 
   const quantity = create("strong");
   const total = create("strong");
@@ -158,21 +172,27 @@ export function mountOutgoingNfe(root, options) {
       });
     });
     include.classList.add("ge-nfe-primary");
-    actions.append(include);
+    topActions.append(include);
   }
-  addAction("Transmitir selecionadas", "fiscal.enviar", "pending", () => writeSelection("enviar"));
-  if (can("fiscal.enviar")) actions.append(button("Revisar notas pendentes", () => {
+  addAction("Enviar NF-es selecionadas", "fiscal.enviar", "pending", () => writeSelection("enviar"));
+  if (can("fiscal.enviar")) actions.append(button("Enviar notas pendentes", () => {
     from.value = to.value = search.value = channel.value = "";
     status.value = "1";
     apply();
+    actionMessage.textContent = "Selecione as notas pendentes e use Enviar NF-es selecionadas.";
   }));
-  addAction("Imprimir selecionadas", "fiscal.exportar", "docs", () => documents("pdf", true));
+  addAction("Imprimir NF-es selecionadas", "fiscal.exportar", "docs", () => documents("pdf", true));
   addAction("Gerar PDF DANFE", "fiscal.exportar", "docs", () => documents("pdf"));
   addAction("Exportar XML (ZIP)", "fiscal.exportar", "docs", () => documents("xml"));
   addAction("Excluir pendentes", "fiscal.excluir", "pending", () => writeSelection("excluir"));
-  if (actions.childElementCount) sidebar.append(create("h5", "Ações"), actions, actionMessage);
-  sidebar.append(create("h5", "Resumo dos filtros"), create("span", "Quantidade de notas"), quantity,
-    create("span", "Valor total"), total, coverage, totalsButton, selection, downloadLink("Mais ações no Bling"));
+  const more = create("details", null, { className: "ge-nfe-more" });
+  more.append(create("summary", "Mais ações"), button("Ações por nota", () => {
+    if (selected.size !== 1) { actionMessage.textContent = "Selecione apenas uma nota ou use os três pontos ao lado dela."; return; }
+    noteActions([...selected.values()][0]);
+  }), downloadLink("DANFE simplificado no Bling"), downloadLink("Dados para loja virtual no Bling"),
+    downloadLink("Carta de correção e cancelamento no Bling"));
+  sidebar.append(actions, more, actionMessage, create("h5", "Informações"), create("span", "Quantidade de notas"), quantity,
+    create("span", "Valor total"), total, coverage, totalsButton, selection);
 
   let disposed = false;
   let page = 1;
@@ -213,6 +233,64 @@ export function mountOutgoingNfe(root, options) {
     refresh.disabled = busy;
   }
 
+  function noteActions(note) {
+    const modal = options.dialog("NF-e " + note.numero);
+    const buttons = create("div", null, { className: "ge-dialog-actions" });
+    modal.body.append(buttons);
+    const add = (title, action) => buttons.append(button(title, action));
+    const run = action => { modal.dialog.close(); action(); };
+    add("Abrir nota fiscal", () => run(() => open(note.id)));
+    if (note.temChave && can("fiscal.exportar")) {
+      add("Imprimir DANFE", () => run(() => documents("pdf", true, [note.id])));
+      add("Gerar PDF DANFE", () => run(() => documents("pdf", false, [note.id])));
+      add("Exportar XML", () => run(() => documents("xml", false, [note.id])));
+    }
+    if (note.situacao === 1 && can("fiscal.enviar")) add("Enviar Nota Fiscal", () => run(() => writeSelection("enviar", [note])));
+    if (note.situacao === 1 && can("fiscal.excluir")) add("Excluir pendente", () => run(() => writeSelection("excluir", [note])));
+    for (const [group, groupName] of [["contas", "contas"], ["estoque", "estoque"]]) {
+      if (!can("fiscal." + group)) continue;
+      if ([1, 4, 5, 6].includes(note.situacao)) add("Lançar " + groupName, () => run(() => noteMovement(note, group, "lancar")));
+      if ([1, 2, 4, 5, 6, 9].includes(note.situacao)) add("Estornar " + groupName, () => run(() => noteMovement(note, group, "estornar")));
+    }
+  }
+
+  async function noteMovement(note, group, operation) {
+    if (busy) return;
+    const title = (operation === "lancar" ? "Lançar " : "Estornar ") + group;
+    const modal = options.dialog(title + " · NF-e " + note.numero);
+    const confirmButton = button(title);
+    let warehouse;
+    const requiresWarehouse = group === "estoque" && operation === "lancar";
+    if (requiresWarehouse) {
+      warehouse = create("select");
+      warehouse.add(new Option("Depósito padrão do Bling", ""));
+      modal.body.append(label("Depósito", warehouse));
+      confirmButton.disabled = true;
+      try {
+        const { data } = await request(endpoint + "/depositos");
+        if (!modal.dialog.open) return;
+        for (const deposit of data) warehouse.add(new Option(deposit.descricao, deposit.id));
+      } catch (error) { modal.note.textContent = error.message; }
+      confirmButton.disabled = false;
+    }
+    modal.body.append(create("p", "A operação será aplicada no Bling à nota selecionada."), confirmButton);
+    let working = false;
+    modal.dialog.addEventListener("cancel", event => { if (working) event.preventDefault(); });
+    confirmButton.onclick = async () => {
+      if (working || !confirm(title + " da nota nº " + note.numero + "?")) return;
+      working = confirmButton.disabled = modal.close.disabled = true;
+      modal.note.textContent = "Aguardando o Bling…";
+      try {
+        const result = await request(endpoint + "/movimentos/" + group + "/" + note.id, {
+          method: "POST", body: { confirmar: true, acao: operation, deposito: warehouse?.value || null },
+        });
+        modal.note.textContent = result.repetido ? "A última operação registrada no portal já foi confirmada." : "Operação confirmada pelo Bling.";
+        confirmButton.remove();
+      } catch (error) { modal.note.textContent = error.message; }
+      finally { working = confirmButton.disabled = modal.close.disabled = false; }
+    };
+  }
+
   function drawRows() {
     rows.replaceChildren();
     for (const note of data) {
@@ -222,17 +300,21 @@ export function mountOutgoingNfe(root, options) {
       checkbox.onchange = () => {
         if (checkbox.checked) selected.set(note.id, note);
         else selected.delete(note.id);
+        tr.classList.toggle("ge-nfe-selected", checkbox.checked);
         updateSummary();
       };
       tr.insertCell().append(checkbox);
-      tr.insertCell().textContent = note.numero || "—";
+      tr.insertCell().append(button(note.numero || "—", () => open(note.id)));
+      tr.classList.toggle("ge-nfe-selected", checkbox.checked);
       tr.insertCell().textContent = dateDisplay(note.emissao);
       tr.insertCell().textContent = note.cliente || "—";
-      const category = [5, 6, 7].includes(note.situacao) ? "issued" : [2, 4, 9, 11].includes(note.situacao) ? "blocked" : "pending";
+      const category = [5, 6, 7].includes(note.situacao) ? "issued" : note.situacao === 2 ? "cancelled" : [4, 9, 11].includes(note.situacao) ? "blocked" : "pending";
       tr.insertCell().append(create("span", describeNfeStatus(note.situacao), { className: "ge-nfe-badge " + category }));
       const amount = values.get(note.id);
       tr.insertCell().textContent = Number.isSafeInteger(amount) ? currency.format(amount / 100) : "—";
-      tr.insertCell().append(button("Abrir", () => open(note.id)));
+      const rowActions = button("⋮", () => { if (!busy) noteActions(note); });
+      rowActions.setAttribute("aria-label", "Ações da NF-e " + note.numero);
+      tr.insertCell().append(rowActions);
     }
     if (!data.length) {
       const cell = rows.insertRow().insertCell();
@@ -309,6 +391,9 @@ export function mountOutgoingNfe(root, options) {
 
   function apply() {
     if (busy) return;
+    currentPeriod.textContent = from.value && to.value ? dateDisplay(from.value) + " até " + dateDisplay(to.value) : "Todo o período";
+    currentPeriod.setAttribute("aria-label", "Período: " + currentPeriod.textContent);
+    advanced.open = false;
     filterParams = new URLSearchParams({ de: from.value, ate: to.value, situacao: status.value, canal: channel.value, q: search.value });
     selected.clear();
     values.clear();
@@ -317,8 +402,7 @@ export function mountOutgoingNfe(root, options) {
     load();
   }
 
-  async function documents(format, print) {
-    const ids = [...selected.keys()];
+  async function documents(format, print, ids = [...selected.keys()]) {
     if (!ids.length || busy) return;
     const preview = print ? window.open("", "_blank") : null;
     if (print && !preview) { actionMessage.textContent = "Permita a abertura de uma nova aba para imprimir."; return; }
@@ -346,9 +430,8 @@ export function mountOutgoingNfe(root, options) {
     }
   }
 
-  async function writeSelection(operation) {
-    if (busy || !selected.size || selected.size > 15) return;
-    const notes = [...selected.values()];
+  async function writeSelection(operation, notes = [...selected.values()]) {
+    if (busy || !notes.length || notes.length > 15) return;
     if (notes.some(row => row.situacao !== 1)) return;
     const listing = notes.map(row => row.numero || row.id).join(", ");
     if (operation === "excluir") {
@@ -381,7 +464,7 @@ export function mountOutgoingNfe(root, options) {
     search.value = status.value = channel.value = "";
     apply();
   };
-  refresh.onclick = () => { if (!busy) load(true); };
+  channel.onchange = apply;
   previous.onclick = () => { if (!busy) { page--; load(); } };
   next.onclick = () => { if (!busy) { page++; load(); } };
   totalsButton.onclick = async () => {

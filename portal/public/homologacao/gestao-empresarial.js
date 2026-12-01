@@ -84,7 +84,7 @@ async function geShowOutgoing(root) {
  panel.after(view);
  const entry = geOutgoing = { view };
  try {
-   const module = await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-formulario-20261201");
+   const module = await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
    if (geOutgoing !== entry || !view.isConnected) return;
    geDescribeNfeStatus = module.describeNfeStatus;
    entry.dispose = module.mountOutgoingNfe(view, {

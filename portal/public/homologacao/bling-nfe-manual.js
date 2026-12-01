@@ -94,7 +94,11 @@ const freightModes = [["9", "Sem frete"], ["0", "Por conta do remetente"], ["1",
 
 export function createManualInvoice(modal, { request, open, refresh, fromOrder }) {
   modal.dialog.classList.add("ge-nfe-editor");
-  modal.close.textContent = "Voltar à lista";
+  modal.close.textContent = "Cancelar";
+  const title = modal.dialog.querySelector("h3");
+  const editorHeader = node("header", "", { className: "ge-nfe-editor-header" });
+  modal.dialog.prepend(editorHeader);
+  editorHeader.append(title, modal.close);
   const form = node("form", "", { className: "ge-nfe-form" });
   const intro = node("div", "", { className: "ge-nfe-form-intro" });
   intro.append(node("p", "Preencha os dados para salvar a nota no Bling e revisar seus dados antes da transmissão."),
@@ -106,6 +110,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   form.append(intro);
   const header = group(form, "Dados da operação");
   const headerFields = fields(header, [
+    ["tipoSaida", "Tipo de saída", { readOnly: true, value: "Emissão própria" }],
     ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
     ["loja", "Canal de venda", [["", "Padrão do Bling"]]],
     ["finalidade", "Finalidade", purposes],
@@ -203,7 +208,10 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   ]);
   const footer = node("div", "", { className: "ge-nfe-form-footer" });
   const save = node("button", "Salvar nota", { type: "submit", className: "ge-nfe-primary" });
-  footer.append(itemTotal, save);
+  form.id = "ge-nfe-manual-form";
+  save.setAttribute("form", form.id);
+  editorHeader.append(save);
+  footer.append(itemTotal);
   form.append(footer);
   modal.body.append(form);
 
@@ -217,7 +225,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   }
   function addItem() {
     if (itemRows.size >= 100) return;
-    const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item" });
+    const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item ge-nfe-product-row" });
     picker(row, "Localizar produto no Bling", "produtos", request, item => {
       fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "" });
       fill(itemFields, item);
@@ -269,6 +277,8 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
     try {
       const invoice = await request(endpoint, { method: "POST", body });
       form.remove();
+      save.remove();
+      modal.close.textContent = "Voltar à lista";
       hasEdits = false;
       modal.note.textContent = "Nota nº " + invoice.numero + " salva no Bling. Confira os dados antes de transmitir.";
       modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));

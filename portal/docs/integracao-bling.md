@@ -65,3 +65,17 @@ de negócio no cabeçalho são controles da tela nativa sem campos correspondent
 na criação de NF-e documentada. Emissão de exportação, crédito/débito, configuração
 avançada de tributos, DANFE simplificado e envio à loja virtual são fluxos fora
 deste formulário.
+
+### Ações da NF-e na listagem
+
+O menu de três pontos por nota oferece detalhes, DANFE, XML, transmissão e
+exclusão quando aplicáveis. Com as permissões fiscais de contas e estoque,
+também oferece lançamento e estorno desses movimentos. O lançamento de estoque
+aceita o depósito padrão ou um depósito ativo retornado pelo Bling.
+O servidor registra o último resultado de cada grupo e bloqueia novas tentativas
+quando o resultado fica incerto. Os comandos afetam o financeiro e estoque reais
+e são distintos da transmissão à SEFAZ.
+
+A API pública de NF-e especifica os documentos PDF e XML. Emissão de Carta de
+Correção, cancelamento de NF-e autorizada, DANFE simplificado e envio à loja
+virtual podem ser acessados na interface do Bling.
