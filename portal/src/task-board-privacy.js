@@ -36,12 +36,27 @@ export function findTaskInBoard(state, taskId) {
  return task && {task, project:projectIndex(state).get(id(task.projectId)), trashed};
 }
 
+// Membership is derived from accepted board records, never from client-supplied membership lists.
+function participation(state, previous={}) {
+ const projects=projectIndex(state), result=Object.create(null);
+ for(const [key,p] of projects){
+  const members=new Set(Array.isArray(previous[key])?previous[key].filter(validId).map(id):[]);
+  if(validId(p.createdById))members.add(id(p.createdById));
+  result[key]=members;
+ }
+ const record=t=>{const members=result[id(t.projectId)];if(!members)return;for(const v of [t.ownerId,t.createdById])if(validId(v))members.add(id(v));};
+ state.tasks.forEach(record);
+ for(const e of state.trash){if(isProjectTrash(e))e.tasks.forEach(record);else if(isTaskTrash(e))record(e.task);}
+ return Object.fromEntries(Object.entries(result).map(([key,members])=>[key,[...members]]));
+}
 export function visibleTaskBoard(state, user) {
  const indexed = projectIndex(state);
  const projects = state.projects.filter(project => canReadProject(project, user));
  const projectIds = new Set(projects.map(project => id(project.id)));
+ const memberships=participation(state,state.participation||{});
  return {
   projects,
+  participatedProjectIds: projects.filter(p=>memberships[id(p.id)]?.includes(id(user.id))).map(p=>p.id),
   tasks: state.tasks.filter(task => projectIds.has(id(task.projectId))),
   trash: state.trash.filter(entry => canReadTrash(entry, indexed, user))
  };
@@ -121,10 +136,12 @@ export function mergeTaskBoard(before, incoming, user) {
   if (visibilityChanges.has(id(task.projectId)) && !isDeepStrictEqual(task, next.tasks.get(key))) return blocked;
   if ((prior.projects.has(id(task.projectId)) ? !hidden.has(id(task.projectId)) : user.perfil === "admin") && !next.tasks.has(key)) retired.add(key);
  }
+ const combined={projects:[...incoming.projects,...before.projects.filter(p=>hidden.has(id(p.id)))],tasks:[...incoming.tasks,...before.tasks.filter(t=>hidden.has(id(t.projectId)))],trash:[...incoming.trash,...before.trash.filter(e=>!canReadTrash(e,prior.projects,user))]};
  return {
   newTasks: [...next.tasks.keys()].filter(key => !prior.tasks.has(key)),
   conversions: [...prior.tasks.values()].filter(task => conversions.has(id(task.projectId))).map(task => id(task.id)),
   state: {
+   participation: participation(combined,participation(before,before.participation||{})),
    retiredTaskIds: [...retired],
    projects: [...incoming.projects, ...before.projects.filter(project => hidden.has(id(project.id)))],
    tasks: [...incoming.tasks, ...before.tasks.filter(task => hidden.has(id(task.projectId)))],
