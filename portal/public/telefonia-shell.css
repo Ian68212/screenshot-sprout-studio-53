@@ -180,3 +180,31 @@ main.telefonia-aberta:has(.telefonia-status:not([hidden])) { overflow-y:auto; }
 .telefonia-chamada-recebida div { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
 .telefonia-chamada-recebida small { color:var(--phone-muted); }
 @media(max-width:420px) { .telefonia-discagem { padding:12px; } }
+
+/* Fit the telephone workspace to the available portal viewport. */
+.work:has(> main.telefonia-aberta .telefonia-status:not([hidden])) {
+  flex:1 1 0%; min-width:0; max-width:100%; height:100dvh;
+  display:flex; flex-direction:column; overflow:hidden; padding-bottom:0;
+}
+.work:has(> main.telefonia-aberta .telefonia-status:not([hidden])) > .top { flex:none; }
+.work > main.telefonia-aberta:has(.telefonia-status:not([hidden])) {
+  flex:1 1 0%; width:100%; max-width:100%; min-width:0; min-height:0;
+  height:auto; padding:clamp(8px,1.2vw,16px); overflow:auto;
+  box-sizing:border-box;
+}
+.telefonia-conteudo, .telefonia-status, .telefonia-corpo, .telefonia-corpo > section {
+  box-sizing:border-box; min-width:0; max-width:100%;
+}
+.telefonia-status:not([hidden]) { margin:0; width:100%; }
+.telefonia-corpo { grid-template-columns:minmax(0, min(40%, 480px)) minmax(0,1fr); align-items:stretch; }
+.telefonia-teclado { width:100%; min-width:0; }
+.telefonia-corpo ul { max-height:none; }
+.telefonia-pessoa small { overflow-wrap:anywhere; }
+@container (max-width:760px) {
+  .telefonia-corpo { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:780px) {
+  .work > main.telefonia-aberta:has(.telefonia-status:not([hidden])) { padding:0; overflow:hidden; }
+  .telefonia-status:not([hidden]) { height:100%; overflow:auto; }
+  .telefonia-corpo { grid-template-columns:minmax(0,1fr); }
+}
