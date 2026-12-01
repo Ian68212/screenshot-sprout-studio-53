@@ -256,4 +256,30 @@ router.put("/:id/desenvolvimento/:registro/progresso",admin,edit,wrap(async(req,
  const {id,registro}=req.params,p=req.body?.progresso;if(![id,registro].every(x=>/^[1-9]\d*$/.test(x))||!Number.isInteger(p)||p<0||p>100)return res.sendStatus(400);
  await initDevelopment();const ok=await transaction(async run=>{const [r]=await run("SELECT progresso FROM rp_prontuario_desenvolvimento WHERE usuario_id=? AND id=? AND tipo IN ('meta','pdi') FOR UPDATE",[id,registro]);if(!r)return false;await run("UPDATE rp_prontuario_desenvolvimento SET progresso=? WHERE usuario_id=? AND id=?",[p,id,registro]);await auditar(req.usuario.id,"prontuario_desenvolvimento_progresso",[id,registro,r.progresso,p].join(":"),req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
 }));
+// Timeline uses metadata only; never includes bank data, medical details or salary amounts.
+router.get("/:id/linha-do-tempo",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ const page=Number(req.query.pagina||1);if(!Number.isSafeInteger(page)||page<1||page>10000)return res.sendStatus(400);
+ const sources=[
+ ["cadastro",["rp_prontuarios"],"SELECT usuario_id id, atualizado_em data, 'Cadastro atualizado' titulo FROM rp_prontuarios WHERE usuario_id=?"],
+ ["documentos",["rp_prontuario_documentos"],"SELECT id,criado_em data,'Documento cadastrado' titulo FROM rp_prontuario_documentos WHERE usuario_id=?"],
+ ["contratos",["contratos"],"SELECT id,criado_em data,'Contrato vinculado' titulo FROM contratos WHERE colaborador_id=?"],
+ ["rh",["rp_rh_pedidos"],"SELECT id,criado_em data,'Solicitação de RH registrada' titulo FROM rp_rh_pedidos WHERE usuario_id=? AND excluido_em IS NULL"],
+ ["sst",["sst_documentos","sst_assinaturas"],"SELECT d.id,d.criado_em data,CASE WHEN d.categoria='Entrega de EPI' THEN 'Entrega de EPI registrada' ELSE 'Documento SST vinculado' END titulo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=?"],
+ ["treinamentos",["sst_treinamentos","sst_treinamento_convites"],"SELECT t.id,t.inicio data,'Treinamento programado' titulo FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id WHERE c.usuario_id=? AND t.excluido_em IS NULL"],
+ ["cursos",["academy_matriculas"],"SELECT curso_id id,criado_em data,'Matrícula em curso' titulo FROM academy_matriculas WHERE usuario_id=?"],
+ ["trabalhista",["rp_prontuario_trabalhista"],"SELECT id,inicio data,CONCAT('Registro trabalhista: ',tipo) titulo FROM rp_prontuario_trabalhista WHERE usuario_id=?"],
+ ["checklists",["rp_prontuario_checklist"],"SELECT item id,atualizado_em data,CONCAT('Checklist ',processo,' — ciclo ',ciclo,' — item ',item+1) titulo FROM rp_prontuario_checklist WHERE usuario_id=?"],
+ ["desenvolvimento",["rp_prontuario_desenvolvimento"],"SELECT id,criado_em data,CONCAT('Desenvolvimento: ',tipo) titulo FROM rp_prontuario_desenvolvimento WHERE usuario_id=?"]
+ ];
+ const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
+ const selected=sources.filter(([key,tables])=>tables.every(t=>available.has(t))&&(!req.query.categoria||req.query.categoria===key));
+ const missing=sources.filter(([key,tables])=>!tables.every(t=>available.has(t))).map(([key])=>key);
+ if(req.query.categoria&&!sources.some(([key])=>key===req.query.categoria))return res.sendStatus(400);
+ const sql=selected.map(([key,,query])=>"SELECT '"+key+"' categoria, e.* FROM ("+query+") e").join(" UNION ALL ");
+ const rows=sql?await q("SELECT * FROM ("+sql+") eventos ORDER BY data DESC,categoria,id DESC LIMIT 51 OFFSET "+((page-1)*50),selected.map(()=>id)):[];
+ await auditar(req.usuario.id,"prontuario_timeline_visualizada",id,req.ip);
+ res.json({eventos:rows.slice(0,50),pagina:page,mais:rows.length>50,fontes_indisponiveis:missing});
+}));
 export default router;
