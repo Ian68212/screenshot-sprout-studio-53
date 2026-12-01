@@ -6,6 +6,7 @@ export const BLING_PERMISSIONS = Object.freeze({
   "bling.vendas.ver": "ERP · Consultar vendas e serviços",
   "bling.vendas.criar": "ERP · Incluir pedidos de venda",
   "bling.vendas.editar": "ERP · Editar pedidos de venda",
+  "bling.vendas.criar_os": "ERP · Criar ordem de serviço a partir da Central de Pedidos",
   "bling.estoque.ver": "ERP · Consultar compras e estoque",
   "bling.estoque.criar": "ERP · Incluir pedidos de compra",
   "bling.fiscal.ver": "ERP · Consultar notas fiscais",

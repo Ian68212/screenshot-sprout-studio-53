@@ -527,7 +527,7 @@ for (const [resource, config] of Object.entries(catalogWrites)) {
     const payload = config.validate(req.body, true);
     if (!payload) return res.status(400).json({ erro: "Preencha os dados obrigatórios e confira o documento ou código." });
     const identity = config.identity(payload);
-    return lockBlingRecord(resource + "/" + hash(identity).slice(0, 28), async () => {
+    return lockBlingRecord(catalogRecordKey(resource, identity), async () => {
       if (resource === "contatos" && payload.email) {
         const [internal] = await q("SELECT id FROM usuarios WHERE email=? LIMIT 1", [payload.email]);
         if (internal) return res.status(409).json({ erro: "Este e-mail pertence a um colaborador. Confira o vínculo na Central de Cadastros Oficiais." });
@@ -566,24 +566,50 @@ async function invalidateBlingCache() {
   await q("DELETE FROM rp_bling_read_cache WHERE cache_key NOT LIKE 'p:%'");
 }
 
-async function lockBlingRecord(record, action, res) {
+function catalogRecordKey(resource, identity) {
+  return resource + "/" + hash(identity).slice(0, 28);
+}
+
+async function withBlingRecordLock(record, action, busy) {
   const connection = await pool.getConnection();
   const key = "rp_bling:" + record;
   try {
     const [[{ acquired }]] = await connection.execute("SELECT GET_LOCK(?, 0) AS acquired", [key]);
-    if (Number(acquired) !== 1) return res.status(409).json({ erro: "Outra operação está em andamento neste registro." });
+    if (Number(acquired) !== 1) return busy();
     try {
       return await action();
     } finally {
-      await connection.execute("SELECT RELEASE_LOCK(?)", [key]);
+      try {
+        await connection.execute("SELECT RELEASE_LOCK(?)", [key]);
+      } catch (error) {
+        connection.destroy();
+        throw error;
+      }
     }
-  } catch (error) {
-    connection.destroy();
-    throw error;
   } finally {
     connection.release();
   }
 }
+
+function lockBlingRecord(record, action, res) {
+  return withBlingRecordLock(record, action, () => res.status(409).json({ erro: "Outra operação está em andamento neste registro." }));
+}
+
+export const blingServiceOrders = {
+  configured,
+  ready: schema,
+  request: blingRequest,
+  refresh: invalidateBlingCache,
+  lockContact(document, action, busy) {
+    return withBlingRecordLock(catalogRecordKey("contatos", document), action, busy);
+  },
+  async confirmWrite(user, resource, id, payload) {
+    const outcomes = await Promise.allSettled([
+      invalidateBlingCache(), auditBlingWrite(user, resource, id, "POST", Object.keys(payload))
+    ]);
+    if (outcomes.some(result => result.status === "rejected")) console.error("[bling] Falha no registro de gravação", resource);
+  },
+};
 
 function auditBlingWrite(user, resource, id, operation, fields) {
   return q("INSERT INTO rp_bling_write_audit(user_id,resource,record_id,operation,fields) VALUES(?,?,?,?,?)",

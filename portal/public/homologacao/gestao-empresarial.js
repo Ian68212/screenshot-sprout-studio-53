@@ -1,6 +1,7 @@
 "use strict";
 window.renderGestaoEmpresarial = () => '<section id="ge-portal-access" class="ge-wrap" role="status">Verificando permissões da Gestão Empresarial…</section>';
 let geAccess;
+let geRequestedServiceOrder;
 const geCan = action => geAccess?.permissions["bling." + action] === true;
 const geCanView = resource => geAccess?.resources.includes(resource) === true;
 
@@ -178,9 +179,9 @@ document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-
 
 async function geDetail(resource,id){
  if(!/^\d{1,18}$/.test(String(id)))return;
- const finance=["pagar","receber"].includes(resource),row=geRows.find(r=>String(r.id)===String(id));
+ const finance=["pagar","receber"].includes(resource),row=geResource===resource?geRows.find(r=>String(r.id)===String(id)):null;
  const dialog=document.createElement("dialog");dialog.className="ge-detail-dialog";Object.assign(dialog.style,{background:"#fff",color:"#24384b",width:"min(880px,92vw)",maxHeight:"85vh",border:"1px solid #dbe3eb",borderRadius:"10px",padding:"24px"});
- const title=document.createElement("h3");title.textContent=resource==="notas"?"Nota fiscal de saída":resource==="notasEntrada"?"Nota fiscal de entrada":finance?(resource==="pagar"?"Conta a pagar":"Conta a receber"):"Detalhes do registro";
+ const title=document.createElement("h3");title.textContent=resource==="ordensServico"?"Ordem de serviço":resource==="notas"?"Nota fiscal de saída":resource==="notasEntrada"?"Nota fiscal de entrada":finance?(resource==="pagar"?"Conta a pagar":"Conta a receber"):"Detalhes do registro";
  const close=document.createElement("button");close.textContent="Fechar";close.type="button";close.onclick=()=>dialog.close();Object.assign(close.style,{float:"right",background:"#fff",color:"#24384b",border:"1px solid #ccd7e2",padding:"8px 16px",borderRadius:"6px"});
  const body=document.createElement("div");body.textContent="Consultando Bling…";dialog.append(close,title,body);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
  const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
@@ -693,6 +694,14 @@ async function geSettleFinance(resource,row){
  form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adjustments).filter(([,input])=>input.value!=="").map(([key,input])=>[key,Number(input.value)]))})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
 }
 
+window.addEventListener("rp-pedidos-ordem-servico", event => {
+ const id = String(event.detail);
+ const menu = document.querySelector('nav button[data-tab="gestao-empresarial"]');
+ if (!/^[1-9]\d{0,17}$/.test(id) || !menu || menu.hidden) return;
+ geRequestedServiceOrder = id;
+ menu.click();
+});
+
 let geFitRoot = null;
 function geFitWorkspace() {
  const shell = document.getElementById("ge-portal-access");
@@ -711,6 +720,13 @@ function geFitWorkspace() {
  requestAnimationFrame(() => {
    if (!root.isConnected || !root.getClientRects().length || geFitRoot !== root) return;
    if (!root.contains(document.activeElement)) root.closest("#details")?.querySelector("button.back")?.focus();
+   const serviceOrder = geRequestedServiceOrder;
+   geRequestedServiceOrder = null;
+   if (serviceOrder && geCanView("ordensServico")) {
+     geLoad("ordensServico", 1);
+     geDetail("ordensServico", serviceOrder);
+     return;
+   }
    if (geRoot === root) return;
    const first = geCanView("pagar") ? "pagar" : geAccess.resources.find(resource => !["cadastrosOficiais", "integracaoBling"].includes(resource));
    if (first) geLoad(first, 1);

@@ -12,10 +12,13 @@ import { colaboradoresAtivos } from "./colaboradores-diretorio.js";
 import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { evento, guardarArquivo, nomeArquivo, sincronizarPedidos } from "./central-pedidos-import.js";
 import { decodificarPedidos } from "./pedidos-mcd.js";
+import { resolverAcessoBling } from "./menu-permissoes.js";
+import { blingServiceOrders } from "./bling-oauth.js";
+import { enviarOrdemServico, permissaoCriarOS, podeEnviarOS, statusEnviadoOS } from "./central-pedidos-ordem-servico.js";
 
 const router = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } });
-const statuses = ["novo", "em_analise", "planejamento", "pcp", "producao", "expedicao", "concluido", "cancelado"];
+const statuses = ["novo", "em_analise", "planejamento", "pcp", "producao", "expedicao", statusEnviadoOS, "concluido", "cancelado"];
 const tipos = ["fabricacao", "manutencao", "avaliacao", "assistencia", "outros"];
 const priorities = ["baixa", "normal", "alta", "urgente"];
 const validId = value => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
@@ -49,7 +52,7 @@ function fail(status, message) {
 }
 
 const handle = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(error => {
-  if ([400, 403, 404, 409, 413, 503].includes(error.status)) return res.status(error.status).json({ erro: error.message });
+  if ([400, 403, 404, 409, 413, 429, 503].includes(error.status)) return res.status(error.status).json({ erro: error.message, codigo: error.code });
   console.error("[central-pedidos] Falha na API", error.code || "ERRO");
   res.status(500).json({ erro: "Falha ao consultar ou registrar pedidos." });
 });
@@ -78,7 +81,13 @@ const fields = `p.id,p.cliente,p.numero,p.status,p.tipo,p.arquivado,p.responsave
 const archived = "p.arquivado=0";
 const unread = "m.pedido_id IS NULL";
 const neverRead = "NOT EXISTS (SELECT 1 FROM cp_visualizacoes x WHERE x.pedido_id=p.id)";
-const overdue = "p.prazo<? AND p.status NOT IN ('concluido','cancelado')";
+const overdue = "p.prazo<? AND p.status NOT IN ('concluido','cancelado','enviado_os')";
+
+async function serviceOrderAccess(req) {
+  if (req.params.ambiente !== "oficial" || !req.pedidoAccess.status || !req.pedidoAccess.pcp) return null;
+  const access = await resolverAcessoBling(req.usuario);
+  return access.permissions[permissaoCriarOS] && access.permissions["bling.estoque.ver"] ? access.permissions : null;
+}
 
 function filters(query, userId) {
   const rules = [];
@@ -147,7 +156,7 @@ router.get("/resumo", handle(async (req, res) => {
     ${orderJoins} JOIN cp_notificacoes n ON n.pedido_id=p.id AND n.usuario_id=?
     LEFT JOIN cp_visualizacoes m ON m.pedido_id=p.id AND m.usuario_id=n.usuario_id
     WHERE ${archived} AND ${unread} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 10`, [req.usuario.id]) : [];
-  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: req.pedidoAccess });
+  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!await serviceOrderAccess(req) } });
 }));
 
 router.get("/pedidos", handle(async (req, res) => {
@@ -228,7 +237,7 @@ router.get("/pcp", handle(async (req, res) => {
   if (!await podeAcessarMenu(req.usuario, "pcp")) fail(403, "PCP não autorizado.");
   const rows = await q(`SELECT ${fields},l.referencia AS encaminhamento ${orderJoins}
     JOIN cp_vinculos l ON l.pedido_id=p.id AND l.tipo='pcp'
-    WHERE ${archived} AND p.status NOT IN ('cancelado','concluido') ORDER BY p.prazo IS NULL,p.prazo,l.criado_em DESC LIMIT 100`);
+    WHERE ${archived} AND p.status NOT IN ('cancelado','concluido','enviado_os') ORDER BY p.prazo IS NULL,p.prazo,l.criado_em DESC LIMIT 100`);
   res.json(rows);
 }));
 
@@ -257,6 +266,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       FROM cp_versoes WHERE pedido_id=? ORDER BY recebido_em DESC,id DESC`, [id]),
   );
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
+  const [ordemServico] = await q("SELECT op_numero,bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=?", [id]);
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
     for (const link of vinculos.filter(link => link.tipo === "tarefa")) {
@@ -269,7 +279,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       }
     }
   }
-  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes });
+  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico });
 }));
 
 router.post("/pedidos/:id/visualizar", handle(async (req, res) => {
@@ -339,10 +349,17 @@ router.patch("/pedidos/:id", mutation(async (req, order, execute) => {
     const [user] = await execute("SELECT id FROM usuarios WHERE id=? AND ativo=1 FOR UPDATE", [responsavel]);
     if (!user) fail(400, "Selecione um colaborador ativo.");
   }
-  if (status !== undefined && !statuses.includes(status)) fail(400, "Status inválido.");
+  if (status !== undefined && (!statuses.includes(status) || status === statusEnviadoOS)) fail(400, "Status inválido.");
   if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
   if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");
   if (arquivado !== undefined && typeof arquivado !== "boolean") fail(400, "Arquivamento inválido.");
+  if (status !== undefined || tipo !== undefined || prazo !== undefined || arquivado !== undefined) {
+    const [transfer] = await execute("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
+    if (transfer && !transfer.bling_id) fail(409, "Verifique o envio da ordem de serviço antes de alterar o andamento ou arquivar.");
+    if (order.status === statusEnviadoOS && (status !== undefined || tipo !== undefined || prazo !== undefined)) {
+      fail(409, "Este pedido segue em atendimento na Gestão Empresarial.");
+    }
+  }
   if (status === "pcp" || status === "producao") {
     const [link] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
     if (!link) fail(409, "Use a ação Encaminhar ao PCP antes de avançar para este status.");
@@ -353,6 +370,22 @@ router.patch("/pedidos/:id", mutation(async (req, order, execute) => {
     [...changes.map(([, value]) => value), order.id]);
   await evento(execute, order.id, req.usuario.id, "pedido_alterado",
     Object.fromEntries(changes.map(([key, value]) => [key, { de: order[key], para: value }])));
+}));
+
+router.post("/pedidos/:id/ordem-servico", handle(async (req, res) => {
+  if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
+  if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) fail(403, "Origem do envio inválida.");
+  const permissions = await serviceOrderAccess(req);
+  if (!permissions) fail(403, "Envio ao Bling disponível no painel oficial para colaboradores autorizados.");
+  const { tipo = null, prazo = null, razaoSocial = "" } = req.body || {};
+  if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
+  if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");
+  if (typeof razaoSocial !== "string" || razaoSocial.length > 250) fail(400, "Razão social inválida.");
+  const ordem = await enviarOrdemServico({
+    bling: blingServiceOrders, orderId: req.params.id, userId: req.usuario.id,
+    canCreateContact: permissions["bling.cadastros.criar"], today: hoje(), tipo, prazo, razaoSocial: razaoSocial.trim()
+  });
+  res.json(ordem);
 }));
 
 router.post("/pedidos/:id/comentarios", mutation(async (req, order, execute) => {
@@ -379,7 +412,8 @@ router.post("/pedidos/:id/pcp", mutation(async (req, order, execute) => {
   action(req, "pcp");
   const [link] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
   if (link) return link;
-  if (order.arquivado || ["cancelado","concluido"].includes(order.status)) fail(409, "Pedido inativo.");
+  if (order.arquivado || ["cancelado",statusEnviadoOS].includes(order.status) ||
+      (order.status === "concluido" && (req.body?.paraOrdemServico !== true || !await serviceOrderAccess(req)))) fail(409, "Pedido inativo.");
   if (!order.tipo) fail(409, "Classifique o pedido antes de encaminhar ao PCP.");
   await execute(`INSERT INTO cp_vinculos VALUES (?,'pcp',?,?,UTC_TIMESTAMP(3))`, [order.id, order.id, req.usuario.id]);
   await execute("UPDATE cp_pedidos SET status='pcp' WHERE id=?", [order.id]);
@@ -392,19 +426,25 @@ router.post("/pedidos/:id/op", mutation(async (req, order, execute) => {
   const referencia = req.body?.referencia;
   if (!validId(referencia)) fail(400, "Informe o número da ordem de produção existente.");
   const [pcp] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
-  if (!pcp || order.arquivado) fail(409, "O pedido precisa estar ativo e encaminhado ao PCP.");
+  if (!pcp || order.arquivado || order.status === statusEnviadoOS) fail(409, "O pedido precisa estar ativo e encaminhado ao PCP.");
   const [existing] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='op'", [order.id]);
   if (existing) {
     if (String(existing.referencia) === String(referencia)) return existing;
-    fail(409, "O pedido já tem uma ordem de produção vinculada.");
+    const [transfer] = await execute("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
+    if (req.body?.corrigir !== true || transfer || !await serviceOrderAccess(req)) fail(409, "O pedido já tem uma ordem de produção vinculada.");
   }
   try {
-    await execute("INSERT INTO cp_vinculos VALUES (?,'op',?,?,UTC_TIMESTAMP(3))", [order.id, referencia, req.usuario.id]);
+    if (existing) {
+      await execute("UPDATE cp_vinculos SET referencia=?,ator_id=?,criado_em=UTC_TIMESTAMP(3) WHERE pedido_id=? AND tipo='op'",
+        [referencia, req.usuario.id, order.id]);
+    } else {
+      await execute("INSERT INTO cp_vinculos VALUES (?,'op',?,?,UTC_TIMESTAMP(3))", [order.id, referencia, req.usuario.id]);
+    }
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") fail(409, "A ordem de produção já está vinculada a outro pedido.");
     throw error;
   }
-  await evento(execute, order.id, req.usuario.id, "op_vinculada", { referencia });
+  await evento(execute, order.id, req.usuario.id, "op_vinculada", { referencia, anterior: existing?.referencia });
   return { referencia: Number(referencia) };
 }));
 

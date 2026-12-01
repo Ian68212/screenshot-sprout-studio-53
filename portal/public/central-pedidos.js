@@ -6,7 +6,8 @@
   const apiBase = "/colaborador/api/central-pedidos/" + mode;
   const statusNames = {
     novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", pcp: "Encaminhado ao PCP",
-    producao: "Em produção", expedicao: "Aguardando expedição", concluido: "Concluído", cancelado: "Cancelado",
+    producao: "Em produção", expedicao: "Aguardando expedição", enviado_os: "Enviado para ordem de serviço",
+    concluido: "Concluído", cancelado: "Cancelado",
   };
   const typeNames = { fabricacao: "Fabricação", manutencao: "Manutenção", avaliacao: "Avaliação técnica", assistencia: "Assistência", outros: "Outros serviços" };
   const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
@@ -27,7 +28,7 @@
     filter: "M3 5h18l-7 8v5l-4 2v-7z",
   };
   const statusIcons = { novo: "package", em_analise: "search", planejamento: "clock", pcp: "forward",
-    producao: "production", expedicao: "truck", concluido: "check", cancelado: "cancel" };
+    producao: "production", expedicao: "truck", enviado_os: "forward", concluido: "check", cancelado: "cancel" };
   const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", ...statusIcons };
   const icon = key => `<svg class="cp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${iconPaths[key]}"></path></svg>`;
@@ -37,6 +38,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
+    ordem_servico_enviada: "Ordem de serviço confirmada no Bling",
     encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const show = value => escape(value ?? "—");
@@ -86,7 +88,8 @@
     });
     if (response.status === 204) return null;
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(data.erro || "Não foi possível acessar a Central de Pedidos."), { status: response.status });
+    if (!response.ok) throw Object.assign(new Error(data.erro || "Não foi possível acessar a Central de Pedidos."),
+      { status: response.status, codigo: data.codigo });
     return data;
   }
 
@@ -287,6 +290,7 @@
   function eventDetail(event) {
     const data = typeof event.detalhe === "string" ? JSON.parse(event.detalhe) : event.detalhe;
     if (data.texto) return data.texto;
+    if (event.acao === "ordem_servico_enviada") return `OS ${data.numero ? "#" + data.numero : "· ID " + data.referencia} · OP #${data.op}`;
     if (event.acao === "pedido_alterado") {
       const keys = { status:"Status", tipo:"Classificação", prazo:"Prazo", responsavel_id:"Responsável", arquivado:"Arquivado" };
       const render = (key, value) => (key === "status" ? statusNames[value] : key === "tipo" ? typeNames[value] : value) ?? "—";
@@ -306,12 +310,18 @@
     const p = summary?.permissions || {};
     const data = await api(path);
     if (!body.isConnected) return;
-    const { pedido, itens, origens, comentarios, anexos, vinculos, eventos, visualizacoes, versoes } = data;
+    const { pedido, itens, origens, comentarios, anexos, vinculos, eventos, visualizacoes, versoes, ordemServico } = data;
     body.closest("dialog").querySelector("h2").textContent = `Pedido #${pedido.numero} · ${pedido.restaurante}`;
     const hasPCP = vinculos.some(link => link.tipo === "pcp");
-    const hasOP = vinculos.some(link => link.tipo === "op");
+    const op = vinculos.find(link => link.tipo === "op");
     const hasTask = vinculos.some(link => link.tipo === "tarefa");
-    const terminal = pedido.arquivado || ["cancelado","concluido"].includes(pedido.status);
+    const terminal = pedido.arquivado || ["cancelado","concluido","enviado_os"].includes(pedido.status);
+    const podeEnviar = p.enviarOS && !pedido.arquivado && !["novo","cancelado","enviado_os"].includes(pedido.status);
+    const pendente = ordemServico && !ordemServico.bling_id;
+    const statusOptions = Object.fromEntries(Object.entries(statusNames).filter(([key]) =>
+      key !== "enviado_os" && (hasPCP || !["pcp","producao"].includes(key))));
+    if (podeEnviar) statusOptions.enviar_os = "Enviar para ordem de serviço";
+    const geMenu = document.querySelector('nav button[data-tab="gestao-empresarial"]');
     body.innerHTML = `<dl class="cp-facts">
       ${title("Cliente", show(pedido.cliente))}${title("Restaurante", show(pedido.restaurante))}${title("CNPJ", show(pedido.cnpj))}
       ${title("Emissão", day(pedido.emissao))}${title("Recebimento", stamp(pedido.recebido_em))}
@@ -320,10 +330,23 @@
     </dl>
     <h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
-    ${p.status ? `<form data-operation="status" class="cp-form">
-      ${select("status", "Status operacional", Object.fromEntries(Object.entries(statusNames).filter(([key]) => hasPCP || !["pcp","producao"].includes(key))), pedido.status)}
+    ${ordemServico?.bling_id ? `<div class="cp-transfer">
+      <strong>${icon("check")} Ordem de serviço confirmada no Bling</strong>
+      <p>OP #${show(ordemServico.op_numero)} · ${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID Bling " + show(ordemServico.bling_id)}</p>
+      ${geMenu && !geMenu.hidden ? '<button type="button" data-command="open-os">Abrir na Gestão Empresarial</button>' : ""}
+    </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no Bling</strong>
+      <p>Consulte o envio para localizar a OS criada a partir da OP #${show(ordemServico.op_numero)}.</p>
+      ${p.enviarOS ? '<button type="button" data-command="verify-os">Verificar no Bling</button>' : ""}</div>` : ""}
+    ${p.status && !ordemServico ? `<form data-operation="status" class="cp-form">
+      ${select("status", "Status operacional", statusOptions, pedido.status)}
       ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
       <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
+      ${podeEnviar ? `<div class="cp-transfer" data-transfer hidden>
+        <strong>${icon("forward")} Envio ao Bling</strong>
+        <p>${op ? `A OS será criada a partir da OP #${show(op.referencia)} para o CNPJ ${show(pedido.cnpj)}.`
+          : "Encaminhe o pedido ao PCP e vincule uma ordem de produção emitida no Bling."}</p>
+        <label data-customer-name hidden>Razão social da unidade<input name="razaoSocial" maxlength="250" autocomplete="organization" disabled></label>
+      </div>` : ""}
     </form>` : ""}
     ${p.delegar ? `<form data-operation="delegate" class="cp-form cp-assignee">
       <input type="hidden" name="responsavel_id" value="${escape(pedido.responsavel_id)}">
@@ -336,14 +359,16 @@
         <p class="cp-assignee-empty" role="status" hidden>Nenhum colaborador corresponde aos filtros.</p>
       </details><button type="submit" disabled>Salvar responsável</button></form>` : ""}
     <div class="cp-actions">
-    ${p.pcp && !hasPCP && !terminal ? '<button type="button" data-command="pcp">Encaminhar ao PCP</button>' : ""}
-    ${p.arquivar ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
+    ${p.pcp && !hasPCP && (!terminal || podeEnviar) ? '<button type="button" data-command="pcp">Encaminhar ao PCP</button>' : ""}
+    ${p.arquivar && !pendente ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
     ${p.tarefas && !hasTask && !terminal ? `<form data-operation="task" class="cp-form"><label>Projeto de equipe<select name="projeto" required disabled><option value="">Carregando…</option></select></label>
       ${select("prioridade", "Prioridade", { baixa:"Baixa", normal:"Normal", alta:"Alta", urgente:"Urgente" }, "normal")}
       <button type="submit" disabled>Criar tarefa vinculada</button><small data-project-status></small></form>` : ""}
-    ${p.pcp && hasPCP && !hasOP && !terminal ? `<form data-operation="op" class="cp-form">
-      <label>Número da OP já emitida<input name="referencia" type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="16" required></label>
-      <button type="submit">Vincular ordem de produção</button></form>` : ""}
+    ${p.pcp && hasPCP && !ordemServico && ((!op && !terminal) || podeEnviar) ? `
+      ${op ? "<details><summary>Corrigir número da ordem de produção</summary>" : ""}
+      <form data-operation="op" class="cp-form">
+      <label>Número da OP já emitida<input name="referencia" type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="16" value="${escape(op?.referencia)}" required></label>
+      <button type="submit">${op ? "Corrigir vínculo" : "Vincular ordem de produção"}</button></form>${op ? "</details>" : ""}` : ""}
     ${vinculos.length ? `<ul class="cp-timeline">${vinculos.map(link => link.tipo === "pcp"
       ? `<li>Encaminhamento PCP #${show(link.referencia)} · ${stamp(link.criado_em)}</li>`
       : link.tipo === "op" ? `<li>Ordem de produção #${show(link.referencia)} · Registrada pelo PCP</li>`
@@ -399,8 +424,40 @@
         refreshSummary();
         if (activeRoot?.isConnected) loadList(activeRoot);
       } catch (error) {
+        if (error.codigo === "ordem_pendente") await drawOrder(body, id).catch(() => {});
         report(error.message);
         button.disabled = false;
+        return error;
+      }
+    }
+
+    const statusForm = body.querySelector('[data-operation="status"]');
+    const transferPanel = statusForm?.querySelector("[data-transfer]");
+    if (transferPanel) {
+      statusForm.elements.status.addEventListener("change", () => {
+        const sending = statusForm.elements.status.value === "enviar_os";
+        transferPanel.hidden = !sending;
+        const nameField = statusForm.elements.razaoSocial;
+        nameField.disabled = !sending || nameField.closest("label").hidden;
+        const button = statusForm.querySelector('button[type="submit"]');
+        button.textContent = sending ? "Enviar para ordem de serviço" : "Salvar andamento";
+        button.disabled = sending && !op;
+      });
+    }
+
+    async function updateStatus(button, fields) {
+      const changes = { status: fields.status, tipo: fields.tipo || null, prazo: fields.prazo || null };
+      if (fields.status !== "enviar_os") return change(button, "", "PATCH", changes);
+      if (!op) return;
+      const error = await change(button, "/ordem-servico", "POST", {
+        tipo: changes.tipo, prazo: changes.prazo, razaoSocial: fields.razaoSocial,
+      });
+      if (error?.codigo === "razao_social") {
+        const name = statusForm.elements.razaoSocial;
+        name.closest("label").hidden = false;
+        name.disabled = false;
+        name.required = true;
+        name.focus();
       }
     }
 
@@ -411,11 +468,11 @@
       const button = event.submitter || form.querySelector("button");
       if (button?.disabled) return;
       const operations = {
-        status: () => change(button, "", "PATCH", { status: fields.status, tipo: fields.tipo || null, prazo: fields.prazo || null }),
+        status: () => updateStatus(button, fields),
         delegate: () => change(button, "", "PATCH", { responsavel_id: fields.responsavel_id || null }),
         comment: () => change(button, "/comentarios", "POST", { texto: fields.texto, ocorrencia: fields.categoria === "ocorrencia" }),
         attach: () => change(button, "/anexos", "POST", new FormData(form)),
-        op: () => change(button, "/op", "POST", fields),
+        op: () => change(button, "/op", "POST", { ...fields, corrigir: !!op }),
         task: () => change(button, "/tarefa", "POST", fields),
       };
       operations[form.dataset.operation]?.();
@@ -424,8 +481,13 @@
       const button = event.target.closest("button");
       if (!button) return;
       if (button.dataset.version) openVersion(id, button.dataset.version);
-      if (button.dataset.command === "pcp") change(button, "/pcp", "POST", {});
+      if (button.dataset.command === "pcp") change(button, "/pcp", "POST", { paraOrdemServico: pedido.status === "concluido" });
       if (button.dataset.command === "archive") change(button, "", "PATCH", { arquivado: !pedido.arquivado });
+      if (button.dataset.command === "verify-os") change(button, "/ordem-servico", "POST", {});
+      if (button.dataset.command === "open-os" && ordemServico?.bling_id) {
+        body.closest("dialog").close();
+        window.dispatchEvent(new CustomEvent("rp-pedidos-ordem-servico", { detail: ordemServico.bling_id }));
+      }
       if (button.dataset.command === "task") {
         body.closest("dialog").close();
         const link = vinculos.find(link => link.tipo === "tarefa");
