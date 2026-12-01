@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const app=document.querySelector(".app");
 const embedded=window.parent!==window;
 document.body.classList.toggle("embedded-chat",embedded);
-let me=null,selected=null,people=[],lastSignature=null,previousUnread=null;
+let chatLevel="none",me=null,selected=null,people=[],lastSignature=null,previousUnread=null;
 async function api(path,options={}){
  const r=await fetch("/colaborador/api/chat-interno"+path,{credentials:"same-origin",cache:"no-store",...options});
  if(r.status===401){location.href="/colaborador/";throw Error("Sessão encerrada");}
@@ -114,7 +114,7 @@ async function refreshMessages(force=false){
     if(String(m.anexo_mime||"").startsWith("audio/")){link.textContent="🎤 Mensagem de voz";const player=el("audio");player.controls=true;player.preload="none";player.src=link.href;bubble.append(player);}else bubble.append(link,el("span","attachment-size",Math.ceil(Number(m.anexo_tamanho||0)/1024)+" KB • Baixar arquivo"));
   }
   bubble.append(el("small","",when(m.criado_em)+(mine?(m.lido_em?"  ✓✓":"  ✓"):"")));
-  if(me.perfil==="admin"&&!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
+  if(chatLevel==="admin"&&!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
    const remove=el("button","chat-admin-delete","Excluir para todos");
    remove.type="button";
    remove.style.cssText="display:block;padding:8px 12px;background:transparent;border:0;color:inherit;font-size:12px;cursor:pointer;white-space:nowrap";
@@ -392,7 +392,8 @@ $("search").addEventListener("input",drawPeople);
   if(!r.ok){location.href="/colaborador/";return;}me=await r.json();
   const back=document.querySelector(".back");
   if(!embedded)back.href=me.perfil==="admin"?"/colaborador/painel/oficial/":"/colaborador/oficial/";
-  if(me.perfil==="admin")installModeration();
+  chatLevel=(await api("/permissao")).nivel;
+  if(chatLevel==="admin")installModeration();
   await heartbeat();await refreshPeople();
   setInterval(async()=>{
    const state=$("state");
