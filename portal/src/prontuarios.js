@@ -80,6 +80,24 @@ router.get("/:id/sst",admin,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_sst_visualizado",id,req.ip);
  res.json({documentos,treinamentos,cursos});
 }));
+router.get("/dashboard",admin,wrap(async(req,res)=>{
+ const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
+ const [usuarios]=await q("SELECT COUNT(*) total,COALESCE(SUM(ativo=1),0) ativos,COALESCE(SUM(ativo=0),0) inativos FROM usuarios");
+ const setores=await q("SELECT u.setor_id,COUNT(*) total FROM usuarios u WHERE u.ativo=1 GROUP BY u.setor_id ORDER BY total DESC");
+ const metrics=[
+ ["prontuarios",["rp_prontuarios"],"SELECT COUNT(*) total FROM rp_prontuarios p JOIN usuarios u ON u.id=p.usuario_id WHERE u.ativo=1"],
+ ["admissoes_mes",["rp_prontuario_trabalhista"],"SELECT COUNT(DISTINCT usuario_id) total FROM rp_prontuario_trabalhista WHERE tipo='admissao' AND inicio>=DATE_FORMAT(CURDATE(),'%Y-%m-01') AND inicio<=CURDATE()"],
+ ["desligamentos_mes",["rp_prontuario_trabalhista"],"SELECT COUNT(DISTINCT usuario_id) total FROM rp_prontuario_trabalhista WHERE tipo='desligamento' AND inicio>=DATE_FORMAT(CURDATE(),'%Y-%m-01') AND inicio<=CURDATE()"],
+ ["contratos_vencendo",["contratos"],"SELECT COUNT(*) total FROM contratos c JOIN usuarios u ON u.id=c.colaborador_id WHERE u.ativo=1 AND c.arquivado_em IS NULL AND c.vencimento BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 30 DAY)"],
+ ["documentos_vencidos",["rp_prontuario_documentos","rp_prontuario_documento_eventos"],"SELECT COUNT(*) total FROM rp_prontuario_documentos d JOIN usuarios u ON u.id=d.usuario_id WHERE u.ativo=1 AND d.validade<CURDATE() AND COALESCE((SELECT e.acao='arquivado' FROM rp_prontuario_documento_eventos e WHERE e.documento_id=d.id ORDER BY e.id DESC LIMIT 1),0)=0"],
+ ["asos_vencidos",["rp_prontuario_aso"],"SELECT COUNT(*) total FROM rp_prontuario_aso a JOIN usuarios u ON u.id=a.usuario_id WHERE u.ativo=1 AND a.vencimento<CURDATE() AND NOT EXISTS(SELECT 1 FROM rp_prontuario_aso b WHERE b.usuario_id=a.usuario_id AND b.tipo=a.tipo AND (b.realizado>a.realizado OR (b.realizado=a.realizado AND b.id>a.id)))"],
+ ["metas_pendentes",["rp_prontuario_desenvolvimento"],"SELECT COUNT(*) total FROM rp_prontuario_desenvolvimento d JOIN usuarios u ON u.id=d.usuario_id WHERE u.ativo=1 AND d.tipo IN ('meta','pdi') AND d.progresso<100"],
+ ["matriculas",["academy_matriculas"],"SELECT COUNT(*) total FROM academy_matriculas m JOIN usuarios u ON u.id=m.usuario_id WHERE u.ativo=1"]
+ ];
+ const indicadores={};for(const [key,tables,sql] of metrics){indicadores[key]=tables.every(t=>available.has(t))&&(key!=="documentos_vencidos"||process.env.RP_PRONTUARIO_DOCUMENTOS==="true")?Number((await q(sql))[0].total):null;}
+ await auditar(req.usuario.id,"prontuario_dashboard_visualizado","consolidado",req.ip);
+ res.json({usuarios,setores,indicadores,atualizado_em:new Date().toISOString()});
+}));
 router.get("/:id",wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
  const [u]=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios WHERE id=?",[req.params.id]);if(!u)return res.sendStatus(404);
