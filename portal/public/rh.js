@@ -16,9 +16,9 @@
   };
   const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
   const labels = {
-    recebido: "Recebidas", em_analise: "Em andamento", aguardando: "Aguardando complemento", validado: "Validados", avaliado: "Avaliadas",
+    em_analise: "Em andamento", aguardando: "Aguardando complemento", validado: "Validados", avaliado: "Avaliadas",
     autorizado: "Autorizadas", nao_autorizado: "Não autorizadas", concluido: "Concluídas",
-    enviado: "Solicitação enviada e recebida", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
+    enviado: "Solicitação enviada", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
     responder: "Resposta do RH", pedir_complemento: "Complemento solicitado", concluir: "Solicitação concluída",
     complementar: "Complemento enviado", validar: "Validação registrada", avaliar: "Solicitação avaliada",
     autorizar: "Solicitação autorizada", nao_autorizar: "Solicitação não autorizada",
@@ -139,7 +139,8 @@
     }
     if (!root.isConnected) return;
 
-    const { assuntos, estados } = config;
+    const { assuntos } = config;
+    const estados = { ...config.estados, recebido: statusEnviado };
     if (painelRh ? !config.equipe : config.pessoal === false) {
       root.innerHTML = empty("Esta área do RH não está liberada para o seu perfil.");
       return;
@@ -148,9 +149,12 @@
       ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
       : { minhas: "Minhas solicitações", documentos: "Meus documentos" };
     function badges(value) {
-      if (!painelRh && value === "recebido") {
-        return `<span class="rh-status rh-status-enviado" data-status="recebido">${icon("ponto")}
-          <span><strong>Enviado</strong><small>${statusEnviado}</small></span></span>`;
+      if (value === "recebido" || value === "validado") {
+        const enviado = value === "recebido";
+        return `<span class="rh-status rh-status-card" data-status="${value}">${icon(enviado ? "ponto" : "check")}
+          <span><strong>${enviado ? "Enviado" : escape(estados.validado)}</strong>${
+            enviado ? `<small>${statusEnviado}</small>` : ""
+          }</span></span>`;
       }
       return `<span class="rh-status" data-status="${escape(value)}">${escape(estados[value])}</span>`;
     }
@@ -303,7 +307,7 @@
           ${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}
         </dl>
         <h4>Histórico</h4>
-        <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(!painelRh && evento.acao === "enviado" ? "Solicitação enviada" : labels[evento.acao])}</strong>${badges(evento.status)}</div>
+        <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(labels[evento.acao])}</strong>${badges(evento.status)}</div>
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
           ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
           ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
