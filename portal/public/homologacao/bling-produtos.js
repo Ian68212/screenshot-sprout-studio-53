@@ -13,6 +13,15 @@ function button(text, handler, attributes = {}) {
   for (const [key, value] of Object.entries(attributes)) control.setAttribute(key, value);
   return control;
 }
+function icon(control, name, glyph) {
+  control.classList.add("ge-products-icon-button");
+  control.title = name;
+  control.setAttribute("aria-label", name);
+  const mark = element("span", glyph, { className: "ge-products-icon" });
+  mark.setAttribute("aria-hidden", "true");
+  control.replaceChildren(mark);
+  return control;
+}
 function select(options) {
   const control = element("select");
   for (const [value, label] of options) control.add(new Option(label, value));
@@ -23,8 +32,8 @@ function label(name, control) {
   result.append(control);
   return result;
 }
-function external(name) {
-  return element("a", name, { href: bling, target: "_blank", rel: "noopener noreferrer" });
+function external(name, href = bling) {
+  return element("a", name, { href, target: "_blank", rel: "noopener noreferrer" });
 }
 function numericText(format, value) {
   return typeof value === "number" ? format.format(value) : "—";
@@ -47,14 +56,16 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   const search = element("input", null, { type: "search", maxLength: 120, placeholder: "Pesquisar por código, descrição ou GTIN" });
   search.setAttribute("aria-label", "Pesquisar por código, descrição ou GTIN");
   const searchBox = element("div", null, { className: "ge-nfe-search" });
-  searchBox.append(search, element("button", "Buscar", { type: "submit" }));
+  searchBox.append(search, icon(element("button", null, { type: "submit" }), "Buscar", "⌕"));
   const filters = element("details", null, { className: "ge-nfe-advanced" });
   const criteria = select([["1", "Últimos incluídos"], ["2", "Ativos"], ["3", "Inativos"], ["4", "Excluídos"], ["5", "Todos"]]);
   const type = select([["T", "Todos"], ["P", "Produtos"], ["S", "Serviços"], ["E", "Composições"], ["PS", "Produtos simples"], ["C", "Com variações"], ["V", "Variações"]]);
   const start = element("input", null, { type: "date" });
   const end = element("input", null, { type: "date" });
-  filters.append(element("summary", "Filtros"), label("Situação", criteria), label("Tipo", type),
-    label("Incluído de", start), label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
+  const filterFields = element("div", null, { className: "ge-products-filter-fields" });
+  filterFields.append(label("Situação", criteria), label("Tipo", type), label("Incluído de", start),
+    label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
+  filters.append(icon(element("summary"), "Filtros", "▼"), filterFields);
   const chips = element("div", null, { className: "ge-products-chips" });
   const filterLabel = element("span");
   chips.append(filterLabel, button("Limpar", () => {
@@ -63,7 +74,18 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
     type.value = "T";
     apply();
   }));
-  form.append(searchBox, button("Período", () => { filters.open = true; start.focus(); }), filters, chips);
+  const period = icon(button("", () => { filters.open = true; start.focus(); }), "Período de inclusão", "▦");
+  form.append(filters, searchBox, period, chips);
+
+  const notice = element("div", null, { className: "ge-products-notice" });
+  const noticeTitle = element("strong", "Aviso de atualização de estoque por NF-e");
+  const noticeCopy = element("div");
+  noticeCopy.append(noticeTitle, element("p", "Importe o XML de uma nota fiscal de entrada no Bling para registrar a entrada de produtos."));
+  const noticeIcon = element("span", "i", { className: "ge-products-notice-mark" });
+  noticeIcon.setAttribute("aria-hidden", "true");
+  notice.append(noticeIcon, noticeCopy,
+    external("Saiba mais", "https://ajuda.bling.com.br/hc/pt-br/articles/360036460513-Como-importar-o-XML-de-nota-de-entrada"),
+    icon(button("", () => { notice.hidden = true; search.focus(); }), "Fechar aviso", "×"));
 
   const grid = element("div", null, { className: "ge-nfe-grid ge-products-grid" });
   const listing = element("div", null, { className: "ge-products-list" });
@@ -73,23 +95,20 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   const tableHead = table.createTHead().insertRow();
   const selectAll = element("input", null, { type: "checkbox" });
   selectAll.setAttribute("aria-label", "Selecionar produtos desta página");
-  const selectCell = element("th");
-  selectCell.append(selectAll);
-  tableHead.append(selectCell);
-  for (const text of ["Imagem", "Descrição", "Código", "Unidade", "Preço", "Estoque", "Ações"]) {
+  tableHead.append(element("th"));
+  for (const text of ["Imagem", "Descrição", "Código", "Unidade", "Preço", "Estoque", ""]) {
     tableHead.append(element("th", text, { scope: "col" }));
   }
   const body = table.createTBody();
   const status = element("p", null, { className: "ge-products-status" });
   status.setAttribute("role", "status");
-  const refresh = button("↻", () => load(true), { "aria-label": "Atualizar produtos", title: "Atualizar produtos" });
+  const refresh = icon(button("", () => load(true)), "Atualizar produtos", "↻");
   const info = element("div", null, { className: "ge-nfe-toolbar" });
-  const density = button("Compactar lista", () => {
-    const compact = table.classList.toggle("ge-products-compact");
-    density.textContent = compact ? "Expandir lista" : "Compactar lista";
-    density.setAttribute("aria-pressed", String(compact));
-  }, { class: "ge-products-density", "aria-pressed": "false" });
-  info.append(refresh, status, density);
+  const expanded = icon(button("", () => setDensity(false), { "aria-pressed": "true" }), "Visualização padrão", "▤");
+  const compact = icon(button("", () => setDensity(true), { "aria-pressed": "false" }), "Visualização compacta", "☰");
+  const display = element("div", null, { className: "ge-products-density" });
+  display.append(expanded, compact);
+  info.append(selectAll, refresh, status, display);
   const previous = button("Anterior", () => { page--; load(); });
   const next = button("Próxima", () => { page++; load(); });
   const pageLabel = element("span");
@@ -98,19 +117,24 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   scrolling.append(table);
   listing.append(info, scrolling, pages);
   grid.append(listing, side);
-  root.replaceChildren(title, form, grid);
+  root.replaceChildren(title, form, notice, grid);
 
   const actions = element("div", null, { className: "ge-nfe-actions" });
   const selected = new Map();
   const exportSelected = button("Exportar selecionados (CSV)", () => exportCsv([...selected.values()]));
   const printSelected = button("Imprimir etiquetas selecionadas", () => printLabels([...selected.values()]));
   const categorySelected = button("Incluir categoria para selecionados", () => changeCategory([...selected.values()]));
-  actions.append(exportSelected);
+  const externalActions = ["Exportar produtos multiloja", "Sincronizar estoque do sistema na loja virtual",
+    "Sincronizar preços do sistema na loja virtual"];
+  for (const name of externalActions) {
+    const link = external(name);
+    link.setAttribute("aria-label", name + " · abrir Bling em nova aba");
+    actions.append(link);
+  }
   if (can("cadastros.editar")) actions.append(categorySelected);
   actions.append(printSelected);
   const more = element("details", null, { className: "ge-nfe-more" });
-  more.append(element("summary", "Mais ações"), external("Exportar produtos multiloja no Bling"),
-    external("Sincronizar estoque da loja virtual no Bling"), external("Sincronizar preços da loja virtual no Bling"));
+  more.append(element("summary", "Mais ações"), exportSelected);
   const quantity = element("strong", "—");
   const selection = element("small");
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
@@ -122,6 +146,12 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   let totalPages = 1;
   let revision = 0;
   let params;
+
+  function setDensity(useCompact) {
+    table.classList.toggle("ge-products-compact", useCompact);
+    expanded.setAttribute("aria-pressed", String(!useCompact));
+    compact.setAttribute("aria-pressed", String(useCompact));
+  }
 
   function updateControls() {
     const marked = rows.filter(row => selected.has(row.id)).length;
@@ -245,7 +275,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   function photo(cell, product) {
     cell.replaceChildren();
     if (!product.imagem) {
-      const placeholder = element("span", "▧", { className: "ge-product-placeholder" });
+      const placeholder = element("span", null, { className: "ge-product-placeholder" });
       placeholder.setAttribute("aria-label", "Sem imagem");
       cell.append(placeholder);
       return;
@@ -279,7 +309,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
       if (can("cadastros.editar") && row.situacao !== "E") priceCell.append(button(price, () => editPrice(row), { "aria-label": "Editar preço de " + row.nome }));
       else priceCell.textContent = price;
       tr.insertCell().textContent = numericText(decimal, row.estoque);
-      tr.insertCell().append(button("⋮", () => productActions(row), { "aria-label": "Ações de " + row.nome }));
+      tr.insertCell().append(icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
     }
     if (!rows.length) {
       const cell = body.insertRow().insertCell();
