@@ -6,13 +6,13 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Telefonia UserVoz · Rodrinoxpro</title>
 <link rel="stylesheet" href="/colaborador/telefonia-admin.css?v=dashboard-1">
-<script src="/colaborador/telefonia-admin.js?v=dashboard-1" defer></script>
+<script src="/colaborador/telefonia-admin.js?v=webphone-por-ramal" defer></script>
 </head>
 <body>
 <header class="top"><div class="top-inner"><strong>Rodrinoxpro</strong><a href="/colaborador/painel/oficial/">← Administração</a></div></header>
 <main class="workspace">
   <div class="page-heading">
-    <div><h1>Telefonia UserVoz</h1><p>Gerencie os ramais, os responsáveis e as credenciais SIP.</p></div>
+    <div><h1>Telefonia UserVoz</h1><p>Gerencie os ramais, os responsáveis e o acesso ao discador.</p></div>
     <button class="primary" id="novo" disabled>+ Novo ramal</button>
   </div>
   <dl class="indicadores">
@@ -32,7 +32,7 @@
     </div>
     <p id="status" class="feedback" role="status"></p>
     <table aria-labelledby="lista-titulo">
-      <thead><tr><th scope="col">Ramal</th><th scope="col">Colaborador</th><th scope="col">Usuário SIP</th><th scope="col">Senha SIP</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
+      <thead><tr><th scope="col">Ramal</th><th scope="col">Colaborador</th><th scope="col">Usuário SIP</th><th scope="col">Senha SIP</th><th scope="col">Discador web</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
       <tbody id="ramais"></tbody>
     </table>
     <p id="resultado" class="result" aria-live="polite">Carregando ramais…</p>
@@ -47,6 +47,8 @@
       <label>Usuário SIP <input name="usuarioSip" maxlength="190" autocomplete="off"></label>
       <label>Senha SIP <input name="senha" type="password" maxlength="512" autocomplete="new-password" aria-describedby="senha-ajuda"></label>
       <small class="wide" id="senha-ajuda"></small>
+      <label class="wide">Link do Webphone da UserVoz <input name="linkWebphone" type="password" maxlength="2048" autocomplete="new-password" aria-describedby="webphone-ajuda"></label>
+      <small class="wide" id="webphone-ajuda"></small>
       <label class="toggle wide"><input name="ativo" type="checkbox"> Ativo no cadastro</label>
     </div>
     <p class="feedback" id="erro-editor" role="alert"></p>

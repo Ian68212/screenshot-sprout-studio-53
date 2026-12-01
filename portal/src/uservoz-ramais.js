@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createCipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
@@ -12,13 +12,24 @@ router.use(exigir("admin.usuarios"), (_req, res, next) => {
 
 let schema;
 function prepararTabela() {
-  schema ??= q(`CREATE TABLE IF NOT EXISTS uservoz_ramais (
-    numero VARCHAR(16) PRIMARY KEY,
-    usuario_id BIGINT UNIQUE,
-    usuario_sip VARCHAR(190) NOT NULL DEFAULT '',
-    senha_sip_cifrada VARCHAR(768),
-    ativo TINYINT NOT NULL DEFAULT 0
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(error => {
+  schema ??= (async () => {
+    await q(`CREATE TABLE IF NOT EXISTS uservoz_ramais (
+      numero VARCHAR(16) PRIMARY KEY,
+      usuario_id BIGINT UNIQUE,
+      usuario_sip VARCHAR(190) NOT NULL DEFAULT '',
+      senha_sip_cifrada VARCHAR(768),
+      link_webphone_cifrado TEXT,
+      ativo TINYINT NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    const colunas = await q("SHOW COLUMNS FROM uservoz_ramais LIKE 'link_webphone_cifrado'");
+    if (!colunas.length) {
+      try {
+        await q("ALTER TABLE uservoz_ramais ADD COLUMN link_webphone_cifrado TEXT NULL");
+      } catch (error) {
+        if (error.code !== "ER_DUP_FIELDNAME") throw error;
+      }
+    }
+  })().catch(error => {
     schema = undefined;
     throw error;
   });
@@ -30,22 +41,47 @@ function chaveTelefonia() {
   return /^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, "hex") : null;
 }
 
-function cifrarSenha(senha, numero, usuarioSip, chave) {
+function cifrarCredencial(valor, chave, identificadores) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", chave, iv);
-  cipher.setAAD(Buffer.from(JSON.stringify([numero, usuarioSip])));
-  const texto = Buffer.concat([cipher.update(senha, "utf8"), cipher.final()]);
+  cipher.setAAD(Buffer.from(JSON.stringify(identificadores)));
+  const texto = Buffer.concat([cipher.update(valor, "utf8"), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), texto]).toString("base64");
+}
+
+function contextoWebphone(numero, usuarioSip) {
+  return ["webphone", numero, usuarioSip];
+}
+
+function lerLinkWebphone(ramal, chave) {
+  if (!ramal.link_webphone_cifrado || !chave) return "";
+  try {
+    const bytes = Buffer.from(ramal.link_webphone_cifrado, "base64");
+    const decipher = createDecipheriv("aes-256-gcm", chave, bytes.subarray(0, 12));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    decipher.setAAD(Buffer.from(JSON.stringify(contextoWebphone(ramal.numero, ramal.usuario_sip))));
+    return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
 }
 
 router.get("/", async (_req, res, next) => {
   try {
     await prepararTabela();
     const [ramais, pessoas] = await Promise.all([
-      q("SELECT numero, usuario_id, usuario_sip, ativo, senha_sip_cifrada IS NOT NULL AS tem_senha FROM uservoz_ramais ORDER BY numero"),
+      q("SELECT numero, usuario_id, usuario_sip, ativo, link_webphone_cifrado, senha_sip_cifrada IS NOT NULL AS tem_senha FROM uservoz_ramais ORDER BY numero"),
       q("SELECT id, nome, ativo FROM usuarios ORDER BY nome, id"),
     ]);
-    res.json({ ramais, pessoas, credenciaisConfiguradas: Boolean(chaveTelefonia()) });
+    const chave = chaveTelefonia();
+    res.json({
+      ramais: ramais.map(({ link_webphone_cifrado, ...ramal }) => ({
+        ...ramal,
+        tem_webphone: Boolean(webphoneDoRamal({ ...ramal, link_webphone_cifrado }, chave)),
+      })),
+      pessoas,
+      credenciaisConfiguradas: Boolean(chave),
+    });
   } catch (error) {
     next(error);
   }
@@ -53,45 +89,53 @@ router.get("/", async (_req, res, next) => {
 
 router.put("/:numero", async (req, res, next) => {
   const { numero } = req.params;
-  const { usuarioId, usuarioSip, senha = "", ativo } = req.body || {};
+  const { usuarioId, usuarioSip, senha = "", linkWebphone = "", ativo } = req.body || {};
   if (!/^\d{1,16}$/.test(numero) ||
       (usuarioId !== null && (!Number.isSafeInteger(usuarioId) || usuarioId < 1)) ||
       typeof usuarioSip !== "string" || usuarioSip.length > 190 ||
       typeof senha !== "string" || Buffer.byteLength(senha) > 512 ||
+      typeof linkWebphone !== "string" || Buffer.byteLength(linkWebphone) > 2048 ||
       typeof ativo !== "boolean") {
     return res.status(400).json({ erro: "Confira os dados do ramal." });
   }
 
   const login = usuarioSip.trim();
   const chave = chaveTelefonia();
-  if (senha && (!chave || !login)) {
+  if ((senha || linkWebphone.trim()) && (!chave || !login)) {
     return res.status(422).json({
       erro: chave ? "Informe o usuário SIP." : "O servidor ainda precisa da chave de proteção das credenciais SIP.",
     });
+  }
+  const url = linkWebphone.trim() ? validarUrlWebphone(linkWebphone.trim(), login) : null;
+  if (linkWebphone.trim() && !url) {
+    return res.status(422).json({ erro: "Informe o link HTTPS do Webphone da UserVoz para esse mesmo usuário SIP." });
   }
 
   try {
     await prepararTabela();
     const erro = await transaction(async execute => {
-      const [anterior] = await execute("SELECT usuario_sip, senha_sip_cifrada FROM uservoz_ramais WHERE numero=? FOR UPDATE", [numero]);
+      const [anterior] = await execute("SELECT usuario_sip, senha_sip_cifrada, link_webphone_cifrado FROM uservoz_ramais WHERE numero=? FOR UPDATE", [numero]);
       if (usuarioId !== null) {
         const [pessoa] = await execute("SELECT ativo FROM usuarios WHERE id=? FOR UPDATE", [usuarioId]);
         if (!pessoa || (ativo && !pessoa.ativo)) return "Selecione um colaborador ativo para ativar o ramal.";
       }
 
       const credencial = senha
-        ? cifrarSenha(senha, numero, login, chave)
+        ? cifrarCredencial(senha, chave, [numero, login])
         : anterior?.usuario_sip === login ? anterior.senha_sip_cifrada : null;
+      const webphone = url
+        ? cifrarCredencial(url.href, chave, contextoWebphone(numero, login))
+        : anterior?.usuario_sip === login ? anterior.link_webphone_cifrado : null;
       if (ativo && (!usuarioId || !login || !credencial || !chave)) {
         return "Para ativar, vincule um colaborador e configure as credenciais SIP.";
       }
 
       if (anterior) {
-        await execute("UPDATE uservoz_ramais SET usuario_id=?, usuario_sip=?, senha_sip_cifrada=?, ativo=? WHERE numero=?",
-          [usuarioId, login, credencial, Number(ativo), numero]);
+        await execute("UPDATE uservoz_ramais SET usuario_id=?, usuario_sip=?, senha_sip_cifrada=?, link_webphone_cifrado=?, ativo=? WHERE numero=?",
+          [usuarioId, login, credencial, webphone, Number(ativo), numero]);
       } else {
-        await execute("INSERT INTO uservoz_ramais (numero, usuario_id, usuario_sip, senha_sip_cifrada, ativo) VALUES (?,?,?,?,?)",
-          [numero, usuarioId, login, credencial, Number(ativo)]);
+        await execute("INSERT INTO uservoz_ramais (numero, usuario_id, usuario_sip, senha_sip_cifrada, link_webphone_cifrado, ativo) VALUES (?,?,?,?,?,?)",
+          [numero, usuarioId, login, credencial, webphone, Number(ativo)]);
       }
       await auditar(req.usuario.id, "telefonia.ramal.salvar", `Ramal ${numero}, colaborador ${usuarioId ?? "sem vínculo"}, ativo ${ativo}`, req.ip, execute);
     });
@@ -108,25 +152,32 @@ router.put("/:numero", async (req, res, next) => {
 async function ramalAtivo(usuarioId) {
   await prepararTabela();
   const [ramal] = await q(
-    "SELECT numero, usuario_sip FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
+    "SELECT numero, usuario_sip, link_webphone_cifrado FROM uservoz_ramais WHERE usuario_id=? AND ativo=1 AND senha_sip_cifrada IS NOT NULL",
     [usuarioId],
   );
   return ramal;
 }
 
-function webphoneDoRamal(ramal) {
-  if (ramal?.numero !== "100") return null;
+function validarUrlWebphone(valor, usuarioSip) {
   let url;
   try {
-    url = new URL(process.env.USERVOZ_WEBPHONE_100_URL ?? "");
+    url = new URL(valor);
   } catch {
     return null;
   }
   const dominio = url.hostname === "uservoz.com.br" || url.hostname.endsWith(".uservoz.com.br");
+  const tokens = url.searchParams.getAll("token");
+  const ramais = url.searchParams.getAll("ramal");
   if (!dominio || url.origin !== "https://" + url.hostname || url.username || url.password || url.hash ||
-      url.pathname !== "/suite/softphone_web.php" || !url.searchParams.get("token") ||
-      url.searchParams.get("ramal") !== ramal.usuario_sip) return null;
+      url.pathname !== "/suite/softphone_web.php" || tokens.length !== 1 || !tokens[0].trim() ||
+      ramais.length !== 1 || !usuarioSip || ramais[0] !== usuarioSip) return null;
   return url;
+}
+
+function webphoneDoRamal(ramal, chave = chaveTelefonia()) {
+  if (!ramal || !/^\d{1,16}$/.test(ramal.numero)) return null;
+  return validarUrlWebphone(lerLinkWebphone(ramal, chave), ramal.usuario_sip)
+    ?? validarUrlWebphone(process.env[`USERVOZ_WEBPHONE_${ramal.numero}_URL`], ramal.usuario_sip);
 }
 
 export async function consultarMeuRamal(req, res) {

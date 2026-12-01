@@ -62,6 +62,7 @@ function renderizar() {
     celula(linha, "Colaborador", pessoa ? pessoa.nome + (pessoa.ativo ? "" : " (inativo)") : "Sem vínculo");
     celula(linha, "Usuário SIP", ramal.usuario_sip || "—");
     celula(linha, "Senha SIP", ramal.tem_senha ? "Cadastrada" : "Pendente", ramal.tem_senha ? "badge positive" : "badge");
+    celula(linha, "Discador web", ramal.tem_webphone ? "Configurado" : "Pendente", ramal.tem_webphone ? "badge positive" : "badge");
     celula(linha, "Situação", ramal.ativo ? "Ativo" : "Inativo", ramal.ativo ? "badge positive" : "badge");
     const editar = document.createElement("button");
     editar.type = "button";
@@ -80,6 +81,7 @@ async function carregarRamais() {
   pessoas = new Map(dados.pessoas.map(pessoa => [String(pessoa.id), pessoa]));
   elemento("configuracao").hidden = dados.credenciaisConfiguradas;
   campos.senha.disabled = !dados.credenciaisConfiguradas;
+  campos.linkWebphone.disabled = !dados.credenciaisConfiguradas;
   elemento("total").textContent = ramais.length;
   elemento("ativos").textContent = ramais.filter(ramal => ramal.ativo).length;
   elemento("sem-vinculo").textContent = ramais.filter(ramal => !responsavel(ramal)).length;
@@ -107,13 +109,20 @@ function abrirEditor(ramal) {
   elemento("senha-ajuda").textContent = ramal?.tem_senha
     ? "Deixe a senha em branco para mantê-la com o mesmo usuário SIP."
     : "Para ativar o ramal, informe o usuário SIP, a senha e o colaborador.";
+  campos.linkWebphone.placeholder = ramal?.tem_webphone ? "Link configurado" : "";
+  elemento("webphone-ajuda").textContent = ramal?.tem_webphone
+    ? "Deixe em branco para manter o discador configurado para o mesmo usuário SIP."
+    : "Cole o endereço HTTPS do discador fornecido pela UserVoz para este usuário SIP.";
   editor.showModal();
   (ramal ? campos.usuarioId : campos.numero).focus();
 }
 
 novo.onclick = () => abrirEditor();
 for (const id of ["fechar", "cancelar"]) elemento(id).onclick = () => editor.close();
-editor.addEventListener("close", () => { campos.senha.value = ""; });
+editor.addEventListener("close", () => {
+  campos.senha.value = "";
+  campos.linkWebphone.value = "";
+});
 editor.addEventListener("cancel", event => { if (salvando) event.preventDefault(); });
 elemento("busca").addEventListener("input", renderizar);
 elemento("filtro").addEventListener("change", renderizar);
@@ -139,6 +148,7 @@ formulario.addEventListener("submit", async event => {
         usuarioId: campos.usuarioId.value ? Number(campos.usuarioId.value) : null,
         usuarioSip: campos.usuarioSip.value,
         senha: campos.senha.value,
+        linkWebphone: campos.linkWebphone.value,
         ativo: campos.ativo.checked,
       }),
     });
