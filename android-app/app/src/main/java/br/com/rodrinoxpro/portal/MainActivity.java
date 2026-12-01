@@ -602,7 +602,7 @@ public class MainActivity extends Activity {
             phoneAudioRoute = route >= 0 && route <= 2 ? route : 0;
             webphoneAudio.select(phoneAudioRoute);
             WebphoneForegroundService.updateLine(status.optBoolean("online"));
-            PortalNotifications.applyDialerState(this, status, callerDirectory);
+            WebphoneForegroundService.applyIncomingCall(this, phoneView, status, callerDirectory);
             if (status.optBoolean("ringing")) {
                 if (pendingAnswer != null && PortalNotifications.isRingingKey(pendingAnswer) && appVisible) {
                     pendingAnswer = null;

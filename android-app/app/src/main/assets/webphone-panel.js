@@ -57,6 +57,9 @@
   let nextAction = 0;
   let feedbackTimer;
   let transferSession;
+  let incomingSession = null;
+  let incomingCallId = 0;
+  let incomingCallerLabel = "";
   const digits = [];
 
   function captureFocus(event) {
@@ -72,6 +75,16 @@
     const dialing = state === "disponivel" && Boolean(phone.outgoingSession);
     return { phone, state, active, ringing, dialing, busy: dialing || active || state === "iniciando" || state === "cancelando" };
   };
+
+  function syncIncomingCall(phone, busy) {
+    const session = busy && phone?.tipoChamada === "recebida" ? phone.incomingSession ?? null : null;
+    if (session !== incomingSession) {
+      incomingSession = session;
+      incomingCallId++;
+      incomingCallerLabel = "";
+    }
+    return session ? incomingCallId : 0;
+  }
 
   function setText(element, value) {
     if (element.textContent !== value) element.textContent = value;
@@ -91,7 +104,8 @@
     activeAudio = busy && !ringing;
     if (!activeAudio && !ringing) speaker = false;
     const extension = String(phone?.softphoneConfig?.ramal_number || "").match(/^\d{1,16}$/)?.[0];
-    const target = busy ? String(phone?.numeroDestino || "") : number;
+    const incoming = syncIncomingCall(phone, busy);
+    const target = busy ? (incoming && incomingCallerLabel) || String(phone?.numeroDestino || "") : number;
     const providerStatus = vendor("telefone-call-status")?.textContent?.trim();
     const terminal = ["Falhou", "Ocupado", "Cancelada"].includes(providerStatus) ? providerStatus : "";
     const duration = active && /^(?:\d{2}:){1,2}\d{2}$/.test(providerStatus || "") ? providerStatus : "";
@@ -242,16 +256,26 @@
 
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
   window.rpAndroidDialerState = () => {
-    const { phone, ringing, state } = readState();
-    const caller = String(phone?.incomingSession?.remoteIdentity?.uri?.user ?? "");
+    const { phone, ringing, state, busy } = readState();
+    const incoming = syncIncomingCall(phone, busy);
+    const caller = String(incomingSession?.remoteIdentity?.uri?.user ?? "");
     const result = {
       route: window.rpAndroidAudioRoute(), action: nextAction, ringing,
       online: Boolean(phone?.registerer && ["disponivel", "iniciando", "emChamada", "cancelando"].includes(state)),
+      incomingCallId: incoming,
+      incomingCallerLabel,
       caller: caller.slice(0, 64),
       callerExtension: incomingExtension(caller, phone?.softphoneConfig),
     };
     nextAction = 0;
     return result;
+  };
+  window.rpAndroidIdentifyCaller = (callId, label) => {
+    const { phone, busy } = readState();
+    const currentCallId = syncIncomingCall(phone, busy);
+    if (!currentCallId || currentCallId !== callId) return;
+    incomingCallerLabel = String(label ?? "");
+    refresh();
   };
   window.rpAndroidChooseNumber = (destination, transfer) => {
     const { phone, active, busy } = readState();

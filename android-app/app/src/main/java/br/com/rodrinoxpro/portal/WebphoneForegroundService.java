@@ -137,6 +137,26 @@ public final class WebphoneForegroundService extends Service {
             PortalNotifications.activeLine(active, online));
     }
 
+    static void applyIncomingCall(Context context, WebView phone, JSONObject state, List<WebphoneDirectory.Extension> directory) {
+        boolean ringing = state.optBoolean("ringing");
+        long callId = state.optLong("incomingCallId");
+        if (!ringing) PortalNotifications.endCall(context);
+        if (!ringing && callId == 0) return;
+
+        String caller = state.optString("caller");
+        WebphoneDirectory.Extension collaborator = WebphoneDirectory.findCaller(
+            directory, caller, state.optString("callerExtension"));
+        if (ringing) PortalNotifications.incoming(context, caller, collaborator);
+        if (callId == 0) return;
+
+        String label = collaborator == null ? ""
+            : collaborator.name.isEmpty() ? "Ramal " + collaborator.number : collaborator.name;
+        if (!label.equals(state.optString("incomingCallerLabel"))) {
+            MainActivity.evaluateInDialer(phone,
+                "window.rpAndroidIdentifyCaller?.(" + callId + ", " + JSONObject.quote(label) + ");");
+        }
+    }
+
     private void pollPhone() {
         WebView phone = retainedPhone;
         if (phone == null) return;
@@ -155,7 +175,7 @@ public final class WebphoneForegroundService extends Service {
             try {
                 JSONObject status = new JSONObject(state);
                 updateLine(status.optBoolean("online"));
-                PortalNotifications.applyDialerState(this, status, callerDirectory);
+                applyIncomingCall(this, phone, status, callerDirectory);
             } catch (JSONException ignored) {}
         });
     }

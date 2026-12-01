@@ -13,9 +13,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
-import java.util.List;
 import java.util.UUID;
-import org.json.JSONObject;
 
 final class PortalNotifications {
     static final String PORTAL_SECTION = "br.com.rodrinoxpro.notificacao.SECAO";
@@ -78,16 +76,7 @@ final class PortalNotifications {
         context.getSystemService(NotificationManager.class).notify(id, alert.build());
     }
 
-    static void applyDialerState(Context context, JSONObject state, List<WebphoneDirectory.Extension> directory) {
-        if (state.optBoolean("ringing")) {
-            String caller = state.optString("caller");
-            WebphoneDirectory.Extension collaborator = WebphoneDirectory.findCaller(
-                directory, caller, state.optString("callerExtension"));
-            incoming(context, caller, collaborator);
-        } else endCall(context);
-    }
-
-    private static synchronized void incoming(Context context, String caller, WebphoneDirectory.Extension collaborator) {
+    static synchronized void incoming(Context context, String caller, WebphoneDirectory.Extension collaborator) {
         if (!permitted(context)) return;
         channels(context);
         if (ringingKey != null) return;
