@@ -313,7 +313,7 @@ blingRouter.get("/monitoramento/estoque",(req,res,next)=>guardBling(blingResourc
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  if(!configured())return res.sendStatus(503);
- const key="monitoramento:estoque:v3";const stored=await readStored(key);if(stored)return res.json(stored);
+ const key="monitoramento:estoque:v4";const stored=await readStored(key);if(stored)return res.json(stored);
  const seen=new Set();let positivos=0,conhecidos=0,zerados=0,negativos=0;const categorias=new Map();
  for(let page=1;page<=20;page++){
  const products=await listPayload("produtos?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);if(!products)return;
@@ -322,7 +322,12 @@ blingRouter.get("/monitoramento/estoque",(req,res,next)=>guardBling(blingResourc
  const productById=new Map(products.map(p=>[String(p.id),p]));
  if(ids.length){const params=new URLSearchParams();ids.forEach(id=>params.append("idsProdutos[]",id));const balances=await listPayload("estoques/saldos?"+params,res);if(!balances)return;
  for(const row of balances){const id=String(row.produto?.id);if(!ids.includes(id)||seen.has(id))continue;seen.add(id);const raw=row.saldoFisicoTotal;if(raw==null||raw==="")continue;const n=Number(raw);if(!Number.isFinite(n))continue;conhecidos++;if(n>0)positivos++;else if(n===0)zerados++;else negativos++;const category=productById.get(id)?.categoria;const categoryId=String(category?.id??"");const key=/^\d+$/.test(categoryId)&&categoryId!=="0"?categoryId:"sem_categoria_informada";const group=categorias.get(key)||{id:key,conhecidos:0,positivos:0,zerados:0,negativos:0};group.conhecidos++;group[n>0?"positivos":n===0?"zerados":"negativos"]++;categorias.set(key,group);}}
- if(products.length<100){const result={positivos,conhecidos,zerados,negativos,categorias:[...categorias.values()],percentual:conhecidos?Math.round(100*positivos/conhecidos):null};await saveStored(key,result,300);return res.json(result);}
+ if(products.length<100){
+ const names=new Map();
+ if([...categorias.keys()].some(id=>id!=="sem_categoria_informada")){
+ try{for(let page=1;page<=20;page++){const response=await blingRequest("categorias/produtos?"+new URLSearchParams({pagina:String(page),limite:"100"}));if(!response.ok){await response.body?.cancel();break;}const payload=await response.json();if(!Array.isArray(payload.data))break;for(const item of payload.data){if(item.id!=null&&typeof item.descricao==="string"&&item.descricao.trim())names.set(String(item.id),item.descricao.trim());}if(payload.data.length<100)break;}}catch{}
+ }
+ const result={positivos,conhecidos,zerados,negativos,categorias:[...categorias.values()].map(g=>({...g,nome:g.id==="sem_categoria_informada"?"Categoria não informada":names.get(g.id)||null})),percentual:conhecidos?Math.round(100*positivos/conhecidos):null};await saveStored(key,result,300);return res.json(result);}
  }
  return res.status(422).json({erro:"Consulta de estoque incompleta"});
 }));
