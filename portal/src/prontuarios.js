@@ -1,3 +1,4 @@
+import { fileTypeFromBuffer } from "file-type";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { zipSync, strToU8 } from "fflate";
 import crypto from "node:crypto";
@@ -169,7 +170,8 @@ router.put("/:id",edit,wrap(async(req,res)=>{
  });if(result!==200)return res.sendStatus(result);res.json({ok:true,revisao:rev+1});
 }));
 // Documentos privados: habilitação somente após validação das rotas gerais de Drive.
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1}});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1,fields:4,parts:5,fieldSize:1024}});
+const validDocument=async f=>!!f&&["application/pdf","image/jpeg","image/png"].includes(f.mimetype)&&(await fileTypeFromBuffer(f.buffer).catch(()=>null))?.mime===f.mimetype;
 const categorias=new Set(["Pessoais","Admissionais","Trabalhistas","Profissionais","Complementares"]);
 let docSchema;
 function initDocs(){return docSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_documentos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, categoria VARCHAR(50) NOT NULL, nome VARCHAR(200) NOT NULL, mime VARCHAR(100) NOT NULL, drive_id VARCHAR(200) NOT NULL UNIQUE, validade DATE NULL, criado_por INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(usuario_id))").catch(e=>{docSchema=null;throw e;});}
@@ -183,7 +185,7 @@ router.get("/:id/documentos",docsEnabled,wrap(async(req,res)=>{
 }));
 router.post("/:id/documentos",docsEnabled,edit,upload.single("arquivo"),wrap(async(req,res)=>{
  const id=req.params.id,categoria=req.body?.categoria,validade=req.body?.validade||null,f=req.file;
- if(!/^[1-9]\d*$/.test(id)||!categorias.has(categoria)||!f||!["application/pdf","image/jpeg","image/png"].includes(f.mimetype)|| (validade&&!/^\d{4}-\d{2}-\d{2}$/.test(validade)))return res.sendStatus(400);
+ if(!/^[1-9]\d*$/.test(id)||!categorias.has(categoria)||!await validDocument(f)|| (validade&&!validDate(validade)))return res.sendStatus(400);
  const [u]=await q("SELECT id FROM usuarios WHERE id=?",[id]);if(!u)return res.sendStatus(404);
  await initDocs();
  const nome=String(f.originalname).replace(/[\x00-\x1f\x7f]/g,"").slice(0,200);
@@ -231,7 +233,7 @@ let versionsSchema;
 function initVersions(){return versionsSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_documento_versoes (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, documento_id BIGINT UNSIGNED NOT NULL, nome VARCHAR(200) NOT NULL, mime VARCHAR(100) NOT NULL, drive_id VARCHAR(200) NOT NULL UNIQUE, validade DATE NULL, substituido_por INT NOT NULL, substituido_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(documento_id,id))").catch(e=>{versionsSchema=null;throw e;});}
 router.post("/:id/documentos/:doc/versoes",docsEnabled,edit,upload.single("arquivo"),wrap(async(req,res)=>{
  const {id,doc}=req.params,f=req.file,validade=req.body?.validade||null;
- if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(doc)||!f||!["application/pdf","image/jpeg","image/png"].includes(f.mimetype)||(validade&&!/^\d{4}-\d{2}-\d{2}$/.test(validade)))return res.sendStatus(400);
+ if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(doc)||!await validDocument(f)||(validade&&!validDate(validade)))return res.sendStatus(400);
  await initDocs();await initVersions();await initDocEvents();
  const [existing]=await q("SELECT id FROM rp_prontuario_documentos WHERE usuario_id=? AND id=?",[id,doc]);if(!existing)return res.sendStatus(404);
  const nome=String(f.originalname).replace(/[\x00-\x1f\x7f]/g,"").slice(0,200);
