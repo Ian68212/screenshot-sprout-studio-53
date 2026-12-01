@@ -1,3 +1,4 @@
+import { moduleLevel } from "./module-access.js";
 import { isDeepStrictEqual as same } from "node:util";
 import { Router } from "express";
 import { q } from "./db.js";
@@ -8,6 +9,7 @@ import { taskDriveAttachments } from "./task-attachments.js";
 import { driveFileIsOwnerOnly } from "./drive-storage.js";
 export const tasksRouter = Router();
 tasksRouter.use(exigir("painel"));
+tasksRouter.use(async(req,res,next)=>{try{req.tasksLevel=await moduleLevel(req.usuario,"tarefas","colaborador");if(req.tasksLevel==="none")return res.status(403).json({erro:"Gestão de Tarefas não autorizada"});next();}catch(e){next(e)}});
 let setupPromise;
 async function setup(){
  if(!setupPromise)setupPromise=(async()=>{
@@ -19,23 +21,24 @@ async function setup(){
 }
 const wrap=f=>(req,res,next)=>Promise.resolve().then(()=>setup()).then(()=>f(req,res)).catch(next);
 const admin=req=>req.usuario.perfil==="admin";
+const legacyAdmin=req=>req.tasksLevel==="admin";
 const validId=v=>/^\d+$/.test(String(v))&&Number(v)>0;
 tasksRouter.get("/projects",wrap(async(req,res)=>{
- const rows=admin(req)?await q("SELECT * FROM rp_task_projects ORDER BY id DESC"):await q("SELECT DISTINCT p.* FROM rp_task_projects p JOIN rp_task_items t ON t.project_id=p.id WHERE t.owner_id=? OR t.created_by=? ORDER BY p.id DESC",[req.usuario.id,req.usuario.id]);
+ const rows=legacyAdmin(req)?await q("SELECT * FROM rp_task_projects ORDER BY id DESC"):await q("SELECT DISTINCT p.* FROM rp_task_projects p JOIN rp_task_items t ON t.project_id=p.id WHERE t.owner_id=? OR t.created_by=? ORDER BY p.id DESC",[req.usuario.id,req.usuario.id]);
  res.json(rows);
 }));
 tasksRouter.post("/projects",wrap(async(req,res)=>{
- if(!admin(req))return res.status(403).json({erro:"Somente administradores podem criar projetos"});
+ if(!legacyAdmin(req))return res.status(403).json({erro:"Somente administradores podem criar projetos"});
  const name=String(req.body?.name||"").trim().slice(0,160);
  if(!name)return res.status(400).json({erro:"Informe o nome"});
  const out=await q("INSERT INTO rp_task_projects(name,created_by) VALUES (?,?)",[name,req.usuario.id]);res.status(201).json({id:out.insertId});
 }));
 tasksRouter.get("/items",wrap(async(req,res)=>{
- const rows=admin(req)?await q("SELECT t.*,p.name project_name,u.nome owner_name FROM rp_task_items t JOIN rp_task_projects p ON p.id=t.project_id LEFT JOIN usuarios u ON u.id=t.owner_id ORDER BY t.id DESC"):await q("SELECT t.*,p.name project_name,u.nome owner_name FROM rp_task_items t JOIN rp_task_projects p ON p.id=t.project_id LEFT JOIN usuarios u ON u.id=t.owner_id WHERE t.owner_id=? OR t.created_by=? ORDER BY t.id DESC",[req.usuario.id,req.usuario.id]);
+ const rows=legacyAdmin(req)?await q("SELECT t.*,p.name project_name,u.nome owner_name FROM rp_task_items t JOIN rp_task_projects p ON p.id=t.project_id LEFT JOIN usuarios u ON u.id=t.owner_id ORDER BY t.id DESC"):await q("SELECT t.*,p.name project_name,u.nome owner_name FROM rp_task_items t JOIN rp_task_projects p ON p.id=t.project_id LEFT JOIN usuarios u ON u.id=t.owner_id WHERE t.owner_id=? OR t.created_by=? ORDER BY t.id DESC",[req.usuario.id,req.usuario.id]);
  res.json(rows);
 }));
 tasksRouter.post("/items",wrap(async(req,res)=>{
- if(!admin(req))return res.status(403).json({erro:"Somente administradores podem delegar"});
+ if(!legacyAdmin(req))return res.status(403).json({erro:"Somente administradores podem delegar"});
  const {project_id,owner_id}=req.body||{},title=String(req.body?.title||"").trim().slice(0,220),description=String(req.body?.description||"").slice(0,10000);
  if(!validId(project_id)||!title||owner_id!=null&&!validId(owner_id))return res.status(400).json({erro:"Dados inválidos"});
  const [p]=await q("SELECT id FROM rp_task_projects WHERE id=?",[project_id]);if(!p)return res.status(404).json({erro:"Projeto não encontrado"});
@@ -47,7 +50,7 @@ tasksRouter.post("/items",wrap(async(req,res)=>{
 tasksRouter.patch("/items/:id",wrap(async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({erro:"ID inválido"});
  const [t]=await q("SELECT * FROM rp_task_items WHERE id=?",[req.params.id]);if(!t)return res.status(404).json({erro:"Tarefa não encontrada"});
- if(!admin(req)&&Number(t.owner_id)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
+ if(!legacyAdmin(req)&&Number(t.owner_id)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
  const status=req.body?.status;if(!["a_fazer","andamento","revisao","concluida"].includes(status))return res.status(400).json({erro:"Status inválido"});
  await q("UPDATE rp_task_items SET status=? WHERE id=?",[status,t.id]);res.json({ok:true});
 }));
@@ -56,14 +59,14 @@ tasksRouter.get("/comments/:id",wrap(async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({erro:"ID inválido"});
  const [task]=await q("SELECT owner_id,created_by FROM rp_task_items WHERE id=?",[req.params.id]);
  if(!task)return res.status(404).json({erro:"Tarefa não encontrada"});
- if(!admin(req)&&Number(task.owner_id)!==Number(req.usuario.id)&&Number(task.created_by)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
+ if(!legacyAdmin(req)&&Number(task.owner_id)!==Number(req.usuario.id)&&Number(task.created_by)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
  res.json(await q("SELECT c.id,c.body,c.created_at,u.nome author_name FROM rp_task_comments c JOIN usuarios u ON u.id=c.author_id WHERE c.task_id=? ORDER BY c.id ASC",[req.params.id]));
 }));
 tasksRouter.post("/comments/:id",wrap(async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({erro:"ID inválido"});
  const [task]=await q("SELECT owner_id,created_by FROM rp_task_items WHERE id=?",[req.params.id]);
  if(!task)return res.status(404).json({erro:"Tarefa não encontrada"});
- if(!admin(req)&&Number(task.owner_id)!==Number(req.usuario.id)&&Number(task.created_by)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
+ if(!legacyAdmin(req)&&Number(task.owner_id)!==Number(req.usuario.id)&&Number(task.created_by)!==Number(req.usuario.id))return res.status(403).json({erro:"Sem acesso"});
  const body=String(req.body?.body||"").trim();
  if(!body||body.length>4000)return res.status(400).json({erro:"Comentário deve ter entre 1 e 4000 caracteres"});
  const result=await q("INSERT INTO rp_task_comments(task_id,author_id,body) VALUES (?,?,?)",[req.params.id,req.usuario.id,body]);
@@ -71,7 +74,7 @@ tasksRouter.post("/comments/:id",wrap(async(req,res)=>{
 }));
 
 tasksRouter.delete("/items/:id",wrap(async(req,res)=>{
- if(!admin(req))return res.status(403).json({erro:"Somente administradores podem excluir tarefas"});
+ if(!legacyAdmin(req))return res.status(403).json({erro:"Somente administradores podem excluir tarefas"});
  if(!validId(req.params.id))return res.status(400).json({erro:"ID inválido"});
  const rows=await q("SELECT id FROM rp_task_items WHERE id=?",[req.params.id]);
  if(!rows.length)return res.status(404).json({erro:"Tarefa não encontrada"});
@@ -80,7 +83,7 @@ tasksRouter.delete("/items/:id",wrap(async(req,res)=>{
  res.json({ok:true});
 }));
 tasksRouter.delete("/projects/:id",wrap(async(req,res)=>{
- if(!admin(req))return res.status(403).json({erro:"Somente administradores podem excluir projetos"});
+ if(!legacyAdmin(req))return res.status(403).json({erro:"Somente administradores podem excluir projetos"});
  if(!validId(req.params.id))return res.status(400).json({erro:"ID inválido"});
  const rows=await q("SELECT id FROM rp_task_projects WHERE id=?",[req.params.id]);
  if(!rows.length)return res.status(404).json({erro:"Projeto não encontrado"});
