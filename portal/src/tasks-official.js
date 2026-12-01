@@ -157,6 +157,15 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
      if(!old&&before.trash.some(e=>(e.kind??e.type)==="project"&&same(e.project,p))&&has("trash.restore"))continue;
      if(!old&&!has("projects.create"))return deny("Sem permissão para criar projetos.");
      if(!old&&Number(p.createdById)!==userId)return deny("Criador do projeto inválido.");
+     if(old&&!same(old.archivedAt,p.archivedAt)){
+       if(policy.scope!=="all"||!has("projects.archive"))return deny("Sem permissão para arquivar ou desarquivar projetos.");
+       if(p.archivedAt!==undefined&&(typeof p.archivedAt!=="string"||!Number.isFinite(Date.parse(p.archivedAt))))return deny("Data de arquivamento inválida.");
+       const changed=Object.keys({...old,...p}).filter(field=>!same(old[field],p[field]));
+       if(changed.every(field=>field==="archivedAt"||field==="history")){
+         if(!Array.isArray(p.history)||!same((old.history||[]),p.history.slice(0,(old.history||[]).length)))return deny("Histórico anterior protegido.");
+         continue;
+       }
+     }
      if(old&&!same(old,p)&&!has("projects.edit")){
        const changed=Object.keys({...old,...p}).filter(field=>!same(old[field],p[field]));
        const history=old.history||[];
