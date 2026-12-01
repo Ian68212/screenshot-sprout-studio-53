@@ -24,6 +24,25 @@ router.post("/anexar",edit,upload,wrap(async(req,res)=>{const b=req.body||{},d=v
 router.post("/",edit,wrap(async(req,res)=>{const b=req.body||{};const titulo=str(b.titulo,200);if(!titulo||!/^\d+$/.test(String(b.categoria_id)))return res.sendStatus(400);const [cat]=await q("SELECT id FROM contratos_categorias WHERE id=?",[b.categoria_id]);if(!cat)return res.sendStatus(400);const r=await q("INSERT INTO contratos(categoria_id,titulo,numero,contraparte,documento,objeto,autor_id) VALUES(?,?,?,?,?,?,?)",[cat.id,titulo,str(b.numero,80),str(b.contraparte,200),str(b.documento,30),str(b.objeto,10000),req.usuario.id]);res.status(201).json({id:r.insertId});}));
 router.get("/modelos",wrap(async(req,res)=>res.json(await q("SELECT * FROM contratos_modelos ORDER BY titulo"))));
 router.post("/modelos",edit,wrap(async(req,res)=>{const titulo=str(req.body.titulo,200),corpo=str(req.body.corpo,100000);if(!titulo||!corpo)return res.sendStatus(400);const r=await q("INSERT INTO contratos_modelos(titulo,corpo,autor_id) VALUES(?,?,?)",[titulo,corpo,req.usuario.id]);res.status(201).json({id:r.insertId});}));
+// Vínculo explícito com o cadastro único de colaboradores.
+router.put("/:id/colaborador",edit,wrap(async(req,res)=>{
+  const id=String(req.params.id), usuario=req.body?.colaborador_id;
+  if(!/^\d+$/.test(id)||!(usuario===null||/^[1-9]\d*$/.test(String(usuario))))return res.sendStatus(400);
+  const conn=await pool.getConnection();
+  try{
+    await conn.beginTransaction();
+    const [rows]=await conn.execute("SELECT id,colaborador_id FROM contratos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[id]);
+    if(!rows.length){await conn.rollback();return res.sendStatus(404);}
+    if(usuario!==null){
+      const [users]=await conn.execute("SELECT id FROM usuarios WHERE id=?",[usuario]);
+      if(!users.length){await conn.rollback();return res.sendStatus(404);}
+    }
+    await conn.execute("UPDATE contratos SET colaborador_id=? WHERE id=?",[usuario,id]);
+    await conn.execute("INSERT INTO auditoria (usuario_id,acao,detalhe,ip) VALUES (?,?,?,?)",[req.usuario.id,"contrato_vinculo_colaborador",JSON.stringify({contrato:id,anterior:rows[0].colaborador_id,novo:usuario}),req.ip||null]);
+    await conn.commit();
+    res.json({ok:true});
+  }catch(e){await conn.rollback();throw e;}finally{conn.release();}
+}));
 router.get("/:id/versoes",wrap(async(req,res)=>res.json(await q("SELECT v.id,v.versao,v.arquivo_nome,v.motivo,v.inicio,v.vencimento,v.criado_em,u.nome autor FROM contratos_versoes v LEFT JOIN usuarios u ON u.id=v.autor_id WHERE v.contrato_id=? ORDER BY v.versao DESC",[req.params.id]))));
 router.post("/:id/versoes",edit,upload,wrap(async(req,res)=>{const datas=validade(req.body);if(!datas)return res.status(400).json({erro:"Informe um período de vigência válido."});const f=req.file;if(!f||!f.buffer.length||f.buffer.subarray(0,5).toString()!=="%PDF-")return res.status(400).json({erro:"Envie um PDF válido."});const [c]=await q("SELECT id FROM contratos WHERE id=? AND arquivado_em IS NULL",[req.params.id]);if(!c)return res.sendStatus(404);const nome=str(f.originalname,255),hash=crypto.createHash("sha256").update(f.buffer).digest("hex");const driveId=await uploadDriveFile({category:"Contratos",name:crypto.randomUUID()+"-"+nome,mime:"application/pdf",buffer:f.buffer});const conn=await pool.getConnection();try{await conn.beginTransaction();const [locked]=await conn.execute("SELECT id FROM contratos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[c.id]);if(!locked.length){await conn.rollback();return res.sendStatus(409);}const [[v]]=await conn.execute("SELECT COALESCE(MAX(versao),0)+1 n FROM contratos_versoes WHERE contrato_id=?",[c.id]);await conn.execute("INSERT INTO contratos_versoes(contrato_id,versao,arquivo_nome,drive_id,sha256,motivo,autor_id,inicio,vencimento) VALUES(?,?,?,?,?,?,?,?,?)",[c.id,v.n,nome,driveId,hash,str(req.body.motivo,5000),req.usuario.id,datas.inicio,datas.vencimento]);await conn.execute("UPDATE contratos SET inicio=?,vencimento=? WHERE id=?",[datas.inicio,datas.vencimento,c.id]);await conn.commit();res.status(201).json({versao:v.n});}catch(e){await conn.rollback();throw e;}finally{conn.release();}}));
 router.get("/:id/versoes/:v",wrap(async(req,res)=>{const [v]=await q("SELECT * FROM contratos_versoes WHERE contrato_id=? AND id=?",[req.params.id,req.params.v]);if(!v)return res.sendStatus(404);const bytes=await readDriveFile(v.drive_id);if(crypto.createHash("sha256").update(bytes).digest("hex")!==v.sha256)return res.sendStatus(409);res.set("X-Content-Type-Options","nosniff");res.attachment(v.arquivo_nome);res.type("application/pdf").send(bytes);}));
