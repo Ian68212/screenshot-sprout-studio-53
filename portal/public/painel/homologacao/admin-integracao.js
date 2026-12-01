@@ -73,7 +73,15 @@ if(adminTab)show(adminTab.dataset.adminTab);
  else{title.textContent="RH-"+String(row.id).padStart(4,"0")+" · "+row.assunto;detail.textContent="Status: "+row.status+" · Criado: "+date(row.criado_em)+" · Atualizado: "+date(row.atualizado_em);}
  card.append(title,detail);integrations.append(card);}
  }catch(err){if(integrations.requestToken===token)status.textContent=err.message;}};
+ const loadSst=async training=>{show(integrations);integrations.replaceChildren();const status=document.createElement("p");status.setAttribute("role","status");status.textContent="Carregando...";integrations.append(status);const token=Symbol();integrations.requestToken=token;
+ try{const data=await request("/colaborador/api/prontuarios/"+id+"/sst");if(integrations.requestToken!==token)return;status.textContent="";
+ const group=(label,rows,describe)=>{const heading=document.createElement("h3");heading.textContent=label;integrations.append(heading);if(!rows?.length){const empty=document.createElement("p");empty.textContent=rows===null?"Módulo indisponível.":"Nenhum registro vinculado.";integrations.append(empty);return;}for(const row of rows){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";title.textContent=row.titulo;detail.textContent=describe(row);card.append(title,detail);integrations.append(card);}};
+ if(training){group("Treinamentos SST",data.treinamentos,r=>String(r.inicio||"").slice(0,16)+" · "+r.local+" · "+(r.status||"Aguardando resposta"));group("Cursos",data.cursos,r=>r.area+" · "+r.etapas+"/"+r.total+" etapas · "+r.status);}
+ else{group("Entregas de EPI",data.documentos?.filter(r=>r.categoria==="Entrega de EPI")??null,r=>String(r.criado_em||"").slice(0,10)+" · "+(r.assinado_em?"Assinado em "+String(r.assinado_em).slice(0,10):"Assinatura pendente"));group("Outros documentos SST",data.documentos?.filter(r=>r.categoria!=="Entrega de EPI")??null,r=>r.categoria+" · "+(r.assinado_em?"Assinado":"Assinatura pendente"));}
+ }catch(err){if(integrations.requestToken===token)status.textContent=err.message;}};
  nav.append(button("Dados cadastrais",()=>show(form)),button("Documentos",()=>{show(docs);loadDocs();}),button("Contratos",()=>loadIntegration("contratos")),button("Solicitações RH",()=>loadIntegration("rh")));
+ nav.append(button("Segurança do Trabalho",()=>loadSst(false)),button("Treinamentos",()=>loadSst(true)));
+
 
 
  let revisao=p.revisao;
