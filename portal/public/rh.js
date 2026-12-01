@@ -306,6 +306,7 @@
           ${manage ? `<div><dt>Colaborador</dt><dd>${pessoa(pedido)}</dd></div>` : ""}
           ${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}
         </dl>
+        ${pedido.cadastro?.aplicado_em ? `<p>Campos aplicados: ${escape((pedido.cadastro.aprovadas||[]).join(", "))}</p>` : ""}
         <h4>Histórico</h4>
         <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(labels[evento.acao])}</strong>${badges(evento.status)}</div>
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
@@ -390,7 +391,7 @@
           if(!changes.length)throw Error("Nenhuma alteração informada.");
           const mensagem="Solicitação de atualização cadastral:\\n"+changes.join("\\n");
           if(mensagem.length>2000)throw Error("Envie menos alterações por solicitação.");
-          const payload=new FormData();payload.set("assunto","cadastro");payload.set("chave",body.get("chave"));payload.set("mensagem",mensagem);const arquivo=body.get("arquivo");if(arquivo?.size)payload.set("arquivo",arquivo);
+          const payload=new FormData();payload.set("assunto","cadastro");payload.set("chave",body.get("chave"));payload.set("mensagem",mensagem);payload.set("alteracoes",JSON.stringify(Object.fromEntries(fields.filter(([key])=>String(body.get(key)||"").trim()!==String(data.dados[key]||"").trim()).map(([key])=>[key,String(body.get(key)||"").trim()]))));const arquivo=body.get("arquivo");if(arquivo?.size)payload.set("arquivo",arquivo);
           const novo=await api("/solicitacoes",payload);
           return ()=>{mensagemNaTela("Solicitação "+novo.protocolo+" enviada. "+statusEnviado+" pelo RH.");pagina=1;carregarLista();abrirPedido(novo.id);verificarAvisos();};
         });
@@ -489,6 +490,14 @@
           verificarAvisos();
         };
       };
+      if(acao==="validar"&&pedido.cadastro?.alteracoes){
+        const entries=Object.entries(pedido.cadastro.alteracoes);
+        const labels={nome_social:"Nome social",cep:"CEP",logradouro:"Logradouro",numero:"Número",complemento:"Complemento",bairro:"Bairro",cidade:"Cidade",uf:"UF",celular:"Celular",email_pessoal:"E-mail pessoal"};
+        modal("Validar alterações cadastrais",`<p>Selecione os campos que serão aplicados ao prontuário oficial. Os demais não serão alterados.</p>${entries.map(([k,v])=>`<label><input type="checkbox" name="campo_aprovado" value="${escape(k)}" checked> ${escape(labels[k]||k)}<small>Atual: ${escape(v.anterior||"Não informado")} → Solicitado: ${escape(v.novo||"Remover")}</small></label>`).join("")}`,"Aplicar e validar",async body=>{
+          const keys=body.getAll("campo_aprovado");if(!keys.length)throw Error("Selecione ao menos um campo.");
+          body.delete("campo_aprovado");body.set("campos_aprovados",JSON.stringify(keys));return salvar(body);
+        });return;
+      }
       if (acao === "validar") {
         button.disabled = true;
         const body = new FormData();
