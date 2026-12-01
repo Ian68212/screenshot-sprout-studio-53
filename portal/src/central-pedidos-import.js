@@ -131,12 +131,15 @@ async function entregarPush() {
 
 async function lerPasta(client, caixa, pasta, totais, historico, desde, destinatarios) {
   const box = await client.mailboxOpen(pasta, { readOnly: true });
+  if (box?.exists === 0) return;
+  if (!box?.uidValidity || !Number.isSafeInteger(box.uidNext) || box.uidNext < 1) {
+    throw Object.assign(new Error("Identificadores de mensagens indisponíveis na pasta IMAP"), { code: "IMAP_UID_INDISPONIVEL" });
+  }
   const validity = String(box.uidValidity);
   const folderHash = hash(JSON.stringify([caixa, pasta]));
   const [cursor] = await q("SELECT validade,ultimo_uid FROM cp_pastas WHERE pasta_hash=?", [folderHash]);
-  const high = Number(box.uidNext) - 1;
+  const high = box.uidNext - 1;
   const last = cursor?.validade === validity ? Number(cursor.ultimo_uid) : 0;
-  if (!Number.isSafeInteger(high) || high < 0) throw new Error("UIDNEXT indisponível no IMAP");
   for (let low = last + 1; low <= high; low += 1000) {
     const end = Math.min(high, low + 999);
     const uids = await client.search({ uid: `${low}:${end}` }, { uid: true });
@@ -199,6 +202,7 @@ async function executarSincronizacao(conectar) {
   await ensurePedidosSchema();
   const connection = await pool.getConnection();
   let locked = false, client, run;
+  let etapa = "BANCO";
   const totais = { mensagens: 0, importados: 0, duplicados: 0, atualizados: 0, erros: 0 };
   try {
     const [[{ acquired }]] = await connection.query("SELECT GET_LOCK(CONCAT(LEFT(SHA2(DATABASE(),256),48),':pedidos'),0) AS acquired");
@@ -210,20 +214,30 @@ async function executarSincronizacao(conectar) {
     const historico = !ultima;
     run = await q("INSERT INTO cp_sincronizacoes (inicio,historico,status) VALUES (UTC_TIMESTAMP(3),?,'executando')", [historico]);
     const caixa = caixaDePedidos();
+    etapa = "IMAP_CREDENCIAL";
     client = await conectar(caixa);
+    etapa = "IMAP_CONEXAO";
     await client.connect();
+    etapa = "IMAP_LISTAGEM";
     const folders = await client.list();
     const paths = folders.filter(folder => !folder.flags.has("\\Noselect")
       && !["\\Junk", "\\Trash", "\\Drafts", "\\Sent"].includes(folder.specialUse)).map(folder => folder.path);
+    etapa = "IMPORTACAO";
     const destinatarios = historico ? [] : (await usuariosComAcesso()).filter(user => user.permissions.notificacoes).map(user => user.id);
     for (const pasta of new Set(["INBOX", ...paths])) {
       await lerPasta(client, caixa, pasta, totais, historico, ultima?.inicio.slice(0,23), destinatarios);
     }
+    etapa = "FINALIZACAO";
     if (pedidoMode() === "oficial") await entregarPush();
     await q("UPDATE cp_sincronizacoes SET fim=UTC_TIMESTAMP(3),status='concluida',totais=? WHERE id=?", [JSON.stringify(totais), run.insertId]);
     return totais;
   } catch (error) {
-    const code = /^[\w-]{1,80}$/.test(error.code || "") ? error.code : "SINCRONIZACAO_INTERROMPIDA";
+    let code = `${etapa}_INTERROMPIDA`;
+    if (error.authenticationFailed && (error.responseStatus === "NO" || error.serverResponseCode === "AUTHENTICATIONFAILED")) {
+      code = "IMAP_AUTENTICACAO_RECUSADA";
+    } else if (/^[\w-]{1,80}$/.test(error.code || "")) {
+      code = error.code;
+    }
     if (run) await q("UPDATE cp_sincronizacoes SET fim=UTC_TIMESTAMP(3),status='falha',totais=?,erro=? WHERE id=?", [JSON.stringify(totais), code, run.insertId]);
     throw Object.assign(new Error("Falha na sincronização de pedidos"), { code });
   } finally {
