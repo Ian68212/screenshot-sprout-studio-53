@@ -101,6 +101,30 @@ public class MainActivity extends Activity {
                     String host = uri.getHost() == null ? "" : uri.getHost();
                     boolean internalHost = host.equals("rodrinoxpro.com.br")
                         || host.endsWith(".rodrinoxpro.com.br");
+                    boolean browserDialer = request.isForMainFrame()
+                        && "https".equalsIgnoreCase(scheme)
+                        && "rodrinoxpro.com.br".equalsIgnoreCase(host)
+                        && (uri.getPort() == -1 || uri.getPort() == 443)
+                        && "/colaborador/api/telefonia/discador".equals(uri.getPath());
+                    if (browserDialer) {
+                        Intent browserTab = new Intent(Intent.ACTION_VIEW, uri);
+                        Bundle customTabOptions = new Bundle();
+                        customTabOptions.putBinder("android.support.customtabs.extra.SESSION", null);
+                        browserTab.putExtras(customTabOptions);
+                        browserTab.setPackage("com.android.chrome");
+                        try {
+                            startActivity(browserTab);
+                        } catch (ActivityNotFoundException chromeUnavailable) {
+                            browserTab.setPackage(null);
+                            try {
+                                startActivity(browserTab);
+                            } catch (ActivityNotFoundException noBrowser) {
+                                Toast.makeText(MainActivity.this,
+                                    "Instale um navegador para abrir o discador.", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                        return true;
+                    }
                     if (scheme.equals("https") && internalHost) return false;
                     // The embedded dialer must stay in this WebView when its frame navigates.
                     boolean uservozFrame = !request.isForMainFrame()
