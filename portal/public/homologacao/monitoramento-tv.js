@@ -18,6 +18,7 @@ async function refreshExternal(){try{
  headlines=[...(d.economia.value||[]).map(x=>"G1 Economia"+(d.economia.stale?" (anterior)":"")+" · "+x.title),...(d.regional.value||[]).map(x=>"G1 Região"+(d.regional.stale?" (anterior)":"")+" · "+x.title)];headlineIndex=0;
  if(headlines.length)showHeadline();else news.textContent="G1 · notícias indisponíveis";
  $("strip").replaceChildren();const items=[...ticker,...headlines];for(const x of [...items,...items]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
+ $("strip").style.animationDuration=Math.max(90,$("strip").scrollWidth/2/35)+"s";
 }catch{$("weather").textContent="Clima indisponível";$("fx").textContent="Cotação indisponível";news.textContent="G1 · conexão indisponível";headlines=[]}}
 refreshExternal();setInterval(refreshExternal,300000);setInterval(showHeadline,14000);
 /* Galeria institucional: somente imagens publicadas no site. */
@@ -43,7 +44,7 @@ refreshProjects();setInterval(refreshProjects,15000);
 async function refreshProductionOrders(){
  const card=document.querySelector("#kpis .kpi:first-child");if(!card)return;
  const labels=card.querySelectorAll("small"),value=card.querySelector("strong");if(!value||labels.length<2)return;
- labels[0].textContent="Ordens de produção · total";
- try{const r=await fetch("/colaborador/api/bling/monitoramento/producao",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Bling · todas as situações";}catch{value.textContent="—";labels[1].textContent="Bling · indisponível";}
+ labels[0].textContent="Ordens de produção";
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/producao",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="";}catch{value.textContent="—";labels[1].textContent="Bling · indisponível";}
 }
 refreshProductionOrders();setInterval(refreshProductionOrders,300000);
