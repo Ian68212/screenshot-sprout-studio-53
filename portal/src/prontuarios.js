@@ -175,4 +175,26 @@ router.get("/:id/documentos/:doc/versoes/:versao",docsEnabled,wrap(async(req,res
  res.set("Content-Type","application/octet-stream");res.set("X-Content-Type-Options","nosniff");res.set("Content-Disposition","attachment; filename*=UTF-8''"+encodeURIComponent(v.nome));
  await streamDriveFile(v.drive_id,res);
 }));
+// Histórico trabalhista administrativo; não altera folha, ERP ou benefícios externos.
+let laborSchema;
+function initLabor(){return laborSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_trabalhista (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, tipo VARCHAR(24) NOT NULL, inicio DATE NOT NULL, fim DATE NULL, valor DECIMAL(14,2) NULL, descricao VARCHAR(300) NOT NULL, autor_id INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(usuario_id,tipo,inicio))").catch(e=>{laborSchema=null;throw e;});}
+const laborTypes=new Set(["salario","beneficio","ferias","afastamento","cargo","admissao","desligamento"]);
+const validDate=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+router.get("/:id/trabalhista",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initLabor();await auditar(req.usuario.id,"prontuario_trabalhista_visualizado",id,req.ip);
+ res.json(await q("SELECT id,tipo,inicio,fim,valor,descricao,criado_em FROM rp_prontuario_trabalhista WHERE usuario_id=? ORDER BY inicio DESC,id DESC",[id]));
+}));
+router.post("/:id/trabalhista",admin,edit,wrap(async(req,res)=>{
+ const id=req.params.id,{tipo,inicio,fim=null,valor=null,descricao}=req.body||{};
+ if(!/^[1-9]\d*$/.test(id)||!laborTypes.has(tipo)||!validDate(inicio)||(fim!==null&&(!validDate(fim)||fim<inicio))||typeof descricao!=="string"||!descricao.trim()||descricao.length>300)return res.sendStatus(400);
+ if(valor!==null&&(!["salario","beneficio"].includes(tipo)||typeof valor!=="string"||!/^\d{1,12}(\.\d{1,2})?$/.test(valor)))return res.sendStatus(400);
+ if(tipo==="salario"&&(valor===null||Number(valor)<=0))return res.sendStatus(400);
+ await initLabor();const ok=await transaction(async run=>{
+ if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;
+ await run("INSERT INTO rp_prontuario_trabalhista(usuario_id,tipo,inicio,fim,valor,descricao,autor_id) VALUES(?,?,?,?,?,?,?)",[id,tipo,inicio,fim,valor,descricao.trim(),req.usuario.id]);
+ await auditar(req.usuario.id,"prontuario_trabalhista_registrado",id+":"+tipo,req.ip,run);return true;
+ });if(!ok)return res.sendStatus(404);res.status(201).json({ok:true});
+}));
 export default router;
