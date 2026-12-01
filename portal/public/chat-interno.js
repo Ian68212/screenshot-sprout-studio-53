@@ -117,7 +117,7 @@ async function refreshMessages(force=false){
   if(me.perfil==="admin"&&!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
    const remove=el("button","chat-admin-delete","Excluir para todos");
    remove.type="button";
-   remove.style.cssText="display:block;margin:4px 0 0 auto;background:transparent;border:0;color:inherit;opacity:.75;font-size:11px;cursor:pointer";
+   remove.style.cssText="display:block;padding:8px 12px;background:transparent;border:0;color:inherit;font-size:12px;cursor:pointer;white-space:nowrap";
    remove.setAttribute("aria-label","Excluir mensagem para todos");
    remove.onclick=async()=>{
     if(!window.confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
@@ -127,7 +127,16 @@ async function refreshMessages(force=false){
      await refreshMessages(true);await refreshPeople();
     }catch(e){$("state").textContent=e.message;remove.disabled=false;}
    };
-   bubble.append(remove);
+   const menu=el("details","chat-admin-menu");
+   menu.style.cssText="position:relative;width:max-content;margin:0 0 0 auto";
+   const toggle=el("summary","","⌄");
+   toggle.style.cssText="cursor:pointer;list-style:none;padding:0 5px;font-size:16px;line-height:18px";
+   toggle.setAttribute("aria-label","Opções da mensagem");
+   const actions=el("div");
+   actions.style.cssText="position:absolute;right:0;bottom:100%;z-index:5;background:#243d50;color:#fff;border:1px solid #526a7b;border-radius:7px;box-shadow:0 3px 12px #0005";
+   actions.append(remove);menu.append(toggle,actions);bubble.append(menu);
+   menu.addEventListener("toggle",()=>{if(menu.open)document.querySelectorAll(".chat-admin-menu[open]").forEach(other=>{if(other!==menu)other.open=false;});});
+
   }
   area.append(bubble);
  }
