@@ -228,14 +228,27 @@
       erase();
     }
   });
+  function incomingExtension(caller, config) {
+    if (/^[0-9]{1,16}$/.test(caller)) return caller;
+    const ownExtension = String(config?.ramal_number ?? "");
+    const username = String(config?.username ?? "");
+    if (!/^[0-9]{1,16}$/.test(ownExtension) || !username.endsWith(ownExtension)) return "";
+    // UserVoz pode entregar o login SIP completo, como rodrigo-104.
+    const prefix = username.slice(0, -ownExtension.length);
+    if (!/^[a-z0-9_.-]{1,63}[-_.]$/i.test(prefix) || !caller.toLowerCase().startsWith(prefix.toLowerCase())) return "";
+    const extension = caller.slice(prefix.length);
+    return /^[0-9]{1,16}$/.test(extension) ? extension : "";
+  }
+
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
   window.rpAndroidDialerState = () => {
     const { phone, ringing, state } = readState();
-    const caller = phone?.incomingSession?.remoteIdentity?.uri?.user || "";
+    const caller = String(phone?.incomingSession?.remoteIdentity?.uri?.user ?? "");
     const result = {
       route: window.rpAndroidAudioRoute(), action: nextAction, ringing,
       online: Boolean(phone?.registerer && ["disponivel", "iniciando", "emChamada", "cancelando"].includes(state)),
-      caller: String(caller).slice(0, 64),
+      caller: caller.slice(0, 64),
+      callerExtension: incomingExtension(caller, phone?.softphoneConfig),
     };
     nextAction = 0;
     return result;

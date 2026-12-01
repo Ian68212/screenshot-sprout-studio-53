@@ -41,6 +41,7 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
     private boolean foregroundLine;
     private boolean ringingOnLockScreen;
     private long portalUser;
+    private List<WebphoneDirectory.Extension> callerDirectory = Collections.emptyList();
     private String pendingSection;
     private String pendingAnswer;
     private final Runnable verifySession = this::verifyPortalSession;
@@ -419,16 +421,15 @@ public class MainActivity extends Activity {
         sessionCheck = true;
         directoryExecutor.execute(() -> {
             long owner = -1;
-            Boolean canReceive = null;
+            JSONObject phoneSettings = null;
             try {
                 owner = ((JSONObject) PortalRequest.json("eu", cookie, null)).getLong("id");
-                canReceive = ((JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null))
-                    .optBoolean("webphoneDisponivel");
+                phoneSettings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
             } catch (IOException error) {
                 if ("Portal respondeu 401".equals(error.getMessage())) owner = 0;
             } catch (Exception ignored) {}
             final long checkedUser = owner;
-            final Boolean activeRamal = canReceive;
+            final JSONObject checkedPhoneSettings = phoneSettings;
             handler.post(() -> {
                 sessionCheck = false;
                 if (isFinishing() || isDestroyed()) return;
@@ -440,15 +441,19 @@ public class MainActivity extends Activity {
                 else if (checkedUser > 0) {
                     if (portalUser != checkedUser) {
                         if (portalUser != 0) closePhone();
+                        callerDirectory = Collections.emptyList();
                         portalUser = checkedUser;
                         CookieManager.getInstance().flush();
                         InboxNotificationsWorker.schedule(this);
                         InboxNotificationsWorker.refresh(this);
                     }
-                    if (Boolean.TRUE.equals(activeRamal)) {
-                        if (phoneView == null && appVisible) preparePhone();
-                        if (PortalNotifications.PHONE.equals(pendingSection)) openPhone();
-                    } else if (Boolean.FALSE.equals(activeRamal)) closePhone();
+                    if (checkedPhoneSettings != null) {
+                        callerDirectory = WebphoneDirectory.parse(checkedPhoneSettings);
+                        if (checkedPhoneSettings.optBoolean("webphoneDisponivel")) {
+                            if (phoneView == null && appVisible) preparePhone();
+                            if (PortalNotifications.PHONE.equals(pendingSection)) openPhone();
+                        } else closePhone();
+                    }
                     handlePortalSection();
                 }
                 if (portalUser > 0) handler.postDelayed(verifySession, 90000L);
@@ -459,6 +464,7 @@ public class MainActivity extends Activity {
     private void signOutNative() {
         if (portalUser > 0) InboxNotificationsWorker.signOut(this);
         portalUser = 0;
+        callerDirectory = Collections.emptyList();
         pendingSection = null;
         closePhone();
     }
@@ -544,7 +550,10 @@ public class MainActivity extends Activity {
             webphoneAudio.select(route >= 0 && route <= 2 ? route : 0);
             if (status.optBoolean("online")) keepLineAwake();
             if (status.optBoolean("ringing")) {
-                PortalNotifications.incoming(this, status.optString("caller"));
+                String caller = status.optString("caller");
+                WebphoneDirectory.Extension collaborator = WebphoneDirectory.findCaller(
+                    callerDirectory, caller, status.optString("callerExtension"));
+                PortalNotifications.incoming(this, caller, collaborator);
                 if (pendingAnswer != null && PortalNotifications.isRingingKey(pendingAnswer) && appVisible) {
                     pendingAnswer = null;
                     openPhone();

@@ -43,10 +43,14 @@ final class WebphoneDirectory {
     }
 
     static List<Extension> parse(String data) throws JSONException {
-        JSONObject portal = new JSONObject(data);
+        return parse(new JSONObject(data));
+    }
+
+    static List<Extension> parse(JSONObject portal) {
         String ownExtension = portal.optString("ramal");
-        JSONArray entries = portal.getJSONArray("ramais");
+        JSONArray entries = portal.optJSONArray("ramais");
         List<Extension> result = new ArrayList<>();
+        if (entries == null) return result;
         for (int i = 0; i < entries.length(); i++) {
             JSONObject entry = entries.optJSONObject(i);
             if (entry == null) continue;
@@ -54,20 +58,33 @@ final class WebphoneDirectory {
             if (!number.matches("[0-9]{1,16}") || number.equals(ownExtension)) continue;
             String name = entry.isNull("nome") ? "" : entry.optString("nome").trim();
             String title = entry.isNull("cargo") ? "" : entry.optString("cargo").trim();
-            result.add(new Extension(number, name, title));
+            String sipIdentifier = entry.isNull("identificadorSip") ? "" : entry.optString("identificadorSip").trim();
+            result.add(new Extension(number, name, title, sipIdentifier));
         }
         return result;
+    }
+
+    static Extension findCaller(List<Extension> entries, String caller, String extension) {
+        for (Extension entry : entries) {
+            if (!entry.sipIdentifier.isEmpty() && entry.sipIdentifier.equalsIgnoreCase(caller)) return entry;
+        }
+        for (Extension entry : entries) {
+            if (entry.number.equals(extension)) return entry;
+        }
+        return null;
     }
 
     static final class Extension {
         final String number;
         final String name;
         final String title;
+        private final String sipIdentifier;
 
-        Extension(String number, String name, String title) {
+        Extension(String number, String name, String title, String sipIdentifier) {
             this.number = number;
             this.name = name;
             this.title = title;
+            this.sipIdentifier = sipIdentifier;
         }
 
         String label() {

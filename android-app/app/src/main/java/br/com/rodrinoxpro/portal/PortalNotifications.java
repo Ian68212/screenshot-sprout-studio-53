@@ -76,12 +76,18 @@ final class PortalNotifications {
         context.getSystemService(NotificationManager.class).notify(id, alert.build());
     }
 
-    static synchronized void incoming(Context context, String caller) {
+    static synchronized void incoming(Context context, String caller, WebphoneDirectory.Extension collaborator) {
         if (!permitted(context)) return;
         channels(context);
         if (ringingKey != null) return;
         ringingKey = UUID.randomUUID().toString();
-        String label = caller == null || caller.trim().isEmpty() ? "Ligação para seu ramal" : caller.trim();
+        String label = caller.trim().isEmpty() ? "Ligação para seu ramal" : caller.trim();
+        String description = "Chamada recebida";
+        if (collaborator != null) {
+            String extension = "Ramal " + collaborator.number;
+            label = collaborator.name.isEmpty() ? extension : collaborator.name;
+            if (!collaborator.name.isEmpty()) description += " · " + extension;
+        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         PendingIntent show = open(context, PHONE, null, 4101);
         PendingIntent answer = open(context, PHONE, ringingKey, 4102);
@@ -89,7 +95,7 @@ final class PortalNotifications {
         PendingIntent reject = PendingIntent.getBroadcast(context, 4103, rejectIntent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder alert = builder(context, CALL_CHANNEL).setCategory(Notification.CATEGORY_CALL)
-            .setContentTitle(label).setContentText("Chamada recebida").setOngoing(true).setContentIntent(show);
+            .setContentTitle(label).setContentText(description).setOngoing(true).setContentIntent(show);
         if (Build.VERSION.SDK_INT >= 31) {
             Person person = new Person.Builder().setName(label).setImportant(true).build();
             alert.setStyle(Notification.CallStyle.forIncomingCall(person, reject, answer));
