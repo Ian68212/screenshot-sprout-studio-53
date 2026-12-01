@@ -1,5 +1,5 @@
 import {pedidoActions} from "./central-pedidos-config.js";
-import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess } from "./module-access.js";
+import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";
@@ -57,7 +57,9 @@ export function resolve(u, rows) {
 export async function podeAcessarMenu(usuario, botao) {
   await schema();
   const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao=?", [botao]);
-  return resolve(usuario, rules)[botao] === true;
+  const legacy = resolve(usuario, rules)[botao] === true;
+  if(botao==="pcp")return (await moduleLevel(usuario,"pcp",legacy?"colaborador":"none"))!=="none";
+  return legacy;
 }
 export async function resolverAcessoRh(usuario) {
   await schema();
@@ -103,6 +105,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   for(const [key,level] of Object.entries(niveis)){
    if(level==="none" && Object.hasOwn(botoes,key) && key!=="seguranca")botoes[key]=false;
   }
+  if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
   botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
  res.set("Cache-Control","no-store").json({ inicio:true, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
