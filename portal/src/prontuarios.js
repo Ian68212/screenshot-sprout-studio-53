@@ -175,6 +175,25 @@ router.get("/admissoes/:id/cadastro",admin,wrap(async(req,res)=>{
  const row=rows[0];await auditar(req.usuario.id,"admissao_cadastro_visualizado",id,req.ip);
  res.json({admissao:a,cadastro:row?{dados:typeof row.dados==="string"?JSON.parse(row.dados):row.dados,enviado_em:row.enviado_em}:null});
 }));
+let admissionReviewSchema;
+function initAdmissionReviews(){return admissionReviewSchema??=q("CREATE TABLE IF NOT EXISTS rp_admissao_documento_analises (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,documento_id BIGINT UNSIGNED NOT NULL,status VARCHAR(20) NOT NULL,justificativa VARCHAR(500) NOT NULL,autor_id INT NOT NULL,criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,INDEX(documento_id,id))").catch(e=>{admissionReviewSchema=null;throw e;});}
+const admissionDocsEnabled=(req,res,next)=>process.env.RP_ADMISSAO_DOCUMENTOS==="true"?next():res.sendStatus(503);
+const admissionDocsExist=async()=> (await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_admissao_documentos'")).length>0;
+router.get("/admissoes/:id/documentos",admin,admissionDocsEnabled,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);await initAdmissions();if(!(await q("SELECT id FROM rp_admissoes_digitais WHERE id=?",[id])).length)return res.sendStatus(404);
+ if(!await admissionDocsExist())return res.json({documentos:[]});await initAdmissionReviews();
+ const rows=await q("SELECT d.id,d.categoria,d.mime,d.criado_em,COALESCE(a.status,'pendente') status,a.justificativa,a.id revisao FROM rp_admissao_documentos d LEFT JOIN rp_admissao_documento_analises a ON a.id=(SELECT MAX(x.id) FROM rp_admissao_documento_analises x WHERE x.documento_id=d.id) WHERE d.admissao_id=? ORDER BY d.id",[id]);await auditar(req.usuario.id,"admissao_documentos_listados",id,req.ip);res.json({documentos:rows});
+}));
+router.get("/admissoes/:id/documentos/:doc",admin,admissionDocsEnabled,wrap(async(req,res)=>{
+ const {id,doc}=req.params;if(![id,doc].every(x=>/^[1-9]\d*$/.test(x)))return res.sendStatus(400);if(!await admissionDocsExist())return res.sendStatus(404);
+ const [row]=await q("SELECT drive_id FROM rp_admissao_documentos WHERE id=? AND admissao_id=?",[doc,id]);if(!row)return res.sendStatus(404);if(!await driveFileIsOwnerOnly(row.drive_id))return res.sendStatus(403);
+ await auditar(req.usuario.id,"admissao_documento_baixado",id+" "+doc,req.ip);res.set("Content-Disposition",'attachment; filename="documento-admissional-'+doc+'"');res.set("X-Content-Type-Options","nosniff");await streamDriveFile(row.drive_id,res);
+}));
+router.post("/admissoes/:id/documentos/:doc/analise",admin,admissionDocsEnabled,wrap(async(req,res)=>{
+ const {id,doc}=req.params,{status,justificativa="",revisao=null}=req.body||{};if(![id,doc].every(x=>/^[1-9]\d*$/.test(x))||!["aprovado","correcao"].includes(status)||typeof justificativa!=="string"||justificativa.length>500||(status==="correcao"&&!justificativa.trim()))return res.sendStatus(400);
+ if(!await admissionDocsExist())return res.sendStatus(404);await initAdmissionReviews();await initAdmissions();
+ const result=await transaction(async run=>{const [a]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!a)return 404;if(a.estado!=="em_validacao")return 409;const [d]=await run("SELECT id FROM rp_admissao_documentos WHERE id=? AND admissao_id=? FOR UPDATE",[doc,id]);if(!d)return 404;const [last]=await run("SELECT id FROM rp_admissao_documento_analises WHERE documento_id=? ORDER BY id DESC LIMIT 1",[doc]);if(String(last?.id??"")!==String(revisao??""))return 409;await run("INSERT INTO rp_admissao_documento_analises(documento_id,status,justificativa,autor_id) VALUES(?,?,?,?)",[doc,status,justificativa.trim(),req.usuario.id]);await auditar(req.usuario.id,"admissao_documento_analisado",id+" "+doc+" "+status,req.ip,run);return 200;});if(result!==200)return res.sendStatus(result);res.json({ok:true});
+}));
 router.get("/admissoes",admin,wrap(async(req,res)=>{
  await initAdmissions();const page=Number(req.query.pagina||1);if(!Number.isInteger(page)||page<1||page>10000)return res.sendStatus(400);
  const rows=await q("SELECT id,nome,email,telefone,setor,cargo,estado,revisao,criado_em,atualizado_em FROM rp_admissoes_digitais ORDER BY id DESC LIMIT 51 OFFSET "+((page-1)*50));
