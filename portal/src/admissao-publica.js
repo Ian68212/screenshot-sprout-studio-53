@@ -41,7 +41,7 @@ const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024
 router.post("/documentos",(req,res,next)=>process.env.RP_ADMISSAO_DOCUMENTOS==="true"?next():res.sendStatus(503),(req,res,next)=>upload(req,res,e=>e?res.sendStatus(400):next()),wrap(async(req,res)=>{
  const h=hash(req.body?.token),category=req.body?.categoria,file=req.file;if(!h||!categories.has(category)||!file)return res.sendStatus(400);
  const type=await fileTypeFromBuffer(file.buffer);if(!type||!["application/pdf","image/jpeg","image/png"].includes(type.mime)||type.mime!==file.mimetype)return res.sendStatus(415);
- if(!await available())return res.sendStatus(404);await initDocs();
+ if(!await available())return res.sendStatus(404);await initDocs();await q("CREATE TABLE IF NOT EXISTS rp_admissao_documento_versoes (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,documento_id BIGINT UNSIGNED NOT NULL,drive_id VARCHAR(200) NOT NULL UNIQUE,mime VARCHAR(100) NOT NULL,criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,INDEX(documento_id,id))");
  const [candidate]=await q("SELECT a.id FROM rp_admissao_convites c JOIN rp_admissoes_digitais a ON a.id=c.admissao_id WHERE c.token_hash=? AND c.expira_em>NOW() AND c.revogado_em IS NULL AND c.usado_em IS NULL AND a.estado IN ('pre_cadastro','em_documentacao')",[h]);if(!candidate)return res.sendStatus(404);
  let driveId,committed=false;
  try{
@@ -50,7 +50,15 @@ router.post("/documentos",(req,res,next)=>process.env.RP_ADMISSAO_DOCUMENTOS==="
  const result=await transaction(async run=>{
  const [a]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[candidate.id]);if(!a||!["pre_cadastro","em_documentacao"].includes(a.estado))return 404;
  const [invite]=await run("SELECT admissao_id FROM rp_admissao_convites WHERE admissao_id=? AND token_hash=? AND expira_em>NOW() AND revogado_em IS NULL AND usado_em IS NULL FOR UPDATE",[candidate.id,h]);if(!invite)return 404;
- if((await run("SELECT id FROM rp_admissao_documentos WHERE admissao_id=? AND categoria=?",[candidate.id,category])).length)return 409;
+ const [existing]=await run("SELECT id,drive_id,mime FROM rp_admissao_documentos WHERE admissao_id=? AND categoria=? FOR UPDATE",[candidate.id,category]);
+ if(existing){
+ const tables=await run("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_admissao_documento_analises'");if(!tables.length)return 409;
+ const [last]=await run("SELECT status FROM rp_admissao_documento_analises WHERE documento_id=? ORDER BY id DESC LIMIT 1",[existing.id]);if(last?.status!=="correcao")return 409;
+ await run("INSERT INTO rp_admissao_documento_versoes(documento_id,drive_id,mime) VALUES(?,?,?)",[existing.id,existing.drive_id,existing.mime]);
+ await run("UPDATE rp_admissao_documentos SET drive_id=?,mime=?,criado_em=NOW() WHERE id=?",[driveId,type.mime,existing.id]);
+ await run("INSERT INTO rp_admissao_documento_analises(documento_id,status,justificativa,autor_id) VALUES(?,'pendente','Documento reenviado',?)",[existing.id,0]);
+ await auditar(null,"admissao_documento_reenviado",String(candidate.id)+" "+category,req.ip,run);return 201;
+ }
  await run("INSERT INTO rp_admissao_documentos(admissao_id,categoria,drive_id,mime) VALUES(?,?,?,?)",[candidate.id,category,driveId,type.mime]);await auditar(null,"admissao_documento_recebido",String(candidate.id)+" "+category,req.ip,run);return 201;
  });if(result!==201)return res.sendStatus(result);committed=true;res.status(201).json({ok:true,categoria:category});
  }finally{if(driveId&&!committed)await deleteDriveFile(driveId).catch(()=>{});}
