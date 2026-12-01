@@ -132,6 +132,14 @@ if(adminTab)show(adminTab.dataset.adminTab);
  if(pagina>1)integrations.append(button("Anterior",()=>loadTimeline(categoria,pagina-1)));if(data.mais)integrations.append(button("Próxima página",()=>loadTimeline(categoria,pagina+1)));
  }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
  nav.append(button("Linha do tempo",()=>loadTimeline()));
+ const loadAlerts=async(days=30)=>{show(integrations);integrations.replaceChildren();const token=Symbol();integrations.requestToken=token;const h=document.createElement("h3"),select=document.createElement("select"),msg=document.createElement("p");h.textContent="Central de alertas e vencimentos";select.setAttribute("aria-label","Prazo de acompanhamento");for(const n of [7,15,30,60,90]){const o=document.createElement("option");o.value=n;o.textContent="Próximos "+n+" dias";select.append(o);}select.value=days;select.onchange=()=>loadAlerts(Number(select.value));msg.setAttribute("role","status");msg.textContent="Carregando...";integrations.append(h,select,msg);
+ try{const data=await request("/colaborador/api/prontuarios/"+id+"/alertas?dias="+days);if(integrations.requestToken!==token)return;const labels={vencido:"Vencido",hoje:"Vence hoje",a_vencer:"A vencer",pendente:"Pendente"};msg.textContent=data.alertas.length+" alerta(s) encontrado(s)";
+ const summary=document.createElement("div");summary.style.cssText="display:flex;gap:8px;flex-wrap:wrap";for(const [key,label] of Object.entries(labels)){const p=document.createElement("span");p.textContent=label+": "+data.alertas.filter(r=>r.status===key).length;p.style.cssText="padding:8px;border:1px solid #42627d;border-radius:8px";summary.append(p);}integrations.append(summary);
+ if(data.indisponiveis.length){const p=document.createElement("small");p.textContent="Fontes indisponíveis: "+data.indisponiveis.join(", ");integrations.append(p);}
+ for(const r of data.alertas){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";card.style.cssText="border-left:3px solid "+(r.status==="vencido"?"#ef7777":"#eab94e")+";padding:12px;margin:8px 0";title.textContent=r.titulo;detail.textContent=labels[r.status]+(r.prazo?" · "+String(r.prazo).slice(0,10)+" · "+(Number(r.dias)<0?Math.abs(Number(r.dias))+" dias de atraso":Number(r.dias)+" dias restantes"):"");card.append(title,detail);integrations.append(card);}
+ }catch(err){if(integrations.requestToken===token)msg.textContent=err.message;}};
+ nav.append(button("Alertas e vencimentos",()=>loadAlerts()));
+
 
 
 
