@@ -1,3 +1,4 @@
+import { moduleLevel } from "./module-access.js";
 import { Router, raw } from "express";
 import crypto from "node:crypto";
 import { enviarPushSemBloquear } from "./push-notificacoes.js";
@@ -15,6 +16,8 @@ const attachmentUpload = multer({storage:multer.memoryStorage(),limits:{fileSize
 function safeName(name){return String(name||"documento").replace(/[\r\n\\/"]/g,"_").slice(0,180)||"documento";}
 
 router.use(exigir("painel"));
+router.use(async(req,res,next)=>{try{req.chatLevel=await moduleLevel(req.usuario,"chat-interno","colaborador");if(req.chatLevel==="none")return res.status(403).json({erro:"Chat Interno não autorizado"});next();}catch(e){next(e)}});
+router.get("/permissao",(req,res)=>res.set("Cache-Control","no-store").json({nivel:req.chatLevel}));
 let ready;
 async function schema() {
   if (!ready) ready = (async () => {
@@ -92,7 +95,7 @@ router.get("/mensagens/:id", fail(async (req,res) => {
   await q("UPDATE chat_interno_mensagens SET lido_em=NOW() WHERE remetente_id=? AND destinatario_id=? AND lido_em IS NULL",[outro,id]);
   res.set("Cache-Control","no-store").json({pessoa:p,mensagens});
 }));
-const chatAdmin=(req,res,next)=>req.usuario.perfil==="admin"?next():res.status(403).json({erro:"Acesso exclusivo de administradores"});
+const chatAdmin=(req,res,next)=>req.chatLevel==="admin"?next():res.status(403).json({erro:"Acesso exclusivo de administradores"});
 router.get("/moderacao/conversas",chatAdmin,fail(async(req,res)=>{
  const conversas=await q(`SELECT c.a,c.b,u.nome AS nome_a,v.nome AS nome_b,c.ultima
  FROM (SELECT LEAST(remetente_id,destinatario_id) AS a,GREATEST(remetente_id,destinatario_id) AS b,MAX(id) AS ultima
@@ -112,7 +115,7 @@ router.get("/moderacao/mensagens/:a/:b",chatAdmin,fail(async(req,res)=>{
  res.set("Cache-Control","no-store").json({mensagens});
 }));
 router.delete("/mensagens/:id", fail(async (req,res) => {
-  if(req.usuario.perfil !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
+  if(req.chatLevel !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({erro:"Mensagem inválida"});
   const result=await transaction(async execute=>{
