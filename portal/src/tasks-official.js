@@ -143,10 +143,12 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
        if(!has(project?"projects.delete":"tasks.delete"))return deny("Sem permissão para excluir.");
        const original=(project?before.projects:before.tasks).find(x=>String(x.id)===String((e.project??e.task)?.id));
        if(!original||!same(original,e.project??e.task))return deny("Registro original inválido.");
+       const deletedAt=Date.parse(e.deletedAt);if(!Number.isFinite(deletedAt)||Math.abs(Date.now()-deletedAt)>300000)return deny("Data de exclusão inválida.");
        if(project){const tasks=before.tasks.filter(t=>String(t.projectId)===String(original.id));if(!same(tasks,e.tasks))return deny("Tarefas do projeto protegidas.");}
      }
      for(const [k,e] of oldTrash)if(!newTrash.has(k)){
        if(!has("trash.restore"))return deny("Sem permissão para restaurar.");
+       const deletedAt=Date.parse(e.deletedAt);if(!Number.isFinite(deletedAt)||deletedAt>Date.now()||Date.now()-deletedAt>=2592000000)return deny("Prazo de restauração encerrado.");
        const project=(e.kind??e.type)==="project",record=e.project??e.task;
        if(!(project?state.projects:state.tasks).some(x=>same(x,record)))return deny("Exclusão definitiva restrita ao administrador.");
        if(project&&!e.tasks.every(t=>state.tasks.some(x=>same(x,t))))return deny("Restauração incompleta.");
