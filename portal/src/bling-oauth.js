@@ -291,15 +291,15 @@ blingRouter.get("/monitoramento/producao",guardBlingResourceForProduction,wrap(a
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  const {resolve}=await import("./menu-permissoes.js");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
- const key="monitoramento:producao:v1";
+ const key="monitoramento:producao:v2";
  const cached=await readStored(key);if(cached)return res.json(cached);
  const ids=new Set(), dias={}; let semData=0;
  const mes=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit"}).format(new Date());
  for(let page=1;page<=50;page++){
   const rows=await listPayload("ordens-producao?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);
   if(!rows)return;
-  for(const row of rows){if(row.id==null)return res.status(502).json({erro:"Ordem sem identificador"});if(ids.has(String(row.id)))continue;ids.add(String(row.id));const data=String(row.data??"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(data))semData++;else if(data.startsWith(mes+"-"))dias[data]=(dias[data]||0)+1;}
-  if(rows.length<100){const result={total:ids.size,mes,ordensPorDia:semData?null:dias,consultadoEm:new Date().toISOString()};res.set("Cache-Control","no-store");return res.json(result);}
+  for(const row of rows){if(row.id==null)return res.status(502).json({erro:"Ordem sem identificador"});if(ids.has(String(row.id)))continue;ids.add(String(row.id));const data=String(row.data??row.dataCriacao??row.dataEmissao??"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(data))semData++;else if(data.startsWith(mes+"-"))dias[data]=(dias[data]||0)+1;}
+  if(rows.length<100){const result={total:ids.size,mes,ordensPorDia:semData?null:dias,ordensSemData:semData,consultadoEm:new Date().toISOString()};await saveStored(key,result,120);res.set("Cache-Control","no-store");return res.json(result);}
  }
  return res.status(422).json({erro:"Consulta incompleta: limite de paginas"});
 }));
