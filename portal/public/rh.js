@@ -211,14 +211,14 @@
     function tabelaPedidos(itens) {
       if (!itens.length) return empty(somentePendentes ? "Nenhuma solicitação aguardando resposta." : "Nenhuma solicitação encontrada.");
       const manage = telaEquipe();
-      return `<div class="rh-table-wrap"><table class="rh-table"><thead><tr>
+      return `<div class="rh-table-wrap"><table class="rh-table rh-requests-table"><thead><tr>
         <th scope="col">Protocolo</th>${manage ? '<th scope="col">Colaborador</th>' : ""}
-        <th scope="col">Assunto</th>${manage ? "" : '<th scope="col">Enviado em</th>'}<th scope="col">Status</th>
+        <th scope="col">Assunto</th>${manage ? "" : '<th scope="col" class="rh-sent-at">Enviado em</th>'}<th scope="col">Status</th>
         </tr></thead><tbody>
         ${itens.map(item => `<tr class="${item.id === selected?.id ? "rh-selected" : ""}">
           <td><button type="button" class="rh-protocol" data-rh-id="${Number(item.id)}">${mostrarHistorico(item)}${escape(item.protocolo)}</button></td>
           ${manage ? `<td>${pessoa(item)}</td>` : ""}
-          <td>${escape(assuntos[item.assunto])}</td>${manage ? "" : `<td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>`}
+          <td>${escape(assuntos[item.assunto])}</td>${manage ? "" : `<td class="rh-sent-at">${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>`}
           <td>${badges(item.status)}${manage && item.pendente_resposta ? '<small class="rh-pending-label">Para responder</small>' : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
     }
