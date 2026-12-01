@@ -1,3 +1,4 @@
+import admissaoPublicaRouter from "./admissao-publica.js";
 import monitoramentoRouter from "./monitoramento.js";
 import { ensureAuthSchema } from "./auth-schema.js";
 import sstRouter from "./seguranca-trabalho.js";
@@ -270,6 +271,7 @@ r.use((req, res, next) => {
 });
 
 // CMS administrativo e biblioteca privada de imagens (exigem sessão/permissão).
+r.use("/api/admissao-publica", admissaoPublicaRouter);
 r.use("/api/site", siteRouter);
 r.use("/api/site/midias", mediaRouter);
 
