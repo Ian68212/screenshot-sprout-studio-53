@@ -57,3 +57,10 @@ async function refreshStockAvailability(){
  }catch{ring.textContent="—";ring.style.background="";label.textContent="Dados indisponíveis";line.textContent="Aguardando saldos do Bling";}
 }
 refreshStockAvailability();setInterval(refreshStockAvailability,300000);
+
+async function refreshWhatsapp(){
+ const card=document.querySelector("#kpis .kpi:nth-child(6)");if(!card)return;
+ const labels=card.querySelectorAll("small"),value=card.querySelector("strong");
+ try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Atendimentos abertos";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+}
+refreshWhatsapp();setInterval(refreshWhatsapp,60000);
