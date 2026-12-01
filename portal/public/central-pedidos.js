@@ -12,7 +12,6 @@
   const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
     atrasados: "Atrasados" };
   const iconPaths = {
-    orders: "M3 4h2l2.3 10h11L21 7H6 M9 20h.01 M17 20h.01",
     package: "m3 7 9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7.5 5l9 4v3",
     calendar: "M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M7 3v6 M17 3v6 M3 11h18 M8 15h2 M14 15h2 M8 18h2",
     chart: "M3 20h18 M6 16v-4 M12 16V8 M18 16V4",
@@ -485,7 +484,12 @@
     if (!root.isConnected) return;
     const p = summary.permissions;
     root.innerHTML = `<header class="cp-hero">
-        <div class="cp-hero-mark">${icon("orders")}</div><h2>Central de Pedidos</h2>
+        <div class="cp-hero-brand">
+          <img class="cp-brand-logo" src="/colaborador/assets/central-pedidos-rodrinoxpro.webp" width="320" height="320" alt="Rodrinoxpro">
+          <img class="cp-brand-wheel" src="/colaborador/assets/central-pedidos-rodrinoxpro.webp" width="320" height="320" alt="" aria-hidden="true">
+          <span class="cp-brand-ticks" aria-hidden="true"></span><span class="cp-brand-ring" aria-hidden="true"></span>
+          <span class="cp-brand-orbit" aria-hidden="true"></span>
+        </div><h2>Central de Pedidos</h2>
       </header><div class="cp-indicators">
         <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
         <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>

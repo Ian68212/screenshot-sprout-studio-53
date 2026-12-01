@@ -18,16 +18,49 @@
 #details:has(#items > .cp-dashboard .cp-hero) > #sectionTitle {display:none;}
 .cp-icon {display:block;width:1em;height:1em;flex:none;pointer-events:none;}
 .cp-hero {
-  box-sizing:border-box;display:flex;align-items:center;gap:14px;min-height:clamp(76px,8cqi,106px);
+  box-sizing:border-box;display:flex;align-items:center;gap:14px;min-height:clamp(88px,8cqi,112px);
   padding:12px var(--cp-inset);border:1px solid var(--cp-line);border-radius:10px;
   background-color:#10263e;
   background-image:linear-gradient(90deg,#0e243b 12%,#10283feb 40%,#10283f70 73%,#10243c5e),url("/colaborador/assets/hero-laser-homologacao.jpg");
   background-position:center,center 64%;background-size:cover;background-repeat:no-repeat;
 }
 .cp-hero h2 {margin:0;font-size:clamp(1.25rem,2.2cqi,1.8rem);font-weight:680;letter-spacing:-.025em;line-height:1.2;}
-.cp-hero-mark {
-  display:grid;place-items:center;flex:none;width:39px;height:39px;border:1px solid #a9d7ff29;
-  border-radius:9px;background:#173958;color:#c1e3ff;font-size:21px;
+.cp-hero-brand {
+  position:relative;isolation:isolate;flex:none;width:clamp(64px,6.7cqi,82px);aspect-ratio:1;
+}
+.cp-hero-brand::after {
+  content:"";position:absolute;inset:1%;border:1px solid #9ed1ff38;border-radius:50%;
+  box-shadow:0 0 12px #3986ff30;pointer-events:none;
+  animation:cp-brand-halo 3s ease-in-out;
+}
+.cp-brand-logo,.cp-brand-wheel {
+  position:absolute;inset:7%;width:86%;height:86%;border-radius:50%;object-fit:contain;
+}
+.cp-brand-wheel {
+  mask-image:radial-gradient(circle closest-side,transparent 81%,#000 84% 93%,transparent 96%);
+  animation:cp-brand-turn 5s linear;
+}
+.cp-brand-ticks,.cp-brand-ring,.cp-brand-orbit {position:absolute;border-radius:50%;pointer-events:none;}
+.cp-brand-ticks {
+  inset:0;background:repeating-conic-gradient(#a7cef761 0deg 1deg,transparent 1deg 12deg);
+  mask-image:radial-gradient(circle closest-side,transparent 92%,#000 95% 98%,transparent 100%);
+  animation:cp-brand-turn 24s linear .2 reverse both;
+}
+.cp-brand-ring {
+  inset:3%;background:conic-gradient(transparent 0 20%,#3cbfff 26%,#d9faff 29%,transparent 32% 65%,#ff9a28 74%,#ffe4ad 77%,transparent 80%);
+  mask-image:radial-gradient(circle closest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));
+  animation:cp-brand-turn 3s linear;
+}
+.cp-brand-orbit {inset:2%;animation:cp-brand-turn 6s linear .8 reverse both;}
+.cp-brand-orbit::before,.cp-brand-orbit::after {
+  content:"";position:absolute;left:calc(50% - 1.5px);top:-1px;width:3px;height:3px;border-radius:50%;
+  background:#b9f1ff;box-shadow:0 0 6px 1px #2597ff;
+}
+.cp-brand-orbit::after {top:auto;bottom:-1px;background:#ffc98c;box-shadow:0 0 6px 1px #ff9d46;}
+@keyframes cp-brand-turn {to {transform:rotate(360deg);}}
+@keyframes cp-brand-halo {50% {opacity:.4;}}
+@media (prefers-reduced-motion:reduce) {
+  .cp-hero-brand::after,.cp-brand-wheel,.cp-brand-ticks,.cp-brand-ring,.cp-brand-orbit {animation:none;}
 }
 .cp-indicators {display:grid;gap:8px;}
 .cp-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
