@@ -64,3 +64,10 @@ async function refreshWhatsapp(){
  try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Atendimentos abertos";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
 }
 refreshWhatsapp();setInterval(refreshWhatsapp,60000);
+
+async function refreshEmailInbox(){
+ const card=$("kpis").children[4],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
+ labels[0].textContent="E-mails de hoje na entrada";
+ try{const r=await fetch("/colaborador/api/email-corporativo/monitoramento/entrada",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent=d.caixas+" caixas autorizadas";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+}
+refreshEmailInbox();setInterval(refreshEmailInbox,300000);
