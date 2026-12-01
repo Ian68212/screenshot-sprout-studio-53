@@ -89,7 +89,17 @@ export async function exigirAtendimento(req,res,next) {
   catch(e) { next(e); }
 }
 router.get("/minhas", exigir("painel"), async (req,res,next) => {
-  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;res.set("Cache-Control","no-store").json({ inicio:true, botoes }); }
+  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;await ensureModuleAccess();
+ const niveis = Object.fromEntries((await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[req.usuario.id])).map(r=>[r.modulo,r.nivel]));
+ // During rollout only explicit denials affect existing navigation.
+ // Grants must wait for each module's server-side authorization integration.
+ if(req.usuario.perfil!=="admin"){
+  for(const [key,level] of Object.entries(niveis)){
+   if(level==="none" && Object.hasOwn(botoes,key) && key!=="seguranca")botoes[key]=false;
+  }
+  botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
+ }
+ res.set("Cache-Control","no-store").json({ inicio:true, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
 });
 router.get("/regras", exigir("admin.usuarios"), async (_req,res,next) => {
