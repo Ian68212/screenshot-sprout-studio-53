@@ -22,7 +22,9 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
     },
     cachedDetail: async (_resource, id) => {
       detailCalls++;
-      return { data: { id: Number(id), unidade: "UN", imagemURL: "javascript:ignored" } };
+      return { data: { id: Number(id), unidade: "UN", imagemURL: "javascript:ignored",
+        midia: { imagens: { internas: [{ linkMiniatura: "https://example.test/thumb.png", link: "https://example.test/photo.png" }],
+          externas: [{ link: "https://example.test/photo.png" }] } } } };
     },
     readStored: async key => cache.get(key),
     saveStored: async (key, data) => cache.set(key, data),
@@ -57,10 +59,13 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
     assert.equal(found.data[0].id, "290");
   }
   const detail = await (await call("/detalhes?ids=290")).json();
-  assert.deepEqual(detail.data["290"], { unidade: "UN", imagem: "", gtin: "" });
+  assert.deepEqual(detail.data["290"], { unidade: "UN", gtin: "", imagem: "https://example.test/thumb.png",
+    imagensAlternativas: ["https://example.test/photo.png"] });
   await call("/detalhes?ids=290");
   const cached = await (await call("?pagina=6")).json();
   assert.equal(cached.data[0].unidade, "UN");
+  assert.equal(cached.data[0].imagem, "https://example.test/thumb.png");
+  assert.deepEqual(cached.data[0].imagensAlternativas, ["https://example.test/photo.png"]);
   assert.equal(cached.data[0].detalhesCarregados, true);
   assert.equal(detailCalls, 1);
 });

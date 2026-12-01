@@ -653,7 +653,8 @@ dialog.ge-nfe-editor {
 }
 .ge-products .ge-nfe-actions a::after { content: " ↗"; color: #287849; }
 .ge-products .ge-nfe-actions a:hover { background: #f4f9f6; text-decoration: underline; }
-@media (min-width: 901px) {
+#ge-live { container: ge-workspace / inline-size; }
+@container ge-workspace (width >= 700px) {
   .ge-products { display: grid; grid-template-columns: minmax(0, 1fr) minmax(178px, 208px); grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 16px; }
   .ge-products-top { grid-column: 1 / -1; }
   .ge-products-filters, .ge-products-notice, .ge-products-list { grid-column: 1; }
@@ -661,20 +662,35 @@ dialog.ge-nfe-editor {
   .ge-products-list { grid-row: 4; }
   .ge-products .ge-nfe-sidebar { grid-row: 2 / 5; grid-column: 2; }
 }
-@media (max-width: 900px) {
+@container ge-workspace (width < 700px) {
   .ge-products-list { flex: 1 0 175px; }
   .ge-products-grid { display: flex; flex-direction: column; flex: 0 0 auto; }
   .ge-products-list .ge-nfe-scroll { max-height: 45dvh; }
 }
-@media (max-width: 560px) {
+@container ge-workspace (width < 560px) {
   .ge-products-notice { flex-wrap: wrap; }
   .ge-products-notice a { margin-inline-start: 48px; }
 }
 
+@media (min-width: 781px) {
+  .work:has(#details:not([hidden]) > #items.ge-area > :is(#ge-live, #ge-portal-access)) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh !important;
+  }
+  .work > main:has(> #details:not([hidden]) > #items.ge-area > :is(#ge-live, #ge-portal-access)) {
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  #details:not([hidden]):has(> #items.ge-area > :is(#ge-live, #ge-portal-access)) {
+    height: 100%;
+    overflow: auto;
+  }
+}
 #details:not([hidden]):has(> #items.ge-area > :is(#ge-live, #ge-portal-access)) {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -682,11 +698,10 @@ dialog.ge-nfe-editor {
   gap: 8px 14px;
   box-sizing: border-box;
   width: 100%;
-  height: 100dvh;
   max-width: none;
   margin: 0;
   padding: 10px 14px 12px;
-  overflow: hidden;
+  overflow-x: clip;
   background: #f4f6f8;
   color: #243b50;
 }
@@ -716,7 +731,7 @@ dialog.ge-nfe-editor {
   height: 100%;
   min-height: 0;
   margin: 0;
-  overflow: hidden;
+  min-width: 0;
 }
 #ge-portal-access { color: #243b50; padding: 8px; }
 #ge-live .ge-layout { padding: 3px; }
@@ -760,10 +775,10 @@ dialog.ge-nfe-editor {
 #ge-live .ge-products-table .ge-product-pending { color: #657884; font-size: 11px; white-space: normal; }
 .ge-products-notice { padding-block: 8px; margin: 2px 0; }
 .ge-products .ge-nfe-sidebar { min-height: 0; }
-@media (min-width: 901px) {
-  #ge-live .ge-products { overflow: hidden; }
+@container ge-workspace (width >= 700px) {
+  #ge-live .ge-products { overflow: auto; }
 }
-@media (max-width: 900px) {
+@container ge-workspace (width < 700px) {
   #ge-live .ge-products-list { flex: none; }
   #ge-live .ge-products-list .ge-nfe-scroll { max-height: none; overflow: visible; }
   #ge-live .ge-products .ge-nfe-sidebar { max-height: none; overflow: visible; }
@@ -772,8 +787,11 @@ dialog.ge-nfe-editor {
   #ge-live .ge-products-table th:nth-child(2) { width: 43px; }
   #ge-live .ge-products-table th:nth-child(3) { width: auto; }
 }
-@media (max-width: 540px) {
+@media (max-width: 780px) {
   #details:not([hidden]):has(> #items.ge-area > :is(#ge-live, #ge-portal-access)) { padding: 6px; gap: 5px; }
+  .work:has(#details:not([hidden]) > #items.ge-area) > .top { position: sticky; top: 0; z-index: 4; }
+}
+@container ge-workspace (width < 540px) {
   #ge-live .ge-products .ge-nfe-search { flex: 1 1 12rem; min-width: 0; }
   #ge-live .ge-products .ge-nfe-search input { min-width: 0; }
   #ge-live .ge-products-table thead { display: none; }

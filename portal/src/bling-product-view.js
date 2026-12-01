@@ -36,6 +36,15 @@ function imageUrl(value) {
   return "";
 }
 
+function productImages(data) {
+  const images = data.midia?.imagens;
+  const internal = images?.internas?.[0];
+  const external = images?.externas?.[0];
+  const urls = [...new Set([internal?.linkMiniatura, internal?.link, data.imagemURL, external?.link]
+    .map(imageUrl).filter(Boolean))];
+  return { imagem: urls[0] ?? "", ...(urls.length > 1 ? { imagensAlternativas: urls.slice(1) } : {}) };
+}
+
 export function catalogProduct(row) {
   if (!isBlingId(row?.id)) return null;
   return { id: String(row.id), nome: str(row.nome), codigo: str(row.codigo), tipo: str(row.tipo),
@@ -45,18 +54,16 @@ export function catalogProduct(row) {
 
 export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation }) {
   const jobs = new Map();
-  const detailKey = id => "produto:visual:" + id;
+  const detailKey = id => "produto:visual:v2:" + id;
 
   async function productMetadata(id) {
     const key = detailKey(id);
-    const stored = await readStored(key);
+    const stored = await readStored(key).catch(() => null);
     if (stored) return stored;
     const version = generation();
     const { data } = await cachedDetail("produtos", id);
     if (String(data?.id) !== id) return null;
-    const images = data.midia?.imagens;
-    const image = imageUrl(data.imagemURL) || imageUrl(images?.internas?.[0]?.link) || imageUrl(images?.externas?.[0]?.link);
-    const details = { unidade: str(data.unidade), gtin: str(data.gtin), imagem: image };
+    const details = { unidade: str(data.unidade), gtin: str(data.gtin), ...productImages(data) };
     if (version === generation()) await saveStored(key, details, metadataTtl).catch(() => {});
     return details;
   }
@@ -102,7 +109,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
         if (!nextPage) { complete = true; break; }
       }
       const result = { products: [...products.values()], complete, nextPage };
-      if (revision === generation()) await saveStored(key, result, 90).catch(() => {});
+      if (revision === generation()) await saveStored(key, result, singlePage ? 90 : 180).catch(() => {});
       return result;
     })().finally(() => jobs.delete(jobKey));
     jobs.set(jobKey, job);
@@ -135,7 +142,9 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
       const data = await Promise.all(visible.map(async product => {
         const detail = await readStored(detailKey(product.id)).catch(() => null);
         return detail ? { ...product, unidade: detail.unidade || product.unidade, gtin: detail.gtin || product.gtin,
-          imagem: detail.imagem || product.imagem, detalhesCarregados: true } : product;
+          imagem: detail.imagem || product.imagem, imagensAlternativas: [...new Set([
+            ...(detail.imagensAlternativas ?? []), ...(detail.imagem && product.imagem && detail.imagem !== product.imagem ? [product.imagem] : []),
+          ])], detalhesCarregados: true } : product;
       }));
       res.json({ data, pagina: page, paginas: totalPages, quantidade: products.length, completo: catalog.complete,
         consultarQuantidade: fast && !catalog.complete });

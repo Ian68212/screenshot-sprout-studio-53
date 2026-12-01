@@ -149,7 +149,6 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   let revision = 0;
   let params;
   let size = 20;
-  const desktop = window.matchMedia("(min-width: 901px)");
   const resize = new ResizeObserver(resizePage);
   resize.observe(scrolling);
 
@@ -161,7 +160,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   }
 
   function fittingSize() {
-    if (!desktop.matches) return 8;
+    if (root.clientWidth < 700) return 8;
     const rowHeight = Number.parseFloat(getComputedStyle(table).getPropertyValue("--product-row-height")) || 55;
     const headHeight = Math.max(32, table.tHead.offsetHeight);
     return Math.max(1, Math.min(20, Math.floor((scrolling.clientHeight - headHeight - 6) / (rowHeight + 5))));
@@ -338,15 +337,21 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
 
   function photo(cell, product) {
     cell.replaceChildren();
-    if (!product.imagem) {
+    const sources = [...new Set([product.imagem, ...(product.imagensAlternativas ?? [])].filter(Boolean))];
+    if (sources.length) {
+      const image = element("img", null, { loading: "lazy", decoding: "async", referrerPolicy: "no-referrer", alt: "" });
+      image.onerror = () => {
+        const next = sources.shift();
+        if (next) image.src = next;
+        else photo(cell, {});
+      };
+      image.src = sources.shift();
+      cell.append(image);
+    } else {
       const placeholder = element("span", null, { className: "ge-product-placeholder" });
       placeholder.setAttribute("aria-label", "Sem imagem");
       cell.append(placeholder);
-      return;
     }
-    const image = element("img", null, { loading: "lazy", referrerPolicy: "no-referrer", alt: "", src: product.imagem });
-    image.onerror = () => photo(cell, { imagem: "" });
-    cell.append(image);
   }
 
   function draw() {
@@ -418,9 +423,10 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
       });
     }
     const remaining = rows.filter(row => !row.detalhesCarregados).map(row => row.id);
-    for (let i = 0; i < remaining.length; i += 6) {
+    const batchSize = 3;
+    for (let i = 0; i < remaining.length; i += batchSize) {
       if (!active()) return;
-      const batch = remaining.slice(i, i + 6);
+      const batch = remaining.slice(i, i + batchSize);
       let data;
       try { ({ data } = await request(endpoint + "/detalhes?" + new URLSearchParams({ ids: batch.join(",") }))); }
       catch { data = {}; }
@@ -432,7 +438,8 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
         if (detail) {
           row.unidade = detail.unidade || row.unidade;
           row.gtin = detail.gtin || row.gtin;
-          if (detail.imagem && detail.imagem !== row.imagem) {
+          if (detail.imagem) {
+            row.imagensAlternativas = [...(detail.imagensAlternativas ?? []), row.imagem];
             row.imagem = detail.imagem;
             photo(body.rows[index].cells[1], row);
           }

@@ -103,6 +103,7 @@ const portalSecurity = helmet({ contentSecurityPolicy: { directives: { "script-s
 const telefoniaSecurity = helmet({ contentSecurityPolicy: { directives: {
   "script-src": ["'self'"],
   "frame-src": ["'self'", "https://uservoz.com.br", "https://*.uservoz.com.br"],
+  "img-src": ["'self'", "data:", "https:"],
 } } });
 const telefoniaPaths = new Set(["/oficial", "/homologacao", "/painel/oficial", "/painel/homologacao"].map(rota => BASE + rota));
 const mailReaderSecurity = helmet({
@@ -118,7 +119,7 @@ const mailReaderPaths = new Set([
   BASE + "/oficial/email-corporativo.html",
 ]);
 app.use((req, res, next) => {
-  const rota = req.path.replace(/\/$/, "");
+  const rota = req.path.replace(/\/(?:index\.html)?$/, "");
   const security = mailReaderPaths.has(req.path) ? mailReaderSecurity :
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);

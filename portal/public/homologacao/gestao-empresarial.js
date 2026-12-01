@@ -97,7 +97,7 @@ async function geShowCustomView(root, resource, forceRefresh) {
  const entry = geCustomView = { view, resource };
  try {
    const module = products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-tela-inteira-20261201")
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-menu-fotos-20261201")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
