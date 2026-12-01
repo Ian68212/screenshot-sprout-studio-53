@@ -1,0 +1,40 @@
+import { q } from "./db.js";
+
+export const MODULE_LEVELS = Object.freeze(["none","colaborador","admin"]);
+export const MODULE_KEYS = Object.freeze(["inicio","monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
+let ready;
+export function ensureModuleAccess(){
+ if(!ready)ready=q(`CREATE TABLE IF NOT EXISTS usuario_acesso_modulo (
+ usuario_id BIGINT NOT NULL, modulo VARCHAR(64) NOT NULL,
+ nivel ENUM('none','colaborador','admin') NOT NULL,
+ atualizado_por BIGINT NOT NULL,
+ atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY(usuario_id,modulo)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(e=>{ready=null;throw e});
+ return ready;
+}
+export function resolveModuleLevel(usuario, modulo, rules, fallback="none"){
+ if(!usuario?.ativo||!MODULE_KEYS.includes(modulo))return "none";
+ if(usuario.perfil==="admin")return "admin";
+ // Delegation of permission management is deliberately reserved for global administrators.
+ if(modulo==="admin.permissoes")return "none";
+ const level=rules.find(r=>r.modulo===modulo)?.nivel;
+ return MODULE_LEVELS.includes(level)?level:MODULE_LEVELS.includes(fallback)?fallback:"none";
+}
+export async function moduleLevel(usuario,modulo,fallback="none"){
+ if(!usuario?.ativo||!MODULE_KEYS.includes(modulo))return "none";
+ if(usuario.perfil==="admin")return "admin";
+ await ensureModuleAccess();
+ const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo=?",[usuario.id,modulo]);
+ return resolveModuleLevel(usuario,modulo,rows,fallback);
+}
+export function requireModule(modulo,minimum="colaborador"){
+ if(!MODULE_KEYS.includes(modulo)||!["colaborador","admin"].includes(minimum))throw Error("Invalid module authorization");
+ return async(req,res,next)=>{
+  try{
+   const level=await moduleLevel(req.usuario,modulo);
+   if(level==="admin"||(minimum==="colaborador"&&level==="colaborador"))return next();
+   return res.status(req.usuario?403:401).json({erro:"Acesso ao módulo não autorizado"});
+  }catch(e){next(e)}
+ };
+}
