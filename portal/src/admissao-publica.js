@@ -1,3 +1,6 @@
+import multer from "multer";
+import { fileTypeFromBuffer } from "file-type";
+import { uploadDriveFile, driveFileIsOwnerOnly, deleteDriveFile } from "./drive-storage.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
@@ -30,5 +33,26 @@ router.post("/enviar",wrap(async(req,res)=>{
  await run("UPDATE rp_admissoes_digitais SET estado='em_validacao',revisao=revisao+1 WHERE id=?",[a.id]);
  await auditar(null,"admissao_cadastro_recebido",String(a.id),req.ip,run);return true;
  });if(!result)return res.sendStatus(404);res.json({ok:true});
+}));
+const categories=new Set(["identidade","cpf","residencia","ctps","escolaridade","cnh","foto","complementar"]);
+let docSchema;
+function initDocs(){return docSchema??=q("CREATE TABLE IF NOT EXISTS rp_admissao_documentos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,admissao_id BIGINT UNSIGNED NOT NULL,categoria VARCHAR(30) NOT NULL,drive_id VARCHAR(200) NOT NULL UNIQUE,mime VARCHAR(100) NOT NULL,criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY admissao_categoria(admissao_id,categoria))").catch(e=>{docSchema=null;throw e;});}
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:2,parts:3,fieldSize:256}}).single("arquivo");
+router.post("/documentos",(req,res,next)=>process.env.RP_ADMISSAO_DOCUMENTOS==="true"?next():res.sendStatus(503),(req,res,next)=>upload(req,res,e=>e?res.sendStatus(400):next()),wrap(async(req,res)=>{
+ const h=hash(req.body?.token),category=req.body?.categoria,file=req.file;if(!h||!categories.has(category)||!file)return res.sendStatus(400);
+ const type=await fileTypeFromBuffer(file.buffer);if(!type||!["application/pdf","image/jpeg","image/png"].includes(type.mime)||type.mime!==file.mimetype)return res.sendStatus(415);
+ if(!await available())return res.sendStatus(404);await initDocs();
+ const [candidate]=await q("SELECT a.id FROM rp_admissao_convites c JOIN rp_admissoes_digitais a ON a.id=c.admissao_id WHERE c.token_hash=? AND c.expira_em>NOW() AND c.revogado_em IS NULL AND c.usado_em IS NULL AND a.estado IN ('pre_cadastro','em_documentacao')",[h]);if(!candidate)return res.sendStatus(404);
+ let driveId,committed=false;
+ try{
+ driveId=await uploadDriveFile({category:"RH - Prontuarios Privados",name:"admissao-"+crypto.randomUUID()+"."+type.ext,mime:type.mime,buffer:file.buffer,ownerOnly:true});
+ if(!await driveFileIsOwnerOnly(driveId))throw Error("Armazenamento privado indisponível");
+ const result=await transaction(async run=>{
+ const [a]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[candidate.id]);if(!a||!["pre_cadastro","em_documentacao"].includes(a.estado))return 404;
+ const [invite]=await run("SELECT admissao_id FROM rp_admissao_convites WHERE admissao_id=? AND token_hash=? AND expira_em>NOW() AND revogado_em IS NULL AND usado_em IS NULL FOR UPDATE",[candidate.id,h]);if(!invite)return 404;
+ if((await run("SELECT id FROM rp_admissao_documentos WHERE admissao_id=? AND categoria=?",[candidate.id,category])).length)return 409;
+ await run("INSERT INTO rp_admissao_documentos(admissao_id,categoria,drive_id,mime) VALUES(?,?,?,?)",[candidate.id,category,driveId,type.mime]);await auditar(null,"admissao_documento_recebido",String(candidate.id)+" "+category,req.ip,run);return 201;
+ });if(result!==201)return res.sendStatus(result);committed=true;res.status(201).json({ok:true,categoria:category});
+ }finally{if(driveId&&!committed)await deleteDriveFile(driveId).catch(()=>{});}
 }));
 export default router;
