@@ -39,3 +39,11 @@ async function refreshProjects(){
  }catch{area.textContent="Projetos · dados indisponíveis";}
 }
 refreshProjects();setInterval(refreshProjects,15000);
+
+async function refreshProductionOrders(){
+ const card=document.querySelector("#kpis .kpi:first-child");if(!card)return;
+ const labels=card.querySelectorAll("small"),value=card.querySelector("strong");if(!value||labels.length<2)return;
+ labels[0].textContent="Ordens de produção · total";
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/producao",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Bling · todas as situações";}catch{value.textContent="—";labels[1].textContent="Bling · indisponível";}
+}
+refreshProductionOrders();setInterval(refreshProductionOrders,300000);
