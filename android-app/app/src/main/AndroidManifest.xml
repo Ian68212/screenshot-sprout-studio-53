@@ -20,9 +20,9 @@
         <service android:name=".RodrinoxMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
-        <service android:name=".WebphoneForegroundService" android:exported="false" android:foregroundServiceType="specialUse">
+        <service android:name=".WebphoneForegroundService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Mantém o ramal disponível para avisar sobre chamadas enquanto o aplicativo está em segundo plano." />
+                android:value="Mantém o ramal e os avisos do Chat Interno ativos enquanto o aplicativo está em segundo plano." />
         </service>
         <receiver android:name=".WebphoneDeclineReceiver" android:exported="false" />
         <activity

@@ -13,7 +13,9 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import java.util.List;
 import java.util.UUID;
+import org.json.JSONObject;
 
 final class PortalNotifications {
     static final String PORTAL_SECTION = "br.com.rodrinoxpro.notificacao.SECAO";
@@ -76,7 +78,16 @@ final class PortalNotifications {
         context.getSystemService(NotificationManager.class).notify(id, alert.build());
     }
 
-    static synchronized void incoming(Context context, String caller, WebphoneDirectory.Extension collaborator) {
+    static void applyDialerState(Context context, JSONObject state, List<WebphoneDirectory.Extension> directory) {
+        if (state.optBoolean("ringing")) {
+            String caller = state.optString("caller");
+            WebphoneDirectory.Extension collaborator = WebphoneDirectory.findCaller(
+                directory, caller, state.optString("callerExtension"));
+            incoming(context, caller, collaborator);
+        } else endCall(context);
+    }
+
+    private static synchronized void incoming(Context context, String caller, WebphoneDirectory.Extension collaborator) {
         if (!permitted(context)) return;
         channels(context);
         if (ringingKey != null) return;
@@ -122,11 +133,13 @@ final class PortalNotifications {
         context.getSystemService(NotificationManager.class).cancel(CALL_ID);
     }
 
-    static Notification activeLine(Context context) {
+    static Notification activeLine(Context context, boolean lineOnline) {
         channels(context);
-        return builder(context, ACTIVE_CHANNEL).setContentTitle("Ramal Rodrinoxpro disponível")
-            .setContentText("Pronto para receber ligações internas").setOngoing(true)
-            .setContentIntent(open(context, PHONE, null, 4104)).build();
+        String title = lineOnline ? "Ramal Rodrinoxpro disponível" : "Avisos da Rodrinoxpro ativos";
+        String detail = lineOnline ? "Pronto para receber ligações internas e mensagens" : "Monitorando o Chat Interno";
+        return builder(context, ACTIVE_CHANNEL).setContentTitle(title)
+            .setContentText(detail).setOngoing(true)
+            .setContentIntent(open(context, lineOnline ? PHONE : CHAT, null, 4104)).build();
     }
 
     static String section(String value) {

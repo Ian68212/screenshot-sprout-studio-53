@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.MutableContextWrapper;
 import java.lang.ref.WeakReference;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -24,6 +25,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.JsResult;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -78,7 +80,8 @@ public class MainActivity extends Activity {
     private WebView phoneView;
     private boolean appVisible;
     private boolean sessionCheck;
-    private boolean foregroundLine;
+    private boolean restoreDialerOnResume;
+    private int phoneAudioRoute;
     private boolean ringingOnLockScreen;
     private long portalUser;
     private List<WebphoneDirectory.Extension> callerDirectory = Collections.emptyList();
@@ -139,13 +142,13 @@ public class MainActivity extends Activity {
                 webphonePanel = "(function(panelCss){" + readAsset("webphone-panel.js") + "\n})("
                     + JSONObject.quote(readAsset("webphone-panel.css")) + ");";
             }
-            closePhone();
+            if (phoneView != null) closePhone();
             if (portalView != null) {
                 root.removeView(portalView);
                 portalView.destroy();
             }
             hideMessage();
-            portalView = createWebView();
+            portalView = createWebView(false);
             webView = portalView;
             root.addView(portalView, fillWindow());
             handler.removeCallbacks(loadTimeout);
@@ -160,8 +163,8 @@ public class MainActivity extends Activity {
         return new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
     }
 
-    private WebView createWebView() {
-        final WebView configured = new WebView(this);
+    private WebView createWebView(boolean telephone) {
+        final WebView configured = new WebView(telephone ? new MutableContextWrapper(getApplicationContext()) : this);
         WebSettings settings = configured.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -179,6 +182,14 @@ public class MainActivity extends Activity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(configured, true);
 
+        attachWebViewClients(configured);
+        return configured;
+    }
+
+    private void attachWebViewClients(final WebView configured) {
+        if (configured.getContext() instanceof MutableContextWrapper) {
+            ((MutableContextWrapper) configured.getContext()).setBaseContext(this);
+        }
         configured.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -317,6 +328,21 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                if (view != phoneView || !isWebphone(Uri.parse(url))) return super.onJsConfirm(view, url, message, result);
+                if (view != webView || !appVisible || isFinishing()) {
+                    result.cancel();
+                    return true;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Ligação telefônica").setMessage(message)
+                    .setNegativeButton("Cancelar", (dialog, which) -> result.cancel())
+                    .setPositiveButton("Confirmar", (dialog, which) -> result.confirm())
+                    .setOnCancelListener(dialog -> result.cancel()).show();
+                return true;
+            }
+
+            @Override
             public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> {
                     Uri origin = request.getOrigin();
@@ -378,11 +404,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Não há aplicativo disponível para abrir este arquivo.", Toast.LENGTH_SHORT).show();
             }
         });
-
-        return configured;
     }
 
-    private static Uri pageUri(WebView view) {
+    static Uri pageUri(WebView view) {
         String url = view == null ? null : view.getUrl();
         return url == null ? Uri.EMPTY : Uri.parse(url);
     }
@@ -451,9 +475,13 @@ public class MainActivity extends Activity {
                         callerDirectory = WebphoneDirectory.parse(checkedPhoneSettings);
                         if (checkedPhoneSettings.optBoolean("webphoneDisponivel")) {
                             if (phoneView == null && appVisible) preparePhone();
-                            if (PortalNotifications.PHONE.equals(pendingSection)) openPhone();
+                            if (PortalNotifications.PHONE.equals(pendingSection) || (appVisible && restoreDialerOnResume)) {
+                                restoreDialerOnResume = false;
+                                openPhone();
+                            }
                         } else closePhone();
                     }
+                    keepBackgroundNotifications();
                     handlePortalSection();
                 }
                 if (portalUser > 0) handler.postDelayed(verifySession, 90000L);
@@ -463,7 +491,9 @@ public class MainActivity extends Activity {
 
     private void signOutNative() {
         if (portalUser > 0) InboxNotificationsWorker.signOut(this);
+        stopService(new Intent(this, WebphoneForegroundService.class));
         portalUser = 0;
+        restoreDialerOnResume = false;
         callerDirectory = Collections.emptyList();
         pendingSection = null;
         closePhone();
@@ -471,11 +501,19 @@ public class MainActivity extends Activity {
 
     private void preparePhone() {
         if (phoneView != null || portalView == null) return;
-        phoneView = createWebView();
+        phoneView = WebphoneForegroundService.takePhone(portalUser);
+        boolean reused = phoneView != null;
+        if (reused) attachWebViewClients(phoneView);
+        else phoneView = createWebView(true);
         phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(phoneView, 0, fillWindow());
-        openingWebphone = true;
-        phoneView.loadUrl(PortalRequest.ORIGIN + PORTAL_DIALER_PATH);
+        if (reused) {
+            phoneView.onResume();
+            handler.post(refreshWebphoneAudio);
+        } else {
+            openingWebphone = true;
+            phoneView.loadUrl(PortalRequest.ORIGIN + PORTAL_DIALER_PATH);
+        }
     }
 
     private void openPhone() {
@@ -486,6 +524,7 @@ public class MainActivity extends Activity {
         phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         phoneView.bringToFront();
         phoneView.requestFocus();
+        restoreDialerOnResume = false;
         pendingSection = null;
     }
 
@@ -501,10 +540,11 @@ public class MainActivity extends Activity {
 
     private void closePhone() {
         stopWebphoneAudio();
-        PortalNotifications.endCall(this);
+        if (phoneView != null) {
+            PortalNotifications.endCall(this);
+            WebphoneForegroundService.updateLine(false);
+        }
         clearCallScreen();
-        if (foregroundLine) stopService(new Intent(this, WebphoneForegroundService.class));
-        foregroundLine = false;
         openingWebphone = false;
         pendingAnswer = null;
         if (phoneView == null) return;
@@ -515,25 +555,37 @@ public class MainActivity extends Activity {
         old.destroy();
     }
 
-    private void keepLineAwake() {
-        if (!appVisible || foregroundLine || !PortalNotifications.permitted(this)) return;
-        Intent service = new Intent(this, WebphoneForegroundService.class);
+    private void keepBackgroundNotifications() {
+        if (!appVisible || portalUser <= 0 || WebphoneForegroundService.runningFor(portalUser)
+            || !PortalNotifications.permitted(this)) return;
+        Intent service = WebphoneForegroundService.forUser(this, portalUser);
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
             else startService(service);
-            foregroundLine = true;
         } catch (IllegalStateException | SecurityException ignored) {
-            // Alguns fabricantes podem impedir o início do serviço quando o app perde o foco.
+            // Uma nova tentativa é feita quando o app voltar à tela.
         }
+    }
+
+    private boolean retainPhone() {
+        if (phoneView == null || !WebphoneForegroundService.canRetain(portalUser, phoneView)) return false;
+        stopWebphoneAudio();
+        WebView retained = phoneView;
+        phoneView = null;
+        if (webView == retained) {
+            webView = portalView;
+            restoreDialerOnResume = true;
+        }
+        root.removeView(retained);
+        WebphoneForegroundService.retain(retained, callerDirectory, webphonePanel);
+        return true;
     }
 
     private void refreshWebphoneAudio() {
         WebView current = phoneView;
         if (isDestroyed() || !isWebphone(pageUri(current))) return;
         current.evaluateJavascript(
-            "location.origin === 'https://suite.uservoz.com.br' "
-            + "&& location.pathname === '/suite/softphone_web.php' "
-            + "&& window.rpAndroidDialerState ? window.rpAndroidDialerState() : null",
+            WebphoneForegroundService.READ_PHONE_STATE,
             state -> {
                 if (current != phoneView || isDestroyed() || !isWebphone(pageUri(current))) return;
                 updateDialerState(state);
@@ -547,22 +599,17 @@ public class MainActivity extends Activity {
         try {
             JSONObject status = new JSONObject(state);
             int route = status.optInt("route");
-            webphoneAudio.select(route >= 0 && route <= 2 ? route : 0);
-            if (status.optBoolean("online")) keepLineAwake();
+            phoneAudioRoute = route >= 0 && route <= 2 ? route : 0;
+            webphoneAudio.select(phoneAudioRoute);
+            WebphoneForegroundService.updateLine(status.optBoolean("online"));
+            PortalNotifications.applyDialerState(this, status, callerDirectory);
             if (status.optBoolean("ringing")) {
-                String caller = status.optString("caller");
-                WebphoneDirectory.Extension collaborator = WebphoneDirectory.findCaller(
-                    callerDirectory, caller, status.optString("callerExtension"));
-                PortalNotifications.incoming(this, caller, collaborator);
                 if (pendingAnswer != null && PortalNotifications.isRingingKey(pendingAnswer) && appVisible) {
                     pendingAnswer = null;
                     openPhone();
                     evaluateInDialer("window.rpAndroidAnswer?.();");
                 }
-            } else {
-                PortalNotifications.endCall(this);
-                clearCallScreen();
-            }
+            } else clearCallScreen();
             int action = status.optInt("action");
             if (webView != phoneView || ringingOnLockScreen) return;
             if (action == 1 && route == 0) pickPhoneContact();
@@ -573,11 +620,9 @@ public class MainActivity extends Activity {
 
     static void declineCurrentRamal() {
         MainActivity activity = currentActivity.get();
-        if (activity != null && !activity.isDestroyed()) {
-            activity.handler.post(() -> {
-                activity.evaluateInDialer("window.rpAndroidDecline?.();");
-            });
-        }
+        if (activity != null && !activity.isDestroyed() && activity.phoneView != null) {
+            activity.evaluateInDialer("window.rpAndroidDecline?.();");
+        } else WebphoneForegroundService.declineRetainedCall();
     }
 
     @Override
@@ -603,6 +648,7 @@ public class MainActivity extends Activity {
             }
             if (portalUser > 0 || phoneView != null) openPhone();
         } else {
+            restoreDialerOnResume = false;
             showPortal();
             handlePortalSection();
         }
@@ -637,8 +683,12 @@ public class MainActivity extends Activity {
     }
 
     private void evaluateInDialer(String command) {
-        if (!isWebphone(pageUri(phoneView))) return;
-        phoneView.evaluateJavascript(
+        evaluateInDialer(phoneView, command);
+    }
+
+    static void evaluateInDialer(WebView view, String command) {
+        if (!isWebphone(pageUri(view))) return;
+        view.evaluateJavascript(
             "if (location.origin === 'https://suite.uservoz.com.br' "
             + "&& location.pathname === '/suite/softphone_web.php') { " + command + " }",
             null);
@@ -740,6 +790,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopWebphoneAudio() {
+        phoneAudioRoute = 0;
         handler.removeCallbacks(refreshWebphoneAudio);
         if (webphoneAudio != null) webphoneAudio.release();
     }
@@ -754,7 +805,7 @@ public class MainActivity extends Activity {
             && host.equalsIgnoreCase(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443);
     }
 
-    private static boolean isWebphone(Uri uri) {
+    static boolean isWebphone(Uri uri) {
         return isHttpsHost(uri, WEBPHONE_HOST) && WEBPHONE_PATH.equals(uri.getPath());
     }
 
@@ -894,7 +945,14 @@ public class MainActivity extends Activity {
         appVisible = true;
         if (portalView != null) portalView.onResume();
         if (phoneView != null) phoneView.onResume();
-        if (portalUser > 0) InboxNotificationsWorker.refresh(this);
+        if (restoreDialerOnResume && WebphoneForegroundService.hasRetainedPhone(portalUser)) {
+            restoreDialerOnResume = false;
+            openPhone();
+        } else if (phoneView == null && WebphoneForegroundService.hasRetainedPhone(portalUser)) preparePhone();
+        if (portalUser > 0) {
+            keepBackgroundNotifications();
+            InboxNotificationsWorker.refresh(this);
+        }
         verifyPortalSession();
     }
 
@@ -906,11 +964,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        if (phoneAudioRoute == 0 && pendingContactPage == null && pendingMicrophoneRequest == null) retainPhone();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         handler.removeCallbacks(loadTimeout);
         handler.removeCallbacks(verifySession);
         if (currentActivity.get() == this) currentActivity = new WeakReference<>(null);
-        closePhone();
+        if (!retainPhone()) closePhone();
         directoryExecutor.shutdownNow();
         resetWebphoneDiagnostics();
         stopWebphoneAudio();

@@ -64,14 +64,38 @@ public final class InboxNotificationsWorker extends Worker {
         }
         if (!sessionCurrent(cookie)) return Result.success();
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (prefs.getLong("usuario", -1L) != owner) prefs.edit().clear().putLong("usuario", owner).apply();
+        prepareUser(prefs, owner);
         registerDevice(prefs, cookie, owner);
-        checkCount(context, prefs, cookie, PortalNotifications.CHAT, "chat-interno/nao-lidas", "total",
-            "Chat Interno", "Você recebeu uma nova mensagem.");
+        if (!WebphoneForegroundService.runningFor(owner)) {
+            try {
+                int unread = ((JSONObject) PortalRequest.json("chat-interno/nao-lidas", cookie, null)).getInt("total");
+                if (sessionCurrent(cookie) && !WebphoneForegroundService.runningFor(owner)) {
+                    updateChatCount(context, owner, unread);
+                }
+            } catch (Exception ignored) {
+                // A próxima verificação tenta novamente.
+            }
+        }
         checkCount(context, prefs, cookie, PortalNotifications.MAIL, "email-corporativo/notificacoes", "naoLidas",
             "E-mail corporativo", "Você recebeu um novo e-mail.");
         checkAttendance(context, prefs, cookie);
         return Result.success();
+    }
+
+    private static synchronized void prepareUser(SharedPreferences prefs, long owner) {
+        if (prefs.getLong("usuario", -1L) != owner) prefs.edit().clear().putLong("usuario", owner).apply();
+    }
+
+    static synchronized void updateChatCount(Context context, long owner, int current) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        prepareUser(prefs, owner);
+        String section = PortalNotifications.CHAT;
+        int previous = prefs.getInt(section + "-total", -1);
+        prefs.edit().putInt(section + "-total", current).apply();
+        long elapsedSincePush = System.currentTimeMillis() - prefs.getLong(section + "-push", 0L);
+        if (previous >= 0 && current > previous && elapsedSincePush >= 25000L) {
+            PortalNotifications.message(context, section, "Chat Interno", "Você recebeu uma nova mensagem.");
+        }
     }
 
     private void registerDevice(SharedPreferences prefs, String cookie, long owner) {
