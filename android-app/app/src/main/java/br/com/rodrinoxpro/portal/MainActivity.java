@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private String portalMenu;
     private String portalHome;
     private String portalAppearance;
+    private String devicePublicKey;
     private WebphoneAudioRoute webphoneAudio;
     private final ExecutorService directoryExecutor = Executors.newSingleThreadExecutor();
     private boolean directoryLoading;
@@ -165,7 +166,17 @@ public class MainActivity extends Activity {
             root.addView(portalView, fillWindow());
             handler.removeCallbacks(loadTimeout);
             handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
-            portalView.loadUrl(PORTAL_URL);
+            WebView initialView = portalView;
+            directoryExecutor.execute(() -> {
+                String cookie = CookieManager.getInstance().getCookie(PortalRequest.API);
+                if (cookie == null || cookie.isEmpty()) PortalDeviceSession.restore(cookie);
+                String publicKey = PortalDeviceSession.publicKey();
+                handler.post(() -> {
+                    if (portalView != initialView || isFinishing() || isDestroyed()) return;
+                    devicePublicKey = publicKey;
+                    initialView.loadUrl(PORTAL_URL);
+                });
+            });
         } catch (Throwable error) {
             showMessage("Falha ao iniciar o aplicativo: " + error.getClass().getSimpleName(), "Tentar novamente");
         }
@@ -188,7 +199,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 " + PortalDeviceSession.USER_AGENT);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -440,6 +451,11 @@ public class MainActivity extends Activity {
             handler.post(refreshWebphoneAudio);
         } else if (view == portalView && isHttpsHost(page, "rodrinoxpro.com.br")
             && page.getPath() != null && page.getPath().startsWith("/colaborador/")) {
+            if (devicePublicKey != null && isLoginPage(page)) {
+                view.evaluateJavascript("if (location.origin === 'https://rodrinoxpro.com.br' "
+                    + "&& /^\\/colaborador\\/(?:index\\.html)?$/.test(location.pathname)) "
+                    + "window.rpAndroidDeviceKey = " + JSONObject.quote(devicePublicKey), null);
+            }
             view.evaluateJavascript(PORTAL_DIALER_ENTRY, null);
             view.evaluateJavascript(portalMenu, null);
             view.evaluateJavascript(portalHome, null);
@@ -447,6 +463,10 @@ public class MainActivity extends Activity {
             handlePortalSection();
             verifyPortalSession();
         }
+    }
+
+    private static boolean isLoginPage(Uri page) {
+        return "/colaborador/".equals(page.getPath()) || "/colaborador/index.html".equals(page.getPath());
     }
 
     private void verifyPortalSession() {
@@ -465,7 +485,18 @@ public class MainActivity extends Activity {
                 owner = ((JSONObject) PortalRequest.json("eu", cookie, null)).getLong("id");
                 phoneSettings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
             } catch (IOException error) {
-                if ("Portal respondeu 401".equals(error.getMessage())) owner = 0;
+                if ("Portal respondeu 401".equals(error.getMessage())) {
+                    owner = 0;
+                    if (PortalDeviceSession.restore(cookie)) {
+                        handler.post(() -> {
+                            sessionCheck = false;
+                            if (isFinishing() || isDestroyed() || portalView == null) return;
+                            if (isLoginPage(pageUri(portalView))) portalView.reload();
+                            else verifyPortalSession();
+                        });
+                        return;
+                    }
+                }
             } catch (Exception ignored) {}
             final long checkedUser = owner;
             final JSONObject checkedPhoneSettings = phoneSettings;
