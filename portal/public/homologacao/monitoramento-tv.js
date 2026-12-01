@@ -65,7 +65,7 @@ async function refreshStockAvailability(){
  const stock=$("stock");
  if(stock&&Number.isSafeInteger(d.positivos)&&Number.isSafeInteger(d.conhecidos)&&d.positivos>=0&&d.conhecidos>=d.positivos){
  stock.replaceChildren();
- for(const [name,count] of [["Produtos com saldo informado",d.conhecidos],["Com saldo positivo",d.positivos],["Com saldo zero ou negativo",d.conhecidos-d.positivos]]){
+ for(const [name,count] of [["Produtos com saldo informado",d.conhecidos],["Com saldo positivo",d.positivos],...(Number.isSafeInteger(d.zerados)&&Number.isSafeInteger(d.negativos)&&d.zerados>=0&&d.negativos>=0&&d.zerados+d.negativos===d.conhecidos-d.positivos?[["Com saldo zerado",d.zerados],["Com saldo negativo",d.negativos]]:[["Com saldo zero ou negativo",d.conhecidos-d.positivos]])]){
  const row=document.createElement("div");row.className="row";const label=document.createElement("span"),value=document.createElement("b");label.textContent=name;value.textContent=count.toLocaleString("pt-BR");row.append(label,value);stock.append(row);
  }
  const note=document.createElement("small");note.textContent="Fonte: Bling · produtos com saldo conhecido";stock.append(note);
