@@ -72,6 +72,7 @@ export async function enviarPush(usuarioId,payload) {
       body:JSON.stringify({message:{token:device.token,data:{
         type:String(payload.type||"message"),title:String(payload.title||"Rodrinox Pro").slice(0,100),
         body:String(payload.body||"Nova atividade").slice(0,200),
+        ...(payload.pedidoId ? {pedidoId:String(payload.pedidoId)} : {}),
         ...(payload.callId?{callId:String(payload.callId)}:{})
       },android:{priority:"high"}}})
     });

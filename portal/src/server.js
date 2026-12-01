@@ -1,3 +1,5 @@
+import centralPedidosRouter from "./central-pedidos.js";
+import { iniciarPedidosWorker } from "./central-pedidos-import.js";
 import admissaoPublicaRouter from "./admissao-publica.js";
 import monitoramentoRouter from "./monitoramento.js";
 import { ensureAuthSchema } from "./auth-schema.js";
@@ -727,6 +729,7 @@ r.get("/api/atendimento/diagnostico", exigir("painel"), wrap(async (req,res)=>{
 
 // Permissões de navegação: sessões reais e alterações exclusivas do administrador.
 r.use("/api/menu", menuPermissoesRouter);
+r.use("/api/central-pedidos/:ambiente", centralPedidosRouter);
 r.use("/api/monitoramento", monitoramentoRouter);
 r.use("/api/rh", rhRouter);
 r.use("/api/prontuarios", prontuariosRouter);
@@ -1171,4 +1174,5 @@ app.get(`${BASE}/health`, (_req, res) => {
 });
 
 app.use(BASE, r);
+iniciarPedidosWorker();
 export default app;

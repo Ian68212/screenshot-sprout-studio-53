@@ -96,6 +96,25 @@ async function refreshSalesOrders(){
 }
 refreshSalesOrders();setInterval(refreshSalesOrders,300000);
 
+let pedidosCentral;
+async function refreshCentralPedidos() {
+ const mode = new URLSearchParams(location.search).get("pedidosModo")
+   || (location.pathname.includes("/oficial") ? "oficial" : "homologacao");
+ const external = $("external");
+ if (external) external.href = "./monitoramento-tv.html?pedidosModo=" + encodeURIComponent(mode);
+ try {
+  const response = await fetch("/colaborador/api/monitoramento/central-pedidos?modo=" + encodeURIComponent(mode), {
+   credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(10000),
+  });
+  if (response.status === 404 || response.status === 403) pedidosCentral = null;
+  else if (response.ok) pedidosCentral = await response.json();
+  else if (pedidosCentral) pedidosCentral = {};
+ } catch { if (pedidosCentral) pedidosCentral = {}; }
+ refreshActivitySummary();
+}
+refreshCentralPedidos();
+setInterval(refreshCentralPedidos,60000);
+
 function refreshActivitySummary(){
  const section=document.querySelector(".main>section:nth-child(7)");
  if(!section)return;
@@ -109,6 +128,15 @@ function refreshActivitySummary(){
  const number=document.createElement("b");number.textContent=value+(card?.querySelectorAll("small")[1]?.textContent.startsWith("Anterior")?" · anterior":"");
  row.append(name,number);fragment.append(row);
  });
+ if(pedidosCentral){
+  const rows = {hoje:"Pedidos de clientes hoje",mes:"Pedidos de clientes no mês",pendentes:"Pedidos aguardando análise",producao:"Pedidos encaminhados à produção"};
+  for(const [key,label] of Object.entries(rows)){
+   const row=document.createElement("div");row.className="line";
+   const name=document.createElement("span");name.textContent=label;
+   const value=document.createElement("b");value.textContent=pedidosCentral[key]?.toLocaleString("pt-BR") ?? "—";
+   row.append(name,value);fragment.append(row);
+  }
+ }
  let content=section.querySelector("[data-activity-summary]");
  if(!content){section.querySelector("small")?.remove();content=document.createElement("div");content.dataset.activitySummary="1";section.append(content);}
  content.replaceChildren(fragment);

@@ -63,6 +63,21 @@ public class MainActivity extends Activity {
         requestNotificationPermission();
     }
 
+    private String portalEntryUrl(Intent intent) {
+        String order = intent == null ? null : intent.getStringExtra("pedidoId");
+        return order != null && order.matches("[1-9][0-9]{0,15}")
+            ? PORTAL_URL + "?pedido=" + order : PORTAL_URL;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (webView != null && !PORTAL_URL.equals(portalEntryUrl(intent))) {
+            webView.loadUrl(portalEntryUrl(intent));
+        }
+    }
+
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33
             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -245,7 +260,7 @@ public class MainActivity extends Activity {
 
             handler.removeCallbacks(loadTimeout);
             handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
-            webView.loadUrl(PORTAL_URL);
+            webView.loadUrl(portalEntryUrl(getIntent()));
         } catch (Throwable error) {
             showMessage("Falha ao iniciar o aplicativo: " + error.getClass().getSimpleName()
                 + (error.getMessage() == null ? "" : " — " + error.getMessage()), "Tentar novamente");

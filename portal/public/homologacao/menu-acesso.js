@@ -1,6 +1,6 @@
 "use strict";
 window.aplicarPermissoesMenu=async function(){
-  const buttons=[...document.querySelectorAll("#menu button[data-tab]")];
+  const buttons=[...document.querySelectorAll("#menu button[data-tab]:not(#cp-nav)")];
   // Enquanto a consulta não terminar, não expor links que possam ter sido ocultados.
   buttons.filter(b=>b.dataset.tab!=="inicio").forEach(b=>b.hidden=true);
   try{

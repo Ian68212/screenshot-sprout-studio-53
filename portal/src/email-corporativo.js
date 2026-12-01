@@ -89,6 +89,14 @@ function imap(c) {
   return client;
 }
 
+export async function abrirImapCompartilhado(endereco) {
+  await schema();
+  const [box] = await q("SELECT * FROM email_caixas WHERE ativo=1 AND endereco=? AND tipo='compartilhada'", [endereco]);
+  const senha = process.env.CENTRAL_PEDIDOS_IMAP_PASSWORD || (box?.cred_enc ? decrypt(box) : null);
+  if (!senha) throw Object.assign(new Error("Caixa compartilhada sem credencial configurada"), { code: "CAIXA_SEM_CREDENCIAL" });
+  return imap({ endereco, senha });
+}
+
 const IMAP_ERROS_TEMPORARIOS = new Set([
   "NoConnection", "EConnectionClosed", "ETIMEOUT", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED",
   "EPIPE", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "GREETING_TIMEOUT", "CONNECT_TIMEOUT",

@@ -1,7 +1,8 @@
+import { pedidoModuleKeys } from "./central-pedidos-config.js";
 import { q } from "./db.js";
 
 export const MODULE_LEVELS = Object.freeze(["none","colaborador","admin"]);
-export const MODULE_KEYS = Object.freeze(["inicio","monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
+export const MODULE_KEYS = Object.freeze(["inicio",...pedidoModuleKeys,"monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
 let ready;
 export function ensureModuleAccess(){
  if(!ready)ready=q(`CREATE TABLE IF NOT EXISTS usuario_acesso_modulo (
