@@ -152,6 +152,20 @@ router.get("/:id/exportacao.pdf",admin,wrap(async(req,res)=>{
 }));
 let admissionSchema;
 function initAdmissions(){return admissionSchema??=q("CREATE TABLE IF NOT EXISTS rp_admissoes_digitais (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(150) NOT NULL,email VARCHAR(254) NOT NULL,telefone VARCHAR(30) NOT NULL,setor VARCHAR(100) NOT NULL,cargo VARCHAR(100) NOT NULL,estado VARCHAR(30) NOT NULL DEFAULT 'pre_cadastro',revisao INT UNSIGNED NOT NULL DEFAULT 1,autor_id INT NOT NULL,criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX(estado,id))").catch(e=>{admissionSchema=null;throw e;});}
+let inviteSchema;
+function initInvites(){return inviteSchema??=q("CREATE TABLE IF NOT EXISTS rp_admissao_convites (admissao_id BIGINT UNSIGNED PRIMARY KEY,token_hash CHAR(64) NOT NULL UNIQUE,expira_em DATETIME NOT NULL,revogado_em DATETIME NULL,usado_em DATETIME NULL,autor_id INT NOT NULL)").catch(e=>{inviteSchema=null;throw e;});}
+router.post("/admissoes/:id/convite",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ await initAdmissions();await initInvites();
+ const token=crypto.randomBytes(32).toString("base64url"),hash=crypto.createHash("sha256").update(token).digest("hex");
+ const result=await transaction(async run=>{const [row]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(!["pre_cadastro","em_documentacao"].includes(row.estado))return 409;
+ await run("INSERT INTO rp_admissao_convites(admissao_id,token_hash,expira_em,autor_id) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 72 HOUR),?) ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expira_em=VALUES(expira_em),autor_id=VALUES(autor_id),revogado_em=NULL,usado_em=NULL",[id,hash,req.usuario.id]);await auditar(req.usuario.id,"admissao_convite_gerado",id,req.ip,run);return 200;});
+ if(result!==200)return res.sendStatus(result);res.json({token,validade_horas:72});
+}));
+router.delete("/admissoes/:id/convite",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);await initInvites();
+ await transaction(async run=>{await run("UPDATE rp_admissao_convites SET revogado_em=NOW() WHERE admissao_id=? AND revogado_em IS NULL",[id]);await auditar(req.usuario.id,"admissao_convite_revogado",id,req.ip,run);});res.json({ok:true});
+}));
 router.get("/admissoes",admin,wrap(async(req,res)=>{
  await initAdmissions();const page=Number(req.query.pagina||1);if(!Number.isInteger(page)||page<1||page>10000)return res.sendStatus(400);
  const rows=await q("SELECT id,nome,email,telefone,setor,cargo,estado,revisao,criado_em,atualizado_em FROM rp_admissoes_digitais ORDER BY id DESC LIMIT 51 OFFSET "+((page-1)*50));
