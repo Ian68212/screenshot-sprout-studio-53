@@ -46,6 +46,21 @@ router.get("/:id/integracoes",wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_integracoes",id,req.ip);
  res.json({contratos,rh});
 }));
+router.get("/:id/sst",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ const exists=async names=>{for(const name of names)if(!(await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?",[name])).length)return false;return true;};
+ const documentos=await exists(["sst_documentos","sst_assinaturas"])?await q("SELECT d.id,d.titulo,d.categoria,d.criado_em,a.assinado_em FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? ORDER BY d.id DESC",[id]):null;
+ const treinamentos=await exists(["sst_treinamentos","sst_treinamento_convites","sst_treinamento_respostas"])?await q("SELECT t.id,t.titulo,t.inicio,t.local,r.status,r.atualizado_em FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id LEFT JOIN sst_treinamento_respostas r ON r.treinamento_id=t.id AND r.usuario_id=c.usuario_id WHERE c.usuario_id=? AND t.excluido_em IS NULL ORDER BY t.inicio DESC",[id]):null;
+ let cursos=null;
+ if(await exists(["academy_cursos","academy_matriculas","academy_progresso"])){
+ const rows=await q("SELECT c.id,c.titulo,c.area,c.conteudo,m.criado_em FROM academy_cursos c JOIN academy_matriculas m ON m.curso_id=c.id WHERE m.usuario_id=? AND c.estado='publicado'",[id]);
+ const progress=await q("SELECT curso_id,etapa,concluido_em FROM academy_progresso WHERE usuario_id=?",[id]);
+ cursos=rows.map(({conteudo,...c})=>{const data=typeof conteudo==="string"?JSON.parse(conteudo):conteudo;const total=data.modulos?.length||0;const etapas=progress.filter(p=>String(p.curso_id)===String(c.id)&&Number.isInteger(Number(p.etapa))&&Number(p.etapa)>=0&&Number(p.etapa)<total).length;return {...c,total,etapas,status:total&&etapas>=total?"Concluído":etapas?"Em andamento":"Pendente"};});
+ }
+ await auditar(req.usuario.id,"prontuario_sst_visualizado",id,req.ip);
+ res.json({documentos,treinamentos,cursos});
+}));
 router.get("/:id",wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
  const [u]=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios WHERE id=?",[req.params.id]);if(!u)return res.sendStatus(404);
