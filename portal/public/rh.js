@@ -173,7 +173,7 @@
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
+    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
@@ -193,7 +193,7 @@
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<div class="rh-grid">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" data-rh-do="nova" data-rh-subject="${key}">${icon(key)}${label}</button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : "nova"}" data-rh-subject="${key}">${icon(key === "cadastro" ? "documento" : key)}${label}</button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         <div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
@@ -379,6 +379,24 @@
       return form;
     }
 
+    async function abrirCadastro() {
+      try {
+        const data = await api("/meu-cadastro");
+        if (!ativo()) return;
+        const fields = [["nome_social","Nome social",150],["cep","CEP",10],["logradouro","Logradouro",200],["numero","Número",20],["complemento","Complemento",100],["bairro","Bairro",100],["cidade","Cidade",100],["uf","UF",2],["celular","Celular",30],["email_pessoal","E-mail pessoal",254]];
+        const form = modal("Meu cadastro", `<p><strong>${escape(data.nome)}</strong><br>${escape(data.email_corporativo||"")}</p><p>Altere somente os campos que precisam de correção. O RH analisará a solicitação antes de atualizar seu cadastro oficial.</p>
+          <div class="rh-form-fields">${fields.map(([key,label,max])=>`<label>${label}<input name="${key}" maxlength="${max}" value="${escape(data.dados[key]||"")}" ${key==="email_pessoal"?'type="email"':""}></label>`).join("")}</div>${fileInput(false)}`, "Enviar alterações ao RH", async body => {
+          const changes=fields.filter(([key])=>String(body.get(key)||"").trim()!==String(data.dados[key]||"").trim()).map(([key,label])=>label+": "+(data.dados[key]||"(não informado)")+" → "+(String(body.get(key)||"").trim()||"(remover)"));
+          if(!changes.length)throw Error("Nenhuma alteração informada.");
+          const mensagem="Solicitação de atualização cadastral:\\n"+changes.join("\\n");
+          if(mensagem.length>2000)throw Error("Envie menos alterações por solicitação.");
+          const payload=new FormData();payload.set("assunto","cadastro");payload.set("chave",body.get("chave"));payload.set("mensagem",mensagem);const arquivo=body.get("arquivo");if(arquivo?.size)payload.set("arquivo",arquivo);
+          const novo=await api("/solicitacoes",payload);
+          return ()=>{mensagemNaTela("Solicitação "+novo.protocolo+" enviada. "+statusEnviado+" pelo RH.");pagina=1;carregarLista();abrirPedido(novo.id);verificarAvisos();};
+        });
+      } catch(error){mensagemNaTela(error.message);}
+    }
+
     function novoPedido(assuntoInicial) {
       const form = modal("Nova solicitação", `
         <label>Assunto <select name="assunto">${options(Object.entries(assuntos))}</select></label>
@@ -513,6 +531,7 @@
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
       if (rhDo === "nova") novoPedido(rhSubject);
+      if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
       if (rhDo === "pendentes") {
         trocarVisao("equipe", !somentePendentes);
