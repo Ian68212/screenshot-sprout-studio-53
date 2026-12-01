@@ -308,6 +308,23 @@ function guardBlingResourceForProduction(req,res,next){
  if(!permission)return res.sendStatus(403);
  return guardBling(permission)(req,res,next);
 }
+blingRouter.get("/monitoramento/estoque",(req,res,next)=>guardBling(blingResourcePermission("estoques"))(req,res,next),wrap(async(req,res)=>{
+ const {resolve}=await import("./menu-permissoes.js");
+ const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+ if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
+ if(!configured())return res.sendStatus(503);
+ const key="monitoramento:estoque:v1";const stored=await readStored(key);if(stored)return res.json(stored);
+ const seen=new Set();let positivos=0,conhecidos=0;
+ for(let page=1;page<=20;page++){
+ const products=await listPayload("produtos?"+new URLSearchParams({pagina:String(page),limite:"100"}),res);if(!products)return;
+ const ids=products.map(p=>String(p.id)).filter(id=>/^\d{1,18}$/.test(id));
+ if(ids.length!==products.length)return res.sendStatus(502);
+ if(ids.length){const params=new URLSearchParams();ids.forEach(id=>params.append("idsProdutos[]",id));const balances=await listPayload("estoques/saldos?"+params,res);if(!balances)return;
+ for(const row of balances){const id=String(row.produto?.id);if(!ids.includes(id)||seen.has(id))continue;seen.add(id);const raw=row.saldoFisicoTotal;if(raw==null||raw==="")continue;const n=Number(raw);if(!Number.isFinite(n))continue;conhecidos++;if(n>0)positivos++;}}
+ if(products.length<100){const result={positivos,conhecidos,percentual:conhecidos?Math.round(100*positivos/conhecidos):null};await saveStored(key,result,300);return res.json(result);}
+ }
+ return res.status(422).json({erro:"Consulta de estoque incompleta"});
+}));
 blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  if(!configured())return res.status(503).json({erro:"Configuração incompleta."});
  if(!Object.hasOwn(resources,req.params.resource))return res.sendStatus(404);
