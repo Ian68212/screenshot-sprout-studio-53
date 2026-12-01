@@ -8,11 +8,25 @@ const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*102
 const categories=["Administração","Financeiro","RH","PCP","Compras","Almoxarifado","Produção","Qualidade","Segurança do Trabalho","Treinamentos","Tarefas","Chat Interno","Midias do site","Curriculos","Documentos","Outros"];
 router.use(exigir("admin.usuarios"));
 const wrap=fn=>async(req,res,next)=>{try{await fn(req,res)}catch(e){next(e)}};
+// Arquivos do prontuário devem ser acessados exclusivamente pelo módulo RH.
+const pastaReservada="RH - Prontuarios Privados";
+async function reservado(f){
+ if(f.name===pastaReservada)return true;
+ const seen=new Set();
+ const pending=[...(f.parents||[])];
+ while(pending.length){
+  const id=pending.pop();if(seen.has(id))continue;seen.add(id);
+  const parent=await managedDriveFile(id);
+  if(parent.name===pastaReservada)return true;
+  pending.push(...(parent.parents||[]));
+ }
+ return false;
+}
 router.get("/listar",wrap(async(req,res)=>{
  const token=String(req.query.pageToken||"");
  if(token.length>500)return res.status(400).json({erro:"Página inválida"});
  const data=await listManagedDriveFiles(token||undefined);
- const files=data.files||[];
+ const files=(await Promise.all((data.files||[]).map(async f=>await reservado(f)?null:f))).filter(Boolean);
  const ids=files.filter(f=>f.mimeType!=="application/vnd.google-apps.folder").map(f=>f.id);
  let chat=[];
  if(ids.length){
@@ -38,6 +52,7 @@ router.post("/adicionar",upload.single("arquivo"),wrap(async(req,res)=>{
 }));
 router.get("/baixar/:id",wrap(async(req,res)=>{
  const f=await managedDriveFile(req.params.id);
+ if(await reservado(f))return res.status(403).json({erro:"Arquivo restrito ao prontuário do RH"});
  if(f.trashed||f.mimeType==="application/vnd.google-apps.folder")return res.status(404).json({erro:"Arquivo não disponível"});
  res.set("Cache-Control","private, no-store");
  res.set("Content-Type",f.mimeType||"application/octet-stream");
@@ -47,6 +62,7 @@ router.get("/baixar/:id",wrap(async(req,res)=>{
 }));
 router.post("/lixeira/:id",wrap(async(req,res)=>{
  const f=await managedDriveFile(req.params.id);
+ if(await reservado(f))return res.status(403).json({erro:"Arquivo restrito ao prontuário do RH"});
  if(f.trashed)return res.status(404).json({erro:"Arquivo já está na lixeira"});
  if(f.mimeType==="application/vnd.google-apps.folder")return res.status(400).json({erro:"Exclusão de pastas não disponível"});
  const [site]=await q("SELECT id FROM site_midias WHERE caminho=? LIMIT 1",["gdrive:"+f.id]).catch(()=>[]);
