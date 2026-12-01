@@ -5,7 +5,11 @@ const erro = document.getElementById("erro");
 const submit = document.getElementById("submit");
 const toggle = document.getElementById("toggle-password");
 
-const destino = (usuario) => usuario?.perfil === "admin" ? "/colaborador/painel/oficial/" : "/colaborador/oficial/";
+const destino = (usuario) => {
+  const painel = usuario?.perfil === "admin" ? "/colaborador/painel/oficial/" : "/colaborador/oficial/";
+  const pedido = new URLSearchParams(location.search).get("pedido");
+  return /^[1-9]\d{0,15}$/.test(pedido || "") ? painel + "?pedido=" + pedido : painel;
+};
 const dialog = document.getElementById("password-dialog");
 const troca = document.getElementById("change-password");
 const erroSenha = document.getElementById("password-error");

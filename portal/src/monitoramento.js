@@ -1,7 +1,10 @@
+import { pedidoMode } from "./central-pedidos-access.js";
+import { statsPedidos } from "./central-pedidos.js";
+import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { Router } from "express";
 import { exigir } from "./auth.js";
 import { q } from "./db.js";
-import { resolve } from "./menu-permissoes.js";
+import { podeAcessarMenu, resolve } from "./menu-permissoes.js";
 const router=Router();
 const cache=new Map(), pending=new Map();
 async function cached(key,ttl,load){
@@ -34,4 +37,15 @@ router.get("/projetos",exigir("painel"),async(req,res,next)=>{try{
  const done=tasks.filter(t=>t.status==="concluida").length;
  res.set("Cache-Control","no-store").json({projetos:ids.size,tarefas:tasks.length,concluidas:done,progresso:tasks.length?Math.round(done/tasks.length*100):null});
 }catch(e){next(e)}});
+router.get("/central-pedidos", exigir("painel"), async (req, res, next) => {
+  try {
+    if (req.query.modo !== pedidoMode()) return res.sendStatus(404);
+    if (!await podeAcessarMenu(req.usuario, "monitoramento")) return res.sendStatus(403);
+    await ensurePedidosSchema();
+    const { hoje, mes, novo, pcp, producao, expedicao } = await statsPedidos(req.usuario.id);
+    res.set("Cache-Control", "no-store").json({
+      hoje, mes, pendentes: novo, producao: pcp + producao + expedicao,
+    });
+  } catch (error) { next(error); }
+});
 export default router;

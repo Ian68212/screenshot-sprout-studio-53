@@ -95,9 +95,12 @@ tasksRouter.delete("/projects/:id",wrap(async(req,res)=>{
 }));
 
 /* Shared state for the approved full Tasks interface. Starts empty; never imports browser demos. */
-tasksRouter.get("/board",wrap(async(req,res)=>{
+export async function ensureTaskBoard(){
  await q("CREATE TABLE IF NOT EXISTS rp_task_board (id INT PRIMARY KEY, revision BIGINT NOT NULL DEFAULT 0, state_json LONGTEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
  await q("INSERT IGNORE INTO rp_task_board(id,revision,state_json) VALUES (1,0,'{\"projects\":[],\"tasks\":[],\"trash\":[]}')");
+}
+tasksRouter.get("/board",wrap(async(req,res)=>{
+ await ensureTaskBoard();
  const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  res.setHeader("Cache-Control","no-store");
  const policy=await taskPolicy(req.usuario);

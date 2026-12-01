@@ -155,7 +155,7 @@ async function openModuleLevels(){
    loaded=data;
    for(const key of data.modulos){
     const row=document.createElement("label");row.className="mp-item";
-    const name=document.createElement("span");name.textContent=names[key]||key;
+    const name=document.createElement("span");name.textContent=data.rotulos?.[key]||names[key]||key;
     const select=document.createElement("select");select.dataset.module=key;
     const locked=data.perfil==="admin"||data.protegidos.includes(key);
     const choices=locked?[["admin",data.perfil==="admin"?"Administrador geral":"Reservado ao administrador geral"]]:[["","Manter acesso atual"],["none","Sem acesso"],["colaborador","Colaborador"],["admin","Administrador"]];

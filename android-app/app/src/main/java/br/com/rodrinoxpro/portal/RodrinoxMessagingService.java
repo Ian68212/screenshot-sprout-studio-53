@@ -40,7 +40,14 @@ public class RodrinoxMessagingService extends FirebaseMessagingService {
         }
         Intent intent = new Intent(this, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pending = PendingIntent.getActivity(this, 0, intent,
+        String orderId = "central_pedidos".equals(data.get("type")) ? data.get("pedidoId") : null;
+        int requestId = 0;
+        if (orderId != null && orderId.matches("[1-9][0-9]{0,15}")) {
+            intent.putExtra("pedidoId", orderId);
+            intent.setData(android.net.Uri.parse("https://rodrinoxpro.com.br/colaborador/?pedido=" + orderId));
+            requestId = orderId.hashCode();
+        }
+        PendingIntent pending = PendingIntent.getActivity(this, requestId, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, channel) : new Notification.Builder(this);
@@ -48,6 +55,7 @@ public class RodrinoxMessagingService extends FirebaseMessagingService {
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setAutoCancel(true).setContentIntent(pending);
         if (Build.VERSION.SDK_INT < 26) builder.setDefaults(Notification.DEFAULT_ALL);
-        manager.notify((int)(System.currentTimeMillis() % Integer.MAX_VALUE), builder.build());
+        if (requestId == 0) manager.notify((int)(System.currentTimeMillis() % Integer.MAX_VALUE), builder.build());
+        else manager.notify("pedido:" + orderId, requestId, builder.build());
     }
 }

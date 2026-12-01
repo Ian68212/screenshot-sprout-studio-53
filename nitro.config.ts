@@ -14,6 +14,7 @@ export default defineConfig({
     },
   ],
   serverDir: "./server",
+  plugins: ["./portal/src/central-pedidos-worker.js"],
 
   // O Portal do Colaborador é um handler Node/Express, não um handler H3.
   // Registrar explicitamente como format "node" preserva req/res originais

@@ -1,0 +1,441 @@
+(() => {
+  "use strict";
+  const nav = document.getElementById("cp-nav");
+  if (!nav) return;
+  const mode = location.pathname.includes("/oficial") ? "oficial" : "homologacao";
+  const apiBase = "/colaborador/api/central-pedidos/" + mode;
+  const statusNames = {
+    novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", pcp: "Encaminhado ao PCP",
+    producao: "Em produção", expedicao: "Aguardando expedição", concluido: "Concluído", cancelado: "Cancelado",
+  };
+  const typeNames = { fabricacao: "Fabricação", manutencao: "Manutenção", avaliacao: "Avaliação técnica", assistencia: "Assistência", outros: "Outros serviços" };
+  const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
+    atrasados: "Atrasados", ...statusNames };
+  const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
+    responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
+  const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
+    encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
+  const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  const show = value => escape(value ?? "—");
+  const stamp = value => value ? new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short",
+  }).format(new Date(value)) : "—";
+  const day = value => value ? value.split("-").reverse().join("/") : "—";
+  const money = (value, currency) => value == null ? "—" : Number(value).toLocaleString("pt-BR", { style: "currency", currency, maximumFractionDigits: 6 });
+  const qty = value => value == null ? "—" : Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 6 });
+  const select = (name, label, values, current, emptyLabel) => `<label>${label}<select name="${name}">${emptyLabel ? `<option value="">${emptyLabel}</option>` : ""}
+    ${Object.entries(values).map(([key, value]) => `<option value="${escape(key)}"${String(current) === key ? " selected" : ""}>${escape(value)}</option>`).join("")}
+    </select></label>`;
+  const title = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const attachment = (path, label, preview) => `<li><strong>${show(label)}</strong><div class="cp-actions">
+    ${preview ? `<a href="${path}?ver=1" target="_blank" rel="noopener">Visualizar TXT</a>` : ""}
+    <a href="${path}" download>Baixar</a></div></li>`;
+  let summary, activeRoot, navRequest;
+  let state = new URLSearchParams();
+  let newestList = 0;
+
+  async function api(path, method = "GET", body) {
+    const multipart = body instanceof FormData;
+    const response = await fetch(apiBase + path, {
+      method, credentials: "same-origin", cache: "no-store",
+      headers: { Accept: "application/json", "X-Portal": "1", ...(body && !multipart ? { "Content-Type": "application/json" } : {}) },
+      body: multipart ? body : body ? JSON.stringify(body) : undefined,
+    });
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(data.erro || "Não foi possível acessar a Central de Pedidos."), { status: response.status });
+    return data;
+  }
+
+  function navigateOrder(id) {
+    if (!id || nav.hidden) return;
+    navRequest = String(id);
+    window.dispatchEvent(new Event("rp-pedidos-open"));
+  }
+
+  function publishAlerts() {
+    const area = document.querySelector("#rp-mobile-notifications");
+    if (!area) return;
+    area.closest(".top")?.classList.toggle("cp-notifications-enabled", Boolean(summary?.permissions.notificacoes));
+    area.querySelector(".cp-alerts")?.remove();
+    if (summary?.permissions.notificacoes && summary.avisos.length) {
+      const group = document.createElement("div");
+      group.className = "cp-alerts";
+      const label = document.createElement("strong");
+      label.textContent = "Central de Pedidos";
+      group.append(label);
+      for (const order of summary.avisos) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${order.cliente} · ${order.restaurante} · #${order.numero} · ${(order.descricao || "Novo pedido").slice(0, 85)}`;
+        button.onclick = () => {
+          area.classList.remove("open");
+          document.querySelector("#rp-mobile-bell")?.setAttribute("aria-expanded", "false");
+          navigateOrder(order.id);
+        };
+        group.append(button);
+      }
+      area.append(group);
+    }
+    window.dispatchEvent(new CustomEvent("rp-notification-state", { detail: { source: "pedidos", count: summary?.totalAvisos || 0 } }));
+  }
+
+  async function refreshSummary() {
+    try {
+      summary = await api("/resumo");
+      nav.hidden = false;
+      const counter = nav.querySelector(".cp-count");
+      counter.hidden = !summary.counts.nao_vistos;
+      counter.textContent = summary.counts.nao_vistos > 99 ? "99+" : summary.counts.nao_vistos;
+      publishAlerts();
+      if (activeRoot?.isConnected && !activeRoot.closest("[hidden]")) drawMetrics(activeRoot);
+      return summary;
+    } catch (error) {
+      if ([401, 403, 404].includes(error.status)) {
+        summary = null;
+        nav.hidden = true;
+        publishAlerts();
+      }
+      return null;
+    }
+  }
+
+  function drawMetrics(root) {
+    const cards = root.querySelector(".cp-metrics");
+    if (!cards || !summary) return;
+    for (const button of cards.querySelectorAll("button")) {
+      const key = button.dataset.metric;
+      button.querySelector("strong").textContent = summary.counts[key] ?? "—";
+    }
+  }
+
+  function paramsFromForm(form) {
+    return new URLSearchParams([...new FormData(form)].filter(([, value]) => value));
+  }
+
+  function syncForm(form, params) {
+    for (const field of form.elements) if (field.name) field.value = params.get(field.name) || "";
+  }
+
+  function applyMetric(root, metric) {
+    if (!summary) return;
+    const now = summary.counts.data;
+    state = new URLSearchParams();
+    if (["hoje", "mes", "ano"].includes(metric)) {
+      const start = { hoje: now, mes: now.slice(0, 8) + "01", ano: now.slice(0, 4) + "-01-01" };
+      state.set("inicio", start[metric]);
+      state.set("fim", now);
+    } else if (metric === "nao_vistos") state.set("visualizacao", "minha");
+    else if (metric === "atrasados") state.set("atrasados", "1");
+    else state.set("status", metric);
+    syncForm(root.querySelector("form"), state);
+    root.querySelectorAll("[data-metric]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.metric === metric)));
+    loadList(root);
+  }
+
+  async function loadList(root) {
+    const token = ++newestList;
+    const list = root.querySelector(".cp-results");
+    const exporter = root.querySelector(".cp-export");
+    if (exporter) exporter.href = apiBase + "/exportar?" + state;
+    list.textContent = "Carregando pedidos…";
+    try {
+      const { rows, total, page } = await api("/pedidos?" + state);
+      if (token !== newestList || !root.isConnected) return;
+      list.innerHTML = rows.length ? `<div class="cp-table"><table><thead><tr><th>Pedido e descrição</th><th>Restaurante</th><th>Recebimento</th><th>Status</th><th>Responsável interno</th></tr></thead><tbody>
+        ${rows.map(order => `<tr><td><button type="button" class="cp-link" data-order="${order.id}">#${show(order.numero)}</button>
+          ${order.nao_visto ? '<span class="cp-unread">Ainda não vi</span>' : ""}${order.nunca_visto ? '<span class="cp-unread">Ninguém abriu</span>' : ""}
+          <small>${show(order.cliente)}</small><span>${show(order.descricao)}</span></td>
+          <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
+          <td>${stamp(order.recebido_em)}</td><td><span class="cp-status" data-status="${escape(order.status)}">${show(statusNames[order.status])}</span></td>
+          <td>${show(order.responsavel_interno)}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>';
+      if (total > 40) list.insertAdjacentHTML("beforeend", `<div class="cp-pagination"><button type="button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>Anterior</button>
+        <span>Página ${page} de ${Math.ceil(total / 40)}</span><button type="button" data-page="${page + 1}" ${page * 40 >= total ? "disabled" : ""}>Próxima</button></div>`);
+    } catch (error) {
+      if (token === newestList) list.textContent = error.message;
+    }
+  }
+
+  function itemsTable(items) {
+    return `<div class="cp-table"><table><thead><tr><th>Código</th><th>Descrição e observação</th><th>Quantidade</th><th>Unitário (R$)</th><th>Unitário (US$)</th><th>Responsável</th><th>OC</th></tr></thead>
+      <tbody>${items.map(item => `<tr><td>${show(item.codigo)}</td><td>${show(item.descricao)}<small>${escape(item.observacao)}</small></td>
+        <td>${qty(item.quantidade)}</td><td>${money(item.reais,"BRL")}</td><td>${money(item.dolares,"USD")}</td>
+        <td>${show(item.responsavel)}</td><td>${show(item.oc)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function createDialog(label) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "cp-dialog";
+    dialog.innerHTML = `<div class="cp-dialog-head"><h2>${escape(label)}</h2><button type="button" class="cp-close" aria-label="Fechar">×</button></div><div class="cp-dialog-body"></div>`;
+    document.body.append(dialog);
+    dialog.querySelector(".cp-close").onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+    return dialog.querySelector(".cp-dialog-body");
+  }
+
+  async function openVersion(id, versionId) {
+    const body = createDialog("Versão do pedido");
+    try {
+      const { versao, itens, arquivos } = await api(`/pedidos/${id}/versoes/${versionId}`);
+      body.innerHTML = `<dl class="cp-facts">${title("Restaurante", show(versao.restaurante))}${title("CNPJ", show(versao.cnpj_formatado))}
+        ${title("Emissão", day(versao.emissao))}${title("Recebimento", stamp(versao.recebido_em))}</dl>
+        ${itemsTable(itens)}<ul class="cp-files">${arquivos.map(file => attachment(`${apiBase}/pedidos/${id}/originais/${file.id}`, file.nome, true)).join("")}</ul>`;
+    } catch (error) { body.textContent = error.message; }
+  }
+
+  function eventDetail(event) {
+    const data = typeof event.detalhe === "string" ? JSON.parse(event.detalhe) : event.detalhe;
+    if (data.texto) return data.texto;
+    if (event.acao === "pedido_alterado") {
+      const keys = { status:"Status", tipo:"Classificação", prazo:"Prazo", responsavel_id:"Responsável", arquivado:"Arquivado" };
+      const render = (key, value) => (key === "status" ? statusNames[value] : key === "tipo" ? typeNames[value] : value) ?? "—";
+      return Object.entries(data).map(([key, value]) => `${keys[key] || key} · ${render(key, value.de)} → ${render(key, value.para)}`).join("\n");
+    }
+    return data.nome || (data.referencia ? "#" + data.referencia : "");
+  }
+
+  function eventsHtml(events) {
+    return events.length ? `<ul class="cp-timeline">${events.map(event => `<li><strong>${show(eventNames[event.acao])}</strong>
+      <small>${escape(event.autor || "Integração automática")} · ${stamp(event.criado_em)}</small>
+      ${eventDetail(event) ? `<p>${escape(eventDetail(event))}</p>` : ""}</li>`).join("")}</ul>` : '<p class="cp-empty">Nenhum registro.</p>';
+  }
+
+  async function drawOrder(body, id) {
+    const path = "/pedidos/" + id;
+    const p = summary?.permissions || {};
+    const data = await api(path);
+    if (!body.isConnected) return;
+    const { pedido, itens, origens, comentarios, anexos, vinculos, eventos, visualizacoes, versoes } = data;
+    body.closest("dialog").querySelector("h2").textContent = `Pedido #${pedido.numero} · ${pedido.restaurante}`;
+    const hasPCP = vinculos.some(link => link.tipo === "pcp");
+    const hasOP = vinculos.some(link => link.tipo === "op");
+    const hasTask = vinculos.some(link => link.tipo === "tarefa");
+    const terminal = pedido.arquivado || ["cancelado","concluido"].includes(pedido.status);
+    body.innerHTML = `<dl class="cp-facts">
+      ${title("Cliente", show(pedido.cliente))}${title("Restaurante", show(pedido.restaurante))}${title("CNPJ", show(pedido.cnpj))}
+      ${title("Emissão", day(pedido.emissao))}${title("Recebimento", stamp(pedido.recebido_em))}
+      ${title("Status", show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
+      ${title("Responsável interno", show(pedido.responsavel_interno))}${title("Prazo", day(pedido.prazo))}
+    </dl>
+    <h3>Itens do pedido</h3>${itemsTable(itens)}
+    <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
+    ${p.status ? `<form data-operation="status" class="cp-form">
+      ${select("status", "Status operacional", Object.fromEntries(Object.entries(statusNames).filter(([key]) => hasPCP || !["pcp","producao"].includes(key))), pedido.status)}
+      ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
+      <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
+    </form>` : ""}
+    ${p.delegar ? `<form data-operation="delegate" class="cp-form"><label>Responsável interno<select name="responsavel_id" disabled><option value="">Carregando…</option></select></label>
+      <button type="submit" disabled>Salvar responsável</button></form>` : ""}
+    <div class="cp-actions">
+    ${p.pcp && !hasPCP && !terminal ? '<button type="button" data-command="pcp">Encaminhar ao PCP</button>' : ""}
+    ${p.arquivar ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
+    ${p.tarefas && !hasTask && !terminal ? `<form data-operation="task" class="cp-form"><label>Projeto de equipe<select name="projeto" required disabled><option value="">Carregando…</option></select></label>
+      ${select("prioridade", "Prioridade", { baixa:"Baixa", normal:"Normal", alta:"Alta", urgente:"Urgente" }, "normal")}
+      <button type="submit" disabled>Criar tarefa vinculada</button><small data-project-status></small></form>` : ""}
+    ${p.pcp && hasPCP && !hasOP && !terminal ? `<form data-operation="op" class="cp-form">
+      <label>Número da OP já emitida<input name="referencia" type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="16" required></label>
+      <button type="submit">Vincular ordem de produção</button></form>` : ""}
+    ${vinculos.length ? `<ul class="cp-timeline">${vinculos.map(link => link.tipo === "pcp"
+      ? `<li>Encaminhamento PCP #${show(link.referencia)} · ${stamp(link.criado_em)}</li>`
+      : link.tipo === "op" ? `<li>Ordem de produção #${show(link.referencia)} · Registrada pelo PCP</li>`
+      : `<li>${link.tarefa ? `Tarefa · ${show(link.tarefa.title)} · ${show({a_fazer:"A fazer",andamento:"Em andamento",revisao:"Em revisão",concluida:"Concluída"}[link.tarefa.status])}
+        ${link.tarefa.arquivada ? " · Na lixeira" : '<button type="button" class="cp-link" data-command="task">Abrir Gestão de Tarefas</button>'}` : "Tarefa indisponível"}</li>`).join("")}</ul>` : ""}</section>
+    <h3>Arquivos de transmissão</h3><ul class="cp-files">${origens.map(file => attachment(`${apiBase}${path}/originais/${file.id}`, file.nome, true)).join("")}</ul>
+    <details><summary>Dados dos e-mails de origem</summary><ul class="cp-timeline">${origens.map(file => `<li><strong>${show(file.assunto)}</strong>
+      <small>${show(file.remetente)} · ${show(file.origem)} · ${show(file.pasta)} · ${stamp(file.recebido_em)}</small>
+      <small>Message-ID · ${show(file.mensagem_id)}</small></li>`).join("")}</ul></details>
+    <h3>Anexos complementares</h3><ul class="cp-files">${anexos.map(file => attachment(`${apiBase}${path}/anexos/${file.id}`, file.nome, false)).join("")}</ul>
+    ${p.comentar ? '<form data-operation="attach" class="cp-form"><label>Arquivo<input type="file" name="arquivo" required></label><button type="submit">Anexar</button></form>' : ""}
+    <h3>Comentários e ocorrências</h3>${eventsHtml(comentarios)}
+    ${p.comentar ? `<form data-operation="comment" class="cp-form"><label>Mensagem<textarea name="texto" rows="3" maxlength="4000" required></textarea></label>
+      ${select("categoria", "Tipo do registro", { comentario:"Comentário", ocorrencia:"Ocorrência" }, "comentario")}
+      <button type="submit">Registrar</button></form>` : ""}
+    ${eventos ? `<details><summary>Histórico de alterações</summary>${eventsHtml(eventos)}</details>
+      <details><summary>Versões importadas (${versoes.length})</summary><ul class="cp-timeline">${versoes.map(version => `<li>
+      <button type="button" class="cp-link" data-version="${version.id}">${stamp(version.recebido_em)}</button>${version.id === pedido.versao_id ? " · Atual" : ""}
+      </li>`).join("")}</ul></details>
+      <details><summary>Visualizações (${visualizacoes.length})</summary><ul class="cp-timeline">${visualizacoes.map(view => `<li class="cp-viewer">
+      ${/^\/(?!\/)|^https:\/\//i.test(view.foto_url || "") ? `<img alt="" loading="lazy" src="${escape(view.foto_url)}">` : ""}
+      <span><strong>${show(view.nome)}</strong><small>Primeira ${stamp(view.primeira)} · Última ${stamp(view.ultima)}</small></span></li>`).join("")}</ul></details>` : ""}`;
+
+    function options(selector, choices, blank, selected) {
+      const form = body.querySelector(selector);
+      if (!form) return;
+      const control = form.querySelector("select");
+      control.replaceChildren(new Option(blank, ""), ...choices.map(([value, label]) => new Option(label, value, false, String(value) === String(selected))));
+      control.disabled = false;
+      form.querySelector("button").disabled = false;
+    }
+
+    if (p.delegar) api("/responsaveis").then(users => options('[data-operation="delegate"]', users.map(user => [user.id, user.nome]), "Sem responsável", pedido.responsavel_id)).catch(error => report(error.message));
+    if (p.tarefas && !hasTask && !terminal) api("/projetos").then(projects => {
+      if (projects.length) options('[data-operation="task"]', projects.map(project => [project.id, project.name]), "Selecione um projeto", "");
+      else body.querySelector("[data-project-status]").textContent = "Crie um projeto de equipe na Gestão de Tarefas.";
+    }).catch(error => { const hint = body.querySelector("[data-project-status]"); if (hint) hint.textContent = error.message; });
+
+    function report(message) {
+      const output = body.querySelector(".cp-feedback");
+      output.textContent = message;
+      output.scrollIntoView({ block: "nearest" });
+    }
+
+    async function change(button, target, method, payload) {
+      button.disabled = true;
+      try {
+        await api(path + target, method, payload);
+        await drawOrder(body, id);
+        refreshSummary();
+        if (activeRoot?.isConnected) loadList(activeRoot);
+      } catch (error) {
+        report(error.message);
+        button.disabled = false;
+      }
+    }
+
+    body.onsubmit = event => {
+      event.preventDefault();
+      const form = event.target;
+      const fields = Object.fromEntries(new FormData(form));
+      const button = event.submitter || form.querySelector("button");
+      const operations = {
+        status: () => change(button, "", "PATCH", { status: fields.status, tipo: fields.tipo || null, prazo: fields.prazo || null }),
+        delegate: () => change(button, "", "PATCH", { responsavel_id: fields.responsavel_id || null }),
+        comment: () => change(button, "/comentarios", "POST", { texto: fields.texto, ocorrencia: fields.categoria === "ocorrencia" }),
+        attach: () => change(button, "/anexos", "POST", new FormData(form)),
+        op: () => change(button, "/op", "POST", fields),
+        task: () => change(button, "/tarefa", "POST", fields),
+      };
+      operations[form.dataset.operation]?.();
+    };
+    body.onclick = event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.version) openVersion(id, button.dataset.version);
+      if (button.dataset.command === "pcp") change(button, "/pcp", "POST", {});
+      if (button.dataset.command === "archive") change(button, "", "PATCH", { arquivado: !pedido.arquivado });
+      if (button.dataset.command === "task") {
+        body.closest("dialog").close();
+        const link = vinculos.find(link => link.tipo === "tarefa");
+        if (link?.referencia) window.dispatchEvent(new CustomEvent("rp-pedidos-tarefa", { detail: link.referencia }));
+      }
+    };
+  }
+
+  async function openOrder(id) {
+    if (!/^[1-9]\d*$/.test(id)) return;
+    const body = createDialog("Pedido");
+    body.textContent = "Carregando pedido…";
+    try {
+      await api(`/pedidos/${id}/visualizar`, "POST");
+      await drawOrder(body, id);
+      refreshSummary();
+      if (activeRoot?.isConnected) loadList(activeRoot);
+    } catch (error) { body.textContent = error.message; }
+  }
+
+  function openIntegration() {
+    const body = createDialog("Sincronização de e-mails");
+    async function fill() {
+      try {
+        const data = await api("/integracao");
+        if (!body.isConnected) return;
+        body.innerHTML = `<div class="cp-actions"><button type="button" data-sync ${data.ativo ? "" : "disabled"}>Sincronizar agora</button>
+          <button type="button" data-refresh>Atualizar relatório</button></div><p>Última sincronização concluída · ${stamp(data.ultima)}</p>
+          ${data.ativo ? "" : '<p>A leitura IMAP está desativada neste ambiente.</p>'}
+          <h3>Execuções recentes</h3><ul class="cp-timeline">${data.runs.map(run => {
+            const totals = typeof run.totais === "string" ? JSON.parse(run.totais) : run.totais;
+            return `<li><strong>${show({concluida:"Concluída",falha:"Falha",executando:"Em execução",interrompida:"Interrompida"}[run.status])}</strong> · ${stamp(run.inicio)}
+              ${run.historico ? " · Histórico" : ""}${run.erro ? `<small>${show(run.erro)}</small>` : ""}
+              ${totals ? `<small>${totals.mensagens} mensagens analisadas · ${totals.importados} pedidos importados · ${totals.duplicados} duplicidades · ${totals.atualizados} versões · ${totals.erros} erros</small>` : ""}</li>`;
+          }).join("") || "<li>Nenhuma execução.</li>"}</ul>
+          <h3>Arquivos para revisão</h3><ul class="cp-timeline">${data.erros.map(error => `<li><strong>${show(error.nome)}</strong><small>${show(error.pasta)} · ${stamp(error.recebido_em)}</small>
+            <p>${show(error.erro)}</p><a href="${apiBase}/integracao/erros/${error.id}" download>Baixar arquivo</a></li>`).join("") || "<li>Nenhum erro de importação.</li>"}</ul>`;
+        body.querySelector("[data-refresh]").onclick = fill;
+        body.querySelector("[data-sync]").onclick = async event => {
+          event.target.disabled = true;
+          try { await api("/integracao", "POST"); await fill(); }
+          catch (error) { body.insertAdjacentHTML("afterbegin", `<p role="alert">${escape(error.message)}</p>`); event.target.disabled = false; }
+        };
+      } catch (error) { body.textContent = error.message; }
+    }
+    fill();
+  }
+
+  window.renderCentralPedidos = async function renderCentralPedidos(container) {
+    const root = document.createElement("section");
+    root.className = "cp";
+    container.replaceChildren(root);
+    activeRoot = root;
+    root.textContent = "Carregando Central de Pedidos…";
+    if (!summary && !await refreshSummary()) { root.textContent = "Central de Pedidos indisponível."; return; }
+    if (!root.isConnected) return;
+    const p = summary.permissions;
+    root.innerHTML = `<div class="cp-metrics">${Object.entries(metricNames).map(([key, value]) => `<button type="button" data-metric="${key}" aria-pressed="false">
+      <span>${value}</span><strong>—</strong></button>`).join("")}</div>
+      <div class="cp-surface"><form class="cp-form cp-filters">
+        ${Object.entries(fieldNames).map(([key, label]) => `<label>${label}<input name="${key}" type="${["inicio","fim"].includes(key) ? "date" : "search"}"></label>`).join("")}
+        ${select("status", "Status", statusNames, "", "Todos")}
+        ${select("visualizacao", "Visualização", { minha:"Ainda não vi", nenhuma:"Ninguém abriu", visualizado:"Já aberto por alguém" }, "", "Todas")}
+        ${select("arquivado", "Arquivamento", { 1:"Arquivados" }, "", "Ativos")}
+        <div class="cp-actions"><button type="submit">Filtrar</button><button type="button" data-clear>Limpar</button>
+          ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
+          ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
+        </div></form><div class="cp-results" aria-live="polite"></div></div>`;
+    drawMetrics(root);
+    syncForm(root.querySelector("form"), state);
+    const active = navRequest;
+    navRequest = null;
+    if (active) openOrder(active);
+    root.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      state = paramsFromForm(event.target);
+      root.querySelectorAll("[data-metric]").forEach(button => button.setAttribute("aria-pressed", "false"));
+      loadList(root);
+    };
+    root.onclick = event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.metric) applyMetric(root, button.dataset.metric);
+      if (button.dataset.page) { state.set("pagina", button.dataset.page); loadList(root); }
+      if (button.dataset.order) openOrder(button.dataset.order);
+      if (button.hasAttribute("data-clear")) {
+        state = new URLSearchParams();
+        root.querySelectorAll("[data-metric]").forEach(button => button.setAttribute("aria-pressed", "false"));
+        syncForm(root.querySelector("form"), state);
+        loadList(root);
+      }
+      if (button.hasAttribute("data-integration")) openIntegration();
+    };
+    loadList(root);
+  };
+
+  window.renderPedidosPCP = async function renderPedidosPCP(container) {
+    if (!summary) return;
+    const queue = document.createElement("section");
+    queue.className = "cp cp-pcp";
+    container.prepend(queue);
+    try {
+      const rows = await api("/pcp");
+      if (!queue.isConnected || !rows.length) return queue.remove();
+      queue.innerHTML = `<h3>Pedidos encaminhados ao PCP</h3><div class="cp-table"><table><thead><tr>
+        <th>Pedido</th><th>Classificação</th><th>Status</th><th>Prazo</th></tr></thead><tbody>
+        ${rows.map(order => `<tr><td><button class="cp-link" type="button" data-cp-id="${order.id}">#${show(order.numero)} · ${show(order.restaurante)}</button></td>
+          <td>${show(typeNames[order.tipo])}</td><td>${show(statusNames[order.status])}</td><td>${day(order.prazo)}</td></tr>`).join("")}</tbody></table></div>`;
+      queue.onclick = event => {
+        const id = event.target.closest("[data-cp-id]")?.dataset.cpId;
+        if (id) navigateOrder(id);
+      };
+    } catch { queue.remove(); }
+  };
+
+  const initial = new URLSearchParams(location.search).get("pedido");
+  function openInitial() {
+    if (window.__rpPedidosNavReady && initial && /^[1-9]\d*$/.test(initial)) navigateOrder(initial);
+  }
+  window.addEventListener("rp-pedidos-nav-ready", openInitial);
+  refreshSummary().then(openInitial);
+  setInterval(() => { if (!document.hidden) refreshSummary(); }, 45000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSummary(); });
+})();

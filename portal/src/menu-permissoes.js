@@ -1,3 +1,4 @@
+import {pedidoActions} from "./central-pedidos-config.js";
 import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
@@ -52,6 +53,11 @@ export function resolve(u, rows) {
   visible.seguranca = true; // SST disponível a todos os usuários autenticados.
   visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
   return visible;
+}
+export async function podeAcessarMenu(usuario, botao) {
+  await schema();
+  const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao=?", [botao]);
+  return resolve(usuario, rules)[botao] === true;
 }
 export async function resolverAcessoRh(usuario) {
   await schema();
@@ -156,7 +162,7 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   await ensureModuleAccess();
   const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[id]);
-  res.set("Cache-Control","no-store").json({modulos:MODULE_KEYS,perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
