@@ -14,7 +14,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    encaminhado_pcp: "Encaminhado ao PCP", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
+    encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const show = value => escape(value ?? "—");
   const stamp = value => value ? new Intl.DateTimeFormat("pt-BR", {
@@ -193,7 +193,7 @@
       const render = (key, value) => (key === "status" ? statusNames[value] : key === "tipo" ? typeNames[value] : value) ?? "—";
       return Object.entries(data).map(([key, value]) => `${keys[key] || key} · ${render(key, value.de)} → ${render(key, value.para)}`).join("\n");
     }
-    return data.nome || "";
+    return data.nome || (data.referencia ? "#" + data.referencia : "");
   }
 
   function eventsHtml(events) {
@@ -210,6 +210,7 @@
     const { pedido, itens, origens, comentarios, anexos, vinculos, eventos, visualizacoes, versoes } = data;
     body.closest("dialog").querySelector("h2").textContent = `Pedido #${pedido.numero} · ${pedido.restaurante}`;
     const hasPCP = vinculos.some(link => link.tipo === "pcp");
+    const hasOP = vinculos.some(link => link.tipo === "op");
     const hasTask = vinculos.some(link => link.tipo === "tarefa");
     const terminal = pedido.arquivado || ["cancelado","concluido"].includes(pedido.status);
     body.innerHTML = `<dl class="cp-facts">
@@ -233,8 +234,12 @@
     ${p.tarefas && !hasTask && !terminal ? `<form data-operation="task" class="cp-form"><label>Projeto de equipe<select name="projeto" required disabled><option value="">Carregando…</option></select></label>
       ${select("prioridade", "Prioridade", { baixa:"Baixa", normal:"Normal", alta:"Alta", urgente:"Urgente" }, "normal")}
       <button type="submit" disabled>Criar tarefa vinculada</button><small data-project-status></small></form>` : ""}
+    ${p.pcp && hasPCP && !hasOP && !terminal ? `<form data-operation="op" class="cp-form">
+      <label>Número da OP já emitida<input name="referencia" type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="16" required></label>
+      <button type="submit">Vincular ordem de produção</button></form>` : ""}
     ${vinculos.length ? `<ul class="cp-timeline">${vinculos.map(link => link.tipo === "pcp"
       ? `<li>Encaminhamento PCP #${show(link.referencia)} · ${stamp(link.criado_em)}</li>`
+      : link.tipo === "op" ? `<li>Ordem de produção #${show(link.referencia)} · Registrada pelo PCP</li>`
       : `<li>${link.tarefa ? `Tarefa · ${show(link.tarefa.title)} · ${show({a_fazer:"A fazer",andamento:"Em andamento",revisao:"Em revisão",concluida:"Concluída"}[link.tarefa.status])}
         ${link.tarefa.arquivada ? " · Na lixeira" : '<button type="button" class="cp-link" data-command="task">Abrir Gestão de Tarefas</button>'}` : "Tarefa indisponível"}</li>`).join("")}</ul>` : ""}</section>
     <h3>Arquivos de transmissão</h3><ul class="cp-files">${origens.map(file => attachment(`${apiBase}${path}/originais/${file.id}`, file.nome, true)).join("")}</ul>
@@ -299,6 +304,7 @@
         delegate: () => change(button, "", "PATCH", { responsavel_id: fields.responsavel_id || null }),
         comment: () => change(button, "/comentarios", "POST", { texto: fields.texto, ocorrencia: fields.categoria === "ocorrencia" }),
         attach: () => change(button, "/anexos", "POST", new FormData(form)),
+        op: () => change(button, "/op", "POST", fields),
         task: () => change(button, "/tarefa", "POST", fields),
       };
       operations[form.dataset.operation]?.();

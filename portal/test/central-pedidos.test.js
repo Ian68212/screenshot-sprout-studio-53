@@ -135,6 +135,8 @@ test("integra importação, autorização, auditoria, PCP e tarefas com o banco 
   const pcp = await ok(path + "/pcp", "Admin", "POST", {});
   assert.deepEqual(await ok(path + "/pcp", "Admin", "POST", {}), pcp);
   assert.ok((await ok("/pcp")).some(order => order.id === pedido.id));
+  const op = await ok(path + "/op", "Admin", "POST", { referencia: Date.now() });
+  assert.deepEqual(await ok(path + "/op", "Admin", "POST", op), op);
   const project = Date.now();
   const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
   const state = JSON.parse(board.state_json);
@@ -146,7 +148,7 @@ test("integra importação, autorização, auditoria, PCP e tarefas com o banco 
   assert.equal(detail.itens[0].quantidade, "3.000000");
   assert.equal(detail.versoes.length, 2);
   assert.equal(detail.visualizacoes[0].nome, "Operador");
-  assert.equal(detail.vinculos.length, 2);
+  assert.equal(detail.vinculos.length, 3);
   assert.equal(detail.comentarios[0].autor, "Operador");
   assert.ok((await ok(path + "/originais/" + detail.origens[0].id + "?ver=1")).includes("AVALIAÇÃO TÉCNICA"));
   const old = await ok(path + "/versoes/" + detail.versoes[1].id);

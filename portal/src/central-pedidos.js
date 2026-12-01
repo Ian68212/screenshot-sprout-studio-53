@@ -389,6 +389,27 @@ router.post("/pedidos/:id/pcp", mutation(async (req, order, execute) => {
   return { referencia: order.id };
 }));
 
+router.post("/pedidos/:id/op", mutation(async (req, order, execute) => {
+  action(req, "pcp");
+  const referencia = req.body?.referencia;
+  if (!validId(referencia)) fail(400, "Informe o número da ordem de produção existente.");
+  const [pcp] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
+  if (!pcp || order.arquivado) fail(409, "O pedido precisa estar ativo e encaminhado ao PCP.");
+  const [existing] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='op'", [order.id]);
+  if (existing) {
+    if (String(existing.referencia) === String(referencia)) return existing;
+    fail(409, "O pedido já tem uma ordem de produção vinculada.");
+  }
+  try {
+    await execute("INSERT INTO cp_vinculos VALUES (?,'op',?,?,UTC_TIMESTAMP(3))", [order.id, referencia, req.usuario.id]);
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") fail(409, "A ordem de produção já está vinculada a outro pedido.");
+    throw error;
+  }
+  await evento(execute, order.id, req.usuario.id, "op_vinculada", { referencia });
+  return { referencia: Number(referencia) };
+}));
+
 router.post("/pedidos/:id/tarefa", handle(async (req, res) => {
   action(req, "tarefas");
   if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");

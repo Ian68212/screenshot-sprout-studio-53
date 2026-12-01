@@ -13,7 +13,7 @@ const fontes = new Map([
 ]);
 const maxAnexo = 2 * 1024 * 1024;
 const hash = data => createHash("sha256").update(data).digest();
-export const dataSql = date => date.toISOString().slice(0, 23).replace("T", " ");
+const dataSql = date => date.toISOString().slice(0, 23).replace("T", " ");
 
 export function nomeArquivo(nome) {
   return String(nome || "arquivo").normalize("NFC").replace(/[\x00-\x1f\x7f/\\]/g, "_").slice(0, 255);
@@ -229,8 +229,10 @@ async function executarSincronizacao(conectar) {
   }
 }
 
+let started = false;
 export function iniciarPedidosWorker() {
-  if (!pedidoMode() || process.env.CENTRAL_PEDIDOS_IMAP !== "1") return;
+  if (started || !pedidoMode() || process.env.CENTRAL_PEDIDOS_IMAP !== "1") return;
+  started = true;
   const sync = () => sincronizarPedidos().conclusao.catch(error => {
     console.error("[central-pedidos] Sincronização indisponível", error.code || "ERRO");
   });
