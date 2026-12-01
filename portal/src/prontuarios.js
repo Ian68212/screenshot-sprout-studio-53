@@ -124,4 +124,40 @@ router.get("/:id/documentos/:doc/historico",docsEnabled,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_documento_historico",String(d.id),req.ip);
  res.json({eventos:[...eventos,{ator_id:d.criado_por,acao:"criado",criado_em:d.criado_em}]});
 }));
+let versionsSchema;
+function initVersions(){return versionsSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_documento_versoes (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, documento_id BIGINT UNSIGNED NOT NULL, nome VARCHAR(200) NOT NULL, mime VARCHAR(100) NOT NULL, drive_id VARCHAR(200) NOT NULL UNIQUE, validade DATE NULL, substituido_por INT NOT NULL, substituido_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(documento_id,id))").catch(e=>{versionsSchema=null;throw e;});}
+router.post("/:id/documentos/:doc/versoes",docsEnabled,edit,upload.single("arquivo"),wrap(async(req,res)=>{
+ const {id,doc}=req.params,f=req.file,validade=req.body?.validade||null;
+ if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(doc)||!f||!["application/pdf","image/jpeg","image/png"].includes(f.mimetype)||(validade&&!/^\d{4}-\d{2}-\d{2}$/.test(validade)))return res.sendStatus(400);
+ await initDocs();await initVersions();await initDocEvents();
+ const [existing]=await q("SELECT id FROM rp_prontuario_documentos WHERE usuario_id=? AND id=?",[id,doc]);if(!existing)return res.sendStatus(404);
+ const nome=String(f.originalname).replace(/[\x00-\x1f\x7f]/g,"").slice(0,200);
+ const drive=await uploadDriveFile({category:"RH - Prontuarios Privados",name:nome,mime:f.mimetype,buffer:f.buffer,ownerOnly:true});
+ try{
+ if(!await driveFileIsOwnerOnly(drive))throw Error("Arquivo não privado");
+ await transaction(async run=>{
+ const [d]=await run("SELECT * FROM rp_prontuario_documentos WHERE usuario_id=? AND id=? FOR UPDATE",[id,doc]);if(!d)throw Error("Documento indisponível");
+ await run("INSERT INTO rp_prontuario_documento_versoes(documento_id,nome,mime,drive_id,validade,substituido_por) VALUES(?,?,?,?,?,?)",[d.id,d.nome,d.mime,d.drive_id,d.validade,req.usuario.id]);
+ await run("UPDATE rp_prontuario_documentos SET nome=?,mime=?,drive_id=?,validade=? WHERE id=?",[nome,f.mimetype,drive,validade,d.id]);
+ await run("INSERT INTO rp_prontuario_documento_eventos(documento_id,ator_id,acao) VALUES(?,?,?)",[d.id,req.usuario.id,"substituido"]);
+ await auditar(req.usuario.id,"prontuario_documento_substituido",String(d.id),req.ip,run);
+ });
+ }catch(e){/* Preserve uploaded private file on ambiguous commit outcome for reconciliation. */throw e;}
+ res.status(201).json({ok:true});
+}));
+router.get("/:id/documentos/:doc/versoes",docsEnabled,wrap(async(req,res)=>{
+ const {id,doc}=req.params;if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(doc))return res.sendStatus(400);
+ await initDocs();await initVersions();
+ await auditar(req.usuario.id,"prontuario_versoes_listadas",doc,req.ip);
+ res.json(await q("SELECT v.id,v.nome,v.mime,v.validade,v.substituido_por,v.substituido_em FROM rp_prontuario_documento_versoes v JOIN rp_prontuario_documentos d ON d.id=v.documento_id WHERE d.usuario_id=? AND d.id=? ORDER BY v.id DESC",[id,doc]));
+}));
+router.get("/:id/documentos/:doc/versoes/:versao",docsEnabled,wrap(async(req,res)=>{
+ const {id,doc,versao}=req.params;if(![id,doc,versao].every(x=>/^[1-9]\d*$/.test(x)))return res.sendStatus(400);
+ await initDocs();await initVersions();
+ const [v]=await q("SELECT v.nome,v.drive_id FROM rp_prontuario_documento_versoes v JOIN rp_prontuario_documentos d ON d.id=v.documento_id WHERE d.usuario_id=? AND d.id=? AND v.id=?",[id,doc,versao]);if(!v)return res.sendStatus(404);
+ if(!await driveFileIsOwnerOnly(v.drive_id))return res.sendStatus(403);
+ await auditar(req.usuario.id,"prontuario_versao_baixada",versao,req.ip);
+ res.set("Content-Type","application/octet-stream");res.set("X-Content-Type-Options","nosniff");res.set("Content-Disposition","attachment; filename*=UTF-8''"+encodeURIComponent(v.nome));
+ await streamDriveFile(v.drive_id,res);
+}));
 export default router;
