@@ -9,6 +9,8 @@ let stagedFiles=[];let showFiles=()=>{};let activeServiceId=null;let attachmentS
 let voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceStarted=0;
 let selected="meus",status=null,records=[],active=null,loading=false,error="",team=null,assignments=[],currentUser=null,lastSync=null,contactsById=new Map(),digiUserId=null,digiMatchStatus="",ticketDiagnostics="",searchTerm="";
 const rows=p=>Array.isArray(p)?p:Array.isArray(p?.rows)?p.rows:Array.isArray(p?.data)?p.data:Array.isArray(p?.items)?p.items:Array.isArray(p?.results)?p.results:[];
+const ticketContactId = ticket => String(ticket.contactId || ticket.contact?.id || "");
+const isOpenTicket = ticket => [true, 1, "true"].includes(ticket.isOpen);
 const nameOf=r=>{const c=contactsById.get(String(r.contactId||r.contact?.id))||r.contact||{};return c.name||c.internalName||r.contactName||c.number||r.customer?.name||r.name||r.internalName||r.number||("Chamado #"+(r.protocol||String(r.id||"").slice(0,8)))};
 const contactOf=r=>contactsById.get(String(r.contactId||r.contact?.id||r.id))||r.contact||r;
 const phoneOf=r=>{const p=contactOf(r);return String(p.number||p.data?.number||r.number||"");};
@@ -33,7 +35,7 @@ async function resolveDigiUser(){
   else digiMatchStatus=matches.length?"Há cadastros duplicados para este e-mail na DigiSac.":"Seu e-mail não foi encontrado entre os usuários consultados da DigiSac.";
  }catch(e){digiMatchStatus="Não foi possível identificar seu usuário na DigiSac."}
 }
-async function load(){if(selected==="fila"&&status?.podeVerFila!==true)selected="meus";loading=true;error="";ticketDiagnostics="";draw();try{const kind=selected==="contatos"?"contacts":"tickets";const res=await fetch("/colaborador/api/atendimento/consultar/"+kind,{credentials:"same-origin",cache:"no-store"});const data=await res.json();if(!res.ok)throw Error(data.erro+(data.codigo?" (HTTP "+data.codigo+")":""));records=rows(data);if(kind==="contacts"){for(const c of records)contactsById.set(String(c.id),c);contactsLoadedAt=Date.now();}if(kind==="tickets"){records=records.filter(r=>r.isOpen===true||r.isOpen===1||r.isOpen==="true");try{if(Date.now()-contactsLoadedAt>120000){const cr=await fetch("/colaborador/api/atendimento/consultar/contacts",{credentials:"same-origin",cache:"no-store"});if(cr.ok){for(const c of rows(await cr.json()))contactsById.set(String(c.id),c);contactsLoadedAt=Date.now();}}}catch(e){console.warn("Nomes de contatos indisponíveis")}}if(kind==="tickets"&&status?.identidadeCorporativa){records=records.filter(r=>r.rodrinoxFila===selected)}else if(selected==="fila"){records=records.filter(r=>!([r.userId,r.assignedUserId,r.attendantId,r.operatorId,r.agentId,r.responsibleId,r.assignedToId,r.user?.id,r.assignedUser?.id,r.currentTicketTransfer?.userId].some(Boolean))&&!assignments.some(a=>String(a.contato_digisac)===String(r.contactId||r.contact?.id||r.id)&&a.usuario_id))}if(selected==="meus"&&!status?.identidadeCorporativa){const all=records;const keys=["userId","assignedUserId","attendantId","operatorId","agentId","responsibleId","assignedToId","currentUserId"];const nested=["user","assignedUser","attendant","operator","agent","responsible","assignedTo","currentTicketTransfer"];const ids=r=>[...keys.map(k=>r[k]),...nested.flatMap(k=>[r[k]?.id,r[k]?.userId,r[k]?.assignedUserId])].filter(v=>v!==null&&v!==undefined&&v!=="").map(String);records=all.filter(r=>(digiUserId!==null&&ids(r).includes(digiUserId))||assignments.some(a=>String(a.contato_digisac)===String(r.contactId||r.contact?.id||r.id)&&Number(a.usuario_id)===Number(currentUser?.id)));const fields=[...new Set(all.slice(0,20).flatMap(r=>Object.keys(r).filter(k=>/user|agent|attend|operat|respons|assign|transfer/i.test(k))))];ticketDiagnostics="Chamados abertos: "+all.length+" · correspondências: "+records.length+" · campos: "+(fields.join(", ")||"não identificados");}active=records.find(r=>String(r.id)===String(active?.id))||null;}catch(e){records=[];error=e.message}finally{loading=false;lastSync=new Date();draw();if(active)openRecord(active.id,false)}}
+async function load(){if(selected==="fila"&&status?.podeVerFila!==true)selected="meus";loading=true;error="";ticketDiagnostics="";draw();try{const kind=selected==="contatos"?"contacts":"tickets";const res=await fetch("/colaborador/api/atendimento/consultar/"+kind,{credentials:"same-origin",cache:"no-store"});const data=await res.json();if(!res.ok)throw Error(data.erro+(data.codigo?" (HTTP "+data.codigo+")":""));records=rows(data);if(kind==="contacts"){for(const c of records)contactsById.set(String(c.id),c);contactsLoadedAt=Date.now();}if(kind==="tickets"){records=records.filter(isOpenTicket);try{if(Date.now()-contactsLoadedAt>120000){const cr=await fetch("/colaborador/api/atendimento/consultar/contacts",{credentials:"same-origin",cache:"no-store"});if(cr.ok){for(const c of rows(await cr.json()))contactsById.set(String(c.id),c);contactsLoadedAt=Date.now();}}}catch(e){console.warn("Nomes de contatos indisponíveis")}}if(kind==="tickets"&&status?.identidadeCorporativa){records=records.filter(r=>r.rodrinoxFila===selected)}else if(selected==="fila"){records=records.filter(r=>!([r.userId,r.assignedUserId,r.attendantId,r.operatorId,r.agentId,r.responsibleId,r.assignedToId,r.user?.id,r.assignedUser?.id,r.currentTicketTransfer?.userId].some(Boolean))&&!assignments.some(a=>String(a.contato_digisac)===String(r.contactId||r.contact?.id||r.id)&&a.usuario_id))}if(selected==="meus"&&!status?.identidadeCorporativa){const all=records;const keys=["userId","assignedUserId","attendantId","operatorId","agentId","responsibleId","assignedToId","currentUserId"];const nested=["user","assignedUser","attendant","operator","agent","responsible","assignedTo","currentTicketTransfer"];const ids=r=>[...keys.map(k=>r[k]),...nested.flatMap(k=>[r[k]?.id,r[k]?.userId,r[k]?.assignedUserId])].filter(v=>v!==null&&v!==undefined&&v!=="").map(String);records=all.filter(r=>(digiUserId!==null&&ids(r).includes(digiUserId))||assignments.some(a=>String(a.contato_digisac)===String(r.contactId||r.contact?.id||r.id)&&Number(a.usuario_id)===Number(currentUser?.id)));const fields=[...new Set(all.slice(0,20).flatMap(r=>Object.keys(r).filter(k=>/user|agent|attend|operat|respons|assign|transfer/i.test(k))))];ticketDiagnostics="Chamados abertos: "+all.length+" · correspondências: "+records.length+" · campos: "+(fields.join(", ")||"não identificados");}active=records.find(r=>String(r.id)===String(active?.id))||null;}catch(e){records=[];error=e.message}finally{loading=false;lastSync=new Date();draw();if(active)openRecord(active.id,false)}}
 const messageText=m=>{
   const candidates=[m.text,m.body,m.content?.text,m.content?.body,m.data?.text,m.data?.body,m.message?.text,m.message?.body];
   const v=candidates.find(x=>typeof x==="string"&&x.trim());
@@ -66,19 +68,20 @@ document.addEventListener("error",event=>{const img=event.target;if(!(img instan
 const messageTime=m=>{const v=m.sentAt||m.createdAt||m.timestamp||m.date;if(!v)return "";const d=new Date(v);return Number.isNaN(d.getTime())?"":d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})};
 async function loadTeam(){try{const [a,b]=await Promise.all([fetch("/colaborador/api/atendimento/rodrinox/atribuicoes",{credentials:"same-origin"}),fetch("/colaborador/api/atendimento/rodrinox/equipe",{credentials:"same-origin"})]);if(a.ok){const d=await a.json();assignments=d.atribuicoes||[];currentUser=d.usuario;}if(b.ok)team=await b.json()}catch(e){console.warn("Equipe indisponível")}}
 async function saveAssignment(){if(!active||!team)return;const id=selected==="contatos"?active.id:active.contactId||active.contact?.id;if(!id)return;const user=document.getElementById("caAssignUser"),sector=document.getElementById("caAssignSector");const response=await fetch("/colaborador/api/atendimento/rodrinox/atribuicoes/"+encodeURIComponent(id),{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({usuario_id:user.value?Number(user.value):null,setor_id:sector.value?Number(sector.value):null})});const data=await response.json();if(!response.ok){alert(data.erro||"Não foi possível atribuir");return}await loadTeam();openRecord(active.id)}
-let historyBusy=false;
+let historyTarget=null;
 let sentPending=[];
 const msgKey=m=>String(m.id||"")||[messageText(m),m.createdAt||m.sentAt||""].join("|");
 async function openRecord(id,redraw=true){
   if(redraw){active=records.find(r=>String(r.id)===String(id));activeServiceId=null;mobileDetails=true;draw();}if(!active)return;
-  if(historyBusy)return;historyBusy=true;
-  const contactId=selected==="contatos"?active.id:active.contactId||active.contact?.id;
-  const target=document.getElementById("caMessageBody");if(!target)return;
+  const contactId=selected==="contatos"?active.id:ticketContactId(active);
+  const target=document.getElementById("caMessageBody");if(!target||target===historyTarget)return;
   if(!contactId){target.textContent="Este chamado não informa o contato associado.";return}
+  historyTarget=target;
   if(redraw)target.textContent="Carregando histórico...";
   try{
     const res=await fetch("/colaborador/api/atendimento/consultar/messages?contactId="+encodeURIComponent(contactId),{credentials:"same-origin",cache:"no-store"});
     const data=await res.json();if(!res.ok)throw Error(data.erro||"Consulta indisponível");
+    if(!target.isConnected)return;
     if(active&&String(active.id)===String(id)&&!document.hidden)window.dispatchEvent(new CustomEvent("rp-ca-viewed",{detail:{id:String(id)}}));
     const messages=rows(data).filter(isMessage).sort((a,b)=>new Date(a.sentAt||a.createdAt||a.timestamp||0)-new Date(b.sentAt||b.createdAt||b.timestamp||0)).slice(-100);
     if(messages.length){previews.set(String(contactId),messages[messages.length-1]);if(previews.size>500)previews.delete(previews.keys().next().value);const old=[...document.querySelectorAll(".ca-record")].find(b=>b.dataset.caId===String(id));if(old&&active&&String(active.id)===String(id)){const temp=document.createElement("div");temp.innerHTML=recordMarkup(active);const fresh=temp.firstElementChild;fresh.hidden=old.hidden;fresh.onclick=()=>openRecord(id);fresh.querySelector("img")?.addEventListener("error",e=>e.target.remove(),{once:true});old.replaceWith(fresh);}}activeServiceId=messages.findLast(m=>m.serviceId)?.serviceId||active?.serviceId||active?.service?.id||null;
@@ -93,7 +96,7 @@ async function openRecord(id,redraw=true){
     if(pending.length)target.innerHTML+=pending.map(p=>'<div class="ca-msg ca-msg-out"><small>Enviada · aguardando atualização do histórico</small><p>'+signedMessageMarkup(p.text)+'</p></div>').join('');
     const scroll=target.closest('.ca-messages');if(scroll&&redraw)scroll.scrollTop=scroll.scrollHeight;
   }catch(e){target.textContent="Falha ao atualizar o histórico: "+e.message}
-  finally{historyBusy=false}
+  finally{if(historyTarget===target)historyTarget=null}
 }
 
 async function sendAttachments(contactId,caption,textarea,button){
@@ -151,7 +154,7 @@ async function novoContato(){
  const b=modal.querySelector(".ca-modal-confirm"),s=modal.querySelector("#caNewService");b.disabled=true;
  try{const connections=await digiJson("/colaborador/api/atendimento/conexoes-whatsapp");s.innerHTML='<option value="">Selecione</option>'+connections.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join("");if(connections.length===1)s.value=connections[0].id;b.disabled=!connections.length;if(!connections.length)throw Error("Nenhuma conexão de WhatsApp disponível.");}catch(e){modal.querySelector(".ca-modal-error").textContent=e.message;}
 }
-function actionModal(title,content,confirmLabel,handler){document.getElementById("ca-action-modal")?.remove();const overlay=document.createElement("div");overlay.id="ca-action-modal";overlay.className="ca-modal-backdrop";overlay.innerHTML='<section class="ca-modal" role="dialog" aria-modal="true" aria-labelledby="ca-modal-title"><header><strong id="ca-modal-title">'+safe(title)+'</strong><button type="button" class="ca-modal-close" aria-label="Fechar">×</button></header><div class="ca-modal-content">'+content+'</div><footer><button type="button" class="ca-modal-cancel">Cancelar</button><button type="button" class="ca-modal-confirm">'+safe(confirmLabel)+'</button></footer><p class="ca-modal-error" aria-live="polite"></p></section>';document.body.append(overlay);const close=()=>overlay.remove();overlay.querySelectorAll(".ca-modal-close,.ca-modal-cancel").forEach(b=>b.addEventListener("click",close));overlay.addEventListener("click",e=>{if(e.target===overlay)close()});overlay.querySelector(".ca-modal-confirm").addEventListener("click",async()=>{const button=overlay.querySelector(".ca-modal-confirm"),error=overlay.querySelector(".ca-modal-error");button.disabled=true;button.textContent="Processando...";error.textContent="";try{await handler(overlay);close()}catch(e){error.textContent=e.message||"Não foi possível concluir a operação.";button.disabled=false;button.textContent=confirmLabel}});return overlay}
+function actionModal(title,content,confirmLabel,handler){document.getElementById("ca-action-modal")?.remove();const overlay=document.createElement("div");overlay.id="ca-action-modal";overlay.className="ca-modal-backdrop";overlay.innerHTML='<section class="ca-modal" role="dialog" aria-modal="true" aria-labelledby="ca-modal-title"><header><strong id="ca-modal-title">'+safe(title)+'</strong><button type="button" class="ca-modal-close" aria-label="Fechar">×</button></header><div class="ca-modal-content">'+content+'</div><footer><button type="button" class="ca-modal-cancel">Cancelar</button><button type="button" class="ca-modal-confirm">'+safe(confirmLabel)+'</button></footer><p class="ca-modal-error" aria-live="polite"></p></section>';document.body.append(overlay);const close=()=>overlay.remove();overlay.querySelectorAll(".ca-modal-close,.ca-modal-cancel").forEach(b=>b.addEventListener("click",close));overlay.addEventListener("click",e=>{if(e.target===overlay)close()});overlay.querySelector(".ca-modal-confirm").addEventListener("click",async()=>{const button=overlay.querySelector(".ca-modal-confirm"),error=overlay.querySelector(".ca-modal-error");button.disabled=true;button.textContent="Processando...";error.textContent="";try{await handler(overlay);close()}catch(e){error.textContent=e.message||"Não foi possível concluir a operação.";button.disabled=false;button.textContent=button.dataset.retryLabel||confirmLabel}});return overlay}
 async function digiJson(url,options={}){const response=await fetch(url,{credentials:"same-origin",cache:"no-store",...options}),data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.erro||"Operação recusada pela DigiSac (HTTP "+response.status+").");return data}
 function selectedContactId(){return selected==="contatos"?active?.id:active?.contactId||active?.contact?.id||null}
 function candidatosTransferencia(usuarios) {
@@ -168,7 +171,111 @@ function candidatosTransferencia(usuarios) {
     }).join("")+'</div></fieldset>';
 }
 
-async function openTransfer(){const contactId=selectedContactId();if(!active||!contactId)throw Error("Selecione um atendimento aberto.");const modoCorporativo=status?.identidadeCorporativa;const [depData,userData]=await Promise.all([digiJson("/colaborador/api/atendimento/consultar/departments"),digiJson(modoCorporativo?"/colaborador/api/atendimento/atendentes":"/colaborador/api/atendimento/consultar/users")]),departments=rows(depData),users=rows(userData);if(!departments.length)throw Error("A DigiSac não retornou departamentos disponíveis.");const assumirNoPortal=(selected==="contatos"||selected==="fila")&&status?.identidadeCorporativa;const content='<label>Departamento de destino<select id="caTransferDepartment" required><option value="">Selecione o departamento</option>'+departments.map(d=>'<option value="'+safe(d.id)+'">'+safe(d.name||d.description||"Departamento")+'</option>').join("")+'</select></label>'+(assumirNoPortal?'':modoCorporativo?candidatosTransferencia(users):'<label>Atendente (opcional)<select id="caTransferUser"><option value="">Deixar na fila do departamento</option>'+users.map(u=>'<option value="'+safe(u.id)+'" '+(digiUserId!==null&&String(u.id)===String(digiUserId)?"selected":"")+'>'+safe((digiUserId!==null&&String(u.id)===String(digiUserId)?"Você — ":"")+(u.name||u.email||"Atendente"))+'</option>').join("")+'</select></label>')+'<label>Comentário interno (opcional)<textarea id="caTransferComment" maxlength="500" placeholder="Motivo ou orientação para o próximo atendente"></textarea></label>';actionModal(assumirNoPortal||selected==="contatos"?"Assumir atendimento":"Transferir conversa",content,assumirNoPortal||selected==="contatos"?"Assumir para mim":"Confirmar transferência",async modal=>{const departmentId=modal.querySelector("#caTransferDepartment").value,userId=modal.querySelector(modoCorporativo?"[name=caTransferPerson]:checked":"#caTransferUser")?.value,comments=modal.querySelector("#caTransferComment").value;if(!departmentId)throw Error("Selecione o departamento de destino.");if(selected==="contatos"&&!assumirNoPortal&&digiUserId===null)throw Error("Não foi possível identificar seu usuário na DigiSac. Confira se seu e-mail corporativo está cadastrado na DigiSac antes de assumir o atendimento.");await digiJson("/colaborador/api/atendimento/transferir",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({contactId,departmentId,...(modoCorporativo?{portalUserId:userId||null}:{userId:userId||null}),assumir:Boolean(assumirNoPortal),...(digiUserId?{byUserId:digiUserId}:{}),comments})});if(assumirNoPortal||selected==="contatos"){selected="meus";await loadTeam();await load();const ticket=records.find(r=>String(r.contactId||r.contact?.id||"")===String(contactId));if(ticket){active=ticket;draw();await openRecord(ticket.id,false)}else{active=null;draw();alert("Transferido na DigiSac, mas o chamado ainda não apareceu em Meus Chats. Atualize a lista em instantes.")}}else{await loadTeam();await load()}})}
+async function abrirChamadoAssumido(contactId, modal) {
+  for (const intervalo of [0, 450, 1000, 1800]) {
+    if (intervalo) await new Promise(resolve => setTimeout(resolve, intervalo));
+    if (!modal.isConnected) return true;
+    let data;
+    try {
+      data = await digiJson("/colaborador/api/atendimento/consultar/tickets");
+    } catch {
+      continue;
+    }
+    if (!modal.isConnected) return true;
+    const meusChamados = rows(data).filter(ticket => isOpenTicket(ticket) && ticket.rodrinoxFila === "meus");
+    const chamado = meusChamados.find(ticket => ticketContactId(ticket) === contactId);
+    if (!chamado) continue;
+
+    selected = "meus";
+    records = meusChamados;
+    searchTerm = "";
+    error = "";
+    await openRecord(chamado.id);
+    return true;
+  }
+  return false;
+}
+
+async function openTransfer() {
+  const contactId = selectedContactId();
+  if (!active || !contactId) throw Error("Selecione um atendimento aberto.");
+  const nosContatos = selected === "contatos";
+  const modoCorporativo = status?.identidadeCorporativa;
+  const assumirNoPortal = Boolean(modoCorporativo && (nosContatos || selected === "fila"));
+  const abertura = assumirNoPortal || nosContatos;
+  const [depData, userData] = await Promise.all([
+    digiJson("/colaborador/api/atendimento/consultar/departments"),
+    assumirNoPortal ? [] : digiJson(modoCorporativo
+      ? "/colaborador/api/atendimento/atendentes" : "/colaborador/api/atendimento/consultar/users"),
+  ]);
+  const departments = rows(depData);
+  const users = rows(userData);
+  if (!departments.length) throw Error("Nenhum departamento disponível para assumir ou transferir o atendimento.");
+
+  const departmentOptions = departments.map(d =>
+    '<option value="'+safe(d.id)+'">'+safe(d.name||d.description||"Departamento")+'</option>'
+  ).join("");
+  let attendantField = "";
+  if (!assumirNoPortal) {
+    attendantField = modoCorporativo ? candidatosTransferencia(users) :
+      '<label>Atendente (opcional)<select id="caTransferUser"><option value="">Deixar na fila do departamento</option>'+
+      users.map(u => {
+        const eu = digiUserId !== null && String(u.id) === digiUserId;
+        return '<option value="'+safe(u.id)+'" '+(eu?"selected":"")+'>'+
+          safe((eu?"Você — ":"")+(u.name||u.email||"Atendente"))+'</option>';
+      }).join("")+'</select></label>';
+  }
+  const content = '<label>Departamento de destino<select id="caTransferDepartment" required><option value="">Selecione o departamento</option>'+
+    departmentOptions+'</select></label>'+attendantField+
+    '<label>Comentário interno (opcional)<textarea id="caTransferComment" maxlength="500" placeholder="Motivo ou orientação para o próximo atendente"></textarea></label>';
+
+  let transferido = false;
+  actionModal(abertura ? "Assumir atendimento" : "Transferir conversa", content,
+    abertura ? "Assumir para mim" : "Confirmar transferência", async modal => {
+      const confirm = modal.querySelector(".ca-modal-confirm");
+      if (!transferido) {
+        const departmentId = modal.querySelector("#caTransferDepartment").value;
+        const userId = modal.querySelector(modoCorporativo ? "[name=caTransferPerson]:checked" : "#caTransferUser")?.value;
+        const comments = modal.querySelector("#caTransferComment").value;
+        if (!departmentId) throw Error("Selecione o departamento de destino.");
+        if (nosContatos && !modoCorporativo && digiUserId === null) {
+          throw Error("Não foi possível identificar o atendente pelo seu e-mail corporativo.");
+        }
+        await digiJson("/colaborador/api/atendimento/transferir", {
+          method: "POST",
+          headers: {"Content-Type":"application/json","X-Portal":"1"},
+          body: JSON.stringify({
+            contactId, departmentId, comments, assumir: assumirNoPortal,
+            ...(modoCorporativo ? {portalUserId:userId||null} : {userId:userId||null}),
+            ...(digiUserId ? {byUserId:digiUserId} : {}),
+          }),
+        });
+        transferido = true;
+      }
+
+      if (assumirNoPortal) {
+        confirm.textContent = "Sincronizando atendimento…";
+        confirm.dataset.retryLabel = "Verificar novamente";
+        modal.querySelectorAll("select, textarea").forEach(field => { field.disabled = true; });
+        if (!await abrirChamadoAssumido(String(contactId), modal)) {
+          throw Error("O atendimento foi atribuído. A lista de Meus chats ainda está sincronizando. Clique em Verificar novamente.");
+        }
+        return;
+      }
+
+      if (nosContatos) selected = "meus";
+      await loadTeam();
+      await load();
+      if (nosContatos) {
+        const chamado = records.find(ticket => ticketContactId(ticket) === String(contactId));
+        if (chamado) await openRecord(chamado.id);
+        else {
+          confirm.dataset.retryLabel = "Verificar novamente";
+          throw Error("O atendimento foi transferido. Confira a atualização em Meus chats.");
+        }
+      }
+    });
+}
 async function openClose(){
  const contactId=selectedContactId();
  if(!active||!contactId)throw Error("Selecione um atendimento aberto para finalizar.");

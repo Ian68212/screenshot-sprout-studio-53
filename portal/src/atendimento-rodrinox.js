@@ -27,8 +27,10 @@ export async function reservarAtendimentoCorporativo(contato,usuario) {
 }
 export async function atribuirAtendimento(contato, usuarioId, setorId, autorId) {
   await schema();
+  // Uma nova atribuição pode repetir os mesmos IDs de um protocolo anterior.
   await q(`INSERT INTO atendimento_rodrinox (contato_digisac,usuario_id,setor_id,atualizado_por) VALUES (?,?,?,?)
-      ON DUPLICATE KEY UPDATE usuario_id=VALUES(usuario_id),setor_id=VALUES(setor_id),atualizado_por=VALUES(atualizado_por)`,[contato,usuarioId,setorId,autorId]);
+      ON DUPLICATE KEY UPDATE usuario_id=VALUES(usuario_id),setor_id=VALUES(setor_id),
+        atualizado_por=VALUES(atualizado_por),atualizado_em=CURRENT_TIMESTAMP`,[contato,usuarioId,setorId,autorId]);
 }
 export async function classificarChamadosCorporativos(chamados, usuarioId) {
   const contatoId = chamado => chamado.contactId || chamado.contact?.id;
