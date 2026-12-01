@@ -1,0 +1,279 @@
+const endpoint = "fiscal/saidas/manual";
+const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+function node(tag, text, props = {}) {
+  const field = Object.assign(document.createElement(tag), props);
+  if (text) field.textContent = text;
+  return field;
+}
+function button(text, action) {
+  return node("button", text, { type: "button", onclick: action });
+}
+function group(target, title, className = "ge-nfe-form-grid") {
+  const section = node("fieldset");
+  const fields = node("div", "", { className });
+  section.append(node("legend", title), fields);
+  target.append(section);
+  return fields;
+}
+function fill(fields, data) {
+  for (const [name, field] of Object.entries(fields)) {
+    if (data[name] != null) field.value = String(data[name]);
+  }
+}
+function values(fields) {
+  return Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.value]));
+}
+function fields(target, setup) {
+  return Object.fromEntries(setup.map(([name, label, config]) => {
+    let field;
+    if (Array.isArray(config)) {
+      field = node("select");
+      for (const [key, title] of config) field.add(new Option(title, key));
+    } else {
+      const { tag = "input", ...props } = config ?? {};
+      field = node(tag, "", props);
+    }
+    const wrapper = node("label", label + (field.required ? " *" : ""));
+    if (field.tagName === "TEXTAREA") wrapper.className = "ge-nfe-span";
+    wrapper.append(field);
+    target.append(wrapper);
+    return [name, field];
+  }));
+}
+function picker(target, name, kind, request, select, alternate) {
+  const wrapper = node("div", "", { className: "ge-nfe-lookup" });
+  const query = node("input", "", { type: "search", maxLength: 100, placeholder: name, ariaLabel: name });
+  const results = node("div", "", { className: "ge-nfe-options" });
+  const status = node("p");
+  status.setAttribute("role", "status");
+  let latest = 0;
+  async function search(resource) {
+    const revision = ++latest;
+    if (kind !== "naturezas" && query.value.trim().length < 2) {
+      status.textContent = "Digite pelo menos dois caracteres.";
+      return;
+    }
+    status.textContent = "Consultando…";
+    results.replaceChildren();
+    try {
+      const { data } = await request(endpoint + "/referencias/" + resource + "?q=" + encodeURIComponent(query.value.trim()));
+      if (revision !== latest || !wrapper.isConnected) return;
+      status.textContent = data.length ? "Selecione um resultado." : "Nenhum resultado.";
+      for (const item of data) results.append(button([item.nome, item.codigo].filter(Boolean).join(" · "), async () => {
+        const selection = ++latest;
+        results.replaceChildren();
+        status.textContent = "Carregando dados…";
+        try {
+          const detail = kind === "naturezas" ? item : await request(endpoint + "/referencias/" + kind + "/" + item.id);
+          if (selection !== latest || !wrapper.isConnected) return;
+          select(detail);
+          status.textContent = "";
+          query.value = "";
+        } catch (error) { if (selection === latest) status.textContent = error.message; }
+      }));
+    } catch (error) { if (revision === latest) status.textContent = error.message; }
+  }
+  const label = node("label", name);
+  label.append(query);
+  const controls = node("div");
+  controls.append(label, button(kind === "naturezas" ? "Consultar naturezas" : "Buscar", () => search(kind)));
+  if (alternate) controls.append(button("Buscar por código", () => search(alternate)));
+  query.onkeydown = event => {
+    if (event.key === "Enter") { event.preventDefault(); search(kind); }
+  };
+  wrapper.append(controls, status, results);
+  target.append(wrapper);
+}
+
+const req = { required: true };
+const decimal = { inputMode: "decimal", placeholder: "0,00", maxLength: 14 };
+const purposes = [["1", "Normal"], ["2", "Complementar"], ["3", "Ajuste"], ["4", "Devolução"]];
+const freightModes = [["9", "Sem frete"], ["0", "Por conta do remetente"], ["1", "Por conta do destinatário"],
+  ["2", "Por conta de terceiros"], ["3", "Transporte próprio do remetente"], ["4", "Transporte próprio do destinatário"]];
+
+export function createManualInvoice(modal, { request, open, refresh, fromOrder }) {
+  modal.dialog.classList.add("ge-nfe-editor");
+  modal.close.textContent = "Voltar à lista";
+  const form = node("form", "", { className: "ge-nfe-form" });
+  const intro = node("div", "", { className: "ge-nfe-form-intro" });
+  intro.append(node("p", "Preencha os dados para salvar a nota no Bling e revisar seus dados antes da transmissão."),
+    button("Gerar a partir de pedido de venda", () => {
+      if (hasEdits && !confirm("Descartar os dados preenchidos e buscar um pedido de venda?")) return;
+      modal.dialog.close();
+      fromOrder();
+    }));
+  form.append(intro);
+  const header = group(form, "Dados da operação");
+  const headerFields = fields(header, [
+    ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
+    ["loja", "Canal de venda", [["", "Padrão do Bling"]]],
+    ["finalidade", "Finalidade", purposes],
+    ["data", "Data de saída", { ...req, type: "date" }],
+    ["hora", "Hora de saída", { ...req, type: "time" }],
+  ]);
+  const now = new Date();
+  headerFields.data.value = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  headerFields.hora.value = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(now);
+  const hint = node("p", "Use o número da série configurada para a natureza no Bling. A data de emissão é definida pelo Bling.");
+  hint.className = "ge-nfe-span ge-nfe-hint";
+  header.append(hint);
+  const nature = node("input", "", { readOnly: true, placeholder: "Selecione uma natureza cadastrada" });
+  let natureId = "";
+  picker(header, "Natureza de operação", "naturezas", request, item => { nature.value = item.nome; natureId = item.id; hasEdits = true; });
+  const natureLabel = node("label", "Natureza selecionada *");
+  natureLabel.append(nature);
+  header.append(natureLabel);
+
+  const recipient = group(form, "Destinatário");
+  let contactId;
+  picker(recipient, "Localizar contato no Bling", "contatos", request, detail => {
+    contactId = detail.id;
+    fill(contactFields, Object.fromEntries(Object.keys(contactFields).map(name => [name, ""])));
+    fill(addressFields, Object.fromEntries(Object.keys(addressFields).map(name => [name, ""])));
+    fill(contactFields, detail);
+    fill(addressFields, detail.endereco ?? {});
+    syncRecipient();
+    hasEdits = true;
+  });
+  const contactFields = fields(recipient, [
+    ["nome", "Nome ou razão social", { ...req, maxLength: 120 }],
+    ["tipoPessoa", "Tipo de pessoa", [["", "Selecione"], ["J", "Jurídica"], ["F", "Física"]]],
+    ["numeroDocumento", "CPF / CNPJ", { ...req, maxLength: 20 }],
+    ["contribuinte", "Indicador de IE", [["", "Selecione"], ["1", "Contribuinte ICMS"], ["2", "Contribuinte isento"], ["9", "Não contribuinte"]]],
+    ["ie", "Inscrição estadual", { maxLength: 25 }], ["telefone", "Telefone", { type: "tel", maxLength: 30 }],
+    ["email", "E-mail fiscal", { type: "email", maxLength: 200 }],
+  ]);
+  const addressFields = fields(recipient, [
+    ["cep", "CEP", { ...req, maxLength: 10 }], ["uf", "UF", { ...req, maxLength: 2 }],
+    ["municipio", "Município", { ...req, maxLength: 70 }], ["bairro", "Bairro", { ...req, maxLength: 70 }],
+    ["endereco", "Logradouro", { ...req, maxLength: 120 }], ["numero", "Número / S/N", { ...req, maxLength: 20 }],
+    ["complemento", "Complemento", { maxLength: 70 }],
+  ]);
+  for (const key of ["nome", "tipoPessoa", "numeroDocumento"]) contactFields[key].addEventListener("change", () => { contactId = undefined; });
+  function syncRecipient() {
+    contactFields.ie.required = contactFields.contribuinte.value === "1";
+  }
+  contactFields.tipoPessoa.required = contactFields.contribuinte.required = true;
+  contactFields.contribuinte.onchange = syncRecipient;
+
+  const items = group(form, "Itens da nota", "ge-nfe-form-stack");
+  const itemRows = new Map();
+  const installments = new Map();
+  const itemTotal = node("strong");
+  const charges = group(form, "Frete, valores e pagamento");
+  const chargeFields = fields(charges, [
+    ["fretePorConta", "Modalidade do frete", freightModes], ["frete", "Frete (R$)", decimal],
+    ["seguro", "Seguro (R$)", decimal], ["despesas", "Outras despesas (R$)", decimal], ["desconto", "Desconto (R$)", decimal],
+  ]);
+  const payment = node("div", "", { className: "ge-nfe-span ge-nfe-form-stack" });
+  const paymentRows = node("div", "", { className: "ge-nfe-form-stack" });
+  const paymentsStatus = node("p");
+  paymentsStatus.setAttribute("role", "status");
+  let paymentOptions;
+  const addInstallment = button("Adicionar parcela", async () => {
+    if (installments.size >= 36) return;
+    addInstallment.disabled = true;
+    try {
+      paymentOptions ??= (await request(endpoint + "/referencias/formas")).data;
+      if (!modal.dialog.open) return;
+      if (!paymentOptions.length) { paymentsStatus.textContent = "Nenhuma forma de pagamento disponível."; return; }
+      const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item" });
+      const fieldsForRow = fields(row, [
+        ["data", "Vencimento", { ...req, type: "date" }],
+        ["valor", "Valor (R$)", { ...decimal, ...req }],
+        ["formaPagamento", "Forma de pagamento", [["", "Selecione"], ...paymentOptions.map(item => [item.id, item.nome])]],
+      ]);
+      fieldsForRow.formaPagamento.required = true;
+      row.append(button("Remover parcela", () => { installments.delete(row); row.remove(); }));
+      installments.set(row, fieldsForRow);
+      paymentRows.append(row);
+      hasEdits = true;
+      paymentsStatus.textContent = "";
+    } catch (error) { paymentsStatus.textContent = error.message; }
+    finally { addInstallment.disabled = false; }
+  });
+  payment.append(paymentRows, addInstallment, paymentsStatus);
+  charges.append(payment);
+
+  const additional = group(form, "Documentos e observações");
+  const otherFields = fields(additional, [
+    ["chaves", "Chaves de NF-e referenciadas", { tag: "textarea", rows: 2, maxLength: 3000, placeholder: "Uma chave de 44 dígitos por linha" }],
+    ["observacoes", "Informações complementares", { tag: "textarea", rows: 3, maxLength: 2000 }],
+  ]);
+  const footer = node("div", "", { className: "ge-nfe-form-footer" });
+  const save = node("button", "Salvar nota", { type: "submit", className: "ge-nfe-primary" });
+  footer.append(itemTotal, save);
+  form.append(footer);
+  modal.body.append(form);
+
+  let busy = false;
+  let hasEdits = false;
+  const displayDecimal = field => Number(field.value.replace(",", ".")) || 0;
+  function updateTotal() {
+    let cents = 0;
+    for (const item of itemRows.values()) cents += Math.round(displayDecimal(item.quantidade) * displayDecimal(item.valor) * 100);
+    itemTotal.textContent = "Subtotal dos itens · " + currency.format(cents / 100);
+  }
+  function addItem() {
+    if (itemRows.size >= 100) return;
+    const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item" });
+    picker(row, "Localizar produto no Bling", "produtos", request, item => {
+      fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "" });
+      fill(itemFields, item);
+      updateTotal();
+      hasEdits = true;
+    }, "codigos");
+    const itemFields = fields(row, [
+      ["descricao", "Produto ou serviço", { ...req, maxLength: 120 }],
+      ["codigo", "Código", { ...req, maxLength: 60 }], ["unidade", "Unidade", { ...req, maxLength: 10 }],
+      ["quantidade", "Quantidade", { ...decimal, ...req, value: "1" }], ["valor", "Valor unitário (R$)", { ...decimal, ...req }],
+      ["classificacaoFiscal", "NCM", { maxLength: 10, inputMode: "numeric" }],
+      ["tipo", "Tipo do item", [["P", "Produto"], ["S", "Serviço"]]],
+      ["origem", "Código de origem", [["", "Selecione"], ...Array.from({ length: 9 }, (_, number) => [String(number), number === 0 ? "0 · Nacional" : String(number)])]],
+      ["informacoesAdicionais", "Informações do item", { tag: "textarea", rows: 1, maxLength: 500 }],
+    ]);
+    row.append(button("Remover item", () => { itemRows.delete(row); row.remove(); updateTotal(); hasEdits = true; }));
+    itemRows.set(row, itemFields);
+    items.insertBefore(row, addItemButton);
+  }
+  const addItemButton = button("Adicionar item", () => { addItem(); updateTotal(); hasEdits = true; });
+  items.append(addItemButton);
+  addItem();
+  updateTotal();
+  form.oninput = () => { hasEdits = true; updateTotal(); };
+  const checkClose = () => !busy && (!hasEdits || confirm("Descartar os dados preenchidos nesta nota?"));
+  modal.close.onclick = () => { if (checkClose()) modal.dialog.close(); };
+  modal.dialog.addEventListener("cancel", event => { if (!checkClose()) event.preventDefault(); });
+
+  request("fiscal/saidas/canais").then(({ data }) => {
+    if (!modal.dialog.open) return;
+    for (const item of data) headerFields.loja.add(new Option(item.descricao, item.id));
+  }).catch(error => { if (modal.dialog.open) modal.note.textContent = error.message; });
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    if (!natureId || !itemRows.size) {
+      modal.note.textContent = "Selecione uma natureza de operação e inclua ao menos um item.";
+      return;
+    }
+    const body = {
+      ...values(headerFields), ...values(chargeFields), ...values(otherFields), natureza: natureId,
+      contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
+      itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,
+    };
+    if (!confirm("Salvar a NF-e de saída nº " + body.numero + " no Bling para revisão?")) return;
+    busy = save.disabled = modal.close.disabled = form.inert = true;
+    modal.note.textContent = "Salvando nota…";
+    try {
+      const invoice = await request(endpoint, { method: "POST", body });
+      form.remove();
+      hasEdits = false;
+      modal.note.textContent = "Nota nº " + invoice.numero + " salva no Bling. Confira os dados antes de transmitir.";
+      modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));
+      refresh();
+    } catch (error) { modal.note.textContent = error.message; }
+    finally { busy = save.disabled = modal.close.disabled = form.inert = false; }
+  };
+}

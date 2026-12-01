@@ -5,6 +5,8 @@ import test from "node:test";
 import express from "express";
 import mysql from "mysql2/promise";
 import { createNfeOpsTable } from "../migrations/20261201-bling-nfe-ops.js";
+import { createNfeManualTable } from "../migrations/20261201-bling-nfe-manual.js";
+import { manualNfePayload } from "../src/bling-nfe-manual.js";
 import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { mountBlingOutgoingNfe } from "../src/bling-nfe-routes.js";
@@ -34,6 +36,7 @@ async function startApp(t, upstream, detail = async (_resource, id) => ({ data: 
   app.use(express.json());
   const cache = new Map();
   const operations = new Map();
+  const manual = new Map();
   const requestLog = [];
   mountBlingOutgoingNfe(app, {
     guard: (permission, handler) => (req, res, next) => {
@@ -50,6 +53,14 @@ async function startApp(t, upstream, detail = async (_resource, id) => ({ data: 
     saveStored: async (key, result) => cache.set(key, result),
     q: async (sql, args = []) => {
       if (sql.includes("CREATE TABLE")) return;
+      if (sql.includes("rp_bling_nfe_manual")) {
+        if (sql.startsWith("SELECT")) return manual.has(args[0]) ? [manual.get(args[0])] : [];
+        if (sql.startsWith("INSERT")) manual.set(args[0], { state: "pending", payload_hash: args[1], user_id: args[2] });
+        else if (sql.startsWith("UPDATE")) Object.assign(manual.get(args[2]), { state: args[0], nfe_id: args[1] });
+        else if (sql.startsWith("DELETE")) manual.delete(args[0]);
+        else assert.fail(sql);
+        return;
+      }
       if (sql.startsWith("SELECT")) {
         return [...operations.values()].filter(row => row.record === args[0] &&
           (args[1] === "gerar" ? row.operation === "gerar" : row.operation !== "gerar"));
@@ -150,4 +161,80 @@ test("a migração fiscal é reexecutável e mantém uma única tentativa por op
   const [[row]] = await db.execute("SELECT operation,state FROM rp_bling_nfe_ops WHERE record_id=? AND operation IN ('enviar','excluir') ORDER BY operation=? DESC LIMIT 1", [record, "enviar"]);
   assert.deepEqual(row, { operation: "enviar", state: "pending" });
   await assert.rejects(db.execute("INSERT INTO rp_bling_nfe_ops(operation,record_id,user_id) VALUES ('enviar',?,9)", [record]), { code: "ER_DUP_ENTRY" });
+});
+
+const manualForm = {
+  numero: "000570", data: "2026-11-30", hora: "21:20", natureza: "27", finalidade: "1", fretePorConta: "9",
+  contato: { nome: "Cliente de teste", tipoPessoa: "F", numeroDocumento: "529.982.247-25", contribuinte: "9",
+    endereco: { endereco: "Rua de teste", numero: "10", municipio: "Jundiaí", bairro: "Centro", uf: "SP", cep: "13200-000" } },
+  itens: [{ codigo: "P-1", descricao: "Produto de teste", unidade: "UN", quantidade: "2", valor: "180,20",
+    tipo: "P", classificacaoFiscal: "7326.90.90", origem: "0" }], confirmar: true,
+};
+
+test("formulário usa somente campos oficiais e valida os dados sem inventar numeração, emissão ou tributação", () => {
+  const { payload } = manualNfePayload({ ...manualForm, tipo: 0, situacao: 5, serie: 9, dataEmissao: "2027-02-01" });
+  assert.equal(payload.tipo, 1);
+  assert.equal(payload.numero, "570");
+  assert.equal(payload.dataOperacao, "2026-11-30 21:20:00");
+  for (const key of ["situacao", "serie", "dataEmissao"]) assert.equal(payload[key], undefined);
+  assert.equal(payload.itens[0].valor, 180.2);
+  assert.equal(payload.itens[0].origem, 0);
+  assert.equal(payload.contato.numeroDocumento, "52998224725");
+  assert.ok(manualNfePayload({ ...manualForm, itens: [{ ...manualForm.itens[0], origem: "" }] }).erro);
+  assert.ok(manualNfePayload({ ...manualForm, finalidade: "4" }).erro);
+  assert.ok(manualNfePayload({ ...manualForm, data: "2026-11-31" }).erro);
+});
+
+test("grava a inclusão manual no Bling uma vez e nunca solicita a transmissão", async t => {
+  const api = await startApp(t, (path, options) => {
+    if (options?.method === "POST") {
+      assert.equal(path, "nfe");
+      assert.equal(options.body.contato.nome, manualForm.contato.nome);
+      return Response.json({ data: { id: 40, numero: "570" } }, { status: 201 });
+    }
+    return Response.json({ data: [] });
+  });
+  assert.equal((await api.call("/manual", { body: manualForm })).status, 403);
+  assert.equal((await api.call("/manual", { permission: "incluir", origin: "https://externo.example", body: manualForm })).status, 403);
+  const create = body => api.call("/manual", { permission: "incluir", body });
+  const result = await create(manualForm);
+  assert.equal(result.status, 201);
+  assert.deepEqual(await result.json(), { id: "40", numero: "570" });
+  assert.equal((await create(manualForm)).status, 200);
+  assert.equal((await create({ ...manualForm, observacoes: "Outro conteúdo" })).status, 409);
+  assert.equal(api.requestLog.filter(([, options]) => options?.method === "POST").length, 1);
+  assert.ok(api.requestLog.some(([path]) => path.includes("situacao=2")));
+});
+
+test("bloqueia numeração cancelada e impede repetição quando a gravação manual fica incerta", async t => {
+  const api = await startApp(t, (path, options) => {
+    if (options?.method === "POST") throw new Error("connection closed");
+    return Response.json({ data: path.includes("numero=570") && path.includes("situacao=2") ? [{ numero: "000570" }] : [] });
+  });
+  const create = body => api.call("/manual", { permission: "incluir", body });
+  assert.equal((await create(manualForm)).status, 409);
+  const other = { ...manualForm, numero: "571" };
+  assert.equal((await create(other)).status, 502);
+  assert.equal((await create(other)).status, 409);
+  assert.equal(api.requestLog.filter(([, options]) => options?.method === "POST").length, 1);
+});
+
+test("a chave única da inclusão manual protege o número fiscal entre sessões", {
+  skip: !process.env.BLING_TEST_MYSQL_URL,
+}, async () => {
+  const connection = await mysql.createConnection(process.env.BLING_TEST_MYSQL_URL);
+  try {
+    await connection.query(createNfeManualTable);
+    await connection.query(createNfeManualTable);
+    const params = ["950000001", "a".repeat(64), 5];
+    await connection.beginTransaction();
+    await connection.execute("INSERT INTO rp_bling_nfe_manual (numero,payload_hash,user_id) VALUES (?,?,?)", params);
+    await assert.rejects(connection.execute("INSERT INTO rp_bling_nfe_manual (numero,payload_hash,user_id) VALUES (?,?,?)", params), { code: "ER_DUP_ENTRY" });
+    const [[row]] = await connection.execute("SELECT state,user_id FROM rp_bling_nfe_manual WHERE numero=?", [params[0]]);
+    assert.equal(row.state, "pending");
+    assert.equal(row.user_id, 5);
+  } finally {
+    await connection.rollback();
+    await connection.end();
+  }
 });

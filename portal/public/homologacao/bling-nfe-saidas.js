@@ -1,3 +1,5 @@
+import { createManualInvoice } from "./bling-nfe-manual.js?v=fiscal-formulario-20261201";
+
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",
   5: "Autorizada", 6: "Emitida DANFE", 7: "Registrada", 8: "Aguardando protocolo",
@@ -37,14 +39,14 @@ function dateDisplay(value) {
   return day ? day.split("-").reverse().join("/") : "—";
 }
 
-function includeInvoice({ dialog, request, open, refresh }) {
-  const modal = dialog("Incluir nota fiscal de saída");
+function includeFromOrder({ dialog, request, open, refresh }) {
+  const modal = dialog("Gerar NF-e a partir de pedido");
   const info = create("p", "Localize um pedido de venda para gerar uma NF-e com os dados do pedido.");
   const input = create("input", null, { type: "text", inputMode: "numeric", pattern: "[0-9]{1,12}", required: true, maxLength: 12 });
   const form = create("form", null, { className: "ge-nfe-filters" });
   form.append(label("Nº do pedido de venda", input), create("button", "Buscar pedido", { type: "submit" }));
   const results = create("div", null, { className: "ge-nfe-order-results" });
-  modal.body.append(info, form, results, downloadLink("Preencher uma nota manualmente no Bling"));
+  modal.body.append(info, form, results);
   let working = false;
   modal.dialog.addEventListener("cancel", event => { if (working) event.preventDefault(); });
   form.onsubmit = async event => {
@@ -149,7 +151,12 @@ export function mountOutgoingNfe(root, options) {
     actions.append(entry);
   }
   if (can("fiscal.incluir")) {
-    const include = button("+ Incluir nota fiscal", () => includeInvoice({ ...options, refresh: () => load(true) }));
+    const include = button("+ Incluir nota fiscal", () => {
+      const flow = { ...options, refresh: () => load(true) };
+      createManualInvoice(options.dialog("Incluir nota fiscal de saída"), {
+        ...flow, fromOrder: () => includeFromOrder(flow),
+      });
+    });
     include.classList.add("ge-nfe-primary");
     actions.append(include);
   }

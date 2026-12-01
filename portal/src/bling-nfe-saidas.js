@@ -65,7 +65,7 @@ export function filterOutgoing(rows, filters) {
     return fold(row.cliente).includes(search) || row.numero === search ||
       (numeric !== null && row.numero.replace(/^0+(?=\d)/, "") === numeric) ||
       (compact.length >= 4 && /^[a-z0-9]+$/.test(compact) && /\d/.test(compact) && document.includes(compact));
-  }).sort((a, b) => b.emissao.localeCompare(a.emissao) || b.numero.localeCompare(a.numero, "pt-BR", { numeric: true }));
+  }).sort((a, b) => b.emissao.slice(0, 10).localeCompare(a.emissao.slice(0, 10)) || b.numero.localeCompare(a.numero, "pt-BR", { numeric: true }) || b.emissao.localeCompare(a.emissao));
 }
 
 export function nfeSelection(value, max) {

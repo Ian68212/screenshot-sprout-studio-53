@@ -2,6 +2,7 @@ import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { createNfeOpsTable } from "../migrations/20261201-bling-nfe-ops.js";
 import { isBlingId } from "./bling-finance.js";
+import { mountManualNfe } from "./bling-nfe-manual.js";
 import { readBlingFiscalDocument } from "./bling-fiscal.js";
 import { filterOutgoing, fiscalKey, nfeListPath, nfeOutFilters, nfeOutRow, nfeSelection, statusNfe } from "./bling-nfe-saidas.js";
 
@@ -37,6 +38,8 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
     }
     return (await response.json())?.data;
   }
+
+  mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin });
 
   async function loadList(filters) {
     const situations = filters.situacao ? [filters.situacao] : ["", "2"];

@@ -1,0 +1,208 @@
+import { createHash } from "node:crypto";
+import { createNfeManualTable } from "../migrations/20261201-bling-nfe-manual.js";
+import { isBlingId, isBlingDate } from "./bling-finance.js";
+
+const endpoint = "/fiscal/saidas/manual";
+const deniedStatuses = new Set([400, 401, 403, 404, 422, 429]);
+const states = new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
+const value = (input, max = 120) => typeof input === "string" && input.trim().length <= max ? input.trim() : "";
+const options = (input, allowed) => allowed.includes(input) ? input : null;
+const digits = input => value(input).replace(/[.\-/\s]/g, "");
+const numeric = (input, precision = 2, min = 0) => {
+  if (typeof input !== "string" || !new RegExp("^\\d{1,9}([.,]\\d{1," + precision + "})?$").test(input.trim())) return null;
+  const number = Number(input.replace(",", "."));
+  return number >= min ? number : null;
+};
+
+function normalizeContact(input) {
+  const tipoPessoa = options(input?.tipoPessoa, ["F", "J"]);
+  const numeroDocumento = digits(input?.numeroDocumento).toUpperCase();
+  const contribuinte = options(Number(input?.contribuinte), [1, 2, 9]);
+  const nome = value(input?.nome);
+  const ie = value(input?.ie, 25);
+  const email = value(input?.email, 200);
+  const address = input?.endereco;
+  const endereco = value(address?.endereco);
+  const bairro = value(address?.bairro, 70);
+  const municipio = value(address?.municipio, 70);
+  const numero = value(address?.numero, 20);
+  const uf = value(address?.uf, 2).toUpperCase();
+  const cep = digits(address?.cep);
+  if (!nome || !tipoPessoa || !contribuinte || (contribuinte === 1 && !ie) ||
+      !(tipoPessoa === "J" ? /^(?:\d{14}|[A-Z0-9]{12}\d{2})$/ : /^\d{11}$/).test(numeroDocumento) ||
+      !endereco || !bairro || !municipio || !numero || !states.has(uf) || !/^\d{8}$/.test(cep) ||
+      (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) return null;
+  return {
+    ...(isBlingId(input.id) ? { id: Number(input.id) } : {}), nome, tipoPessoa, numeroDocumento, contribuinte,
+    ...(ie ? { ie } : {}), email, telefone: value(input.telefone, 30),
+    endereco: { endereco, numero, complemento: value(address.complemento, 70), bairro, municipio, uf, cep },
+  };
+}
+
+function normalizeItem(input) {
+  const tipo = options(input?.tipo, ["P", "S"]);
+  const codigo = value(input?.codigo, 60);
+  const descricao = value(input?.descricao);
+  const unidade = value(input?.unidade, 10);
+  const quantidade = numeric(input?.quantidade, 4, 0.0001);
+  const valor = numeric(input?.valor, 4);
+  const classificacaoFiscal = digits(input?.classificacaoFiscal);
+  const origem = options(Number(input?.origem === "" ? NaN : input?.origem ?? NaN), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  if (!codigo || !descricao || !unidade || !tipo || quantidade === null || valor === null ||
+    (tipo === "P" && (!/^\d{8}$/.test(classificacaoFiscal) || origem === null))) return null;
+  return { codigo, descricao, unidade, quantidade, valor, tipo,
+    ...(classificacaoFiscal ? { classificacaoFiscal } : {}), ...(origem !== null ? { origem } : {}),
+    informacoesAdicionais: value(input.informacoesAdicionais, 500),
+  };
+}
+
+export function manualNfePayload(body) {
+  const numero = value(body?.numero, 9).replace(/^0+/, "");
+  const date = value(body?.data, 10);
+  const time = value(body?.hora, 5);
+  const natureza = body?.natureza;
+  const finalidade = options(Number(body?.finalidade), [1, 2, 3, 4]);
+  if (!/^[1-9]\d{0,8}$/.test(numero) || !isBlingDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+      !isBlingId(natureza) || !finalidade || (body.loja && !isBlingId(body.loja))) {
+    return { erro: "Confira número, natureza de operação, finalidade e data de saída." };
+  }
+  const contato = normalizeContact(body.contato);
+  if (!contato) return { erro: "Confira os dados do destinatário, o documento, a inscrição estadual e o endereço." };
+  const itens = Array.isArray(body.itens) && body.itens.length <= 100 ? body.itens.map(normalizeItem) : [];
+  if (!itens.length || itens.some(item => !item)) return { erro: "Confira código, descrição, quantidade, valor, unidade, NCM e origem dos itens." };
+  const documents = value(body.chaves, 3000).split(/[\s,;]+/).filter(Boolean);
+  if ((body.chaves && !value(body.chaves, 3000)) || documents.length > 50 || documents.some(key => !/^\d{44}$/.test(key)) ||
+      ([2, 4].includes(finalidade) && !documents.length)) return { erro: "Informe as chaves de 44 dígitos das notas referenciadas." };
+  const amounts = Object.fromEntries(["seguro", "despesas", "desconto", "frete"].map(key => [key, numeric(body[key] || "0")]));
+  if (Object.values(amounts).some(amount => amount === null)) return { erro: "Confira os valores de frete, seguro, desconto e despesas." };
+  const { frete, ...values } = amounts;
+  const fretePorConta = options(Number(body.fretePorConta), [0, 1, 2, 3, 4, 9]);
+  if (fretePorConta === null || (frete && fretePorConta === 9)) return { erro: "Confira a modalidade do frete." };
+  const installments = body.parcelas ?? [];
+  if (!Array.isArray(installments) || installments.length > 36) return { erro: "Informe até 36 parcelas." };
+  const parcelas = installments.map(row => {
+    const due = value(row?.data, 10);
+    const amount = numeric(row?.valor, 2, 0.01);
+    return isBlingDate(due) && amount !== null && isBlingId(row.formaPagamento)
+      ? { data: due, valor: amount, formaPagamento: { id: Number(row.formaPagamento) } } : null;
+  });
+  if (parcelas.some(row => !row)) return { erro: "Confira data, valor e forma de pagamento de cada parcela." };
+  return { payload: {
+    tipo: 1, numero, dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
+    ...(body.loja ? { loja: { id: Number(body.loja) } } : {}), contato, itens, ...values,
+    transporte: { fretePorConta, frete },
+    ...(parcelas.length ? { parcelas } : {}),
+    ...(documents.length ? { documentosReferenciados: [...new Set(documents)].map(chaveAcesso => ({ modelo: "55", chaveAcesso })) } : {}),
+    observacoes: value(body.observacoes, 2000),
+  } };
+}
+
+const baseQuery = { pagina: "1", limite: "25" };
+const searchable = {
+  naturezas: query => "naturezas-operacoes?" + new URLSearchParams({ ...baseQuery, situacao: "1", descricao: query }),
+  contatos: query => "contatos?" + new URLSearchParams({ ...baseQuery, pesquisa: query }),
+  produtos: query => "produtos?" + new URLSearchParams({ ...baseQuery, criterio: "2", nome: query }),
+  codigos: query => "produtos?" + new URLSearchParams({ ...baseQuery, criterio: "2", "codigos[]": query }),
+  formas: () => "formas-pagamentos?" + new URLSearchParams({ pagina: "1", limite: "100", situacao: "1" }),
+};
+const contactDetails = row => ({
+  id: String(row.id), nome: row.nome, tipoPessoa: row.tipo, numeroDocumento: row.numeroDocumento,
+  contribuinte: row.indicadorIe, ie: row.ie, telefone: row.telefone || row.celular,
+  email: row.emailNotaFiscal || row.email, endereco: row.endereco?.geral,
+});
+
+export function mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin }) {
+  let schema;
+  const permit = (handler) => guard("bling.fiscal.incluir", handler);
+  function failed(res, error) {
+    const status = [403, 404, 429].includes(error.status) ? error.status : 502;
+    const message = status === 403 ? "O aplicativo precisa da permissão correspondente no Bling."
+      : "Não foi possível carregar a informação no Bling.";
+    return res.status(status).json({ erro: message });
+  }
+
+  router.get(endpoint + "/referencias/:kind", permit(async (req, res) => {
+    const kind = req.params.kind;
+    if (!configured()) return res.sendStatus(503);
+    const search = value(req.query.q, 100);
+    if (!Object.hasOwn(searchable, kind) || (kind !== "formas" && kind !== "naturezas" && search.length < 2)) return res.sendStatus(400);
+    try {
+      const data = await getJson(searchable[kind](search));
+      if (!Array.isArray(data)) throw new Error("Unexpected Bling response");
+      res.json({ data: data.filter(row => isBlingId(row?.id)).map(row => ({
+        id: String(row.id), nome: row.nome ?? row.descricao ?? "", codigo: row.codigo ?? "",
+      })) });
+    } catch (error) { failed(res, error); }
+  }));
+
+  router.get(endpoint + "/referencias/:kind/:id", permit(async (req, res) => {
+    const { kind, id } = req.params;
+    if (!configured()) return res.sendStatus(503);
+    if (!["contatos", "produtos"].includes(kind) || !isBlingId(id)) return res.sendStatus(400);
+    try {
+      const row = await getJson(kind + "/" + id);
+      if (String(row?.id) !== id) return res.sendStatus(404);
+      if (kind === "contatos") return res.json(contactDetails(row));
+      return res.json({
+        codigo: row.codigo, descricao: row.nome, unidade: row.unidade, valor: row.preco, tipo: row.tipo,
+        classificacaoFiscal: row.tributacao?.ncm, origem: row.tributacao?.origem,
+      });
+    } catch (error) { failed(res, error); }
+  }));
+
+  router.post(endpoint, permit(async (req, res) => {
+    if (!officialOrigin(req)) return res.sendStatus(403);
+    if (!configured()) return res.sendStatus(503);
+    if (req.body?.confirmar !== true) return res.sendStatus(400);
+    const { payload, erro } = manualNfePayload(req.body);
+    if (!payload) return res.status(400).json({ erro });
+    const { numero } = payload;
+    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    schema ||= q(createNfeManualTable).catch(error => { schema = null; throw error; });
+    await schema;
+    return lock("nfe/manual/" + numero, async () => {
+      const [saved] = await q("SELECT state, payload_hash, nfe_id, user_id FROM rp_bling_nfe_manual WHERE numero=?", [numero]);
+      if (saved?.state === "confirmed" && saved.payload_hash === hash && Number(saved.user_id) === Number(req.usuario.id)) {
+        return res.json({ id: saved.nfe_id, numero });
+      }
+      if (saved) return res.status(409).json({ erro: "Já existe uma tentativa para este número. Confira a nota no Bling." });
+      try {
+        const search = new URLSearchParams({ tipo: "1", numero, limite: "100" });
+        for (const situacao of ["", "2"]) {
+          if (situacao) search.set("situacao", situacao);
+          const rows = await getJson("nfe?" + search);
+          if (!Array.isArray(rows)) throw new Error("Unexpected NF-e lookup");
+          if (rows.length >= 100 || rows.some(row => String(row.numero).replace(/^0+/, "") === numero)) {
+            return res.status(409).json({ erro: "O número já está em uso no Bling. Confira a numeração e a série." });
+          }
+        }
+      } catch (error) { return failed(res, error); }
+      await q("INSERT INTO rp_bling_nfe_manual (numero,payload_hash,user_id) VALUES (?,?,?)", [numero, hash, req.usuario.id]);
+      let upstream;
+      let id;
+      try {
+        upstream = await request("nfe", {
+          method: "POST", body: payload,
+        });
+        if (upstream.ok) id = (await upstream.json())?.data?.id;
+      } catch {
+        // A nota pode ter sido gravada antes da interrupção da conexão.
+      }
+      if (upstream && deniedStatuses.has(upstream.status)) {
+        await upstream.body?.cancel().catch(() => {});
+        await q("DELETE FROM rp_bling_nfe_manual WHERE numero=?", [numero]);
+        await audit(req.usuario.id, "notas", numero, "NFE_RECUSADA", ["manual", "status:" + upstream.status]).catch(() => {});
+        return res.status([403, 429].includes(upstream.status) ? upstream.status : 422).json({
+          erro: upstream.status === 403 ? "O aplicativo precisa de permissão para incluir notas no Bling."
+            : "O Bling recusou a gravação. Confira os campos, a série e a natureza de operação.",
+        });
+      }
+      const confirmed = isBlingId(id);
+      await q("UPDATE rp_bling_nfe_manual SET state=?, nfe_id=? WHERE numero=?",
+        [confirmed ? "confirmed" : "uncertain", confirmed ? String(id) : null, numero]);
+      await audit(req.usuario.id, "notas", confirmed ? String(id) : numero, confirmed ? "NFE_CONFIRMADA" : "NFE_INCERTA", ["manual"]).catch(() => {});
+      if (!confirmed) return res.status(502).json({ erro: "O resultado ficou pendente de confirmação. Confira o número no Bling antes de tentar de novo." });
+      return res.status(201).json({ id: String(id), numero });
+    }, res);
+  }));
+}

@@ -43,3 +43,25 @@ Envios, exclusões e geração a partir de pedidos usam a migração portal/migr
 - Para conciliar o histórico, compare períodos e situações equivalentes. Registre os horários das leituras e compare os IDs. O Bling pode mudar entre páginas durante uma leitura.
 
 [Bling API V3](https://developer.bling.com.br/referencia) · [Limites](https://developer.bling.com.br/limites) · [Webhooks](https://developer.bling.com.br/webhooks).
+
+### Preenchimento manual de notas de saída
+
+O botão **Incluir nota fiscal** abre o formulário da Rodrinoxpro. O portal consulta
+naturezas de operação, cadastros de contatos, produtos e formas de pagamento no
+Bling. É possível preencher o destinatário e os itens na própria nota, informar
+frete, acréscimos, desconto, parcelas e notas referenciadas. A opção de gerar
+pelo pedido de venda permanece no formulário.
+
+O portal grava por `POST /nfe` com a permissão de inclusão fiscal e exige o
+número documentado pela API. O Bling atribui data de emissão e aplica a série e
+as regras da natureza de operação configurada. A consulta de número inclui
+canceladas e bloqueia numeração já usada em qualquer série. Uma resposta
+incerta bloqueia novas tentativas para o mesmo número até conciliação no Bling.
+A transmissão usa a ação fiscal própria.
+
+A referência pública é [Bling API v3](https://developer.bling.com.br/referencia).
+Regime informado por nota, indicador de presença, compra governamental e unidade
+de negócio no cabeçalho são controles da tela nativa sem campos correspondentes
+na criação de NF-e documentada. Emissão de exportação, crédito/débito, configuração
+avançada de tributos, DANFE simplificado e envio à loja virtual são fluxos fora
+deste formulário.
