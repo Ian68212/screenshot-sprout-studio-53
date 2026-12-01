@@ -41,11 +41,19 @@ async function refreshProjects(){
 }
 refreshProjects();setInterval(refreshProjects,15000);
 
+function recordKpiSuccess(value){value.dataset.lastSuccess=String(Date.now());}
+function recordKpiFailure(value,label,message, daily=false){
+ const last=Number(value.dataset.lastSuccess||0);
+ const day=t=>new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ if(last&&Date.now()-last<3600000&&(!daily||day(last)===day(Date.now()))){label.textContent="Anterior · "+new Date(last).toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});}
+ else{value.textContent="—";label.textContent=message;delete value.dataset.lastSuccess;}
+}
+
 async function refreshProductionOrders(){
  const card=document.querySelector("#kpis .kpi:first-child");if(!card)return;
  const labels=card.querySelectorAll("small"),value=card.querySelector("strong");if(!value||labels.length<2)return;
  labels[0].textContent="Ordens de produção";
- try{const r=await fetch("/colaborador/api/bling/monitoramento/producao",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");const chart=$("chart");if(chart&&d.ordensPorDia&&/^\d{4}-\d{2}$/.test(d.mes)){const groups=Array.from({length:Math.ceil(new Date(Number(d.mes.slice(0,4)),Number(d.mes.slice(5)),0).getDate()/7)},()=>0);for(const [day,count] of Object.entries(d.ordensPorDia)){const i=Math.floor((Number(day.slice(-2))-1)/7);if(i>=0&&i<groups.length)groups[i]+=count}const max=Math.max(1,...groups);chart.replaceChildren();groups.forEach((n,i)=>{const col=document.createElement("div"),bar=document.createElement("i");bar.style.cssText="height:"+Math.max(3,70*n/max)+"px;background:#f89b50;transition:height 1s";col.append(document.createTextNode(String(n)),bar,document.createTextNode((i*7+1)+"–"+Math.min(i*7+7,new Date(Number(d.mes.slice(0,4)),Number(d.mes.slice(5)),0).getDate())));chart.append(col)});const section=chart.closest("section");section.querySelector("h2").textContent="Ordens de produção no mês";const line=section.querySelector(".line");if(line)line.textContent="Ordens cadastradas no mês: "+groups.reduce((a,b)=>a+b,0);}labels[1].textContent="";}catch{value.textContent="—";labels[1].textContent="Bling · indisponível";}
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/producao",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);const chart=$("chart");if(chart&&d.ordensPorDia&&/^\d{4}-\d{2}$/.test(d.mes)){const groups=Array.from({length:Math.ceil(new Date(Number(d.mes.slice(0,4)),Number(d.mes.slice(5)),0).getDate()/7)},()=>0);for(const [day,count] of Object.entries(d.ordensPorDia)){const i=Math.floor((Number(day.slice(-2))-1)/7);if(i>=0&&i<groups.length)groups[i]+=count}const max=Math.max(1,...groups);chart.replaceChildren();groups.forEach((n,i)=>{const col=document.createElement("div"),bar=document.createElement("i");bar.style.cssText="height:"+Math.max(3,70*n/max)+"px;background:#f89b50;transition:height 1s";col.append(document.createTextNode(String(n)),bar,document.createTextNode((i*7+1)+"–"+Math.min(i*7+7,new Date(Number(d.mes.slice(0,4)),Number(d.mes.slice(5)),0).getDate())));chart.append(col)});const section=chart.closest("section");section.querySelector("h2").textContent="Ordens de produção no mês";const line=section.querySelector(".line");if(line)line.textContent="Ordens cadastradas no mês: "+groups.reduce((a,b)=>a+b,0);}labels[1].textContent="";}catch{recordKpiFailure(value,labels[1],"Bling · indisponível");}
 }
 refreshProductionOrders();setInterval(refreshProductionOrders,300000);
 
@@ -61,21 +69,21 @@ refreshStockAvailability();setInterval(refreshStockAvailability,300000);
 async function refreshWhatsapp(){
  const card=document.querySelector("#kpis .kpi:nth-child(6)");if(!card)return;
  const labels=card.querySelectorAll("small"),value=card.querySelector("strong");
- try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Atendimentos abertos";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+ try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Atendimentos abertos";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis");}
 }
 refreshWhatsapp();setInterval(refreshWhatsapp,60000);
 
 async function refreshEmailInbox(){
  const card=$("kpis").children[4],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
  labels[0].textContent="E-mails de hoje na entrada";
- try{const r=await fetch("/colaborador/api/email-corporativo/monitoramento/entrada",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="contato@rodrinoxpro.com.br";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+ try{const r=await fetch("/colaborador/api/email-corporativo/monitoramento/entrada",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="contato@rodrinoxpro.com.br";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis",true);}
 }
 refreshEmailInbox();setInterval(refreshEmailInbox,300000);
 
 async function refreshSalesOrders(){
  const card=$("kpis").children[2],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
  labels[0].textContent="Pedidos de venda";
- try{const r=await fetch("/colaborador/api/bling/monitoramento/pedidos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Todas as situações";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/pedidos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Todas as situações";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis");}
 }
 refreshSalesOrders();setInterval(refreshSalesOrders,300000);
 
@@ -89,7 +97,7 @@ function refreshActivitySummary(){
  const card=$("kpis").children[indices[i]],value=card?.querySelector("strong")?.textContent||"—";
  const row=document.createElement("div");row.className="line";
  const name=document.createElement("span");name.textContent=label;
- const number=document.createElement("b");number.textContent=value;
+ const number=document.createElement("b");number.textContent=value+(card?.querySelectorAll("small")[1]?.textContent.startsWith("Anterior")?" · anterior":"");
  row.append(name,number);fragment.append(row);
  });
  let content=section.querySelector("[data-activity-summary]");
