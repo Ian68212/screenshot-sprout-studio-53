@@ -71,3 +71,10 @@ async function refreshEmailInbox(){
  try{const r=await fetch("/colaborador/api/email-corporativo/monitoramento/entrada",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="contato@rodrinoxpro.com.br";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
 }
 refreshEmailInbox();setInterval(refreshEmailInbox,300000);
+
+async function refreshSalesOrders(){
+ const card=$("kpis").children[2],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
+ labels[0].textContent="Pedidos de venda";
+ try{const r=await fetch("/colaborador/api/bling/monitoramento/pedidos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(90000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");labels[1].textContent="Todas as situações";}catch{value.textContent="—";labels[1].textContent="Dados indisponíveis";}
+}
+refreshSalesOrders();setInterval(refreshSalesOrders,300000);
