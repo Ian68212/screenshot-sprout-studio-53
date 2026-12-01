@@ -8,7 +8,15 @@ $("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos a
 function rows(id,labels,bars=false){$(id).innerHTML=labels.map(x=>'<div class="row"><span>'+x+'</span><b>—</b></div>'+(bars?'<div class="track"></div>':'')).join("")}
 rows("production",["Corte a laser","Dobra","Soldagem TIG / laser","Montagem"],true);rows("stock",["Chapas inox 304","Chapas inox 430","Consumíveis de solda","Peças acabadas"]);rows("projects",["Cuba + cilindro do evaporador","Engenharia e documentação","Projetos especiais"],true);rows("orders",["Produção","Separação","Expedição"]);$("chart").innerHTML=["S","T","Q","Q","S","S","Hoje"].map(x=>"<div>—<i></i>"+x+"</div>").join("");
 const ticker=["Rodrinoxpro · Soluções, inovação e resultados","Projeto internacional · cuba e cilindro do evaporador","Indicadores operacionais · aguardando integração"];for(const x of [...ticker,...ticker]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
-async function json(url){const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();return r.json()}
-async function weather(){try{const d=await json("https://api.open-meteo.com/v1/forecast?latitude=-23.19&longitude=-46.88&current=temperature_2m&timezone=America%2FSao_Paulo");$("weather").textContent=Math.round(d.current.temperature_2m)+"°C · Open-Meteo"}catch{$("weather").textContent="Clima indisponível"}}
-async function fx(){try{const d=await json("https://economia.awesomeapi.com.br/json/last/USD-BRL");$("fx").textContent="US$ 1 = "+Number(d.USDBRL.bid).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:4})+" BRL · AwesomeAPI"}catch{$("fx").textContent="Cotação indisponível"}}
-weather();fx();setInterval(weather,900000);setInterval(fx,300000);
+let headlines=[],headlineIndex=0;
+const news=document.querySelector(".bottom .news:last-child strong");
+function showHeadline(){if(headlines.length)news.textContent=headlines[headlineIndex++%headlines.length];}
+async function refreshExternal(){try{
+ const r=await fetch("/colaborador/api/monitoramento/externos",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error();const d=await r.json();
+ $("weather").textContent=d.weather.value==null?"Clima indisponível":Math.round(d.weather.value)+"°C · Open-Meteo"+(d.weather.stale?" · anterior":"");
+ $("fx").textContent=d.fx.value==null?"Cotação indisponível":"US$ 1 = "+Number(d.fx.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:4})+" BRL"+(d.fx.stale?" · anterior":"");
+ headlines=[...(d.economia.value||[]).map(x=>"G1 Economia"+(d.economia.stale?" (anterior)":"")+" · "+x.title),...(d.regional.value||[]).map(x=>"G1 Região"+(d.regional.stale?" (anterior)":"")+" · "+x.title)];headlineIndex=0;
+ if(headlines.length)showHeadline();else news.textContent="G1 · notícias indisponíveis";
+ $("strip").replaceChildren();const items=[...ticker,...headlines];for(const x of [...items,...items]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
+}catch{$("weather").textContent="Clima indisponível";$("fx").textContent="Cotação indisponível";news.textContent="G1 · conexão indisponível";headlines=[]}}
+refreshExternal();setInterval(refreshExternal,300000);setInterval(showHeadline,14000);
