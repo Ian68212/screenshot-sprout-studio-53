@@ -37,13 +37,15 @@
           <p role="status"></p>
           <p data-webphone-aviso></p>
         </div>
-        <section data-painel-teclado hidden>
-          <h3>Discador</h3>
-          <div class="telefonia-teclado" data-webphone-embutido hidden></div>
+        <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
+          <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
+          <div class="telefonia-teclado" data-webphone-embutido hidden>
+            <p data-webphone-recolhido hidden>Para abrir o teclado, clique no telefone verde abaixo.</p>
+          </div>
         </section>
-        <section data-lista-ramais hidden>
-          <header><h3>Ramais internos</h3><span data-ramais-total></span></header>
-          <input type="search" placeholder="Buscar nome ou ramal" aria-label="Buscar ramais">
+        <section data-lista-ramais aria-labelledby="telefonia-ramais-titulo" hidden>
+          <header><h3 id="telefonia-ramais-titulo">Ramais internos</h3><span data-ramais-total></span></header>
+          <input type="search" placeholder="Buscar nome, cargo ou ramal" aria-label="Buscar por nome, cargo ou ramal">
           <ul></ul><p data-ramais-feedback role="status"></p>
         </section>
       </div>
@@ -52,6 +54,7 @@
 
   const status = painel.querySelector(".telefonia-status");
   const opcoes = status.querySelector(".telefonia-opcoes");
+  const dicaRecolhido = status.querySelector("[data-webphone-recolhido]");
   status.querySelector("[data-voltar-portal]").addEventListener("click", () => fechar());
   const botoes = [atalho, cadastro].filter(Boolean);
   let frame;
@@ -79,6 +82,7 @@
     webphone?.remove();
     webphone = null;
     origemWebphone = origem;
+    dicaRecolhido.hidden = true;
     if (!origem) return;
 
     const discador = document.createElement("iframe");
@@ -86,7 +90,6 @@
     discador.allow = "microphone " + origem;
     discador.referrerPolicy = "no-referrer";
     discador.src = "/colaborador/api/telefonia/discador";
-    discador.style.height = "480px";
     discador.addEventListener("load", () => {
       discador.contentWindow.postMessage(location.origin, origem);
       discador.contentWindow.postMessage({ type: "suite-softphone-host", v: 1 }, origem);
@@ -102,12 +105,13 @@
     else if (evento.data === "fechar" || evento.data === "close") altura = 48;
     else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
     if (!Number.isFinite(altura) || altura <= 0) return;
-    webphone.toggleAttribute("data-expandido", altura > 60);
+    dicaRecolhido.hidden = altura > 60;
     webphone.style.height = Math.min(1000, Math.max(480, altura)) + "px";
   });
 
   async function atualizarRamal() {
-    consulta = new AbortController();
+    const requisicao = new AbortController();
+    consulta = requisicao;
     const saida = status.querySelector(".telefonia-ramal [role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
     const links = status.querySelectorAll("[data-webphone]");
@@ -122,19 +126,21 @@
     for (const link of links) link.hidden = true;
     saida.textContent = "Consultando seu ramal…";
     try {
-      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: consulta.signal });
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal", { signal: requisicao.signal });
       if (!resposta.ok) throw new Error();
       const { ramal, webphoneDisponivel, webphoneOrigem, ramais = [] } = await resposta.json();
+      if (requisicao.signal.aborted) return;
       montarWebphone(webphoneDisponivel ? webphoneOrigem : null);
       for (const link of links) link.hidden = !webphoneDisponivel;
       teclado.hidden = !webphoneDisponivel;
       painelTeclado.hidden = !webphoneDisponivel;
       const busca = listaRamais.querySelector("input");
       const feedback = listaRamais.querySelector("[data-ramais-feedback]");
+      const normalizar = texto => texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
       const render = () => {
-        const termo = busca.value.trim().toLocaleLowerCase("pt-BR");
-        const filtrados = ramais.filter(x => (x.nome+" "+x.numero+" "+(x.cargo||"")).toLocaleLowerCase("pt-BR").includes(termo));
-        listaRamais.querySelector("[data-ramais-total]").textContent = filtrados.length+" ramais";
+        const termo = normalizar(busca.value.trim());
+        const filtrados = ramais.filter(x => normalizar([x.nome, x.cargo, x.numero].join(" ")).includes(termo));
+        listaRamais.querySelector("[data-ramais-total]").textContent = filtrados.length === 1 ? "1 ramal" : `${filtrados.length} ramais`;
         listaRamais.querySelector("ul").replaceChildren(...filtrados.map(({numero,nome,foto_url,cargo}) => {
           const item = document.createElement("li");
           const avatar = document.createElement("span"); avatar.className="telefonia-avatar";
@@ -150,6 +156,7 @@
           btn.onclick=async()=>{try{await navigator.clipboard.writeText(String(numero));feedback.textContent="Ramal "+numero+" copiado. Cole no discador.";}catch{feedback.textContent="Digite "+numero+" no discador."; }};
           item.append(avatar,info,btn);return item;
         }));
+        feedback.textContent = filtrados.length ? "" : "Nenhum ramal encontrado.";
       };
       busca.value="";feedback.textContent="";busca.oninput=render;render();
       listaRamais.hidden = !ramal;
@@ -159,7 +166,7 @@
         : "O discador web ainda não está configurado para este ramal.";
       saida.textContent = ramal || "Nenhum ramal ativo está vinculado à sua conta.";
     } catch (erro) {
-      if (erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
+      if (!requisicao.signal.aborted && erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
     }
   }
 
