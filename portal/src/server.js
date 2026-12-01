@@ -314,13 +314,12 @@ r.use("/api/propostas-comerciais", propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
 r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
 r.get("/api/telefonia/meu-ramal", exigir("painel"), wrap(consultarMeuRamal));
-r.get("/api/telefonia/discador", wrap(async (req, res, next) => {
+r.get("/api/telefonia/discador", (req, res, next) => {
   if (req.get("Sec-Fetch-Dest") !== "document") return next();
   res.set("Cache-Control", "no-store");
-  await carregarUsuario(req, res, () => {});
   if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
   next();
-}), exigir("painel"), wrap(abrirMeuWebphone));
+}, exigir("painel"), wrap(abrirMeuWebphone));
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
 r.use("/api/sst", sstRouter);
 r.use("/api/contratos", contratosRouter);
