@@ -1,6 +1,7 @@
 package br.com.rodrinoxpro.portal;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
@@ -18,6 +19,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -38,6 +40,7 @@ public class MainActivity extends Activity {
     private static final String PORTAL_DIALER_PATH = "/colaborador/api/telefonia/discador";
     private static final String WEBPHONE_HOST = "suite.uservoz.com.br";
     private static final String WEBPHONE_PATH = "/suite/softphone_web.php";
+    private static final String WEBPHONE_SCRIPT_PATH = "/suite/js/softphone/softphone_web.js";
     private static final int FILE_CHOOSER_REQUEST = 7102;
     private static final int MICROPHONE_PERMISSION_REQUEST = 7103;
     private PermissionRequest pendingMicrophoneRequest;
@@ -49,7 +52,18 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
     private boolean openingWebphone;
+    private final WebphoneDiagnostics webphoneDiagnostics = new WebphoneDiagnostics();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable showWebphoneFailure = () -> {
+        String failure = webphoneDiagnostics.takeFailure();
+        if (failure != null && !isFinishing() && !isDestroyed()) {
+            new AlertDialog.Builder(this)
+                .setTitle("Diagnóstico da chamada")
+                .setMessage(failure)
+                .setPositiveButton("Fechar", null)
+                .show();
+        }
+    };
     private final Runnable loadTimeout = () -> showMessage(
         "O portal demorou para responder. Verifique sua conexão e tente novamente.",
         "Tentar novamente"
@@ -67,6 +81,7 @@ public class MainActivity extends Activity {
     private void createAndLoadWebView() {
         try {
             openingWebphone = false;
+            resetWebphoneDiagnostics();
             if (webView != null) {
                 root.removeView(webView);
                 webView.destroy();
@@ -134,6 +149,7 @@ public class MainActivity extends Activity {
 
                 @Override
                 public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    resetWebphoneDiagnostics();
                     view.getSettings().setMediaPlaybackRequiresUserGesture(!isWebphone(Uri.parse(url)));
                     handler.removeCallbacks(loadTimeout);
                     handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
@@ -181,6 +197,24 @@ public class MainActivity extends Activity {
             });
 
             webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onConsoleMessage(ConsoleMessage message) {
+                    Uri source = message.sourceId() == null ? Uri.EMPTY : Uri.parse(message.sourceId());
+                    if (!isHttpsHost(source, WEBPHONE_HOST) || !WEBPHONE_SCRIPT_PATH.equals(source.getPath())) {
+                        return super.onConsoleMessage(message);
+                    }
+                    if (!canGrantMicrophone(source)) return true;
+                    String text = message.message();
+                    if (text.endsWith("Inviter.invite")) {
+                        handler.removeCallbacks(showWebphoneFailure);
+                        webphoneDiagnostics.beginOutgoingCall();
+                    } else if (webphoneDiagnostics.observe(text)) {
+                        handler.removeCallbacks(showWebphoneFailure);
+                        handler.postDelayed(showWebphoneFailure, 450L);
+                    }
+                    return true;
+                }
+
                 @Override
                 public void onPermissionRequest(PermissionRequest request) {
                     runOnUiThread(() -> {
@@ -256,6 +290,11 @@ public class MainActivity extends Activity {
     private static Uri pageUri(WebView view) {
         String url = view == null ? null : view.getUrl();
         return url == null ? Uri.EMPTY : Uri.parse(url);
+    }
+
+    private void resetWebphoneDiagnostics() {
+        handler.removeCallbacks(showWebphoneFailure);
+        webphoneDiagnostics.reset();
     }
 
     private static boolean isHttpsHost(Uri uri, String host) {
@@ -398,6 +437,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(loadTimeout);
+        resetWebphoneDiagnostics();
         if (pendingMicrophoneRequest != null) { pendingMicrophoneRequest.deny(); pendingMicrophoneRequest = null; }
         if (filePathCallback != null) filePathCallback.onReceiveValue(null);
         if (webView != null) {
