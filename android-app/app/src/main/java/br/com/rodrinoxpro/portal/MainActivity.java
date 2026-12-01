@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -14,6 +15,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.ContactsContract;
+import android.telephony.PhoneNumberUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -37,6 +40,10 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
@@ -47,6 +54,7 @@ public class MainActivity extends Activity {
     private static final String WEBPHONE_SCRIPT_PATH = "/suite/js/softphone/softphone_web.js";
     private static final int FILE_CHOOSER_REQUEST = 7102;
     private static final int MICROPHONE_PERMISSION_REQUEST = 7103;
+    private static final int CONTACT_PHONE_REQUEST = 7104;
     private static final String PORTAL_DIALER_ENTRY =
         "(() => {"
         + "if (location.origin !== 'https://rodrinoxpro.com.br' || window.rpAndroidDialerEntry) return;"
@@ -68,6 +76,9 @@ public class MainActivity extends Activity {
     private boolean openingWebphone;
     private String webphonePanel;
     private WebphoneAudioRoute webphoneAudio;
+    private final ExecutorService directoryExecutor = Executors.newSingleThreadExecutor();
+    private boolean directoryLoading;
+    private Uri pendingContactPage;
     private final WebphoneDiagnostics webphoneDiagnostics = new WebphoneDiagnostics();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshWebphoneAudio = this::refreshWebphoneAudio;
@@ -242,7 +253,9 @@ public class MainActivity extends Activity {
                     }
                     if (!canGrantMicrophone(source)) return true;
                     String text = message.message();
-                    if (text.endsWith("Inviter.invite")) {
+                    if (text.startsWith("Falha na transferência (REFER):")) {
+                        evaluateInDialer("window.rpAndroidTransferFailed?.();");
+                    } else if (text.endsWith("Inviter.invite")) {
                         handler.removeCallbacks(showWebphoneFailure);
                         webphoneDiagnostics.beginOutgoingCall();
                     } else if (webphoneDiagnostics.observe(text)) {
@@ -356,13 +369,126 @@ public class MainActivity extends Activity {
         current.evaluateJavascript(
             "location.origin === 'https://suite.uservoz.com.br' "
             + "&& location.pathname === '/suite/softphone_web.php' "
-            + "&& window.rpAndroidAudioRoute ? window.rpAndroidAudioRoute() : 0",
+            + "&& window.rpAndroidDialerState ? window.rpAndroidDialerState() : 0",
             state -> {
                 if (current != webView || isDestroyed() || !isWebphone(pageUri(current))) return;
-                webphoneAudio.select("2".equals(state) ? 2 : "1".equals(state) ? 1 : 0);
+                updateDialerState(state);
                 handler.removeCallbacks(refreshWebphoneAudio);
                 handler.postDelayed(refreshWebphoneAudio, 275L);
             });
+    }
+
+    private void updateDialerState(String state) {
+        int value = 0;
+        if (state != null && state.matches("[0-9]{1,2}")) value = Integer.parseInt(state);
+        int route = value % 4;
+        webphoneAudio.select(route <= 2 ? route : 0);
+        int action = value / 4;
+        if (action == 1 && route == 0) pickPhoneContact();
+        else if (action == 2 || (action == 3 && route != 0)) showExtensions(action == 3);
+    }
+
+    private void evaluateInDialer(String command) {
+        if (!isWebphone(pageUri(webView))) return;
+        webView.evaluateJavascript(
+            "if (location.origin === 'https://suite.uservoz.com.br' "
+            + "&& location.pathname === '/suite/softphone_web.php') { " + command + " }",
+            null);
+    }
+
+    private void setDialerNumber(String number, boolean transfer) {
+        evaluateInDialer("window.rpAndroidChooseNumber?.(" + JSONObject.quote(number) + ", " + transfer + ");");
+    }
+
+    private void pickPhoneContact() {
+        if (pendingContactPage != null || directoryLoading || isFinishing()) return;
+        Intent pick = new Intent(Intent.ACTION_PICK);
+        pick.setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE);
+        try {
+            pendingContactPage = pageUri(webView);
+            startActivityForResult(pick, CONTACT_PHONE_REQUEST);
+        } catch (ActivityNotFoundException error) {
+            pendingContactPage = null;
+            Toast.makeText(this, "O seletor de contatos não está disponível.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void readChosenContact(int resultCode, Intent data) {
+        Uri phonePage = pendingContactPage;
+        pendingContactPage = null;
+        if (resultCode != RESULT_OK || data == null || phonePage == null || !phonePage.equals(pageUri(webView))) return;
+        Uri contact = data.getData();
+        if (contact == null || !"content".equals(contact.getScheme())) return;
+        String[] columns = {ContactsContract.CommonDataKinds.Phone.NUMBER};
+        try (Cursor cursor = getContentResolver().query(contact, columns, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String number = PhoneNumberUtils.extractNetworkPortion(cursor.getString(0));
+                if (number != null && number.matches("\\+?[0-9*#]{1,30}")) {
+                    setDialerNumber(number, false);
+                    return;
+                }
+            }
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            // The contacts provider may no longer grant access to the selected number.
+        }
+        Toast.makeText(this, "Não foi possível usar o número desse contato.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showExtensions(boolean transfer) {
+        if (directoryLoading || pendingContactPage != null || isFinishing() || isDestroyed()) return;
+        directoryLoading = true;
+        Uri phonePage = pageUri(webView);
+        String cookie = CookieManager.getInstance().getCookie(WebphoneDirectory.ENDPOINT);
+        directoryExecutor.execute(() -> {
+            try {
+                List<WebphoneDirectory.Extension> extensions = WebphoneDirectory.load(cookie);
+                runOnUiThread(() -> {
+                    directoryLoading = false;
+                    if (!isDialerPage(phonePage)) return;
+                    showExtensionOptions(extensions, transfer);
+                });
+            } catch (IOException | JSONException error) {
+                runOnUiThread(() -> {
+                    directoryLoading = false;
+                    if (isDialerPage(phonePage)) {
+                        Toast.makeText(this, "Não foi possível carregar os ramais do portal.", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean isDialerPage(Uri page) {
+        return !isFinishing() && !isDestroyed() && isWebphone(page) && page.equals(pageUri(webView));
+    }
+
+    private void showExtensionOptions(List<WebphoneDirectory.Extension> extensions, boolean transfer) {
+        AlertDialog.Builder picker = new AlertDialog.Builder(this)
+            .setTitle(transfer ? "Transferir para um ramal" : "Ramais dos colaboradores")
+            .setNegativeButton("Fechar", null);
+        if (extensions.isEmpty()) {
+            picker.setMessage("Nenhum outro ramal ativo foi encontrado.").show();
+            return;
+        }
+        Uri phonePage = pageUri(webView);
+        String[] labels = new String[extensions.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = extensions.get(i).label();
+        picker.setItems(labels, (dialog, index) -> {
+            if (!isDialerPage(phonePage)) return;
+            WebphoneDirectory.Extension selected = extensions.get(index);
+            if (!transfer) {
+                setDialerNumber(selected.number, false);
+                return;
+            }
+            new AlertDialog.Builder(this)
+                .setTitle("Confirmar transferência")
+                .setMessage(selected.label())
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Transferir", (confirm, button) -> {
+                    if (isDialerPage(phonePage)) setDialerNumber(selected.number, true);
+                })
+                .show();
+        }).show();
     }
 
     private void stopWebphoneAudio() {
@@ -485,7 +611,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
+        if (requestCode == CONTACT_PHONE_REQUEST) {
+            readChosenContact(resultCode, data);
+        } else if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
             Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
@@ -527,6 +655,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(loadTimeout);
+        directoryExecutor.shutdownNow();
         resetWebphoneDiagnostics();
         stopWebphoneAudio();
         if (pendingMicrophoneRequest != null) { pendingMicrophoneRequest.deny(); pendingMicrophoneRequest = null; }

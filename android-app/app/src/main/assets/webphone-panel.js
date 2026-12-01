@@ -10,6 +10,10 @@
     <header>
       <button type="button" class="rp-back" aria-label="Voltar ao portal">‹</button>
       <h1>Ligação telefônica</h1>
+      <button type="button" class="rp-menu" aria-label="Mais opções" aria-expanded="false" aria-controls="rp-dialer-menu">⋮</button>
+      <div id="rp-dialer-menu" hidden>
+        <button type="button" class="rp-directory">Ramais</button>
+      </div>
     </header>
     <div class="rp-line">
       <span class="rp-ramal"></span>
@@ -23,7 +27,12 @@
       <button type="button" class="rp-action rp-erase" aria-label="Apagar dígito">⌫</button>
       <button type="button" class="rp-action rp-mute" aria-pressed="false" hidden>Microfone</button>
       <button type="button" class="rp-action rp-end rp-reject" hidden>Recusar</button>
-    </div>`;
+    </div>
+    <footer class="rp-footer">
+      <button type="button" class="rp-contacts">Contatos</button>
+      <button type="button" class="rp-transfer" hidden>Transferir</button>
+      <p class="rp-feedback" role="status" hidden></p>
+    </footer>`;
   const style = document.createElement("style");
   style.textContent = panelCss;
   const viewport = document.querySelector('meta[name="viewport"]') || document.createElement("meta");
@@ -45,6 +54,9 @@
   let speaker = false;
   let returning = false;
   let activeAudio = false;
+  let nextAction = 0;
+  let feedbackTimer;
+  let transferSession;
   const digits = [];
 
   function captureFocus(event) {
@@ -75,6 +87,7 @@
       originalInput.tabIndex = -1;
     }
     const { phone, state, active, ringing, dialing, busy } = readState();
+    if (!active) transferSession = null;
     activeAudio = busy && !ringing;
     if (!activeAudio && !ringing) speaker = false;
     const extension = String(phone?.softphoneConfig?.ramal_number || "").match(/^\d{1,16}$/)?.[0];
@@ -101,6 +114,8 @@
     pick("mute").hidden = !active || !vendor("btnMute");
     pick("mute").setAttribute("aria-pressed", String(Boolean(vendor("btnMute")?.classList.contains("unable"))));
     pick("reject").hidden = !ringing || !control("btnReject");
+    pick("contacts").hidden = busy;
+    pick("transfer").hidden = !canTransfer(phone, active);
     for (const digit of digits) digit.disabled = busy && !active;
     if (returning && !busy) {
       returning = false;
@@ -136,17 +151,40 @@
     number = number.slice(0, -1);
     refresh();
   }
+  function canTransfer(phone, active) {
+    return active && Boolean(control("btnTransfer")) && typeof phone.transfer === "function"
+      && Boolean(callSession(phone));
+  }
+
+  function callSession(phone) {
+    return phone.tipoChamada === "recebida" ? phone.incomingSession : phone.outgoingSession;
+  }
+
+  function feedback(message) {
+    const status = pick("feedback");
+    clearTimeout(feedbackTimer);
+    setText(status, message);
+    status.hidden = !message;
+    if (message) feedbackTimer = setTimeout(() => { status.hidden = true; }, 5500);
+  }
+
+  function showMenu(open) {
+    vendor("rp-dialer-menu").hidden = !open;
+    pick("menu").setAttribute("aria-expanded", String(open));
+  }
+
   pick("erase").addEventListener("click", erase);
   pick("call").addEventListener("click", () => {
     const { state, ringing, busy } = readState();
     if (ringing) control("btnAnswer")?.click();
     else if (busy) control("btnHangup")?.click();
-    else if (state === "disponivel" && /^[0-9*#]{1,30}$/.test(number)) {
+    else if (state === "disponivel" && /^\+?[0-9*#]{1,30}$/.test(number)) {
       const input = vendor("telefone-numero-discar");
       const call = control("btnCall");
       if (!input || !call) return;
       input.value = number;
       input.dispatchEvent(new Event("input", { bubbles: true }));
+      feedback("");
       call.click();
     }
     refresh();
@@ -154,6 +192,22 @@
   pick("speaker").addEventListener("click", () => { speaker = !speaker; refresh(); });
   pick("mute").addEventListener("click", () => { vendor("btnMute")?.click(); refresh(); });
   pick("reject").addEventListener("click", () => control("btnReject")?.click());
+  pick("menu").addEventListener("click", () => showMenu(vendor("rp-dialer-menu").hidden));
+  pick("contacts").addEventListener("click", () => { nextAction = 1; });
+  pick("directory").addEventListener("click", () => {
+    showMenu(false);
+    nextAction = 2;
+  });
+  pick("transfer").addEventListener("click", () => {
+    const { phone, active } = readState();
+    if (canTransfer(phone, active)) {
+      transferSession = callSession(phone);
+      nextAction = 3;
+    }
+  });
+  panel.addEventListener("click", (event) => {
+    if (!event.target.closest("#rp-dialer-menu, .rp-menu")) showMenu(false);
+  });
   pick("back").addEventListener("click", () => {
     const { busy, ringing } = readState();
     if (!busy) return history.back();
@@ -175,6 +229,35 @@
     }
   });
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
+  window.rpAndroidDialerState = () => {
+    const result = window.rpAndroidAudioRoute() + 4 * nextAction;
+    nextAction = 0;
+    return result;
+  };
+  window.rpAndroidChooseNumber = (destination, transfer) => {
+    const { phone, active, busy } = readState();
+    if (transfer) {
+      const selectedSession = transferSession;
+      transferSession = null;
+      if (!canTransfer(phone, active) || callSession(phone) !== selectedSession) {
+        feedback("A ligação precisa estar ativa para transferir.");
+      } else if (/^\d{1,16}$/.test(destination)) {
+        try {
+          phone.transfer(destination);
+          feedback("Transferência solicitada para o ramal " + destination + ".");
+        } catch {
+          feedback("Não foi possível solicitar a transferência.");
+        }
+      }
+    } else if (busy) {
+      feedback("Encerre a ligação antes de discar outro número.");
+    } else if (/^\+?[0-9*#]{1,30}$/.test(destination)) {
+      number = destination;
+      feedback("");
+      refresh();
+    }
+  };
+  window.rpAndroidTransferFailed = () => feedback("A central não concluiu a transferência.");
   refresh();
   setInterval(refresh, 240);
 })();
