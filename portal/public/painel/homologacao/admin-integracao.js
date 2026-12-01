@@ -45,6 +45,14 @@ if(adminTab)show(adminTab.dataset.adminTab);
  const fields={nome_social:"Nome social",cpf:"CPF",rg:"RG",orgao_emissor:"Órgão emissor",nascimento:"Nascimento",naturalidade:"Naturalidade",nacionalidade:"Nacionalidade",estado_civil:"Estado civil",cep:"CEP",logradouro:"Endereço",numero:"Número",complemento:"Complemento",bairro:"Bairro",cidade:"Cidade",uf:"UF",celular:"Celular",email_pessoal:"E-mail pessoal",emergencia_nome:"Contato de emergência",emergencia_telefone:"Telefone de emergência",emergencia_parentesco:"Parentesco",escolaridade:"Escolaridade",matricula:"Matrícula",pis:"PIS",ctps:"CTPS",admissao:"Admissão",regime:"Regime",jornada:"Jornada"};
  const grid=document.createElement("dl");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px";
  let dados=p.dados||{};if(typeof dados==="string")dados=JSON.parse(dados);
- for(const [k,label] of Object.entries(fields)){const cell=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=dados[k]||"Não informado";dd.style.margin="4px 0";cell.append(dt,dd);grid.append(cell);}body.append(grid);
+ const form=document.createElement("form"),inputs={};
+ const progress=document.createElement("p"),status=document.createElement("p");status.setAttribute("role","status");
+ const updateProgress=()=>{const values=Object.values(inputs);progress.textContent="Preenchimento dos campos: "+Math.round(100*values.filter(i=>i.value.trim()).length/values.length)+"%";};
+ for(const [k,label] of Object.entries(fields)){const cell=document.createElement("div"),dt=document.createElement("label"),input=document.createElement("input");dt.textContent=label;input.name=k;input.value=dados[k]||"";input.type=["nascimento","admissao"].includes(k)?"date":k==="email_pessoal"?"email":"text";input.style.cssText="display:block;width:100%;box-sizing:border-box;margin:5px 0;padding:9px;background:#173b58;color:#fff;border:1px solid #42627d;border-radius:6px";dt.append(input);cell.append(dt);grid.append(cell);inputs[k]=input;input.addEventListener("input",updateProgress);}
+ const save=document.createElement("button");save.type="submit";save.textContent="Salvar dados";form.append(progress,grid,save,status);body.append(form);updateProgress();
+ let revisao=p.revisao;
+ form.addEventListener("submit",async ev=>{ev.preventDefault();save.disabled=true;status.textContent="Salvando...";
+ try{const values=Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,i.value]));const response=await fetch("/colaborador/api/prontuarios/"+id,{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({dados:values,revisao})});if(response.status===409)throw Error("O cadastro foi alterado em outra sessão. Feche e reabra o prontuário antes de salvar.");if(!response.ok)throw Error("Não foi possível salvar ("+response.status+")");const result=await response.json();revisao=result.revisao;status.textContent="Dados salvos com sucesso.";}catch(err){status.textContent=err.message;}finally{save.disabled=false;}});
+
  }catch(err){body.textContent=err.message;}
 });
