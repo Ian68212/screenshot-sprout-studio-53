@@ -8,6 +8,11 @@ import { pedidoMode, pedidoPermissions, usuariosComAcesso } from "./central-pedi
 import { enviarPush } from "./push-notificacoes.js";
 
 const ORIGEM = "contato@rodrinoxpro.com.br";
+
+function caixaDePedidos() {
+  const teste = pedidoMode() === "homologacao" ? process.env.CENTRAL_PEDIDOS_IMAP_MAILBOX : "";
+  return teste?.trim().toLowerCase() || ORIGEM;
+}
 const fontes = new Map([
   ["central.pedidos@centraldepedidosmcd.com", { cliente: "McDonald's Brasil / Arcos Dourados", interpretar: interpretarMcd }],
 ]);
@@ -35,7 +40,8 @@ export async function importarAnexo(file, origem, destinatarios = []) {
   if (!fonte) throw new Error("Remetente desconhecido");
   const recebido = origem.recebido ? dataSql(origem.recebido) : null;
   const contentKey = Buffer.isBuffer(file.content) && file.content.length <= maxAnexo ? hash(file.content).toString("hex") : "";
-  const messageKey = hash(JSON.stringify([ORIGEM, origem.remetente, origem.mensagemId || origem.identificador, contentKey]));
+  const caixa = origem.caixa || caixaDePedidos();
+  const messageKey = hash(JSON.stringify([caixa, origem.remetente, origem.mensagemId || origem.identificador, contentKey]));
   const [jaRecebido] = await q("SELECT id FROM cp_importacoes WHERE mensagem_chave=? AND indice=?", [messageKey, origem.indice]);
   if (jaRecebido) return { duplicados: 1 };
   let pedidos, erro;
@@ -54,7 +60,7 @@ export async function importarAnexo(file, origem, destinatarios = []) {
     const importacao = await execute(`INSERT INTO cp_importacoes
       (arquivo_id,mensagem_chave,mensagem_id,origem,pasta,remetente,assunto,recebido_em,nome,cliente,indice,erro)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id`,
-    [arquivoId, messageKey, origem.mensagemId?.slice(0, 512) || null, ORIGEM, origem.pasta,
+    [arquivoId, messageKey, origem.mensagemId?.slice(0, 512) || null, caixa, origem.pasta,
       origem.remetente, origem.assunto?.slice(0, 512) || null, recebido, nomeArquivo(file.filename),
       fonte.cliente, origem.indice, erro || null]);
     if (!importacao.insertId) return { duplicados: 1 };
@@ -123,10 +129,10 @@ async function entregarPush() {
   }
 }
 
-async function lerPasta(client, pasta, totais, historico, desde, destinatarios) {
+async function lerPasta(client, caixa, pasta, totais, historico, desde, destinatarios) {
   const box = await client.mailboxOpen(pasta, { readOnly: true });
   const validity = String(box.uidValidity);
-  const folderHash = hash(pasta);
+  const folderHash = hash(JSON.stringify([caixa, pasta]));
   const [cursor] = await q("SELECT validade,ultimo_uid FROM cp_pastas WHERE pasta_hash=?", [folderHash]);
   const high = Number(box.uidNext) - 1;
   const last = cursor?.validade === validity ? Number(cursor.ultimo_uid) : 0;
@@ -142,7 +148,7 @@ async function lerPasta(client, pasta, totais, historico, desde, destinatarios) 
       const remetente = meta.envelope?.from?.[0]?.address?.toLowerCase();
       if (!fontes.has(remetente) || meta.envelope.from.length !== 1) continue;
       const origem = {
-        pasta, remetente, assunto: meta.envelope.subject,
+        caixa, pasta, remetente, assunto: meta.envelope.subject,
         recebido: meta.internalDate instanceof Date && Number.isFinite(+meta.internalDate) ? meta.internalDate : null,
         mensagemId: meta.envelope.messageId, identificador: `${pasta}:${validity}:${uid}`,
       };
@@ -203,14 +209,15 @@ async function executarSincronizacao(conectar) {
       WHERE status='concluida' ORDER BY id DESC LIMIT 1`);
     const historico = !ultima;
     run = await q("INSERT INTO cp_sincronizacoes (inicio,historico,status) VALUES (UTC_TIMESTAMP(3),?,'executando')", [historico]);
-    client = await conectar(ORIGEM);
+    const caixa = caixaDePedidos();
+    client = await conectar(caixa);
     await client.connect();
     const folders = await client.list();
     const paths = folders.filter(folder => !folder.flags.has("\\Noselect")
       && !["\\Junk", "\\Trash", "\\Drafts", "\\Sent"].includes(folder.specialUse)).map(folder => folder.path);
     const destinatarios = historico ? [] : (await usuariosComAcesso()).filter(user => user.permissions.notificacoes).map(user => user.id);
     for (const pasta of new Set(["INBOX", ...paths])) {
-      await lerPasta(client, pasta, totais, historico, ultima?.inicio.slice(0,23), destinatarios);
+      await lerPasta(client, caixa, pasta, totais, historico, ultima?.inicio.slice(0,23), destinatarios);
     }
     if (pedidoMode() === "oficial") await entregarPush();
     await q("UPDATE cp_sincronizacoes SET fim=UTC_TIMESTAMP(3),status='concluida',totais=? WHERE id=?", [JSON.stringify(totais), run.insertId]);
