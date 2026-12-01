@@ -34,6 +34,10 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://rodrinoxpro.com.br/colaborador/";
@@ -43,6 +47,16 @@ public class MainActivity extends Activity {
     private static final String WEBPHONE_SCRIPT_PATH = "/suite/js/softphone/softphone_web.js";
     private static final int FILE_CHOOSER_REQUEST = 7102;
     private static final int MICROPHONE_PERMISSION_REQUEST = 7103;
+    private static final String PORTAL_DIALER_ENTRY =
+        "(() => {"
+        + "if (location.origin !== 'https://rodrinoxpro.com.br' || window.rpAndroidDialerEntry) return;"
+        + "window.rpAndroidDialerEntry = true;"
+        + "document.addEventListener('click', (event) => {"
+        + "if (!event.target.closest?.('#sidebarAttendance .telefonia-atalho')) return;"
+        + "event.preventDefault(); event.stopImmediatePropagation();"
+        + "location.assign('" + PORTAL_DIALER_PATH + "');"
+        + "}, true);"
+        + "})();";
     private PermissionRequest pendingMicrophoneRequest;
     private static final long LOAD_TIMEOUT_MS = 25000L;
 
@@ -52,8 +66,11 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
     private boolean openingWebphone;
+    private String webphonePanel;
+    private WebphoneAudioRoute webphoneAudio;
     private final WebphoneDiagnostics webphoneDiagnostics = new WebphoneDiagnostics();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable refreshWebphoneAudio = this::refreshWebphoneAudio;
     private final Runnable showWebphoneFailure = () -> {
         String failure = webphoneDiagnostics.takeFailure();
         if (failure != null && !isFinishing() && !isDestroyed()) {
@@ -74,6 +91,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         root = new FrameLayout(this);
         setContentView(root);
+        webphoneAudio = new WebphoneAudioRoute(this);
         hideSystemBars();
         createAndLoadWebView();
     }
@@ -82,6 +100,11 @@ public class MainActivity extends Activity {
         try {
             openingWebphone = false;
             resetWebphoneDiagnostics();
+            stopWebphoneAudio();
+            if (webphonePanel == null) {
+                webphonePanel = "(function(panelCss){" + readAsset("webphone-panel.js") + "\n})("
+                    + JSONObject.quote(readAsset("webphone-panel.css")) + ");";
+            }
             if (webView != null) {
                 root.removeView(webView);
                 webView.destroy();
@@ -150,6 +173,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                     resetWebphoneDiagnostics();
+                    stopWebphoneAudio();
                     view.getSettings().setMediaPlaybackRequiresUserGesture(!isWebphone(Uri.parse(url)));
                     handler.removeCallbacks(loadTimeout);
                     handler.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
@@ -160,6 +184,18 @@ public class MainActivity extends Activity {
                     openingWebphone = false;
                     handler.removeCallbacks(loadTimeout);
                     hideMessage();
+                    Uri page = Uri.parse(url);
+                    if (isHttpsHost(page, "rodrinoxpro.com.br") && PORTAL_DIALER_PATH.equals(page.getPath())) {
+                        showMessage("O discador não está disponível para esse ramal.",
+                            "Voltar ao portal", MainActivity.this::onBackPressed);
+                    } else {
+                        prepareDialer(view, page);
+                    }
+                }
+
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    prepareDialer(view, Uri.parse(url));
                 }
 
                 @Override
@@ -188,6 +224,7 @@ public class MainActivity extends Activity {
                 @Override
                 public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                     handler.removeCallbacks(loadTimeout);
+                    stopWebphoneAudio();
                     root.removeView(view);
                     view.destroy();
                     webView = null;
@@ -292,6 +329,47 @@ public class MainActivity extends Activity {
         return url == null ? Uri.EMPTY : Uri.parse(url);
     }
 
+    private String readAsset(String path) throws IOException {
+        try (InputStream input = getAssets().open(path); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            return output.toString("UTF-8");
+        }
+    }
+
+    private void prepareDialer(WebView view, Uri page) {
+        if (view != webView || !page.equals(pageUri(view))) return;
+        if (isWebphone(page)) {
+            view.evaluateJavascript(webphonePanel, null);
+            handler.removeCallbacks(refreshWebphoneAudio);
+            handler.post(refreshWebphoneAudio);
+        } else if (isHttpsHost(page, "rodrinoxpro.com.br")
+            && page.getPath() != null && page.getPath().startsWith("/colaborador/")) {
+            view.evaluateJavascript(PORTAL_DIALER_ENTRY, null);
+        }
+    }
+
+    private void refreshWebphoneAudio() {
+        WebView current = webView;
+        if (isDestroyed() || !isWebphone(pageUri(current))) return;
+        current.evaluateJavascript(
+            "location.origin === 'https://suite.uservoz.com.br' "
+            + "&& location.pathname === '/suite/softphone_web.php' "
+            + "&& window.rpAndroidAudioRoute ? window.rpAndroidAudioRoute() : 0",
+            state -> {
+                if (current != webView || isDestroyed() || !isWebphone(pageUri(current))) return;
+                webphoneAudio.select("2".equals(state) ? 2 : "1".equals(state) ? 1 : 0);
+                handler.removeCallbacks(refreshWebphoneAudio);
+                handler.postDelayed(refreshWebphoneAudio, 275L);
+            });
+    }
+
+    private void stopWebphoneAudio() {
+        handler.removeCallbacks(refreshWebphoneAudio);
+        if (webphoneAudio != null) webphoneAudio.release();
+    }
+
     private void resetWebphoneDiagnostics() {
         handler.removeCallbacks(showWebphoneFailure);
         webphoneDiagnostics.reset();
@@ -320,6 +398,10 @@ public class MainActivity extends Activity {
     }
 
     private void showMessage(String message, String buttonText) {
+        showMessage(message, buttonText, this::createAndLoadWebView);
+    }
+
+    private void showMessage(String message, String buttonText, Runnable action) {
         if (isFinishing()) return;
         if (messageView != null) root.removeView(messageView);
         LinearLayout panel = new LinearLayout(this);
@@ -349,7 +431,8 @@ public class MainActivity extends Activity {
         retry.setText(buttonText);
         retry.setOnClickListener(v -> {
             handler.removeCallbacks(loadTimeout);
-            createAndLoadWebView();
+            hideMessage();
+            action.run();
         });
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -417,7 +500,14 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
+        if (isWebphone(pageUri(webView))) {
+            webView.evaluateJavascript(
+                "if (location.origin === 'https://suite.uservoz.com.br' "
+                + "&& location.pathname === '/suite/softphone_web.php') { "
+                + "const back = document.querySelector('#rp-app-dialer .rp-back'); "
+                + "if (back) back.click(); else history.back(); }",
+                null);
+        } else if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
 
@@ -438,6 +528,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacks(loadTimeout);
         resetWebphoneDiagnostics();
+        stopWebphoneAudio();
         if (pendingMicrophoneRequest != null) { pendingMicrophoneRequest.deny(); pendingMicrophoneRequest = null; }
         if (filePathCallback != null) filePathCallback.onReceiveValue(null);
         if (webView != null) {

@@ -1,0 +1,53 @@
+#rp-app-dialer, #rp-app-dialer * { box-sizing: border-box; }
+#rp-app-dialer[hidden], #rp-app-dialer [hidden] { display: none !important; }
+#rp-app-dialer {
+  position: fixed; inset: 0; z-index: 2147483647;
+  height: 100%; height: 100dvh; overflow: auto;
+  display: flex; flex-direction: column; align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% -10%, #243954, #111d30 70%);
+  color: #f5f7fd; font-family: system-ui, sans-serif;
+}
+#rp-app-dialer header {
+  width: 100%; max-width: 28rem; display: grid; align-items: center;
+  grid-template-columns: 44px minmax(0, 1fr) 44px; flex: none;
+}
+#rp-app-dialer h1 { margin: 0; font-size: 1.08rem; font-weight: 650; text-align: center; }
+#rp-app-dialer button {
+  appearance: none; min-width: 0; margin: 0; border: 0; font: inherit; color: inherit;
+  cursor: pointer; touch-action: manipulation; background: #233550;
+}
+#rp-app-dialer button:focus-visible { outline: 2px solid #dacaff; outline-offset: 2px; }
+#rp-app-dialer button:active { filter: brightness(1.24); }
+#rp-app-dialer button:disabled { opacity: .42; cursor: default; }
+#rp-app-dialer .rp-back { width: 44px; height: 44px; border-radius: 50%; font-size: 1.45rem; }
+#rp-app-dialer .rp-line { width: 100%; min-height: 88px; max-width: 28rem; flex: 1 0 88px;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
+#rp-app-dialer .rp-ramal { color: #d8caff; font-size: .84rem; }
+#rp-app-dialer .rp-number { max-width: 100%; min-height: 1.25em; overflow-wrap: anywhere;
+  text-align: center; font-size: clamp(1.5rem, 8.6vw, 2.6rem); font-weight: 550; line-height: 1.1; }
+#rp-app-dialer .rp-state { color: #c1cfe2; font-size: .9rem; text-align: center; }
+#rp-app-dialer .rp-grid { width: 100%; max-width: 27rem; display: grid; flex: 4 0 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(48px, 1fr));
+  gap: clamp(5px, 1.1vh, 12px) clamp(9px, 3vw, 20px); }
+#rp-app-dialer .rp-digit {
+  display: grid; align-content: center; justify-items: center; gap: 0;
+  min-height: 48px; padding: 2px; border-radius: 25px; line-height: 1;
+  font-size: clamp(1.55rem, 4.8vh, 2.65rem); font-weight: 550;
+}
+#rp-app-dialer .rp-digit small { font-size: .61rem; line-height: 1.3; letter-spacing: .12em; color: #c1cfe2; }
+#rp-app-dialer .rp-actions { width: 100%; max-width: 27rem; flex: none; display: grid; align-items: center;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: clamp(8px, 1.5vh, 18px); }
+#rp-app-dialer .rp-action { min-height: 50px; padding: 5px 2px; border-radius: 16px; font-size: .78rem; }
+#rp-app-dialer .rp-action[aria-pressed="true"] { background: #d7c8fa; color: #21173e; }
+#rp-app-dialer .rp-call { min-height: 56px; background: #158253; color: #fff; font-weight: 700; font-size: 1rem; }
+#rp-app-dialer .rp-end { background: #bb334c; }
+#rp-app-dialer .rp-erase { font-size: 1.25rem; }
+#rp-app-dialer .rp-speaker { grid-area: 1 / 1; }
+#rp-app-dialer .rp-call { grid-area: 1 / 2; }
+#rp-app-dialer .rp-erase, #rp-app-dialer .rp-mute, #rp-app-dialer .rp-reject { grid-area: 1 / 3; }
+@media (max-height: 520px) {
+  #rp-app-dialer .rp-line { min-height: 68px; flex-basis: 68px; }
+  #rp-app-dialer .rp-grid { gap: 5px 8px; }
+}

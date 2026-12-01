@@ -1,0 +1,180 @@
+(() => {
+  if (location.origin !== "https://suite.uservoz.com.br"
+      || location.pathname !== "/suite/softphone_web.php"
+      || !document.body || document.getElementById("rp-app-dialer")) return;
+
+  const panel = document.createElement("main");
+  panel.id = "rp-app-dialer";
+  panel.setAttribute("aria-label", "Ligação telefônica");
+  panel.innerHTML = `
+    <header>
+      <button type="button" class="rp-back" aria-label="Voltar ao portal">‹</button>
+      <h1>Ligação telefônica</h1>
+    </header>
+    <div class="rp-line">
+      <span class="rp-ramal"></span>
+      <span class="rp-number" aria-label="Número digitado"></span>
+      <span class="rp-state" role="status">Conectando ao ramal…</span>
+    </div>
+    <div class="rp-grid" aria-label="Teclado numérico"></div>
+    <div class="rp-actions">
+      <button type="button" class="rp-action rp-speaker" aria-pressed="false" hidden>Viva-voz</button>
+      <button type="button" class="rp-action rp-call" disabled>Ligar</button>
+      <button type="button" class="rp-action rp-erase" aria-label="Apagar dígito">⌫</button>
+      <button type="button" class="rp-action rp-mute" aria-pressed="false" hidden>Microfone</button>
+      <button type="button" class="rp-action rp-end rp-reject" hidden>Recusar</button>
+    </div>`;
+  const style = document.createElement("style");
+  style.textContent = panelCss;
+  const viewport = document.querySelector('meta[name="viewport"]') || document.createElement("meta");
+  viewport.name = "viewport";
+  viewport.content = "width=device-width, initial-scale=1, viewport-fit=cover";
+  if (!viewport.isConnected) document.head.append(viewport);
+  document.head.append(style);
+  document.body.append(panel);
+  document.activeElement?.blur();
+
+  const pick = (name) => panel.querySelector(".rp-" + name);
+  const vendor = (id) => document.getElementById(id);
+  const control = (id) => {
+    const element = vendor(id);
+    return element && element.style.display !== "none" ? element : null;
+  };
+  const letters = { 2: "ABC", 3: "DEF", 4: "GHI", 5: "JKL", 6: "MNO", 7: "PQRS", 8: "TUV", 9: "WXYZ" };
+  let number = "";
+  let speaker = false;
+  let returning = false;
+  let activeAudio = false;
+  const digits = [];
+
+  function captureFocus(event) {
+    if (event.target === vendor("telefone-numero-discar")) event.target.blur();
+  }
+  document.addEventListener("focusin", captureFocus, true);
+
+  const readState = () => {
+    const phone = window.softphone;
+    const state = phone?.statusChamada;
+    const active = state === "emChamada";
+    const ringing = state === "iniciando" && phone.tipoChamada === "recebida";
+    const dialing = state === "disponivel" && Boolean(phone.outgoingSession);
+    return { phone, state, active, ringing, dialing, busy: dialing || active || state === "iniciando" || state === "cancelando" };
+  };
+
+  function setText(element, value) {
+    if (element.textContent !== value) element.textContent = value;
+  }
+
+  function refresh() {
+    const originalInput = vendor("telefone-numero-discar");
+    const originalPanel = vendor("telefone");
+    if (originalPanel && !originalPanel.inert) originalPanel.inert = true;
+    if (originalInput && !originalInput.readOnly) {
+      originalInput.readOnly = true;
+      originalInput.inputMode = "none";
+      originalInput.tabIndex = -1;
+    }
+    const { phone, state, active, ringing, dialing, busy } = readState();
+    activeAudio = busy && !ringing;
+    if (!activeAudio && !ringing) speaker = false;
+    const extension = String(phone?.softphoneConfig?.ramal_number || "").match(/^\d{1,16}$/)?.[0];
+    const target = busy ? String(phone?.numeroDestino || "") : number;
+    const providerStatus = vendor("telefone-call-status")?.textContent?.trim();
+    const terminal = ["Falhou", "Ocupado", "Cancelada"].includes(providerStatus) ? providerStatus : "";
+    const duration = active && /^(?:\d{2}:){1,2}\d{2}$/.test(providerStatus || "") ? providerStatus : "";
+    setText(pick("ramal"), extension ? "Ramal " + extension : "");
+    setText(pick("number"), target);
+    setText(pick("state"), active ? "Em chamada" + (duration ? " · " + duration : "")
+      : ringing ? "Chamada recebida" : state === "cancelando" ? "Encerrando…"
+      : busy ? "Ligando…" : terminal || (state === "disponivel" ? "Pronto para ligar"
+      : state === "indisponivel" && phone?.registerer ? "Ramal indisponível" : "Conectando ao ramal…"));
+    const call = pick("call");
+    setText(call, ringing ? "Atender" : busy ? "Encerrar" : "Ligar");
+    call.classList.toggle("rp-end", busy && !ringing);
+    call.disabled = dialing || state === "cancelando"
+      || (ringing ? !control("btnAnswer") : busy ? !control("btnHangup")
+      : state !== "disponivel" || !number || !originalInput || !control("btnCall"));
+    pick("speaker").hidden = !activeAudio;
+    pick("speaker").setAttribute("aria-pressed", String(speaker));
+    pick("erase").hidden = busy;
+    pick("erase").disabled = !number;
+    pick("mute").hidden = !active || !vendor("btnMute");
+    pick("mute").setAttribute("aria-pressed", String(Boolean(vendor("btnMute")?.classList.contains("unable"))));
+    pick("reject").hidden = !ringing || !control("btnReject");
+    for (const digit of digits) digit.disabled = busy && !active;
+    if (returning && !busy) {
+      returning = false;
+      history.back();
+    }
+  }
+
+  function addDigit(digit) {
+    const { phone, active, busy } = readState();
+    if (active) phone.enviaDTMF(digit);
+    else if (!busy && number.length < 30) number += digit;
+    refresh();
+  }
+
+  for (const digit of "123456789*0#") {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rp-digit";
+    button.setAttribute("aria-label", digit);
+    button.append(digit);
+    if (letters[digit]) {
+      const label = document.createElement("small");
+      label.textContent = letters[digit];
+      label.setAttribute("aria-hidden", "true");
+      button.append(label);
+    }
+    button.addEventListener("click", () => addDigit(digit));
+    pick("grid").append(button);
+    digits.push(button);
+  }
+
+  function erase() {
+    number = number.slice(0, -1);
+    refresh();
+  }
+  pick("erase").addEventListener("click", erase);
+  pick("call").addEventListener("click", () => {
+    const { state, ringing, busy } = readState();
+    if (ringing) control("btnAnswer")?.click();
+    else if (busy) control("btnHangup")?.click();
+    else if (state === "disponivel" && /^[0-9*#]{1,30}$/.test(number)) {
+      const input = vendor("telefone-numero-discar");
+      const call = control("btnCall");
+      if (!input || !call) return;
+      input.value = number;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      call.click();
+    }
+    refresh();
+  });
+  pick("speaker").addEventListener("click", () => { speaker = !speaker; refresh(); });
+  pick("mute").addEventListener("click", () => { vendor("btnMute")?.click(); refresh(); });
+  pick("reject").addEventListener("click", () => control("btnReject")?.click());
+  pick("back").addEventListener("click", () => {
+    const { busy, ringing } = readState();
+    if (!busy) return history.back();
+    if (!confirm("Encerrar a chamada e voltar ao portal?")) return;
+    const action = control(ringing ? "btnReject" : "btnHangup");
+    if (action) {
+      returning = true;
+      action.click();
+    } else history.back();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (/^[0-9*#]$/.test(event.key)) {
+      event.preventDefault();
+      addDigit(event.key);
+    } else if (event.key === "Backspace" && !pick("erase").disabled && !pick("erase").hidden) {
+      event.preventDefault();
+      erase();
+    }
+  });
+  window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
+  refresh();
+  setInterval(refresh, 240);
+})();
