@@ -18,7 +18,7 @@ router.get("/externos",exigir("painel"),async(req,res,next)=>{try{
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  const [weather,fx,economia,regional]=await Promise.all([
  cached("weather",900000,async()=>{const d=await(await request("https://api.open-meteo.com/v1/forecast?latitude=-23.19&longitude=-46.88&current=temperature_2m&timezone=America%2FSao_Paulo")).json();const n=d.current?.temperature_2m;if(!Number.isFinite(n))throw Error();return n}),
- cached("fx",300000,async()=>{const d=await(await request("https://economia.awesomeapi.com.br/json/last/USD-BRL")).json();const n=Number(d.USDBRL?.bid);if(!Number.isFinite(n)||n<=0)throw Error();return n}),
+ cached("fx",300000,async()=>{try{const d=await(await request("https://economia.awesomeapi.com.br/json/last/USD-BRL")).json();const n=Number(d.USDBRL?.bid);if(!Number.isFinite(n)||n<=0)throw Error();return n}catch{const d=await(await request("https://api.frankfurter.dev/v1/latest?base=USD&symbols=BRL")).json();const n=Number(d.rates?.BRL);if(!Number.isFinite(n)||n<=0)throw Error();return n}}),
  cached("economia",300000,()=>rss("https://g1.globo.com/rss/g1/economia/")),
  cached("regional",300000,()=>rss("https://g1.globo.com/rss/g1/sp/sorocaba-jundiai/"))
  ]);res.set("Cache-Control","no-store").json({weather,fx,economia,regional});
