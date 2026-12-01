@@ -150,6 +150,23 @@ router.get("/:id/exportacao.pdf",admin,wrap(async(req,res)=>{
  if(req.query.contato==="1"){for(const [k,label] of Object.entries({nome_social:"Nome social",celular:"Celular",email_pessoal:"E-mail pessoal",cep:"CEP",logradouro:"Logradouro",numero:"Número",complemento:"Complemento",bairro:"Bairro",cidade:"Cidade",uf:"UF"}))line(label,data[k]);}
  line("Emitido em",new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}));const bytes=Buffer.from(await pdf.save());await auditar(req.usuario.id,"prontuario_exportacao_pdf",id,req.ip);res.attachment("rodrinoxpro-prontuario-"+id+".pdf").type("application/pdf").send(bytes);
 }));
+let admissionSchema;
+function initAdmissions(){return admissionSchema??=q("CREATE TABLE IF NOT EXISTS rp_admissoes_digitais (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(150) NOT NULL,email VARCHAR(254) NOT NULL,telefone VARCHAR(30) NOT NULL,setor VARCHAR(100) NOT NULL,cargo VARCHAR(100) NOT NULL,estado VARCHAR(30) NOT NULL DEFAULT 'pre_cadastro',revisao INT UNSIGNED NOT NULL DEFAULT 1,autor_id INT NOT NULL,criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,INDEX(estado,id))").catch(e=>{admissionSchema=null;throw e;});}
+router.get("/admissoes",admin,wrap(async(req,res)=>{
+ await initAdmissions();const page=Number(req.query.pagina||1);if(!Number.isInteger(page)||page<1||page>10000)return res.sendStatus(400);
+ const rows=await q("SELECT id,nome,email,telefone,setor,cargo,estado,revisao,criado_em,atualizado_em FROM rp_admissoes_digitais ORDER BY id DESC LIMIT 51 OFFSET "+((page-1)*50));
+ await auditar(req.usuario.id,"admissoes_listadas",String(page),req.ip);res.json({registros:rows.slice(0,50),mais:rows.length>50,pagina:page});
+}));
+router.post("/admissoes",admin,wrap(async(req,res)=>{
+ const b=req.body||{},limits={nome:150,email:254,telefone:30,setor:100,cargo:100};
+ if(Object.entries(limits).some(([k,n])=>typeof b[k]!=="string"||!b[k].trim()||b[k].trim().length>n)||!/^\S+@\S+\.\S+$/.test(b.email.trim()))return res.status(400).json({erro:"Confira os dados do pré-cadastro."});
+ await initAdmissions();const id=await transaction(async run=>{const result=await run("INSERT INTO rp_admissoes_digitais(nome,email,telefone,setor,cargo,autor_id) VALUES(?,?,?,?,?,?)",[...Object.keys(limits).map(k=>b[k].trim()),req.usuario.id]);await auditar(req.usuario.id,"admissao_pre_cadastrada",String(result.insertId),req.ip,run);return result.insertId;});res.status(201).json({id});
+}));
+router.put("/admissoes/:id/estado",admin,wrap(async(req,res)=>{
+ const id=req.params.id,{estado,revisao}=req.body||{};if(!/^[1-9]\d*$/.test(id)||!Number.isInteger(revisao)||revisao<1)return res.sendStatus(400);
+ const transitions={pre_cadastro:["em_documentacao","cancelado"],em_documentacao:["em_validacao","cancelado"],em_validacao:["em_documentacao","documentacao_validada","cancelado"],documentacao_validada:["em_validacao","cancelado"]};
+ await initAdmissions();const result=await transaction(async run=>{const [row]=await run("SELECT estado,revisao FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(Number(row.revisao)!==revisao||!transitions[row.estado]?.includes(estado))return 409;await run("UPDATE rp_admissoes_digitais SET estado=?,revisao=revisao+1 WHERE id=?",[estado,id]);await auditar(req.usuario.id,"admissao_estado",id+" "+row.estado+" -> "+estado,req.ip,run);return 200;});if(result!==200)return res.sendStatus(result);res.json({ok:true});
+}));
 router.get("/:id",wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
  const [u]=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios WHERE id=?",[req.params.id]);if(!u)return res.sendStatus(404);
