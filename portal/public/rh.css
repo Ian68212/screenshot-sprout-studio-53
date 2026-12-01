@@ -123,3 +123,10 @@
 .rh-history-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 #menu :is([data-tab="rh"],[data-tab="rh.gerenciar"]) .rh-count { display: inline-flex; gap: 4px; width: auto; padding: 2px 6px; }
 #menu :is([data-tab="rh"],[data-tab="rh.gerenciar"]) .rh-count svg { width: 13px; height: 13px; fill: none; stroke: currentColor; }
+.rh-person { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+.rh-avatar {
+  position: relative; display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px;
+  overflow: hidden; border: 1px solid #4d6c87; border-radius: 50%; background: #203c56;
+  color: #d9edff; font-size: 11px; font-weight: 700;
+}
+.rh-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

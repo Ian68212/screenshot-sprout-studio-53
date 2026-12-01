@@ -6,6 +6,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
 import { resolverAcessoRh } from "./menu-permissoes.js";
+import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { acoesDisponiveisRh, assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
 
 const router = Router();
@@ -173,6 +174,7 @@ const campoNaoLido = campo => `(p.${campo}>COALESCE(l.versao,0))`;
 const camposPedido = `p.id,p.usuario_id,p.assunto,p.status,p.responsavel_id,p.versao,UNIX_TIMESTAMP(p.criado_em) AS criado_em,UNIX_TIMESTAMP(p.atualizado_em) AS atualizado_em,
   COALESCE(u.nome,'Colaborador removido') AS colaborador, r.nome AS responsavel`;
 const juntarPessoas = "LEFT JOIN usuarios u ON u.id=p.usuario_id LEFT JOIN usuarios r ON r.id=p.responsavel_id";
+const fotoColaborador = ", u.foto_url AS colaborador_foto_url";
 // Ler ou assumir o protocolo não substitui a resposta ao último envio do colaborador.
 const pendenciaResposta = `(p.status IN ('recebido','em_analise') AND (
   SELECT e.origem FROM rp_rh_eventos e
@@ -222,6 +224,7 @@ router.get("/configuracao", (req, res) => res.json({ ...req.acessoRh, assuntos: 
 
 router.get("/solicitacoes", wrap(async (req, res) => {
   const { gerenciar, campo, nome } = visao(req, req.query.visao);
+  if (gerenciar) await ensureProfilePhotoSchema();
   const where = [escopoPedido(gerenciar)];
   const params = gerenciar ? [] : [req.usuario.id];
   if (gerenciar && req.query.pendentes === "1") where.push(pendenciaResposta);
@@ -242,7 +245,7 @@ router.get("/solicitacoes", wrap(async (req, res) => {
   const pagina = req.query.pagina === undefined ? 1 : identificador(req.query.pagina);
   if (pagina > 1000000) throw new ErroRh(400, "Página inválida.");
   const [rows, totals] = await Promise.all([
-    q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido${gerenciar ? `, ${pendenciaResposta} AS pendente_resposta` : ""}
+    q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido${gerenciar ? `${fotoColaborador}, ${pendenciaResposta} AS pendente_resposta` : ""}
       FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras}
       WHERE ${where.join(" AND ")} ORDER BY p.atualizado_em DESC,p.id DESC LIMIT 26 OFFSET ?`,
     [req.usuario.id, nome, ...params, (pagina - 1) * 25]),
@@ -255,7 +258,8 @@ router.get("/solicitacoes", wrap(async (req, res) => {
 router.get("/solicitacoes/:id", wrap(async (req, res) => {
   const id = identificador(req.params.id);
   const { gerenciar, campo, nome } = visao(req, req.query.visao);
-  const [pedido] = await q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido,
+  if (gerenciar) await ensureProfilePhotoSchema();
+  const [pedido] = await q(`SELECT ${camposPedido}, ${campoNaoLido(campo)} AS nao_lido${gerenciar ? fotoColaborador : ""},
     DATE_FORMAT(p.data_inicio,'%Y-%m-%d') AS data_inicio,DATE_FORMAT(p.data_fim,'%Y-%m-%d') AS data_fim,
     TIME_FORMAT(p.horario,'%H:%i') AS horario,p.tipo_documento
     FROM rp_rh_pedidos p ${juntarPessoas} ${juntarLeituras} WHERE p.id=? AND ${escopoPedido(gerenciar)}`,
@@ -377,11 +381,12 @@ router.get("/colaboradores", exigirEquipe, wrap(async (_req, res) => {
 
 router.get("/documentos", wrap(async (req, res) => {
   const gerenciar = equipe(req, req.query.visao);
+  if (gerenciar) await ensureProfilePhotoSchema();
   const pagina = req.query.pagina === undefined ? 1 : identificador(req.query.pagina);
   if (pagina > 1000000) throw new ErroRh(400, "Página inválida.");
   const dono = gerenciar ? (req.query.usuario_id ? identificador(req.query.usuario_id) : null) : req.usuario.id;
   const rows = await q(`SELECT a.id,a.titulo,a.nome,a.tamanho,UNIX_TIMESTAMP(a.criado_em) AS criado_em,a.lido_em,
-    COALESCE(u.nome,'Colaborador removido') AS colaborador
+    COALESCE(u.nome,'Colaborador removido') AS colaborador${gerenciar ? fotoColaborador : ""}
     FROM rp_rh_arquivos a LEFT JOIN usuarios u ON u.id=a.usuario_id
     WHERE a.evento_id IS NULL ${dono ? "AND a.usuario_id=?" : ""} ORDER BY a.id DESC LIMIT 26 OFFSET ?`,
   [...(dono ? [dono] : []), (pagina - 1) * 25]);

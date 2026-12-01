@@ -37,6 +37,15 @@
   const atestadoPeriodo = '<label>Início do afastamento <input type="date" name="data_inicio" required></label><label>Fim do afastamento <input type="date" name="data_fim"></label>';
   const arquivoLink = (id, text) => `<a class="rh-file" href="${base}/arquivos/${Number(id)}" download>${icon("documento")}${escape(text)}</a>`;
   const options = entries => entries.map(([key, label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join("");
+  function pessoa({ colaborador, colaborador_foto_url: foto }) {
+    const nome = colaborador?.trim() || "Colaborador";
+    const iniciais = nome.split(/\s+/).slice(0, 2).map(parte => [...parte][0]).join("").toLocaleUpperCase("pt-BR");
+    const fotoCadastrada = typeof foto === "string" && /^\/colaborador\/api\/perfil\/foto\/\d+\/arquivo\/(?:[a-f0-9-]{36}|gdrive-[A-Za-z0-9_-]+)\.(?:jpg|png|webp)$/i.test(foto);
+    return `<span class="rh-person"><span class="rh-avatar" aria-hidden="true">${escape(iniciais)}
+      ${fotoCadastrada ? `<img src="${escape(foto)}" alt="" loading="lazy" decoding="async" width="32" height="32">` : ""}
+      </span><span>${escape(nome)}</span></span>`;
+  }
+
   let counts = { minhas: 0, equipe: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
   let atualizarPainelAberto;
@@ -114,6 +123,9 @@
   window.renderRh = async (target, painelRh, atalho) => {
     const root = document.createElement("section");
     root.className = "rh-app";
+    root.addEventListener("error", event => {
+      if (event.target instanceof HTMLImageElement && event.target.closest(".rh-avatar")) event.target.remove();
+    }, true);
     root.innerHTML = empty("Carregando RH…");
     target.replaceChildren(root);
     let config;
@@ -193,7 +205,7 @@
         </tr></thead><tbody>
         ${itens.map(item => `<tr class="${item.id === selected?.id ? "rh-selected" : ""}">
           <td><button type="button" class="rh-protocol" data-rh-id="${Number(item.id)}">${mostrarHistorico(item)}${escape(item.protocolo)}</button></td>
-          ${manage ? `<td>${escape(item.colaborador)}</td>` : ""}
+          ${manage ? `<td>${pessoa(item)}</td>` : ""}
           <td>${escape(assuntos[item.assunto])}</td>${manage ? "" : `<td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>`}
           <td>${badges(item.status)}${manage && item.pendente_resposta ? '<small class="rh-pending-label">Para responder</small>' : ""}</td></tr>`).join("")}
       </tbody></table></div>`;
@@ -206,7 +218,7 @@
         <th scope="col">Publicado em</th><th scope="col">Arquivo</th>
         </tr></thead><tbody>
         ${itens.map(item => `<tr><td>${mostrarHistorico({ nao_lido: !telaEquipe() && !item.lido_em })}${escape(item.titulo)}</td>
-          ${telaEquipe() ? `<td>${escape(item.colaborador)}</td>` : ""}
+          ${telaEquipe() ? `<td>${pessoa(item)}</td>` : ""}
           <td>${escape(timestamp.format(new Date(Number(item.criado_em) * 1000)))}</td>
           <td>${arquivoLink(item.id, "Baixar")}</td></tr>`).join("")}
       </tbody></table></div>`;
@@ -271,14 +283,17 @@
       const disponiveis = ordem.filter(acao => pedido.acoes?.includes(acao));
       const principal = disponiveis[0];
       const pares = [
-        ["Protocolo", pedido.protocolo], ...(manage ? [["Colaborador", pedido.colaborador]] : []),
         ["Responsável", pedido.responsavel], ["Data", date(pedido.data_inicio)], ["Fim", date(pedido.data_fim)],
         ["Horário correto", pedido.horario], ["Tipo de documento", pedido.tipo_documento],
       ];
       aside.innerHTML = `<header><h3 tabindex="-1">${escape(assuntos[pedido.assunto])}</h3>
           <button type="button" data-rh-close aria-label="Fechar solicitação">×</button></header>
         ${badges(pedido.status)}
-        <dl>${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}</dl>
+        <dl>
+          <div><dt>Protocolo</dt><dd>${escape(pedido.protocolo)}</dd></div>
+          ${manage ? `<div><dt>Colaborador</dt><dd>${pessoa(pedido)}</dd></div>` : ""}
+          ${pares.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join("")}
+        </dl>
         <h4>Histórico</h4>
         <ol class="rh-history">${pedido.eventos.map(evento => `<li><div class="rh-history-title"><strong>${escape(labels[evento.acao])}</strong>${badges(evento.status)}</div>
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
