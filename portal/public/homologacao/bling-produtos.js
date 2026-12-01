@@ -1,6 +1,8 @@
 const endpoint = "catalogo/produtos";
 const bling = "https://bling.com.br/produtos.php#list";
 const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const states = { A: "Ativo", I: "Inativo", E: "Excluído" };
+const formats = { E: "Composição", V: "Com variações" };
 const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
 function element(tag, text, props = {}) {
@@ -146,11 +148,31 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   let totalPages = 1;
   let revision = 0;
   let params;
+  let size = 20;
+  const desktop = window.matchMedia("(min-width: 901px)");
+  const resize = new ResizeObserver(resizePage);
+  resize.observe(scrolling);
 
   function setDensity(useCompact) {
     table.classList.toggle("ge-products-compact", useCompact);
     expanded.setAttribute("aria-pressed", String(!useCompact));
     compact.setAttribute("aria-pressed", String(useCompact));
+    resizePage();
+  }
+
+  function fittingSize() {
+    if (!desktop.matches) return 8;
+    const rowHeight = Number.parseFloat(getComputedStyle(table).getPropertyValue("--product-row-height")) || 55;
+    const headHeight = Math.max(32, table.tHead.offsetHeight);
+    return Math.max(1, Math.min(20, Math.floor((scrolling.clientHeight - headHeight - 6) / (rowHeight + 5))));
+  }
+  function resizePage() {
+    if (disposed || !params || !scrolling.clientWidth) return;
+    const amount = fittingSize();
+    if (size === amount) return;
+    page = Math.floor((page - 1) * size / amount) + 1;
+    size = amount;
+    load();
   }
 
   function updateControls() {
@@ -272,6 +294,48 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
     modal.body.append(button("Imprimir etiqueta", () => run(() => printLabels([product]))));
   }
 
+  async function openStock(product) {
+    const modal = dialog("Estoque · " + product.nome);
+    const stock = product.saldos;
+    const notes = [
+      ["Saldo físico", stock.saldoFisicoTotal],
+      ["Saldo disponível", stock.saldoVirtualTotal],
+    ];
+    const list = element("dl");
+    for (const [name, value] of notes) list.append(element("dt", name), element("dd", numericText(decimal, value)));
+    modal.body.append(list);
+    if (!Array.isArray(stock.depositos) || !stock.depositos.length) return;
+    modal.note.textContent = "Consultando depósitos…";
+    try {
+      const { data } = await request("consulta/depositos?limite=100");
+      if (!modal.dialog.open) return;
+      const names = new Map(data.map(item => [String(item.id), item.descricao]));
+      for (const location of stock.depositos) list.append(
+        element("dt", names.get(String(location.id)) || "Depósito " + location.id),
+        element("dd", numericText(decimal, location.saldoFisico)));
+      modal.note.textContent = "";
+    } catch { modal.note.textContent = "O Bling não retornou os nomes dos depósitos."; }
+  }
+
+  function unit(cell, row) {
+    cell.classList.toggle("ge-product-pending", !row.unidade);
+    cell.textContent = row.unidade || (row.detalhesCarregados ? "—" : "…");
+    cell.title = row.unidade ? "" : row.detalhesCarregados ? "Unidade não informada no cadastro do Bling" : "Consultando unidade";
+  }
+
+  function stockCell(cell, row) {
+    cell.replaceChildren();
+    cell.classList.toggle("ge-product-pending", row.estoque == null);
+    if (typeof row.estoque === "number") {
+      cell.append(button(numericText(decimal, row.estoque), () => openStock(row), {
+        class: "ge-product-stock", "aria-label": "Ver estoque de " + row.nome, title: "Ver estoque por depósito",
+      }));
+      return;
+    }
+    cell.textContent = !can("estoque.ver") || row.estoqueCarregado ? "—" : "…";
+    cell.title = can("estoque.ver") ? row.estoqueCarregado ? "O Bling não retornou saldo" : "Consultando saldo" : "Seu perfil não tem acesso ao estoque";
+  }
+
   function photo(cell, product) {
     cell.replaceChildren();
     if (!product.imagem) {
@@ -301,14 +365,25 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
       tr.classList.toggle("ge-nfe-selected", check.checked);
       tr.insertCell().append(check);
       photo(tr.insertCell(), row);
-      tr.insertCell().append(button(row.nome || "Abrir cadastro", () => open(row.id)));
-      tr.insertCell().textContent = row.codigo || "—";
-      tr.insertCell().textContent = row.unidade || "—";
+      const description = tr.insertCell();
+      description.append(button(row.nome || "Abrir cadastro", () => open(row.id),
+        { class: "ge-product-name", title: row.nome }));
+      const context = [states[row.situacao], formats[row.formato] || (row.tipo === "S" || row.tipo === "N" ? "Serviço" : "")].filter(Boolean);
+      if (context.length) description.append(element("span", context.join(" · "), { className: "ge-product-state" }));
+      const codeCell = tr.insertCell();
+      codeCell.dataset.label = "Código";
+      codeCell.textContent = row.codigo || "—";
+      const unitCell = tr.insertCell();
+      unitCell.dataset.label = "Unidade";
+      unit(unitCell, row);
       const price = numericText(reais, row.preco);
       const priceCell = tr.insertCell();
+      priceCell.dataset.label = "Preço";
       if (can("cadastros.editar") && row.situacao !== "E") priceCell.append(button(price, () => editPrice(row), { "aria-label": "Editar preço de " + row.nome }));
       else priceCell.textContent = price;
-      tr.insertCell().textContent = numericText(decimal, row.estoque);
+      const balanceCell = tr.insertCell();
+      balanceCell.dataset.label = "Estoque";
+      stockCell(balanceCell, row);
       tr.insertCell().append(icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
     }
     if (!rows.length) {
@@ -321,32 +396,51 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
 
   async function enrich(current) {
     const ids = rows.map(row => row.id);
+    const active = () => !disposed && current === revision;
     if (!ids.length) return;
-    if (can("estoque.ver")) request("consulta/estoques?" + new URLSearchParams({ ids: ids.join(",") })).then(({ data }) => {
-      if (disposed || current !== revision) return;
-      const stock = new Map(data.map(row => [String(row.produto?.id), row.saldoFisicoTotal]));
-      rows.forEach((row, index) => {
-        const value = stock.get(row.id);
-        if (typeof value !== "number" || !Number.isFinite(value)) return;
-        row.estoque = value;
-        body.rows[index].cells[6].textContent = numericText(decimal, value);
-      });
-    }).catch(() => { if (!disposed && current === revision) status.textContent = "Produtos carregados. Estoque indisponível na consulta."; });
-    for (let i = 0; i < ids.length; i += 6) {
-      if (disposed || current !== revision) return;
-      try {
-        const { data } = await request(endpoint + "/detalhes?" + new URLSearchParams({ ids: ids.slice(i, i + 6).join(",") }));
-        if (disposed || current !== revision) return;
+    if (can("estoque.ver")) {
+      request("consulta/estoques?" + new URLSearchParams({ ids: ids.join(",") })).then(({ data }) => {
+        if (!active()) return;
+        const stock = new Map(data.map(row => [String(row.produto?.id), row]));
         rows.forEach((row, index) => {
-          const details = data[row.id];
-          if (!details) return;
-          body.rows[index].cells[4].textContent = details.unidade || row.unidade || "—";
-          if (details.imagem && details.imagem !== row.imagem) photo(body.rows[index].cells[1], details);
-          row.unidade = details.unidade || row.unidade;
-          row.gtin = details.gtin || row.gtin;
-          row.imagem = details.imagem || row.imagem;
+          const info = stock.get(row.id);
+          row.estoqueCarregado = true;
+          if (typeof info?.saldoFisicoTotal === "number" && Number.isFinite(info.saldoFisicoTotal)) {
+            row.estoque = info.saldoFisicoTotal;
+            row.saldos = info;
+          }
+          stockCell(body.rows[index].cells[6], row);
         });
-      } catch { return; }
+      }).catch(() => {
+        if (!active()) return;
+        rows.forEach((row, index) => { row.estoqueCarregado = true; stockCell(body.rows[index].cells[6], row); });
+        status.textContent = "Produtos carregados. Estoque indisponível na consulta.";
+      });
+    }
+    const remaining = rows.filter(row => !row.detalhesCarregados).map(row => row.id);
+    for (let i = 0; i < remaining.length; i += 6) {
+      if (!active()) return;
+      const batch = remaining.slice(i, i + 6);
+      let data;
+      try { ({ data } = await request(endpoint + "/detalhes?" + new URLSearchParams({ ids: batch.join(",") }))); }
+      catch { data = {}; }
+      if (!active()) return;
+      rows.forEach((row, index) => {
+        if (!batch.includes(row.id)) return;
+        const detail = data[row.id];
+        row.detalhesCarregados = true;
+        if (detail) {
+          row.unidade = detail.unidade || row.unidade;
+          row.gtin = detail.gtin || row.gtin;
+          if (detail.imagem && detail.imagem !== row.imagem) {
+            row.imagem = detail.imagem;
+            photo(body.rows[index].cells[1], row);
+          }
+        }
+        const cell = body.rows[index].cells[4];
+        unit(cell, row);
+        if (!detail && !row.unidade) cell.title = "Detalhe indisponível nesta consulta";
+      });
     }
   }
 
@@ -357,6 +451,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
     status.textContent = "Consultando produtos…";
     const query = new URLSearchParams(params);
     query.set("pagina", String(page));
+    query.set("limite", String(size));
     if (force) query.set("atualizar", "1");
     const preview = new URLSearchParams(query);
     if (page === 1 && !query.get("pesquisa")) preview.set("previa", "1");
@@ -372,7 +467,10 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
       status.textContent = rows.length + " produto(s) nesta página";
       loading = false;
       draw();
+      scrolling.scrollTop = 0;
+      enrich(current);
       if (result.consultarQuantidade) {
+        query.set("somenteTotal", "1");
         request(endpoint + "?" + query).then(count => {
           if (!active()) return;
           quantity.textContent = String(count.quantidade) + (count.completo ? "" : "+");
@@ -380,7 +478,6 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
           updateControls();
         }).catch(() => { if (active()) quantity.textContent = "Indisponível"; });
       }
-      enrich(current);
     } catch (error) {
       if (!active()) return;
       rows = [];
@@ -395,6 +492,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   function apply() {
     selected.clear();
     page = 1;
+    size = fittingSize();
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
     filters.open = false;
@@ -414,5 +512,5 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
     if (!disposed) for (const shop of data) stores.add(new Option(shop.nome, shop.id));
   }).catch(() => { stores.title = "Lojas indisponíveis na consulta."; });
   apply();
-  return { dispose: () => { disposed = true; }, refresh: () => load(true) };
+  return { dispose: () => { disposed = true; resize.disconnect(); }, refresh: () => load(true) };
 }

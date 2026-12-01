@@ -22,7 +22,7 @@ async function geLoadAccess(shell) {
 }
 
 function geRenderModule() {
- return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:calc(100dvh - 115px);min-height:300px;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}#ge-live{height:calc(100dvh - 150px)!important}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="order-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-order-filters" class="ge-toolbar" hidden><label>Pedidos de <input type="date" id="ge-order-from"></label><label>até <input type="date" id="ge-order-to"></label><button type="button" data-ge-action="order-period">Consultar período</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
+ return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:100%;min-height:0;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="order-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-order-filters" class="ge-toolbar" hidden><label>Pedidos de <input type="date" id="ge-order-from"></label><label>até <input type="date" id="ge-order-to"></label><button type="button" data-ge-action="order-period">Consultar período</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
 };
 let geSelected=new Set();
 let geComplete=false;
@@ -97,7 +97,7 @@ async function geShowCustomView(root, resource, forceRefresh) {
  const entry = geCustomView = { view, resource };
  try {
    const module = products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=produtos-visual-20261201")
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-tela-inteira-20261201")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
@@ -692,32 +692,32 @@ async function geSettleFinance(resource,row){
  form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adjustments).filter(([,input])=>input.value!=="").map(([key,input])=>[key,Number(input.value)]))})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
 }
 
-/* Fit only the active ERP workspace; restore external navigation when leaving. */
-let geFitRoot=null,geBackControl=null,geBackDisplay="";
-function geFitWorkspace(){
+let geFitRoot = null;
+function geFitWorkspace() {
  const shell = document.getElementById("ge-portal-access");
- if (shell) {
+ if (shell?.getClientRects().length) {
    geLoadAccess(shell);
    return;
  }
- const root=document.getElementById("ge-live");
- if(!root||!root.getClientRects().length){
-  if (geCustomView && !geCustomView.view.isConnected) geRemoveCustomView();
-  if(geBackControl){geBackControl.style.display=geBackDisplay;geBackControl=null;}
-  geFitRoot=null;return;
+ const root = document.getElementById("ge-live");
+ if (!root?.getClientRects().length) {
+   if (geCustomView) geRemoveCustomView();
+   geFitRoot = null;
+   return;
  }
- if(geFitRoot!==root){
-  geFitRoot=root;
-  requestAnimationFrame(geFitWorkspace);
-  const back=[...document.querySelectorAll("button,a,[role=button],input[type=button]")].find(el=>!root.contains(el)&&el.getClientRects().length&&(el.textContent||el.value||"").trim().replace(/^[←↩\s]+/,"").toLocaleLowerCase("pt-BR")==="voltar ao início");
-  if(back){geBackControl=back;geBackDisplay=back.style.display;back.style.display="none";}
-  requestAnimationFrame(()=>{if(root.isConnected&&geFitRoot===root&&geRoot!==root){const first=geCanView("pagar")?"pagar":geAccess.resources.find(resource=>!["cadastrosOficiais","integracaoBling"].includes(resource));if(first)geLoad(first,1);}});
- }
- const height=Math.max(240,Math.floor(window.innerHeight-root.getBoundingClientRect().top-12));
- if(root.style.height!==height+"px")root.style.setProperty("height",height+"px","important");
+ if (geFitRoot === root) return;
+ geFitRoot = root;
+ requestAnimationFrame(() => {
+   if (!root.isConnected || !root.getClientRects().length || geFitRoot !== root) return;
+   if (!root.contains(document.activeElement)) root.closest("#details")?.querySelector("button.back")?.focus();
+   if (geRoot === root) return;
+   const first = geCanView("pagar") ? "pagar" : geAccess.resources.find(resource => !["cadastrosOficiais", "integracaoBling"].includes(resource));
+   if (first) geLoad(first, 1);
+ });
 }
-new MutationObserver(geFitWorkspace).observe(document.documentElement,{childList:true,subtree:true});
-window.addEventListener("resize",geFitWorkspace);
+new MutationObserver(geFitWorkspace).observe(document.documentElement, {
+ childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"],
+});
 
 const geExtraColumns=Object.freeze({
  relatorioMensal:["periodo","pedidos","total","semValor"],

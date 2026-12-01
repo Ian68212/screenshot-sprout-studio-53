@@ -1,18 +1,19 @@
 import { isBlingDate, isBlingId } from "./bling-finance.js";
 
 const prefix = "/catalogo/produtos";
-const perPage = 20;
+const pageSizeMax = 20;
+const metadataTtl = 900;
 const sourceLimit = 100;
 const pageLimit = 20;
 const base = { pagina: "1", limite: "100" };
 const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
 function filters(query = {}) {
-  const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1" } = query;
+  const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1", limite = String(pageSizeMax) } = query;
   if (!["1","2","3","4","5"].includes(criterio) || !goods.includes(tipo) || (loja && !isBlingId(loja)) ||
     typeof pesquisa !== "string" || pesquisa.length > 120 || typeof pagina !== "string" || !/^\d{1,3}$/.test(pagina) ||
-    Number(pagina) < 1 || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
-  return { criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina) };
+    Number(pagina) < 1 || typeof limite !== "string" || !/^[1-9]\d?$/.test(limite) || Number(limite) > pageSizeMax || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
+  return { criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
 }
 
 function productQuery(query) {
@@ -38,12 +39,27 @@ function imageUrl(value) {
 export function catalogProduct(row) {
   if (!isBlingId(row?.id)) return null;
   return { id: String(row.id), nome: str(row.nome), codigo: str(row.codigo), tipo: str(row.tipo),
-    situacao: str(row.situacao), preco: num(row.preco), imagem: imageUrl(row.imagemURL),
+    situacao: str(row.situacao), formato: str(row.formato), preco: num(row.preco), imagem: imageUrl(row.imagemURL),
     unidade: str(row.unidade), gtin: str(row.gtin) };
 }
 
 export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation }) {
   const jobs = new Map();
+  const detailKey = id => "produto:visual:" + id;
+
+  async function productMetadata(id) {
+    const key = detailKey(id);
+    const stored = await readStored(key);
+    if (stored) return stored;
+    const version = generation();
+    const { data } = await cachedDetail("produtos", id);
+    if (String(data?.id) !== id) return null;
+    const images = data.midia?.imagens;
+    const image = imageUrl(data.imagemURL) || imageUrl(images?.internas?.[0]?.link) || imageUrl(images?.externas?.[0]?.link);
+    const details = { unidade: str(data.unidade), gtin: str(data.gtin), imagem: image };
+    if (version === generation()) await saveStored(key, details, metadataTtl).catch(() => {});
+    return details;
+  }
   const read = handler => guard("bling.cadastros.ver", handler);
   async function getList(path) {
     const response = await request(path);
@@ -64,15 +80,17 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     const key = "produto:list:v1:" + params + ":" + singlePage;
     const jobKey = revision + ":" + key;
     if (jobs.has(jobKey)) return jobs.get(jobKey);
-    const stored = refresh ? null : await readStored(key);
+    const completeKey = "produto:list:v1:" + params + ":false";
+    const stored = refresh ? null : await readStored(singlePage ? completeKey : key) ?? await readStored(key);
     if (stored) return stored;
     if (jobs.has(jobKey)) return jobs.get(jobKey);
     if (jobs.size >= 6) throw Object.assign(new Error("Consultas em andamento"), { status: 429 });
     const job = (async () => {
-      const products = new Map();
-      let complete = false;
-      let nextPage = false;
-      for (let page = 1; page <= (singlePage ? 1 : pageLimit); page++) {
+      const firstPage = !singlePage ? await readStored("produto:list:v1:" + params + ":true") : null;
+      const products = new Map((firstPage?.products ?? []).map(row => [row.id, row]));
+      let complete = firstPage?.complete ?? false;
+      let nextPage = firstPage?.nextPage ?? false;
+      for (let page = firstPage ? 2 : 1; !complete && page <= (singlePage ? 1 : pageLimit); page++) {
         const query = new URLSearchParams(params);
         query.set("pagina", String(page));
         const rows = await getList("produtos?" + query);
@@ -111,11 +129,16 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
         }
         products = [...matching.values()];
       }
-      const totalPages = Math.max(1, Math.ceil(products.length / perPage));
+      const totalPages = Math.max(1, Math.ceil(products.length / query.limite));
       const page = Math.min(query.pagina, totalPages);
-      res.json({ data: products.slice((page - 1) * perPage, page * perPage), pagina: page,
-        paginas: totalPages, quantidade: products.length, completo: catalog.complete,
-        consultarQuantidade: fast && catalog.nextPage });
+      const visible = req.query.somenteTotal === "1" ? [] : products.slice((page - 1) * query.limite, page * query.limite);
+      const data = await Promise.all(visible.map(async product => {
+        const detail = await readStored(detailKey(product.id)).catch(() => null);
+        return detail ? { ...product, unidade: detail.unidade || product.unidade, gtin: detail.gtin || product.gtin,
+          imagem: detail.imagem || product.imagem, detalhesCarregados: true } : product;
+      }));
+      res.json({ data, pagina: page, paginas: totalPages, quantidade: products.length, completo: catalog.complete,
+        consultarQuantidade: fast && !catalog.complete });
     } catch (error) { sendError(res, error); }
   }));
 
@@ -124,11 +147,8 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     const ids = typeof req.query.ids === "string" ? [...new Set(req.query.ids.split(","))] : [];
     if (!ids.length || ids.length > 6 || !ids.every(isBlingId)) return res.sendStatus(400);
     const results = await Promise.allSettled(ids.map(async id => {
-      const { data } = await cachedDetail("produtos", id);
-      if (String(data?.id) !== id) return null;
-      const images = data.midia?.imagens;
-      const image = imageUrl(data.imagemURL) || imageUrl(images?.internas?.[0]?.link) || imageUrl(images?.externas?.[0]?.link);
-      return [id, { unidade: str(data.unidade), gtin: str(data.gtin), imagem: image }];
+      const detail = await productMetadata(id);
+      return detail ? [id, detail] : null;
     }));
     res.json({ data: Object.fromEntries(results.filter(entry => entry.status === "fulfilled" && entry.value).map(entry => entry.value)) });
   }));

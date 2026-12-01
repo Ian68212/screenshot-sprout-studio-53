@@ -10,14 +10,20 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   const recent = Array.from({ length: 100 }, (_, i) => ({ id: i + 100, nome: "Produto " + i, codigo: "A-" + i, preco: 0 }));
   const last = { id: 290, nome: "Chapéu de oficina", codigo: "CD-99", preco: 8 };
   const cache = new Map();
+  const upstreamPages = [];
+  let detailCalls = 0;
   mountProductView(app, {
     guard: (permission, handler) => (req, res) => req.get("x-test") === permission ? handler(req, res) : res.sendStatus(403),
     request: async path => {
       const url = new URL(path, "https://example.test");
       if (url.searchParams.get("gtins[]") === "7891234567890") return Response.json({ data: [last] });
+      upstreamPages.push(url.searchParams.get("pagina"));
       return Response.json({ data: url.searchParams.get("pagina") === "1" ? recent : [last] });
     },
-    cachedDetail: async (_resource, id) => ({ data: { id: Number(id), unidade: "UN", imagemURL: "javascript:ignored" } }),
+    cachedDetail: async (_resource, id) => {
+      detailCalls++;
+      return { data: { id: Number(id), unidade: "UN", imagemURL: "javascript:ignored" } };
+    },
     readStored: async key => cache.get(key),
     saveStored: async (key, data) => cache.set(key, data),
     generation: () => 1,
@@ -36,6 +42,15 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   const full = await (await call("?pagina=6")).json();
   assert.equal(full.quantidade, 101);
   assert.equal(full.data[0].id, "290");
+  assert.deepEqual(upstreamPages, ["1", "2"]);
+  const fitted = await (await call("?previa=1&limite=8")).json();
+  assert.equal(fitted.data.length, 8);
+  assert.equal(fitted.consultarQuantidade, false);
+  assert.equal(fitted.paginas, 13);
+  assert.equal((await call("?limite=21")).status, 400);
+  const summary = await (await call("?somenteTotal=1")).json();
+  assert.equal(summary.quantidade, 101);
+  assert.deepEqual(summary.data, []);
   for (const term of ["chapeu", "cd-99", "7891234567890"]) {
     const found = await (await call("?pesquisa=" + term)).json();
     assert.equal(found.quantidade, 1);
@@ -43,6 +58,11 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   }
   const detail = await (await call("/detalhes?ids=290")).json();
   assert.deepEqual(detail.data["290"], { unidade: "UN", imagem: "", gtin: "" });
+  await call("/detalhes?ids=290");
+  const cached = await (await call("?pagina=6")).json();
+  assert.equal(cached.data[0].unidade, "UN");
+  assert.equal(cached.data[0].detalhesCarregados, true);
+  assert.equal(detailCalls, 1);
 });
 
 test("alterar categoria mantém o PATCH restrito ao identificador documentado", () => {
