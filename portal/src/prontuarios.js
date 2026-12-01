@@ -158,7 +158,12 @@ router.post("/admissoes/:id/convite",admin,wrap(async(req,res)=>{
  const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
  await initAdmissions();await initInvites();
  const token=crypto.randomBytes(32).toString("base64url"),hash=crypto.createHash("sha256").update(token).digest("hex");
- const result=await transaction(async run=>{const [row]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(!["pre_cadastro","em_documentacao"].includes(row.estado))return 409;
+ const result=await transaction(async run=>{const [row]=await run("SELECT estado FROM rp_admissoes_digitais WHERE id=? FOR UPDATE",[id]);if(!row)return 404;if(row.estado==="em_validacao"){
+ if(process.env.RP_ADMISSAO_DOCUMENTOS!=="true")return 503;
+ const tables=await run("SELECT COUNT(*) total FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('rp_admissao_documentos','rp_admissao_documento_analises')");if(Number(tables[0].total)!==2)return 409;
+ const pending=await run("SELECT d.id FROM rp_admissao_documentos d JOIN rp_admissao_documento_analises a ON a.id=(SELECT MAX(x.id) FROM rp_admissao_documento_analises x WHERE x.documento_id=d.id) WHERE d.admissao_id=? AND a.status='correcao' LIMIT 1",[id]);if(!pending.length)return 409;
+ await run("UPDATE rp_admissoes_digitais SET estado='em_documentacao',revisao=revisao+1 WHERE id=?",[id]);await auditar(req.usuario.id,"admissao_reaberta_correcao",id,req.ip,run);
+ }else if(!["pre_cadastro","em_documentacao"].includes(row.estado))return 409;
  await run("INSERT INTO rp_admissao_convites(admissao_id,token_hash,expira_em,autor_id) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 72 HOUR),?) ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expira_em=VALUES(expira_em),autor_id=VALUES(autor_id),revogado_em=NULL,usado_em=NULL",[id,hash,req.usuario.id]);await auditar(req.usuario.id,"admissao_convite_gerado",id,req.ip,run);return 200;});
  if(result!==200)return res.sendStatus(result);res.json({token,validade_horas:72});
 }));
