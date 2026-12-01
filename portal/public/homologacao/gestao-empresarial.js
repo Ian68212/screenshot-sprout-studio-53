@@ -732,7 +732,11 @@ function geMenus() {
      ["Produtos e Estoque", [["Estoque de Produtos","estoques"],["Previsão de Estoque"],["Sugestão de Compras"],["Sem Movimentação"],["Curva ABC"]]],
    ],
    Cadastros: [
-     ["Cadastros", [["Central de Cadastros Oficiais","cadastrosOficiais"],["Situação da integração","integracaoBling"],["Produtos","produtos"],["Clientes e fornecedores","contatos"],["Vendedores","vendedores"],["Funcionários","funcionarios"],["Contas Financeiras","portadores"],["Categorias Financeiras","categorias"],["Formas de pagamento","formas"],["Ver relatórios de cadastros"]]],
+     ["Cadastros", [
+       ["Produtos","produtos"], ["Clientes e fornecedores","contatos"], ["Vendedores","vendedores"],
+       ["Funcionários","funcionarios"], ["Contas Financeiras","portadores"], ["Categorias Financeiras","categorias"],
+       ["Formas de pagamento","formas"], ["Ver relatórios de cadastros",null,"ge-menu-reports"],
+     ]],
      ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços"]]],
    ],
    Vendas: [
@@ -749,16 +753,20 @@ function geMenus() {
      ["Tributos e contabilidade", [["DAS MEI"],["GNRE e DARE-SP"],["Espaço meu contador"]]],
      ["Soluções financeiras", [["Conta digital"]]],
    ],
+   "Administração do ERP": [
+     ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"]]],
+   ],
  };
- const tile=([label,key])=>key
+ const tile=([label,key,style])=>key
    ? '<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>'
-   : '<span class="ge-menu-unavailable">'+label+'</span>';
+   : '<span class="ge-menu-unavailable'+(style ? ' '+style : '')+'" aria-disabled="true">'+label+'</span>';
  const administrator = geCanView("integracaoBling");
  return Object.entries(menus).flatMap(([name, groups]) => {
    const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? geCanView(key) : administrator)])
      .filter(([, items]) => items.length);
    if (!visible.length) return [];
-   return '<details class="ge-menu"><summary>' + name + '</summary><div class="ge-dropdown ge-columns-' + visible.length + '">' +
+   const variant = name === "Cadastros" ? " ge-menu-cadastros" : name === "Administração do ERP" ? " ge-menu-admin" : "";
+   return '<details class="ge-menu' + variant + '" name="ge-erp-navigation"><summary>' + name + '</summary><div class="ge-dropdown ge-columns-' + visible.length + '">' +
      visible.map(([title,items]) => '<section><strong>' + title + '</strong>' + items.map(tile).join("") + '</section>').join("") +
      '</div></details>';
  }).join("");

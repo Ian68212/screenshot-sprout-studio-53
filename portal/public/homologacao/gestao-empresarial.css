@@ -438,3 +438,60 @@ dialog.ge-nfe-editor {
   .ge-nfe-editor-header h3 { flex-basis: 100%; font-size: 19px; }
   .ge-nfe-editor-header button { min-width: 90px; }
 }
+
+#ge-live .ge-menu-admin { margin-inline-start: auto; }
+#ge-live .ge-menu-admin .ge-dropdown {
+  width: min(100%, 268px);
+  inset-inline: auto 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#ge-live .ge-menu-cadastros[open] > summary { background: #d9f5e5; color: #257749; }
+#ge-live .ge-menu-cadastros .ge-dropdown {
+  width: min(100%, 528px);
+  gap: 16px;
+  padding: 14px 24px 27px;
+  border: 1px solid #e7e9eb;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 2px 7px #17263120;
+  color: #4b5562;
+}
+#ge-live .ge-menu-cadastros .ge-dropdown.ge-columns-1 {
+  width: min(100%, 286px);
+  grid-template-columns: minmax(0, 1fr);
+}
+#ge-live .ge-menu-cadastros .ge-dropdown strong {
+  padding: 4px 10px 8px;
+  margin-bottom: 6px;
+  color: #252e39;
+  font-size: 14px;
+  line-height: 18px;
+}
+#ge-live .ge-menu-cadastros .ge-dropdown :is(.ge-tile, .ge-menu-unavailable) {
+  padding: 8px 10px;
+  min-height: 36px;
+  color: #4b5562;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+#ge-live .ge-menu-cadastros .ge-dropdown .ge-menu-reports {
+  color: #278b51;
+  margin-top: 2px;
+}
+#ge-live .ge-menu-cadastros .ge-dropdown .ge-tile:hover,
+#ge-live .ge-menu-cadastros .ge-dropdown .ge-tile:focus-visible {
+  color: #267a4b;
+  background: #edf7f0;
+}
+@media (min-width: 1100px) {
+  #ge-live .ge-menu-cadastros { position: relative; }
+  #ge-live .ge-menu-cadastros .ge-dropdown.ge-columns-2 { width: 528px; }
+  #ge-live .ge-menu-cadastros .ge-dropdown.ge-columns-1 { width: 286px; }
+}
+@media (max-width: 700px) {
+  #ge-live .ge-menu-cadastros .ge-dropdown.ge-columns-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 12px;
+    gap: 8px;
+  }
+}
