@@ -282,4 +282,33 @@ router.get("/:id/linha-do-tempo",admin,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_timeline_visualizada",id,req.ip);
  res.json({eventos:rows.slice(0,50),pagina:page,mais:rows.length>50,fontes_indisponiveis:missing});
 }));
+router.get("/:id/alertas",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ const days=Number(req.query.dias||30);if(![7,15,30,60,90].includes(days))return res.sendStatus(400);
+ const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
+ const sources=[
+ ["contratos",["contratos"],"SELECT id,vencimento prazo,'Contrato' titulo FROM contratos WHERE colaborador_id=? AND arquivado_em IS NULL"],
+ ["documentos",["rp_prontuario_documentos","rp_prontuario_documento_eventos"],"SELECT d.id,d.validade prazo,'Documento cadastral' titulo FROM rp_prontuario_documentos d WHERE d.usuario_id=? AND COALESCE((SELECT e.acao='arquivado' FROM rp_prontuario_documento_eventos e WHERE e.documento_id=d.id ORDER BY e.id DESC LIMIT 1),0)=0"],
+ ["aso",["rp_prontuario_aso"],"SELECT id,vencimento prazo,'ASO' titulo FROM rp_prontuario_aso WHERE usuario_id=?"],
+ ["desenvolvimento",["rp_prontuario_desenvolvimento"],"SELECT id,prazo,CASE WHEN tipo='meta' THEN 'Meta individual' ELSE 'PDI' END titulo FROM rp_prontuario_desenvolvimento WHERE usuario_id=? AND tipo IN ('meta','pdi') AND progresso<100"]
+ ];
+ const alertas=[],indisponiveis=[];
+ for(const [categoria,tables,sql] of sources){
+ if(!tables.every(t=>available.has(t))||(categoria==="documentos"&&process.env.RP_PRONTUARIO_DOCUMENTOS!=="true")){indisponiveis.push(categoria);continue;}
+ const rows=await q("SELECT e.*,DATEDIFF(e.prazo,CURDATE()) dias FROM ("+sql+") e WHERE e.prazo IS NOT NULL AND e.prazo<=DATE_ADD(CURDATE(),INTERVAL "+days+" DAY) ORDER BY e.prazo,e.id",[id]);
+ for(const row of rows)alertas.push({...row,categoria,status:Number(row.dias)<0?"vencido":Number(row.dias)===0?"hoje":"a_vencer"});
+ }
+ if(available.has("sst_documentos")&&available.has("sst_assinaturas")){
+ const rows=await q("SELECT d.id,'Assinatura SST pendente' titulo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? AND a.assinado_em IS NULL AND d.arquivado_em IS NULL",[id]);
+ for(const row of rows)alertas.push({...row,categoria:"assinaturas",status:"pendente",prazo:null,dias:null});
+ }else indisponiveis.push("assinaturas");
+ if(["sst_treinamentos","sst_treinamento_convites","sst_treinamento_respostas"].every(t=>available.has(t))){
+ const rows=await q("SELECT t.id,'Convite de treinamento sem resposta' titulo FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id LEFT JOIN sst_treinamento_respostas r ON r.treinamento_id=t.id AND r.usuario_id=c.usuario_id WHERE c.usuario_id=? AND r.usuario_id IS NULL AND t.excluido_em IS NULL AND t.inicio>=NOW()",[id]);
+ for(const row of rows)alertas.push({...row,categoria:"treinamentos",status:"pendente",prazo:null,dias:null});
+ }else indisponiveis.push("treinamentos");
+ alertas.sort((a,b)=>(a.dias??Infinity)-(b.dias??Infinity)||a.categoria.localeCompare(b.categoria));
+ await auditar(req.usuario.id,"prontuario_alertas_visualizados",id,req.ip);
+ res.json({alertas,indisponiveis,dias:days});
+}));
 export default router;
