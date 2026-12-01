@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import multer from "multer";
 import { uploadDriveFile, driveFileIsOwnerOnly, streamDriveFile, deleteDriveFile } from "./drive-storage.js";
 import { Router } from "express";
@@ -213,5 +214,31 @@ router.put("/:id/checklist/:processo/:ciclo/:item",admin,edit,wrap(async(req,res
  if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;
  await run("INSERT INTO rp_prontuario_checklist(usuario_id,processo,ciclo,item,concluido,ator_id) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE concluido=VALUES(concluido),ator_id=VALUES(ator_id),atualizado_em=CURRENT_TIMESTAMP",[id,processo,ciclo,item,req.body.concluido,req.usuario.id]);
  await auditar(req.usuario.id,"prontuario_checklist_atualizado",[id,processo,ciclo,item,req.body.concluido].join(":"),req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
+}));
+let protectedSchema;
+function initProtected(){return protectedSchema??=(async()=>{
+ await q("CREATE TABLE IF NOT EXISTS rp_prontuario_banco (usuario_id INT PRIMARY KEY, envelope TEXT NOT NULL, atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
+ await q("CREATE TABLE IF NOT EXISTS rp_prontuario_aso (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, tipo VARCHAR(30) NOT NULL, realizado DATE NOT NULL, vencimento DATE NULL, autor_id INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(usuario_id,vencimento))");
+})().catch(e=>{protectedSchema=null;throw e;});}
+function bankKey(){const s=process.env.RP_PRONTUARIO_BANK_KEY||"";return /^[a-fA-F0-9]{64}$/.test(s)?Buffer.from(s,"hex"):null;}
+router.get("/:id/banco",admin,wrap(async(req,res)=>{
+ const id=req.params.id,key=bankKey();if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);if(!key)return res.status(503).json({erro:"Criptografia bancária não configurada"});
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initProtected();const [r]=await q("SELECT envelope FROM rp_prontuario_banco WHERE usuario_id=?",[id]);await auditar(req.usuario.id,"prontuario_banco_visualizado",id,req.ip);
+ if(!r)return res.json({dados:{}});const e=JSON.parse(r.envelope),d=crypto.createDecipheriv("aes-256-gcm",key,Buffer.from(e.iv,"hex"));d.setAAD(Buffer.from("rp-banco:"+id));d.setAuthTag(Buffer.from(e.tag,"hex"));res.json({dados:JSON.parse(Buffer.concat([d.update(Buffer.from(e.data,"hex")),d.final()]).toString("utf8"))});
+}));
+router.put("/:id/banco",admin,edit,wrap(async(req,res)=>{
+ const id=req.params.id,key=bankKey();if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);if(!key)return res.sendStatus(503);
+ const b=req.body?.dados,limits={banco:100,agencia:20,conta:30,tipo:30,pix:150};if(!b||typeof b!=="object"||Array.isArray(b)||Object.entries(b).some(([k,v])=>!Object.hasOwn(limits,k)||typeof v!=="string"||v.length>limits[k]))return res.sendStatus(400);
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",key,iv);cipher.setAAD(Buffer.from("rp-banco:"+id));const data=Buffer.concat([cipher.update(JSON.stringify(b),"utf8"),cipher.final()]);const envelope=JSON.stringify({iv:iv.toString("hex"),tag:cipher.getAuthTag().toString("hex"),data:data.toString("hex")});
+ await initProtected();const ok=await transaction(async run=>{if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;await run("INSERT INTO rp_prontuario_banco(usuario_id,envelope) VALUES(?,?) ON DUPLICATE KEY UPDATE envelope=VALUES(envelope)",[id,envelope]);await auditar(req.usuario.id,"prontuario_banco_atualizado",id,req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
+}));
+router.get("/:id/aso",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initProtected();await auditar(req.usuario.id,"prontuario_aso_visualizado",id,req.ip);res.json(await q("SELECT id,tipo,realizado,vencimento,CASE WHEN vencimento IS NULL THEN 'sem_validade' WHEN vencimento<CURDATE() THEN 'vencido' WHEN vencimento<=DATE_ADD(CURDATE(),INTERVAL 30 DAY) THEN 'a_vencer' ELSE 'vigente' END status FROM rp_prontuario_aso WHERE usuario_id=? ORDER BY realizado DESC,id DESC",[id]));
+}));
+router.post("/:id/aso",admin,edit,wrap(async(req,res)=>{
+ const id=req.params.id,{tipo,realizado,vencimento=null}=req.body||{};if(!/^[1-9]\d*$/.test(id)||!["Admissional","Periódico","Retorno ao trabalho","Mudança de riscos","Demissional"].includes(tipo)||!validDate(realizado)||(vencimento!==null&&(!validDate(vencimento)||vencimento<realizado)))return res.sendStatus(400);
+ await initProtected();const ok=await transaction(async run=>{if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;await run("INSERT INTO rp_prontuario_aso(usuario_id,tipo,realizado,vencimento,autor_id) VALUES(?,?,?,?,?)",[id,tipo,realizado,vencimento,req.usuario.id]);await auditar(req.usuario.id,"prontuario_aso_registrado",id,req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.status(201).json({ok:true});
 }));
 export default router;
