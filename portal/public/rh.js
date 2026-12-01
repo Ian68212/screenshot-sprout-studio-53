@@ -11,22 +11,23 @@
     documento: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
     atendimento: '<path d="M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5A9 9 0 1 1 21 11.5z"/>',
     sino: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
     adicionar: '<path d="M12 5v14m-7-7h14"/>',
   };
   const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
   const labels = {
-    recebido: "Recebidas", em_analise: "Em andamento", aguardando: "Aguardando complemento", avaliado: "Avaliadas",
+    recebido: "Recebidas", em_analise: "Em andamento", aguardando: "Aguardando complemento", validado: "Validados", avaliado: "Avaliadas",
     autorizado: "Autorizadas", nao_autorizado: "Não autorizadas", concluido: "Concluídas",
     enviado: "Solicitação enviada e recebida", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
     responder: "Resposta do RH", pedir_complemento: "Complemento solicitado", concluir: "Solicitação concluída",
-    complementar: "Complemento enviado", avaliar: "Solicitação avaliada",
+    complementar: "Complemento enviado", validar: "Validação registrada", avaliar: "Solicitação avaliada",
     autorizar: "Solicitação autorizada", nao_autorizar: "Solicitação não autorizada",
   };
   const timestamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
   const date = value => value ? String(value).slice(0, 10).split("-").reverse().join("/") : "";
   const actions = {
     assumir: "Assumir atendimento", responder: "Responder", pedir_complemento: "Pedir complemento",
-    avaliar: "Registrar avaliação", autorizar: "Autorizar solicitação", nao_autorizar: "Não autorizar solicitação",
+    validar: "Validado", avaliar: "Registrar avaliação", autorizar: "Autorizar solicitação", nao_autorizar: "Não autorizar solicitação",
     concluir: "Concluir atendimento", complementar: "Enviar complemento",
   };
   const tituloAcao = (acao, pedido) => acao === "assumir" && pedido.status === "recebido" ? "Iniciar análise" : actions[acao];
@@ -286,7 +287,7 @@
 
     function pintarPedido(aside, pedido) {
       const manage = telaEquipe();
-      const ordem = ["assumir", "avaliar", "autorizar", "complementar", "responder", "pedir_complemento", "nao_autorizar", "concluir"];
+      const ordem = ["assumir", "avaliar", "autorizar", "complementar", "responder", "pedir_complemento", "validar", "nao_autorizar", "concluir"];
       const disponiveis = ordem.filter(acao => pedido.acoes?.includes(acao));
       const principal = disponiveis[0];
       const pares = [
@@ -306,7 +307,7 @@
           <small>${escape(evento.autor)} · ${escape(timestamp.format(new Date(Number(evento.criado_em) * 1000)))}</small>
           ${evento.mensagem ? `<p>${escape(evento.mensagem)}</p>` : ""}
           ${evento.arquivo_id ? arquivoLink(evento.arquivo_id, evento.arquivo_nome) : ""}</li>`).join("")}</ol>
-        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${acao === principal ? "rh-primary" : ""}">${escape(tituloAcao(acao, pedido))}</button>`).join("")}</footer>` : ""}`;
+        ${disponiveis.length ? `<footer>${disponiveis.map(acao => `<button type="button" data-rh-action="${acao}" class="${acao === "validar" ? "rh-validar" : acao === principal ? "rh-primary" : ""}">${acao === "validar" ? icon("check") : ""}${escape(tituloAcao(acao, pedido))}</button>`).join("")}</footer>` : ""}`;
     }
 
     async function abrirPedido(id, focar = true) {
@@ -429,10 +430,37 @@
       }
     }
 
-    function atualizarPedido(acao) {
+    async function atualizarPedido(acao, button) {
       const pedido = selected;
-      if (!pedido || !Object.hasOwn(actions, acao)) return;
+      if (!pedido?.acoes?.includes(acao) || !Object.hasOwn(actions, acao)) return;
       const origem = visao();
+      const salvar = async body => {
+        body.set("acao", acao);
+        body.set("visao", origem);
+        body.set("versao", pedido.versao);
+        await api(`/solicitacoes/${pedido.id}/respostas`, body);
+        return () => {
+          if (!ativo() || origem !== visao()) return;
+          mensagemNaTela(acao === "validar" ? "Solicitação validada." : "Solicitação atualizada.");
+          carregarLista();
+          if (selected?.id === pedido.id) abrirPedido(pedido.id);
+          verificarAvisos();
+        };
+      };
+      if (acao === "validar") {
+        button.disabled = true;
+        const body = new FormData();
+        body.set("chave", crypto.randomUUID());
+        try {
+          const atualizar = await salvar(body);
+          atualizar();
+        } catch (error) {
+          mensagemNaTela(error.message);
+        } finally {
+          button.disabled = false;
+        }
+        return;
+      }
       const assumir = acao === "assumir";
       const requireFile = acao === "complementar" && ["atestado", "documento"].includes(pedido.assunto) &&
         !pedido.eventos.some(evento => evento.origem === "colaborador" && evento.arquivo_id);
@@ -440,13 +468,7 @@
       const titulo = tituloAcao(acao, pedido);
       modal(titulo, assumir ? `<p>Você ficará responsável pelo protocolo ${escape(pedido.protocolo)}.</p>`
         : `<label>${camposAcao[acao] || "Mensagem"} <textarea name="mensagem" maxlength="2000" rows="3" ${acao !== "complementar" ? "required" : ""}></textarea></label>${periodo ? `<div class="rh-form-fields">${periodo}</div>` : ""}${fileInput(requireFile)}`,
-      assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", async body => {
-        body.set("acao", acao);
-        body.set("visao", origem);
-        body.set("versao", pedido.versao);
-        await api(`/solicitacoes/${pedido.id}/respostas`, body);
-        return () => { mensagemNaTela("Solicitação atualizada."); carregarLista(); abrirPedido(pedido.id); verificarAvisos(); };
-      });
+      assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", salvar);
     }
 
     function trocarVisao(next, pendentes = false) {
@@ -473,7 +495,7 @@
       }
       if (rhDo === "solicitar" || rhDo === "publicar") documentoEquipe(rhDo === "solicitar");
       if (rhId) abrirPedido(Number(rhId));
-      if (rhAction) atualizarPedido(rhAction);
+      if (rhAction) atualizarPedido(rhAction, target);
       if (target.hasAttribute("data-rh-close")) {
         const id = selected?.id;
         limparSelecao();

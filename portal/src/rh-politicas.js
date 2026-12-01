@@ -13,6 +13,7 @@ export const estadosRh = Object.freeze({
   recebido: "Recebida",
   em_analise: "Em andamento",
   aguardando: "Aguardando complemento",
+  validado: "Validado",
   avaliado: "Avaliada",
   autorizado: "Autorizada",
   nao_autorizado: "Não autorizada",
@@ -25,11 +26,11 @@ export function setorRh(setor) {
 }
 
 const atendimentoRh = {
-  recebido: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando" },
-  em_analise: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando", avaliar: "avaliado" },
+  recebido: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando", validar: "validado" },
+  em_analise: { assumir: "em_analise", responder: "em_analise", pedir_complemento: "aguardando", validar: "validado", avaliar: "avaliado" },
   aguardando: { assumir: "aguardando", responder: "aguardando", pedir_complemento: "aguardando" },
   avaliado: {
-    assumir: "avaliado", responder: "avaliado", pedir_complemento: "aguardando",
+    assumir: "avaliado", responder: "avaliado", pedir_complemento: "aguardando", validar: "validado",
     autorizar: "autorizado", nao_autorizar: "nao_autorizado", concluir: "concluido",
   },
 };

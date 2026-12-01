@@ -49,3 +49,12 @@ test("RH pede complementos e volta a analisar quando o colaborador responde", ()
   assert.equal(dataRhValida("2024-02-29"), true);
   assert.equal(dataRhValida("2026-02-29"), false);
 });
+
+test("RH valida diretamente um protocolo disponível para análise", () => {
+  for (const status of ["recebido", "em_analise", "avaliado"]) {
+    assert.equal(transicaoRh(status, "validar", true), "validado");
+    assert.equal(transicaoRh(status, "validar", false), null);
+  }
+  assert.equal(transicaoRh("aguardando", "validar", true), null);
+  assert.deepEqual(acoesDisponiveisRh({ status: "validado" }, true), []);
+});

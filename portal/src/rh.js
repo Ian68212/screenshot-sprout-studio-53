@@ -312,7 +312,7 @@ router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (re
   const versao = identificador(body.versao);
   const mensagem = limpar(body.mensagem);
   const arquivo = await conferirArquivo(req.file);
-  if (mensagem.length > 2000 || gerenciar && !mensagem && acao !== "assumir" || !gerenciar && !mensagem && !arquivo) {
+  if (mensagem.length > 2000 || gerenciar && !mensagem && !["assumir", "validar"].includes(acao) || !gerenciar && !mensagem && !arquivo) {
     throw new ErroRh(400, "Informe a resposta ou o complemento solicitado (até 2.000 caracteres).");
   }
   const registrado = await gravarPedido(autor, chave, async execute => {

@@ -124,6 +124,9 @@
 .rh-pending-label { display: block; margin-top: 4px; }
 .rh-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
 .rh-grid.rh-totals .rh-total { min-height: 72px; }
+.rh-status[data-status="validado"] { background: #185138; color: #e0fbe9; }
+.rh-app button.rh-validar { background: #1c573f; border-color: #42836a; color: #e8fff2; }
+.rh-app button.rh-validar:hover { background: #26694f; border-color: #63a486; }
 .rh-status[data-status="avaliado"] { background: #453877; color: #f2eaff; }
 .rh-status[data-status="autorizado"] { background: #185138; color: #e0fbe9; }
 .rh-status[data-status="nao_autorizado"] { background: #722f3b; color: #ffe7eb; }
