@@ -75,7 +75,8 @@ router.get("/:id/documentos",docsEnabled,wrap(async(req,res)=>{
  if(!/^[1-9]\d*$/.test(req.params.id))return res.sendStatus(400);
  await initDocs();
  await auditar(req.usuario.id,"prontuario_documentos_listados",req.params.id,req.ip);
- res.json(await q("SELECT id,categoria,nome,mime,validade,criado_em FROM rp_prontuario_documentos WHERE usuario_id=? ORDER BY id DESC",[req.params.id]));
+ await initDocEvents();
+ res.json(await q("SELECT d.id,d.categoria,d.nome,d.mime,d.validade,d.criado_em, COALESCE((SELECT e.acao='arquivado' FROM rp_prontuario_documento_eventos e WHERE e.documento_id=d.id ORDER BY e.id DESC LIMIT 1),0) AS arquivado, CASE WHEN d.validade IS NULL THEN 'sem_validade' WHEN d.validade<CURDATE() THEN 'vencido' WHEN d.validade<=DATE_ADD(CURDATE(),INTERVAL 30 DAY) THEN 'a_vencer' ELSE 'vigente' END AS status_validade FROM rp_prontuario_documentos d WHERE d.usuario_id=? ORDER BY d.id DESC",[req.params.id]));
 }));
 router.post("/:id/documentos",docsEnabled,edit,upload.single("arquivo"),wrap(async(req,res)=>{
  const id=req.params.id,categoria=req.body?.categoria,validade=req.body?.validade||null,f=req.file;
@@ -101,5 +102,26 @@ router.get("/:id/documentos/:doc",docsEnabled,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_documento_baixado",String(req.params.doc),req.ip);
  res.set("Content-Type","application/octet-stream");res.set("X-Content-Type-Options","nosniff");res.set("Content-Disposition","attachment; filename*=UTF-8''"+encodeURIComponent(d.nome));
  await streamDriveFile(d.drive_id,res);
+}));
+// Arquivamento lógico preserva o documento e sua trilha de auditoria.
+let docEventsSchema;
+function initDocEvents(){return docEventsSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_documento_eventos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, documento_id BIGINT UNSIGNED NOT NULL, ator_id INT NOT NULL, acao VARCHAR(30) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(documento_id,id))").catch(e=>{docEventsSchema=null;throw e;});}
+router.put("/:id/documentos/:doc/arquivo",docsEnabled,edit,wrap(async(req,res)=>{
+ if(!/^[1-9]\d*$/.test(req.params.id)||!/^[1-9]\d*$/.test(req.params.doc)||typeof req.body?.arquivado!=="boolean")return res.sendStatus(400);
+ await initDocs();await initDocEvents();
+ const result=await transaction(async run=>{
+ const [d]=await run("SELECT id FROM rp_prontuario_documentos WHERE usuario_id=? AND id=? FOR UPDATE",[req.params.id,req.params.doc]);if(!d)return false;
+ const acao=req.body.arquivado?"arquivado":"restaurado";
+ await run("INSERT INTO rp_prontuario_documento_eventos(documento_id,ator_id,acao) VALUES(?,?,?)",[d.id,req.usuario.id,acao]);
+ await auditar(req.usuario.id,"prontuario_documento_"+acao,String(d.id),req.ip,run);return true;
+ });if(!result)return res.sendStatus(404);res.json({ok:true});
+}));
+router.get("/:id/documentos/:doc/historico",docsEnabled,wrap(async(req,res)=>{
+ if(!/^[1-9]\d*$/.test(req.params.id)||!/^[1-9]\d*$/.test(req.params.doc))return res.sendStatus(400);
+ await initDocs();await initDocEvents();
+ const [d]=await q("SELECT id,criado_por,criado_em FROM rp_prontuario_documentos WHERE usuario_id=? AND id=?",[req.params.id,req.params.doc]);if(!d)return res.sendStatus(404);
+ const eventos=await q("SELECT ator_id,acao,criado_em FROM rp_prontuario_documento_eventos WHERE documento_id=? ORDER BY id DESC",[d.id]);
+ await auditar(req.usuario.id,"prontuario_documento_historico",String(d.id),req.ip);
+ res.json({eventos:[...eventos,{ator_id:d.criado_por,acao:"criado",criado_em:d.criado_em}]});
 }));
 export default router;
