@@ -119,6 +119,24 @@ router.get("/exportacoes/colaboradores.xlsx",admin,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_exportacao_xlsx",status,req.ip);
  res.attachment("rodrinoxpro-colaboradores.xlsx").type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(bytes);
 }));
+const reportSpecs={
+ contratos:{tables:["contratos"],headers:["Colaborador","Contrato","Número","Início","Vencimento","Situação"],sql:"SELECT u.nome,c.titulo,c.numero,DATE_FORMAT(c.inicio,'%Y-%m-%d'),DATE_FORMAT(c.vencimento,'%Y-%m-%d'),CASE WHEN c.vencimento IS NULL THEN 'Sem validade' WHEN c.vencimento<CURDATE() THEN 'Vencido' WHEN c.vencimento<=DATE_ADD(CURDATE(),INTERVAL 30 DAY) THEN 'A vencer' ELSE 'Vigente' END FROM contratos c JOIN usuarios u ON u.id=c.colaborador_id WHERE c.arquivado_em IS NULL"},
+ documentos:{tables:["rp_prontuario_documentos","rp_prontuario_documento_eventos"],headers:["Colaborador","Categoria","Documento","Validade","Situação"],sql:"SELECT u.nome,d.categoria,d.nome,DATE_FORMAT(d.validade,'%Y-%m-%d'),CASE WHEN d.validade IS NULL THEN 'Sem validade' WHEN d.validade<CURDATE() THEN 'Vencido' WHEN d.validade<=DATE_ADD(CURDATE(),INTERVAL 30 DAY) THEN 'A vencer' ELSE 'Vigente' END FROM rp_prontuario_documentos d JOIN usuarios u ON u.id=d.usuario_id WHERE COALESCE((SELECT e.acao='arquivado' FROM rp_prontuario_documento_eventos e WHERE e.documento_id=d.id ORDER BY e.id DESC LIMIT 1),0)=0"},
+ treinamentos:{tables:["sst_treinamentos","sst_treinamento_convites","sst_treinamento_respostas"],headers:["Colaborador","Treinamento","Data","Resposta"],sql:"SELECT u.nome,t.titulo,DATE_FORMAT(t.inicio,'%Y-%m-%d'),COALESCE(r.status,'Pendente') FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id JOIN usuarios u ON u.id=c.usuario_id LEFT JOIN sst_treinamento_respostas r ON r.treinamento_id=t.id AND r.usuario_id=c.usuario_id WHERE t.excluido_em IS NULL"},
+ pendencias:{tables:["rp_rh_pedidos"],headers:["Colaborador","Protocolo","Assunto","Situação","Criado em"],sql:"SELECT u.nome,CONCAT('RH-',p.id),p.assunto,p.status,DATE_FORMAT(p.criado_em,'%Y-%m-%d') FROM rp_rh_pedidos p JOIN usuarios u ON u.id=p.usuario_id WHERE p.excluido_em IS NULL AND p.status IN ('recebido','em_analise','aguardando')"},
+ vencimentos:{tables:["contratos"],headers:["Colaborador","Contrato","Vencimento","Situação"],sql:"SELECT u.nome,c.titulo,DATE_FORMAT(c.vencimento,'%Y-%m-%d'),CASE WHEN c.vencimento<CURDATE() THEN 'Vencido' ELSE 'A vencer' END FROM contratos c JOIN usuarios u ON u.id=c.colaborador_id WHERE c.arquivado_em IS NULL AND c.vencimento<=DATE_ADD(CURDATE(),INTERVAL 30 DAY)"}
+};
+router.get("/exportacoes/avancados/:tipo",admin,wrap(async(req,res)=>{
+ const tipo=req.params.tipo;if(!Object.hasOwn(reportSpecs,tipo))return res.sendStatus(404);
+ const spec=reportSpecs[tipo],status=req.query.status||"todos";if(!["todos","ativos","inativos"].includes(status))return res.sendStatus(400);
+ if(tipo==="documentos"&&process.env.RP_PRONTUARIO_DOCUMENTOS!=="true")return res.status(503).json({erro:"Documentos aguardando homologação."});
+ for(const table of spec.tables)if(!(await q("SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?",[table])).length)return res.status(503).json({erro:"Fonte de dados indisponível."});
+ const rows=await q(spec.sql+(status==="todos"?"":status==="ativos"?" AND u.ativo=1":" AND u.ativo=0")+" ORDER BY u.nome,u.id LIMIT 10001");
+ if(rows.length>10000)return res.status(413).json({erro:"Relatório excede 10 mil registros; refine o filtro."});
+ const bytes=workbook([spec.headers,...rows.map(row=>Object.values(row))]);
+ await auditar(req.usuario.id,"prontuario_exportacao_avancada",tipo+" "+status,req.ip);
+ res.attachment("rodrinoxpro-"+tipo+".xlsx").type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(bytes);
+}));
 router.get("/:id/exportacao.pdf",admin,wrap(async(req,res)=>{
  const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
  const [u]=await q("SELECT id,nome,email,ativo,setor_id,cargo_id FROM usuarios WHERE id=?",[id]);if(!u)return res.sendStatus(404);
