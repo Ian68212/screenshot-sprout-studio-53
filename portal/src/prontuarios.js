@@ -197,4 +197,21 @@ router.post("/:id/trabalhista",admin,edit,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_trabalhista_registrado",id+":"+tipo,req.ip,run);return true;
  });if(!ok)return res.sendStatus(404);res.status(201).json({ok:true});
 }));
+const checklistItems={admissao:["Documentos pessoais","Validação cadastral","ASO admissional","Contrato e assinaturas","Salário e benefícios","Cadastro de setor e cargo","E-mail e ramal","Uniformes e EPIs","Treinamento de integração"],desligamento:["Documentação rescisória","ASO demissional quando aplicável","Devolução de equipamentos","Conferência de benefícios","Revisão de acessos","Entrega de documentos","Arquivamento do prontuário"]};
+let checklistSchema;
+function initChecklist(){return checklistSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_checklist (usuario_id INT NOT NULL, processo VARCHAR(20) NOT NULL, ciclo INT UNSIGNED NOT NULL, item INT UNSIGNED NOT NULL, concluido BOOLEAN NOT NULL, ator_id INT NOT NULL, atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY(usuario_id,processo,ciclo,item))").catch(e=>{checklistSchema=null;throw e;});}
+router.get("/:id/checklist/:processo/:ciclo",admin,wrap(async(req,res)=>{
+ const {id,processo,ciclo}=req.params;if(!/^[1-9]\d*$/.test(id)||!Object.hasOwn(checklistItems,processo)||!/^[1-9]\d{0,8}$/.test(ciclo))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initChecklist();const rows=await q("SELECT item,concluido,ator_id,atualizado_em FROM rp_prontuario_checklist WHERE usuario_id=? AND processo=? AND ciclo=?",[id,processo,ciclo]);
+ await auditar(req.usuario.id,"prontuario_checklist_visualizado",id+":"+processo+":"+ciclo,req.ip);
+ res.json(checklistItems[processo].map((titulo,item)=>({titulo,item,concluido:false,...rows.find(r=>Number(r.item)===item)})));
+}));
+router.put("/:id/checklist/:processo/:ciclo/:item",admin,edit,wrap(async(req,res)=>{
+ const {id,processo,ciclo,item}=req.params;if(!/^[1-9]\d*$/.test(id)||!Object.hasOwn(checklistItems,processo)||!/^[1-9]\d{0,8}$/.test(ciclo)||!/^\d+$/.test(item)||Number(item)>=checklistItems[processo].length||typeof req.body?.concluido!=="boolean")return res.sendStatus(400);
+ await initChecklist();const ok=await transaction(async run=>{
+ if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;
+ await run("INSERT INTO rp_prontuario_checklist(usuario_id,processo,ciclo,item,concluido,ator_id) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE concluido=VALUES(concluido),ator_id=VALUES(ator_id),atualizado_em=CURRENT_TIMESTAMP",[id,processo,ciclo,item,req.body.concluido,req.usuario.id]);
+ await auditar(req.usuario.id,"prontuario_checklist_atualizado",[id,processo,ciclo,item,req.body.concluido].join(":"),req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
+}));
 export default router;
