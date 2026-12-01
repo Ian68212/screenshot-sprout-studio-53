@@ -2,9 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Apple, ArrowDownToLine, CheckCircle2, Smartphone } from "lucide-react";
 import { pageMeta } from "@/lib/seo";
 
-const androidTestApk = "https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.29-75/Rodrinox-Pro-Android-v1.0.29-TESTE.apk";
 const androidApk =
-  "https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.28/Rodrinox-Pro-Android.apk";
+  "https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.29-89/Rodrinox-Pro-Android-v1.0.29-TESTE.apk";
 const collaboratorPortal = "https://rodrinoxpro.com.br/colaborador/";
 
 export const Route = createFileRoute("/aplicativo")({
@@ -48,13 +47,11 @@ function AppDownload() {
               className="mt-8 inline-flex min-h-14 items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3 text-center font-bold text-accent-foreground transition hover:brightness-95"
             >
               <ArrowDownToLine className="h-5 w-5" />
-              Baixar Android v1.0.28
-            </a>
-            <a href={androidTestApk} className="mt-3 rounded-lg border border-border px-6 py-3 text-center font-semibold text-primary">
-              Baixar Android v1.0.29 de teste (build 75)
+              Baixar Android v1.0.29
             </a>
             <p className="mt-3 text-xs text-muted-foreground">
-              Inclui ajustes no microfone e na abertura do discador UserVoz e pode ser instalada ao lado da versão oficial.
+              Versão disponível para download: v1.0.29 (build 89). Entre com suas credenciais
+              corporativas no primeiro acesso para ativar a renovação automática da sessão.
             </p>
           </article>
 
