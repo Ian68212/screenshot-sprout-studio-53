@@ -377,7 +377,7 @@ router.get("/:id/alertas",admin,wrap(async(req,res)=>{
  const sources=[
  ["contratos",["contratos"],"SELECT id,vencimento prazo,'Contrato' titulo FROM contratos WHERE colaborador_id=? AND arquivado_em IS NULL"],
  ["documentos",["rp_prontuario_documentos","rp_prontuario_documento_eventos"],"SELECT d.id,d.validade prazo,'Documento cadastral' titulo FROM rp_prontuario_documentos d WHERE d.usuario_id=? AND COALESCE((SELECT e.acao='arquivado' FROM rp_prontuario_documento_eventos e WHERE e.documento_id=d.id ORDER BY e.id DESC LIMIT 1),0)=0"],
- ["aso",["rp_prontuario_aso"],"SELECT id,vencimento prazo,'ASO' titulo FROM rp_prontuario_aso WHERE usuario_id=?"],
+ ["aso",["rp_prontuario_aso"],"SELECT a.id,a.vencimento prazo,'ASO' titulo FROM rp_prontuario_aso a WHERE a.usuario_id=? AND NOT EXISTS (SELECT 1 FROM rp_prontuario_aso b WHERE b.usuario_id=a.usuario_id AND b.tipo=a.tipo AND (b.realizado>a.realizado OR (b.realizado=a.realizado AND b.id>a.id)))"],
  ["desenvolvimento",["rp_prontuario_desenvolvimento"],"SELECT id,prazo,CASE WHEN tipo='meta' THEN 'Meta individual' ELSE 'PDI' END titulo FROM rp_prontuario_desenvolvimento WHERE usuario_id=? AND tipo IN ('meta','pdi') AND progresso<100"]
  ];
  const alertas=[],indisponiveis=[];
@@ -386,7 +386,7 @@ router.get("/:id/alertas",admin,wrap(async(req,res)=>{
  const rows=await q("SELECT e.*,DATEDIFF(e.prazo,CURDATE()) dias FROM ("+sql+") e WHERE e.prazo IS NOT NULL AND e.prazo<=DATE_ADD(CURDATE(),INTERVAL "+days+" DAY) ORDER BY e.prazo,e.id",[id]);
  for(const row of rows)alertas.push({...row,categoria,status:Number(row.dias)<0?"vencido":Number(row.dias)===0?"hoje":"a_vencer"});
  }
- if(available.has("sst_documentos")&&available.has("sst_assinaturas")){
+ if(available.has("sst_documentos")&&available.has("sst_assinaturas")&&(await q("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'sst_documentos\' AND COLUMN_NAME=\'arquivado_em\'")).length){
  const rows=await q("SELECT d.id,'Assinatura SST pendente' titulo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? AND a.assinado_em IS NULL AND d.arquivado_em IS NULL",[id]);
  for(const row of rows)alertas.push({...row,categoria:"assinaturas",status:"pendente",prazo:null,dias:null});
  }else indisponiveis.push("assinaturas");
