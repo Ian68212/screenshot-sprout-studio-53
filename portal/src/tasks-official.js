@@ -130,12 +130,31 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
    };
    const has=(action)=>grants[action]===true;
    const deny=(message)=>res.status(403).json({erro:message});
-   if(!same(before.trash,state.trash))return deny("Alterações na lixeira exigem administrador.");
+   if(!same(before.trash,state.trash)){
+     if(policy.scope!=="all"||!has("trash.view"))return deny("Sem permissão para alterar a lixeira.");
+     const key=e=>String(e.kind??e.type)+":"+String((e.project??e.task)?.id);
+     const oldTrash=new Map(before.trash.map(e=>[key(e),e])),newTrash=new Map(state.trash.map(e=>[key(e),e]));
+     if(oldTrash.size!==before.trash.length||newTrash.size!==state.trash.length)return deny("Registros duplicados na lixeira.");
+     for(const [k,e] of newTrash){const old=oldTrash.get(k);if(old){if(!same(old,e))return deny("Registro da lixeira protegido.");continue;}
+       const project=(e.kind??e.type)==="project";
+       if(!has(project?"projects.delete":"tasks.delete"))return deny("Sem permissão para excluir.");
+       const original=(project?before.projects:before.tasks).find(x=>String(x.id)===String((e.project??e.task)?.id));
+       if(!original||!same(original,e.project??e.task))return deny("Registro original inválido.");
+       if(project){const tasks=before.tasks.filter(t=>String(t.projectId)===String(original.id));if(!same(tasks,e.tasks))return deny("Tarefas do projeto protegidas.");}
+     }
+     for(const [k,e] of oldTrash)if(!newTrash.has(k)){
+       if(!has("trash.restore"))return deny("Sem permissão para restaurar.");
+       const project=(e.kind??e.type)==="project",record=e.project??e.task;
+       if(!(project?state.projects:state.tasks).some(x=>same(x,record)))return deny("Exclusão definitiva restrita ao administrador.");
+       if(project&&!e.tasks.every(t=>state.tasks.some(x=>same(x,t))))return deny("Restauração incompleta.");
+     }
+   }
    const previousProjects=new Map(before.projects.map(p=>[String(p.id),p]));
    const currentProjects=new Map(state.projects.map(p=>[String(p.id),p]));
    if(currentProjects.size!==state.projects.length||previousProjects.size!==before.projects.length)return deny("Projetos duplicados.");
    for(const p of state.projects){
      const old=previousProjects.get(String(p.id));
+     if(!old&&before.trash.some(e=>(e.kind??e.type)==="project"&&same(e.project,p))&&has("trash.restore"))continue;
      if(!old&&!has("projects.create"))return deny("Sem permissão para criar projetos.");
      if(!old&&Number(p.createdById)!==userId)return deny("Criador do projeto inválido.");
      if(old&&!same(old,p)&&!has("projects.edit")){
@@ -147,13 +166,14 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
        if(!privacyOnly)return deny("Sem permissão para editar projetos.");
      }
    }
-   for(const p of before.projects)if(!currentProjects.has(String(p.id)))return deny("Exclusão de projetos restrita ao administrador.");
+   for(const p of before.projects)if(!currentProjects.has(String(p.id))&&!(policy.scope==="all"&&has("projects.delete")&&state.trash.some(e=>(e.kind??e.type)==="project"&&same(e.project,p))))return deny("Sem permissão para excluir projetos.");
    const previous=new Map(before.tasks.map(t=>[String(t.id),t]));
    const currentTasks=new Map(state.tasks.map(t=>[String(t.id),t]));
    if(currentTasks.size!==state.tasks.length||previous.size!==before.tasks.length)return deny("Identificadores de tarefas duplicados.");
    for(const t of state.tasks){
      const old=previous.get(String(t.id));
      if(!old){
+       if(has("trash.restore")&&before.trash.some(e=>(e.kind??e.type)==="project"?e.tasks.some(x=>same(x,t)):same(e.task,t)))continue;
        if(!has("tasks.create"))return deny("Sem permissão para criar tarefas.");
        if(!currentProjects.has(String(t.projectId)))return deny("Projeto inválido.");
        if(Number(t.createdById)!==userId)return deny("Criador da tarefa inválido.");
@@ -179,7 +199,7 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
      }
    }
    for(const t of before.tasks)if(!currentTasks.has(String(t.id))){
-     if(!has("tasks.delete")||!allowed(t))return deny("Sem permissão para excluir esta tarefa.");
+     if(!(has("projects.delete")&&policy.scope==="all"&&state.trash.some(e=>(e.kind??e.type)==="project"&&e.tasks.some(x=>same(x,t))))&&(!has("tasks.delete")||!allowed(t)))return deny("Sem permissão para excluir esta tarefa.");
    }
  }
 
