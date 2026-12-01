@@ -23,4 +23,15 @@ router.get("/externos",exigir("painel"),async(req,res,next)=>{try{
  cached("regional",300000,()=>rss("https://g1.globo.com/rss/g1/sp/sorocaba-jundiai/"))
  ]);res.set("Cache-Control","no-store").json({weather,fx,economia,regional});
 }catch(e){next(e)}});
+router.get("/projetos",exigir("painel"),async(req,res,next)=>{try{
+ const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+ if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
+ const [row]=await q("SELECT state_json FROM rp_task_board WHERE id=1");
+ if(!row)return res.json({projetos:null,tarefas:null,concluidas:null,progresso:null});
+ const state=JSON.parse(row.state_json);
+ const ids=new Set(state.projects.filter(p=>(p.visibility===undefined||p.visibility==="shared")&&!p.archived&&!p.archivedAt).map(p=>String(p.id)));
+ const tasks=state.tasks.filter(t=>ids.has(String(t.projectId)));
+ const done=tasks.filter(t=>t.status==="concluida").length;
+ res.set("Cache-Control","no-store").json({projetos:ids.size,tarefas:tasks.length,concluidas:done,progresso:tasks.length?Math.round(done/tasks.length*100):null});
+}catch(e){next(e)}});
 export default router;
