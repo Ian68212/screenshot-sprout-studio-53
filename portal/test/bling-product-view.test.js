@@ -11,11 +11,16 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   const last = { id: 290, nome: "Chapéu de oficina", codigo: "CD-99", preco: 8 };
   const cache = new Map();
   const upstreamPages = [];
+  const supplierQueries = [];
   let detailCalls = 0;
   mountProductView(app, {
     guard: (permission, handler) => (req, res) => req.get("x-test") === permission ? handler(req, res) : res.sendStatus(403),
     request: async path => {
       const url = new URL(path, "https://example.test");
+      if (url.pathname === "/produtos/fornecedores") {
+        supplierQueries.push(Object.fromEntries(url.searchParams));
+        return Response.json({ data: [{ id: 45, fornecedor: { id: 72 }, produto: { id: 290 } }] });
+      }
       if (url.searchParams.get("gtins[]") === "7891234567890") return Response.json({ data: [last] });
       upstreamPages.push(url.searchParams.get("pagina"));
       return Response.json({ data: url.searchParams.get("pagina") === "1" ? recent : [last] });
@@ -35,7 +40,7 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   await once(server, "listening");
   t.after(() => new Promise(resolve => server.close(resolve)));
   const call = (suffix, allowed = true) => fetch("http://127.0.0.1:" + server.address().port + "/catalogo/produtos" + suffix,
-    { headers: allowed ? { "x-test": "bling.cadastros.ver" } : {} });
+    { headers: allowed ? { "x-test": allowed === true ? "bling.cadastros.ver" : allowed } : {} });
   assert.equal((await call("", false)).status, 403);
   assert.equal((await call("?tipo=desconhecido")).status, 400);
   const preview = await (await call("?previa=1")).json();
@@ -68,6 +73,23 @@ test("catálogo conta páginas do Bling, filtra pelo nome ou código e consulta 
   assert.deepEqual(cached.data[0].imagensAlternativas, ["https://example.test/photo.png"]);
   assert.equal(cached.data[0].detalhesCarregados, true);
   assert.equal(detailCalls, 1);
+  assert.equal((await call("/290/fornecedores")).status, 403);
+  assert.equal((await call("/290/fornecedores?pagina=0", "bling.estoque.ver")).status, 400);
+  const suppliers = await (await call("/290/fornecedores?pagina=2", "bling.estoque.ver")).json();
+  assert.equal(suppliers.data[0].fornecedor.id, 72);
+  assert.equal(suppliers.hasMore, false);
+  assert.deepEqual(supplierQueries, [{ idProduto: "290", pagina: "2", limite: "10" }]);
+});
+
+test("edição da ficha preserva zero e falso e valida os campos de características", () => {
+  const fields = { marca: " Rodrinox ", condicao: 1, freteGratis: false, pesoLiquido: 0, volumes: 2,
+    dataValidade: "2027-02-21", gtin: "7891234567890" };
+  assert.deepEqual(productPayload(fields), { ...fields, marca: "Rodrinox" });
+  assert.equal(productPayload({ dataValidade: "2027-02-30" }), null);
+  assert.equal(productPayload({ freteGratis: "false" }), null);
+  assert.equal(productPayload({ volumes: 1.5 }), null);
+  assert.equal(productPayload({ tributacao: { ncm: "12345678" } }), null);
+  assert.equal(productPayload({ estoque: { saldoVirtualTotal: 1 } }), null);
 });
 
 test("alterar categoria mantém o PATCH restrito ao identificador documentado", () => {

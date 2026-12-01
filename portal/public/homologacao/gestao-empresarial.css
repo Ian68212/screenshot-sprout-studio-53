@@ -824,3 +824,120 @@ dialog.ge-nfe-editor {
   text-align: center;
 }
 #ge-live .ge-products-table td:last-child .ge-products-icon { font-size: 15px; }
+
+.ge-product-sheet {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #dbe5ed;
+  border-radius: 8px;
+  background: #edf2f6;
+  color: #203b50;
+}
+.ge-product-sheet-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #dbe5ed;
+  background: #fff;
+}
+.ge-product-sheet-header h4 {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: clamp(17px, 2vw, 25px);
+  overflow-wrap: anywhere;
+}
+.ge-product-sheet-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.ge-product-sheet button {
+  padding: 7px 12px;
+  border: 1px solid #cddae4;
+  border-radius: 5px;
+  background: #fff;
+  color: #203b50;
+  font-size: 13px;
+}
+.ge-product-sheet button:not(:disabled):hover { background: #e5eef5; }
+.ge-product-sheet .ge-product-sheet-save:not(:disabled) { background: #236346; color: #fff; border-color: #236346; }
+.ge-product-sheet button:disabled { opacity: .55; cursor: default; }
+.ge-product-sheet-note { margin: 12px 16px; font-size: 13px; }
+.ge-product-sheet-note:empty { display: none; }
+.ge-product-sheet-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 224px);
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+}
+.ge-product-sheet-main, .ge-product-sheet-side {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #dbe5ed;
+  border-radius: 7px;
+  background: #fff;
+}
+.ge-product-sheet-side { border-top: 3px solid #d99149; }
+.ge-product-sheet-side h5, .ge-product-supplier h5 { margin: 0 0 12px; font-size: 15px; }
+.ge-product-overview { display: grid; grid-template-columns: minmax(105px, .35fr) minmax(0, 1fr); align-items: start; gap: 14px; }
+.ge-product-photo {
+  display: grid;
+  place-items: center;
+  min-height: 104px;
+  aspect-ratio: 5 / 4;
+  padding: 8px;
+  background: #f4f7fa;
+  border: 1px solid #dce6ed;
+  border-radius: 6px;
+  color: #536575;
+  font-size: 12px;
+}
+.ge-product-photo img { width: 100%; height: 100%; min-height: 0; max-height: 220px; object-fit: contain; }
+.ge-product-fields, .ge-product-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.ge-product-fields label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+.ge-product-field-wide { grid-column: 1 / -1; }
+#ge-live .ge-product-fields :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 8px;
+  border: 1px solid #cddae4;
+  border-radius: 5px;
+  background: #fff;
+  color: #203b50;
+  font: inherit;
+}
+#ge-live .ge-product-fields :is([readonly], :disabled) { background: #f3f6f9; color: #536575; opacity: 1; }
+.ge-product-tabstrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 18px 0 14px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid #d7e2ec;
+}
+.ge-product-tabstrip button { border-color: transparent; }
+.ge-product-tabstrip [aria-selected="true"] { background: #e5eef5; color: #183f5e; border-color: #aec3d5; font-weight: 700; }
+.ge-product-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr)); margin: 10px 0; gap: 10px; }
+.ge-product-facts div { min-width: 0; padding: 8px; border-radius: 5px; background: #f3f6f9; }
+.ge-product-facts dt { font-size: 12px; color: #536575; }
+.ge-product-facts dd { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ge-product-supplier { margin-bottom: 12px; padding: 12px; border: 1px solid #dbe5ed; border-radius: 6px; }
+.ge-product-saved { margin: 0; color: #236346; font-size: 12px; }
+@container ge-workspace (width < 850px) {
+  .ge-product-sheet-body { grid-template-columns: minmax(0, 1fr); }
+}
+@container ge-workspace (width < 480px) {
+  .ge-product-overview { grid-template-columns: minmax(0, 1fr); }
+  .ge-product-overview .ge-product-photo { width: 116px; }
+  .ge-product-sheet-header, .ge-product-sheet-main, .ge-product-sheet-side { padding: 8px; }
+}

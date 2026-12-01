@@ -78,6 +78,7 @@ function geRemoveCustomView() {
 async function geShowCustomView(root, resource, forceRefresh) {
  if (geCustomView?.resource === resource && geCustomView.view.parentNode === root) {
    if (forceRefresh) geCustomView.refresh?.();
+   else geCustomView.showList?.();
    return;
  }
  geRemoveCustomView();
@@ -97,14 +98,14 @@ async function geShowCustomView(root, resource, forceRefresh) {
  const entry = geCustomView = { view, resource };
  try {
    const module = products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-menu-fotos-20261201")
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-ficha-produto-20261201")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
    };
    if (products) {
-     Object.assign(entry, module.mountProducts(view, { ...options, createProduct: () => geCatalogForm(resource) }));
+     Object.assign(entry, module.mountProducts(view, options));
    } else {
      geDescribeNfeStatus = module.describeNfeStatus;
      entry.dispose = module.mountOutgoingNfe(view, options);

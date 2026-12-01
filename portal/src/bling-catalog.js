@@ -1,3 +1,5 @@
+import { isBlingDate } from "./bling-finance.js";
+
 export function normalizeCpf(value) {
   if (typeof value !== "string" || !/^[0-9.\- ]{11,20}$/.test(value)) return null;
   const digits = value.replace(/\D/g, "");
@@ -43,30 +45,39 @@ export function contactPayload(body, create = false) {
   return { ...payload, numeroDocumento: document, situacao: payload.situacao ?? "A" };
 }
 
+const productTexts = {
+  nome: 120, codigo: 60, unidade: 12, descricaoCurta: 500, situacao: 1, tipo: 1,
+  marca: 120, tipoProducao: 1, dataValidade: 10, gtin: 14, gtinEmbalagem: 14,
+  descricaoComplementar: 5000, observacoes: 5000,
+};
+const productNumbers = new Set(["preco", "pesoLiquido", "pesoBruto", "volumes", "itensPorCaixa"]);
+
 export function productPayload(body, create = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const fields = {
-    nome: 120, unidade: 12, descricaoCurta: 500, preco: null, situacao: 1,
-    ...(!create ? { categoria: null } : {}),
-    ...(create ? { codigo: 60, tipo: 1 } : {}),
-  };
   const payload = {};
   const entries = Object.entries(body);
   if (!entries.length) return null;
   for (const [key, value] of entries) {
-    if (!Object.hasOwn(fields, key)) return null;
     if (key === "categoria") {
-      if (!value || !Number.isSafeInteger(value.id) || value.id <= 0 || Object.keys(value).length !== 1) return null;
+      if (create || !value || !Number.isSafeInteger(value.id) || value.id <= 0 || Object.keys(value).length !== 1) return null;
       payload.categoria = { id: value.id };
-    } else if (key === "preco") {
-      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 999999999) return null;
+    } else if (productNumbers.has(key)) {
+      if (!Number.isFinite(value) || value < 0 || value > 999999999 || (key === "volumes" && !Number.isInteger(value))) return null;
+      payload[key] = value;
+    } else if (key === "condicao" || key === "freteGratis") {
+      if (key === "condicao" ? ![0, 1, 2].includes(value) : typeof value !== "boolean") return null;
       payload[key] = value;
     } else {
-      if (typeof value !== "string" || value.trim().length > fields[key]) return null;
+      if (!Object.hasOwn(productTexts, key) || (!create && ["codigo", "tipo"].includes(key)) ||
+          typeof value !== "string" || value.trim().length > productTexts[key]) return null;
       payload[key] = value.trim();
     }
   }
   if (("nome" in payload && !payload.nome) || ("situacao" in payload && !["A", "I"].includes(payload.situacao))) return null;
+  if (("tipoProducao" in payload && !["P", "T"].includes(payload.tipoProducao)) ||
+      ("dataValidade" in payload && payload.dataValidade !== "" && !isBlingDate(payload.dataValidade)) ||
+      (payload.gtin && !/^(?:\d{8}|\d{12,14})$/.test(payload.gtin)) ||
+      (payload.gtinEmbalagem && !/^(?:\d{8}|\d{12,13})$/.test(payload.gtinEmbalagem))) return null;
   if (!create) return payload;
   if (!payload.nome || !/^[0-9A-Za-z_.\/-]+$/.test(payload.codigo ?? "") || !["P", "S"].includes(payload.tipo)) return null;
   return { ...payload, formato: "S", situacao: payload.situacao ?? "A" };

@@ -1,3 +1,5 @@
+import { showProductSheet } from "./bling-produto-ficha.js?v=erp-ficha-produto-20261201";
+
 const endpoint = "catalogo/produtos";
 const bling = "https://bling.com.br/produtos.php#list";
 const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -46,12 +48,12 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function mountProducts(root, { request, can, open, createProduct, dialog }) {
+export function mountProducts(root, { request, can, dialog }) {
   const title = element("header", null, { className: "ge-nfe-top ge-products-top" });
   const stores = select([["", "Todas as lojas"]]);
   stores.setAttribute("aria-label", "Loja");
   title.append(element("h4", "Produtos"), stores);
-  if (can("cadastros.criar")) title.append(button("+ Incluir cadastro", createProduct,
+  if (can("cadastros.criar")) title.append(button("+ Incluir cadastro", () => open(),
     { class: "ge-nfe-primary ge-products-include" }));
 
   const form = element("form", null, { className: "ge-nfe-filters ge-products-filters" });
@@ -104,13 +106,14 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   const body = table.createTBody();
   const status = element("p", null, { className: "ge-products-status" });
   status.setAttribute("role", "status");
+  const saved = element("p", null, { className: "ge-product-saved", role: "status", hidden: true });
   const refresh = icon(button("", () => load(true)), "Atualizar produtos", "↻");
   const info = element("div", null, { className: "ge-nfe-toolbar" });
   const expanded = icon(button("", () => setDensity(false), { "aria-pressed": "true" }), "Visualização padrão", "▤");
   const compact = icon(button("", () => setDensity(true), { "aria-pressed": "false" }), "Visualização compacta", "☰");
   const display = element("div", null, { className: "ge-products-density" });
   display.append(expanded, compact);
-  info.append(selectAll, refresh, status, display);
+  info.append(selectAll, refresh, status, saved, display);
   const previous = button("Anterior", () => { page--; load(); });
   const next = button("Próxima", () => { page++; load(); });
   const pageLabel = element("span");
@@ -142,6 +145,9 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
 
   let disposed = false;
+  let sheet;
+  let leaveSheet;
+  let restoreFocus;
   let rows = [];
   let page = 1;
   let loading = false;
@@ -151,6 +157,31 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
   let size = 20;
   const resize = new ResizeObserver(resizePage);
   resize.observe(scrolling);
+
+  function showList(message, id) {
+    if (!sheet || disposed) return;
+    sheet.remove();
+    sheet = null;
+    leaveSheet = null;
+    root.hidden = false;
+    if (restoreFocus?.isConnected && root.contains(restoreFocus)) restoreFocus.focus({ preventScroll: true });
+    else search.focus({ preventScroll: true });
+    if (!message) return;
+    saved.textContent = message;
+    saved.hidden = false;
+    if (id) selected.delete(id);
+    load(true);
+  }
+
+  function open(id) {
+    if (sheet || disposed) return;
+    restoreFocus = document.activeElement;
+    sheet = element("section", null, { className: "ge-product-sheet" });
+    sheet.setAttribute("aria-label", "Ficha do produto");
+    root.hidden = true;
+    root.after(sheet);
+    leaveSheet = showProductSheet(sheet, { id, request, can, close: showList });
+  }
 
   function setDensity(useCompact) {
     table.classList.toggle("ge-products-compact", useCompact);
@@ -498,6 +529,7 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
 
   function apply() {
     selected.clear();
+    saved.hidden = true;
     page = 1;
     size = fittingSize();
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
@@ -519,5 +551,9 @@ export function mountProducts(root, { request, can, open, createProduct, dialog 
     if (!disposed) for (const shop of data) stores.add(new Option(shop.nome, shop.id));
   }).catch(() => { stores.title = "Lojas indisponíveis na consulta."; });
   apply();
-  return { dispose: () => { disposed = true; resize.disconnect(); }, refresh: () => load(true) };
+  return {
+    dispose: () => { disposed = true; resize.disconnect(); sheet?.remove(); },
+    refresh: () => load(true),
+    showList: () => leaveSheet?.(),
+  };
 }

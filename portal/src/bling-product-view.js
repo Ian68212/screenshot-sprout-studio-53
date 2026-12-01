@@ -175,4 +175,17 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
       res.json({ data });
     } catch (error) { sendError(res, error); }
   }));
+
+  router.get(prefix + "/:id/fornecedores", guard("bling.estoque.ver", async (req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    const { id } = req.params;
+    const { pagina = "1" } = req.query;
+    if (!isBlingId(id) || typeof pagina !== "string" || !/^[1-9]\d{0,2}$/.test(pagina)) return res.sendStatus(400);
+    try {
+      const limit = 10;
+      const params = new URLSearchParams({ idProduto: id, pagina, limite: String(limit) });
+      const rows = await getList("produtos/fornecedores?" + params);
+      res.json({ data: rows, hasMore: rows.length >= limit });
+    } catch (error) { sendError(res, error); }
+  }));
 }
