@@ -241,4 +241,19 @@ router.post("/:id/aso",admin,edit,wrap(async(req,res)=>{
  const id=req.params.id,{tipo,realizado,vencimento=null}=req.body||{};if(!/^[1-9]\d*$/.test(id)||!["Admissional","Periódico","Retorno ao trabalho","Mudança de riscos","Demissional"].includes(tipo)||!validDate(realizado)||(vencimento!==null&&(!validDate(vencimento)||vencimento<realizado)))return res.sendStatus(400);
  await initProtected();const ok=await transaction(async run=>{if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;await run("INSERT INTO rp_prontuario_aso(usuario_id,tipo,realizado,vencimento,autor_id) VALUES(?,?,?,?,?)",[id,tipo,realizado,vencimento,req.usuario.id]);await auditar(req.usuario.id,"prontuario_aso_registrado",id,req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.status(201).json({ok:true});
 }));
+let developmentSchema;
+function initDevelopment(){return developmentSchema??=q("CREATE TABLE IF NOT EXISTS rp_prontuario_desenvolvimento (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, tipo VARCHAR(20) NOT NULL, titulo VARCHAR(150) NOT NULL, descricao VARCHAR(2000) NOT NULL, nota TINYINT UNSIGNED NULL, prazo DATE NULL, progresso TINYINT UNSIGNED NOT NULL DEFAULT 0, autor_id INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX(usuario_id,tipo))").catch(e=>{developmentSchema=null;throw e;});}
+router.get("/:id/desenvolvimento",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ await initDevelopment();await auditar(req.usuario.id,"prontuario_desenvolvimento_visualizado",id,req.ip);res.json(await q("SELECT id,tipo,titulo,descricao,nota,prazo,progresso,criado_em,atualizado_em FROM rp_prontuario_desenvolvimento WHERE usuario_id=? ORDER BY id DESC",[id]));
+}));
+router.post("/:id/desenvolvimento",admin,edit,wrap(async(req,res)=>{
+ const id=req.params.id,{tipo,titulo,descricao,nota=null,prazo=null}=req.body||{};
+ if(!/^[1-9]\d*$/.test(id)||!["avaliacao","feedback","competencia","meta","pdi"].includes(tipo)||typeof titulo!=="string"||!titulo.trim()||titulo.length>150||typeof descricao!=="string"||!descricao.trim()||descricao.length>2000||(nota!==null&&(!["avaliacao","competencia"].includes(tipo)||!Number.isInteger(nota)||nota<1||nota>5))||(prazo!==null&&(!["meta","pdi"].includes(tipo)||!validDate(prazo))))return res.sendStatus(400);
+ await initDevelopment();const ok=await transaction(async run=>{if(!(await run("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id])).length)return false;await run("INSERT INTO rp_prontuario_desenvolvimento(usuario_id,tipo,titulo,descricao,nota,prazo,autor_id) VALUES(?,?,?,?,?,?,?)",[id,tipo,titulo.trim(),descricao.trim(),nota,prazo,req.usuario.id]);await auditar(req.usuario.id,"prontuario_desenvolvimento_registrado",id+":"+tipo,req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.status(201).json({ok:true});
+}));
+router.put("/:id/desenvolvimento/:registro/progresso",admin,edit,wrap(async(req,res)=>{
+ const {id,registro}=req.params,p=req.body?.progresso;if(![id,registro].every(x=>/^[1-9]\d*$/.test(x))||!Number.isInteger(p)||p<0||p>100)return res.sendStatus(400);
+ await initDevelopment();const ok=await transaction(async run=>{const [r]=await run("SELECT progresso FROM rp_prontuario_desenvolvimento WHERE usuario_id=? AND id=? AND tipo IN ('meta','pdi') FOR UPDATE",[id,registro]);if(!r)return false;await run("UPDATE rp_prontuario_desenvolvimento SET progresso=? WHERE usuario_id=? AND id=?",[p,id,registro]);await auditar(req.usuario.id,"prontuario_desenvolvimento_progresso",[id,registro,r.progresso,p].join(":"),req.ip,run);return true;});if(!ok)return res.sendStatus(404);res.json({ok:true});
+}));
 export default router;
