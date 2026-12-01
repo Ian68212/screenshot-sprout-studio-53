@@ -533,13 +533,21 @@ r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{
  res.set("Cache-Control","no-store");
  try{
  const services=await whatsappConnections();
- const ids=new Set(services.map(s=>s.id));
- const params=new URLSearchParams({perPage:"100",query:JSON.stringify({where:{isOpen:true},perPage:100})});
+ const ids=new Set(services.map(s=>String(s.id)));
+ if(!ids.size)return res.status(503).json({erro:"Nenhuma conexão WhatsApp identificada"});
+ const seen=new Set();let total=0;
+ for(let page=1;page<=30;page++){
+ const params=new URLSearchParams({page:String(page),perPage:"100",query:JSON.stringify({where:{isOpen:true},page,perPage:100})});
  const payload=await chamarDigiSac("/tickets?"+params);
- const rows=contactRows(payload);
- if(!Array.isArray(rows)||rows.length>=100||rows.some(t=>t.isOpen!==true||!t.serviceId||!t.id))return res.status(502).json({erro:"Contagem completa não confirmada"});
- const total=new Set(rows.filter(t=>ids.has(t.serviceId)).map(t=>t.id)).size;
- res.json({total});
+ const rows=Array.isArray(payload)?payload:[payload?.rows,payload?.data,payload?.items,payload?.results].find(Array.isArray);
+ if(!rows)return res.status(502).json({erro:"Formato de atendimentos desconhecido"});
+ let fresh=0;
+ for(const t of rows){if(![true,1,"true","1"].includes(t.isOpen))continue;const service=String(t.serviceId??t.service?.id??t.contact?.serviceId??"");if(!service||!t.id)return res.status(502).json({erro:"Conexão do atendimento não identificada"});if(seen.has(String(t.id)))continue;seen.add(String(t.id));fresh++;if(ids.has(service))total++;}
+ if(rows.length<100)return res.json({total});
+ if(!fresh)return res.status(502).json({erro:"Paginação não confirmada"});
+ }
+ return res.status(502).json({erro:"Limite de consulta atingido"});
+
  }catch{res.status(502).json({erro:"Atendimentos indisponíveis"});}
 }));
 r.get("/api/atendimento/conexoes-whatsapp",wrap(async(req,res)=>{
@@ -723,6 +731,7 @@ r.use("/api/monitoramento", monitoramentoRouter);
 r.use("/api/rh", rhRouter);
 r.use("/api/prontuarios", prontuariosRouter);
 r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {
+  if (req.method === "GET" && req.path === "/monitoramento/entrada") return next();
   if (!req.usuario.email) return res.status(403).json({ erro: "Uma caixa postal corporativa é necessária." });
   if (!await podeAcessarEmail(req.usuario)) return res.status(403).json({ erro: "E-mail corporativo não autorizado." });
   next();
