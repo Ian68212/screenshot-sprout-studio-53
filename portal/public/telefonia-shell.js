@@ -37,15 +37,16 @@
           <p role="status"></p>
           <p data-webphone-aviso></p>
         </div>
-        <details data-painel-teclado hidden>
-          <summary>Teclado</summary>
+        <section data-painel-teclado hidden>
+          <h3>Discador</h3>
           <div class="telefonia-teclado" data-webphone-embutido hidden></div>
-        </details>
+        </section>
+        <section data-lista-ramais hidden>
+          <header><h3>Ramais internos</h3><span data-ramais-total></span></header>
+          <input type="search" placeholder="Buscar nome ou ramal" aria-label="Buscar ramais">
+          <ul></ul><p data-ramais-feedback role="status"></p>
+        </section>
       </div>
-      <details data-lista-ramais hidden>
-        <summary>Ramais</summary>
-        <ul></ul>
-      </details>
     </div>`;
   main.append(painel);
 
@@ -85,7 +86,7 @@
     discador.allow = "microphone " + origem;
     discador.referrerPolicy = "no-referrer";
     discador.src = "/colaborador/api/telefonia/discador";
-    discador.style.height = "48px";
+    discador.style.height = "480px";
     discador.addEventListener("load", () => {
       discador.contentWindow.postMessage(location.origin, origem);
       discador.contentWindow.postMessage({ type: "suite-softphone-host", v: 1 }, origem);
@@ -102,12 +103,12 @@
     else if (evento.data?.type === "suite-softphone-resize") altura = Number(evento.data.height);
     if (!Number.isFinite(altura) || altura <= 0) return;
     webphone.toggleAttribute("data-expandido", altura > 60);
-    webphone.style.height = Math.min(1000, Math.max(48, altura)) + "px";
+    webphone.style.height = Math.min(1000, Math.max(480, altura)) + "px";
   });
 
   async function atualizarRamal() {
     consulta = new AbortController();
-    const saida = status.querySelector("[role=status]");
+    const saida = status.querySelector(".telefonia-ramal [role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
     const links = status.querySelectorAll("[data-webphone]");
     const rotulo = status.querySelector("[data-ramal-label]");
@@ -115,7 +116,7 @@
     const painelTeclado = status.querySelector("[data-painel-teclado]");
     const listaRamais = status.querySelector("[data-lista-ramais]");
     listaRamais.hidden = true;
-    painelTeclado.open = matchMedia("(max-width: 780px)").matches;
+    painelTeclado.hidden = true;
     rotulo.hidden = true;
     aviso.textContent = "";
     for (const link of links) link.hidden = true;
@@ -128,11 +129,29 @@
       for (const link of links) link.hidden = !webphoneDisponivel;
       teclado.hidden = !webphoneDisponivel;
       painelTeclado.hidden = !webphoneDisponivel;
-      listaRamais.querySelector("ul").replaceChildren(...ramais.map(({ numero, nome }) => {
-        const item = document.createElement("li");
-        item.textContent = numero + " · " + nome;
-        return item;
-      }));
+      const busca = listaRamais.querySelector("input");
+      const feedback = listaRamais.querySelector("[data-ramais-feedback]");
+      const render = () => {
+        const termo = busca.value.trim().toLocaleLowerCase("pt-BR");
+        const filtrados = ramais.filter(x => (x.nome+" "+x.numero+" "+(x.cargo||"")).toLocaleLowerCase("pt-BR").includes(termo));
+        listaRamais.querySelector("[data-ramais-total]").textContent = filtrados.length+" ramais";
+        listaRamais.querySelector("ul").replaceChildren(...filtrados.map(({numero,nome,foto_url,cargo}) => {
+          const item = document.createElement("li");
+          const avatar = document.createElement("span"); avatar.className="telefonia-avatar";
+          avatar.textContent=nome.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+          if(typeof foto_url==="string" && foto_url.startsWith("/colaborador/api/perfil/foto/")){
+            const img=document.createElement("img");img.src=foto_url;img.alt="";img.loading="lazy";img.onerror=()=>img.remove();avatar.append(img);
+          }
+          const info=document.createElement("div");info.className="telefonia-pessoa";
+          const title=document.createElement("strong");title.textContent=nome;
+          const sub=document.createElement("small");sub.textContent=(cargo?cargo+" · ":"")+"Ramal "+numero+(String(numero)===String(ramal)?" · Você":"");
+          info.append(title,sub);
+          const btn=document.createElement("button");btn.type="button";btn.className="telefonia-copiar";btn.textContent="Copiar "+numero;btn.title="Copiar número para o discador";
+          btn.onclick=async()=>{try{await navigator.clipboard.writeText(String(numero));feedback.textContent="Ramal "+numero+" copiado. Cole no discador.";}catch{feedback.textContent="Digite "+numero+" no discador."; }};
+          item.append(avatar,info,btn);return item;
+        }));
+      };
+      busca.value="";feedback.textContent="";busca.oninput=render;render();
       listaRamais.hidden = !ramal;
       rotulo.hidden = !ramal;
       if (ramal) aviso.textContent = webphoneDisponivel
