@@ -232,6 +232,13 @@ router.use((req, res, next) => {
 });
 
 // Self-service: identity comes exclusively from the authenticated session.
+const cadastroFields={nome_social:150,cep:10,logradouro:200,numero:20,complemento:100,bairro:100,cidade:100,uf:2,celular:30,email_pessoal:254};
+let cadastroSchema;
+function initCadastro(){return cadastroSchema??=(async()=>{
+ await q("CREATE TABLE IF NOT EXISTS rp_prontuarios (usuario_id INT NOT NULL PRIMARY KEY,dados JSON NOT NULL,revisao INT UNSIGNED NOT NULL DEFAULT 1,atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_cadastro_alteracoes (pedido_id BIGINT UNSIGNED PRIMARY KEY,alteracoes JSON NOT NULL,aprovadas JSON NULL,aprovador INT NULL,aplicado_em DATETIME NULL)");
+})().catch(e=>{cadastroSchema=null;throw e;});}
+const parseJson=v=>typeof v==="string"?JSON.parse(v):v;
 router.get("/meu-cadastro",wrap(async(req,res)=>{
  equipe(req,"colaborador");
  const [u]=await q("SELECT id,nome,email FROM usuarios WHERE id=? AND ativo=1",[req.usuario.id]);if(!u)throw new ErroRh(404,"Cadastro indisponível.");
@@ -293,7 +300,9 @@ router.get("/solicitacoes/:id", wrap(async (req, res) => {
     FROM rp_rh_eventos e LEFT JOIN usuarios u ON u.id=e.autor_id
     LEFT JOIN rp_rh_arquivos a ON a.evento_id=e.id WHERE e.pedido_id=? ORDER BY e.id`, [id]);
   await auditar(req.usuario.id, "rh_consultou_solicitacao", protocolo(id), req.ip);
-  res.json({ ...formatarPedido(pedido), eventos, acoes: acoesDisponiveisRh(pedido, gerenciar) });
+  let cadastro=null;
+  if(pedido.assunto==="cadastro"){await initCadastro();const [row]=await q("SELECT alteracoes,aprovadas,aplicado_em FROM rp_rh_cadastro_alteracoes WHERE pedido_id=?",[id]);if(row)cadastro={alteracoes:parseJson(row.alteracoes),aprovadas:parseJson(row.aprovadas),aplicado_em:row.aplicado_em};}
+  res.json({ ...formatarPedido(pedido), eventos,cadastro, acoes: acoesDisponiveisRh(pedido, gerenciar) });
 }));
 
 router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
@@ -308,6 +317,12 @@ router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
   }
   const arquivo = await conferirArquivo(req.file);
   const [data, fim, horario, tipo, mensagem] = detalhesIniciais(body, assunto, gerenciar, arquivo);
+  let propostas=null;
+  if(assunto==="cadastro"&&body.alteracoes){
+    try{propostas=JSON.parse(body.alteracoes);}catch{throw new ErroRh(400,"Alterações inválidas.");}
+    if(!propostas||typeof propostas!=="object"||Array.isArray(propostas)||!Object.keys(propostas).length||Object.entries(propostas).some(([k,v])=>!Object.hasOwn(cadastroFields,k)||typeof v!=="string"||v.length>cadastroFields[k]))throw new ErroRh(400,"Campos inválidos.");
+    await initCadastro();
+  }
   const status = gerenciar ? "aguardando" : "recebido";
   const id = await gravarPedido(autor, chave, async execute => {
     if (gerenciar) {
@@ -317,6 +332,14 @@ router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
     const result = await execute(`INSERT INTO rp_rh_pedidos
       (usuario_id,assunto,status,responsavel_id,data_inicio,data_fim,horario,tipo_documento,versao_equipe,versao_colaborador)
       VALUES (?,?,?,?,?,?,?,?,?,?)`, [usuario, assunto, status, gerenciar ? autor : null, data, fim, horario, tipo, gerenciar ? 0 : 1, gerenciar ? 1 : 0]);
+    if(propostas){
+      await execute("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[usuario]);
+      const [p]=await execute("SELECT dados FROM rp_prontuarios WHERE usuario_id=? FOR UPDATE",[usuario]);
+      const atual=parseJson(p?.dados)||{};
+      const changes=Object.fromEntries(Object.entries(propostas).filter(([k,v])=>(atual[k]||"")!==v.trim()).map(([k,v])=>[k,{anterior:atual[k]||"",novo:v.trim()}]));
+      if(!Object.keys(changes).length)throw new ErroRh(400,"Nenhuma alteração encontrada.");
+      await execute("INSERT INTO rp_rh_cadastro_alteracoes(pedido_id,alteracoes) VALUES(?,?)",[result.insertId,JSON.stringify(changes)]);
+    }
     await salvarEvento(execute, { id: result.insertId, autor, acao: gerenciar ? "solicitado_pelo_rh" : "enviado",
       origem: gerenciar ? "equipe" : "colaborador", status, mensagem, chave, arquivo, usuario });
     await auditar(autor, "rh_abriu_solicitacao", protocolo(result.insertId), req.ip, execute);
@@ -338,6 +361,7 @@ router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (re
   if (mensagem.length > 2000 || gerenciar && !mensagem && !["assumir", "validar"].includes(acao) || !gerenciar && !mensagem && !arquivo) {
     throw new ErroRh(400, "Informe a resposta ou o complemento solicitado (até 2.000 caracteres).");
   }
+  if(gerenciar&&acao==="validar")await initCadastro();
   const registrado = await gravarPedido(autor, chave, async execute => {
     const [pedido] = await execute(`SELECT p.id,p.usuario_id,p.status,p.assunto,p.responsavel_id,p.versao,p.data_inicio
       FROM rp_rh_pedidos p WHERE p.id=? AND ${escopoPedido(gerenciar)} FOR UPDATE`,
@@ -358,6 +382,21 @@ router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (re
       data = body.data_inicio;
       fim = body.data_fim || null;
       if (!dataRhValida(data) || fim && (!dataRhValida(fim) || fim < data)) throw new ErroRh(400, "Confira o período informado.");
+    }
+    if(gerenciar&&acao==="validar"&&pedido.assunto==="cadastro"){
+      const [row]=await execute("SELECT alteracoes,aplicado_em FROM rp_rh_cadastro_alteracoes WHERE pedido_id=? FOR UPDATE",[id]);
+      if(row){
+        if(req.usuario.perfil!=="admin")throw new ErroRh(403,"Aplicação cadastral exclusiva de administradores nesta etapa.");
+        let keys;try{keys=JSON.parse(body.campos_aprovados||"null");}catch{}
+        const changes=parseJson(row.alteracoes);
+        if(row.aplicado_em||!Array.isArray(keys)||!keys.length||new Set(keys).size!==keys.length||keys.some(k=>!Object.hasOwn(changes,k)||!Object.hasOwn(cadastroFields,k)))throw new ErroRh(400,"Selecione os campos a aprovar.");
+        await execute("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[pedido.usuario_id]);
+        const [p]=await execute("SELECT dados FROM rp_prontuarios WHERE usuario_id=? FOR UPDATE",[pedido.usuario_id]);const atual=parseJson(p?.dados)||{};
+        for(const k of keys){if((atual[k]||"")!==changes[k].anterior)throw new ErroRh(409,"Cadastro alterado desde a solicitação. Solicite uma nova atualização.");atual[k]=changes[k].novo;}
+        await execute("INSERT INTO rp_prontuarios(usuario_id,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados),revisao=revisao+1",[pedido.usuario_id,JSON.stringify(atual)]);
+        await execute("UPDATE rp_rh_cadastro_alteracoes SET aprovadas=?,aprovador=?,aplicado_em=NOW() WHERE pedido_id=?",[JSON.stringify(keys),autor,id]);
+        await auditar(autor,"rh_cadastro_aplicado",protocolo(id),req.ip,execute);
+      }
     }
     const responsavel = gerenciar && (acao === "assumir" || !pedido.responsavel_id) ? autor : pedido.responsavel_id;
     if (acao === "assumir" && responsavel === pedido.responsavel_id && status === pedido.status) return id;
