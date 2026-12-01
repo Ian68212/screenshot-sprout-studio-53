@@ -178,16 +178,16 @@ router.get("/monitoramento/entrada",exigir("painel"),async(req,res,next)=>{
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
  await schema();
- const rows=await q("SELECT id FROM email_caixas WHERE ativo=1");
- const boxes=[];for(const row of rows){const box=await caixaPermitida(req,row.id);if(box?.senha)boxes.push(box);}
- if(!boxes.length)return res.status(503).json({erro:"Nenhuma caixa autorizada conectada"});
+ const [box]=await q("SELECT * FROM email_caixas WHERE ativo=1 AND endereco=? AND tipo='compartilhada'",["contato@rodrinoxpro.com.br"]);
+ if(!box?.cred_enc)return res.status(503).json({erro:"Caixa de contato ainda não conectada"});
+ const boxes=[{...box,senha:decrypt(box)}];
  const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  let total=0;
  for(const box of boxes){
  const client=imap(box);
  try{await client.connect();await client.mailboxOpen("INBOX",{readOnly:true});const found=await client.search({since:new Date(day+"T00:00:00-03:00")},{uid:true});if(!Array.isArray(found))throw Error("Busca incompleta");total+=found.length;}finally{client.close();}
  }
- res.set("Cache-Control","no-store").json({total,caixas:boxes.length,escopo:"entrada_autorizada"});
+ res.set("Cache-Control","no-store").json({total,caixas:boxes.length,escopo:"entrada_contato"});
  }catch{res.status(502).json({erro:"Consulta de e-mail indisponível"});}
 });
 router.get("/minhas",exigir("painel"),async(req,res,next)=>{try{await schema();const id=Number(req.usuario.id),email=String(req.usuario.email||"").trim().toLowerCase(),adminFlag=req.usuario.perfil==="admin"?1:0;await garantirCaixaIndividual(req.usuario);const rows=await q(`SELECT c.id,c.endereco,c.nome,c.tipo,c.cred_enc,c.cred_iv,c.cred_tag,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_ler) pode_ler,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_enviar) pode_enviar,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_excluir) pode_excluir,(c.cred_enc IS NOT NULL) conectado FROM email_caixas c LEFT JOIN email_caixa_acessos a ON a.caixa_id=c.id AND a.usuario_id=? WHERE c.ativo=1 AND ((c.tipo='individual' AND c.usuario_dono_id=? AND c.endereco=?) OR (c.tipo='compartilhada' AND (a.pode_ler=1 OR ?=1))) ORDER BY c.tipo,c.nome`,[id,id,id,id,id,email,adminFlag]);res.set("Cache-Control","no-store").json({caixas:rows.map(({cred_enc,cred_iv,cred_tag,...c})=>c.tipo==="individual"?{...c,conectado:Boolean(senhaIndividual({...c,cred_enc,cred_iv,cred_tag}))}:c)})}catch(e){next(e)}});
