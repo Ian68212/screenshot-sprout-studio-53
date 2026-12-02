@@ -167,21 +167,20 @@ function refreshActivitySummary(){
  let content=section.querySelector("[data-activity-summary]");
  if(!content){section.querySelector("small")?.remove();content=document.createElement("div");content.dataset.activitySummary="1";section.append(content);}
  content.replaceChildren(fragment);
- const header=document.querySelector("#stage header");
- let area=header.querySelector(".cp-monitor");
- if(!pedidosCentral){area?.remove();return;}
- if(!area){
-   area=document.createElement("div");area.className="cp-monitor";
-   area.innerHTML='<button type="button">Central de Pedidos</button><div class="cp-totals"></div>';
-   header.querySelector("h1").after(area);
-   area.querySelector("button").onclick=()=>{
+ const entry=document.querySelector(".orders-entry");
+ if(!entry)return;
+ entry.hidden=!pedidosCentral;
+ if(!pedidosCentral)return;
+ entry.disabled=!pedidosCentral.abrir;
+ if(!entry.onclick)entry.onclick=()=>{
      const host=window.parent!==window?window.parent:window.opener;
      try{const nav=host?.document.getElementById("cp-nav");if(nav&&!nav.hidden){nav.click();host.focus();return;}}catch{}
      location.href="/colaborador/"+(new URLSearchParams(location.search).get("pedidosModo")==="oficial"||location.pathname.includes("/oficial")?"oficial":"homologacao")+"/?centralPedidos=1";
-   };
- }
- area.querySelector("button").disabled=!pedidosCentral.abrir;
- area.querySelector(".cp-totals").textContent=[["Hoje","hoje"],["Mês","mes"],["Ano","ano"]].map(([name,key])=>name+" · "+(pedidosCentral[key]?.toLocaleString("pt-BR")??"—")).join("　");
+ };
+ entry.querySelectorAll(".orders-periods b").forEach((value,index)=>{
+   const key=["hoje","mes","ano"][index];
+   value.textContent=pedidosCentral[key]?.toLocaleString("pt-BR")??"—";
+ });
 
 }
 refreshActivitySummary();
