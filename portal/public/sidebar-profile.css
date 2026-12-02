@@ -31,3 +31,10 @@
  position:absolute;inset:-6px -5px auto auto;min-width:12px;height:12px;
  padding:0 2px;font-size:8px;line-height:1;
 }
+
+.shell > .side { --portal-sidebar-font: Inter, "Segoe UI", Arial, Helvetica, sans-serif; font-family:var(--portal-sidebar-font); }
+.side #sidebarProfile #rp-global-profile .rp-trigger,
+.side #sidebarProfile .rp-sst-identity :is(strong,small),
+.side #sidebarAttendance :is(a,button),
+.side #menu :is(a,button) { font-family:var(--portal-sidebar-font); letter-spacing:normal; }
+.side #menu :is(a,button) { font-size:12.5px; line-height:1.3; }
