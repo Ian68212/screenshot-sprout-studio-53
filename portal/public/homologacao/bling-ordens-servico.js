@@ -197,6 +197,10 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
   let filters = new URLSearchParams();
   let previousRows = [];
   let shownFilters = false;
+  let filtersOpen;
+  let actionsOpen;
+  let situations;
+  let loadingSituations;
   let snapshot;
   const selectedRows = new Map();
   const statusOptions = (select, list, current) => {
@@ -419,54 +423,50 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     }
   }
 
-  function drawFilters(controls, refresh, seq) {
-    const grid = element("div", undefined, controls, "ge-os-filters");
-    const search = input(grid, "Buscar por nome, e-mail, CEP, CPF/CNPJ ou número da OS", "search", "busca", filters.get("busca") || "");
-    search.closest("label").className = "ge-os-search";
-    search.maxLength = 100;
-    input(grid, "Loja (código)", "text", "loja", filters.get("loja") || "").placeholder = "Todas as lojas";
-    grid.querySelector("[name=loja]").pattern = "[0-9]{1,18}";
+  function drawFilters(panel, seq) {
+    const fields = element("div", undefined, panel, "ge-os-filter-fields");
     const selected = filters.get("situacao") || "";
-    const select = input(grid, "Situação", "select", "situacao");
+    const select = input(fields, "Situação", "select", "situacao");
     select.add(new Option(selected ? "Situação selecionada" : "Todas", selected));
-    const load = button(grid, "Carregar situações", async () => {
+    const load = button(fields, "Carregar situações", loadSituations);
+    load.hidden = true;
+    const status = element("small", "", fields, "ge-os-feedback");
+    status.setAttribute("role", "status");
+
+    async function loadSituations() {
       load.disabled = true;
+      status.textContent = "Carregando situações…";
       try {
-        const { data } = await request(editPath + "/situacoes");
-        if (!alive(seq)) return;
-        if (!data.length) { load.textContent = "Situações indisponíveis"; load.disabled = false; return; }
-        statusOptions(select, data, select.value);
-        select.options[0].textContent = "Todas";
-        load.hidden = true;
+        loadingSituations ??= request(editPath + "/situacoes").finally(() => { loadingSituations = undefined; });
+        const { data } = await loadingSituations;
+        if (!data.length) throw Error("O ERP não retornou situações.");
+        situations = data;
+        if (alive(seq)) setSituations();
       } catch (error) {
         if (alive(seq)) {
-          load.textContent = "Tentar carregar situações";
-          load.title = error.message;
-          load.disabled = false;
+          status.textContent = error.message;
+          load.hidden = false;
         }
-      }
-    });
-    const expanded = element("details", undefined, controls, "ge-os-advanced");
-    expanded.open = shownFilters;
-    expanded.ontoggle = () => { shownFilters = expanded.open; };
-    element("summary", "Filtros avançados", expanded);
-    const advanced = element("div", undefined, expanded, "ge-os-filters");
-    input(advanced, "Número da OS", "search", "numero", filters.get("numero") || "").maxLength = 100;
-    input(advanced, "Número de série", "search", "numeroSerie", filters.get("numeroSerie") || "").maxLength = 100;
-    input(advanced, "Cliente (código do cadastro)", "text", "idContato", filters.get("idContato") || "").inputMode = "numeric";
-    const sellerId = input(advanced, "Vendedor (código do cadastro)", "text", "idVendedor", filters.get("idVendedor") || "");
-    sellerId.inputMode = "numeric";
-    for (const [key, label] of [["tecnico", "Técnico"], ["origem", "Origem / sigla"], ["peca", "Peça (nome, código ou ID)"], ["servico", "Serviço (nome, código ou ID)"]]) {
-      input(advanced, label, "search", key, filters.get(key) || "").maxLength = 100;
+      } finally { load.disabled = false; }
     }
-    const sellerSearch = input(advanced, "Nome do vendedor", "search", "");
+
+    function setSituations() {
+      statusOptions(select, situations, select.value);
+      select.options[0].textContent = "Todas";
+      load.hidden = true;
+      status.textContent = "";
+    }
+
+    if (situations) setSituations();
+    else loadSituations();
+    const sellerSearch = input(fields, "Vendedor", "search", "");
+    sellerSearch.placeholder = "Nome do vendedor";
     sellerSearch.maxLength = 100;
-    const sellerChoices = input(advanced, "Selecione o vendedor", "select", "");
+    const sellerChoices = input(fields, "Selecione o vendedor", "select", "");
     sellerChoices.closest("label").hidden = true;
-    const sellerNote = element("small", "", advanced);
+    const sellerNote = element("small", "", fields, "ge-os-feedback");
     sellerNote.setAttribute("role", "status");
-    sellerChoices.onchange = () => { if (sellerChoices.value) sellerId.value = sellerChoices.value; };
-    const lookup = button(advanced, "Buscar vendedor", async () => {
+    const lookup = button(fields, "Buscar vendedor", async () => {
       if (sellerSearch.value.trim().length < 2) { sellerNote.textContent = "Informe ao menos dois caracteres."; return; }
       lookup.disabled = true;
       try {
@@ -478,23 +478,40 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
       } catch (error) { sellerNote.textContent = error.message; }
       finally { lookup.disabled = false; }
     });
+    sellerChoices.onchange = () => { sellerId.value = sellerChoices.value; };
     sellerSearch.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); lookup.click(); } });
+    for (const [key, label] of [["tecnico", "Técnico"], ["origem", "Origem / sigla"], ["numeroSerie", "Número de série"],
+      ["peca", "Peça"], ["servico", "Serviço"]]) {
+      const field = input(fields, label, "search", key, filters.get(key) || "");
+      field.maxLength = 100;
+      if (["peca", "servico"].includes(key)) field.placeholder = "Nome, código ou ID";
+    }
+    const expanded = element("details", undefined, fields, "ge-os-advanced");
+    expanded.open = shownFilters;
+    expanded.ontoggle = () => { shownFilters = expanded.open; };
+    element("summary", "Datas e códigos", expanded);
+    const advanced = element("div", undefined, expanded, "ge-os-filter-fields");
+    input(advanced, "Número da OS", "search", "numero", filters.get("numero") || "").maxLength = 100;
+    input(advanced, "Cliente (código do cadastro)", "text", "idContato", filters.get("idContato") || "").inputMode = "numeric";
+    const sellerId = input(advanced, "Vendedor (código do cadastro)", "text", "idVendedor", filters.get("idVendedor") || "");
+    sellerId.inputMode = "numeric";
     for (const [key, label] of dateRanges) {
       for (const [suffix, cover] of [["Inicial", "de"], ["Final", "até"]]) {
         const filter = key + suffix;
         input(advanced, label + " " + cover, "date", filter, filters.get(filter) || "");
       }
     }
-    const actions = element("div", undefined, controls, "ge-os-actions");
-    button(actions, "Filtrar por datas", () => {
+    const actions = element("div", undefined, panel, "ge-os-filter-buttons");
+    const submit = element("button", "Filtrar", actions, "ge-os-primary");
+    submit.type = "submit";
+    button(actions, "Limpar filtros", () => { filters = new URLSearchParams(); selectedRows.clear(); page = 1; showList(); });
+    return () => {
+      panel.open = true;
       expanded.open = true;
       const from = advanced.querySelector("[type=date]");
       from.focus();
-      try { from.showPicker?.(); } catch { /* O campo mantém o foco quando o seletor nativo não abre. */ }
-    });
-    const submit = element("button", "Filtrar", actions, "ge-os-primary");
-    submit.type = "submit";
-    button(actions, "Limpar filtros", () => { filters = new URLSearchParams(); selectedRows.clear(); page = 1; refresh(); });
+      try { from.showPicker?.(); } catch { /* O campo fica em foco quando o seletor nativo estiver indisponível. */ }
+    };
   }
 
   async function fullDetails(rows, feedback, seq) {
@@ -511,7 +528,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     return details;
   }
 
-  function orderOperations(rows, feedback, seq) {
+  function orderOperations(rows, feedback, seq, batch = false) {
     async function prepare(action) {
       if (rows.length > 20) { feedback.textContent = "Selecione até 20 ordens por operação."; return; }
       try {
@@ -527,29 +544,29 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
       });
     }
     const available = [
-      [rows.length === 1 ? "Imprimir ordem" : "Imprimir ordens selecionadas", () => prepare(data => printOrders(ui, data, "ordens"))],
-      ["Imprimir etiquetas", () => prepare(data => printOrders(ui, data, "etiquetas"))],
-      ["Imprimir via do técnico", () => prepare(data => printOrders(ui, data, "tecnico"))],
-      [rows.length === 1 ? "Enviar por e-mail" : "Enviar selecionadas por e-mail", () => prepare(data => data.length === 1 ? mailOrder(ui, data[0], request) : mailOrders(ui, data, request, can("cadastros.ver")))],
+      ["imprimir", batch ? "Imprimir ordens selecionadas" : "Imprimir ordem", () => prepare(data => printOrders(ui, data, "ordens"))],
+      ["etiquetas", "Imprimir etiquetas", () => prepare(data => printOrders(ui, data, "etiquetas"))],
+      ["via", "Imprimir via do técnico", () => prepare(data => printOrders(ui, data, "tecnico"))],
+      ["email", batch ? "Enviar selecionadas por e-mail" : "Enviar por e-mail", () => prepare(data => data.length === 1 ? mailOrder(ui, data[0], request) : mailOrders(ui, data, request, can("cadastros.ver")))],
     ];
     const openOperation = action => openServiceOperation(ui, rows, action, request, openRecord);
     if (rows.length === 1) {
-      if (can("financeiro.incluir")) available.push(["Lançar contas a receber", () => openOperation("contas")]);
-      if (can("estoque.movimentar")) available.push(["Lançar saída de peças", () => openOperation("estoque")]);
-      if (can("financeiro.ver")) available.push(["Consultar boletos", () => openOperation("boletos")]);
+      if (can("financeiro.incluir")) available.push(["contas", "Lançar contas a receber", () => openOperation("contas")]);
+      if (can("estoque.movimentar")) available.push(["estoque", "Lançar saída de peças", () => openOperation("estoque")]);
+      if (can("financeiro.ver")) available.push(["boletos", "Consultar boletos", () => openOperation("boletos")]);
       if (["financeiro", "estoque", "fiscal"].some(area => can(area + ".ver"))) {
-        available.push(["Histórico de operações", () => openOperation("historico")]);
+        available.push(["historico", "Histórico de operações", () => openOperation("historico")]);
       }
     }
-    if (can("fiscal.incluir")) available.push([rows.length === 1 ? "Gerar NF-e" : "Agrupar em uma NF-e", () => openOperation("nfe")]);
-    if (can("fiscal.incluir_nfce")) available.push([rows.length === 1 ? "Gerar NFC-e" : "Agrupar em uma NFC-e", () => openOperation("nfce")]);
-    if (can("vendas.editar_os")) available.push(["Mudar situação", () => apply("situacao")]);
-    if (can("vendas.excluir_os")) available.push(["Excluir", () => apply("excluir")]);
+    if (can("fiscal.incluir")) available.push(["nfe", rows.length === 1 || !batch ? "Gerar NF-e" : "Agrupar em uma NF-e", () => openOperation("nfe")]);
+    if (can("fiscal.incluir_nfce")) available.push(["nfce", rows.length === 1 || !batch ? "Gerar NFC-e" : "Agrupar em uma NFC-e", () => openOperation("nfce")]);
+    if (can("vendas.editar_os")) available.push(["situacao", "Mudar situação", () => apply("situacao")]);
+    if (can("vendas.excluir_os")) available.push(["excluir", "Excluir", () => apply("excluir")]);
     return available;
   }
 
   function rowActions(row, feedback, seq) {
-    const menu = [["Abrir ficha", () => open(row.id)], ...orderOperations([row], feedback, seq)];
+    const menu = [["Abrir ficha", () => open(row.id)], ...orderOperations([row], feedback, seq).map(([, label, run]) => [label, run])];
     const atendimento = document.querySelector('[data-tab="atendimento"]');
     if (atendimento && !atendimento.hidden && window.abrirAtendimentoComOrdem) {
       menu.push(["Preparar envio por WhatsApp", async () => {
@@ -573,28 +590,55 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     showOrderActions(ui, row, menu);
   }
 
-  function selectionTools(panel, rows, feedback, seq) {
+  function selectionTools(panel, actionsBar, feedback, seq) {
     const controls = [];
-    const bar = element("div", undefined, panel, "ge-os-actions ge-os-selection");
-    const count = element("strong", "", bar);
+    const count = element("p", "", panel, "ge-os-batch-count");
+    count.setAttribute("aria-live", "polite");
+    const actions = element("div", undefined, panel, "ge-os-batch-actions");
+    const more = element("details", undefined, panel, "ge-os-more-actions");
+    more.open = true;
+    element("summary", "Mais ações", more);
+    const extra = element("div", undefined, more, "ge-os-batch-actions");
+    if (can("vendas.editar_os")) button(more, "Importar histórico", () => importOrderHistory(ui, request));
+    const print = button(actionsBar, "Imprimir", () => runCommand("imprimir"));
+    print.setAttribute("aria-label", "Imprimir ordens selecionadas");
+    const remove = can("vendas.excluir_os") ? button(actionsBar, "Excluir", () => runCommand("excluir")) : null;
+    remove?.setAttribute("aria-label", "Excluir ordens selecionadas");
     const selectAll = element("input");
     selectAll.type = "checkbox";
     selectAll.setAttribute("aria-label", "Selecionar ordens desta página");
-    const validRows = rows.filter(row => validId(row.id));
+    let rows = [];
+    let commands = new Map();
+
+    function runCommand(id) {
+      if (selectedRows.size) commands.get(id)?.run();
+    }
+
+    function addCommand(parent, id) {
+      const command = commands.get(id);
+      if (!command) return;
+      const item = button(parent, command.label, () => runCommand(id));
+      item.disabled = !selectedRows.size;
+    }
+
     const update = () => {
-      const onPage = validRows.filter(row => selectedRows.has(String(row.id))).length;
-      selectAll.checked = !!validRows.length && onPage === validRows.length;
-      selectAll.indeterminate = onPage > 0 && onPage < validRows.length;
+      const onPage = rows.filter(row => selectedRows.has(String(row.id))).length;
+      selectAll.checked = !!rows.length && onPage === rows.length;
+      selectAll.indeterminate = onPage > 0 && onPage < rows.length;
       for (const [id, input] of controls) input.checked = selectedRows.has(id);
       count.textContent = selectedRows.size + (selectedRows.size === 1 ? " selecionada" : " selecionadas");
+      panel.querySelector("summary").textContent = selectedRows.size ? "Ações da seleção · " + selectedRows.size : "Ações da seleção";
+      print.disabled = !selectedRows.size;
+      if (remove) remove.disabled = !selectedRows.size;
+      commands = new Map(orderOperations([...selectedRows.values()], feedback, seq, true).map(([id, label, run]) => [id, { label, run }]));
       actions.replaceChildren();
-      if (!selectedRows.size) return;
-      for (const [label, onClick] of orderOperations([...selectedRows.values()], feedback, seq)) button(actions, label, onClick);
-      button(actions, "Limpar seleção", () => { selectedRows.clear(); update(); });
+      extra.replaceChildren();
+      for (const id of ["imprimir", "situacao", "etiquetas", "email"]) addCommand(actions, id);
+      for (const id of ["via", "nfe", "nfce", "contas", "estoque", "boletos", "historico"]) addCommand(extra, id);
+      if (selectedRows.size) button(extra, "Limpar seleção", () => { selectedRows.clear(); update(); });
     };
-    const actions = element("div", undefined, bar, "ge-os-actions");
     selectAll.onchange = () => {
-      for (const row of validRows) {
+      for (const row of rows) {
         const id = String(row.id);
         if (selectAll.checked) selectedRows.set(id, row);
         else selectedRows.delete(id);
@@ -603,6 +647,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     };
     return {
       selectAll, update,
+      setRows(records) { rows = records.filter(row => validId(row.id)); },
       add(parent, row) {
         if (!validId(row.id)) return;
         const id = String(row.id);
@@ -647,94 +692,144 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     return filtered;
   }
 
-  function showTotals(parent, rows) {
-    const { quantity, amount } = serviceListTotals(rows);
-    parent.textContent = "Quantidade de ordens: " + quantity.toLocaleString("pt-BR") + " · Valor total: " + money(amount);
-    if (amount === null) parent.textContent += " (valores incompletos)";
-  }
-
   async function showList(force = false) {
     currentId = undefined;
     const seq = ++sequence;
     if (force) snapshot = undefined;
     view.replaceChildren();
-    const actions = top("Ordens de serviço");
-    button(actions, "Atualizar", () => showList(true));
-    if (can("vendas.editar_os")) button(actions, "Importar histórico", () => importOrderHistory(ui, request));
-    if (can("vendas.criar_os")) button(actions, "Nova ordem", () => edit(), true);
-    const controls = element("form", undefined, view, "ge-os-card");
-    drawFilters(controls, showList, seq);
+    view.scrollTop = 0;
+    const style = window.getComputedStyle(view);
+    const contentWidth = view.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    const wide = contentWidth >= 1050;
+    const controls = element("form", undefined, view, "ge-os-list-layout");
+    const head = element("header", undefined, controls, "ge-os-list-heading");
+    const title = element("div", undefined, head, "ge-os-list-title");
+    element("h2", "Ordens de serviço", title);
+    const store = input(title, "Loja (código)", "text", "loja", filters.get("loja") || "");
+    store.placeholder = "Todas as lojas";
+    store.pattern = "[0-9]{1,18}";
+    store.inputMode = "numeric";
+    if (can("vendas.criar_os")) button(head, "Nova ordem", () => edit(), true);
+
+    const filterPanel = element("details", undefined, controls, "ge-os-filter-rail");
+    filterPanel.open = filtersOpen ?? wide;
+    filterPanel.ontoggle = () => { if (alive(seq)) filtersOpen = filterPanel.open; };
+    element("summary", "Filtros", filterPanel);
+    const openDates = drawFilters(filterPanel, seq);
     controls.onsubmit = event => {
       event.preventDefault();
-      filters = new URLSearchParams([...new FormData(controls)].map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+      filters = new URLSearchParams([...new FormData(controls)].filter(([key]) => key)
+        .map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
       selectedRows.clear();
       page = 1;
+      if (!wide) filtersOpen = false;
       showList();
     };
-    const feedback = element("p", "Consultando ordens…", view, "ge-os-feedback");
+
+    const center = element("section", undefined, controls, "ge-os-list-center");
+    center.setAttribute("aria-label", "Lista de ordens de serviço");
+    const toolbar = element("div", undefined, center, "ge-os-list-toolbar");
+    const searchTools = element("div", undefined, toolbar, "ge-os-list-search");
+    const search = input(searchTools, "Pesquisar ordens", "search", "busca", filters.get("busca") || "");
+    search.placeholder = "Nome, e-mail, CEP, CPF/CNPJ ou nº da OS";
+    search.maxLength = 100;
+    const find = element("button", "Buscar", searchTools, "ge-os-primary");
+    find.type = "submit";
+    button(searchTools, "Datas", openDates).setAttribute("aria-label", "Filtrar por datas");
+    const commands = element("div", undefined, toolbar, "ge-os-actions ge-os-list-commands");
+    button(commands, "Atualizar", () => showList(true));
+    const chips = element("div", undefined, center, "ge-os-filter-chips");
+    const labels = { busca: "Busca", loja: "Loja", situacao: "Situação", numero: "OS", numeroSerie: "Série",
+      idContato: "Cliente", idVendedor: "Vendedor", tecnico: "Técnico", origem: "Origem", peca: "Peça", servico: "Serviço" };
+    for (const [key, value] of filters) {
+      const range = dateRanges.find(([field]) => key === field + "Inicial" || key === field + "Final");
+      const label = labels[key] || (range ? range[1] + (key.endsWith("Inicial") ? " de" : " até") : key);
+      const selectedSituation = key === "situacao" ? situations?.find(item => String(item.id) === value)?.nome : undefined;
+      const chip = button(chips, label + " " + (selectedSituation || (range ? date(value) : value)) + " ×", () => {
+        filters.delete(key);
+        selectedRows.clear();
+        page = 1;
+        showList();
+      });
+      chip.setAttribute("aria-label", "Remover filtro " + label);
+    }
+    if (!filters.size) element("p", "Nenhum filtro aplicado", chips);
+    const feedback = element("p", "Consultando ordens…", center, "ge-os-feedback");
     feedback.setAttribute("role", "status");
+
+    const side = element("aside", undefined, controls, "ge-os-list-side");
+    side.setAttribute("aria-label", "Ações e resumo das ordens");
+    const actionPanel = element("details", undefined, side, "ge-os-selection-rail");
+    actionPanel.open = actionsOpen ?? wide;
+    actionPanel.ontoggle = () => { if (alive(seq)) actionsOpen = actionPanel.open; };
+    element("summary", "Ações da seleção", actionPanel);
+    const selected = selectionTools(actionPanel, commands, feedback, seq);
+    selected.update();
+    const information = element("section", undefined, side, "ge-os-list-info");
+    element("h3", "Resumo das ordens", information);
+    const metrics = element("dl", undefined, information, "ge-os-list-metrics");
+    const count = element("div", undefined, metrics);
+    element("dt", "Quantidade de ordens", count);
+    const quantity = element("dd", "—", count);
+    const value = element("div", undefined, metrics);
+    element("dt", "Valor total", value);
+    const total = element("dd", "—", value);
+    const totals = element("p", "Calculando totais…", information, "ge-os-feedback");
+    totals.setAttribute("role", "status");
+    const showTotals = rows => {
+      const summary = serviceListTotals(rows);
+      quantity.textContent = summary.quantity.toLocaleString("pt-BR");
+      total.textContent = money(summary.amount);
+      totals.textContent = summary.amount === null ? "Valores incompletos." : "";
+    };
+
     const params = serviceListParams(filters);
     params.set("pagina", page);
     params.set("limite", "20");
     if (force) params.set("atualizar", "1");
     try {
       const local = hasLocalFilters(filters);
-      const totals = element("p", "Calculando totais…", view, "ge-os-count");
-      totals.setAttribute("role", "status");
       const result = local ? null : await readWithRetry(servicePath + "?" + params, feedback, seq);
       const all = local ? await completeList(feedback, seq, force) : null;
       if (!alive(seq)) return;
       const rows = previousRows = local ? all.slice((page - 1) * 20, page * 20) : result.data;
       const more = local ? page * 20 < all.length : result.hasMore;
       feedback.textContent = "Página " + page + " · " + rows.length + " registros";
-      if (filters.size) {
-        const labels = { busca: "Busca", loja: "Loja", situacao: "Situação", numero: "OS", numeroSerie: "Série",
-          idContato: "Cliente", idVendedor: "Vendedor", tecnico: "Técnico", origem: "Origem", peca: "Peça", servico: "Serviço" };
-        const chips = element("div", undefined, view, "ge-os-filter-chips");
-        for (const [key, value] of filters) {
-          const range = dateRanges.find(([field]) => key === field + "Inicial" || key === field + "Final");
-          const label = labels[key] || (range ? range[1] + (key.endsWith("Inicial") ? " de" : " até") : key);
-          const chip = button(chips, label + " " + (range ? date(value) : value) + " ×", () => {
-            filters.delete(key);
-            selectedRows.clear();
-            page = 1;
-            showList();
-          });
-          chip.setAttribute("aria-label", "Remover filtro " + label);
-        }
-      }
-      const work = element("div", undefined, view, "ge-os-results");
-      const selected = selectionTools(work, rows, feedback, seq);
+      const work = element("div", undefined, center, "ge-os-results");
+      selected.setRows(rows);
       const grid = table(work, ["Seleção", "Número", "Entrada", "Previsão", "Cliente", "Total", "Situação", "Ações"], rows, "Nenhuma ordem encontrada.");
       grid?.closest("table").tHead.rows[0].cells[0].replaceChildren(selected.selectAll);
       for (const item of rows) {
         const row = grid.insertRow();
         selected.add(row.insertCell(), item);
-        for (const value of [item.numero, date(item.data), date(item.dataPrevista), name(item.contato), money(item.total)]) {
+        const number = row.insertCell();
+        if (validId(item.id)) {
+          const openNumber = button(number, String(item.numero ?? item.id), () => open(item.id));
+          openNumber.classList.add("ge-os-open-number");
+          openNumber.setAttribute("aria-label", "Abrir OS " + (item.numero || item.id));
+        } else number.textContent = item.numero ?? "—";
+        for (const value of [date(item.data), date(item.dataPrevista), name(item.contato), money(item.total)]) {
           row.insertCell().textContent = value ?? "—";
         }
         const situation = row.insertCell();
         element("span", name(item.situacao), situation, "ge-os-badge");
-        if (date(item.dataPrevista) !== "—") element("small", "Previsão " + date(item.dataPrevista), situation, "ge-os-row-note");
         if (publicNotes(item.observacoesInternas).trim()) element("small", "Com observações", situation, "ge-os-row-note");
         const cell = row.insertCell();
-        if (validId(item.id)) {
-          const group = element("div", undefined, cell, "ge-os-actions ge-os-row-actions");
-          button(group, "Abrir", () => open(item.id)).setAttribute("aria-label", "Abrir OS " + (item.numero || item.id));
-          button(group, "⋯", () => rowActions(item, feedback, seq)).setAttribute("aria-label", "Mais ações da OS " + (item.numero || item.id));
-        } else cell.textContent = "—";
+        if (validId(item.id)) button(cell, "⋮", () => rowActions(item, feedback, seq))
+          .setAttribute("aria-label", "Mais ações da OS " + (item.numero || item.id));
+        else cell.textContent = "—";
       }
       selected.update();
-      const paging = element("div", undefined, view, "ge-os-actions ge-os-pagination");
+      const paging = element("div", undefined, center, "ge-os-actions ge-os-pagination");
       button(paging, "Anterior", () => { page--; showList(); }).disabled = page <= 1;
       button(paging, "Próxima", () => { page++; showList(); }).disabled = !more;
-      if (local) showTotals(totals, all);
+      if (local) showTotals(all);
       else completeList(totals, seq, force).then(items => {
-        if (items && alive(seq)) showTotals(totals, items);
+        if (items && alive(seq)) showTotals(items);
       }).catch(error => { if (alive(seq)) totals.textContent = "Totais indisponíveis. " + error.message; });
     } catch (error) {
       if (alive(seq)) {
-        view.querySelector(".ge-os-count")?.remove();
+        totals.textContent = "Totais indisponíveis.";
         feedback.textContent = error.status === 429 ? "O ERP limitou as consultas. Atualize em instantes." : error.message;
       }
     }
