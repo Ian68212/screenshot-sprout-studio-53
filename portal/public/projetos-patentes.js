@@ -17,6 +17,8 @@
     return "#pp-dossier";
   }
   function pane(name){
+    el("editInfo").parentElement.hidden=name==="photos";
+    el("infoForm").open=false;el("itemForm").open=false;
     document.querySelectorAll("[data-pane]").forEach(button=>{
       const active=button.dataset.pane===name;
       button.setAttribute("aria-pressed",String(active));el(button.dataset.pane).hidden=!active;
@@ -65,12 +67,13 @@
     el("ppSearch").value="";await projects();el("msg").textContent="Projeto excluído.";
   });
   function lock() {
+    clearPhotos();
     el("renameForm").reset();el("renameForm").hidden=true;el("deleteProject").hidden=true;
     el("cards").replaceChildren();el("ppSearch").value="";el("newForm").hidden=true;el("projectCode").textContent="";
     revision++; token="";
     el("vault").hidden=true; el("gate").hidden=false;
     for(const id of ["unlock","create","add","info"]) el(id).reset();
-    for(const id of ["projects","entries","folder","msg","photos","history","description","meta"]) el(id).replaceChildren();
+    for(const id of ["projects","entries","folder","msg","gallery","history","description","meta"]) el(id).replaceChildren();
   }
   async function api(path,options={},binary=false) {
     const before=token;
@@ -87,7 +90,7 @@
     event.preventDefault();
     const button=event.currentTarget.querySelector('button[type="submit"]')||event.currentTarget.querySelector("button")||event.currentTarget;
     button.disabled=true; el("msg").textContent="";
-    try{await fn(event);}catch(e){el("msg").textContent=e.message;}finally{button.disabled=false;}
+    try{await fn(event);}catch(e){el("msg").textContent=e instanceof TypeError?"Falha de conexão. Confira se a alteração foi salva antes de tentar novamente.":e.message;}finally{button.disabled=false;}
   };}
   function json(body){return {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};}
   const date=value=>new Date(value).toLocaleString("pt-BR");
@@ -106,9 +109,60 @@
     if(document.activeElement!==el("info").elements.texto)el("info").elements.texto.value=desc;
     el("history").replaceChildren(...rows.map(e=>node("p",[e.acao,e.detalhe,stamp(e)].filter(Boolean).join(" · "))));
   }
+  const previewObserver=new IntersectionObserver(changes=>{
+    for(const change of changes){
+      if(!change.isIntersecting)continue;
+      previewObserver.unobserve(change.target);
+      loadPhoto(change.target,change.target.dataset.item,revision);
+    }
+  });
+  function clearPhotos(){
+    previewObserver.disconnect();
+    el("photoForm").reset();
+    el("photoStatus").textContent="";
+    el("coverPhoto").hidden=true;
+    el("coverPhoto").removeAttribute("src");
+    el("heroLabel").textContent="Ilustração técnica";
+  }
+  async function loadPhoto(image,item,request){
+    try{
+      const blob=await api("/foto/"+item,{},true);
+      if(request!==revision || !image.isConnected)return;
+      const url=URL.createObjectURL(blob);
+      image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+      image.src=url;
+      if(image===el("coverPhoto")){
+        image.hidden=false;
+        el("heroLabel").textContent="Foto principal";
+      }
+    }catch(error){
+      if(request===revision)image.alt="Prévia indisponível. "+error.message;
+    }
+  }
+  el("photoForm").onsubmit=run(async()=>{
+    const form=el("photoForm"), id=el("projects").value, file=form.elements.arquivo.files[0];
+    const status=el("photoStatus");
+    if(file.size>25*1024*1024){status.textContent="Selecione uma foto de até 25 MB.";return;}
+    const data=new FormData(form);
+    data.set("categoria","Foto");
+    status.textContent="Salvando foto…";
+    try{
+      await api("/"+id+"/itens",{method:"POST",body:data});
+    }catch(error){
+      if(el("projects").value===id)status.textContent=error instanceof TypeError?"A conexão foi interrompida. Confira a galeria antes de reenviar.":error.message;
+      return;
+    }
+    if(el("projects").value!==id)return;
+    try{await entries();}catch(error){
+      if(el("projects").value===id)status.textContent="Foto salva. Reabra o projeto para atualizar a galeria.";
+      return;
+    }
+    if(el("projects").value===id)status.textContent="Foto salva.";
+  });
   async function entries(visit=false){
     const request=++revision,id=el("projects").value;
-    for(const field of ["entries","photos","meta","description","history"])el(field).replaceChildren();
+    clearPhotos();
+    for(const field of ["entries","gallery","meta","description","history"])el(field).replaceChildren();
     el("add").reset();el("info").reset();el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
     el("renameForm").hidden=true;cards();el("projectCode").textContent=code(id);
     el("heroUse").setAttribute("href",drawing(el("folder").textContent));
@@ -135,7 +189,20 @@
         await history(id,request);
       }
       if(item.arquivo)card.append(action("Baixar arquivo",()=>open(item)));
-      if(item.categoria==="Foto")card.append(action("Ver foto",()=>open(item,true)));
+      if(item.categoria==="Foto"){
+        const image=node("img","");
+        image.alt=item.titulo;
+        image.dataset.item=item.id;
+        card.prepend(image);
+        previewObserver.observe(image);
+        if(Number(item.principal)){
+          card.append(node("strong","Foto principal"));
+          loadPhoto(el("coverPhoto"),item.id,request);
+        }else card.append(action("Usar como foto principal",async()=>{
+          await api("/"+id+"/capa",{...json({item:item.id}),method:"PUT"});
+          if(el("projects").value===id)await entries();
+        }));
+      }
       card.append(action("Nova versão",()=>{
         const form=el("add");form.reset();form.parentElement.open=true;
         form.elements.anterior.value=item.id;form.elements.nome.value=item.titulo;form.elements.nota.value=item.nota||"";
@@ -156,10 +223,10 @@
           await api("/"+id+"/mover",json({raiz:item.raiz,destino:select.value}));await entries();
         }));card.append(more);
       }
-      el(item.categoria==="Foto"?"photos":"entries").append(card);
+      el(item.categoria==="Foto"?"gallery":"entries").append(card);
     }
     if(!el("entries").children.length)el("entries").textContent="Nenhum documento ou anotação.";
-    if(!el("photos").children.length)el("photos").textContent="Para incluir uma imagem, selecione Foto em Adicionar arquivo ou anotação.";
+    if(!el("gallery").children.length)el("gallery").textContent="Nenhuma foto neste projeto.";
   }
   el("add").onreset=()=>{el("editing").textContent="";el("add").elements.arquivo.required=false;};
   el("info").onsubmit=run(async()=>{
@@ -171,7 +238,7 @@
     if(selected) el("projects").value=selected;
     el("projectDetail").hidden=!rows.length;
     if(rows.length)await entries(true);
-    else{revision++;cards();el("cards").textContent="Nenhum projeto cadastrado.";for(const field of ["entries","photos","history","description","folder","meta"])el(field).replaceChildren();}
+    else{revision++;cards();el("cards").textContent="Nenhum projeto cadastrado.";for(const field of ["entries","gallery","history","description","folder","meta"])el(field).replaceChildren();}
 
   }
   el("unlock").onsubmit=run(async()=>{

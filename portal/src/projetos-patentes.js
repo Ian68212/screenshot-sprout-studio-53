@@ -19,6 +19,7 @@ async function schema() {
     "CREATE TABLE IF NOT EXISTS pp_itens (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, projeto INT UNSIGNED NOT NULL, nome VARCHAR(255) NOT NULL, nota TEXT, arquivo BOOLEAN NOT NULL, autor BIGINT NOT NULL, criado TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(projeto) REFERENCES pp_projetos(id))",
     "CREATE TABLE IF NOT EXISTS pp_partes (item INT UNSIGNED NOT NULL, ordem INT NOT NULL, dados MEDIUMBLOB NOT NULL, PRIMARY KEY(item,ordem), FOREIGN KEY(item) REFERENCES pp_itens(id))",
     "CREATE TABLE IF NOT EXISTS pp_versoes (item INT UNSIGNED PRIMARY KEY, raiz INT UNSIGNED NOT NULL, versao INT UNSIGNED NOT NULL, categoria VARCHAR(30) NOT NULL, titulo VARCHAR(255) NOT NULL, UNIQUE(raiz,versao), FOREIGN KEY(item) REFERENCES pp_itens(id))",
+    "CREATE TABLE IF NOT EXISTS pp_capas (projeto INT UNSIGNED PRIMARY KEY, raiz INT UNSIGNED NOT NULL, FOREIGN KEY(projeto) REFERENCES pp_projetos(id) ON DELETE CASCADE)",
     "CREATE TABLE IF NOT EXISTS pp_eventos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, projeto INT UNSIGNED NOT NULL, item INT UNSIGNED, acao VARCHAR(40) NOT NULL, detalhe TEXT NOT NULL, pessoa VARCHAR(255) NOT NULL, usuario BIGINT NOT NULL, data TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3), INDEX(projeto,id), FOREIGN KEY(projeto) REFERENCES pp_projetos(id))",
     "CREATE TABLE IF NOT EXISTS pp_inicializacao (id INT PRIMARY KEY)"
   ]) await q(sql);
@@ -117,10 +118,23 @@ function evento(run,req,project,item,action,detail){
 }
 const view = `SELECT i.*,COALESCE(v.raiz,i.id) raiz,COALESCE(v.versao,1) versao,
   COALESCE(v.categoria,IF(i.arquivo,'Documento','Informação')) categoria,
-  COALESCE(v.titulo,i.nome) titulo,u.nome pessoa FROM pp_itens i
+  EXISTS(SELECT 1 FROM pp_capas c WHERE c.projeto=i.projeto AND c.raiz=COALESCE(v.raiz,i.id)) principal, COALESCE(v.titulo,i.nome) titulo,u.nome pessoa FROM pp_itens i
   LEFT JOIN pp_versoes v ON v.item=i.id LEFT JOIN usuarios u ON u.id=i.autor`;
 router.get("/:id/itens",wrap(async(req,res)=>{
   res.json(await q(view+" WHERE i.projeto=? AND NOT EXISTS(SELECT 1 FROM pp_versoes n WHERE n.raiz=COALESCE(v.raiz,i.id) AND n.versao>COALESCE(v.versao,1)) ORDER BY i.id DESC",[req.params.id]));
+}));
+router.put("/:id/capa",wrap(async(req,res)=>{
+  const updated=await transaction(async run=>{
+    const [photo]=await run(view+" WHERE i.projeto=? AND i.id=? AND i.arquivo=1 AND v.categoria='Foto' FOR UPDATE",[req.params.id,req.body.item]);
+    if(!photo)return false;
+    const [latest]=await run("SELECT item FROM pp_versoes WHERE raiz=? ORDER BY versao DESC LIMIT 1 FOR UPDATE",[photo.raiz]);
+    if(Number(latest.item)!==Number(photo.id))return false;
+    await run("INSERT INTO pp_capas(projeto,raiz) VALUES(?,?) ON DUPLICATE KEY UPDATE raiz=VALUES(raiz)",[photo.projeto,photo.raiz]);
+    await evento(run,req,photo.projeto,photo.id,"Foto principal definida",photo.titulo);
+    return true;
+  });
+  if(!updated)return res.status(409).json({erro:"A foto mudou de projeto ou versão. Atualize a galeria."});
+  res.json({ok:true});
 }));
 router.get("/item/:id/versoes",wrap(async(req,res)=>res.json(await q(view+" WHERE COALESCE(v.raiz,i.id)=? ORDER BY versao DESC",[Number(req.params.id)]))));
 router.post("/:id/visita",wrap(async(req,res)=>{
@@ -148,7 +162,7 @@ router.post("/:id/itens",upload,wrap(async(req,res)=>{
   const titulo=String(req.body.nome||nome).trim();
   const categoria=req.body.categoria||(file?"Documento":"Informação");
   if(!categories.includes(categoria)||!nome||nome.length>255||!titulo||titulo.length>255||(!file&&!nota)||file?.size===0)return res.sendStatus(400);
-  if(categoria==="Foto" && !["image/jpeg","image/png","image/webp"].includes(file?.mimetype))return res.status(400).json({erro:"Selecione uma foto JPEG, PNG ou WebP."});
+  if(categoria==="Foto" && !photoType(file?.buffer))return res.status(400).json({erro:"Selecione uma foto JPEG, PNG ou WebP."});
   const result=await transaction(async run=>{
     let raiz,versao=1;
     if(req.body.anterior){
@@ -184,6 +198,7 @@ router.post("/:id/mover",wrap(async(req,res)=>{
     const [legacy]=await run("SELECT i.id FROM pp_itens i LEFT JOIN pp_versoes v ON v.item=i.id WHERE i.id=? AND v.item IS NULL",[raiz]);
     if(legacy)await run(`INSERT INTO pp_eventos(projeto,item,acao,detalhe,pessoa,usuario,data)
       SELECT i.projeto,i.id,'Item salvo',i.nome,COALESCE(u.nome,'Colaborador'),i.autor,i.criado FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM pp_eventos e WHERE e.item=i.id AND e.acao='Item salvo')`,[raiz]);
+    await run("DELETE FROM pp_capas WHERE projeto=? AND raiz=?",[req.params.id,raiz]);
     await run("UPDATE pp_itens SET projeto=? WHERE id=? OR id IN(SELECT item FROM pp_versoes WHERE raiz=?)",[destino,raiz,raiz]);
     const detail=root.nome+" · "+from.nome+" → "+to.nome;
     for(const project of [req.params.id,destino])await evento(run,req,project,raiz,"Item remanejado",detail);
@@ -191,6 +206,17 @@ router.post("/:id/mover",wrap(async(req,res)=>{
   });
   if(!moved)return res.sendStatus(409);
   res.json({ok:true});
+}));
+function photoType(data){
+  if(data?.subarray(0,8).toString("hex")==="89504e470d0a1a0a")return "image/png";
+  if(data?.subarray(0,3).toString("hex")==="ffd8ff")return "image/jpeg";
+  if(data?.toString("ascii",0,4)==="RIFF" && data.toString("ascii",8,12)==="WEBP")return "image/webp";
+}
+router.get("/foto/:id",wrap(async(req,res)=>{
+  const parts=await q("SELECT p.dados FROM pp_partes p JOIN pp_versoes v ON v.item=p.item WHERE p.item=? AND v.categoria='Foto' ORDER BY p.ordem",[req.params.id]);
+  const type=photoType(parts[0]?.dados);
+  if(!type)return res.sendStatus(404);
+  res.type(type).send(Buffer.concat(parts.map(p=>p.dados)));
 }));
 router.get("/arquivo/:id",wrap(async(req,res)=>{
   const [file]=await q("SELECT nome,projeto FROM pp_itens WHERE id=? AND arquivo=1",[req.params.id]);
