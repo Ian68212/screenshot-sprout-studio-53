@@ -545,14 +545,7 @@
     if (!summary && !await refreshSummary()) { root.textContent = "Central de Pedidos indisponível."; return; }
     if (!root.isConnected) return;
     const p = summary.permissions;
-    root.innerHTML = `<header class="cp-hero">
-        <div class="cp-hero-brand">
-          <img class="cp-brand-logo" src="/colaborador/assets/central-pedidos-rodrinoxpro.webp" width="320" height="320" alt="Rodrinoxpro">
-          <img class="cp-brand-wheel" src="/colaborador/assets/central-pedidos-rodrinoxpro.webp" width="320" height="320" alt="" aria-hidden="true">
-          <span class="cp-brand-ticks" aria-hidden="true"></span><span class="cp-brand-ring" aria-hidden="true"></span>
-          <span class="cp-brand-orbit" aria-hidden="true"></span>
-        </div><h2>Central de Pedidos</h2>
-      </header><div class="cp-indicators">
+    root.innerHTML = `<header><iframe sandbox tabindex="-1" title="Central de Pedidos" src="/colaborador/assets/central-de-pedidos-motion.html" style="display:block;width:100%;height:114px;border:0"></iframe></header><div class="cp-indicators">
         <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
         <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>
       </div>
