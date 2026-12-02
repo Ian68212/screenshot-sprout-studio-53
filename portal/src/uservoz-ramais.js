@@ -196,15 +196,11 @@ function configuracaoDiscadorFixo(ramal, url = webphoneDoRamal(ramal)) {
   return { login: ramal.usuario_sip, dominio: DOMINIO_SIP, servidor: SERVIDOR_SIP };
 }
 
-function podeUsarDiscadorFixo(req, teste = true) {
-  return process.env.USERVOZ_DISCADOR_FIXO === "1" ||
-    (req.usuario.perfil === "admin" && teste);
-}
 
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
   const url = webphoneDoRamal(ramal);
-  const discadorFixo = podeUsarDiscadorFixo(req, req.query.discador === "fixo") ? configuracaoDiscadorFixo(ramal, url) : null;
+  const discadorFixo = (req.query.discador === "fixo" || process.env.USERVOZ_DISCADOR_FIXO === "1") ? configuracaoDiscadorFixo(ramal, url) : null;
   if (ramal) await ensureProfilePhotoSchema();
   const ramais = ramal ? await q(
     `SELECT ${discadorFixo ? "r.usuario_sip AS identificadorSip, " : ""}r.numero, u.nome, u.foto_url, c.nome AS cargo
@@ -230,7 +226,6 @@ export const limitarAssinaturaSip = rateLimit({
 
 export async function assinarMeuRamal(req, res) {
   res.set("Cache-Control", "no-store");
-  if (!podeUsarDiscadorFixo(req)) return res.sendStatus(404);
   const ramal = await ramalAtivo(req.usuario.id);
   if (!configuracaoDiscadorFixo(ramal)) return res.sendStatus(404);
   const senha = lerCredencial(ramal.senha_sip_cifrada, chaveTelefonia(), [ramal.numero, ramal.usuario_sip]);
