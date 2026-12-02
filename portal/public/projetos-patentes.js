@@ -62,11 +62,36 @@
   });
   el("deleteProject").onclick=run(async()=>{
     const selected=el("projects").selectedOptions[0];
-    if(!selected||!confirm("Excluir definitivamente o projeto “"+selected.text+"”, com seus arquivos, fotos, versões e histórico?"))return;
-    await api("/"+selected.value,{...json({nome:selected.text}),method:"DELETE"});
-    el("ppSearch").value="";await projects();el("msg").textContent="Projeto excluído.";
+    if(!selected||!confirm("Mover o projeto “"+selected.text+"” para Projetos excluídos? Todos os arquivos, fotos, versões e histórico ficarão guardados."))return;
+    await api("/"+selected.value+"/arquivar",json({nome:selected.text}));
+    el("ppSearch").value="";await projects();if(!el("trashPanel").hidden)await refreshTrash();el("msg").textContent="Projeto movido para Projetos excluídos.";
+  });
+  async function refreshTrash(){
+    const rows=await api("/lixeira");
+    const list=el("trashList");
+    list.replaceChildren();
+    for(const project of rows){
+      const row=node("article","");
+      row.append(node("strong",project.nome),node("p",date(project.data)+" · "+project.pessoa));
+      row.append(action("Restaurar projeto",async()=>{
+        await api("/"+project.id+"/restaurar",json({nome:project.nome}));
+        el("ppSearch").value="";
+        await projects(project.id);
+        await refreshTrash();
+        el("msg").textContent="Projeto restaurado: "+project.nome;
+      }));
+      list.append(row);
+    }
+    if(!rows.length)list.textContent="Nenhum projeto na lixeira.";
+  }
+  el("trashButton").onclick=run(async()=>{
+    const panel=el("trashPanel");
+    if(panel.hidden)await refreshTrash();
+    panel.hidden=!panel.hidden;
+    el("trashButton").setAttribute("aria-expanded",String(!panel.hidden));
   });
   function lock() {
+    el("trashPanel").hidden=true;el("trashButton").hidden=true;el("trashButton").setAttribute("aria-expanded","false");el("trashList").replaceChildren();
     clearPhotos();
     el("renameForm").reset();el("renameForm").hidden=true;el("deleteProject").hidden=true;
     el("cards").replaceChildren();el("ppSearch").value="";el("newForm").hidden=true;el("projectCode").textContent="";
@@ -242,7 +267,7 @@
 
   }
   el("unlock").onsubmit=run(async()=>{
-    const access=await api("/abrir",json({senha:el("unlock").elements.senha.value}));token=access.token;el("deleteProject").hidden=!access.podeExcluir;
+    const access=await api("/abrir",json({senha:el("unlock").elements.senha.value}));token=access.token;el("deleteProject").hidden=!access.podeExcluir;el("trashButton").hidden=!access.podeExcluir;
     el("unlock").reset();el("gate").hidden=true;el("vault").hidden=false;
     async function carregar(){
       try{await projects(el("projects").value);el("msg").replaceChildren();}
