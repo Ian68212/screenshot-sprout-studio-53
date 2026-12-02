@@ -287,6 +287,7 @@ export async function consultarMeuRamal(req, res) {
      WHERE r.ativo = 1 AND u.ativo = 1
      ORDER BY u.nome, r.numero`,
   ) : [];
+  if (/Android/i.test(req.get("User-Agent") || "")) console.info("[telefonia] disponibilidade", JSON.stringify({ ramalVinculado: Boolean(ramal), webphoneDisponivel: Boolean(url), discadorFixo: Boolean(discadorFixo), consultaFixo: req.query.discador === "fixo" }));
   res.set("Cache-Control", "no-store").json({
     ramal: ramal?.numero ?? null,
     consultaChamadas: Boolean(ramal && (chaveFluxo() || process.env.USERVOZ_API_TOKEN)),
