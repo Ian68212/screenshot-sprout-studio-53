@@ -1,6 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { exigir } from "./auth.js";
 import { auditar, q, transaction } from "./db.js";
@@ -23,6 +23,10 @@ function prepararTabela() {
       link_webphone_cifrado TEXT,
       ativo TINYINT NOT NULL DEFAULT 0
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await q(`CREATE TABLE IF NOT EXISTS uservoz_toques (
+      destino VARCHAR(16) NOT NULL, origem VARCHAR(16) NOT NULL,
+      inicio DATETIME(3) NOT NULL, PRIMARY KEY (destino, origem)
+    ) ENGINE=InnoDB`);
     const colunas = await q("SHOW COLUMNS FROM uservoz_ramais LIKE 'link_webphone_cifrado'");
     if (!colunas.length) {
       try {
@@ -218,10 +222,41 @@ function chamadasOnline() {
   }
   return consultaCentral;
 }
+function chaveFluxo() {
+  const token = process.env.USERVOZ_WEBHOOK_TOKEN || "";
+  return token.length >= 32 ? token : "";
+}
+
+export async function receberEventoRamal(req, res) {
+  const chave = Buffer.from(chaveFluxo());
+  const recebido = Buffer.from(req.get("Authorization")?.replace(/^Bearer /, "") || "");
+  if (!chave.length || recebido.length !== chave.length || !timingSafeEqual(chave, recebido)) return res.sendStatus(403);
+  const { evento, origem, destino } = req.body || {};
+  if (!["tocando", "atendida", "encerrada"].includes(evento) ||
+      ![origem, destino].every(v => typeof v === "string" && /^[a-z0-9_.-]{1,100}$/i.test(v))) return res.sendStatus(400);
+  await prepararTabela();
+  const ramais = await q("SELECT numero, usuario_sip FROM uservoz_ramais WHERE ativo=1 AND (numero IN (?,?) OR usuario_sip IN (?,?))",
+    [origem, destino, origem, destino]);
+  const numero = id => ramais.find(r => String(r.numero) === id || r.usuario_sip === id)?.numero;
+  const de = numero(origem), para = numero(destino);
+  if (de && para && de !== para) {
+    if (evento === "tocando") {
+      await q("INSERT INTO uservoz_toques (destino,origem,inicio) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE inicio=UTC_TIMESTAMP(3)", [para,de]);
+    } else {
+      await q("DELETE FROM uservoz_toques WHERE destino=? AND origem=?", [para,de]);
+    }
+  }
+  return res.sendStatus(204);
+}
+
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
   if (req.query.consulta === "chamada") {
     res.set("Cache-Control", "no-store");
+    if (ramal && chaveFluxo()) {
+      const [toque] = await q("SELECT origem FROM uservoz_toques WHERE destino=? AND inicio > UTC_TIMESTAMP(3) - INTERVAL 60 SECOND ORDER BY inicio DESC LIMIT 1", [ramal.numero]);
+      return res.json({ origem: toque?.origem ?? null });
+    }
     if (!ramal || !process.env.USERVOZ_API_TOKEN) return res.sendStatus(503);
     try {
       const chamadas = await chamadasOnline();
@@ -246,7 +281,7 @@ export async function consultarMeuRamal(req, res) {
   ) : [];
   res.set("Cache-Control", "no-store").json({
     ramal: ramal?.numero ?? null,
-    consultaChamadas: Boolean(ramal && process.env.USERVOZ_API_TOKEN),
+    consultaChamadas: Boolean(ramal && (chaveFluxo() || process.env.USERVOZ_API_TOKEN)),
     webphoneDisponivel: Boolean(url),
     webphoneOrigem: url?.origin ?? null,
     discadorFixo,

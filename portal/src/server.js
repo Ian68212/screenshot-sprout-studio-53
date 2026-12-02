@@ -18,7 +18,7 @@ import { googleDriveRouter } from "./google-drive-oauth.js";
 import { uploadDriveFile, readDriveFile, deleteDriveFile } from "./drive-storage.js";
 import chatInternoRouter from "./chat-interno.js";
 import pushNotificacoesRouter from "./push-notificacoes.js";
-import uservozRamaisRouter, { abrirMeuWebphone, assinarMeuRamal, consultarMeuRamal, limitarAssinaturaSip } from "./uservoz-ramais.js";
+import uservozRamaisRouter, { abrirMeuWebphone, assinarMeuRamal, consultarMeuRamal, receberEventoRamal, limitarAssinaturaSip } from "./uservoz-ramais.js";
 import { SERVIDOR_SIP } from "./uservoz-sip.js";
 import gestaoArquivosRouter from "./gestao-arquivos.js";
 import { accessProfilesRouter } from "./access-profiles.js";
@@ -249,6 +249,7 @@ if (publicDir) {
 } else {
   r.get("/", (_req, res) => res.status(500).type("text/plain").send("Portal: arquivos da interface não encontrados no servidor."));
 }
+r.post("/api/telefonia/evento", wrap(receberEventoRamal));
 r.use(wrap(carregarUsuario));
 r.use((req, res, next) => {
   const permitidas = ["/api/eu", "/api/login", "/api/logout", "/api/senha"];
