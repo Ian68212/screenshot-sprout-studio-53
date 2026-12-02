@@ -38,7 +38,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    ordem_servico_enviada: "Ordem de serviço confirmada no Bling",
+    ordem_servico_enviada: "Ordem de serviço confirmada no ERP",
     encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const show = value => escape(value ?? "—");
@@ -291,7 +291,7 @@
     const data = typeof event.detalhe === "string" ? JSON.parse(event.detalhe) : event.detalhe;
     if (data.texto) return data.texto;
     if (event.acao === "ordem_servico_enviada") {
-      return [data.numero ? "OS #" + data.numero : "ID Bling " + data.referencia, data.op && "OP #" + data.op].filter(Boolean).join(" · ");
+      return [data.numero ? "OS #" + data.numero : "ID do registro " + data.referencia, data.op && "OP #" + data.op].filter(Boolean).join(" · ");
     }
     if (event.acao === "pedido_alterado") {
       const keys = { status:"Status", tipo:"Classificação", prazo:"Prazo", responsavel_id:"Responsável", arquivado:"Arquivado" };
@@ -333,18 +333,18 @@
     <h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
-      <strong>${icon("check")} Ordem de serviço confirmada no Bling</strong>
-      <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID Bling " + show(ordemServico.bling_id)}</p>
+      <strong>${icon("check")} Ordem de serviço confirmada no ERP</strong>
+      <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID do registro " + show(ordemServico.bling_id)}</p>
       ${geMenu && !geMenu.hidden ? '<button type="button" data-command="open-os">Abrir na Gestão Empresarial</button>' : ""}
-    </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no Bling</strong>
+    </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no ERP</strong>
       <p>Consulte o envio antes de tentar criar outra ordem de serviço para este pedido.</p>
-      ${p.enviarOS ? '<button type="button" data-command="verify-os">Verificar no Bling</button>' : ""}</div>` : ""}
+      ${p.enviarOS ? '<button type="button" data-command="verify-os">Verificar envio</button>' : ""}</div>` : ""}
     ${p.status && !ordemServico ? `<form data-operation="status" class="cp-form">
       ${select("status", "Status operacional", statusOptions, pedido.status)}
       ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
       <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
       ${podeEnviar ? `<div class="cp-transfer" data-transfer hidden>
-        <strong>${icon("forward")} Envio ao Bling</strong>
+        <strong>${icon("forward")} Envio ao ERP</strong>
         <p>${op ? `A OS será criada com a referência da OP #${show(op.referencia)} para o CNPJ ${show(pedido.cnpj)}.`
           : `A OS será solicitada para o CNPJ ${show(pedido.cnpj)}. O encaminhamento ao PCP ficará registrado no histórico.`}</p>
         <label data-customer-name hidden>Razão social da unidade<input name="razaoSocial" maxlength="250" autocomplete="organization" disabled></label>

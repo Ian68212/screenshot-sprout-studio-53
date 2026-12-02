@@ -376,7 +376,7 @@ router.post("/pedidos/:id/ordem-servico", handle(async (req, res) => {
   if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
   if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) fail(403, "Origem do envio inválida.");
   const permissions = await serviceOrderAccess(req);
-  if (!permissions) fail(403, "Envio ao Bling disponível no painel oficial para colaboradores autorizados.");
+  if (!permissions) fail(403, "Envio ao ERP disponível no painel oficial para colaboradores autorizados.");
   const { tipo = null, prazo = null, razaoSocial = "" } = req.body || {};
   if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
   if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");

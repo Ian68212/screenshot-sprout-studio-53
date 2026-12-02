@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isBlingDate, isBlingId } from "./bling-finance.js";
+import { normalizeServiceValue, orderValues, serviceTotals } from "./bling-service-order-values.js";
 
 const dateRanges = ["data", "dataPrevista", "dataConclusao", "dataSaida", "dataGarantia"];
 const dates = ["data", "dataPrevista", "dataConclusao", "dataSaida"];
@@ -8,9 +9,8 @@ const textFields = ["equipamento", "numeroSerieEquipamento", "descricaoProblema"
   "observacoesServico", "observacoesInternas", "garantia", "tecnico"];
 const numbers = ["diasGarantia"];
 const flags = ["orcar", "orcado"];
-const editable = new Set([...dates, ...times, ...textFields, ...numbers, ...flags]);
-const orderFields = ["numero", ...editable, "desconto", "valorFrete", "totalPecas", "totalServicos",
-  "total", "tecnicos", "loja", "contato", "vendedor", "categoria", "servicos", "pecas", "parcelas"];
+const editable = new Set([...dates, ...times, ...textFields, ...numbers, ...flags, ...orderValues]);
+const orderFields = ["numero", ...editable, "totalPecas", "totalServicos", "total"];
 const marker = /^Rodrinoxpro CP [a-f0-9-]{36}$/i;
 const officialOrigin = req => req.is("application/json") && req.get("origin") === "https://rodrinoxpro.com.br";
 const path = "ordens/servico";
@@ -43,6 +43,13 @@ export function serviceOrderUpdate(order, changes) {
   if (!fields.length || fields.some(key => !editable.has(key))) return null;
   const body = Object.fromEntries(orderFields.filter(key => Object.hasOwn(order, key)).map(key => [key, order[key]]));
   for (const [key, value] of Object.entries(changes)) {
+    if (orderValues.has(key)) {
+      const normalized = normalizeServiceValue(key, value);
+      if (normalized === undefined) return null;
+      if (normalized === null) delete body[key];
+      else body[key] = normalized;
+      continue;
+    }
     if (dates.includes(key) && value !== "" && !isBlingDate(value)) return null;
     if (times.includes(key) && (typeof value !== "string" || (value && !/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value)))) return null;
     if (textFields.includes(key) && (typeof value !== "string" || value.length > 16000)) return null;
@@ -56,7 +63,7 @@ export function serviceOrderUpdate(order, changes) {
     const content = changes.observacoesInternas.split(/\r?\n/).filter(line => !marker.test(line));
     body.observacoesInternas = [...technical, ...content].join("\n");
   }
-  return body;
+  return serviceTotals(body, fields) ? body : null;
 }
 
 function remoteError(res, response, operation) {
@@ -64,19 +71,20 @@ function remoteError(res, response, operation) {
   const retry = response?.headers.get("Retry-After");
   if (status === 429 && retry) res.set("Retry-After", retry);
   const message = {
-    400: "O Bling recusou os dados enviados. Revise os campos da ordem.",
-    403: "O aplicativo do Bling precisa de permissão para esta operação.",
-    404: "O registro solicitado não foi encontrado no Bling.",
-    429: "O Bling pediu uma pausa entre consultas. Tente novamente em instantes.",
+    400: "O ERP recusou os dados enviados. Revise os campos da ordem.",
+    403: "A integração precisa de permissão para esta operação.",
+    404: "O registro solicitado não foi encontrado.",
+    429: "O ERP pediu uma pausa entre consultas. Tente novamente em instantes.",
   }[status] ?? (operation === "write"
-    ? "O Bling não confirmou a gravação. Consulte a ordem antes de tentar novamente."
-    : "Não foi possível consultar o Bling.");
+    ? "A gravação não foi confirmada. Consulte a ordem antes de tentar novamente."
+    : "Não foi possível consultar o ERP.");
   return res.status([400,403,404,429].includes(status) ? status : 502).json({ erro: message, statusBling: status });
 }
 
-export function mountServiceOrders(router, { guard, request, lock, audit, invalidate, configured, readStored, saveStored }) {
+export function mountServiceOrders(router, { guard, request, lock, audit, invalidate, configured, readStored, saveStored, q }) {
   const view = "bling.vendas.ver";
   const edit = "bling.vendas.editar_os";
+  const create = "bling.vendas.criar_os";
   let statusRequest;
   const statusKey = "service-orders:statuses";
 
@@ -101,7 +109,7 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
   }
 
   async function loadOrder(req, res) {
-    if (!configured()) { res.status(503).json({ erro: "Configure a conexão com o Bling." }); return null; }
+    if (!configured()) { res.status(503).json({ erro: "Configure a integração do ERP." }); return null; }
     if (!isBlingId(req.params.id)) { res.sendStatus(400); return null; }
     const upstream = await request(path + "/" + req.params.id).catch(() => null);
     if (!upstream?.ok) {
@@ -111,7 +119,7 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
     }
     const order = (await upstream.json())?.data;
     if (String(order?.id) !== req.params.id || !isBlingId(order?.contato?.id)) {
-      res.status(502).json({ erro: "O Bling retornou uma ficha incompleta. Abra a ordem diretamente no Bling." });
+      res.status(502).json({ erro: "O ERP retornou uma ficha incompleta. Atualize a consulta." });
       return null;
     }
     return order;
@@ -123,11 +131,77 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
     if (!response?.ok) return remoteError(res, response, "write");
     const outcomes = await Promise.allSettled([invalidate(), audit(req.usuario.id, "ordensServico", req.params.id, method, fields)]);
     res.json({ ok: true, aviso: outcomes.some(outcome => outcome.status === "rejected")
-      ? "Gravação confirmada no Bling. A atualização da consulta ou da auditoria está pendente." : undefined });
+      ? "Gravação confirmada. A atualização da consulta ou da auditoria está pendente." : undefined });
   }
 
+  let requestsTable;
+  const ensureRequests = () => requestsTable ??= q(`CREATE TABLE IF NOT EXISTS rp_os_criacoes (
+    request_id CHAR(36) PRIMARY KEY, usuario_id BIGINT UNSIGNED NOT NULL, revisao CHAR(64) NOT NULL,
+    ordem_id VARCHAR(18) NULL
+  ) ENGINE=InnoDB`).catch(error => { requestsTable = undefined; throw error; });
+
+  router.post("/ordens-servico", ...guard(create, async (req, res) => {
+    if (!officialOrigin(req)) return res.sendStatus(403);
+    if (!configured()) return res.status(503).json({ erro: "Configure a integração do ERP." });
+    const { requestId, dados } = req.body ?? {};
+    if (typeof requestId !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId)) return res.sendStatus(400);
+    const body = serviceOrderUpdate({ contato: dados?.contato }, dados);
+    if (!body) return res.status(400).json({ erro: "Confira o cliente, os itens e o total das parcelas." });
+    const revision = version(body);
+    await ensureRequests();
+    await lock("os/criar/" + requestId, async () => {
+      const [saved] = await q("SELECT usuario_id,revisao,ordem_id FROM rp_os_criacoes WHERE request_id=?", [requestId]);
+      if (saved) {
+        if (String(saved.usuario_id) !== String(req.usuario.id)) return res.sendStatus(404);
+        if (saved.ordem_id && saved.revisao === revision) return res.json({ id: saved.ordem_id });
+        return res.status(409).json({ pendente: true, erro: "O envio já foi registrado. Confira a lista de ordens antes de criar outra." });
+      }
+      await q("INSERT INTO rp_os_criacoes (request_id,usuario_id,revisao) VALUES (?,?,?)", [requestId, req.usuario.id, revision]);
+      const result = await request(path, { method: "POST", body }).catch(() => null);
+      if (result && [400,401,403,404,405,422,429].includes(result.status)) {
+        await result.body?.cancel().catch(() => {});
+        await q("DELETE FROM rp_os_criacoes WHERE request_id=?", [requestId]);
+        return remoteError(res, result, "write");
+      }
+      const data = await result?.json().catch(() => null);
+      if (!result?.ok || !isBlingId(data?.data?.id)) {
+        return res.status(502).json({ pendente: true, erro: "Envio sem confirmação. Confira se a ordem apareceu na lista." });
+      }
+      const id = String(data.data.id);
+      await q("UPDATE rp_os_criacoes SET ordem_id=? WHERE request_id=?", [id, requestId]);
+      await Promise.allSettled([invalidate(), audit(req.usuario.id, "ordensServico", id, "POST", Object.keys(body))]);
+      res.status(201).json({ id });
+    }, res);
+  }));
+
+  router.get("/ordens-servico/referencias/:tipo", ...guard(view, async (req, res) => {
+    if (!configured()) return res.status(503).json({ erro: "Configure a integração do ERP." });
+    const term = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const type = req.params.tipo;
+    const products = ["peca","servico"].includes(type);
+    const params = new URLSearchParams({ pagina: "1", limite: "20" });
+    const lookups = { contato: ["contatos", "pesquisa"], vendedor: ["vendedores", "nomeContato"], pagamento: ["formas-pagamentos", "descricao"] };
+    if (products) {
+      if (term.length < 2 || term.length > 100) return res.sendStatus(400);
+      params.set("tipo", type === "peca" ? "P" : "S");
+      params.set(req.query.codigo === "1" ? "codigos[]" : "nome", term);
+    } else if (!Object.hasOwn(lookups, type) || term.length < 2 || term.length > 100) return res.sendStatus(400);
+    else params.set(lookups[type][1], term);
+    const result = await request((products ? "produtos" : lookups[type][0]) + "?" + params).catch(() => null);
+    if (!result?.ok) {
+      await result?.body?.cancel().catch(() => {});
+      return remoteError(res, result, "read");
+    }
+    const { data } = await result.json();
+    const rows = Array.isArray(data) ? data : data?.id ? [data] : [];
+    res.json({ data: rows.filter(row => isBlingId(row.id) && !["I", "E"].includes(row.situacao)).map(row => ({
+      id: String(row.id), nome: row.nome || row.contato?.nome || row.descricao || "Cadastro " + row.id,
+      ...(products ? { codigo: row.codigo, unidade: row.unidade, preco: row.preco } : {}),
+    })) });
+  }));
+
   router.get("/ordens-servico/situacoes", ...guard(view, async (_req, res) => {
-    if (!configured()) return res.status(503).json({ erro: "Configure a conexão com o Bling." });
+    if (!configured()) return res.status(503).json({ erro: "Configure a integração do ERP." });
     const result = await listStatuses();
     if (result.error) return remoteError(res, result.error, "read");
     res.json({ data: result.data });
@@ -144,16 +218,16 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
     await lock("ordem-servico/" + req.params.id, async () => {
       const order = await loadOrder(req, res);
       if (!order) return;
-      if (version(order) !== req.body.versao) return res.status(409).json({ erro: "A ordem mudou no Bling. Reabra a ficha antes de alterar." });
+      if (version(order) !== req.body.versao) return res.status(409).json({ erro: "A ordem mudou desde a consulta. Reabra a ficha antes de alterar." });
       const body = serviceOrderUpdate(order, req.body.dados);
-      if (!body) return res.status(400).json({ erro: "Revise os dados editáveis da ordem." });
+      if (!body) return res.status(400).json({ erro: "Revise os dados da ordem e confira se a soma das parcelas corresponde ao total." });
       await complete(req, res, path + "/" + req.params.id, "PUT", Object.keys(req.body.dados), body);
     }, res);
   }));
 
   router.patch("/ordens-servico/:id/situacao", ...guard(edit, async (req, res) => {
     if (!officialOrigin(req)) return res.sendStatus(403);
-    if (!configured()) return res.status(503).json({ erro: "Configure a conexão com o Bling." });
+    if (!configured()) return res.status(503).json({ erro: "Configure a integração do ERP." });
     const { situacao } = req.body ?? {};
     if (!isBlingId(req.params.id) || !isBlingId(situacao)) return res.sendStatus(400);
     const result = await listStatuses();

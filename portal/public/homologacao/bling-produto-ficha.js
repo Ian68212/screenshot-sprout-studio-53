@@ -297,7 +297,7 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
 
     side.append(node("h5", "Dados do cadastro"));
     facts(side, [["Situação", statusLabels[product.situacao] ?? (creating ? "Novo cadastro" : "—")],
-      ["ID no Bling", product.id], ["Categoria", product.categoria?.descricao || product.categoria?.id || null]]);
+      ["ID no ERP", product.id], ["Categoria", product.categoria?.descricao || product.categoria?.id || null]]);
     if (!editable) side.append(node("p", "Consulta do cadastro."));
     body.append(main, side);
     form.append(body);
@@ -317,7 +317,7 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
         stock = data.find(row => String(row.produto?.id) === id);
       }
       balances.replaceChildren();
-      if (!stock) return balances.append(node("p", "Nenhum saldo retornado pelo Bling."));
+      if (!stock) return balances.append(node("p", "Nenhum saldo retornado pelo ERP."));
       facts(balances, [["Saldo físico", stock.saldoFisicoTotal], ["Saldo disponível", stock.saldoVirtualTotal]]);
       if (stock.depositos?.length) {
         const deposits = node("div");
@@ -373,7 +373,7 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
   async function load() {
     if (creating) return draw({});
     if (String(initial?.id) === id) return draw(initial);
-    note.textContent = "Consultando produto no Bling…";
+    note.textContent = "Consultando produto no ERP…";
     try {
       const { data } = await request("catalogo/produtos/" + id + "/ficha");
       if (!sheet.isConnected) return;
@@ -395,12 +395,12 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
       return;
     }
     sending = save.disabled = back.disabled = cancel.disabled = true;
-    note.textContent = "Salvando produto no Bling…";
+    note.textContent = "Salvando produto no ERP…";
     const bodyFields = [...fields.values()].map(({ input }) => input).filter(input => !input.disabled);
     bodyFields.forEach(input => { input.disabled = true; });
     try {
       const result = await request(creating ? "produtos" : "produtos/" + id, { method: creating ? "POST" : "PATCH", body });
-      if (sheet.isConnected) close(result.warning || "Produto salvo no Bling.", id || result.id);
+      if (sheet.isConnected) close(result.warning || "Produto salvo no ERP.", id || result.id);
     } catch (error) {
       note.textContent = error.message;
       note.scrollIntoView({ block: "nearest" });

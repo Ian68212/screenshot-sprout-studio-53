@@ -1,7 +1,6 @@
-import { showProductSheet } from "./bling-produto-ficha.js?v=erp-catalogo-sincronizado-20261201";
+import { showProductSheet } from "./bling-produto-ficha.js?v=erp-interno-20261202";
 
 const endpoint = "catalogo/produtos";
-const bling = "https://bling.com.br/produtos.php#list";
 const reais = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const states = { A: "Ativo", I: "Inativo", E: "Excluído" };
 const formats = { E: "Composição", V: "Com variações" };
@@ -35,9 +34,6 @@ function label(name, control) {
   const result = element("label", name);
   result.append(control);
   return result;
-}
-function external(name, href = bling) {
-  return element("a", name, { href, target: "_blank", rel: "noopener noreferrer" });
 }
 function numericText(format, value) {
   return typeof value === "number" ? format.format(value) : "—";
@@ -84,11 +80,10 @@ export function mountProducts(root, { request, can, dialog }) {
   const notice = element("div", null, { className: "ge-products-notice" });
   const noticeTitle = element("strong", "Aviso de atualização de estoque por NF-e");
   const noticeCopy = element("div");
-  noticeCopy.append(noticeTitle, element("p", "Importe o XML de uma nota fiscal de entrada no Bling para registrar a entrada de produtos."));
+  noticeCopy.append(noticeTitle, element("p", "Os produtos recebidos são atualizados pelos registros de entrada do ERP."));
   const noticeIcon = element("span", "i", { className: "ge-products-notice-mark" });
   noticeIcon.setAttribute("aria-hidden", "true");
   notice.append(noticeIcon, noticeCopy,
-    external("Saiba mais", "https://ajuda.bling.com.br/hc/pt-br/articles/360036460513-Como-importar-o-XML-de-nota-de-entrada"),
     icon(button("", () => { notice.hidden = true; search.focus(); }), "Fechar aviso", "×"));
 
   const grid = element("div", null, { className: "ge-nfe-grid ge-products-grid" });
@@ -129,13 +124,6 @@ export function mountProducts(root, { request, can, dialog }) {
   const exportSelected = button("Exportar selecionados (CSV)", () => exportCsv([...selected.values()]));
   const printSelected = button("Imprimir etiquetas selecionadas", () => printLabels([...selected.values()]));
   const categorySelected = button("Incluir categoria para selecionados", () => changeCategory([...selected.values()]));
-  const externalActions = ["Exportar produtos multiloja", "Sincronizar estoque do sistema na loja virtual",
-    "Sincronizar preços do sistema na loja virtual"];
-  for (const name of externalActions) {
-    const link = external(name);
-    link.setAttribute("aria-label", name + " · abrir Bling em nova aba");
-    actions.append(link);
-  }
   if (can("cadastros.editar")) actions.append(categorySelected);
   actions.append(printSelected);
   const more = element("details", null, { className: "ge-nfe-more" });
@@ -264,7 +252,7 @@ export function mountProducts(root, { request, can, dialog }) {
     modal.body.append(form);
     form.onsubmit = async event => {
       event.preventDefault();
-      if (!confirm("Atualizar o preço deste produto no Bling?")) return;
+      if (!confirm("Atualizar o preço deste produto no ERP?")) return;
       save.disabled = true;
       try {
         await request("produtos/" + product.id, { method: "PATCH", body: { preco: Number(price.value) } });
@@ -290,7 +278,7 @@ export function mountProducts(root, { request, can, dialog }) {
       }
       const category = select([["", "Selecione a categoria"], ...all.map(row => [row.id, row.descricao])]);
       const apply = button("Salvar categoria", async () => {
-        if (!category.value || !confirm("Alterar a categoria de " + products.length + " produto(s) no Bling?")) return;
+        if (!category.value || !confirm("Alterar a categoria de " + products.length + " produto(s) no ERP?")) return;
         apply.disabled = modal.close.disabled = true;
         const failed = [];
         let finished = 0;
@@ -304,7 +292,7 @@ export function mountProducts(root, { request, can, dialog }) {
         apply.remove();
         modal.close.disabled = false;
         modal.note.textContent = (products.length - failed.length) + " produto(s) atualizado(s)." +
-          (failed.length ? " Confira no Bling: " + failed.join(", ") + "." : "");
+          (failed.length ? " Confira no ERP: " + failed.join(", ") + "." : "");
         load(true);
       });
       modal.dialog.addEventListener("cancel", event => { if (modal.close.disabled) event.preventDefault(); });
@@ -345,13 +333,13 @@ export function mountProducts(root, { request, can, dialog }) {
         element("dt", names.get(String(location.id)) || "Depósito " + location.id),
         element("dd", numericText(decimal, location.saldoFisico)));
       modal.note.textContent = "";
-    } catch { modal.note.textContent = "O Bling não retornou os nomes dos depósitos."; }
+    } catch { modal.note.textContent = "O ERP não retornou os nomes dos depósitos."; }
   }
 
   function unit(cell, row) {
     cell.classList.toggle("ge-product-pending", !row.unidade);
     cell.textContent = row.unidade || (row.detalhesCarregados ? "—" : "…");
-    cell.title = row.unidade ? "" : row.detalhesCarregados ? "Unidade não informada no cadastro do Bling" : "Consultando unidade";
+    cell.title = row.unidade ? "" : row.detalhesCarregados ? "Unidade não informada no cadastro do ERP" : "Consultando unidade";
   }
 
   function stockCell(cell, row) {
@@ -364,7 +352,7 @@ export function mountProducts(root, { request, can, dialog }) {
       return;
     }
     cell.textContent = !can("estoque.ver") || row.estoqueCarregado ? "—" : "…";
-    cell.title = can("estoque.ver") ? row.estoqueCarregado ? "O Bling não retornou saldo" : "Consultando saldo" : "Seu perfil não tem acesso ao estoque";
+    cell.title = can("estoque.ver") ? row.estoqueCarregado ? "O ERP não retornou saldo" : "Consultando saldo" : "Seu perfil não tem acesso ao estoque";
   }
 
   function photo(cell, product) {

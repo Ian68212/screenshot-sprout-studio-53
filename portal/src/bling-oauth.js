@@ -9,6 +9,7 @@ import { cents, compareFinanceRows, isBlingId, financeCsv, financeDueDateQuery, 
 import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-routes.js";
+import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
 import { catalogProduct, mountProductView } from "./bling-product-view.js";
@@ -498,7 +499,7 @@ blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)
    if (result.status === 429 && result.retryAfter) res.set("Retry-After", result.retryAfter);
    if (resource !== "ordensServico") return res.status(result.status===429?429:502).json({erro:"Detalhe indisponível",statusBling:result.status});
    return res.status([403,404,429].includes(result.status) ? result.status : 502)
-     .json({erro: result.status === 429 ? "O Bling pediu uma pausa entre consultas." : "Não foi possível abrir o detalhe no Bling.",
+     .json({erro: result.status === 429 ? "O ERP pediu uma pausa entre consultas." : "Não foi possível abrir a ficha.",
        statusBling: result.status});
  }
  res.json(result);
@@ -666,7 +667,12 @@ mountBlingOrders(blingRouter, {
 mountServiceOrders(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, lock: lockBlingRecord, audit: auditBlingWrite,
-  invalidate: invalidateBlingCache, configured, readStored, saveStored
+  invalidate: invalidateBlingCache, configured, readStored, saveStored, q
+});
+
+mountServiceOrderDocuments(blingRouter, {
+  guard: (permission, handler) => [guardBling(permission), wrap(handler)],
+  q, cachedDetail, lock: lockBlingRecord, audit: auditBlingWrite
 });
 
 mountBlingFinance(blingRouter, {

@@ -1,4 +1,5 @@
-const official = "https://bling.com.br/ordem.servicos.php";
+import { orderEditor } from "./ordem-servico-editor.js?v=1";
+import { mailOrder, orderComplements, printOrder } from "./ordem-servico-tools.js?v=1";
 const servicePath = "consulta/ordensServico";
 const editPath = "ordens-servico";
 const validId = id => /^[1-9]\d{0,17}$/.test(String(id ?? ""));
@@ -34,13 +35,6 @@ function button(parent, label, callback, primary = false) {
   control.type = "button";
   control.onclick = callback;
   return control;
-}
-
-function nativeLink(parent, label, fragment, primary = false) {
-  const link = element("a", label, parent, primary ? "ge-os-primary" : "ge-os-link");
-  link.href = official + "#" + fragment;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
 }
 
 function input(parent, label, type, key, value = "") {
@@ -105,7 +99,7 @@ function drawDetail(view, data, id) {
     ["Técnico", data.tecnico], ["Técnicos vinculados", Array.isArray(data.tecnicos) && data.tecnicos.join(", ") || "—"],
     ["Origem / sigla ou equipamento", data.equipamento], ["Número de série", data.numeroSerieEquipamento],
     ...dateFields.map(([key, label]) => [label, date(data[key])]),
-    ["Hora de início", data.horaInicio], ["Hora de fim", data.horaFim], ["ID no Bling", id],
+    ["Hora de início", data.horaInicio], ["Hora de fim", data.horaFim], ["ID do registro", id],
   ]);
   const diagnosis = section(view, "Diagnóstico e observações");
   const details = element("div", undefined, diagnosis, "ge-os-notes");
@@ -129,7 +123,7 @@ function drawDetail(view, data, id) {
   const billing = section(view, "Valores e pagamento");
   facts(billing, [
     ["Peças", money(data.totalPecas)], ["Serviços", money(data.totalServicos)], ["Frete", money(data.valorFrete)],
-    ["Desconto", data.desconto?.valor == null ? "—" : data.desconto.unidade === "%" ? data.desconto.valor + "%" : money(data.desconto.valor)],
+    ["Desconto", data.desconto?.valor == null ? "—" : ["%", "PERCENTUAL"].includes(data.desconto.unidade) ? data.desconto.valor + "%" : money(data.desconto.valor)],
     ["Total da ordem", money(data.total)], ["Orçar", data.orcar == null ? "—" : data.orcar ? "Sim" : "Não"],
     ["Orçado", data.orcado == null ? "—" : data.orcado ? "Sim" : "Não"],
     ["NF vinculada", validId(data.idNotaFiscal) ? data.idNotaFiscal : "—"],
@@ -179,6 +173,8 @@ function drawEdit(parent, data) {
     .filter(([key, value]) => initial[key] !== value));
 }
 
+const ui = { element, button, input, section, money, date, name };
+
 export function mountServiceOrders(view, { request, can, openId }) {
   let sequence = 0;
   let page = 1;
@@ -201,7 +197,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
         const seconds = error.retryAfter ?? "2";
         const duration = /^\d+$/.test(seconds) ? Number(seconds) * 1000 : Date.parse(seconds) - Date.now();
         if (!alive(seq) || error.status !== 429 || retry >= 2 || !Number.isFinite(duration) || duration > 10000) throw error;
-        feedback.textContent = "O Bling limitou as consultas. Tentando de novo em instantes…";
+        feedback.textContent = "O ERP pediu uma pausa entre consultas. Tentando de novo em instantes…";
         await new Promise(resolve => setTimeout(resolve, Math.max(1000, duration)));
         if (!alive(seq)) return null;
       }
@@ -227,7 +223,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
         const { data: options } = await request(editPath + "/situacoes");
         if (!alive(seq)) return;
         if (!options.length) {
-          note.textContent = "As situações da empresa estão disponíveis na ordem aberta no Bling.";
+          note.textContent = "A integração não retornou opções de situação.";
           trigger.disabled = false;
           return;
         }
@@ -246,7 +242,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
           note.textContent = "Salvando situação…";
           try {
             const { aviso } = await request(editPath + "/" + id + "/situacao", { method: "PATCH", body: { situacao: select.value } });
-            if (alive(seq)) await open(id, aviso || "Situação atualizada no Bling.");
+            if (alive(seq)) await open(id, aviso || "Situação atualizada.");
           } catch (error) {
             if (alive(seq)) note.textContent = error.message;
           } finally {
@@ -264,37 +260,48 @@ export function mountServiceOrders(view, { request, can, openId }) {
   }
 
   async function edit(id) {
+    const creation = !id;
+    if (creation) currentId = undefined;
     const seq = ++sequence;
     view.replaceChildren();
-    const actions = top("Editar ordem de serviço", "Dados operacionais");
-    button(actions, "Cancelar", () => open(id));
-    nativeLink(actions, "Abrir no Bling", "edit/" + id);
-    const feedback = element("p", "Consultando a versão atual no Bling…", view, "ge-os-feedback");
+    const actions = top(creation ? "Nova ordem de serviço" : "Editar ordem de serviço");
+    const cancel = button(actions, "Cancelar", () => creation ? showList() : open(id));
+    const feedback = element("p", creation ? "" : "Consultando a versão atual…", view, "ge-os-feedback");
     feedback.setAttribute("role", "status");
     try {
-      const { data, versao } = await request(editPath + "/" + id + "/edicao");
+      const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", dateStyle: "short" }).format(new Date());
+      const { data, versao } = creation ? { data: { data: today() } } : await request(editPath + "/" + id + "/edicao");
       if (!alive(seq)) return;
-      const card = section(view, "OS " + (data.numero || id) + " · " + name(data.contato));
-      const form = element("form", undefined, card);
-      const changes = drawEdit(form, data);
+      const form = element("form", undefined, view, "ge-os-editor");
+      const ref = orderEditor(ui, form, data, request, creation);
+      const card = section(form, "Dados operacionais");
+      const changes = drawEdit(card, data);
       const formActions = element("div", undefined, form, "ge-os-actions");
-      const save = element("button", "Salvar alterações", formActions, "ge-os-primary");
+      const save = element("button", creation ? "Criar ordem" : "Salvar alterações", formActions, "ge-os-primary");
       save.type = "submit";
       feedback.textContent = "";
+      const resultStatus = element("p", "", formActions, "ge-os-feedback");
+      resultStatus.setAttribute("role", "status");
+      let requestId;
       form.onsubmit = async event => {
         event.preventDefault();
         if (save.disabled) return;
-        const dados = changes();
-        if (!Object.keys(dados).length) { feedback.textContent = "Altere um campo para salvar."; return; }
-        save.disabled = true;
-        feedback.textContent = "Salvando a ordem no Bling…";
+        let dados;
+        try { dados = { ...changes(), ...ref() }; }
+        catch (error) { resultStatus.textContent = error.message; return; }
+        if (creation && dados.data === undefined) dados.data = data.data;
+        if (!Object.keys(dados).length) { resultStatus.textContent = "Altere um campo para salvar."; return; }
+        save.disabled = cancel.disabled = true;
+        resultStatus.textContent = "Salvando a ordem…";
         try {
-          const { aviso } = await request(editPath + "/" + id, { method: "PATCH", body: { dados, versao } });
-          if (alive(seq)) await open(id, aviso || "Ordem atualizada no Bling.");
+          if (creation) requestId ??= window.crypto.randomUUID();
+          const result = creation ? await request(editPath, { method: "POST", body: { dados, requestId } })
+            : await request(editPath + "/" + id, { method: "PATCH", body: { dados, versao } });
+          if (alive(seq)) await open(creation ? result.id : id, result.aviso || (creation ? "Ordem criada." : "Ordem atualizada."));
         } catch (error) {
-          if (alive(seq)) feedback.textContent = error.message;
+          if (alive(seq)) resultStatus.textContent = error.message;
         } finally {
-          save.disabled = false;
+          save.disabled = cancel.disabled = false;
         }
       };
     } catch (error) {
@@ -310,27 +317,33 @@ export function mountServiceOrders(view, { request, can, openId }) {
     view.replaceChildren();
     const actions = top("Ordem de serviço" + (known?.numero ? " #" + known.numero : ""), known?.contato?.nome);
     button(actions, "Voltar à lista", () => showList());
-    nativeLink(actions, "Abrir no Bling", "edit/" + id);
-    const feedback = element("p", "Consultando a ficha completa no Bling…", view, "ge-os-feedback");
+    const feedback = element("p", "Consultando a ficha completa…", view, "ge-os-feedback");
     feedback.setAttribute("role", "status");
     try {
       const result = await readDetail(id, feedback, seq);
       if (!alive(seq)) return;
       const data = result?.data;
-      if (!data || String(data.id) !== String(id)) throw Error("O Bling retornou uma ficha incompleta.");
+      if (!data || String(data.id) !== String(id)) throw Error("O ERP retornou uma ficha incompleta.");
       const header = view.querySelector("h2");
       header.textContent = "Ordem de serviço #" + (data.numero || id);
+      button(actions, "Imprimir", () => printOrder(ui, data));
+      button(actions, "Enviar por e-mail", () => mailOrder(ui, data, request));
       if (can("vendas.editar_os")) button(actions, "Editar dados", () => edit(id), true);
       feedback.textContent = notice || "";
       displayStatus(view, data, id, seq);
       drawDetail(view, data, id);
-      const other = section(view, "Anexos e operações do Bling");
-      element("p", "Abra a ordem no Bling para consultar anexos e comissões, editar itens, imprimir ou enviar por e-mail.", other);
-      nativeLink(other, "Abrir ordem no Bling", "edit/" + id);
+      const other = section(view, "Anexos e complementos");
+      const additional = element("details", undefined, other);
+      element("summary", "Anexos, comissões e campos personalizados", additional);
+      additional.ontoggle = () => {
+        if (!additional.open || additional.dataset.loaded) return;
+        additional.dataset.loaded = "true";
+        orderComplements(ui, additional, data, request, can("vendas.editar_os"));
+      };
     } catch (error) {
       if (!alive(seq)) return;
       feedback.textContent = error.status === 429
-        ? "O Bling ainda está limitando as consultas. Tente atualizar ou abra a ordem diretamente no Bling." : error.message;
+        ? "O ERP ainda está limitando as consultas. Tente atualizar em instantes." : error.message;
       button(actions, "Tentar novamente", () => open(id), true);
       if (known) facts(section(view, "Resumo da lista"), [
         ["Cliente", name(known.contato)], ["Situação", name(known.situacao)],
@@ -351,7 +364,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
       try {
         const { data } = await request(editPath + "/situacoes");
         if (!alive(seq)) return;
-        if (!data.length) { load.textContent = "Situações disponíveis no Bling"; return; }
+        if (!data.length) { load.textContent = "Situações indisponíveis"; load.disabled = false; return; }
         statusOptions(select, data, select.value);
         select.options[0].textContent = "Todas";
         load.hidden = true;
@@ -368,8 +381,8 @@ export function mountServiceOrders(view, { request, can, openId }) {
     expanded.ontoggle = () => { shownFilters = expanded.open; };
     element("summary", "Filtros avançados", expanded);
     const advanced = element("div", undefined, expanded, "ge-os-filters");
-    input(advanced, "Cliente (ID Bling)", "text", "idContato", filters.get("idContato") || "").inputMode = "numeric";
-    input(advanced, "Vendedor (ID Bling)", "text", "idVendedor", filters.get("idVendedor") || "").inputMode = "numeric";
+    input(advanced, "Cliente (código do cadastro)", "text", "idContato", filters.get("idContato") || "").inputMode = "numeric";
+    input(advanced, "Vendedor (código do cadastro)", "text", "idVendedor", filters.get("idVendedor") || "").inputMode = "numeric";
     for (const [key, label] of [...dateFields, ["dataGarantia", "Garantia"]]) {
       for (const [suffix, cover] of [["Inicial", "de"], ["Final", "até"]]) {
         const filter = key + suffix;
@@ -388,8 +401,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
     view.replaceChildren();
     const actions = top("Ordens de serviço");
     button(actions, "Atualizar", () => showList(true));
-    nativeLink(actions, "Abrir lista no Bling", "list");
-    if (can("vendas.criar_os")) nativeLink(actions, "Incluir ordem no Bling", "add", true);
+    if (can("vendas.criar_os")) button(actions, "Nova ordem", () => edit(), true);
     const controls = element("form", undefined, view, "ge-os-card");
     drawFilters(controls, showList, seq);
     controls.onsubmit = event => {
@@ -423,7 +435,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
       button(paging, "Anterior", () => { page--; showList(); }).disabled = page <= 1;
       button(paging, "Próxima", () => { page++; showList(); }).disabled = !result.hasMore;
     } catch (error) {
-      if (alive(seq)) feedback.textContent = error.status === 429 ? "O Bling limitou as consultas. Atualize em instantes." : error.message;
+      if (alive(seq)) feedback.textContent = error.status === 429 ? "O ERP limitou as consultas. Atualize em instantes." : error.message;
     }
   }
 

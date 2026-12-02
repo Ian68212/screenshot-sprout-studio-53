@@ -440,6 +440,7 @@ dialog.ge-nfe-editor {
 }
 
 #ge-live .ge-menu-admin { margin-inline-start: auto; }
+#ge-live .ge-menu-admin > summary { color: #526a7c; font-size: .79rem; font-weight: 500; padding-inline: 10px; }
 #ge-live .ge-menu-admin .ge-dropdown {
   width: min(100%, 268px);
   inset-inline: auto 0;
@@ -706,18 +707,10 @@ dialog.ge-nfe-editor {
   color: #243b50;
 }
 #details:has(> #items.ge-area > :is(#ge-live, #ge-portal-access)) > .back {
-  grid-column: 1;
-  grid-row: 1;
-  display: inline-block;
-  margin: 0;
-  padding: 6px 10px;
-  color: #264c65;
-  background: #fff;
-  border-color: #d5dfe8;
-  font-size: 12px;
+  display: none !important;
 }
 #details:has(> #items.ge-area > :is(#ge-live, #ge-portal-access)) > #sectionTitle {
-  grid-column: 2;
+  grid-column: 1 / -1;
   grid-row: 1;
   margin: 0;
   font-size: clamp(16px, 2vw, 22px);
@@ -945,6 +938,33 @@ dialog.ge-nfe-editor {
 #ge-live .ge-os :is(.ge-os-feedback,.ge-os-empty) { color: var(--os-muted); }
 #ge-live .ge-os-feedback:empty { display: none; }
 #ge-live .ge-os-pagination { justify-content: flex-end; }
+#ge-live .ge-os-editor, #ge-live .ge-os-rows { display: grid; gap: 9px; }
+#ge-live .ge-os fieldset { min-width: 0; margin: 4px 0; padding: 9px; border: 1px solid var(--os-line); border-radius: 8px; }
+#ge-live .ge-os legend, #ge-live .ge-os summary { font-weight: 650; }
+#ge-live .ge-os-picker { display: grid; gap: 5px; align-items: start; min-width: 0; }
+#ge-live .ge-os-picker button { justify-self: start; }
+#ge-live .ge-os-picker small { color: var(--os-muted); overflow-wrap: anywhere; }
+#ge-live .ge-os-attachments { display: grid; gap: 7px; padding-inline-start: 20px; }
+#ge-live .ge-os-attachments li { overflow-wrap: anywhere; }
+#ge-live .ge-os-attachments li button { margin-inline-start: 8px; }
+#ge-live .ge-os details > div > form { margin-block: 9px; }
+.ge-os-mail { box-sizing: border-box; width: min(calc(100% - 22px), 36rem); max-height: 90dvh; color: #19344c; background: #fff; border: 1px solid #d5e1ea; border-radius: 12px; }
+.ge-os-mail::backdrop { background: #102b457c; }
+.ge-os-mail form, .ge-os-mail label { display: grid; gap: 7px; }
+.ge-os-mail form { gap: 11px; }
+.ge-os-mail :is(input,select,textarea,button) { min-height: 36px; box-sizing: border-box; padding: 6px 9px; font: inherit; border: 1px solid #c0d1df; border-radius: 6px; }
+.ge-os-mail textarea { min-height: 140px; }
+.ge-os-mail :is(button, select) { cursor: pointer; }
+.ge-os-mail button { margin-inline-end: 8px; }
+.ge-os-mail label:has(input[type=checkbox]) { display: flex; align-items: center; flex-direction: row-reverse; justify-content: start; }
+.ge-os-print-view { display: none; }
+@media print {
+  body:has(> .ge-os-print-view) > :not(.ge-os-print-view) { display: none !important; }
+  body:has(> .ge-os-print-view) { background: white !important; color: #151f27 !important; overflow: visible !important; }
+  body > .ge-os-print-view { display: block; width: 100%; color: #151f27; font: 11pt/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
+  .ge-os-print-view dt { font-weight: 700; margin-top: 8px; break-after: avoid; }
+  .ge-os-print-view dd { margin: 0 0 4px; white-space: pre-wrap; }
+}
 @media (max-width: 600px) {
   #ge-live .ge-os .ge-os-wide { grid-column: 1 / -1; }
   #ge-live .ge-os input, #ge-live .ge-os select, #ge-live .ge-os textarea { font-size: 1rem; }
