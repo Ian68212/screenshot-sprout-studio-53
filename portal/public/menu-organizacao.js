@@ -10,7 +10,7 @@ const complete=a=>[...new Set([...a.filter(k=>defaults.includes(k)),...defaults]
 let current=defaults;
 function sort(parent,identify){if(!parent)return;const nodes=[...parent.children].filter(e=>identify(e)&&current.includes(identify(e)));const sorted=[...nodes].sort((a,b)=>current.indexOf(identify(a))-current.indexOf(identify(b)));if(nodes.every((e,i)=>e===sorted[i]))return;const markers=nodes.map(e=>{const m=document.createComment("menu-order");e.before(m);return m});sorted.forEach((e,i)=>markers[i].replaceWith(e));}
 function apply(){sort(menu,key);sort(document.getElementById("portalAdminMenu"),key);sort(document.querySelector("#sidebarAttendance #rp-attendance-dock"),shortcut);}
-async function api(path="",options={}){const r=await fetch(base+path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Content-Type":"application/json"}});if(!r.ok)throw Error("Falha na operação ("+r.status+")");return r.json();}
+async function api(path="",options={}){const r=await fetch(base+path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Content-Type":"application/json","X-Portal":"1","Accept":"application/json"}});if(!r.ok){const detail=await r.json().catch(()=>({}));throw Error((detail.erro||"Falha na operação")+" ("+r.status+")");}return r.json();}
 async function refresh(){try{current=complete((await api()).ordem);apply()}catch(e){console.warn("Organização do menu",e)}}
 refresh();window.addEventListener("focus",refresh);setInterval(refresh,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
