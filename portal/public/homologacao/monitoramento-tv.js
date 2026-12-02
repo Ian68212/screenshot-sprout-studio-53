@@ -255,7 +255,7 @@ if(equipmentPage){
     saving=true;
     ++revision;
     try{
-      const response=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const response=await fetch(url,{method,headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)});
       if(!response.ok)throw Error();
       if(method==="POST")$("equipmentForm").reset();
       await refreshEquipment();
