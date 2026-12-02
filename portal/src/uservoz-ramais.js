@@ -230,8 +230,10 @@ function chaveFluxo() {
 export async function receberEventoRamal(req, res) {
   const chave = Buffer.from(chaveFluxo());
   const recebido = Buffer.from(req.get("Authorization")?.replace(/^Bearer /, "") || "");
-  if (!chave.length || recebido.length !== chave.length || !timingSafeEqual(chave, recebido)) return res.sendStatus(403);
+  if (!chave.length || recebido.length !== chave.length || !timingSafeEqual(chave, recebido)) { console.info("[uservoz-fluxo] autenticacao recusada"); return res.sendStatus(403); }
   const { evento, origem, destino } = req.body || {};
+  const tipoCampo = v => v == null ? "ausente" : typeof v === "string" && v.includes("%") ? "variavel-nao-resolvida" : typeof v;
+  console.info("[uservoz-fluxo] recebido", JSON.stringify({ evento: ["tocando","atendida","encerrada"].includes(evento) ? evento : "desconhecido", origemTipo: tipoCampo(origem), destinoTipo: tipoCampo(destino) }));
   if (!["tocando", "atendida", "encerrada"].includes(evento) ||
       ![origem, destino].every(v => typeof v === "string" && /^[a-z0-9_.-]{1,100}$/i.test(v))) return res.sendStatus(400);
   await prepararTabela();
@@ -239,6 +241,7 @@ export async function receberEventoRamal(req, res) {
     [origem, destino, origem, destino]);
   const numero = id => ramais.find(r => String(r.numero) === id || r.usuario_sip === id)?.numero;
   const de = numero(origem), para = numero(destino);
+  console.info("[uservoz-fluxo] ramais", JSON.stringify({ evento, origem: de ?? null, destino: para ?? null }));
   if (de && para && de !== para) {
     if (evento === "tocando") {
       await q("INSERT INTO uservoz_toques (destino,origem,inicio) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE inicio=UTC_TIMESTAMP(3)", [para,de]);
