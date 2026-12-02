@@ -556,6 +556,38 @@ async function whatsappConnections(){
  const rows=contactRows(data);
  return (Array.isArray(rows)?rows:[]).filter(s=>digiId(s.id)&&!s.archivedAt&&!s.deletedAt&&/^whatsapp(?:-|$)/i.test(s.type||"")).map(s=>({id:s.id,name:s.name||"WhatsApp"}));
 }
+
+let equipmentReady;
+function prepareEquipment() {
+  if (!equipmentReady) equipmentReady = (async () => {
+    await q("CREATE TABLE IF NOT EXISTS monitor_equipamentos (id INT PRIMARY KEY AUTO_INCREMENT, nome VARCHAR(100) NOT NULL, ligado TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB");
+    const names = ["Máquina de corte a laser","Máquina de corte e dobra","Prensa hidráulica","Calandra de chapas","Guilhotina hidráulica","Serra de fita","Compressor de ar"];
+    await q("INSERT INTO monitor_equipamentos (id,nome,ligado) VALUES " + names.map(() => "(?,?,1)").join(",") + " ON DUPLICATE KEY UPDATE id=monitor_equipamentos.id", names.flatMap((name,index)=>[index+1,name]));
+  })().catch(error => { equipmentReady = null; throw error; });
+  return equipmentReady;
+}
+r.use("/api/monitoramento/equipamentos", exigir("painel"), wrap(async (req,res,next)=>{
+  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+  if (!resolverMenu(req.usuario,rules).monitoramento) return res.sendStatus(403);
+  await prepareEquipment();
+  next();
+}));
+r.get("/api/monitoramento/equipamentos",wrap(async(req,res)=>{
+  res.set("Cache-Control","no-store").json(await q("SELECT id,nome,ligado FROM monitor_equipamentos ORDER BY id"));
+}));
+r.post("/api/monitoramento/equipamentos",wrap(async(req,res)=>{
+  const nome=typeof req.body?.nome==="string"?req.body.nome.trim():"";
+  if (!nome || nome.length>100) return res.sendStatus(400);
+  await q("INSERT INTO monitor_equipamentos (nome,ligado) VALUES (?,0)",[nome]);
+  res.sendStatus(201);
+}));
+r.patch("/api/monitoramento/equipamentos/:id",wrap(async(req,res)=>{
+  const id=Number(req.params.id);
+  if (!Number.isSafeInteger(id)||id<1||typeof req.body?.ligado!=="boolean") return res.sendStatus(400);
+  await q("UPDATE monitor_equipamentos SET ligado=? WHERE id=?",[req.body.ligado?1:0,id]);
+  res.sendStatus(204);
+}));
+
 r.get("/api/monitoramento/equipe", exigir("painel"), wrap(async (req, res) => {
   const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
   if (!resolverMenu(req.usuario, rules).monitoramento) return res.sendStatus(403);
