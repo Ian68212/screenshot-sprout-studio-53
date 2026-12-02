@@ -194,11 +194,16 @@ export function contarEntradaContato() {
       await client.mailboxOpen("INBOX",{readOnly:true});
       let total = 0;
       // IMAP SINCE e BEFORE usam datas sem horário. Refine pelo recebimento no fuso do painel.
+      if (client.mailbox.exists === 0) return {total:0,caixas:1,escopo:"entrada_contato",dia:day};
       const candidates = await client.search({since:new Date(start-86400000),before:new Date(start+2*86400000)},{uid:true});
-      if (!Array.isArray(candidates)) throw Error("Busca IMAP incompleta");
-      for(let index=0;index<candidates.length;index+=250){
-        const ids=candidates.slice(index,index+250).join(",");
-        for await(const message of client.fetch(ids,{internalDate:true},{uid:true})){
+      const ranges=[];
+      if(Array.isArray(candidates)){
+        for(let index=0;index<candidates.length;index+=250) ranges.push(candidates.slice(index,index+250).join(","));
+      } else {
+        ranges.push("1:*");
+      }
+      for(const range of ranges){
+        for await(const message of client.fetch(range,{internalDate:true},{uid:true})){
           const at=new Date(message.internalDate).getTime();
           if(at>=start && at<start+86400000) total++;
         }
