@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 function fit(){$("stage").style.transform="translate(-50%,-50%) scale("+Math.min(innerWidth/1920,innerHeight/1080)+")"}addEventListener("resize",fit);fit();
 function clock(){const d=new Date();$("clock").textContent=d.toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo"});$("date").textContent=d.toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",weekday:"short",day:"numeric",month:"short",year:"numeric"})}clock();setInterval(clock,1000);
 $("full").onclick=()=>document.documentElement.requestFullscreen?.().catch(()=>{});
-$("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos ativos","Movimentos de estoque","E-mails recebidos","Mensagens WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
+$("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos ativos","Equipe ativa","E-mails recebidos","Mensagens WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
 const salesKpi=$("kpis").children[2];
 salesKpi.hidden=true;
 const whatsappKpi=$("kpis").children[5];
@@ -186,15 +186,14 @@ function refreshActivitySummary(){
 refreshActivitySummary();
 new MutationObserver(refreshActivitySummary).observe($("kpis"),{subtree:true,childList:true,characterData:true});
 
-async function refreshStockEvents(){
+async function refreshActiveTeam(){
  const card=$("kpis").children[3], value=card.querySelector("strong"), label=card.querySelectorAll("small")[1];
  try {
-   const response=await fetch("/colaborador/api/monitoramento/movimentos",{cache:"no-store",signal:AbortSignal.timeout(20000)});
+   const response=await fetch("/colaborador/api/monitoramento/equipe",{cache:"no-store",signal:AbortSignal.timeout(20000)});
    if(!response.ok)throw Error();
    const {total}=await response.json();
-   if(total===null){value.textContent="—";label.textContent="Aguardando eventos do Bling";return;}
    if(!Number.isSafeInteger(total)||total<0)throw Error();
-   value.textContent=total.toLocaleString("pt-BR");recordKpiSuccess(value);label.textContent="Eventos físicos recebidos · hoje";
- }catch{recordKpiFailure(value,label,"Bling indisponível",true);}
+   value.textContent=total.toLocaleString("pt-BR");recordKpiSuccess(value);label.textContent="Colaboradores ativos";
+ }catch{recordKpiFailure(value,label,"Dados indisponíveis",true);}
 }
-refreshStockEvents();setInterval(refreshStockEvents,60000);
+refreshActiveTeam();setInterval(refreshActiveTeam,60000);

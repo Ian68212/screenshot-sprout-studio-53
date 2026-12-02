@@ -23,7 +23,7 @@ async function geLoadAccess(shell) {
 }
 
 function geRenderModule() {
- return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:100%;min-height:0;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP Bling · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do Bling</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="order-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no Bling</button></div><div id="ge-order-filters" class="ge-toolbar" hidden><label>Pedidos de <input type="date" id="ge-order-from"></label><label>até <input type="date" id="ge-order-to"></label><button type="button" data-ge-action="order-period">Consultar período</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao Bling após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
+ return '<style>body:has(#ge-live) #ge-live{box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;height:100%;min-height:0;padding:8px!important;gap:8px}#ge-live [hidden]{display:none!important}#ge-live .ge-layout{flex:none;margin:0}#ge-live .ge-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;margin:0;padding:8px}#ge-live .ge-panel h4,#ge-live .ge-panel p{margin:4px 0}#ge-live .ge-workspace{flex:1;min-height:0;min-width:0;display:flex;gap:10px;overflow:hidden}#ge-live #ge-results{flex:1;min-width:0;min-height:0;max-height:none!important;overflow:auto!important}#ge-live .ge-summary{flex:0 0 170px;overflow:auto;min-height:0}#ge-live .ge-data-table th{position:sticky;top:0;z-index:1;background:#eaf0f5}#ge-live .ge-data-table td{padding:4px 6px!important}#ge-live .ge-data-table td:last-child{white-space:nowrap}#ge-live .ge-toolbar{flex-wrap:wrap;flex:none;margin:3px 0}@media(max-width:700px){#ge-live .ge-workspace{flex-direction:column}#ge-live .ge-summary{flex:0 0 auto;max-height:25vh}}#ge-live .ge-summary{flex:0 0 205px;box-sizing:border-box;padding:12px!important;font-size:12px;line-height:1.4;background:white}#ge-live .ge-summary h4{font-size:13px;margin:12px 0 6px!important}#ge-live .ge-summary p{margin:5px 0!important}#ge-live .ge-summary button:not(:first-child){width:100%;text-align:left;border:0;border-bottom:1px solid #e4e9ef;border-radius:0;background:transparent;padding:8px 2px;color:#236c42;white-space:normal}#ge-live .ge-summary button:disabled{opacity:.5}#ge-live .ge-summary strong{color:#25884b}@media(max-width:700px){#ge-live .ge-summary{flex:0 0 auto}}</style><div class="ge-wrap" id="ge-live"><header class="ge-heading" hidden><div><span class="ge-eyebrow">RODRINOXPRO · GESTÃO EMPRESARIAL</span><h3>Central empresarial</h3><p>Gestão integrada ao ERP ERP · consultas e edição de contatos.</p></div><span class="ge-status" id="ge-status">Verificar conexão</span></header><div class="ge-layout" aria-label="Seções da Gestão Empresarial">'+geMenus()+'</div><section class="ge-panel"><h4 id="ge-title">Registros do ERP</h4><p id="ge-message" role="status">Selecione um módulo.</p><div class="ge-toolbar"><input id="ge-filter" type="search" placeholder="Pesquisar registros" aria-label="Pesquisar registros"><button type="button" data-ge-action="prev">Anterior</button><button type="button" data-ge-action="next">Próxima</button><button type="button" data-ge-action="refresh">Atualizar</button><button type="button" data-ge-action="catalog-add" hidden></button><button type="button" data-ge-action="order-add" hidden></button><button type="button" data-ge-action="catalog-search" hidden>Pesquisar no ERP</button></div><div id="ge-order-filters" class="ge-toolbar" hidden><label>Pedidos de <input type="date" id="ge-order-from"></label><label>até <input type="date" id="ge-order-to"></label><button type="button" data-ge-action="order-period">Consultar período</button></div><div id="ge-nfe-filters" class="ge-toolbar" hidden><label>Emissão de <input type="date" id="ge-nfe-from"></label><label>até <input type="date" id="ge-nfe-to"></label><label>Situação <select id="ge-nfe-state"><option value="">Todas</option></select></label><button type="button" data-ge-action="nfe-period">Consultar emissão</button></div><div id="ge-report-dates" class="ge-toolbar" hidden><label>De <input type="date" id="ge-report-from"></label><label>até <input type="date" id="ge-report-to"></label><button type="button" data-ge-action="report-period">Consultar período</button></div><div id="ge-dates" class="ge-toolbar" hidden><label>Vencimento de <input type="date" id="ge-from"></label><label>até <input type="date" id="ge-to"></label><span><button type="button" data-ge-action="period">Consultar período</button></span><label>Situação <select id="ge-state-filter"><option value="open">Com saldo em aberto</option><option value="1">Em aberto e atrasadas</option><option value="3">Parciais</option><option value="all">Todas</option><option value="2">Pagas / recebidas</option></select></label></div><div class="ge-workspace"><div id="ge-results" style="overflow:auto"></div><aside id="ge-summary" class="ge-summary" hidden></aside></div></section><div class="ge-notice" hidden>Alterações de contatos são enviadas ao ERP após confirmação. Inclusão de contas disponível; outras operações financeiras permanecem em consulta.</div></div>';
 };
 let geSelected=new Set();
 let geComplete=false;
@@ -49,13 +49,13 @@ function geDraw(){
  root.querySelector("#ge-order-filters").hidden = !order;
  const out=root.querySelector("#ge-results");const scrollTop=out.scrollTop,scrollLeft=out.scrollLeft;out.replaceChildren();
  const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=["notas","notasEntrada","nfce","nfse"].includes(geResource),nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const rows=geRows.filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term)&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?geOpenFinance(x):Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
- const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
+ const labels={id:geResource==="funcionarios"?"Cadastro":"ID ERP",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
  const finance=["pagar","receber"].includes(geResource);root.classList.toggle("ge-finance",finance);for(const b of root.querySelectorAll("[data-ge-action=prev],[data-ge-action=next]"))b.hidden=finance||report;
  root.querySelector("[data-ge-action=prev]").disabled=gePage<=1;
  root.querySelector("[data-ge-action=next]").disabled=!geHasMore;
  const summary=root.querySelector("#ge-summary");summary.hidden=!finance&&!nf;summary.replaceChildren();if(nf){const heading=document.createElement("h4");heading.textContent="Notas fiscais";const count=document.createElement("p");count.textContent=rows.length+" registros exibidos nesta página";const total=document.createElement("strong");const values=rows.map(r=>r.valorNota??r.valor);total.textContent=values.length&&values.every(v=>v!=null&&v!==""&&Number.isFinite(Number(v)))?values.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"Total indisponível";const note=document.createElement("p");note.textContent="Total dos registros filtrados nesta página.";const refresh=document.createElement("button");refresh.type="button";refresh.className="ge-detail-button";refresh.textContent="Atualizar notas";refresh.onclick=()=>geLoad(geResource,gePage);summary.append(heading,count,total,note,refresh);}
  if(finance){const include=document.createElement("button");include.type="button";include.className="ge-detail-button";include.textContent="+ Incluir conta";include.style.cssText="background:#25884b;color:white;border:0;width:100%;padding:9px;font-weight:600;margin-bottom:10px";include.onclick=()=>geCreateFinance(geResource);if(geCan("financeiro.incluir"))summary.append(include);const batch=document.createElement("button");batch.type="button";batch.textContent="Baixar selecionados";const chosen=rows.filter(r=>geSelected.has(String(r.id)));batch.disabled=!geComplete||!chosen.length||chosen.some(r=>!geCanSettle(r));batch.onclick=()=>geBatchSettle(geResource,chosen);if(geCan("financeiro.baixar"))summary.append(batch);const heading=document.createElement("h4");heading.textContent="Informações";summary.append(heading);const count=document.createElement("p");count.textContent=geComplete?rows.length+" registros exibidos":"Sincronizando registros…";summary.append(count);const amounts=rows.map(r=>stateFilter==="open"?r.saldo:r.valor).filter(v=>v!=null&&v!==""&&Number.isFinite(Number(v)));const total=document.createElement("strong");total.textContent=amounts.length===rows.length&&rows.length?amounts.reduce((a,b)=>a+Number(b),0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):geComplete&&rows.length===0?"R$ 0,00":"—";total.style.cssText="display:block;font-size:18px;white-space:nowrap;margin:4px 0";summary.append(total);const note=document.createElement("p");note.textContent=geComplete?(stateFilter==="open"?"Saldo em aberto dos registros filtrados.":"Valor original dos registros filtrados."):"Aguardando sincronização completa.";summary.append(note);const selection=document.createElement("p");selection.id="ge-selection-count";selection.textContent="Selecionados: "+rows.filter(r=>geSelected.has(String(r.id))).length;summary.append(selection);const exportBtn=document.createElement("button");exportBtn.type="button";exportBtn.className="ge-detail-button";exportBtn.textContent="Exportar selecionados (CSV)";exportBtn.disabled=!geComplete;exportBtn.onclick=()=>geExport(rows.filter(r=>geSelected.has(String(r.id))));if(geCan("financeiro.exportar"))summary.append(exportBtn);const printBtn=document.createElement("button");printBtn.type="button";printBtn.textContent=geResource==="pagar"?"Imprimir agrupado por fornecedor":"Imprimir agrupado por cliente";printBtn.disabled=!geComplete||!rows.length;printBtn.onclick=()=>gePrintGrouped(rows.filter(r=>!geSelected.size||geSelected.has(String(r.id))),geResource);if(geCan("financeiro.exportar"))summary.append(printBtn);const reconcile=document.createElement("button");reconcile.type="button";reconcile.className="ge-detail-button";reconcile.textContent="Exportar conciliação do período";reconcile.style.cssText="width:100%;margin-top:8px";reconcile.disabled=!geComplete;reconcile.onclick=()=>geExport(null,"conciliacao");if(geCan("financeiro.exportar"))summary.append(reconcile);
- const compare=document.createElement("button");compare.type="button";compare.textContent="Comparar com o Bling agora";compare.disabled=!geComplete;
+ const compare=document.createElement("button");compare.type="button";compare.textContent="Comparar com o ERP agora";compare.disabled=!geComplete;
  compare.onclick=()=>geCompareFinance(geResource,from,to);summary.append(compare);
  const toolsTitle=document.createElement("h4");toolsTitle.textContent="Ferramentas de apoio";summary.append(toolsTitle);for(const [label,resource] of [["Contas financeiras","portadores"],["Gerenciar categorias (consulta)","categorias"],["Formas de pagamento","formas"]]){const link=document.createElement("button");link.type="button";link.className="ge-detail-button";link.textContent=label;link.style.cssText="display:block;width:100%;margin-top:5px;text-align:left";link.onclick=()=>geLoad(resource,1);summary.append(link)}}
  Object.assign(labels,{historico:"Histórico",vencimento:"Vencimento",formaPagamento:"Forma de pagamento",numeroDocumento:"Nº documento",saldo:"Saldo",numeroIdentificacao:"Nº identificação",contato:geResource==="pagar"?"Fornecedor":"Cliente"});
@@ -103,9 +103,9 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=1") : products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-catalogo-sincronizado-20261201")
-     : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=2") : products
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-interno-20261202")
+     : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
@@ -143,7 +143,7 @@ async function geLoad(resource,page,forceRefresh=false){
  for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geHasMore=false;geDraw();const seq=++geSeq;
  const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";
  const tile=root.querySelector('[data-ge-resource="'+resource+'"]');root.querySelector("#ge-title").textContent=tile?.textContent.trim()||"Registros empresariais";
- try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?(payload.statusBling===429?" · Limite da API atingido; exibindo última sincronização":" · Falha na atualização; exibindo última sincronização"):"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
+ try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent="Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?(payload.statusBling===429?" · Limite da API atingido; exibindo última sincronização":" · Falha na atualização; exibindo última sincronização"):"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo ERP não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
    const grouping=geReports[resource];
    const from=root.querySelector("#ge-report-from"),to=root.querySelector("#ge-report-to");
    if (!from.value || !to.value || from.dataset.resource !== resource) {
@@ -179,7 +179,7 @@ async function geLoad(resource,page,forceRefresh=false){
    const from=root.querySelector("#ge-nfe-from").value,to=root.querySelector("#ge-nfe-to").value;
    if(from||to){params.set("from",from);params.set("to",to)}
  }
- const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo Bling não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
+ const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo ERP não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
 document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
 document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
@@ -190,8 +190,8 @@ async function geDetail(resource,id){
  const dialog=document.createElement("dialog");dialog.className="ge-detail-dialog";Object.assign(dialog.style,{background:"#fff",color:"#24384b",width:"min(880px,92vw)",maxHeight:"85vh",border:"1px solid #dbe3eb",borderRadius:"10px",padding:"24px"});
  const title=document.createElement("h3");title.textContent=resource==="ordensServico"?"Ordem de serviço":resource==="notas"?"Nota fiscal de saída":resource==="notasEntrada"?"Nota fiscal de entrada":finance?(resource==="pagar"?"Conta a pagar":"Conta a receber"):"Detalhes do registro";
  const close=document.createElement("button");close.textContent="Fechar";close.type="button";close.onclick=()=>dialog.close();Object.assign(close.style,{float:"right",background:"#fff",color:"#24384b",border:"1px solid #ccd7e2",padding:"8px 16px",borderRadius:"6px"});
- const body=document.createElement("div");body.textContent="Consultando Bling…";dialog.append(close,title,body);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
- const labels={id:geResource==="funcionarios"?"Cadastro":"ID Bling",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
+ const body=document.createElement("div");body.textContent="Consultando ERP…";dialog.append(close,title,body);document.body.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});dialog.showModal();
+ const labels={id:geResource==="funcionarios"?"Cadastro":"ID ERP",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",contato:resource==="pagar"?"Fornecedor":"Cliente",formaPagamento:"Forma de pagamento",historico:"Histórico",valor:"Valor original",saldo:"Saldo em aberto",situacao:"Situação",vencimento:"Vencimento",vencimentoOriginal:"Vencimento original",dataEmissao:"Data de emissão",competencia:"Competência",numeroDocumento:"Número do documento",numeroIdentificacao:"Número de identificação",categoria:"Categoria",portador:"Conta financeira",observacoes:"Observações"};
  const fmt=(k,v)=>{if(v==null||v==="")return "Não informado";if(["valor","saldo"].includes(k)&&Number.isFinite(Number(v)))return Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split("-").reverse().join("/");if(k==="situacao"&&resource==="notas"&&geDescribeNfeStatus)return geDescribeNfeStatus(v);if(k==="situacao"&&finance)return ({1:"Em aberto",2:resource==="pagar"?"Paga":"Recebida",3:"Parcial",4:"Devolvida",5:"Cancelada"})[v?.id??v]??"Não identificado";if(typeof v==="object")return geDescribeValue(v);return String(v)};
  function draw(data){body.replaceChildren();const grid=document.createElement("div");Object.assign(grid.style,{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:"12px",marginTop:"20px"});Object.assign(labels,{dataEmissao:"Emissão",valorNota:"Valor da nota",chaveAcesso:"Chave de acesso"});
  const keys=finance?[...new Set([...Object.keys(labels),...Object.keys(data)])]:Object.keys(data);for(const k of keys){if(k.startsWith("_")||(geIsOrder(resource)&&["itens","parcelas"].includes(k)))continue;const box=document.createElement("div");Object.assign(box.style,{border:"1px solid #dbe3eb",padding:"12px",borderRadius:"6px",overflowWrap:"anywhere"});const label=document.createElement("div");label.textContent=labels[k]??k.replace(/([a-z])([A-Z])/g,"$1 $2");label.style.color="#52677b";label.style.fontSize="12px";const value=document.createElement("div");value.textContent=fmt(k,data[k]);value.style.marginTop="5px";box.append(label,value);grid.append(box)}body.append(grid)}
@@ -243,7 +243,7 @@ function geOrderPicker(resource, type, title, selected) {
  const search = geOrderField(area, title, "search", { maxLength: 100, placeholder: "Digite pelo menos dois caracteres" });
  const searchButton = document.createElement("button");
  searchButton.type = "button";
- searchButton.textContent = "Buscar no Bling";
+ searchButton.textContent = "Buscar no ERP";
  const options = document.createElement("select");
  options.setAttribute("aria-label", "Resultados de " + title.toLocaleLowerCase("pt-BR"));
  options.hidden = true;
@@ -313,16 +313,16 @@ async function geCreateOrder(resource) {
    button.type = "button";
    close.disabled = false;
    if (state === "confirmed") {
-     note.textContent = "Pedido confirmado no Bling. ID " + id + "." + (warning ? " " + warning : "");
+     note.textContent = "Pedido confirmado no ERP. ID " + id + "." + (warning ? " " + warning : "");
      geOrderTicket(resource, null);
      button.textContent = "Ver pedido";
      button.onclick = () => orderRead(id);
      if (geResource === resource) geLoad(resource, 1, true);
    } else {
-     note.textContent = "O Bling ainda não confirmou o resultado. Confira a lista de pedidos antes de iniciar outro envio.";
-     button.textContent = "Conferi no Bling";
+     note.textContent = "O ERP ainda não confirmou o resultado. Confira a lista de pedidos antes de iniciar outro envio.";
+     button.textContent = "Conferi no ERP";
      button.onclick = () => {
-       if (confirm("Você conferiu no Bling se este pedido já foi registrado?")) startOver();
+       if (confirm("Você conferiu no ERP se este pedido já foi registrado?")) startOver();
      };
    }
    body.append(button);
@@ -400,7 +400,7 @@ async function geCreateOrder(resource) {
  addRow();
  const save = document.createElement("button");
  save.type = "submit";
- save.textContent = "Criar pedido no Bling";
+ save.textContent = "Criar pedido no ERP";
  form.append(header, items, add, save);
  body.append(form);
  let sending = false;
@@ -408,9 +408,9 @@ async function geCreateOrder(resource) {
  form.onsubmit = async event => {
    event.preventDefault();
    if (sending) return;
-   if (!participantId || rows.some(row => !row.productId)) { note.textContent = "Selecione o " + participant.toLowerCase() + " e todos os produtos no Bling."; return; }
+   if (!participantId || rows.some(row => !row.productId)) { note.textContent = "Selecione o " + participant.toLowerCase() + " e todos os produtos no ERP."; return; }
    if (due.value < date.value || (departure && departure.value < date.value)) { note.textContent = "As datas de entrega e de saída devem ser iguais ou posteriores à data do pedido."; return; }
-   if (!confirm("Confirma o registro deste pedido na conta da Rodrinoxpro no Bling?")) return;
+   if (!confirm("Confirma o registro deste pedido na conta da Rodrinoxpro no ERP?")) return;
    const pedido = {
      participanteId: participantId, data: date.value, dataPrevista: due.value, ...(departure ? { dataSaida: departure.value } : {}),
      referencia: reference.value, observacoes: observations.value,
@@ -419,7 +419,7 @@ async function geCreateOrder(resource) {
    };
    sending = save.disabled = close.disabled = true;
    geOrderTicket(resource, requestId);
-   note.textContent = "Enviando ao Bling…";
+   note.textContent = "Enviando ao ERP…";
    try {
      const response = await fetch("/colaborador/api/bling/" + endpoint, {
        method: "POST", headers: { "Content-Type": "application/json", "X-Portal": "1" },
@@ -441,7 +441,7 @@ async function geCreateOrder(resource) {
 
 async function geEditSales(id, detail) {
  const { dialog, body, note, close } = geWorkDialog("Editar pedido de venda");
- note.textContent = "Conferindo o pedido no Bling…";
+ note.textContent = "Conferindo o pedido no ERP…";
  try {
    const path = "pedidos/vendas/" + encodeURIComponent(id);
    const { data, versao } = await geBlingJson(path + "/edicao");
@@ -457,7 +457,7 @@ async function geEditSales(id, detail) {
    };
    const save = document.createElement("button");
    save.type = "submit";
-   save.textContent = "Salvar no Bling";
+   save.textContent = "Salvar no ERP";
    form.append(save);
    body.append(form);
    dialog.addEventListener("cancel", event => { if (save.disabled) event.preventDefault(); });
@@ -466,11 +466,11 @@ async function geEditSales(id, detail) {
      const dados = Object.fromEntries(Object.entries(fields).filter(([key, input]) => input.value !== (data[key] ?? ""))
        .map(([key, input]) => [key, input.value]));
      if (!Object.keys(dados).length) { note.textContent = "Nenhuma alteração."; return; }
-     if (!confirm("Confirma a alteração do pedido no Bling?")) return;
+     if (!confirm("Confirma a alteração do pedido no ERP?")) return;
      save.disabled = close.disabled = true;
      try {
        const result = await geBlingJson(path, { method: "PATCH", body: { versao, dados } });
-       note.textContent = result.aviso || "Pedido atualizado no Bling.";
+       note.textContent = result.aviso || "Pedido atualizado no ERP.";
        form.remove();
        if (detail.open) detail.close();
        if (geResource === "vendas") geLoad("vendas", gePage, true);
@@ -571,7 +571,7 @@ function geCatalogForm(resource, record, details) {
  add("situacao","Situação","", [["A","Ativo"],["I","Inativo"]]);
  const submit = document.createElement("button");
  submit.type = "submit";
- submit.textContent = "Salvar no Bling";
+ submit.textContent = "Salvar no ERP";
  form.append(submit);
  body.append(form);
  form.onsubmit = async event => {
@@ -586,12 +586,12 @@ function geCatalogForm(resource, record, details) {
      note.textContent = "Nenhuma alteração.";
      return;
    }
-   if (!confirm("Confirmar o cadastro no Bling?")) return;
+   if (!confirm("Confirmar o cadastro no ERP?")) return;
    submit.disabled = true;
    try {
      const path = resource + (record ? "/" + record.id : "");
      const result = await geBlingJson(path, { method: record ? "PATCH" : "POST", body: values });
-     note.textContent = result.warning || "Cadastro confirmado no Bling" + (result.id ? " · ID " + result.id : "") + ".";
+     note.textContent = result.warning || "Cadastro confirmado no ERP" + (result.id ? " · ID " + result.id : "") + ".";
      form.remove();
      close.textContent = "Concluir";
      if (details?.open) details.close();
@@ -651,7 +651,7 @@ async function geCreateFinance(resource){
  const title=document.createElement("h3");title.textContent=resource==="pagar"?"Incluir conta a pagar":"Incluir conta a receber";
  const f=document.createElement("form"),fields={};const note=document.createElement("p");note.setAttribute("role","status");
  const add=(key,label,type,required=false)=>{const l=document.createElement("label");l.style.cssText="display:block;margin:10px 0";l.textContent=label;const input=document.createElement("input");input.type=type;input.required=required;input.style.cssText="display:block;width:100%;padding:8px;box-sizing:border-box";l.append(input);f.append(l);fields[key]=input;return input;};
- const contact=add("contato","Fornecedor ou cliente — ID Bling","text",true);contact.pattern="[0-9]+";
+ const contact=add("contato","Fornecedor ou cliente — ID ERP","text",true);contact.pattern="[0-9]+";
  const picker=document.createElement("div"),search=document.createElement("input"),results=document.createElement("select"),find=document.createElement("button"),status=document.createElement("small");
  search.type="search";search.placeholder="Pesquisar nome ou CPF/CNPJ";search.style.width="100%";results.size=5;results.style.width="100%";find.type="button";find.textContent="Pesquisar contatos";picker.append(search,find,status,results);contact.parentElement.before(picker);
  let sequence=0;
@@ -677,8 +677,8 @@ async function geCreateFinance(resource){
  const l=document.createElement("label");l.style.cssText="display:block;margin:10px 0";l.textContent=label;const select=document.createElement("select");select.style.cssText="display:block;width:100%;padding:8px";select.append(new Option("Não informado",""));fields[k]=select;l.append(select);f.append(l);
  fetch("/colaborador/api/bling/consulta/"+ref+"?limite=100").then(async r=>{if(!r.ok)throw Error();const p=await r.json();if(!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)select.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));if(p.data.length===100)note.textContent="Seletores exibem até 100 registros por categoria.";}).catch(()=>{note.textContent="Uma lista auxiliar não pôde ser carregada.";});
  }
- const save=document.createElement("button");save.type="submit";save.textContent="Salvar no Bling";const close=document.createElement("button");close.type="button";close.textContent="Cancelar";close.onclick=()=>d.close();f.append(save,close,note);d.append(title,f);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal();
- f.onsubmit=async e=>{e.preventDefault();if(!confirm("Confirma a inclusão desta conta no Bling, sem efetuar pagamento?"))return;save.disabled=true;close.disabled=true;const data={};for(const [k,input] of Object.entries(fields))if(input.value)data[k]=k==="valor"?Number(input.value):input.value;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/incluir",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(data)});const p=await r.json();if(!r.ok||!p.ok){note.textContent=(p.erro||"Operação não confirmada")+(p.statusBling?" (Bling "+p.statusBling+")":"");return;}note.textContent="Conta incluída no Bling. "+(p.warning||"ID: "+p.id);close.textContent="Fechar";for(const input of Object.values(fields))input.disabled=true;if(geResource===resource)geLoad(resource,1);}catch{note.textContent="Resultado incerto. Confira o Bling antes de repetir.";}finally{close.disabled=false;}};
+ const save=document.createElement("button");save.type="submit";save.textContent="Salvar no ERP";const close=document.createElement("button");close.type="button";close.textContent="Cancelar";close.onclick=()=>d.close();f.append(save,close,note);d.append(title,f);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal();
+ f.onsubmit=async e=>{e.preventDefault();if(!confirm("Confirma a inclusão desta conta no ERP, sem efetuar pagamento?"))return;save.disabled=true;close.disabled=true;const data={};for(const [k,input] of Object.entries(fields))if(input.value)data[k]=k==="valor"?Number(input.value):input.value;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/incluir",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(data)});const p=await r.json();if(!r.ok||!p.ok){note.textContent=(p.erro||"Operação não confirmada")+(p.statusBling?" (ERP "+p.statusBling+")":"");return;}note.textContent="Conta incluída no ERP. "+(p.warning||"ID: "+p.id);close.textContent="Fechar";for(const input of Object.values(fields))input.disabled=true;if(geResource===resource)geLoad(resource,1);}catch{note.textContent="Resultado incerto. Confira o ERP antes de repetir.";}finally{close.disabled=false;}};
 }
 
 async function geSettleFinance(resource,row){
@@ -695,10 +695,10 @@ async function geSettleFinance(resource,row){
    const input=add(label+" (R$)",document.createElement("input"));
    input.type="number";input.min="0";input.step="0.01";input.required=false;adjustments[key]=input;
  }
- const save=document.createElement("button");save.type="submit";save.textContent="Confirmar baixa no Bling";save.disabled=true;
+ const save=document.createElement("button");save.type="submit";save.textContent="Confirmar baixa no ERP";save.disabled=true;
  const close=document.createElement("button");close.type="button";close.textContent="Cancelar";close.onclick=()=>d.close();form.append(save,close,note);d.append(title,info,form);document.body.append(d);d.addEventListener("close",()=>d.remove());d.showModal();
  try{const r=await fetch("/colaborador/api/bling/consulta/portadores?limite=100");const p=await r.json();if(!r.ok||!Array.isArray(p.data))throw Error();for(const item of p.data)if(item.id)account.append(new Option(item.descricao||item.nome||String(item.id),String(item.id)));save.disabled=account.options.length<2;}catch{note.textContent="Não foi possível carregar as contas financeiras.";return;}
- form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no Bling? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adjustments).filter(([,input])=>input.value!=="").map(([key,input])=>[key,Number(input.value)]))})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no Bling.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no Bling antes de repetir.";}finally{close.disabled=false;}};
+ form.onsubmit=async e=>{e.preventDefault();if(!confirm("Registrar esta baixa no ERP? Esta operação altera o financeiro."))return;save.disabled=true;close.disabled=true;try{const r=await fetch("/colaborador/api/bling/financeiro/"+resource+"/"+encodeURIComponent(row.id)+"/baixar",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({confirmar:true,data:date.value,portador:Number(account.value),valor:Number(value.value),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adjustments).filter(([,input])=>input.value!=="").map(([key,input])=>[key,Number(input.value)]))})});const p=await r.json();note.textContent=r.ok&&p.ok?"Baixa confirmada. "+(p.warning||""):p.erro||"Baixa não confirmada. Confira no ERP.";if(r.ok&&p.ok){close.textContent="Fechar";if(geResource===resource)geLoad(resource,1);}}catch{note.textContent="Resultado incerto. Confira no ERP antes de repetir.";}finally{close.disabled=false;}};
 }
 
 window.addEventListener("rp-pedidos-ordem-servico", event => {
@@ -726,7 +726,7 @@ function geFitWorkspace() {
  geFitRoot = root;
  requestAnimationFrame(() => {
    if (!root.isConnected || !root.getClientRects().length || geFitRoot !== root) return;
-   if (!root.contains(document.activeElement)) root.closest("#details")?.querySelector("button.back")?.focus();
+   if (!root.contains(document.activeElement)) root.querySelector(".ge-menu > summary")?.focus();
    const serviceOrder = geRequestedServiceOrder;
    geRequestedServiceOrder = null;
    if (serviceOrder && geCanView("ordensServico")) {
@@ -780,7 +780,7 @@ function geMenus() {
    ],
    Vendas: [
      ["Gestão", [["Gestão de anúncios","anuncios"],["Loja Virtual"],["Pedidos de venda","vendas"],["Notas fiscais de saída","notas"],["NFC-e","nfce"],["Frente de caixa"],["Importar pedidos manualmente"],["Propostas comerciais","propostas"],["Relatório avançado de vendas"],["Ver relatórios de vendas","relatorioMensal"]]],
-     ["Logística", [["Objetos de postagem"],["Logística reversa"],["Checkout de pedidos"],["Impressão automática de etiquetas"],["Bling Envios","logisticas"]]],
+     ["Logística", [["Objetos de postagem"],["Logística reversa"],["Checkout de pedidos"],["Impressão automática de etiquetas"],["Envios integrados","logisticas"]]],
      ["Serviços", [["Contratos","contratos"],["Ordens de serviço","ordensServico"],["CT-e"],["Notas de serviço","nfse"],["Cobranças"],["Relatórios de serviço"]]],
    ],
    Estoque: [
@@ -792,7 +792,7 @@ function geMenus() {
      ["Tributos e contabilidade", [["DAS MEI"],["GNRE e DARE-SP"],["Espaço meu contador"]]],
      ["Soluções financeiras", [["Conta digital"]]],
    ],
-   "Administração do ERP": [
+   "Administração": [
      ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"]]],
    ],
  };
@@ -804,7 +804,7 @@ function geMenus() {
    const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? geCanView(key) : administrator)])
      .filter(([, items]) => items.length);
    if (!visible.length) return [];
-   const variant = name === "Cadastros" ? " ge-menu-cadastros" : name === "Administração do ERP" ? " ge-menu-admin" : "";
+   const variant = name === "Cadastros" ? " ge-menu-cadastros" : name === "Administração" ? " ge-menu-admin" : "";
    return '<details class="ge-menu' + variant + '" name="ge-erp-navigation"><summary>' + name + '</summary><div class="ge-dropdown ge-columns-' + visible.length + '">' +
      visible.map(([title,items]) => '<section><strong>' + title + '</strong>' + items.map(tile).join("") + '</section>').join("") +
      '</div></details>';
@@ -853,15 +853,17 @@ async function geBatchSettle(resource,rows){
 }
 
 async function geBlingJson(path, { method = "GET", body } = {}) {
+ const multipart = body instanceof FormData;
  const response = await fetch("/colaborador/api/bling/" + path, {
    method,
    cache: "no-store",
-   headers: body === undefined ? undefined : { "Content-Type": "application/json", "X-Portal": "1" },
-   body: body === undefined ? undefined : JSON.stringify(body),
+   headers: body === undefined ? undefined : { "X-Portal": "1", ...(!multipart && { "Content-Type": "application/json" }) },
+   body: multipart || body === undefined ? body : JSON.stringify(body),
  });
  const payload = await response.json().catch(() => ({}));
- if (!response.ok) throw Object.assign(new Error(payload.erro || "Operação indisponível (" + response.status + ")."), {
-   status: response.status, retryAfter: response.headers.get("Retry-After"),
+ if (!response.ok) throw Object.assign(new Error(String(payload.erro || "Operação indisponível (" + response.status + ").")
+   .replace(/\bBling\b/gi, "ERP")), {
+   status: response.status, retryAfter: response.headers.get("Retry-After"), pendente: payload.pendente === true,
  });
  return payload;
 }
@@ -966,7 +968,7 @@ async function geEditFinance(resource, id, detailsDialog) {
    }
    const submit = document.createElement("button");
    submit.type = "submit";
-   submit.textContent = "Salvar no Bling";
+   submit.textContent = "Salvar no ERP";
    form.append(submit);
    body.append(form);
    note.textContent = "";
@@ -977,7 +979,7 @@ async function geEditFinance(resource, id, detailsDialog) {
        if (input.value !== initial[key]) changes[key] = key === "valor" ? Number(input.value) : input.value;
      }
      if (!Object.keys(changes).length) { note.textContent = "Nenhuma alteração."; return; }
-     if (!confirm("Salvar as alterações desta conta no Bling?")) return;
+     if (!confirm("Salvar as alterações desta conta no ERP?")) return;
      submit.disabled = close.disabled = true;
      try {
        const result = await geBlingJson(path, { method: "PUT", body: { revision, changes } });
@@ -1001,7 +1003,7 @@ async function gePaymentDetails(resource, id, borderoId, detailsDialog) {
  const kind = resource === "pagar" ? "pagamento" : "recebimento";
  const { dialog, body, note, close } = geWorkDialog("Registro de " + kind);
  const path = "financeiro/" + resource + "/" + id + "/borderos/" + borderoId;
- note.textContent = "Conferindo a baixa no Bling…";
+ note.textContent = "Conferindo a baixa no ERP…";
  try {
    const evidence = await geBlingJson(path);
    if (!dialog.open) return;
@@ -1044,12 +1046,12 @@ async function gePaymentDetails(resource, id, borderoId, detailsDialog) {
      reverse.type = "button";
      reverse.textContent = "Estornar baixa";
      reverse.onclick = async () => {
-       if (!confirm("Estornar este " + kind + " no Bling? A baixa do borderô " + borderoId + " será excluída.")) return;
+       if (!confirm("Estornar este " + kind + " no ERP? A baixa do borderô " + borderoId + " será excluída.")) return;
        reverse.disabled = print.disabled = close.disabled = true;
        try {
          const result = await geBlingJson(path, { method: "DELETE", body: { confirmar: true } });
          body.replaceChildren();
-         note.textContent = result.warning || "Estorno confirmado pelo Bling.";
+         note.textContent = result.warning || "Estorno confirmado pelo ERP.";
          detailsDialog.close();
          if (geResource === resource) geLoad(resource, 1);
        } catch (error) {
@@ -1064,7 +1066,7 @@ async function gePaymentDetails(resource, id, borderoId, detailsDialog) {
 }
 
 async function geIntegrationStatus() {
- const { dialog, body, note } = geWorkDialog("Integração Bling");
+ const { dialog, body, note } = geWorkDialog("Integração do ERP");
  note.textContent = "Consultando a conexão e as sincronizações…";
  try {
    const status = await geBlingJson("integracao/resumo");
@@ -1089,7 +1091,7 @@ async function geIntegrationStatus() {
      const label = period.resource === "pagar" ? "A pagar" : "A receber";
      const duration = period.durationMs == null ? "" :
        " · " + (period.durationMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s";
-     const state = period.refreshing ? " · Atualizando" : period.statusBling ? " · Bling " + period.statusBling : "";
+     const state = period.refreshing ? " · Atualizando" : period.statusBling ? " · ERP " + period.statusBling : "";
      return label + " · " + period.from + " a " + period.to + " · " + date(period.updatedAt) +
        " · Títulos: " + (period.records ?? "—") + duration + state;
    }), "Nenhuma sincronização registrada.");
@@ -1105,7 +1107,7 @@ function geOfficialRegistry() {
  const { dialog, body, note } = geWorkDialog("Central de Cadastros Oficiais");
  const form = document.createElement("form");
  const intro = document.createElement("p");
- intro.textContent = "Vincule um colaborador já cadastrado a um contato do Bling. Confira o CPF no cadastro oficial de RH antes de confirmar.";
+ intro.textContent = "Vincule um colaborador já cadastrado a um contato do ERP. Confira o CPF no cadastro oficial de RH antes de confirmar.";
  const addSelect = (label, searchHandler) => {
    const wrapper = document.createElement("label");
    wrapper.textContent = label;
@@ -1139,15 +1141,15 @@ function geOfficialRegistry() {
    const result = await geBlingJson("cadastros-oficiais/colaboradores?" + new URLSearchParams({ pesquisa: term }));
    if (!dialog.open) return;
    for (const row of result.data) {
-     const text = [row.nome, row.setor, row.ativo ? "" : "Inativo", row.blingId ? "Vinculado ao Bling · " + row.blingId : ""].filter(Boolean).join(" · ");
+     const text = [row.nome, row.setor, row.ativo ? "" : "Inativo", row.blingId ? "Vinculado ao ERP · " + row.blingId : ""].filter(Boolean).join(" · ");
      const option = new Option(text, String(row.id));
      option.disabled = Boolean(row.blingId);
      options.append(option);
    }
    note.textContent = result.more ? "Mais de 50 colaboradores encontrados. Refine a pesquisa." : "";
  });
- const contact = addSelect("Contato no Bling", async (term, options) => {
-   if (term.length < 2) { note.textContent = "Informe pelo menos dois caracteres para pesquisar no Bling."; return; }
+ const contact = addSelect("Contato no ERP", async (term, options) => {
+   if (term.length < 2) { note.textContent = "Informe pelo menos dois caracteres para pesquisar no ERP."; return; }
    const { data } = await geBlingJson("consulta/contatos?" + new URLSearchParams({ pesquisa: term, limite: "50" }));
    if (!dialog.open) return;
    for (const row of data) {
@@ -1195,14 +1197,14 @@ function geOfficialRegistry() {
 
 async function geCompareFinance(resource, from, to) {
  const { dialog, body, note } = geWorkDialog("Conciliação do período");
- note.textContent = "Comparando a sincronização do portal com a listagem atual no Bling…";
+ note.textContent = "Comparando a sincronização do portal com a listagem atual no ERP…";
  try {
    const path = "financeiro/" + resource + "/conciliacao?" + new URLSearchParams({ from, to });
    let result;
    while (dialog.open) {
      result = await geBlingJson(path);
      if (!result.pending) break;
-     if (result.total !== null) note.textContent = "Conferindo os saldos em aberto no Bling · " + result.checked + " de " + result.total;
+     if (result.total !== null) note.textContent = "Conferindo os saldos em aberto no ERP · " + result.checked + " de " + result.total;
      await new Promise(resolve => setTimeout(resolve, 3000));
    }
    if (!dialog.open) return;
@@ -1211,20 +1213,20 @@ async function geCompareFinance(resource, from, to) {
      : "Nenhuma diferença nos campos fornecidos pelas duas listagens.";
    const summary = document.createElement("p");
    summary.textContent = "Portal · " + result.savedCount + " registros em " +
-     new Date(result.savedAt).toLocaleString("pt-BR") + " · Bling · " + result.currentCount + " registros";
+     new Date(result.savedAt).toLocaleString("pt-BR") + " · ERP · " + result.currentCount + " registros";
    const criteria = document.createElement("p");
    criteria.textContent = "Comparação por ID, vencimento, situação, valor original e saldo dos títulos em aberto.";
    const money = value => value == null ? "—" : Number(value).toLocaleString("pt-BR", { style:"currency", currency:"BRL" });
    const balances = document.createElement("p");
    const describeOpen = value => value.count + " em aberto · " +
      (value.missing ? value.missing + " sem saldo informado" : money(value.balance));
-   balances.textContent = "Portal · " + describeOpen(result.savedOpen) + " | Bling · " + describeOpen(result.currentOpen);
+   balances.textContent = "Portal · " + describeOpen(result.savedOpen) + " | ERP · " + describeOpen(result.currentOpen);
    body.append(summary, balances, criteria);
    const describe = row => row ? [row.vencimento, "Situação " + row.situacao, money(row.valor), "Saldo " + money(row.saldo)].join(" · ") : "—";
    const differences = document.createElement("ul");
    for (const item of result.changes) {
      const li = document.createElement("li");
-     li.textContent = item.id + " · " + item.tipo + " | Portal " + describe(item.anterior) + " | Bling " + describe(item.atual);
+     li.textContent = item.id + " · " + item.tipo + " | Portal " + describe(item.anterior) + " | ERP " + describe(item.atual);
      differences.append(li);
    }
    body.append(differences);

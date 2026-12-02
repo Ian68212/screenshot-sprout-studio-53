@@ -1,4 +1,4 @@
-import { createManualInvoice } from "./bling-nfe-manual.js?v=fiscal-operacao-20261201";
+import { createManualInvoice } from "./bling-nfe-manual.js?v=erp-interno-20261202";
 
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",
@@ -9,7 +9,6 @@ export function describeNfeStatus(value) {
   return statusNames[value?.valor ?? value?.id ?? value] ?? "Indefinida";
 }
 const endpoint = "fiscal/saidas";
-const externalBling = "https://bling.com.br/notas.fiscais.php#list";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 function create(tag, text, props = {}) {
@@ -30,9 +29,6 @@ function todayRange() {
   const start = new Date(end + "T12:00:00Z");
   start.setUTCDate(start.getUTCDate() - 30);
   return { de: start.toISOString().slice(0, 10), ate: end };
-}
-function downloadLink(text) {
-  return create("a", text, { href: externalBling, target: "_blank", rel: "noopener noreferrer" });
 }
 function dateDisplay(value) {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
@@ -70,11 +66,11 @@ function includeFromOrder({ dialog, request, open, refresh }) {
               return;
             }
             if (!confirm("Gerar a NF-e a partir do pedido " + order.numero + "?")) return;
-            modal.note.textContent = "Gerando nota no Bling…";
+            modal.note.textContent = "Gerando nota no ERP…";
             const invoice = await request(endpoint + "/gerar/" + order.id, { method: "POST", body: { confirmar: true } });
             results.replaceChildren(button("Abrir NF-e gerada", () => { modal.dialog.close(); open(invoice.id); }));
             form.remove();
-            modal.note.textContent = "NF-e gerada no Bling. Confira a nota antes de transmitir.";
+            modal.note.textContent = "NF-e gerada no ERP. Confira a nota antes de transmitir.";
             refresh();
           } catch (error) {
             modal.note.textContent = error.message;
@@ -189,8 +185,7 @@ export function mountOutgoingNfe(root, options) {
   more.append(create("summary", "Mais ações"), button("Ações por nota", () => {
     if (selected.size !== 1) { actionMessage.textContent = "Selecione apenas uma nota ou use os três pontos ao lado dela."; return; }
     noteActions([...selected.values()][0]);
-  }), downloadLink("DANFE simplificado no Bling"), downloadLink("Dados para loja virtual no Bling"),
-    downloadLink("Carta de correção e cancelamento no Bling"));
+  }));
   sidebar.append(actions, more, actionMessage, create("h5", "Informações"), create("span", "Quantidade de notas"), quantity,
     create("span", "Valor total"), total, coverage, totalsButton, selection);
 
@@ -263,7 +258,7 @@ export function mountOutgoingNfe(root, options) {
     const requiresWarehouse = group === "estoque" && operation === "lancar";
     if (requiresWarehouse) {
       warehouse = create("select");
-      warehouse.add(new Option("Depósito padrão do Bling", ""));
+      warehouse.add(new Option("Depósito padrão do ERP", ""));
       modal.body.append(label("Depósito", warehouse));
       confirmButton.disabled = true;
       try {
@@ -273,18 +268,18 @@ export function mountOutgoingNfe(root, options) {
       } catch (error) { modal.note.textContent = error.message; }
       confirmButton.disabled = false;
     }
-    modal.body.append(create("p", "A operação será aplicada no Bling à nota selecionada."), confirmButton);
+    modal.body.append(create("p", "A operação será aplicada no ERP à nota selecionada."), confirmButton);
     let working = false;
     modal.dialog.addEventListener("cancel", event => { if (working) event.preventDefault(); });
     confirmButton.onclick = async () => {
       if (working || !confirm(title + " da nota nº " + note.numero + "?")) return;
       working = confirmButton.disabled = modal.close.disabled = true;
-      modal.note.textContent = "Aguardando o Bling…";
+      modal.note.textContent = "Aguardando o ERP…";
       try {
         const result = await request(endpoint + "/movimentos/" + group + "/" + note.id, {
           method: "POST", body: { confirmar: true, acao: operation, deposito: warehouse?.value || null },
         });
-        modal.note.textContent = result.repetido ? "A última operação registrada no portal já foi confirmada." : "Operação confirmada pelo Bling.";
+        modal.note.textContent = result.repetido ? "A última operação registrada no portal já foi confirmada." : "Operação confirmada pelo ERP.";
         confirmButton.remove();
       } catch (error) { modal.note.textContent = error.message; }
       finally { working = confirmButton.disabled = modal.close.disabled = false; }
@@ -349,7 +344,7 @@ export function mountOutgoingNfe(root, options) {
   async function load(force = false) {
     const id = ++generation;
     calculating = false;
-    resultLine.textContent = "Consultando o Bling…";
+    resultLine.textContent = "Consultando o ERP…";
     busy = true;
     updateSummary();
     try {
@@ -451,7 +446,7 @@ export function mountOutgoingNfe(root, options) {
       } catch (error) { errors.push((note.numero || note.id) + " · " + error.message); }
     }
     actionMessage.textContent = confirmed + " de " + notes.length + (operation === "enviar"
-      ? " envio(s) aceito(s) pelo Bling. Confira a situação fiscal." : " exclusão(ões) confirmada(s).") +
+      ? " envio(s) aceito(s) pelo ERP. Confira a situação fiscal." : " exclusão(ões) confirmada(s).") +
       (errors.length ? " " + errors.join(" | ") : "");
     busy = false;
     if (!disposed) load(true);

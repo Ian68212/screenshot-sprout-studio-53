@@ -101,7 +101,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   editorHeader.append(title, modal.close);
   const form = node("form", "", { className: "ge-nfe-form" });
   const intro = node("div", "", { className: "ge-nfe-form-intro" });
-  intro.append(node("p", "Preencha os dados para salvar a nota no Bling e revisar seus dados antes da transmissão."),
+  intro.append(node("p", "Preencha os dados para salvar a nota no ERP e revisar seus dados antes da transmissão."),
     button("Gerar a partir de pedido de venda", () => {
       if (hasEdits && !confirm("Descartar os dados preenchidos e buscar um pedido de venda?")) return;
       modal.dialog.close();
@@ -112,7 +112,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   const headerFields = fields(header, [
     ["tipoSaida", "Tipo de saída", { readOnly: true, value: "Emissão própria" }],
     ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
-    ["loja", "Canal de venda", [["", "Padrão do Bling"]]],
+    ["loja", "Canal de venda", [["", "Padrão do ERP"]]],
     ["finalidade", "Finalidade", purposes],
     ["data", "Data de saída", { ...req, type: "date" }],
     ["hora", "Hora de saída", { ...req, type: "time" }],
@@ -120,7 +120,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   const now = new Date();
   headerFields.data.value = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   headerFields.hora.value = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(now);
-  const hint = node("p", "Use o número da série configurada para a natureza no Bling. A data de emissão é definida pelo Bling.");
+  const hint = node("p", "Use o número da série configurada para a natureza no ERP. A data de emissão é definida pelo ERP.");
   hint.className = "ge-nfe-span ge-nfe-hint";
   header.append(hint);
   const nature = node("input", "", { readOnly: true, placeholder: "Selecione uma natureza cadastrada" });
@@ -132,7 +132,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
 
   const recipient = group(form, "Destinatário");
   let contactId;
-  picker(recipient, "Localizar contato no Bling", "contatos", request, detail => {
+  picker(recipient, "Localizar contato no ERP", "contatos", request, detail => {
     contactId = detail.id;
     fill(contactFields, Object.fromEntries(Object.keys(contactFields).map(name => [name, ""])));
     fill(addressFields, Object.fromEntries(Object.keys(addressFields).map(name => [name, ""])));
@@ -226,7 +226,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   function addItem() {
     if (itemRows.size >= 100) return;
     const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item ge-nfe-product-row" });
-    picker(row, "Localizar produto no Bling", "produtos", request, item => {
+    picker(row, "Localizar produto no ERP", "produtos", request, item => {
       fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "" });
       fill(itemFields, item);
       updateTotal();
@@ -271,7 +271,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
       contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
       itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,
     };
-    if (!confirm("Salvar a NF-e de saída nº " + body.numero + " no Bling para revisão?")) return;
+    if (!confirm("Salvar a NF-e de saída nº " + body.numero + " no ERP para revisão?")) return;
     busy = save.disabled = modal.close.disabled = form.inert = true;
     modal.note.textContent = "Salvando nota…";
     try {
@@ -280,7 +280,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
       save.remove();
       modal.close.textContent = "Voltar à lista";
       hasEdits = false;
-      modal.note.textContent = "Nota nº " + invoice.numero + " salva no Bling. Confira os dados antes de transmitir.";
+      modal.note.textContent = "Nota nº " + invoice.numero + " salva no ERP. Confira os dados antes de transmitir.";
       modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));
       refresh();
     } catch (error) { modal.note.textContent = error.message; }

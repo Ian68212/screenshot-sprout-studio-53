@@ -556,6 +556,13 @@ async function whatsappConnections(){
  const rows=contactRows(data);
  return (Array.isArray(rows)?rows:[]).filter(s=>digiId(s.id)&&!s.archivedAt&&!s.deletedAt&&/^whatsapp(?:-|$)/i.test(s.type||"")).map(s=>({id:s.id,name:s.name||"WhatsApp"}));
 }
+r.get("/api/monitoramento/equipe", exigir("painel"), wrap(async (req, res) => {
+  const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
+  if (!resolverMenu(req.usuario, rules).monitoramento) return res.sendStatus(403);
+  const [row] = await q("SELECT COUNT(*) AS total FROM usuarios WHERE ativo=1");
+  res.set("Cache-Control", "no-store").json({ total: Number(row.total) });
+}));
+
 r.get("/api/monitoramento/movimentos",exigir("painel"),wrap(async(req,res)=>{
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolverMenu(req.usuario,rules).monitoramento)return res.sendStatus(403);

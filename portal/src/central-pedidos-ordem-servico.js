@@ -7,7 +7,7 @@ export const statusEnviadoOS = "enviado_os";
 export const podeEnviarOS = status => !["novo", "cancelado", statusEnviadoOS].includes(status);
 export const permissaoCriarOS = "bling.vendas.criar_os";
 const pageSize = 100;
-const pendingOrderMessage = "A criação da OS ainda não pôde ser confirmada. Use Verificar no Bling para consultar o envio e evitar uma segunda ordem.";
+const pendingOrderMessage = "A criação da OS ainda não pôde ser confirmada. Use Verificar envio para consultar o envio e evitar uma segunda ordem.";
 const isoDate = field => `DATE_FORMAT(${field},'%Y-%m-%d')`;
 const validId = id => /^[1-9]\d{0,15}$/.test(String(id)) && Number.isSafeInteger(Number(id));
 const datePtBr = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -17,10 +17,10 @@ function fail(status, message, code) {
 }
 
 function rejected(status, operation) {
-  if (status === 401 || status === 403) fail(403, `O Bling não autorizou ${operation}. Confira os escopos e reconecte a integração.`);
-  if (status === 429) fail(429, "O Bling atingiu o limite de consultas. Tente novamente em instantes.");
-  if (status === 400 || status === 422) fail(409, `O Bling recusou os dados para ${operation}. Confira os dados do pedido e do cadastro no ERP.`);
-  fail(503, `O Bling está indisponível para ${operation}.`);
+  if (status === 401 || status === 403) fail(403, `O ERP não autorizou ${operation}. Confira os escopos e reconecte a integração.`);
+  if (status === 429) fail(429, "O ERP atingiu o limite de consultas. Tente novamente em instantes.");
+  if (status === 400 || status === 422) fail(409, `O ERP recusou os dados para ${operation}. Confira os dados do pedido e do cadastro no ERP.`);
+  fail(503, `O ERP está indisponível para ${operation}.`);
 }
 
 async function read(bling, path, operation, options) {
@@ -43,12 +43,12 @@ async function findRecord(bling, resource, params, match, operation) {
     const rows = await page(bling, resource, params, number, operation);
     const matches = rows.filter(match);
     if (matches.length > 1 || (matches.length && !validId(matches[0].id))) {
-      fail(409, "O Bling retornou registros sem identificação única. Confira o cadastro no ERP.");
+      fail(409, "O ERP retornou registros sem identificação única. Confira o cadastro no ERP.");
     }
     if (matches.length) return matches[0];
     if (rows.length < pageSize) return null;
   }
-  fail(409, "A busca no Bling excedeu o limite de páginas sem localizar o registro.");
+  fail(409, "A busca no ERP excedeu o limite de páginas sem localizar o registro.");
 }
 
 async function post(bling, resource, body, discard, operation, pendingMessage) {
@@ -65,27 +65,27 @@ async function post(bling, resource, body, discard, operation, pendingMessage) {
 
 async function findContact(bling, order, name, userId, canCreate) {
   const document = normalizeCnpj(order.cnpj);
-  if (!document) fail(409, "O pedido precisa de um CNPJ válido para localizar o cliente no Bling.");
+  if (!document) fail(409, "O pedido precisa de um CNPJ válido para localizar o cliente no ERP.");
   const operation = "consultar contatos pelo CNPJ";
   return bling.lockContact(document, async () => {
     const rows = await page(bling, "contatos", { numeroDocumento: document }, 1, operation);
     const matches = rows.filter(row => normalizeCnpj(row.numeroDocumento) === document);
     if (rows.length >= pageSize || matches.length > 1 || (matches.length && !validId(matches[0].id))) {
-      fail(409, "Não foi possível identificar um único cliente para este CNPJ. Confira os contatos do Bling.");
+      fail(409, "Não foi possível identificar um único cliente para este CNPJ. Confira os contatos do ERP.");
     }
     const discard = () => q("DELETE FROM cp_contatos_bling_pendentes WHERE cnpj=?", [document]);
     const [customer] = matches;
     if (customer) {
-      if (["I", "E"].includes(customer.situacao)) fail(409, "O cadastro deste CNPJ está inativo ou excluído. Regularize-o no Bling.");
+      if (["I", "E"].includes(customer.situacao)) fail(409, "O cadastro deste CNPJ está inativo ou excluído. Regularize-o no ERP.");
       await discard();
       return String(customer.id);
     }
-    const pending = "A criação do contato já foi solicitada. Confira o cadastro pelo CNPJ no Bling antes de prosseguir.";
+    const pending = "A criação do contato já foi solicitada. Confira o cadastro pelo CNPJ no ERP antes de prosseguir.";
     const [reserved] = await q("SELECT cnpj FROM cp_contatos_bling_pendentes WHERE cnpj=?", [document]);
     if (reserved) fail(409, pending);
-    if (!canCreate) fail(403, "CNPJ sem cadastro. A operação requer permissão para incluir o cliente no Bling.");
+    if (!canCreate) fail(403, "CNPJ sem cadastro. A operação requer permissão para incluir o cliente no ERP.");
     const payload = contactPayload({ nome: name, fantasia: order.restaurante, tipo: "J", numeroDocumento: document }, true);
-    if (!payload) fail(409, "CNPJ sem cadastro no Bling. Informe a razão social da unidade para cadastrar o cliente.", "razao_social");
+    if (!payload) fail(409, "CNPJ sem cadastro no ERP. Informe a razão social da unidade para cadastrar o cliente.", "razao_social");
     await q("INSERT INTO cp_contatos_bling_pendentes (cnpj) VALUES (?)", [document]);
     const id = await post(bling, "contatos", payload, discard, "cadastrar o contato", pending);
     // A reserva só é liberada quando uma consulta pelo CNPJ já consegue localizar o contato.
@@ -159,7 +159,7 @@ async function confirmPending(bling, transfer) {
 export async function enviarOrdemServico({ bling, orderId, userId, canCreateContact, today, tipo, prazo, razaoSocial }) {
   const [existing] = await q(`SELECT *,${isoDate("data_os")} data_os,${isoDate("prazo")} prazo FROM cp_ordens_servico WHERE pedido_id=?`, [orderId]);
   if (existing?.bling_id) return { bling_id: existing.bling_id, bling_numero: existing.bling_numero };
-  if (!bling.configured()) fail(503, "A conexão com o Bling precisa ser configurada na Gestão Empresarial.");
+  if (!bling.configured()) fail(503, "A conexão com o ERP precisa ser configurada na Gestão Empresarial.");
   await bling.ready();
   if (existing) return confirmPending(bling, existing);
 
@@ -175,7 +175,7 @@ export async function enviarOrdemServico({ bling, orderId, userId, canCreateCont
   const production = order.op_numero
     ? await findRecord(bling, "ordens-producao", {}, row => String(row.numero) === String(order.op_numero), "consultar a ordem de produção")
     : null;
-  if (order.op_numero && !production) fail(409, "A ordem de produção vinculada não foi localizada no Bling. Confira seu número no PCP.");
+  if (order.op_numero && !production) fail(409, "A ordem de produção vinculada não foi localizada no ERP. Confira seu número no PCP.");
   // Verifica a consulta do módulo antes de tentar criar um contato.
   await page(bling, "ordens/servico", { dataInicial: today, dataFinal: today }, 1, "consultar ordens de serviço");
   const items = await q("SELECT codigo,descricao,observacao,quantidade,reais,dolares FROM cp_itens WHERE versao_id=? ORDER BY ordem", [order.versao_id]);
