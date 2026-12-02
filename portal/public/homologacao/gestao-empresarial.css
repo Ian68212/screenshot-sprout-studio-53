@@ -1114,6 +1114,7 @@ dialog.ge-nfe-editor {
 
 /* Ficha de ordem de serviço */
 #ge-live .ge-os:has(.ge-os-form) {
+  overflow-x: hidden;
   padding: 0;
   border-color: #cfdfec;
 }
@@ -1146,18 +1147,21 @@ dialog.ge-nfe-editor {
 #ge-live .ge-os-form-header .ge-os-actions button { min-width: 96px; }
 #ge-live .ge-os-form-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: clamp(10px, 1.65vw, 24px);
 }
 #ge-live .ge-os-form-section {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 12px 15px;
   border: 1px solid var(--os-line);
   border-radius: 9px;
   background: #fff;
 }
+#ge-live .ge-os-form-section > [role=tabpanel] { min-width: 0; }
 #ge-live .ge-os-form-section > h3 {
   color: #193c5b;
   font-size: .92rem;
