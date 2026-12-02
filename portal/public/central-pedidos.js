@@ -549,7 +549,7 @@
         <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
         <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>
       </div>
-      <section class="cp-surface cp-filter-surface" aria-label="Filtros de pedidos"><h3 class="cp-filter-title">${icon("filter")}Filtros</h3><form class="cp-form cp-filters">
+      <details class="cp-surface cp-filter-surface" ${root.clientWidth >= 1250 && window.innerHeight >= 860 ? "open" : ""}><summary class="cp-filter-title">${icon("filter")}Filtros</summary><form class="cp-form cp-filters">
         ${Object.entries(fieldNames).map(([key, label]) => `<label>${label}<input name="${key}" type="${["inicio","fim"].includes(key) ? "date" : "search"}"></label>`).join("")}
         ${select("status", "Status", statusNames, "", "Todos")}
         ${select("visualizacao", "Visualização", { minha:"Ainda não vi", nenhuma:"Ninguém abriu", visualizado:"Já aberto por alguém" }, "", "Todas")}
@@ -557,7 +557,7 @@
         <div class="cp-actions"><button type="submit">${icon("search")}Filtrar</button><button type="button" data-clear>Limpar</button>
           ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
           ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
-        </div></form></section>
+        </div></form></details>
       <section class="cp-list-surface" aria-label="Lista de pedidos"><div class="cp-results-head"><h3>Pedidos</h3>
         <span class="cp-result-count" aria-live="polite"></span></div><div class="cp-results" aria-live="polite"></div></section>`;
     drawMetrics(root);
