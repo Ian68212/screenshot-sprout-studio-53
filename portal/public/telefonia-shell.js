@@ -36,7 +36,7 @@
         <div class="telefonia-ramal">
           <p data-ramal-label hidden>Seu ramal</p>
           <p role="status"></p>
-          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p>
+          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar hidden>Reconectar avisos do portal</button>
         </div>
         <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
           <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
@@ -146,11 +146,22 @@
     status.querySelector("[data-webphone-embutido]").append(discador);
   }
 
+  const reconectar = status.querySelector("[data-reconectar]");
+  reconectar.onclick = () => {
+    if (!discador?.alternativo) return;
+    montarWebphone(null);
+    discador = null;
+    reconectar.hidden = true;
+    atualizarRamal();
+  };
   function mostrarWebphone(origem) {
     tecladoFixo.hidden = true;
     const avisoModo = status.querySelector("[data-modo-telefonia]");
     avisoModo.hidden = !origem;
-    avisoModo.textContent = origem ? "Webphone UserVoz ativo. Neste modo, o aviso de chamada fica dentro do discador." : "";
+    reconectar.hidden = !discador?.alternativo;
+    const motivo = tecladoFixo.dataset.registroSip;
+    avisoModo.textContent = origem ? "Webphone UserVoz ativo. O aviso fica dentro do discador. " +
+      (motivo && motivo !== "registrado" ? "Registro do discador do portal: " + motivo + "." : "") : "";
     tecladoUserVoz.hidden = !origem;
     ativarUserVoz.hidden = true;
     montarWebphone(origem);
@@ -176,6 +187,7 @@
       return;
     }
     discador?.componente?.parar();
+    delete tecladoFixo.dataset.registroSip;
     const atual = { login: configuracao.login };
     discador = atual;
     montarWebphone(null);
