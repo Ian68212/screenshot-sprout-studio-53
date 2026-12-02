@@ -8,6 +8,7 @@ import { createBlingClient } from "./bling-client.js";
 import { cents, compareFinanceRows, isBlingId, financeCsv, financeDueDateQuery, financeOpenTotals, isBlingDate, isFinancePeriod, isFinanceResource, isOpenFinance, reuseClosedFinanceDetails } from "./bling-finance.js";
 import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
+import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-routes.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
 import { catalogProduct, mountProductView } from "./bling-product-view.js";
@@ -390,6 +391,11 @@ blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  if(ids.length>100||ids.some(id=>!/^\d{1,18}$/.test(id)))return res.status(400).json({erro:"Informe ids de produtos separados por vírgula."});
  for(const id of ids)url.searchParams.append("idsProdutos[]",id);
  }else{url.searchParams.set("pagina",String(page));url.searchParams.set("limite",String(limit))}
+ if (req.params.resource === "ordensServico") {
+   const filters = serviceOrderFilters(req.query);
+   if (!filters) return res.status(400).json({ erro: "Revise os filtros da ordem de serviço." });
+   for (const [key,value] of filters) url.searchParams.append(key,value);
+ }
  if (req.params.resource === "fornecedores") {
    const supplier = await blingSupplierType(res);
    if (!supplier) return;
@@ -428,7 +434,7 @@ blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
  }
  if (req.params.resource === "caixas") url.searchParams.delete("limite");
  const listKey="list:v2:"+req.params.resource+":"+page+":"+url.toString();
- const forceOrderRead = ["vendas", "compras"].includes(req.params.resource) && req.query.atualizar === "1";
+ const forceOrderRead = ["vendas", "compras", "ordensServico"].includes(req.params.resource) && req.query.atualizar === "1";
  const stored=forceOrderRead ? null : await readStored(listKey);if(stored)return res.json({...stored,cached:true});
  let response;
  try { response = await blingRequest(url); }
@@ -464,7 +470,7 @@ async function cachedDetail(resource,id){
  const generation = cacheGeneration;
  const task=(async()=>{
   const response=await blingRequest(resources[resource]+"/"+id);
-  if(!response.ok){await response.body?.cancel();return {status:response.status};}
+  if(!response.ok){await response.body?.cancel();return {status:response.status,retryAfter:response.headers.get("Retry-After")};}
   const payload=await response.json();const data={data:payload.data??null};
   if(generation !== cacheGeneration) return data;
   if(data.data)await saveStored("detail:"+cacheKey,data,["contatos","formas"].includes(resource)?3600:90);
@@ -488,7 +494,13 @@ blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)
    return res.json(await response.json());
  }
  const result=await cachedDetail(resource,id);
- if(result.status)return res.status(result.status===429?429:502).json({erro:"Detalhe indisponível",statusBling:result.status});
+ if(result.status) {
+   if (result.status === 429 && result.retryAfter) res.set("Retry-After", result.retryAfter);
+   if (resource !== "ordensServico") return res.status(result.status===429?429:502).json({erro:"Detalhe indisponível",statusBling:result.status});
+   return res.status([403,404,429].includes(result.status) ? result.status : 502)
+     .json({erro: result.status === 429 ? "O Bling pediu uma pausa entre consultas." : "Não foi possível abrir o detalhe no Bling.",
+       statusBling: result.status});
+ }
  res.json(result);
 }));
 
@@ -649,6 +661,12 @@ mountBlingOrders(blingRouter, {
   audit: auditBlingWrite,
   configured,
   supplierType: blingSupplierType,
+});
+
+mountServiceOrders(blingRouter, {
+  guard: (permission, handler) => [guardBling(permission), wrap(handler)],
+  request: blingRequest, lock: lockBlingRecord, audit: auditBlingWrite,
+  invalidate: invalidateBlingCache, configured, readStored, saveStored
 });
 
 mountBlingFinance(blingRouter, {

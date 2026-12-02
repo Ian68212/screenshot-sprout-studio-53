@@ -76,9 +76,13 @@ function geRemoveCustomView() {
  geCustomView = null;
 }
 
-async function geShowCustomView(root, resource, forceRefresh) {
+async function geShowCustomView(root, resource, forceRefresh, openId) {
  if (geCustomView?.resource === resource && geCustomView.view.parentNode === root) {
-   if (forceRefresh) geCustomView.refresh?.();
+   if (openId) {
+     if (geCustomView.open) geCustomView.open(openId);
+     else geCustomView.openId = openId;
+   }
+   else if (forceRefresh) geCustomView.refresh?.();
    else geCustomView.showList?.();
    return;
  }
@@ -88,24 +92,27 @@ async function geShowCustomView(root, resource, forceRefresh) {
  geResource = resource;
  geRows = [];
  const products = resource === "produtos";
- const label = products ? "Produtos" : "Notas fiscais de saída";
+ const serviceOrders = resource === "ordensServico";
+ const label = serviceOrders ? "Ordens de serviço" : products ? "Produtos" : "Notas fiscais de saída";
  const panel = root.querySelector(".ge-panel");
  panel.hidden = true;
  const view = document.createElement("section");
- view.className = "ge-nfe-out" + (products ? " ge-products" : "");
+ view.className = serviceOrders ? "ge-os" : "ge-nfe-out" + (products ? " ge-products" : "");
  view.setAttribute("aria-label", label);
  view.textContent = "Abrindo " + label.toLowerCase() + "…";
  panel.after(view);
- const entry = geCustomView = { view, resource };
+ const entry = geCustomView = { view, resource, openId };
  try {
-   const module = products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=1") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-catalogo-sincronizado-20261201")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=fiscal-operacao-20261201");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
    };
-   if (products) {
+   if (serviceOrders) {
+     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId }));
+   } else if (products) {
      Object.assign(entry, module.mountProducts(view, options));
    } else {
      geDescribeNfeStatus = module.describeNfeStatus;
@@ -125,7 +132,7 @@ async function geShowCustomView(root, resource, forceRefresh) {
 
 async function geLoad(resource,page,forceRefresh=false){
  const root=document.querySelector("#ge-live");if(!root||!geCanView(resource))return;
- if (["notas","produtos"].includes(resource)) {
+ if (["notas","produtos","ordensServico"].includes(resource)) {
    for (const tile of root.querySelectorAll("[data-ge-resource]")) tile.setAttribute("aria-pressed", String(tile.dataset.geResource === resource));
    return geShowCustomView(root, resource, forceRefresh);
  }
@@ -723,8 +730,8 @@ function geFitWorkspace() {
    const serviceOrder = geRequestedServiceOrder;
    geRequestedServiceOrder = null;
    if (serviceOrder && geCanView("ordensServico")) {
-     geLoad("ordensServico", 1);
-     geDetail("ordensServico", serviceOrder);
+     for (const tile of root.querySelectorAll("[data-ge-resource]")) tile.setAttribute("aria-pressed", String(tile.dataset.geResource === "ordensServico"));
+     geShowCustomView(root, "ordensServico", false, serviceOrder);
      return;
    }
    if (geRoot === root) return;
@@ -742,7 +749,6 @@ const geExtraColumns=Object.freeze({
  relatorioCanal:["periodo","pedidos","total","semValor"],
  relatorioCaixas:["contaFinanceira","lancamentos","creditos","debitos","movimentoLiquido","incompletos"],
  anuncios:["id","titulo","produto","loja","situacao","preco"],
- ordensServico:["numero","data","contato","total","situacao"],
  fornecedores:["id","nome","numeroDocumento","situacao"],
  compras:["numero","data","fornecedor","total","situacao","id"],
  vendedores:["id","contato","loja","comissao"],
@@ -854,7 +860,9 @@ async function geBlingJson(path, { method = "GET", body } = {}) {
    body: body === undefined ? undefined : JSON.stringify(body),
  });
  const payload = await response.json().catch(() => ({}));
- if (!response.ok) throw new Error(payload.erro || "Operação indisponível (" + response.status + ").");
+ if (!response.ok) throw Object.assign(new Error(payload.erro || "Operação indisponível (" + response.status + ")."), {
+   status: response.status, retryAfter: response.headers.get("Retry-After"),
+ });
  return payload;
 }
 

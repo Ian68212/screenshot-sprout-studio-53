@@ -25,7 +25,9 @@ export function createBlingClient({ accessToken, request = fetch, now = Date.now
 
   async function send(url, method, body, token) {
     if (!await reserveRequest()) {
-      return Response.json({ error: { type: "TOO_MANY_REQUESTS" } }, { status: 429 });
+      return Response.json({ error: { type: "TOO_MANY_REQUESTS" } }, {
+        status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil((blockedUntil - now()) / 1000))) },
+      });
     }
     const response = await request(url, {
       method,
