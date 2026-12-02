@@ -185,4 +185,14 @@ router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   res.json({ok:true});
  }catch(e){next(e)}
 });
+
+let orderSchema;
+function ensureOrder(){return orderSchema??=q("CREATE TABLE IF NOT EXISTS portal_menu_ordem (escopo VARCHAR(80) PRIMARY KEY, ordem TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{orderSchema=null;throw e});}
+async function readOrder(scope){const [row]=await q("SELECT ordem FROM portal_menu_ordem WHERE escopo=?",[scope]);return row?JSON.parse(row.ordem):null;}
+async function effectiveOrder(user){return await readOrder("user:"+user.id)||(user.perfil==="admin"?await readOrder("admin"):null)||await readOrder("all")||[];}
+router.get("/ordem",exigir("painel"),async(req,res,next)=>{try{await ensureOrder();res.set("Cache-Control","no-store").json({ordem:await effectiveOrder(req.usuario)});}catch(e){next(e)}});
+router.get("/ordem/usuarios",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);res.json(await q("SELECT id,nome FROM usuarios ORDER BY nome"));}catch(e){next(e)}});
+router.get("/ordem/config/:scope",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);const scope=req.params.scope;if(!/^(all|admin|user:[1-9][0-9]{0,18})$/.test(scope))return res.sendStatus(400);await ensureOrder();res.set("Cache-Control","no-store").json({ordem:await readOrder(scope)||await readOrder("all")||[]});}catch(e){next(e)}});
+router.put("/ordem/config/:scope",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);const scope=req.params.scope,ordem=req.body?.ordem;if(!/^(all|admin|user:[1-9][0-9]{0,18})$/.test(scope)||!(ordem===null||Array.isArray(ordem)&&ordem.length<=100&&new Set(ordem).size===ordem.length&&ordem.every(k=>typeof k==="string"&&/^[a-z0-9.:-]{1,80}$/.test(k))))return res.sendStatus(400);await ensureOrder();if(ordem===null)await q("DELETE FROM portal_menu_ordem WHERE escopo=?",[scope]);else await q("INSERT INTO portal_menu_ordem(escopo,ordem) VALUES(?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem)",[scope,JSON.stringify(ordem)]);await auditar(req.usuario.id,"organizou_menu",scope,req.ip);res.json({ok:true});}catch(e){next(e)}});
+
 export default router;
