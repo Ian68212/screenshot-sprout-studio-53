@@ -6,9 +6,17 @@ main:has(#gate:not([hidden])){width:100%;height:100dvh;max-width:none;padding:0;
   background:radial-gradient(ellipse at 74% 42%,#16436a 0%,#0b2947 43%,#06192f 85%);
 }
 .mechanism{
-  height:100%;min-height:0;background:url("/colaborador/assets/projetos-mecanica.webp") left center / 184% auto no-repeat;
-  filter:grayscale(.85);mix-blend-mode:luminosity;
-  mask-image:linear-gradient(to right,#000 77%,transparent),linear-gradient(transparent,#000 16%,#000 85%,transparent);
+  height:100%;min-height:0;display:grid;align-items:center;container-type:inline-size;
+  mix-blend-mode:luminosity;
+}
+.mechanism::before{
+  content:"";width:100%;
+  /* A imagem 2:1 desenhada a 184% da largura ocupa 92% dessa largura em altura. */
+  height:min(100%,92cqw);
+  background:url("/colaborador/assets/projetos-mecanica.webp") left center / 184% auto no-repeat;
+  filter:grayscale(.85);
+  mask-image:linear-gradient(to right,#000 77%,transparent),
+    linear-gradient(to bottom,transparent 0%,rgba(0,0,0,.12) 6%,rgba(0,0,0,.65) 15%,#000 25%,#000 74%,rgba(0,0,0,.65) 85%,rgba(0,0,0,.12) 94%,transparent 100%);
   mask-composite:intersect;
 }
 .credential{width:min(88%,530px);justify-self:center;border:1px solid #43739a;border-radius:26px;
@@ -30,7 +38,8 @@ main:has(#gate:not([hidden])) #msg{margin:0;flex:none}
 main:has(#gate:not([hidden])) #msg:not(:empty){padding:8px 16px;background:#102d48;color:#ffdcac}
 @media(max-width:700px){
  #gate:not([hidden]){display:flex;flex-direction:column;justify-content:center;gap:12px;padding:12px}
- .mechanism{height:clamp(0px,calc(100dvh - 355px),200px);width:min(100%,490px);flex-shrink:1;background-position:left 47%}
+ .mechanism{height:clamp(0px,calc(100dvh - 355px),200px);width:min(100%,490px);flex-shrink:1}
+ .mechanism::before{background-position:left 47%}
  .credential{width:min(100%,460px)}.credential-inner{padding:20px}
 }
 @media(max-height:420px){
