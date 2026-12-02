@@ -147,8 +147,9 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
   function renderizarChamador(convite) {
     const identidade = convite.remoteIdentity;
     const usuario = identidade.uri.user;
-    const ramal = identidade.uri.host === configuracao.dominio &&
-      ramais.find(pessoa => pessoa.identificadorSip === usuario);
+    const login = String(usuario || "").toLowerCase();
+    const ramal = ramais.find(pessoa => pessoa.identificadorSip?.toLowerCase() === login) ||
+      ramais.find(pessoa => String(pessoa.numero) === usuario);
     const nome = ramal?.nome || usuario || "Número desconhecido";
     cartao.querySelector("[data-chamador-nome]").textContent = nome;
     cartao.querySelector("[data-chamador-ramal]").textContent = ramal ? `Ramal ${ramal.numero}` : "";
@@ -162,6 +163,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
       avatar.append(img);
     }
     cartao.hidden = false;
+    return { nome, foto: avatar.querySelector('img')?.src };
   }
 
   function acompanhar(novaSessao) {
@@ -200,13 +202,13 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
 
   function receber(convite) {
     atendendo = true;
-    renderizarChamador(convite);
+    const chamador = renderizarChamador(convite);
     mensagem.textContent = "Chamando…";
     acompanhar(convite);
-    sinalizar?.(cartao.querySelector("[data-chamador-nome]").textContent);
+    sinalizar?.(chamador.nome, chamador.foto);
     if ((!document.hasFocus() || document.hidden) && window.Notification?.permission === "granted") {
       try {
-        alerta = new Notification("Ligação recebida", { body: cartao.querySelector('[data-chamador-nome]').textContent, tag: "chamada-" + convite.id });
+        alerta = new Notification("Ligação recebida", { body: chamador.nome, icon: chamador.foto, tag: "chamada-" + convite.id });
         alerta.onclick = () => { window.focus(); mostrarChamada?.(); alerta.close(); };
       } catch {}
     }
@@ -322,7 +324,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
     async conectar() {
       try {
         await cliente.start();
-        cadastro = new Registerer(cliente, { expires: 90 });
+        cadastro = new Registerer(cliente, { expires: 600 });
         await new Promise((resolve, reject) => {
           const limite = setTimeout(() => reject(new Error("Tempo de registro SIP excedido.")), 10000);
           const concluir = callback => () => { clearTimeout(limite); callback(); };
