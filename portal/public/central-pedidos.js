@@ -545,7 +545,7 @@
     if (!summary && !await refreshSummary()) { root.textContent = "Central de Pedidos indisponível."; return; }
     if (!root.isConnected) return;
     const p = summary.permissions;
-    root.innerHTML = `<header><iframe sandbox tabindex="-1" title="Central de Pedidos" src="/colaborador/assets/central-de-pedidos-motion.html" style="display:block;width:100%;height:114px;border:0"></iframe></header><div class="cp-indicators">
+    root.innerHTML = `<header class="cp-motion-header"><iframe sandbox tabindex="-1" title="Central de Pedidos" src="/colaborador/assets/central-de-pedidos-motion.html?v=2"></iframe></header><div class="cp-indicators">
         <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
         <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>
       </div>
