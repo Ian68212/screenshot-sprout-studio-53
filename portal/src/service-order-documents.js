@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import multer from "multer";
 import { fileTypeFromBuffer } from "file-type";
 import { isBlingId } from "./bling-finance.js";
+import { mergeServiceOrderHistory, parseServiceOrderHistory } from "./service-order-history.js";
 
 const types = new Set(["application/pdf", "image/png", "image/jpeg"]);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single("arquivo");
@@ -26,7 +27,7 @@ export function orderExtras(body) {
   return { comissoes: commissions, campos: fields };
 }
 
-export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, audit }) {
+export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, runLocked, audit }) {
   const view = "bling.vendas.ver";
   const edit = "bling.vendas.editar_os";
   const base = "/ordens-servico/:id";
@@ -54,12 +55,62 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
     return true;
   }
 
+  async function loadComplements(id) {
+    const [stored] = await q("SELECT dados,revisao FROM rp_os_dados WHERE ordem_id=?", [id]);
+    const dados = stored ? typeof stored.dados === "string" ? JSON.parse(stored.dados) : stored.dados : { comissoes: [], campos: [] };
+    return { dados, revisao: stored?.revisao ?? 0 };
+  }
+
+  async function storeComplements(id, dados) {
+    await q(`INSERT INTO rp_os_dados (ordem_id,dados,revisao) VALUES (?,?,1)
+      ON DUPLICATE KEY UPDATE dados=VALUES(dados), revisao=revisao+1`, [id, JSON.stringify(dados)]);
+  }
+
+  router.post("/ordens-servico/historico", ...guard(edit, async (req, res) => {
+    if (!validOrigin(req) || !req.is("application/json")) return res.sendStatus(403);
+    if (typeof req.body?.confirmar !== "boolean") return res.status(400).json({ erro: "Informe se deseja visualizar ou confirmar a importação." });
+    let orders;
+    try { orders = parseServiceOrderHistory(req.body.csv); }
+    catch (error) { return res.status(400).json({ erro: error.message }); }
+    const { confirmar, revisoes } = req.body;
+    if (confirmar && (!revisoes || typeof revisoes !== "object" || Array.isArray(revisoes) ||
+        !Object.keys(revisoes).length || Object.entries(revisoes).some(([id, version]) =>
+          !orders.has(id) || !Number.isSafeInteger(version) || version < 0))) {
+      return res.status(400).json({ erro: "Faça a prévia e selecione as ordens a importar." });
+    }
+    await ensure();
+    const resultado = [];
+    for (const [id, incoming] of orders) {
+      if (confirmar && !Object.hasOwn(revisoes, id)) continue;
+      const detail = await cachedDetail("ordensServico", id).catch(() => null);
+      if (String(detail?.data?.id) !== id) {
+        resultado.push({ id, status: detail?.status === 404 ? "nao_encontrada" : "indisponivel" });
+        continue;
+      }
+      const identity = { id, numero: detail.data.numero, cliente: detail.data.contato?.nome };
+      const check = async () => {
+        const { dados, revisao } = await loadComplements(id);
+        if (confirmar && revisao !== revisoes[id]) return { ...identity, status: "alterada" };
+        const plan = mergeServiceOrderHistory(dados, incoming);
+        const row = { ...identity, revisao, novos: plan.novos, repetidos: plan.repetidos, conflitos: plan.conflitos };
+        if (plan.limite) return { ...row, status: "limite" };
+        if (!confirmar || !plan.novos) return { ...row, status: "previa" };
+        await storeComplements(id, plan.dados);
+        await audit(req.usuario.id, "ordensServico", id, "OS_HISTORICO", ["novos:" + plan.novos]).catch(() => {});
+        return { ...row, status: "importada" };
+      };
+      resultado.push(confirmar
+        ? await runLocked("os/dados/" + id, check, () => ({ ...identity, status: "ocupada" }))
+        : await check());
+    }
+    res.json({ resultado });
+  }));
+
   router.get(base + "/complementos", ...guard(view, async (req, res) => {
     if (!await validOrder(req, res)) return;
-    const [saved] = await q("SELECT dados,revisao FROM rp_os_dados WHERE ordem_id=?", [req.params.id]);
-    const dados = saved ? typeof saved.dados === "string" ? JSON.parse(saved.dados) : saved.dados : { comissoes: [], campos: [] };
+    const { dados, revisao } = await loadComplements(req.params.id);
     const anexos = await q("SELECT id,nome,mime,OCTET_LENGTH(arquivo) tamanho,criado_em FROM rp_os_anexos WHERE ordem_id=? ORDER BY id DESC", [req.params.id]);
-    res.json({ ...dados, revisao: saved?.revisao ?? 0, anexos });
+    res.json({ ...dados, revisao, anexos });
   }));
 
   router.put(base + "/complementos", ...guard(edit, async (req, res) => {
@@ -71,8 +122,7 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
     await lock("os/dados/" + req.params.id, async () => {
       const [saved] = await q("SELECT revisao FROM rp_os_dados WHERE ordem_id=?", [req.params.id]);
       if ((saved?.revisao ?? 0) !== revision) return res.status(409).json({ erro: "Os dados foram alterados. Reabra os complementos." });
-      await q(`INSERT INTO rp_os_dados (ordem_id,dados,revisao) VALUES (?,?,1)
-        ON DUPLICATE KEY UPDATE dados=VALUES(dados), revisao=revisao+1`, [req.params.id, JSON.stringify(dados)]);
+      await storeComplements(req.params.id, dados);
       await audit(req.usuario.id, "ordensServico", req.params.id, "COMPLEMENTOS", ["campos", "comissoes"]).catch(() => {});
       res.json({ ok: true, revisao: revision + 1 });
     }, res);
@@ -88,11 +138,14 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
     if (!types.has(fileType?.mime)) return res.status(400).json({ erro: "O arquivo precisa ser um PDF, PNG ou JPEG válido." });
     const name = (originalname.replace(/[\\/\r\n\x00-\x1f]/g, "_").trim() || "Anexo").slice(0, 200);
     await lock("os/anexos/" + req.params.id, async () => {
+      const hash = createHash("sha256").update(buffer).digest();
+      const [existing] = await q("SELECT id FROM rp_os_anexos WHERE ordem_id=? AND hash=?", [req.params.id, hash]);
+      if (existing) return res.json({ id: existing.id, repetido: true });
       const [count] = await q("SELECT COUNT(*) total FROM rp_os_anexos WHERE ordem_id=?", [req.params.id]);
       if (Number(count.total) >= 20) return res.status(409).json({ erro: "Limite de vinte anexos por ordem." });
       const result = await q(`INSERT INTO rp_os_anexos (ordem_id,nome,mime,arquivo,hash,autor_id) VALUES (?,?,?,?,?,?)
         ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
-        [req.params.id, name, fileType.mime, buffer, createHash("sha256").update(buffer).digest(), req.usuario.id]);
+        [req.params.id, name, fileType.mime, buffer, hash, req.usuario.id]);
       await audit(req.usuario.id, "ordensServico", req.params.id, "ANEXO_INCLUIDO", [String(result.insertId)]).catch(() => {});
       res.status(201).json({ id: result.insertId });
     }, res);
