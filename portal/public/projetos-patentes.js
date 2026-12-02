@@ -10,7 +10,44 @@
   }
   reveal.onclick=()=>showKey(accessKey.type==="password");
   el("unlock").addEventListener("reset",()=>showKey(false));
+  const code=id=>"PRJ-"+String(id).padStart(4,"0");
+  function drawing(name){
+    if(/painel|gabinete|quadro/i.test(name))return "#pp-panel";
+    if(/dobra|prensa|dispositivo/i.test(name))return "#pp-press";
+    return "#pp-dossier";
+  }
+  function pane(name){
+    document.querySelectorAll("[data-pane]").forEach(button=>{
+      const active=button.dataset.pane===name;
+      button.setAttribute("aria-pressed",String(active));el(button.dataset.pane).hidden=!active;
+    });
+  }
+  function cards(){
+    const select=el("projects"),query=el("ppSearch").value.trim().toLocaleLowerCase("pt-BR");
+    const list=el("cards");list.replaceChildren();
+    for(const option of select.options){
+      if(!(option.text+" "+code(option.value)).toLocaleLowerCase("pt-BR").includes(query))continue;
+      const button=node("button","");button.className="pp-card";button.setAttribute("aria-current",String(option.selected));
+      const icon=document.createElementNS("http://www.w3.org/2000/svg","svg");icon.setAttribute("class","pp-thumb");icon.setAttribute("aria-hidden","true");
+      const use=document.createElementNS(icon.namespaceURI,"use");use.setAttribute("href",drawing(option.text));icon.append(use);
+      const title=node("strong",option.text);title.append(node("small",code(option.value)));button.append(icon,title);
+      button.onclick=run(async()=>{if(select.value===option.value)return;select.value=option.value;await entries(true);});
+      list.append(button);
+    }
+    if(!list.children.length)list.textContent="Nenhum projeto encontrado.";
+  }
+  document.querySelectorAll("[data-pane]").forEach(b=>b.onclick=()=>pane(b.dataset.pane));
+  el("ppSearch").oninput=cards;
+  el("newProject").onclick=()=>{const f=el("newForm");f.hidden=!f.hidden;if(!f.hidden)el("create").elements.nome.focus();};
+  el("editInfo").onclick=()=>{el("itemForm").open=false;el("infoForm").open=true;el("info").elements.texto.focus();};
+  function editor(isNote){
+    const form=el("add");form.reset();el("infoForm").open=false;el("itemForm").open=true;
+    form.elements.categoria.value=isNote?"Informação":el("photos").hidden?"Documento":"Foto";
+    form.elements.arquivo.required=!isNote;(isNote?form.elements.nome:form.elements.arquivo).focus();
+  }
+  el("attach").onclick=()=>editor(false);el("note").onclick=()=>editor(true);
   function lock() {
+    el("cards").replaceChildren();el("ppSearch").value="";el("newForm").hidden=true;el("projectCode").textContent="";
     revision++; token="";
     el("vault").hidden=true; el("gate").hidden=false;
     for(const id of ["unlock","create","add","info"]) el(id).reset();
@@ -46,7 +83,7 @@
     el("meta").textContent=(creation?"Criado em "+stamp(creation):"Criação sem registro anterior")+
       (latest?" | Última alteração: "+stamp(latest):"");
     const desc=rows.find(e=>e.acao==="Informações atualizadas")?.detalhe||"";
-    el("description").textContent=desc;
+    el("description").textContent=desc||"Nenhuma informação técnica cadastrada.";
     if(document.activeElement!==el("info").elements.texto)el("info").elements.texto.value=desc;
     el("history").replaceChildren(...rows.map(e=>node("p",[e.acao,e.detalhe,stamp(e)].filter(Boolean).join(" · "))));
   }
@@ -54,6 +91,10 @@
     const request=++revision,id=el("projects").value;
     for(const field of ["entries","photos","meta","description","history"])el(field).replaceChildren();
     el("add").reset();el("info").reset();el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
+    cards();el("projectCode").textContent=code(id);
+    el("heroUse").setAttribute("href",drawing(el("folder").textContent));
+    el("itemForm").open=false;el("infoForm").open=false;
+    if(visit)pane("overview");
     if(visit)await api("/"+id+"/visita",json({}));
     const [rows]=await Promise.all([api("/"+id+"/itens"),history(id,request).catch(error=>{
       if(request===revision && token)el("history").textContent="Falha ao carregar o histórico. "+error.message;
@@ -126,14 +167,14 @@
     await carregar();
   });
   el("create").onsubmit=run(async()=>{
-    const result=await api("/",json({nome:el("create").elements.nome.value}));el("create").reset();await projects(result.id);
+    const result=await api("/",json({nome:el("create").elements.nome.value}));el("create").reset();el("newForm").hidden=true;el("ppSearch").value="";await projects(result.id);
   });
   el("add").onsubmit=run(async()=>{
     const data=new FormData(el("add")), file=data.get("arquivo");
     if(!file.size)data.delete("arquivo");
     if(file.size>25*1024*1024)throw Error("O arquivo excede 25 MB.");
     if(!file.size && !(data.get("nota").trim() && data.get("nome").trim()))throw Error("Selecione um arquivo ou informe o título e o texto da anotação.");
-    await api("/"+el("projects").value+"/itens",{method:"POST",body:data});el("add").reset();await entries();
+    await api("/"+el("projects").value+"/itens",{method:"POST",body:data});el("add").reset();pane(data.get("categoria")==="Foto"?"photos":"entries");await entries();
   });
   el("projects").onchange=()=>entries(true).catch(e=>el("msg").textContent=e.message);
   el("lock").onclick=lock;
