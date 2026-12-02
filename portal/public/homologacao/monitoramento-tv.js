@@ -163,12 +163,13 @@ function refreshActivitySummary(){
  let content=section.querySelector("[data-activity-summary]");
  if(!content){section.querySelector("small")?.remove();content=document.createElement("div");content.dataset.activitySummary="1";section.append(content);}
  content.replaceChildren(fragment);
- let area=section.querySelector(".cp-monitor");
+ const header=document.querySelector("#stage header");
+ let area=header.querySelector(".cp-monitor");
  if(!pedidosCentral){area?.remove();return;}
  if(!area){
    area=document.createElement("div");area.className="cp-monitor";
    area.innerHTML='<button type="button">Central de Pedidos</button><div class="cp-totals"></div>';
-   section.append(area);
+   header.querySelector("h1").after(area);
    area.querySelector("button").onclick=()=>{
      const host=window.parent!==window?window.parent:window.opener;
      try{const nav=host?.document.getElementById("cp-nav");if(nav&&!nav.hidden){nav.click();host.focus();return;}}catch{}
