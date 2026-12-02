@@ -87,8 +87,8 @@ router.post("/:id/visita",wrap(async(req,res)=>{
 }));
 router.get("/:id/historico",wrap(async(req,res)=>{
   const id=req.params.id;
-  const eventos=await q(`SELECT acao,detalhe,pessoa,data,id FROM pp_eventos WHERE projeto=?
-    UNION ALL SELECT 'Item salvo',i.nome,u.nome,i.criado,0 FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor
+  const eventos=await q(`SELECT acao,CONVERT(detalhe USING utf8mb4) COLLATE utf8mb4_unicode_ci AS detalhe,CONVERT(pessoa USING utf8mb4) COLLATE utf8mb4_unicode_ci AS pessoa,data,id FROM pp_eventos WHERE projeto=?
+    UNION ALL SELECT 'Item salvo',CONVERT(i.nome USING utf8mb4) COLLATE utf8mb4_unicode_ci,CONVERT(u.nome USING utf8mb4) COLLATE utf8mb4_unicode_ci,i.criado,0 FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor
     WHERE i.projeto=? AND NOT EXISTS(SELECT 1 FROM pp_versoes v WHERE v.item=i.id)
     AND NOT EXISTS(SELECT 1 FROM pp_eventos e WHERE e.item=i.id AND e.acao='Item salvo')
     ORDER BY data DESC,id DESC`,[id,id]);
