@@ -185,11 +185,11 @@
       atual.alternativo = true;
       mostrarWebphone(origem);
     };
-    import("./telefonia-discador.js?v=chamadas-20261202").then(async ({ montarDiscadorFixo }) => {
+    import("./telefonia-discador.js?v=avisos-ramal-20261202").then(async ({ montarDiscadorFixo }) => {
       if (discador !== atual) return;
       atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais, () => {
         if (aberto !== atalho) abrir(atalho);
-      });
+      }, sinalizar);
       ativarUserVoz.hidden = !origem;
       if (!await atual.componente.conectar()) exibirAlternativa();
     }).catch(exibirAlternativa);
@@ -300,6 +300,25 @@
     ajustarWebphone();
   }
 
+  const chamada = document.createElement("button");
+  chamada.type = "button";
+  chamada.className = "telefonia-aviso-global";
+  chamada.hidden = true;
+  chamada.setAttribute("aria-live", "polite");
+  chamada.onclick = () => { if (aberto !== atalho) abrir(atalho); };
+  document.body.append(chamada);
+  const legenda = atalho.lastElementChild;
+  const nomeAtalho = legenda.textContent;
+  let tituloAnterior;
+  function sinalizar(nome) {
+    if (!nome && chamada.hidden) return;
+    if (nome && chamada.hidden) tituloAnterior = document.title;
+    atalho.classList.toggle("telefonia-tocando", Boolean(nome));
+    legenda.textContent = nome ? "Recebendo ligação…" : nomeAtalho;
+    chamada.hidden = !nome;
+    chamada.textContent = nome ? "☎ " + nome + " está ligando · Ver chamada" : "";
+    document.title = nome ? "☎ " + nome + " está ligando" : tituloAnterior;
+  }
   const avisos = document.createElement("button");
   avisos.type = "button";
   avisos.textContent = "Ativar notificações de chamadas";
