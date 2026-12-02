@@ -15,7 +15,7 @@
   display:grid;grid-template-columns:minmax(0,1fr);gap:14px;container:cp-layout / inline-size;
   font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45;
 }
-#details:has(#items > .cp-dashboard .cp-hero) > #sectionTitle {display:none;}
+#details:has(#items > .cp-dashboard .cp-motion-header) > #sectionTitle {display:none;}
 .cp-icon {display:block;width:1em;height:1em;flex:none;pointer-events:none;}
 .cp-hero {
   box-sizing:border-box;display:flex;align-items:center;gap:14px;min-height:clamp(88px,8cqi,112px);
@@ -278,3 +278,6 @@
   .top.cp-notifications-enabled #rp-mobile-notifications.open {display:grid!important;position:absolute;right:12px;top:100%;z-index:200;width:min(340px,90vw);padding:7px;background:#10253c;border:1px solid #3a5670;border-radius:9px;box-shadow:0 12px 35px #00102577;}
   .top.cp-notifications-enabled #rp-mobile-notifications button {text-align:left;border:0;border-radius:5px;color:#edf5ff;background:#173650;margin:2px;padding:8px;cursor:pointer;}
 }
+
+.cp-motion-header { border-radius: 14px; overflow: hidden; background: transparent; }
+.cp-motion-header iframe { display: block; width: 100%; height: 114px; border: 0; border-radius: inherit; background: transparent; }
