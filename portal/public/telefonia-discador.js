@@ -34,7 +34,7 @@ class TransporteUserVoz extends Web.Transport {
   }
 }
 
-export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamada) {
+export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamada, sinalizar) {
   elemento.innerHTML = `
     <form class="telefonia-discagem">
       <div class="telefonia-conexao" role="status">Conectando ao ramal…</div>
@@ -134,14 +134,14 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
     const tom = contextoAudio.createOscillator();
     const volume = contextoAudio.createGain();
     tom.type = "sine";
-    tom.frequency.value = 480;
+    tom.frequency.value = 440;
     volume.gain.setValueAtTime(0, agora);
     volume.gain.linearRampToValueAtTime(0.05, agora + 0.025);
-    volume.gain.setValueAtTime(0.05, agora + 0.24);
-    volume.gain.linearRampToValueAtTime(0, agora + 0.28);
+    volume.gain.setValueAtTime(0.08, agora + 0.45);
+    volume.gain.linearRampToValueAtTime(0, agora + 0.50);
     tom.connect(volume).connect(contextoAudio.destination);
     tom.start(agora);
-    tom.stop(agora + 0.29);
+    tom.stop(agora + 0.51);
   }
 
   function renderizarChamador(convite) {
@@ -168,7 +168,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
     sessao = novaSessao;
     novaSessao.stateChange.addListener(estado => {
       if (sessao !== novaSessao) return;
-      if ([SessionState.Established, SessionState.Terminated].includes(estado)) alerta?.close();
+      if ([SessionState.Established, SessionState.Terminated].includes(estado)) { alerta?.close(); sinalizar?.(null); }
       if (estado === SessionState.Established) {
         atendendo = false;
         iniciadaEm = Date.now();
@@ -203,10 +203,10 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
     renderizarChamador(convite);
     mensagem.textContent = "Chamando…";
     acompanhar(convite);
-    mostrarChamada?.();
+    sinalizar?.(cartao.querySelector("[data-chamador-nome]").textContent);
     if ((!document.hasFocus() || document.hidden) && window.Notification?.permission === "granted") {
       try {
-        alerta = new Notification("Ligação recebida", { body: cartao.innerText.trim(), tag: "chamada-" + convite.id });
+        alerta = new Notification("Ligação recebida", { body: cartao.querySelector('[data-chamador-nome]').textContent, tag: "chamada-" + convite.id });
         alerta.onclick = () => { window.focus(); mostrarChamada?.(); alerta.close(); };
       } catch {}
     }
@@ -300,6 +300,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
   const parar = async () => {
     if (encerrar) return;
     encerrar = true;
+    sinalizar?.(null);
     clearInterval(relogio);
     document.removeEventListener("pointerdown", desbloquearAudio);
     alerta?.close();
