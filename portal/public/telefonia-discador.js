@@ -79,6 +79,18 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
   let contextoAudio;
   let cadastro;
   let alerta;
+  const androidPortal = /RodrinoxAndroid\//i.test(navigator.userAgent);
+  let recuperando = false;
+  let timerRecuperacao;
+  async function recuperarRegistro() {
+    if (!androidPortal || encerrar || registrada || sessao || recuperando || !cadastro || navigator.onLine === false || document.hidden) return;
+    recuperando = true;
+    try {
+      if (!cliente.isConnected()) await cliente.reconnect();
+      else await cadastro.register();
+    } catch { atualizarConexao(false); }
+    finally { recuperando = false; }
+  }
 
   const cliente = new UserAgent({
     uri: UserAgent.makeURI(`sip:${configuracao.login}@${configuracao.dominio}`),
@@ -304,6 +316,9 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
     encerrar = true;
     sinalizar?.(null);
     clearInterval(relogio);
+    clearInterval(timerRecuperacao);
+    window.removeEventListener("online", recuperarRegistro);
+    document.removeEventListener("visibilitychange", recuperarRegistro);
     document.removeEventListener("pointerdown", desbloquearAudio);
     alerta?.close();
     contextoAudio?.close().catch(() => {});
@@ -340,6 +355,11 @@ export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamad
             concluir(reject)();
           } } }).catch(concluir(reject));
         });
+        if (androidPortal && !encerrar) {
+          timerRecuperacao = setInterval(recuperarRegistro, 15000);
+          window.addEventListener("online", recuperarRegistro);
+          document.addEventListener("visibilitychange", recuperarRegistro);
+        }
         return true;
       } catch {
         elemento.dataset.registroSip ||= "falhou";
