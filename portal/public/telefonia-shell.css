@@ -245,3 +245,7 @@ main.telefonia-aberta:has(.telefonia-status:not([hidden])) { overflow-y:auto; }
 @media(min-width:781px) {
   .telefonia-corpo { grid-template-columns:minmax(0, min(40%,480px)) minmax(0,1fr); }
 }
+
+.telefonia-aviso-global:not([hidden]){display:block;position:fixed;bottom:24px;right:20px;z-index:9999;max-width:90vw;border:2px solid #e6d5ff;border-radius:12px;padding:14px 20px;background:#54247e;color:white;font:600 16px system-ui;cursor:pointer}
+.telefonia-tocando{outline:2px solid #dcc4ff}
+@media(prefers-reduced-motion:no-preference){.telefonia-tocando .rp-dock-icon{display:inline-block;animation:telefonia-campainha .7s ease-in-out infinite alternate}@keyframes telefonia-campainha{0%,100%{transform:rotate(0)}35%{transform:rotate(-18deg)}70%{transform:rotate(18deg)}}}
