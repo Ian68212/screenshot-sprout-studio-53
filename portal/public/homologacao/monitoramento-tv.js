@@ -209,7 +209,7 @@ if(equipmentPage){
   card.insertAdjacentHTML("beforeend", '<svg class="equipment-drive" aria-hidden="true" viewBox="0 0 96 46"><defs><polygon id="drive-cog" points="8.00,0.00 9.88,1.56 9.51,3.09 7.13,3.63 6.47,4.70 7.07,7.07 5.88,8.09 3.63,7.13 2.47,7.61 1.56,9.88 0.00,10.00 -1.25,7.90 -2.47,7.61 -4.54,8.91 -5.88,8.09 -5.66,5.66 -6.47,4.70 -8.91,4.54 -9.51,3.09 -7.90,1.25 -8.00,0.00 -9.88,-1.56 -9.51,-3.09 -7.13,-3.63 -6.47,-4.70 -7.07,-7.07 -5.88,-8.09 -3.63,-7.13 -2.47,-7.61 -1.56,-9.88 -0.00,-10.00 1.25,-7.90 2.47,-7.61 4.54,-8.91 5.88,-8.09 5.66,-5.66 6.47,-4.70 8.91,-4.54 9.51,-3.09 7.90,-1.25" stroke-linejoin="round" stroke-width="1"/></defs><path d="M48 27h10l6-7h9" fill="none" stroke="#588a86" stroke-width="2"/><g transform="translate(15 31) scale(1.12) rotate(0)"><g class="drive-turn gear-0"><use href="#drive-cog" fill="#83d9c1"/><circle r="4" fill="#152e35"/></g></g><g transform="translate(30 20) scale(0.92) rotate(18)"><g class="drive-turn gear-1"><use href="#drive-cog" fill="#58af9f"/><circle r="4" fill="#152e35"/></g></g><g transform="translate(45 27) scale(0.92) rotate(0)"><g class="drive-turn gear-2"><use href="#drive-cog" fill="#83d9c1"/><circle r="4" fill="#152e35"/></g></g><g class="drive-light"><path d="M74 24c0-4-4-5-4-10a8 8 0 1 1 16 0c0 5-4 6-4 10Z" stroke="currentColor" fill="currentColor"/><path d="M74 27h8m-7 3h6" stroke="#bed9ce" stroke-width="2" stroke-linecap="round"/></g></svg>');
   oldCard.replaceWith(card);
   const total=card.querySelector("strong");
-  const caption=card.querySelector("small:last-child");
+  const caption=card.querySelector("small:last-of-type");
   let revision=0;
   let saving=false;
   async function refreshEquipment(){
