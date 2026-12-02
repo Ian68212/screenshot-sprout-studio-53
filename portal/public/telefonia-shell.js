@@ -113,7 +113,6 @@
 
   function fechar(restaurar = true) {
     if (!aberto) return;
-    consulta?.abort();
     opcoes.open = false;
     painel.hidden = true;
     main.classList.remove("telefonia-aberta");
@@ -186,9 +185,11 @@
       atual.alternativo = true;
       mostrarWebphone(origem);
     };
-    import("./telefonia-discador.js?v=fixo-20261201-2").then(async ({ montarDiscadorFixo }) => {
+    import("./telefonia-discador.js?v=chamadas-20261202").then(async ({ montarDiscadorFixo }) => {
       if (discador !== atual) return;
-      atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais);
+      atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais, () => {
+        if (aberto !== atalho) abrir(atalho);
+      });
       ativarUserVoz.hidden = !origem;
       if (!await atual.componente.conectar()) exibirAlternativa();
     }).catch(exibirAlternativa);
@@ -209,6 +210,7 @@
   });
 
   async function atualizarRamal() {
+    consulta?.abort();
     const requisicao = new AbortController();
     consulta = requisicao;
     const saida = status.querySelector(".telefonia-ramal [role=status]");
@@ -222,8 +224,7 @@
     aviso.textContent = "";
     saida.textContent = "Consultando seu ramal…";
     try {
-      const testeFixo = new URLSearchParams(location.search).get("discador") === "fixo";
-      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal" + (testeFixo ? "?discador=fixo" : ""), { signal: requisicao.signal });
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal?discador=fixo", { signal: requisicao.signal, cache: "no-store" });
       if (!resposta.ok) throw new Error();
       const { ramal, webphoneDisponivel, webphoneOrigem, discadorFixo, ramais = [] } = await resposta.json();
       if (requisicao.signal.aborted) return;
@@ -295,8 +296,21 @@
       document.querySelector(".side")?.classList.remove("open");
       document.getElementById("menuToggle")?.setAttribute("aria-expanded", "false");
     }
-    if (botao === atalho) atualizarRamal();
+    if (botao === atalho && !discador && !webphone) atualizarRamal();
+    ajustarWebphone();
   }
+
+  const avisos = document.createElement("button");
+  avisos.type = "button";
+  avisos.textContent = "Ativar notificações de chamadas";
+  avisos.hidden = window.Notification?.permission !== "default";
+  avisos.onclick = async () => {
+    const permissao = await Notification.requestPermission();
+    avisos.hidden = permissao !== "default";
+  };
+  status.querySelector(".telefonia-cabecalho").insertBefore(avisos, opcoes);
+  atualizarRamal();
+  window.addEventListener("online", () => { if (!discador || discador.alternativo) atualizarRamal(); });
 
   for (const botao of botoes) {
     botao.setAttribute("aria-controls", painel.id);

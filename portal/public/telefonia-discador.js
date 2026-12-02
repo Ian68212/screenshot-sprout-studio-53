@@ -34,7 +34,7 @@ class TransporteUserVoz extends Web.Transport {
   }
 }
 
-export function montarDiscadorFixo(elemento, configuracao, ramais) {
+export function montarDiscadorFixo(elemento, configuracao, ramais, mostrarChamada) {
   elemento.innerHTML = `
     <form class="telefonia-discagem">
       <div class="telefonia-conexao" role="status">Conectando ao ramal…</div>
@@ -78,6 +78,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
   let encerrar = false;
   let contextoAudio;
   let cadastro;
+  let alerta;
 
   const cliente = new UserAgent({
     uri: UserAgent.makeURI(`sip:${configuracao.login}@${configuracao.dominio}`),
@@ -167,6 +168,7 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
     sessao = novaSessao;
     novaSessao.stateChange.addListener(estado => {
       if (sessao !== novaSessao) return;
+      if ([SessionState.Established, SessionState.Terminated].includes(estado)) alerta?.close();
       if (estado === SessionState.Established) {
         atendendo = false;
         iniciadaEm = Date.now();
@@ -201,6 +203,13 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
     renderizarChamador(convite);
     mensagem.textContent = "Chamando…";
     acompanhar(convite);
+    mostrarChamada?.();
+    if ((!document.hasFocus() || document.hidden) && window.Notification?.permission === "granted") {
+      try {
+        alerta = new Notification("Ligação recebida", { body: cartao.innerText.trim(), tag: "chamada-" + convite.id });
+        alerta.onclick = () => { window.focus(); mostrarChamada?.(); alerta.close(); };
+      } catch {}
+    }
     convite.progress({ statusCode: 180 }).catch(() => {});
     tocarCampainha();
     relogio = setInterval(tocarCampainha, 2600);
@@ -292,10 +301,13 @@ export function montarDiscadorFixo(elemento, configuracao, ramais) {
     if (encerrar) return;
     encerrar = true;
     clearInterval(relogio);
+    document.removeEventListener("pointerdown", desbloquearAudio);
+    alerta?.close();
     contextoAudio?.close().catch(() => {});
     await cliente.stop().catch(() => {});
   };
   window.addEventListener("pagehide", parar, { once: true });
+  document.addEventListener("pointerdown", desbloquearAudio, { once: true });
   if (navigator.userActivation?.hasBeenActive) desbloquearAudio();
 
   return {
