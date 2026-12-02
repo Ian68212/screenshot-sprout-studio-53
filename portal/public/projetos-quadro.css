@@ -1,0 +1,19 @@
+/* Somente a área de trabalho com o acervo visível ocupa a janela. */
+html:has(#details:not([hidden]) #ppFrame),
+body:has(#details:not([hidden]) #ppFrame),
+.shell:has(#details:not([hidden]) #ppFrame),
+.work:has(#details:not([hidden]) #ppFrame){
+  height:100dvh!important;min-height:0!important;overflow:hidden!important;
+}
+.work:has(#details:not([hidden]) #ppFrame){display:flex;flex-direction:column;box-sizing:border-box}
+.work:has(#details:not([hidden]) #ppFrame)>.top{flex-shrink:0}
+.work>main:has(#details:not([hidden]) #ppFrame){
+  flex:1 1 0;width:100%;max-width:none;margin:0!important;padding:0!important;
+  height:auto!important;min-height:0!important;overflow:hidden!important;
+}
+#details:not([hidden]):has(#ppFrame),#details #items:has(>#ppFrame){
+  display:block!important;height:100%!important;width:100%!important;min-height:0!important;
+  max-height:none!important;max-width:none!important;margin:0!important;padding:0!important;overflow:hidden!important;
+}
+#details:has(#ppFrame)>.back,#details:has(#ppFrame)>#sectionTitle{display:none!important}
+#details #ppFrame{display:block;width:100%!important;height:100%!important;border:0!important;border-radius:0!important}
