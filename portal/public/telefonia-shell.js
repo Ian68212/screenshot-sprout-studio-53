@@ -36,7 +36,7 @@
         <div class="telefonia-ramal">
           <p data-ramal-label hidden>Seu ramal</p>
           <p role="status"></p>
-          <p data-webphone-aviso></p>
+          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar hidden>Reconectar avisos do portal</button>
         </div>
         <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
           <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
@@ -146,8 +146,22 @@
     status.querySelector("[data-webphone-embutido]").append(discador);
   }
 
+  const reconectar = status.querySelector("[data-reconectar]");
+  reconectar.onclick = () => {
+    if (!discador?.alternativo) return;
+    montarWebphone(null);
+    discador = null;
+    reconectar.hidden = true;
+    atualizarRamal();
+  };
   function mostrarWebphone(origem) {
     tecladoFixo.hidden = true;
+    const avisoModo = status.querySelector("[data-modo-telefonia]");
+    avisoModo.hidden = !origem;
+    reconectar.hidden = !discador?.alternativo;
+    const motivo = tecladoFixo.dataset.registroSip;
+    avisoModo.textContent = origem ? "Webphone UserVoz ativo. O aviso fica dentro do discador. " +
+      (motivo && motivo !== "registrado" ? "Registro do discador do portal: " + motivo + "." : "") : "";
     tecladoUserVoz.hidden = !origem;
     ativarUserVoz.hidden = true;
     montarWebphone(origem);
@@ -173,10 +187,12 @@
       return;
     }
     discador?.componente?.parar();
+    delete tecladoFixo.dataset.registroSip;
     const atual = { login: configuracao.login };
     discador = atual;
     montarWebphone(null);
     tecladoUserVoz.hidden = true;
+    status.querySelector("[data-modo-telefonia]").hidden = true;
     tecladoFixo.hidden = false;
     tecladoFixo.textContent = "Carregando discador…";
     for (const link of status.querySelectorAll("[data-webphone]")) link.hidden = true;
@@ -185,7 +201,7 @@
       atual.alternativo = true;
       mostrarWebphone(origem);
     };
-    import("./telefonia-discador.js?v=avisos-ramal-20261202").then(async ({ montarDiscadorFixo }) => {
+    import("./telefonia-discador.js?v=identidade-ramal-20261202").then(async ({ montarDiscadorFixo }) => {
       if (discador !== atual) return;
       atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais, () => {
         if (aberto !== atalho) abrir(atalho);
@@ -310,13 +326,20 @@
   const legenda = atalho.lastElementChild;
   const nomeAtalho = legenda.textContent;
   let tituloAnterior;
-  function sinalizar(nome) {
+  function sinalizar(nome, foto) {
     if (!nome && chamada.hidden) return;
     if (nome && chamada.hidden) tituloAnterior = document.title;
     atalho.classList.toggle("telefonia-tocando", Boolean(nome));
     legenda.textContent = nome ? "Recebendo ligação…" : nomeAtalho;
     chamada.hidden = !nome;
     chamada.textContent = nome ? "☎ " + nome + " está ligando · Ver chamada" : "";
+    if (nome && foto) {
+      const avatar = document.createElement("img");
+      avatar.src = foto; avatar.alt = ""; avatar.width = 36; avatar.height = 36;
+      avatar.style.cssText = "border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px";
+      avatar.onerror = () => avatar.remove();
+      chamada.prepend(avatar);
+    }
     document.title = nome ? "☎ " + nome + " está ligando" : tituloAnterior;
   }
   const avisos = document.createElement("button");
