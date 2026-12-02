@@ -55,7 +55,9 @@
     for(const field of ["entries","photos","meta","description","history"])el(field).replaceChildren();
     el("add").reset();el("info").reset();el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
     if(visit)await api("/"+id+"/visita",json({}));
-    const [rows]=await Promise.all([api("/"+id+"/itens"),history(id,request)]);
+    const [rows]=await Promise.all([api("/"+id+"/itens"),history(id,request).catch(error=>{
+      if(request===revision && token)el("history").textContent="Falha ao carregar o histórico. "+error.message;
+    })]);
     if(request!==revision)return;
     for(const item of rows){
       const card=node("article","");
@@ -107,11 +109,21 @@
     const rows=await api("/");
     el("projects").replaceChildren(...rows.map(p=>new Option(p.nome,p.id)));
     if(selected) el("projects").value=selected;
-    await entries(true);
+    if(rows.length)await entries(true);
   }
   el("unlock").onsubmit=run(async()=>{
     token=(await api("/abrir",json({senha:el("unlock").elements.senha.value}))).token;
-    el("unlock").reset();await projects();el("gate").hidden=true;el("vault").hidden=false;
+    el("unlock").reset();el("gate").hidden=true;el("vault").hidden=false;
+    async function carregar(){
+      try{await projects(el("projects").value);el("msg").replaceChildren();}
+      catch(error){
+        if(!token)throw error;
+        const retry=node("button","Tentar novamente");
+        retry.onclick=run(carregar);
+        el("msg").replaceChildren("Falha ao carregar o projeto. "+error.message+" ",retry);
+      }
+    }
+    await carregar();
   });
   el("create").onsubmit=run(async()=>{
     const result=await api("/",json({nome:el("create").elements.nome.value}));el("create").reset();await projects(result.id);
