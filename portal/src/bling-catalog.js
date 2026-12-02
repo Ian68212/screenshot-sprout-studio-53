@@ -25,24 +25,80 @@ export function normalizeCnpj(value) {
   return code;
 }
 
+export const brazilianStates = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SE SP TO".split(" ");
 const contactAfterCreation = ["nome", "fantasia", "email", "telefone", "celular", "situacao"];
+const extraContactTexts = { codigo: 60, ie: 40, rg: 40, emailNotaFiscal: 250, informacoesContato: 250, observacoes: 3000 };
+const contactValues = ["tipo", "numeroDocumento", "indicadorIe", "endereco", "dadosAdicionais", "tiposContato"];
+const plain = value => value && typeof value === "object" && !Array.isArray(value);
+const emailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const addressLengths = { cep: 9, uf: 2, municipio: 100, bairro: 100, endereco: 160, numero: 30, complemento: 160 };
+
+function contactAddress(value) {
+  if (!plain(value) || Object.keys(value).length !== 1 || !plain(value.geral)) return null;
+  const geral = {};
+  for (const [field, text] of Object.entries(value.geral)) {
+    if (!Object.hasOwn(addressLengths, field) || typeof text !== "string" || text.trim().length > addressLengths[field]) return null;
+    if (text.trim()) geral[field] = text.trim();
+  }
+  if (geral.cep && !/^\d{5}-?\d{3}$/.test(geral.cep)) return null;
+  if (geral.uf && !brazilianStates.includes(geral.uf)) return null;
+  if (geral.cep) geral.cep = geral.cep.replace("-", "");
+  return { geral };
+}
 
 export function contactPayload(body, create = false) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  const fields = create ? [...contactAfterCreation, "tipo", "numeroDocumento"] : contactAfterCreation;
+  if (!plain(body)) return null;
+  const fields = create ? [...contactAfterCreation, ...Object.keys(extraContactTexts), ...contactValues] : contactAfterCreation;
   if (!Object.keys(body).length || Object.keys(body).some(key => !fields.includes(key))) return null;
   const payload = {};
   for (const [key, value] of Object.entries(body)) {
-    if (typeof value !== "string" || value.length > 250) return null;
-    payload[key] = value.trim();
+    if (key === "indicadorIe") {
+      if (![1, 2, 9].includes(value)) return null;
+      payload[key] = value;
+    } else if (key === "endereco") {
+      const address = contactAddress(value);
+      if (!address) return null;
+      if (Object.keys(address.geral).length) payload[key] = address;
+    } else if (key === "dadosAdicionais") {
+      if (!plain(value) || Object.keys(value).length !== 1 || !isBlingDate(value.dataNascimento)) return null;
+      payload[key] = { dataNascimento: value.dataNascimento };
+    } else if (key === "tiposContato") {
+      if (!Array.isArray(value) || value.length > 25 || value.some(row => !plain(row) || Object.keys(row).length !== 1 ||
+          !Number.isSafeInteger(row.id) || row.id <= 0)) return null;
+      payload[key] = [...new Set(value.map(row => row.id))].map(id => ({ id }));
+    } else {
+      if (typeof value !== "string" || value.length > (extraContactTexts[key] ?? 250)) return null;
+      payload[key] = value.trim();
+    }
   }
-  if (("nome" in payload && !payload.nome) || (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) ||
-      ("situacao" in payload && !["A", "I"].includes(payload.situacao))) return null;
+  const situations = create ? ["A", "I", "S"] : ["A", "I"];
+  if (("nome" in payload && !payload.nome) || [payload.email, payload.emailNotaFiscal].some(mail => mail && !emailFormat.test(mail)) ||
+      ("situacao" in payload && !situations.includes(payload.situacao)) || (payload.indicadorIe === 1 && !payload.ie)) return null;
   if (!create) return payload;
   const document = payload.tipo === "F" ? normalizeCpf(payload.numeroDocumento) :
     payload.tipo === "J" ? normalizeCnpj(payload.numeroDocumento) : null;
-  if (!payload.nome || !document) return null;
+  if (!payload.nome || !document || (payload.dadosAdicionais && payload.tipo !== "F")) return null;
+  if (payload.observacoes) {
+    payload.informacoesContato = [payload.informacoesContato, "Observações\n" + payload.observacoes].filter(Boolean).join("\n\n");
+  }
+  delete payload.observacoes;
   return { ...payload, numeroDocumento: document, situacao: payload.situacao ?? "A" };
+}
+
+export async function cepAddress(cep, request = fetch) {
+  if (!/^\d{8}$/.test(cep)) throw new RangeError("CEP inválido");
+  const response = await request("https://viacep.com.br/ws/" + cep + "/json/", {
+    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error",
+  });
+  if (!response.ok) throw Error("Consulta de CEP indisponível");
+  const row = await response.json();
+  if (row?.erro === true || row?.erro === "true") return null;
+  if (!brazilianStates.includes(row?.uf) || typeof row.localidade !== "string" || !row.localidade) throw Error("Endereço incompleto");
+  return {
+    uf: row.uf, municipio: row.localidade.slice(0, addressLengths.municipio),
+    bairro: typeof row.bairro === "string" ? row.bairro.slice(0, addressLengths.bairro) : "",
+    endereco: typeof row.logradouro === "string" ? row.logradouro.slice(0, addressLengths.endereco) : "",
+  };
 }
 
 const productTexts = {

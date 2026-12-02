@@ -1264,3 +1264,101 @@ dialog.ge-nfe-editor {
   }
   #ge-live .ge-os-form :is(input, select, textarea):not([type=checkbox]) { font-size: 1rem; }
 }
+
+.ge-order-contact {
+  --contact-blue: #17558b;
+  --contact-line: #d4e0ec;
+  position: fixed;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  max-width: none;
+  max-height: none;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: #19344c;
+  background: #fff;
+  border: 0;
+  border-left: 1px solid #c9d9e7;
+  box-shadow: -12px 0 36px #0b2c4824;
+  font: 400 .9rem/1.4 system-ui, sans-serif;
+}
+.ge-order-contact::backdrop { background: #102d476b; }
+.ge-order-contact form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+.ge-order-contact :is(header, footer) { padding: 14px clamp(14px, 3vw, 23px); background: #f1f7fd; }
+.ge-order-contact header { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--contact-line); }
+.ge-order-contact footer { border-top: 1px solid var(--contact-line); }
+.ge-order-contact h2 { margin: 0; color: var(--contact-blue); font-size: 1.18rem; }
+.ge-order-contact :is(h3, legend) { color: #234968; font-weight: 700; font-size: .98rem; }
+.ge-order-contact .ge-contact-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 14px clamp(14px, 3vw, 23px) 20px;
+}
+.ge-order-contact .ge-contact-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--contact-line);
+  border-radius: 8px;
+  background: #f6f9fc;
+}
+.ge-order-contact .ge-contact-status legend { padding: 0 4px; }
+.ge-order-contact .ge-contact-status label { display: flex; align-items: center; gap: 4px; }
+.ge-order-contact input[type=radio] { accent-color: var(--contact-blue); }
+.ge-order-contact .ge-contact-block { padding: 14px 0; border-bottom: 1px solid var(--contact-line); }
+.ge-order-contact .ge-contact-block:last-child { padding-bottom: 0; border: 0; }
+.ge-order-contact h3 { margin: 0 0 9px; }
+.ge-order-contact .ge-contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 9px 12px; }
+.ge-order-contact .ge-contact-wide { grid-column: 1 / -1; min-width: 0; }
+.ge-order-contact label { display: grid; min-width: 0; gap: 4px; color: #304e65; font-size: .83rem; }
+.ge-order-contact [hidden] { display: none !important; }
+.ge-order-contact :is(input:not([type=radio]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid #b9ccdd;
+  border-radius: 6px;
+  background: #fff;
+  color: #132f46;
+  font: inherit;
+}
+.ge-order-contact textarea { min-height: 86px; resize: vertical; }
+.ge-order-contact .ge-contact-postal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; align-items: end; }
+.ge-order-contact button {
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1px solid #9fbad5;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--contact-blue);
+  font: 650 .85rem/1.25 system-ui, sans-serif;
+  cursor: pointer;
+}
+.ge-order-contact button:hover { background: #eaf3fc; }
+.ge-order-contact button:disabled { opacity: .6; cursor: default; }
+.ge-order-contact button.ge-contact-primary { background: var(--contact-blue); border-color: var(--contact-blue); color: #fff; }
+.ge-order-contact button.ge-contact-primary:hover { background: #124876; }
+.ge-order-contact button.ge-contact-close { width: 36px; padding: 0; font-size: 1.4rem; }
+.ge-order-contact :is(input, select, textarea, button):focus-visible { outline: 2px solid #2081bf; outline-offset: 2px; }
+.ge-order-contact .ge-contact-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ge-order-contact .ge-contact-actions button { min-width: 92px; }
+.ge-order-contact .ge-contact-note { margin: 0 0 6px; color: #315a77; font-size: .82rem; overflow-wrap: anywhere; }
+.ge-order-contact :is(.ge-contact-note,.ge-contact-types):empty { display: none; }
+.ge-order-contact .ge-contact-types { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 6px 0 0; list-style: none; }
+.ge-order-contact .ge-contact-types li { display: flex; align-items: center; gap: 4px; padding: 2px 5px 2px 8px; border-radius: 6px; background: #edf5fc; }
+.ge-order-contact button.ge-contact-remove { min-height: 26px; padding: 1px 6px; }
+@media (max-width: 560px) {
+  .ge-order-contact :is(input:not([type=radio]), select, textarea) { font-size: 1rem; }
+}
+@media (max-width: 380px) {
+  .ge-order-contact .ge-contact-grid { grid-template-columns: minmax(0, 1fr); }
+}

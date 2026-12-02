@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
-import { contactPayload, normalizeCnpj, productPayload } from "../src/bling-catalog.js";
+import { cepAddress, contactPayload, normalizeCnpj, productPayload } from "../src/bling-catalog.js";
 import { readBlingFiscalDocument } from "../src/bling-fiscal.js";
 import { compareFinanceRows, financeOpenTotals, reuseClosedFinanceDetails } from "../src/bling-finance.js";
 import { salesPeriods, summarizeCashMovements, summarizeSales } from "../src/bling-reports.js";
@@ -20,6 +20,38 @@ test("valida documentos no cadastro sem alterar a identidade de registros existe
   assert.deepEqual(productPayload({ nome: "Material", codigo: "M-01", tipo: "P" }, true), {
     nome: "Material", codigo: "M-01", tipo: "P", formato: "S", situacao: "A",
   });
+});
+
+test("grava os dados completos do cliente sem alterar o contrato de edição genérica", () => {
+  const contact = {
+    nome: " Cliente da OS ", codigo: "C017", tipo: "F", numeroDocumento: "529.982.247-25", situacao: "S",
+    rg: "123", indicadorIe: 9, emailNotaFiscal: "fiscal@example.test",
+    informacoesContato: "Recepção", observacoes: "Agendar antes da visita",
+    endereco: { geral: { cep: "13201-000", uf: "SP", bairro: "Centro", municipio: "Jundiaí", endereco: "Rua A", numero: "55" }},
+    dadosAdicionais: { dataNascimento: "1998-04-05" }, tiposContato: [{ id: 11 }, { id: 12 }, { id: 11 }],
+  };
+  const result = contactPayload(contact, true);
+  assert.equal(result.situacao, "S");
+  assert.equal(result.numeroDocumento, "52998224725");
+  assert.equal(result.endereco.geral.cep, "13201000");
+  assert.deepEqual(result.dadosAdicionais, { dataNascimento: "1998-04-05" });
+  assert.deepEqual(result.tiposContato, [{ id: 11 }, { id: 12 }]);
+  assert.match(result.informacoesContato, /Recepção[\s\S]*Observações[\s\S]*Agendar/);
+  assert.equal(result.observacoes, undefined);
+  assert.equal(contactPayload({ ...contact, indicadorIe: 1 }, true), null);
+  assert.equal(contactPayload({ ...contact, endereco: { geral: { uf: "XX" } } }, true), null);
+  assert.equal(contactPayload({ ...contact, dadosAdicionais: { dataNascimento: "1998-02-30" } }, true), null);
+  assert.equal(contactPayload({ endereco: contact.endereco }), null);
+});
+
+test("consulta CEP válido, devolve apenas endereço e trata CEP não encontrado", async () => {
+  const result = await cepAddress("13201000", async url => {
+    assert.equal(url, "https://viacep.com.br/ws/13201000/json/");
+    return Response.json({ uf: "SP", localidade: "Jundiaí", bairro: "Centro", logradouro: "Rua A", ibge: "3525904" });
+  });
+  assert.deepEqual(result, { uf: "SP", municipio: "Jundiaí", bairro: "Centro", endereco: "Rua A" });
+  await assert.rejects(cepAddress("../../url"), RangeError);
+  assert.equal(await cepAddress("99999999", async () => Response.json({ erro: true })), null);
 });
 
 test("separa as janelas de vendas e sinaliza valores não informados", () => {

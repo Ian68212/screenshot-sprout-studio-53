@@ -12,7 +12,7 @@ import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-r
 import { mountServiceOperations } from "./service-order-operations.js";
 import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
-import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
+import { cepAddress, contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
 import { catalogProduct, mountProductView } from "./bling-product-view.js";
 import { createProductSync } from "./bling-product-sync.js";
 import { mountBlingOutgoingNfe } from "./bling-nfe-routes.js";
@@ -505,6 +505,26 @@ blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)
  }
  res.json(result);
 }));
+
+blingRouter.get("/contatos/referencias/tipos", guardBling("bling.cadastros.criar"), wrap(async(_req, res) => {
+  if (!configured()) return res.sendStatus(503);
+  const data = await listPayload("contatos/tipos", res);
+  if (!data) return;
+  res.json({ data: data.filter(item => isBlingId(item.id) && typeof item.descricao === "string")
+    .map(({ id, descricao }) => ({ id: String(id), descricao })) });
+}));
+
+blingRouter.get("/contatos/referencias/cep/:cep", guardBling("bling.cadastros.criar"), async (req, res) => {
+  const { cep } = req.params;
+  if (!/^\d{8}$/.test(cep)) return res.status(400).json({ erro: "Informe os oito dígitos do CEP." });
+  try {
+    const data = await cepAddress(cep);
+    if (!data) return res.status(404).json({ erro: "CEP não encontrado. Você pode preencher o endereço manualmente." });
+    res.json({ data });
+  } catch {
+    res.status(502).json({ erro: "Consulta de CEP indisponível. Você pode preencher o endereço manualmente." });
+  }
+});
 
 const catalogWrites = {
   contatos: {
