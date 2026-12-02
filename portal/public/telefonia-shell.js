@@ -238,7 +238,7 @@
       atual.alternativo = true;
       mostrarWebphone(origem);
     };
-    import("./telefonia-discador.js?v=identidade-ramal-20261202").then(async ({ montarDiscadorFixo }) => {
+    import("./telefonia-discador.js?v=reconexao-android-20261202").then(async ({ montarDiscadorFixo }) => {
       if (discador !== atual) return;
       atual.componente = montarDiscadorFixo(tecladoFixo, configuracao, ramais, () => {
         if (aberto !== atalho) abrir(atalho);
