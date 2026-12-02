@@ -197,13 +197,41 @@ function configuracaoDiscadorFixo(ramal, url = webphoneDoRamal(ramal)) {
 }
 
 
+let consultaCentral;
+let proximaConsulta = 0;
+function chamadasOnline() {
+  if (!consultaCentral || Date.now() >= proximaConsulta) {
+    proximaConsulta = Date.now() + 2500;
+    consultaCentral = fetch("https://suite.uservoz.com.br/suite/api/listar_chamadas_online", {
+      headers: { usuario: "rodrinox_alertas", token: process.env.USERVOZ_API_TOKEN },
+      redirect: "error", signal: AbortSignal.timeout(2200)
+    }).then(async resposta => {
+      if (resposta.status === 404) return [];
+      if (!resposta.ok) throw new Error("Consulta de chamadas indisponível");
+      const corpo = await resposta.json();
+      if (!Array.isArray(corpo.dados)) throw new Error("Resposta inválida da central");
+      return corpo.dados;
+    });
+  }
+  return consultaCentral;
+}
 export async function consultarMeuRamal(req, res) {
   const ramal = await ramalAtivo(req.usuario.id);
+  if (req.query.consulta === "chamada") {
+    res.set("Cache-Control", "no-store");
+    if (!ramal || !process.env.USERVOZ_API_TOKEN) return res.sendStatus(503);
+    try {
+      const chamadas = await chamadasOnline();
+      const toque = chamadas.find(c => [ramal.usuario_sip, String(ramal.numero)].includes(String(c.destino)) &&
+        /^(ring|ringing|chamando|tocando|alerting)$/i.test(String(c.status).trim()));
+      return res.json({ origem: toque ? String(toque.origem).slice(0,100) : null });
+    } catch { return res.sendStatus(502); }
+  }
   const url = webphoneDoRamal(ramal);
   const discadorFixo = (req.query.discador === "fixo" || process.env.USERVOZ_DISCADOR_FIXO === "1") ? configuracaoDiscadorFixo(ramal, url) : null;
   if (ramal) await ensureProfilePhotoSchema();
   const ramais = ramal ? await q(
-    `SELECT ${discadorFixo ? "r.usuario_sip AS identificadorSip, " : ""}r.numero, u.nome, u.foto_url, c.nome AS cargo
+    `SELECT ${(discadorFixo || process.env.USERVOZ_API_TOKEN) ? "r.usuario_sip AS identificadorSip, " : ""}r.numero, u.nome, u.foto_url, c.nome AS cargo
      FROM uservoz_ramais r
      JOIN usuarios u ON u.id = r.usuario_id
      LEFT JOIN cargos c ON c.id = u.cargo_id
@@ -212,6 +240,7 @@ export async function consultarMeuRamal(req, res) {
   ) : [];
   res.set("Cache-Control", "no-store").json({
     ramal: ramal?.numero ?? null,
+    consultaChamadas: Boolean(ramal && process.env.USERVOZ_API_TOKEN),
     webphoneDisponivel: Boolean(url),
     webphoneOrigem: url?.origin ?? null,
     discadorFixo,
