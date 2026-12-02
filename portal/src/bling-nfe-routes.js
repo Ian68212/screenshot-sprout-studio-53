@@ -3,6 +3,7 @@ import { PDFDocument } from "pdf-lib";
 import { createNfeMovementsTable } from "../migrations/20261201-bling-nfe-movimentos.js";
 import { createNfeOpsTable } from "../migrations/20261201-bling-nfe-ops.js";
 import { isBlingId } from "./bling-finance.js";
+import { serviceFiscalNumberExists, serviceOperationExists } from "./service-order-operations.js";
 import { mountManualNfe } from "./bling-nfe-manual.js";
 import { readBlingFiscalDocument } from "./bling-fiscal.js";
 import { filterOutgoing, fiscalKey, nfeListPath, nfeOutFilters, nfeOutRow, nfeSelection, statusNfe } from "./bling-nfe-saidas.js";
@@ -41,7 +42,9 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
     return (await response.json())?.data;
   }
 
-  mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin });
+  mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin,
+    checkOsNumber: number => serviceFiscalNumberExists(q, "nfe", number),
+  });
 
   async function loadList(filters) {
     const situations = filters.situacao ? [filters.situacao] : ["", "2"];
@@ -226,6 +229,9 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
         try {
           const note = await getJson("nfe/" + id);
           if (String(note?.id) !== id || Number(note.tipo) !== 1) return res.sendStatus(404);
+          if (await serviceOperationExists(q, id, true)) {
+            return res.status(409).json({ erro: "Esta nota foi gerada por ordens de serviço. Controle os lançamentos na OS de origem." });
+          }
           const allowed = acao === "lancar" ? [1, 4, 5, 6] : [1, 2, 4, 5, 6, 9];
           if (!allowed.includes(statusNfe(note))) return res.status(409).json({ erro: "A situação fiscal atual impede esta operação." });
           if (warehouse) {
@@ -295,6 +301,9 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
           } else {
             const note = await getJson("nfe/" + id);
             if (String(note?.id) !== id || Number(note.tipo) !== 1) return res.sendStatus(404);
+            if (operation === "excluir" && await serviceOperationExists(q, id, true)) {
+              return res.status(409).json({ erro: "Esta nota tem vínculo com ordens de serviço. O vínculo precisa ser revisado antes da exclusão." });
+            }
             if (statusNfe(note) !== 1) return res.status(409).json({ erro: "A operação exige uma NF-e de saída pendente." });
           }
         } catch (error) {

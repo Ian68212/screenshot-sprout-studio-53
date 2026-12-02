@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { serviceOperationExists } from "./service-order-operations.js";
 import { isBlingDate, isBlingId } from "./bling-finance.js";
 import { normalizeServiceValue, orderValues, serviceTotals } from "./bling-service-order-values.js";
 
@@ -222,6 +223,10 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
       if (version(order) !== req.body.versao) return res.status(409).json({ erro: "A ordem mudou desde a consulta. Reabra a ficha antes de alterar." });
       const body = serviceOrderUpdate(order, req.body.dados);
       if (!body) return res.status(400).json({ erro: "Revise os dados da ordem e confira se a soma das parcelas corresponde ao total." });
+      const financialFields = ["contato", "loja", "vendedor", "categoria", "pecas", "servicos", "parcelas", "desconto", "valorFrete"];
+      if (Object.keys(req.body.dados).some(key => financialFields.includes(key)) && await serviceOperationExists(q, req.params.id)) {
+        return res.status(409).json({ erro: "Esta OS tem lançamentos registrados. Os dados de faturamento e itens precisam ser revisados junto com os lançamentos." });
+      }
       await complete(req, res, path + "/" + req.params.id, "PUT", Object.keys(req.body.dados), body);
     }, res);
   }));
@@ -248,6 +253,9 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
     await lock("ordem-servico/" + req.params.id, async () => {
       const order = await loadOrder(req, res);
       if (!order) return;
+      if (await serviceOperationExists(q, req.params.id)) {
+        return res.status(409).json({ erro: "Esta OS tem operações financeiras, fiscais ou de estoque registradas." });
+      }
       // Uma exclusão no ERP não deve deixar um pedido de origem apontando para uma OS removida.
       const linked = await q("SELECT pedido_id FROM cp_ordens_servico WHERE bling_id=? LIMIT 1", [req.params.id])
         .catch(error => { if (error.code !== "ER_NO_SUCH_TABLE") throw error; return []; });

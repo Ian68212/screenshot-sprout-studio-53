@@ -111,7 +111,7 @@ const contactDetails = row => ({
   email: row.emailNotaFiscal || row.email, endereco: row.endereco?.geral,
 });
 
-export function mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin }) {
+export function mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin, checkOsNumber }) {
   let schema;
   const permit = (handler) => guard("bling.fiscal.incluir", handler);
   function failed(res, error) {
@@ -164,6 +164,9 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
       const [saved] = await q("SELECT state, payload_hash, nfe_id, user_id FROM rp_bling_nfe_manual WHERE numero=?", [numero]);
       if (saved?.state === "confirmed" && saved.payload_hash === hash && Number(saved.user_id) === Number(req.usuario.id)) {
         return res.json({ id: saved.nfe_id, numero });
+      }
+      if (checkOsNumber && await checkOsNumber(numero)) {
+        return res.status(409).json({ erro: "Já existe uma operação de OS registrada para esse número." });
       }
       if (saved) return res.status(409).json({ erro: "Já existe uma tentativa para este número. Confira a nota no Bling." });
       try {

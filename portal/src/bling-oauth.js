@@ -9,6 +9,7 @@ import { cents, compareFinanceRows, isBlingId, financeCsv, financeDueDateQuery, 
 import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-routes.js";
+import { mountServiceOperations } from "./service-order-operations.js";
 import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
@@ -598,22 +599,27 @@ function catalogRecordKey(resource, identity) {
 
 async function withBlingRecordLock(record, action, busy) {
   const connection = await pool.getConnection();
-  const key = "rp_bling:" + record;
+  const records = Array.isArray(record) ? [...new Set(record)].sort() : [record];
+  const acquiredKeys = [];
+  let usable = true;
   try {
-    const [[{ acquired }]] = await connection.execute("SELECT GET_LOCK(?, 0) AS acquired", [key]);
-    if (Number(acquired) !== 1) return busy();
-    try {
-      return await action();
-    } finally {
-      try {
-        await connection.execute("SELECT RELEASE_LOCK(?)", [key]);
-      } catch (error) {
-        connection.destroy();
-        throw error;
-      }
+    for (const item of records) {
+      const key = "rp_bling:" + item;
+      const [[{ acquired }]] = await connection.execute("SELECT GET_LOCK(?, 0) AS acquired", [key]);
+      if (Number(acquired) !== 1) return busy();
+      acquiredKeys.push(key);
     }
+    return await action();
   } finally {
-    connection.release();
+    try {
+      for (const key of acquiredKeys.reverse()) await connection.execute("SELECT RELEASE_LOCK(?)", [key]);
+    } catch (error) {
+      usable = false;
+      connection.destroy();
+      throw error;
+    } finally {
+      if (usable) connection.release();
+    }
   }
 }
 
@@ -668,6 +674,12 @@ mountServiceOrders(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, lock: lockBlingRecord, audit: auditBlingWrite,
   invalidate: invalidateBlingCache, configured, readStored, saveStored, q
+});
+
+mountServiceOperations(blingRouter, {
+  guard: (permissions, handler) => [guardBling(...permissions), wrap(handler)],
+  request: blingRequest, lock: lockBlingRecord, audit: auditBlingWrite,
+  invalidate: invalidateBlingCache, configured, q,
 });
 
 mountServiceOrderDocuments(blingRouter, {

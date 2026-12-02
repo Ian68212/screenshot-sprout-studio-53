@@ -1,3 +1,4 @@
+import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { orderEditor } from "./ordem-servico-editor.js?v=2";
 import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=3";
 import { importOrderHistory } from "./ordem-servico-historico.js?v=1";
@@ -178,7 +179,7 @@ function drawEdit(parent, data, copying = false) {
 
 const ui = { element, button, input, section, money, date, name };
 
-export function mountServiceOrders(view, { request, can, openId }) {
+export function mountServiceOrders(view, { request, can, openId, openRecord }) {
   let sequence = 0;
   let page = 1;
   let currentId;
@@ -477,6 +478,17 @@ export function mountServiceOrders(view, { request, can, openId }) {
       ["Imprimir via do técnico", () => prepare(data => printOrders(ui, data, "tecnico"))],
       [rows.length === 1 ? "Enviar por e-mail" : "Enviar selecionadas por e-mail", () => prepare(data => data.length === 1 ? mailOrder(ui, data[0], request) : mailOrders(ui, data, request, can("cadastros.ver")))],
     ];
+    const openOperation = action => openServiceOperation(ui, rows, action, request, openRecord);
+    if (rows.length === 1) {
+      if (can("financeiro.incluir")) available.push(["Lançar contas a receber", () => openOperation("contas")]);
+      if (can("estoque.movimentar")) available.push(["Lançar saída de peças", () => openOperation("estoque")]);
+      if (can("financeiro.ver")) available.push(["Consultar boletos", () => openOperation("boletos")]);
+      if (["financeiro", "estoque", "fiscal"].some(area => can(area + ".ver"))) {
+        available.push(["Histórico de operações", () => openOperation("historico")]);
+      }
+    }
+    if (can("fiscal.incluir")) available.push([rows.length === 1 ? "Gerar NF-e" : "Agrupar em uma NF-e", () => openOperation("nfe")]);
+    if (can("fiscal.incluir_nfce")) available.push([rows.length === 1 ? "Gerar NFC-e" : "Agrupar em uma NFC-e", () => openOperation("nfce")]);
     if (can("vendas.editar_os")) available.push(["Mudar situação", () => apply("situacao")]);
     if (can("vendas.excluir_os")) available.push(["Excluir", () => apply("excluir")]);
     return available;

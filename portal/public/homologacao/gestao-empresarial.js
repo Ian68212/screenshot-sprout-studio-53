@@ -103,7 +103,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=4") : products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-operacoes-1") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-interno-20261202")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;
@@ -111,7 +111,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
    };
    if (serviceOrders) {
-     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId }));
+     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, openRecord: geDetail }));
    } else if (products) {
      Object.assign(entry, module.mountProducts(view, options));
    } else {
@@ -863,7 +863,7 @@ async function geBlingJson(path, { method = "GET", body } = {}) {
  const payload = await response.json().catch(() => ({}));
  if (!response.ok) throw Object.assign(new Error(String(payload.erro || "Operação indisponível (" + response.status + ").")
    .replace(/\bBling\b/gi, "ERP")), {
-   status: response.status, retryAfter: response.headers.get("Retry-After"), pendente: payload.pendente === true,
+   status: response.status, retryAfter: response.headers.get("Retry-After"), pendente: payload.pendente === true, anterior: payload.anterior,
  });
  return payload;
 }
