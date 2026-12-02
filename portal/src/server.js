@@ -379,6 +379,14 @@ r.use("/api/chat-interno", chatInternoRouter);
 r.use("/api/propostas-comerciais", propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
 r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
+r.use("/api/telefonia", (req, res, next) => {
+  if (req.method === "GET" && ["/discador", "/meu-ramal"].includes(req.path) && req.query.consulta !== "chamada") {
+    const rota = req.path;
+    const android = /RodrinoxAndroid|Android/i.test(req.get("User-Agent") || "");
+    res.once("finish", () => console.info("[telefonia] diagnostico", JSON.stringify({ rota, android, autenticado: Boolean(req.usuario), status: res.statusCode })));
+  }
+  next();
+});
 r.get("/api/telefonia/meu-ramal", exigir("painel"), wrap(consultarMeuRamal));
 r.post("/api/telefonia/assinar", exigir("painel"), limitarAssinaturaSip, wrap(assinarMeuRamal));
 r.get("/api/telefonia/discador", (req, res, next) => {
