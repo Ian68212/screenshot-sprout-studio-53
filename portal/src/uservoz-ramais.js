@@ -201,17 +201,20 @@ let consultaCentral;
 let proximaConsulta = 0;
 function chamadasOnline() {
   if (!consultaCentral || Date.now() >= proximaConsulta) {
-    proximaConsulta = Date.now() + 2500;
+    proximaConsulta = Date.now() + 9000;
     consultaCentral = fetch("https://suite.uservoz.com.br/suite/api/listar_chamadas_online", {
       headers: { usuario: "rodrinox_alertas", token: process.env.USERVOZ_API_TOKEN },
-      redirect: "error", signal: AbortSignal.timeout(2200)
+      redirect: "error", signal: AbortSignal.timeout(8000)
     }).then(async resposta => {
       if (resposta.status === 404) return [];
-      if (!resposta.ok) throw new Error("Consulta de chamadas indisponível");
+      if (!resposta.ok) throw new Error("HTTP " + resposta.status);
       const corpo = await resposta.json();
-      if (!Array.isArray(corpo.dados)) throw new Error("Resposta inválida da central");
-      return corpo.dados;
-    });
+      const envelope = Array.isArray(corpo) ? corpo[0] : corpo;
+      if (Number(envelope?.http_response_code) === 404 || Number(envelope?.qtd_total_resultados) === 0 && Number(envelope?.http_response_code) === 200) return [];
+      if (envelope?.http_response_code && Number(envelope.http_response_code) !== 200) throw new Error("API " + Number(envelope.http_response_code));
+      if (!Array.isArray(envelope?.dados)) throw new Error("Resposta inválida da central");
+      return envelope.dados;
+    }).finally(() => { proximaConsulta = Date.now() + 900; });
   }
   return consultaCentral;
 }
@@ -225,7 +228,10 @@ export async function consultarMeuRamal(req, res) {
       const toque = chamadas.find(c => [ramal.usuario_sip, String(ramal.numero)].includes(String(c.destino)) &&
         /^(ring|ringing|chamando|tocando|alerting)$/i.test(String(c.status).trim()));
       return res.json({ origem: toque ? String(toque.origem).slice(0,100) : null });
-    } catch { return res.sendStatus(502); }
+    } catch (erro) {
+      const motivo = /^(HTTP|API) \d{3}$/.test(erro.message) ? erro.message : erro.name === "TimeoutError" ? "Tempo de resposta excedido" : "Resposta indisponível";
+      return res.status(502).json({ erro: motivo });
+    }
   }
   const url = webphoneDoRamal(ramal);
   const discadorFixo = (req.query.discador === "fixo" || process.env.USERVOZ_DISCADOR_FIXO === "1") ? configuracaoDiscadorFixo(ramal, url) : null;
