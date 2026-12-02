@@ -84,7 +84,7 @@
   async function verificarChamada() {
     try {
       if (!webphone || !consultaHabilitada) return;
-      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal?consulta=chamada", {cache:"no-store",signal:AbortSignal.timeout(6500)});
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal?consulta=chamada", {cache:"no-store",signal:AbortSignal.timeout(10500)});
       if (!resposta.ok || !webphone) return;
       const { origem } = await resposta.json();
       if (origem && contextoToque?.state === "running") {
