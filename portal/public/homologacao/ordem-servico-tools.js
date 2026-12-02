@@ -23,18 +23,119 @@ export function orderSummary(data, { money, date, name }) {
 }
 
 export function printOrder(ui, data) {
+  printOrders(ui, [data], "ordens");
+}
+
+export function printOrders(ui, orders, mode) {
   document.querySelector(".ge-os-print-view")?.remove();
   const page = ui.element("main", undefined, document.body, "ge-os-print-view");
-  ui.element("h1", "Rodrinoxpro", page);
-  ui.element("h2", "Ordem de serviço #" + (data.numero || data.id), page);
-  const sheet = ui.element("dl", undefined, page);
-  for (const [label, value] of orderSummary(data, ui)) {
-    ui.element("dt", label, sheet);
-    ui.element("dd", value, sheet);
+  if (mode === "etiquetas") page.classList.add("ge-os-print-labels");
+  for (const data of orders) {
+    const card = ui.element("section", undefined, page, "ge-os-print-order");
+    ui.element("h1", "Rodrinoxpro", card);
+    const number = "#" + (data.numero || data.id);
+    ui.element("h2", mode === "etiquetas" ? "OS " + number : "Ordem de serviço " + number, card);
+    if (mode === "tecnico") ui.element("h3", "Via do técnico", card);
+    const sheet = ui.element("dl", undefined, card);
+    const lines = mode === "etiquetas" ? [
+      ["Cliente", ui.name(data.contato)], ["Equipamento", data.equipamento],
+      ["Série", data.numeroSerieEquipamento], ["Previsão", ui.date(data.dataPrevista)],
+    ] : mode === "tecnico" ? [
+      ["Cliente", ui.name(data.contato)], ["Técnico", data.tecnico],
+      ["Entrada", ui.date(data.data)], ["Previsão", ui.date(data.dataPrevista)],
+      ["Equipamento", data.equipamento], ["Série", data.numeroSerieEquipamento],
+      ["Problema", data.descricaoProblema], ["Serviço executado", data.observacoesServico],
+      ...((data.pecas ?? []).map(i => ["Peça", ui.name(i.produto) + " · " + (i.quantidade ?? "—")])),
+      ...((data.servicos ?? []).map(i => ["Serviço", ui.name(i.produto) + " · " + (i.horas ?? "—") + " h"])),
+    ] : orderSummary(data, ui);
+    for (const [label, value] of lines) {
+      if (value == null || value === "") continue;
+      ui.element("dt", label, sheet);
+      ui.element("dd", value, sheet);
+    }
   }
   const clean = () => page.remove();
   window.addEventListener("afterprint", clean, { once: true });
   window.print();
+}
+
+export async function mailOrders(ui, orders, request, canReadContacts) {
+  const { element, input, button } = ui;
+  const dialog = element("dialog", undefined, document.body, "ge-os-mail");
+  element("h3", "Enviar ordens selecionadas por e-mail", dialog);
+  element("p", "Será preparado um e-mail por ordem. Confira os destinatários antes de enviar.", dialog);
+  const form = element("form", undefined, dialog);
+  const box = input(form, "Remetente", "select", "");
+  const rows = orders.map((order, index) => {
+    const number = order.numero || order.id;
+    const to = input(form, "OS #" + number + " · " + ui.name(order.contato), "email", "destino-" + index);
+    to.required = true;
+    return { order, number, to };
+  });
+  const note = element("p", "Consultando caixas corporativas…", form);
+  note.setAttribute("role", "status");
+  const results = element("ul", undefined, form);
+  const actions = element("div", undefined, form);
+  const close = button(actions, "Fechar", () => dialog.close());
+  const send = element("button", "Enviar e-mails", actions);
+  send.type = "submit";
+  send.disabled = true;
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.addEventListener("cancel", event => { if (close.disabled) event.preventDefault(); });
+  dialog.showModal();
+  try {
+    const { caixas } = await corporate("minhas");
+    if (!dialog.open) return;
+    for (const entry of caixas.filter(entry => entry.conectado && idValid(entry.id)
+        && (entry.pode_enviar || (entry.tipo === "compartilhada" && entry.pode_ler == null)))) {
+      box.add(new Option(entry.endereco, entry.id));
+    }
+    if (!box.options.length) { note.textContent = "Conecte uma caixa corporativa com permissão de envio."; return; }
+    if (canReadContacts) {
+      const recipients = new Map();
+      for (const { order, to } of rows) {
+        if (!dialog.open) return;
+        const id = String(order.contato?.id);
+        if (!idValid(id)) continue;
+        if (!recipients.has(id)) {
+          const result = await request("consulta/contatos/" + id).catch(() => null);
+          recipients.set(id, result?.data?.email || "");
+        }
+        if (!to.value) to.value = recipients.get(id);
+      }
+    }
+    send.disabled = false;
+    note.textContent = "Revise o remetente e os destinatários.";
+  } catch (error) { note.textContent = error.message; }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (send.disabled || !idValid(box.value) || !form.reportValidity()) return;
+    const sender = box.value;
+    const destinations = rows.map(row => row.to.value.trim());
+    send.disabled = close.disabled = box.disabled = true;
+    rows.forEach(row => { row.to.disabled = true; });
+    let sent = 0;
+    try {
+      for (const [index, { order, number }] of rows.entries()) {
+        note.textContent = "Enviando " + (index + 1) + " de " + rows.length + "…";
+        const payload = new FormData();
+        payload.set("para", destinations[index]);
+        payload.set("assunto", "Rodrinoxpro · Ordem de serviço #" + number);
+        payload.set("texto", orderSummary(order, ui).map(([label, value]) => label + " · " + value).join("\n"));
+        try {
+          await corporate(sender + "/enviar", { method: "POST", headers: { "X-Portal": "1" }, body: payload });
+          element("li", "OS #" + number + " · enviado", results);
+        } catch (error) {
+          element("li", "OS #" + number + " · " + error.message, results);
+          for (const pending of rows.slice(index + 1)) element("li", "OS #" + pending.number + " · não enviada", results);
+          note.textContent = sent + " envios confirmados. Confira a caixa Enviados antes de tentar novamente.";
+          return;
+        }
+        sent++;
+      }
+      note.textContent = sent + " e-mails enviados.";
+    } finally { close.disabled = false; }
+  };
 }
 
 async function corporate(path, options) {

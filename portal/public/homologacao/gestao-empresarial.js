@@ -103,7 +103,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=3") : products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=4") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-interno-20261202")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;

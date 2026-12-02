@@ -85,6 +85,7 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
   const view = "bling.vendas.ver";
   const edit = "bling.vendas.editar_os";
   const create = "bling.vendas.criar_os";
+  const remove = "bling.vendas.excluir_os";
   let statusRequest;
   const statusKey = "service-orders:statuses";
 
@@ -237,5 +238,26 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
     }
     await lock("ordem-servico/" + req.params.id,
       () => complete(req, res, path + "/" + req.params.id + "/situacoes/" + situacao, "PATCH", ["situacao"]), res);
+  }));
+
+  router.delete("/ordens-servico/:id", ...guard(remove, async (req, res) => {
+    if (!officialOrigin(req)) return res.sendStatus(403);
+    if (!isBlingId(req.params.id) || req.body?.confirmar !== req.params.id) {
+      return res.status(400).json({ erro: "Confirme o identificador da ordem que será excluída." });
+    }
+    await lock("ordem-servico/" + req.params.id, async () => {
+      const order = await loadOrder(req, res);
+      if (!order) return;
+      // Uma exclusão no ERP não deve deixar um pedido de origem apontando para uma OS removida.
+      const linked = await q("SELECT pedido_id FROM cp_ordens_servico WHERE bling_id=? LIMIT 1", [req.params.id])
+        .catch(error => { if (error.code !== "ER_NO_SUCH_TABLE") throw error; return []; });
+      if (linked.length || String(order.observacoesInternas ?? "").split(/\r?\n/).some(line => marker.test(line))) {
+        return res.status(409).json({ erro: "Esta OS tem vínculo ativo com a Central de Pedidos e precisa ser desvinculada antes da exclusão." });
+      }
+      const attachment = await q("SELECT id FROM rp_os_anexos WHERE ordem_id=? LIMIT 1", [req.params.id])
+        .catch(error => { if (error.code !== "ER_NO_SUCH_TABLE") throw error; return []; });
+      if (attachment.length) return res.status(409).json({ erro: "Esta OS possui anexos arquivados no portal. A exclusão ficaria com documentos sem vínculo." });
+      await complete(req, res, path + "/" + req.params.id, "DELETE", ["exclusao"]);
+    }, res);
   }));
 }

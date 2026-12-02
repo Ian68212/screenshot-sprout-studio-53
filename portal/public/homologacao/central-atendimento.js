@@ -6,6 +6,45 @@ function signedMessageMarkup(text) {
  return signature ? "<strong>"+safe(signature[1])+"</strong>"+safe(text.slice(signature[0].length)) : safe(text);
 }
 let stagedFiles=[];let showFiles=()=>{};let activeServiceId=null;let attachmentSending=false;
+let serviceOrderDraft;
+
+window.abrirAtendimentoComOrdem = ({ texto, cliente }) => {
+  const target = document.querySelector('[data-tab="atendimento"]');
+  if (!target || target.hidden || target.disabled || !target.getClientRects().length) return false;
+  if (typeof texto !== "string" || !texto.trim() || texto.length > 8000) return false;
+  serviceOrderDraft = { texto, cliente: String(cliente ?? "") };
+  target.click();
+  return true;
+};
+
+function renderServiceOrderDraft(root) {
+  if (!serviceOrderDraft) return;
+  const message = document.createElement("p");
+  message.className = "ca-service-draft";
+  const label = document.createElement("span");
+  label.textContent = "Ordem de serviço preparada para " + serviceOrderDraft.cliente + ".";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Descartar rascunho";
+  cancel.onclick = () => { serviceOrderDraft = undefined; message.remove(); };
+  const textarea = root.querySelector("#caComposeText");
+  message.append(label);
+  if (textarea && !textarea.disabled) {
+    const insert = document.createElement("button");
+    insert.type = "button";
+    insert.textContent = "Inserir no WhatsApp";
+    insert.onclick = () => {
+      if (!serviceOrderDraft || (textarea.value && !confirm("Substituir o texto digitado pelo resumo da ordem?"))) return;
+      textarea.value = serviceOrderDraft.texto;
+      textarea.focus();
+      serviceOrderDraft = undefined;
+      message.remove();
+    };
+    message.append(insert);
+  }
+  message.append(cancel);
+  root.prepend(message);
+}
 let voiceRecorder=null,voiceStream=null,voiceChunks=[],voiceStarted=0;
 let selected="meus",status=null,records=[],active=null,loading=false,error="",team=null,assignments=[],currentUser=null,lastSync=null,contactsById=new Map(),digiUserId=null,digiMatchStatus="",ticketDiagnostics="",searchTerm="";
 const rows=p=>Array.isArray(p)?p:Array.isArray(p?.rows)?p.rows:Array.isArray(p?.data)?p.data:Array.isArray(p?.items)?p.items:Array.isArray(p?.results)?p.results:[];
@@ -392,6 +431,7 @@ document.getElementById("caClose")?.addEventListener("click",()=>openClose().cat
 document.getElementById("caComposeText")?.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendMessage()}});
 root.querySelectorAll("[data-ca-tab]").forEach(b=>b.addEventListener("click",()=>{selected=b.dataset.caTab;mobileDetails=false;active=null;load()}));
 root.querySelectorAll("[data-ca-id]").forEach(b=>b.addEventListener("click",()=>openRecord(b.dataset.caId)));
+renderServiceOrderDraft(root);
 
 }
 setInterval(()=>{const root=document.getElementById("items");if(!root?.querySelector(".ca-layout")||!status?.configurada)return;if(active)openRecord(active.id,false);else if(!loading)loadTeam().then(load)},12000);

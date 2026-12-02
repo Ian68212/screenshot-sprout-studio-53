@@ -136,7 +136,7 @@ function digitsDate(value) {
     && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
 }
 
-export function orderEditor(ui, parent, order, request, creation) {
+export function orderEditor(ui, parent, order, request, creation, copying = false) {
   const { element, section, input, button, money } = ui;
   const contact = { current: order.contato };
   const vendor = { current: order.vendedor };
@@ -225,19 +225,19 @@ export function orderEditor(ui, parent, order, request, creation) {
     const changes = {};
     if (!contact.current?.id) throw Error("Selecione o cliente no cadastro.");
     if (creation || contact.current.id !== order.contato?.id) changes.contato = objectId(contact.current.id);
-    if (vendor.current?.id !== order.vendedor?.id) changes.vendedor = objectId(vendor.current?.id);
+    if ((copying && vendor.current?.id) || vendor.current?.id !== order.vendedor?.id) changes.vendedor = objectId(vendor.current?.id);
     if (unit.value && !store.value) throw Error("Informe a loja à qual pertence a unidade de negócio.");
-    if (store.value !== initial[0] || unit.value !== initial[1]) {
+    if ((copying && store.value) || store.value !== initial[0] || unit.value !== initial[1]) {
       changes.loja = store.value ? { id: store.value, ...(unit.value ? { unidadeNegocio: objectId(unit.value) } : {}) } : null;
     }
-    if (category.value !== initial[2]) changes.categoria = objectId(category.value);
-    if (techs.value !== initial[3]) changes.tecnicos = techs.value.split(/[,\s]+/).filter(Boolean);
-    if (freight.value !== initialFreight) changes.valorFrete = numeric(freight);
-    if (discount.value !== initialDiscount || discountType.value !== initialDiscountType) {
+    if ((copying && category.value) || category.value !== initial[2]) changes.categoria = objectId(category.value);
+    if ((copying && techs.value) || techs.value !== initial[3]) changes.tecnicos = techs.value.split(/[,\s]+/).filter(Boolean);
+    if (copying || freight.value !== initialFreight) changes.valorFrete = numeric(freight);
+    if (copying || discount.value !== initialDiscount || discountType.value !== initialDiscountType) {
       changes.desconto = { valor: numeric(discount), unidade: discountType.value };
     }
     for (const [key, state] of [["pecas", pieces], ["servicos", services]]) {
-      if (state.dirty) {
+      if (state.dirty || copying) {
         const items = state.items();
         if (items.some(row => !row.produto)) throw Error("Selecione um cadastro para cada peça ou serviço.");
         changes[key] = items;

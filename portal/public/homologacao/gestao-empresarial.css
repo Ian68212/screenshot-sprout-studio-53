@@ -938,6 +938,19 @@ dialog.ge-nfe-editor {
 #ge-live .ge-os :is(.ge-os-feedback,.ge-os-empty) { color: var(--os-muted); }
 #ge-live .ge-os-feedback:empty { display: none; }
 #ge-live .ge-os-pagination { justify-content: flex-end; }
+#ge-live .ge-os-search { grid-column: span 2; }
+#ge-live .ge-os-results { min-width: 0; }
+#ge-live .ge-os-selection { min-height: 2.5rem; margin-bottom: 8px; }
+#ge-live .ge-os-selection strong, #ge-live .ge-os-count { color: #31586d; font-weight: 650; }
+#ge-live .ge-os :is(.ge-os-filter-chips,.ge-os-row-actions) { display: flex; flex-wrap: wrap; gap: 5px; }
+#ge-live .ge-os-filter-chips button, #ge-live .ge-os-row-actions button { min-height: 30px; padding-block: 4px; }
+#ge-live .ge-os-row-actions { flex-wrap: nowrap; }
+#ge-live .ge-os-row-note { display: block; color: #4e6173; margin-top: 3px; white-space: nowrap; }
+#ge-live .ge-os-table-wrap table { min-width: 720px; }
+#ge-live .ge-os-table-wrap input[type=checkbox] { margin: 0; accent-color: #1b527c; min-width: 16px; min-height: 16px; }
+.ge-os-dialog-actions { display: grid; gap: 8px; }
+.ca-service-draft { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 10px; color: #162739; background: #eaf4fa; }
+.ca-service-draft button { font-size: .8rem; }
 #ge-live .ge-os-editor, #ge-live .ge-os-rows { display: grid; gap: 9px; }
 #ge-live .ge-os fieldset { min-width: 0; margin: 4px 0; padding: 9px; border: 1px solid var(--os-line); border-radius: 8px; }
 #ge-live .ge-os legend, #ge-live .ge-os summary { font-weight: 650; }
@@ -968,9 +981,14 @@ dialog.ge-nfe-editor {
   body > .ge-os-print-view { display: block; width: 100%; color: #151f27; font: 11pt/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
   .ge-os-print-view dt { font-weight: 700; margin-top: 8px; break-after: avoid; }
   .ge-os-print-view dd { margin: 0 0 4px; white-space: pre-wrap; }
+  .ge-os-print-order + .ge-os-print-order { break-before: page; }
+  body > .ge-os-print-labels { display: grid; grid-template-columns: repeat(auto-fit, 67mm); gap: 3mm; }
+  .ge-os-print-labels .ge-os-print-order { border: 1px solid #162739; padding: 3mm; break-inside: avoid; break-before: auto; font-size: 9pt; }
+  .ge-os-print-labels :is(h1,h2) { font-size: 10pt; margin: 1mm 0; }
 }
 @media (max-width: 600px) {
   #ge-live .ge-os .ge-os-wide { grid-column: 1 / -1; }
+  #ge-live .ge-os-search { grid-column: 1 / -1; }
   #ge-live .ge-os input, #ge-live .ge-os select, #ge-live .ge-os textarea { font-size: 1rem; }
   #ge-live .ge-os th, #ge-live .ge-os td { padding: 6px 7px; }
 }
