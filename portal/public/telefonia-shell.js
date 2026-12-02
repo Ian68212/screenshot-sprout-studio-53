@@ -74,6 +74,40 @@
   let discador;
   let origemAlternativa;
   let ajusteWebphone;
+  let diretorio = [], consultaHabilitada = false, origemTocando, alertaCentral, contextoToque;
+  function prepararToque() {
+    if (typeof AudioContext !== "function") return;
+    contextoToque ??= new AudioContext();
+    contextoToque.resume().catch(() => {});
+  }
+  document.addEventListener("click", prepararToque, {once:true});
+  async function verificarChamada() {
+    try {
+      if (!webphone || !consultaHabilitada) return;
+      const resposta = await fetch("/colaborador/api/telefonia/meu-ramal?consulta=chamada", {cache:"no-store",signal:AbortSignal.timeout(6500)});
+      if (!resposta.ok || !webphone) return;
+      const { origem } = await resposta.json();
+      if (origem && contextoToque?.state === "running") {
+        const tom = contextoToque.createOscillator(), ganho = contextoToque.createGain();
+        const agora = contextoToque.currentTime;
+        tom.frequency.value = 440;
+        ganho.gain.setValueAtTime(.075, agora);
+        ganho.gain.exponentialRampToValueAtTime(.001, agora+.45);
+        tom.connect(ganho).connect(contextoToque.destination); tom.start(); tom.stop(agora+.46);
+      }
+      if (origem === origemTocando || (!origem && !origemTocando)) return;
+      origemTocando = origem;
+      alertaCentral?.close();
+      const pessoa = diretorio.find(p => p.identificadorSip === origem || String(p.numero) === origem);
+      const nome = pessoa?.nome || origem;
+      const foto = pessoa?.foto_url?.startsWith("/colaborador/api/perfil/foto/") ? pessoa.foto_url : undefined;
+      sinalizar(nome, foto);
+      if (nome && !document.hasFocus() && window.Notification?.permission === "granted") {
+        alertaCentral = new Notification("Ligação recebida", {body:nome, icon:foto, tag:"telefone-portal"});
+        alertaCentral.onclick = () => {window.focus(); if (aberto !== atalho) abrir(atalho);};
+      }
+    } catch {} finally { setTimeout(verificarChamada, 3000); }
+  }
 
   function ajustarWebphone() {
     if (ajusteWebphone) return;
@@ -160,7 +194,7 @@
     avisoModo.hidden = !origem;
     reconectar.hidden = !discador?.alternativo;
     const motivo = tecladoFixo.dataset.registroSip;
-    avisoModo.textContent = origem ? "Webphone UserVoz ativo. O aviso fica dentro do discador. " +
+    avisoModo.textContent = origem ? "Webphone UserVoz ativo. " +
       (motivo && motivo !== "registrado" ? "Registro do discador do portal: " + motivo + "." : "") : "";
     tecladoUserVoz.hidden = !origem;
     ativarUserVoz.hidden = true;
@@ -242,8 +276,10 @@
     try {
       const resposta = await fetch("/colaborador/api/telefonia/meu-ramal?discador=fixo", { signal: requisicao.signal, cache: "no-store" });
       if (!resposta.ok) throw new Error();
-      const { ramal, webphoneDisponivel, webphoneOrigem, discadorFixo, ramais = [] } = await resposta.json();
+      const { consultaChamadas, ramal, webphoneDisponivel, webphoneOrigem, discadorFixo, ramais = [] } = await resposta.json();
       if (requisicao.signal.aborted) return;
+      diretorio = ramais;
+      consultaHabilitada = Boolean(consultaChamadas);
       mostrarDiscador(discadorFixo, webphoneDisponivel ? webphoneOrigem : null, ramais);
       painelTeclado.hidden = !webphoneDisponivel && !discadorFixo;
       const busca = listaRamais.querySelector("input");
@@ -352,6 +388,7 @@
   };
   status.querySelector(".telefonia-cabecalho").insertBefore(avisos, opcoes);
   atualizarRamal();
+  verificarChamada();
   window.addEventListener("online", () => { if (!discador || discador.alternativo) atualizarRamal(); });
 
   for (const botao of botoes) {
