@@ -957,6 +957,10 @@ dialog.ge-nfe-editor {
 .ge-os-mail :is(button, select) { cursor: pointer; }
 .ge-os-mail button { margin-inline-end: 8px; }
 .ge-os-mail label:has(input[type=checkbox]) { display: flex; align-items: center; flex-direction: row-reverse; justify-content: start; }
+.ge-os-history ul { padding-inline-start: 18px; }
+.ge-os-history li { padding-block: 7px; border-bottom: 1px solid #d5e1ea; overflow-wrap: anywhere; }
+.ge-os-history li p { margin-block: 3px; }
+.ge-os-history small { display: block; }
 .ge-os-print-view { display: none; }
 @media print {
   body:has(> .ge-os-print-view) > :not(.ge-os-print-view) { display: none !important; }

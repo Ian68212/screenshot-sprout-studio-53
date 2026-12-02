@@ -126,7 +126,7 @@ export async function orderComplements(ui, parent, data, request, editable) {
   const { element, input, button, money } = ui;
   const paths = "ordens-servico/" + data.id;
   const mount = element("div", undefined, parent);
-  async function load() {
+  async function load(messages = []) {
     mount.replaceChildren();
     const note = element("p", "Carregando anexos e complementos…", mount);
     note.setAttribute("role", "status");
@@ -139,6 +139,11 @@ export async function orderComplements(ui, parent, data, request, editable) {
     }
     if (!mount.isConnected) return;
     note.textContent = "";
+    if (messages.length) {
+      const feedback = element("ul", undefined, mount);
+      feedback.setAttribute("role", "status");
+      for (const message of messages) element("li", message, feedback);
+    }
     const list = element("ul", undefined, mount, "ge-os-attachments");
     for (const row of saved.anexos) {
       if (!idValid(row.id)) continue;
@@ -155,17 +160,33 @@ export async function orderComplements(ui, parent, data, request, editable) {
     if (!list.children.length) element("li", "Nenhum anexo registrado.", list);
     if (editable) {
       const upload = element("form", undefined, mount, "ge-os-actions");
-      const field = input(upload, "Arquivo PDF, PNG ou JPEG (até 5 MB)", "file", "arquivo");
+      const field = input(upload, "Arquivos PDF, PNG ou JPEG (até 5 MB cada)", "file", "arquivo");
       field.accept = "application/pdf,image/png,image/jpeg";
       field.required = true;
-      const add = element("button", "Anexar", upload);
+      field.multiple = true;
+      const add = element("button", "Anexar arquivos", upload);
       add.type = "submit";
       upload.onsubmit = async event => {
         event.preventDefault();
         if (add.disabled || !field.files.length) return;
-        add.disabled = true;
-        try { await request(paths + "/anexos", { method: "POST", body: new FormData(upload) }); await load(); }
-        catch (error) { note.textContent = error.message; add.disabled = false; }
+        const files = [...field.files];
+        if (files.length > 20 || files.some(file => file.size > 5 * 1024 * 1024)) {
+          note.textContent = "Selecione até 20 arquivos, de até 5 MB cada.";
+          return;
+        }
+        field.disabled = add.disabled = true;
+        const messages = [];
+        for (const [index, file] of files.entries()) {
+          if (!mount.isConnected) return;
+          note.textContent = "Enviando arquivo " + (index + 1) + " de " + files.length + "…";
+          const body = new FormData();
+          body.append("arquivo", file);
+          try {
+            const result = await request(paths + "/anexos", { method: "POST", body });
+            messages.push(file.name + (result.repetido ? " · já anexado" : " · anexado"));
+          } catch (error) { messages.push(file.name + " · " + error.message); }
+        }
+        await load(messages);
       };
     }
     const form = element("form", undefined, mount);

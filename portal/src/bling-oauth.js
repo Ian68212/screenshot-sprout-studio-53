@@ -672,7 +672,7 @@ mountServiceOrders(blingRouter, {
 
 mountServiceOrderDocuments(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
-  q, cachedDetail, lock: lockBlingRecord, audit: auditBlingWrite
+  q, cachedDetail, lock: lockBlingRecord, runLocked: withBlingRecordLock, audit: auditBlingWrite
 });
 
 mountBlingFinance(blingRouter, {

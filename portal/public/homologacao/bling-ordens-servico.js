@@ -1,5 +1,6 @@
 import { orderEditor } from "./ordem-servico-editor.js?v=1";
-import { mailOrder, orderComplements, printOrder } from "./ordem-servico-tools.js?v=1";
+import { mailOrder, orderComplements, printOrder } from "./ordem-servico-tools.js?v=2";
+import { importOrderHistory } from "./ordem-servico-historico.js?v=1";
 const servicePath = "consulta/ordensServico";
 const editPath = "ordens-servico";
 const validId = id => /^[1-9]\d{0,17}$/.test(String(id ?? ""));
@@ -401,6 +402,7 @@ export function mountServiceOrders(view, { request, can, openId }) {
     view.replaceChildren();
     const actions = top("Ordens de serviço");
     button(actions, "Atualizar", () => showList(true));
+    if (can("vendas.editar_os")) button(actions, "Importar histórico", () => importOrderHistory(ui, request));
     if (can("vendas.criar_os")) button(actions, "Nova ordem", () => edit(), true);
     const controls = element("form", undefined, view, "ge-os-card");
     drawFilters(controls, showList, seq);
