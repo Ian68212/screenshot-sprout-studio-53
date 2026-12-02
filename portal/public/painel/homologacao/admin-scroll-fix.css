@@ -26,3 +26,16 @@
 .side:has(#sidebarProfile) > .brand .brand-logo{width:168px;height:52px}
 .side:has(#sidebarProfile) > #menu{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
 .side:has(#sidebarProfile) > #sidebarProfile{margin-inline:12px}
+
+.shell > .side:has(#sidebarProfile) {
+  background:linear-gradient(180deg,#102a43 0%,#091f34 45%,#081b2e);
+  border-right:1px solid #27435d;
+}
+.side:has(#sidebarProfile) > .brand {
+  margin-inline:10px;
+  border-bottom:1px solid #40556d;
+}
+.side #menu button.active {
+  background:#2b4969;
+  box-shadow:inset 3px 0 #ef9437;
+}
