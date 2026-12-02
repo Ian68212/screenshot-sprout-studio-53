@@ -69,6 +69,9 @@
   let aberto;
   let anterior;
   let consulta;
+  const androidPortal = /RodrinoxAndroid\//i.test(navigator.userAgent);
+  let recuperarRamal = false;
+  let consultandoRamal = false;
   let webphone;
   let origemWebphone;
   let discador;
@@ -263,6 +266,7 @@
     consulta?.abort();
     const requisicao = new AbortController();
     consulta = requisicao;
+    consultandoRamal = true;
     const saida = status.querySelector(".telefonia-ramal [role=status]");
     const aviso = status.querySelector("[data-webphone-aviso]");
     const rotulo = status.querySelector("[data-ramal-label]");
@@ -278,6 +282,7 @@
       if (!resposta.ok) throw new Error();
       const { consultaChamadas, ramal, webphoneDisponivel, webphoneOrigem, discadorFixo, ramais = [] } = await resposta.json();
       if (requisicao.signal.aborted) return;
+      recuperarRamal = !ramal || (!webphoneDisponivel && !discadorFixo);
       diretorio = ramais;
       consultaHabilitada = Boolean(consultaChamadas);
       mostrarDiscador(discadorFixo, webphoneDisponivel ? webphoneOrigem : null, ramais);
@@ -321,7 +326,12 @@
         : "O discador web ainda não está configurado para este ramal.";
       saida.textContent = ramal || "Nenhum ramal ativo está vinculado à sua conta.";
     } catch (erro) {
-      if (!requisicao.signal.aborted && erro.name !== "AbortError") saida.textContent = "Não foi possível consultar seu ramal.";
+      if (!requisicao.signal.aborted && erro.name !== "AbortError") {
+        recuperarRamal = true;
+        saida.textContent = "Não foi possível consultar seu ramal.";
+      }
+    } finally {
+      if (consulta === requisicao) consultandoRamal = false;
     }
   }
 
@@ -390,6 +400,16 @@
   atualizarRamal();
   verificarChamada();
   window.addEventListener("online", () => { if (!discador || discador.alternativo) atualizarRamal(); });
+  if (androidPortal) {
+    const recuperar = () => {
+      if (document.hidden || navigator.onLine === false || consultandoRamal) return;
+      if (recuperarRamal || (!discador && !webphone)) atualizarRamal();
+    };
+    document.addEventListener("visibilitychange", recuperar);
+    window.addEventListener("focus", recuperar);
+    window.addEventListener("pageshow", recuperar);
+    setInterval(recuperar, 15000);
+  }
 
   for (const botao of botoes) {
     botao.setAttribute("aria-controls", painel.id);
