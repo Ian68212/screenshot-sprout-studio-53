@@ -6,7 +6,7 @@ import { driveAccessToken } from "./google-drive-oauth.js";
 const api="https://www.googleapis.com/drive/v3/files";
 const rootName="Rodrinox Pro - Portal";
 const folders=new Map();
-async function google(url,options={}){
+export async function google(url,options={}){
  const token=await driveAccessToken();
  const response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});
  if(!response.ok){
@@ -15,10 +15,10 @@ async function google(url,options={}){
  }
  return response;
 }
-async function folder(name,parent){
+export async function folder(name,parent){
  const cacheKey=(parent||"root")+":"+name;
  if(folders.has(cacheKey))return folders.get(cacheKey);
- const escaped=name.replace(/'/g,"\\'");
+ const escaped=name.replaceAll("\\","\\\\").replaceAll("'","\\'");
  const query="name = '"+escaped+"' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"+(parent?" and '"+parent+"' in parents":"");
  const url=new URL(api);url.searchParams.set("q",query);url.searchParams.set("fields","files(id,name)");url.searchParams.set("pageSize","10");
  const list=await (await google(url)).json();
@@ -31,11 +31,10 @@ async function folder(name,parent){
  }
  folders.set(cacheKey,id);return id;
 }
-export async function uploadDriveFile({category,name,mime,buffer,ownerOnly=false}){
+export async function uploadDriveFile({category,name,mime,buffer,ownerOnly=false,parentId}){
  if(!Buffer.isBuffer(buffer)||!buffer.length)throw Error("Arquivo vazio");
  if(buffer.length>25*1024*1024)throw Error("Arquivo acima de 25 MB");
- const root=await folder(rootName);
- const parent=await folder(category,root);
+ const parent=parentId || await folder(category,await folder(rootName));
  if(ownerOnly&&!await driveFileIsOwnerOnly(parent))throw Error("A pasta de anexos no Google Drive precisa ser privada.");
  const metadata={name:String(name||"arquivo").slice(0,200),parents:[parent],description:"Arquivo privado do portal Rodrinox Pro"};
  const boundary="rp"+crypto.randomUUID().replace(/-/g,"");

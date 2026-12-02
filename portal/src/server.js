@@ -8,6 +8,7 @@ import sstRouter from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import prontuariosRouter from "./prontuarios.js";
 import contratosRouter from "./contratos.js";
+import marketingRouter from "./marketing.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
 import { tasksRouter } from "./tasks-official.js";
@@ -388,6 +389,7 @@ r.get("/api/telefonia/discador", (req, res, next) => {
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
 r.use("/api/sst", sstRouter);
 r.use("/api/contratos", contratosRouter);
+r.use("/api/marketing", marketingRouter);
 r.use("/api/projetos-patentes", projetosPatentesRouter);
 
 // Exigir permissão real no servidor, inclusive em chamadas diretas à API.

@@ -1,0 +1,85 @@
+import { Router } from "express";
+import multer from "multer";
+import { exigir } from "./auth.js";
+import { podeAcessarMenu } from "./menu-permissoes.js";
+import { folder, google, managedDriveFile, streamDriveFile, uploadDriveFile } from "./drive-storage.js";
+
+const router=Router();
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+const folderType="application/vnd.google-apps.folder";
+const seeds=["Fotos para o site","Programação do site","Arquivos HTML","Logos da empresa"];
+let setup;
+async function initialize(){
+  const root=await folder("Marketing",await folder("Rodrinox Pro - Portal"));
+  const [site]=await Promise.all(["Site e conteúdo","Identidade visual","Campanhas"].map(name=>folder(name,root)));
+  await Promise.all(seeds.map(name=>folder(name,site)));
+  return root;
+}
+async function children(parent){
+  const files=[];
+  let token;
+  do{
+    const url=new URL("https://www.googleapis.com/drive/v3/files");
+    url.searchParams.set("q","'"+parent+"' in parents and trashed = false");
+    url.searchParams.set("fields","nextPageToken,files(id,name,size,mimeType,modifiedTime)");
+    url.searchParams.set("pageSize","1000");
+    if(token)url.searchParams.set("pageToken",token);
+    const page=await (await google(url)).json();
+    files.push(...page.files);token=page.nextPageToken;
+  }while(token);
+  return files;
+}
+router.use(exigir("painel"),wrap(async(req,res,next)=>{
+  res.set("Cache-Control","private, no-store");
+  if(!await podeAcessarMenu(req.usuario,"marketing"))return res.sendStatus(403);
+  req.marketingRoot=await (setup??=initialize().catch(error=>{setup=null;throw error;}));
+  next();
+}));
+router.get("/",wrap(async(req,res)=>res.json((await children(req.marketingRoot)).filter(f=>f.mimeType===folderType))));
+async function createFolder(req,res,parent){
+  const name=String(req.body.nome||"").trim();
+  if(!name || name.length>120)return res.status(400).json({erro:"Informe um nome de até 120 caracteres."});
+  res.json({id:await folder(name,parent)});
+}
+router.post("/",wrap((req,res)=>createFolder(req,res,req.marketingRoot)));
+router.use("/:dept",wrap(async(req,res,next)=>{
+  const dept=await managedDriveFile(req.params.dept);
+  if(dept.trashed || dept.mimeType!==folderType || !dept.parents?.includes(req.marketingRoot))return res.sendStatus(404);
+  req.department=dept.id;next();
+}));
+async function contents(dept){
+  const direct=await children(dept);
+  const folders=direct.filter(f=>f.mimeType===folderType);
+  const files=direct.filter(f=>f.mimeType!==folderType).map(f=>({...f,parent:dept}));
+  for(const f of folders){
+    for(const item of await children(f.id))if(item.mimeType!==folderType)files.push({...item,parent:f.id});
+  }
+  return {folders,files:files.sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))};
+}
+router.get("/:dept",wrap(async(req,res)=>res.json(await contents(req.department))));
+router.post("/:dept/pastas",wrap((req,res)=>createFolder(req,res,req.department)));
+async function validParent(id,dept){
+  if(id===dept)return true;
+  const parent=await managedDriveFile(id);
+  return !parent.trashed && parent.mimeType===folderType && parent.parents?.includes(dept);
+}
+router.post("/:dept/enviar/:parent",wrap(async(req,res,next)=>{
+  if(!await validParent(req.params.parent,req.department))return res.sendStatus(404);
+  next();
+}),multer({limits:{fileSize:25*1024*1024,files:1}}).single("arquivo"),wrap(async(req,res)=>{
+  if(!req.file?.size)return res.status(400).json({erro:"Escolha um arquivo com conteúdo."});
+  const id=await uploadDriveFile({parentId:req.params.parent,name:Buffer.from(req.file.originalname,"latin1").toString("utf8"),mime:req.file.mimetype,buffer:req.file.buffer});
+  res.status(201).json({id});
+}));
+router.get("/:dept/arquivo/:id",wrap(async(req,res)=>{
+  const file=await managedDriveFile(req.params.id);
+  if(file.trashed || file.mimeType===folderType || !file.parents?.[0] || !await validParent(file.parents[0],req.department))return res.sendStatus(404);
+  res.attachment(file.name).type("application/octet-stream");
+  await streamDriveFile(file.id,res);
+}));
+router.use((err,req,res,next)=>{
+  if(res.headersSent)return next(err);
+  if(err.code==="LIMIT_FILE_SIZE")return res.status(413).json({erro:"O limite é de 25 MB por arquivo."});
+  res.status(503).json({erro:"Google Drive indisponível. Verifique a conexão do portal com o Drive e tente novamente."});
+});
+export default router;
