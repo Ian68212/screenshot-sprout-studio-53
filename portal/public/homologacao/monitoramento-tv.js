@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 function fit(){$("stage").style.transform="translate(-50%,-50%) scale("+Math.min(innerWidth/1920,innerHeight/1080)+")"}addEventListener("resize",fit);fit();
 function clock(){const d=new Date();$("clock").textContent=d.toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo"});$("date").textContent=d.toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",weekday:"short",day:"numeric",month:"short",year:"numeric"})}clock();setInterval(clock,1000);
 $("full").onclick=()=>document.documentElement.requestFullscreen?.().catch(()=>{});
-$("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos ativos","Equipe ativa","E-mails recebidos","Mensagens WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
+$("kpis").innerHTML=["Ordens em produção","Total de equipamentos ligados","Pedidos ativos","Equipe ativa","E-mails recebidos","Mensagens WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
 const salesKpi=$("kpis").children[2];
 salesKpi.hidden=true;
 const whatsappKpi=$("kpis").children[5];
@@ -197,3 +197,83 @@ async function refreshActiveTeam(){
  }catch{recordKpiFailure(value,label,"Dados indisponíveis",true);}
 }
 refreshActiveTeam();setInterval(refreshActiveTeam,60000);
+
+const equipmentPage=$("equipmentPage");
+if(equipmentPage){
+  const endpoint="/colaborador/api/monitoramento/equipamentos";
+  const oldCard=$("kpis").children[1];
+  const card=document.createElement("button");
+  card.type="button";
+  card.className=oldCard.className+" equipment-card";
+  card.append(...oldCard.childNodes);
+  oldCard.replaceWith(card);
+  const total=card.querySelector("strong");
+  const caption=card.querySelector("small:last-child");
+  let revision=0;
+  let saving=false;
+  async function refreshEquipment(){
+    const current=++revision;
+    try{
+      const response=await fetch(endpoint,{cache:"no-store"});
+      if(!response.ok)throw Error();
+      const items=await response.json();
+      if(current!==revision)return;
+      const count=items.filter(item=>Number(item.ligado)===1).length;
+      total.textContent=count;
+      caption.textContent="Ver equipamentos ↗";
+      if(equipmentPage.hidden)return;
+      $("equipmentStatus").textContent=count+" ligados de "+items.length+" cadastrados";
+      const list=$("equipmentList");
+      const focused=document.activeElement?.dataset.eq;
+      list.replaceChildren();
+      for(const item of items){
+        const row=document.createElement("div");
+        row.className="eq-row";
+        const name=document.createElement("span");
+        name.textContent=item.nome;
+        const toggle=document.createElement("button");
+        const on=Number(item.ligado)===1;
+        toggle.dataset.eq=item.id;
+        toggle.setAttribute("role","switch");
+        toggle.setAttribute("aria-checked",String(on));
+        toggle.setAttribute("aria-label",item.nome);
+        toggle.textContent=on?"Ligado":"Desligado";
+        toggle.onclick=()=>saveEquipment(endpoint+"/"+item.id,"PATCH",{ligado:!on});
+        row.append(name,toggle);
+        list.append(row);
+        if(focused===String(item.id))toggle.focus();
+      }
+    }catch{
+      if(current!==revision)return;
+      total.textContent="—";
+      caption.textContent="Dados indisponíveis";
+      $("equipmentStatus").textContent="Falha ao consultar os equipamentos.";
+    }
+  }
+  async function saveEquipment(url,method,body){
+    if(saving)return;
+    saving=true;
+    ++revision;
+    try{
+      const response=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(!response.ok)throw Error();
+      if(method==="POST")$("equipmentForm").reset();
+      await refreshEquipment();
+    }catch{ $("equipmentStatus").textContent="Falha ao salvar. Confira o estado e tente novamente."; }
+    finally{saving=false;}
+  }
+  $("equipmentForm").onsubmit=event=>{
+    event.preventDefault();
+    const nome=$("equipmentName").value.trim();
+    if(nome)saveEquipment(endpoint,"POST",{nome});
+  };
+  card.onclick=()=>{location.hash="equipamentos";};
+  function showEquipmentPage(){
+    equipmentPage.hidden=location.hash!=="#equipamentos";
+    $("stage").inert=!equipmentPage.hidden;
+    refreshEquipment();
+  }
+  addEventListener("hashchange",showEquipmentPage);
+  showEquipmentPage();
+  setInterval(()=>{if(!saving)refreshEquipment();},30000);
+}
