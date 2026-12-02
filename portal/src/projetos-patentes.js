@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { COOKIE, exigir, gerarHash, mensagemSenha, senhaValida } from "./auth.js";
-import { q, transaction } from "./db.js";
+import { q, transaction, auditar } from "./db.js";
 
 const router = express.Router();
 const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
@@ -20,8 +20,12 @@ async function schema() {
     "CREATE TABLE IF NOT EXISTS pp_partes (item INT UNSIGNED NOT NULL, ordem INT NOT NULL, dados MEDIUMBLOB NOT NULL, PRIMARY KEY(item,ordem), FOREIGN KEY(item) REFERENCES pp_itens(id))",
     "CREATE TABLE IF NOT EXISTS pp_versoes (item INT UNSIGNED PRIMARY KEY, raiz INT UNSIGNED NOT NULL, versao INT UNSIGNED NOT NULL, categoria VARCHAR(30) NOT NULL, titulo VARCHAR(255) NOT NULL, UNIQUE(raiz,versao), FOREIGN KEY(item) REFERENCES pp_itens(id))",
     "CREATE TABLE IF NOT EXISTS pp_eventos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, projeto INT UNSIGNED NOT NULL, item INT UNSIGNED, acao VARCHAR(40) NOT NULL, detalhe TEXT NOT NULL, pessoa VARCHAR(255) NOT NULL, usuario BIGINT NOT NULL, data TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3), INDEX(projeto,id), FOREIGN KEY(projeto) REFERENCES pp_projetos(id))",
-    "INSERT IGNORE INTO pp_projetos(nome) VALUES ('Painel Digital')"
+    "CREATE TABLE IF NOT EXISTS pp_inicializacao (id INT PRIMARY KEY)"
   ]) await q(sql);
+  await transaction(async run=>{
+    const first=await run("INSERT IGNORE INTO pp_inicializacao(id) VALUES(1)");
+    if(first.affectedRows) await run("INSERT IGNORE INTO pp_projetos(nome) VALUES ('Painel Digital')");
+  });
 }
 router.use(exigir("painel"),wrap(async(req,res,next)=>{
   res.set("Cache-Control","private, no-store");
@@ -54,7 +58,7 @@ router.post("/abrir",rateLimit({windowMs:900000,max:8,keyGenerator:req=>String(r
     return true;
   });
   if(!saved) return res.sendStatus(403);
-  res.json({token});
+  res.json({token,podeExcluir:req.usuario.perfil==="admin"});
 }));
 router.use(wrap(async(req,res,next)=>{
   const token=req.get("X-Projeto")||"";
@@ -69,6 +73,43 @@ router.post("/",wrap(async(req,res)=>{
   if(!nome || nome.length>160) return res.sendStatus(400);
   try {const row=await transaction(async run=>{const project=await run("INSERT INTO pp_projetos(nome) VALUES(?)",[nome]);await evento(run,req,project.insertId,null,"Projeto criado",nome);return project;});res.status(201).json({id:row.insertId});}
   catch(e){if(e.code!=="ER_DUP_ENTRY") throw e;res.status(409).json({erro:"Já existe um projeto com esse nome."});}
+}));
+router.put("/:id/nome",wrap(async(req,res)=>{
+  const nome=typeof req.body.nome==="string"?req.body.nome.trim():"";
+  if(!nome||nome.length>160)return res.status(400).json({erro:"Informe um nome de até 160 caracteres."});
+  try{
+    const status=await transaction(async run=>{
+      const [project]=await run("SELECT nome FROM pp_projetos WHERE id=? FOR UPDATE",[req.params.id]);
+      if(!project)return 404;
+      if(project.nome!==req.body.anterior)return 409;
+      if(project.nome!==nome){
+        await run("UPDATE pp_projetos SET nome=? WHERE id=?",[nome,req.params.id]);
+        await evento(run,req,req.params.id,null,"Projeto renomeado",project.nome+" → "+nome);
+      }
+      return 200;
+    });
+    res.status(status).json(status===200?{ok:true}:{erro:"O projeto mudou. Atualize o acervo."});
+  }catch(error){
+    if(error.code!=="ER_DUP_ENTRY")throw error;
+    res.status(409).json({erro:"Já existe um projeto com esse nome."});
+  }
+}));
+router.delete("/:id",exigir("admin.usuarios"),wrap(async(req,res)=>{
+  const id=req.params.id;
+  const status=await transaction(async run=>{
+    const [project]=await run("SELECT nome FROM pp_projetos WHERE id=? FOR UPDATE",[id]);
+    if(!project)return 404;
+    if(project.nome!==req.body.nome)return 409;
+    await run("SELECT id FROM pp_itens WHERE projeto=? FOR UPDATE",[id]);
+    await run("DELETE FROM pp_partes WHERE item IN (SELECT id FROM pp_itens WHERE projeto=?)",[id]);
+    await run("DELETE FROM pp_versoes WHERE item IN (SELECT id FROM pp_itens WHERE projeto=?)",[id]);
+    await run("DELETE FROM pp_itens WHERE projeto=?",[id]);
+    await run("DELETE FROM pp_eventos WHERE projeto=?",[id]);
+    await run("DELETE FROM pp_projetos WHERE id=?",[id]);
+    await auditar(req.usuario.id,"projeto_excluido",id+" · "+project.nome,req.ip,run);
+    return 200;
+  });
+  res.status(status).json(status===200?{ok:true}:{erro:"O projeto mudou. Atualize o acervo."});
 }));
 function evento(run,req,project,item,action,detail){
   return run("INSERT INTO pp_eventos(projeto,item,acao,detalhe,pessoa,usuario) VALUES(?,?,?,?,?,?)",

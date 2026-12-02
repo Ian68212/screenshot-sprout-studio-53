@@ -46,7 +46,26 @@
     form.elements.arquivo.required=!isNote;(isNote?form.elements.nome:form.elements.arquivo).focus();
   }
   el("attach").onclick=()=>editor(false);el("note").onclick=()=>editor(true);
+  el("renameProject").onclick=()=>{
+    el("renameForm").hidden=false;
+    const input=el("renameForm").elements.nome;
+    input.value=el("projects").selectedOptions[0].text;input.select();input.focus();
+  };
+  el("cancelRename").onclick=()=>{el("renameForm").hidden=true;};
+  el("renameForm").onsubmit=run(async()=>{
+    const selected=el("projects").selectedOptions[0];
+    const options=json({nome:el("renameForm").elements.nome.value,anterior:selected.text});
+    await api("/"+selected.value+"/nome",{...options,method:"PUT"});
+    el("ppSearch").value="";await projects(selected.value);
+  });
+  el("deleteProject").onclick=run(async()=>{
+    const selected=el("projects").selectedOptions[0];
+    if(!selected||!confirm("Excluir definitivamente o projeto “"+selected.text+"”, com seus arquivos, fotos, versões e histórico?"))return;
+    await api("/"+selected.value,{...json({nome:selected.text}),method:"DELETE"});
+    el("ppSearch").value="";await projects();el("msg").textContent="Projeto excluído.";
+  });
   function lock() {
+    el("renameForm").reset();el("renameForm").hidden=true;el("deleteProject").hidden=true;
     el("cards").replaceChildren();el("ppSearch").value="";el("newForm").hidden=true;el("projectCode").textContent="";
     revision++; token="";
     el("vault").hidden=true; el("gate").hidden=false;
@@ -91,7 +110,7 @@
     const request=++revision,id=el("projects").value;
     for(const field of ["entries","photos","meta","description","history"])el(field).replaceChildren();
     el("add").reset();el("info").reset();el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
-    cards();el("projectCode").textContent=code(id);
+    el("renameForm").hidden=true;cards();el("projectCode").textContent=code(id);
     el("heroUse").setAttribute("href",drawing(el("folder").textContent));
     el("itemForm").open=false;el("infoForm").open=false;
     if(visit)pane("overview");
@@ -150,10 +169,13 @@
     const rows=await api("/");
     el("projects").replaceChildren(...rows.map(p=>new Option(p.nome,p.id)));
     if(selected) el("projects").value=selected;
+    el("projectDetail").hidden=!rows.length;
     if(rows.length)await entries(true);
+    else{revision++;cards();el("cards").textContent="Nenhum projeto cadastrado.";for(const field of ["entries","photos","history","description","folder","meta"])el(field).replaceChildren();}
+
   }
   el("unlock").onsubmit=run(async()=>{
-    token=(await api("/abrir",json({senha:el("unlock").elements.senha.value}))).token;
+    const access=await api("/abrir",json({senha:el("unlock").elements.senha.value}));token=access.token;el("deleteProject").hidden=!access.podeExcluir;
     el("unlock").reset();el("gate").hidden=true;el("vault").hidden=false;
     async function carregar(){
       try{await projects(el("projects").value);el("msg").replaceChildren();}
