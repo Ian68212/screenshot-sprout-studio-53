@@ -1,3 +1,4 @@
+import { contarEntradaContato } from "./email-corporativo.js";
 import { pedidoMode, pedidoPermissions } from "./central-pedidos-access.js";
 import { statsPedidos } from "./central-pedidos.js";
 import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
@@ -47,5 +48,11 @@ router.get("/central-pedidos", exigir("painel"), async (req, res, next) => {
       hoje, mes, ano, abrir: Boolean((await pedidoPermissions(req.usuario)).visualizar), pendentes: novo, producao: pcp + producao + expedicao,
     });
   } catch (error) { next(error); }
+});
+router.get("/entrada-contato", exigir("painel"), async (req,res,next) => {
+  try {
+    if (!await podeAcessarMenu(req.usuario,"monitoramento")) return res.sendStatus(403);
+    res.set("Cache-Control","no-store").json(await contarEntradaContato());
+  } catch(error){next(error);}
 });
 export default router;

@@ -5,6 +5,10 @@ function fit(){$("stage").style.transform="translate(-50%,-50%) scale("+Math.min
 function clock(){const d=new Date();$("clock").textContent=d.toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo"});$("date").textContent=d.toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo",weekday:"short",day:"numeric",month:"short",year:"numeric"})}clock();setInterval(clock,1000);
 $("full").onclick=()=>document.documentElement.requestFullscreen?.().catch(()=>{});
 $("kpis").innerHTML=["Ordens em produção","Peças finalizadas hoje","Pedidos ativos","Movimentos de estoque","E-mails recebidos","Mensagens WhatsApp"].map(x=>'<div class="card kpi"><small>'+x+'</small><strong>—</strong><small>Aguardando dados</small></div>').join("");
+const salesKpi=$("kpis").children[2];
+salesKpi.hidden=true;
+const whatsappKpi=$("kpis").children[5];
+whatsappKpi.classList.add("whatsapp-kpi");
 function rows(id,labels,bars=false){$(id).innerHTML=labels.map(x=>'<div class="row"><span>'+x+'</span><b>—</b></div>'+(bars?'<div class="track"></div>':'')).join("")}
 rows("production",["Corte a laser","Dobra","Soldagem TIG / laser","Montagem"],true);rows("stock",["Chapas inox 304","Chapas inox 430","Consumíveis de solda","Peças acabadas"]);rows("projects",["Cuba + cilindro do evaporador","Engenharia e documentação","Projetos especiais"],true);rows("orders",["Produção","Separação","Expedição"]);$("chart").innerHTML=["S","T","Q","Q","S","S","Hoje"].map(x=>"<div>—<i></i>"+x+"</div>").join("");
 const ticker=["Rodrinoxpro · Soluções, inovação e resultados","Projeto internacional · cuba e cilindro do evaporador","Indicadores operacionais · aguardando integração"];for(const x of [...ticker,...ticker]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
@@ -86,16 +90,16 @@ refreshStockAvailability();setInterval(refreshStockAvailability,300000);
 async function refreshWhatsapp(){
  const card=document.querySelector("#kpis .kpi:nth-child(6)");if(!card)return;
  const labels=card.querySelectorAll("small"),value=card.querySelector("strong");
- try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Recebidas hoje · DigiSac";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis",true);}
+ try{const r=await fetch("/colaborador/api/monitoramento/whatsapp",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="Recebidas no dia de hoje";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis",true);}
 }
 refreshWhatsapp();setInterval(refreshWhatsapp,60000);
 
 async function refreshEmailInbox(){
  const card=$("kpis").children[4],labels=card.querySelectorAll("small"),value=card.querySelector("strong");
- labels[0].textContent="E-mails de hoje na entrada";
- try{const r=await fetch("/colaborador/api/email-corporativo/monitoramento/entrada",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="contato@rodrinoxpro.com.br";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis",true);}
+ labels[0].textContent="E-mails recebidos hoje";
+ try{const r=await fetch("/colaborador/api/monitoramento/entrada-contato",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error();const d=await r.json();if(!Number.isSafeInteger(d.total)||d.total<0)throw Error();value.textContent=d.total.toLocaleString("pt-BR");recordKpiSuccess(value);labels[1].textContent="contato@rodrinoxpro.com.br";}catch{recordKpiFailure(value,labels[1],"Dados indisponíveis",true);}
 }
-refreshEmailInbox();setInterval(refreshEmailInbox,300000);
+refreshEmailInbox();setInterval(refreshEmailInbox,60000);
 
 function renderSalesDistribution(d){
  const orders=$("orders"),section=orders?.closest("section");if(!section)return;
@@ -150,8 +154,8 @@ setInterval(refreshCentralPedidos,60000);
 function refreshActivitySummary(){
  const section=document.querySelector(".main>section:nth-child(7)");
  if(!section)return;
- const labels=["Ordens de produção","Pedidos de venda","E-mails na entrada hoje","Mensagens WhatsApp"];
- const indices=[0,2,4,5];
+ const labels=["Ordens de produção","E-mails recebidos hoje","Mensagens WhatsApp"];
+ const indices=[0,4,5];
  const fragment=document.createDocumentFragment();
  labels.forEach((label,i)=>{
  const card=$("kpis").children[indices[i]],value=card?.querySelector("strong")?.textContent||"—";

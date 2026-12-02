@@ -180,22 +180,41 @@ async function lerImap(c, pasta, ler) {
 
 function smtp(c){return nodemailer.createTransport({host:SMTP_HOST,port:SMTP_PORT,secure:SMTP_PORT===465,auth:{user:c.endereco,pass:c.senha},connectionTimeout:timeout,greetingTimeout:timeout,socketTimeout:timeout})}
 router.use((req,res,next)=>{if(!["POST","PUT","PATCH","DELETE"].includes(req.method))return next();const origin=req.get("Origin"),expected=`${req.protocol}://${req.get("host")}`;if(!origin||origin!==expected)return res.status(403).json({erro:"Origem não autorizada."});next()});
+const contatoInbox = "contato@rodrinoxpro.com.br";
+let inboxCount;
+export function contarEntradaContato() {
+  const now = Date.now();
+  const day = new Date(now).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+  if (inboxCount?.day === day && inboxCount.until > now) return inboxCount.job;
+  const start = Date.parse(day + "T00:00:00-03:00");
+  const job = (async () => {
+    const client = await abrirImapCompartilhado(contatoInbox);
+    try {
+      await client.connect();
+      await client.mailboxOpen("INBOX",{readOnly:true});
+      let total = 0;
+      // IMAP SINCE e BEFORE usam datas sem horário. Refine pelo recebimento no fuso do painel.
+      const candidates = await client.search({since:new Date(start-86400000),before:new Date(start+2*86400000)},{uid:true});
+      if (!Array.isArray(candidates)) throw Error("Busca IMAP incompleta");
+      for(let index=0;index<candidates.length;index+=250){
+        const ids=candidates.slice(index,index+250).join(",");
+        for await(const message of client.fetch(ids,{internalDate:true},{uid:true})){
+          const at=new Date(message.internalDate).getTime();
+          if(at>=start && at<start+86400000) total++;
+        }
+      }
+      return {total,caixas:1,escopo:"entrada_contato",dia:day};
+    } finally { client.close(); }
+  })();
+  inboxCount={day,until:now+30000,job};
+  job.catch(()=>{if(inboxCount?.job===job)inboxCount=null;});
+  return job;
+}
 router.get("/monitoramento/entrada",exigir("painel"),async(req,res,next)=>{
  try{
- const {resolve}=await import("./menu-permissoes.js");
- const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
- if(!resolve(req.usuario,rules).monitoramento)return res.sendStatus(403);
- await schema();
- const [box]=await q("SELECT * FROM email_caixas WHERE ativo=1 AND endereco=? AND tipo='compartilhada'",["contato@rodrinoxpro.com.br"]);
- if(!box?.cred_enc)return res.status(503).json({erro:"Caixa de contato ainda não conectada"});
- const boxes=[{...box,senha:decrypt(box)}];
- const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
- let total=0;
- for(const box of boxes){
- const client=imap(box);
- try{await client.connect();await client.mailboxOpen("INBOX",{readOnly:true});const found=await client.search({since:new Date(day+"T00:00:00-03:00")},{uid:true});if(!Array.isArray(found))throw Error("Busca incompleta");total+=found.length;}finally{client.close();}
- }
- res.set("Cache-Control","no-store").json({total,caixas:boxes.length,escopo:"entrada_contato"});
+ const {podeAcessarMenu}=await import("./menu-permissoes.js");
+ if(!await podeAcessarMenu(req.usuario,"monitoramento"))return res.sendStatus(403);
+ res.set("Cache-Control","no-store").json(await contarEntradaContato());
  }catch{res.status(502).json({erro:"Consulta de e-mail indisponível"});}
 });
 router.get("/minhas",exigir("painel"),async(req,res,next)=>{try{await schema();const id=Number(req.usuario.id),email=String(req.usuario.email||"").trim().toLowerCase(),adminFlag=req.usuario.perfil==="admin"?1:0;await garantirCaixaIndividual(req.usuario);const rows=await q(`SELECT c.id,c.endereco,c.nome,c.tipo,c.cred_enc,c.cred_iv,c.cred_tag,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_ler) pode_ler,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_enviar) pode_enviar,IF(c.tipo='individual' AND c.usuario_dono_id=?,1,a.pode_excluir) pode_excluir,(c.cred_enc IS NOT NULL) conectado FROM email_caixas c LEFT JOIN email_caixa_acessos a ON a.caixa_id=c.id AND a.usuario_id=? WHERE c.ativo=1 AND ((c.tipo='individual' AND c.usuario_dono_id=? AND c.endereco=?) OR (c.tipo='compartilhada' AND (a.pode_ler=1 OR ?=1))) ORDER BY c.tipo,c.nome`,[id,id,id,id,id,email,adminFlag]);res.set("Cache-Control","no-store").json({caixas:rows.map(({cred_enc,cred_iv,cred_tag,...c})=>c.tipo==="individual"?{...c,conectado:Boolean(senhaIndividual({...c,cred_enc,cred_iv,cred_tag}))}:c)})}catch(e){next(e)}});
