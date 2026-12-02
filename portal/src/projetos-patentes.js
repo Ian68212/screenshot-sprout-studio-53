@@ -18,6 +18,8 @@ async function schema() {
     "CREATE TABLE IF NOT EXISTS pp_projetos (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(160) NOT NULL UNIQUE)",
     "CREATE TABLE IF NOT EXISTS pp_itens (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, projeto INT UNSIGNED NOT NULL, nome VARCHAR(255) NOT NULL, nota TEXT, arquivo BOOLEAN NOT NULL, autor BIGINT NOT NULL, criado TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(projeto) REFERENCES pp_projetos(id))",
     "CREATE TABLE IF NOT EXISTS pp_partes (item INT UNSIGNED NOT NULL, ordem INT NOT NULL, dados MEDIUMBLOB NOT NULL, PRIMARY KEY(item,ordem), FOREIGN KEY(item) REFERENCES pp_itens(id))",
+    "CREATE TABLE IF NOT EXISTS pp_versoes (item INT UNSIGNED PRIMARY KEY, raiz INT UNSIGNED NOT NULL, versao INT UNSIGNED NOT NULL, categoria VARCHAR(30) NOT NULL, titulo VARCHAR(255) NOT NULL, UNIQUE(raiz,versao), FOREIGN KEY(item) REFERENCES pp_itens(id))",
+    "CREATE TABLE IF NOT EXISTS pp_eventos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, projeto INT UNSIGNED NOT NULL, item INT UNSIGNED, acao VARCHAR(40) NOT NULL, detalhe TEXT NOT NULL, pessoa VARCHAR(255) NOT NULL, usuario BIGINT NOT NULL, data TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3), INDEX(projeto,id), FOREIGN KEY(projeto) REFERENCES pp_projetos(id))",
     "INSERT IGNORE INTO pp_projetos(nome) VALUES ('Painel Digital')"
   ]) await q(sql);
 }
@@ -65,26 +67,95 @@ router.get("/",wrap(async(req,res)=>res.json(await q("SELECT id,nome FROM pp_pro
 router.post("/",wrap(async(req,res)=>{
   const nome=String(req.body.nome||"").trim();
   if(!nome || nome.length>160) return res.sendStatus(400);
-  try {const row=await q("INSERT INTO pp_projetos(nome) VALUES(?)",[nome]);res.status(201).json({id:row.insertId});}
+  try {const row=await transaction(async run=>{const project=await run("INSERT INTO pp_projetos(nome) VALUES(?)",[nome]);await evento(run,req,project.insertId,null,"Projeto criado",nome);return project;});res.status(201).json({id:row.insertId});}
   catch(e){if(e.code!=="ER_DUP_ENTRY") throw e;res.status(409).json({erro:"Já existe um projeto com esse nome."});}
 }));
-router.get("/:id/itens",wrap(async(req,res)=>res.json(await q("SELECT i.id,i.nome,i.nota,i.arquivo,i.criado,u.nome autor FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor WHERE projeto=? ORDER BY i.id DESC",[req.params.id]))));
-const upload=multer({limits:{files:1,fileSize:25*1024*1024,fields:2,fieldSize:32000}}).single("arquivo");
+function evento(run,req,project,item,action,detail){
+  return run("INSERT INTO pp_eventos(projeto,item,acao,detalhe,pessoa,usuario) VALUES(?,?,?,?,?,?)",
+    [project,item,action,detail,req.usuario.nome,req.usuario.id]);
+}
+const view = `SELECT i.*,COALESCE(v.raiz,i.id) raiz,COALESCE(v.versao,1) versao,
+  COALESCE(v.categoria,IF(i.arquivo,'Documento','Informação')) categoria,
+  COALESCE(v.titulo,i.nome) titulo,u.nome pessoa FROM pp_itens i
+  LEFT JOIN pp_versoes v ON v.item=i.id LEFT JOIN usuarios u ON u.id=i.autor`;
+router.get("/:id/itens",wrap(async(req,res)=>{
+  res.json(await q(view+" WHERE i.projeto=? AND NOT EXISTS(SELECT 1 FROM pp_versoes n WHERE n.raiz=COALESCE(v.raiz,i.id) AND n.versao>COALESCE(v.versao,1)) ORDER BY i.id DESC",[req.params.id]));
+}));
+router.get("/item/:id/versoes",wrap(async(req,res)=>res.json(await q(view+" WHERE COALESCE(v.raiz,i.id)=? ORDER BY versao DESC",[Number(req.params.id)]))));
+router.post("/:id/visita",wrap(async(req,res)=>{
+  await evento(q,req,req.params.id,null,"Projeto aberto","");res.json({ok:true});
+}));
+router.get("/:id/historico",wrap(async(req,res)=>{
+  const id=req.params.id;
+  const eventos=await q(`SELECT acao,detalhe,pessoa,data,id FROM pp_eventos WHERE projeto=?
+    UNION ALL SELECT 'Item salvo',i.nome,u.nome,i.criado,0 FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor
+    WHERE i.projeto=? AND NOT EXISTS(SELECT 1 FROM pp_versoes v WHERE v.item=i.id)
+    AND NOT EXISTS(SELECT 1 FROM pp_eventos e WHERE e.item=i.id AND e.acao='Item salvo')
+    ORDER BY data DESC,id DESC`,[id,id]);
+  res.json(eventos);
+}));
+router.post("/:id/informacoes",wrap(async(req,res)=>{
+  const texto=String(req.body.texto||"").trim();
+  if(!texto||texto.length>8000)return res.sendStatus(400);
+  await evento(q,req,req.params.id,null,"Informações atualizadas",texto);res.json({ok:true});
+}));
+const categories=["Projeto","AutoCAD","Patente","PDF","Informação","Foto","Documento"];
+const upload=multer({limits:{files:1,fileSize:25*1024*1024,fields:5,fieldSize:32000}}).single("arquivo");
 router.post("/:id/itens",upload,wrap(async(req,res)=>{
   const file=req.file, nota=String(req.body.nota||"").trim();
   const nome=String(file?.originalname||req.body.nome||"").trim();
-  if(!nome || nome.length>255 || (!file && !nota) || file?.size===0) return res.sendStatus(400);
-  await transaction(async run=>{
+  const titulo=String(req.body.nome||nome).trim();
+  const categoria=req.body.categoria||(file?"Documento":"Informação");
+  if(!categories.includes(categoria)||!nome||nome.length>255||!titulo||titulo.length>255||(!file&&!nota)||file?.size===0)return res.sendStatus(400);
+  if(categoria==="Foto" && !["image/jpeg","image/png","image/webp"].includes(file?.mimetype))return res.status(400).json({erro:"Selecione uma foto JPEG, PNG ou WebP."});
+  const result=await transaction(async run=>{
+    let raiz,versao=1;
+    if(req.body.anterior){
+      const [previous]=await run(view+" WHERE i.id=?",[req.body.anterior]);
+      if(!previous)return false;
+      raiz=previous.raiz;
+      await run("SELECT id FROM pp_itens WHERE id=? FOR UPDATE",[raiz]);
+      const [latest]=await run("SELECT item,versao FROM pp_versoes WHERE raiz=? ORDER BY versao DESC LIMIT 1 FOR UPDATE",[raiz]);
+      const [root]=await run("SELECT projeto FROM pp_itens WHERE id=? FOR UPDATE",[raiz]);
+      if(String(root.projeto)!==req.params.id||Number(latest?.item||raiz)!==Number(previous.id)||Boolean(previous.arquivo)!==Boolean(file))return false;
+      versao=Number(latest?.versao||1)+1;
+    }
     const item=await run("INSERT INTO pp_itens(projeto,nome,nota,arquivo,autor) VALUES(?,?,?,?,?)",[req.params.id,nome,nota,!!file,req.usuario.id]);
+    await run("INSERT INTO pp_versoes VALUES(?,?,?,?,?)",[item.insertId,raiz||item.insertId,versao,categoria,titulo]);
     const chunk=512*1024;
-    for(let i=0;i<(file?.size||0);i+=chunk) await run("INSERT INTO pp_partes VALUES(?,?,?)",[item.insertId,i/chunk,file.buffer.subarray(i,i+chunk)]);
+    for(let i=0;i<(file?.size||0);i+=chunk)await run("INSERT INTO pp_partes VALUES(?,?,?)",[item.insertId,i/chunk,file.buffer.subarray(i,i+chunk)]);
+    await evento(run,req,req.params.id,item.insertId,raiz?"Item atualizado":"Item salvo",titulo+" · v"+versao);
+    return true;
   });
+  if(!result)return res.status(409).json({erro:"Confira o projeto, a versão atual e o tipo de anexo antes de salvar."});
   res.status(201).json({ok:true});
 }));
+router.post("/:id/mover",wrap(async(req,res)=>{
+  const {raiz,destino}=req.body;
+  if(!Number.isSafeInteger(Number(destino))||String(destino)===req.params.id)return res.sendStatus(400);
+  const moved=await transaction(async run=>{
+    const [root]=await run("SELECT projeto,nome FROM pp_itens WHERE id=? FOR UPDATE",[raiz]);
+    if(String(root?.projeto)!==req.params.id)return false;
+    const [to]=await run("SELECT nome FROM pp_projetos WHERE id=?",[destino]);
+    const [from]=await run("SELECT nome FROM pp_projetos WHERE id=?",[req.params.id]);
+    if(!to)return false;
+    // Preserve a data e a autoria originais dos itens anteriores ao histórico.
+    const [legacy]=await run("SELECT i.id FROM pp_itens i LEFT JOIN pp_versoes v ON v.item=i.id WHERE i.id=? AND v.item IS NULL",[raiz]);
+    if(legacy)await run(`INSERT INTO pp_eventos(projeto,item,acao,detalhe,pessoa,usuario,data)
+      SELECT i.projeto,i.id,'Item salvo',i.nome,COALESCE(u.nome,'Colaborador'),i.autor,i.criado FROM pp_itens i LEFT JOIN usuarios u ON u.id=i.autor WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM pp_eventos e WHERE e.item=i.id AND e.acao='Item salvo')`,[raiz]);
+    await run("UPDATE pp_itens SET projeto=? WHERE id=? OR id IN(SELECT item FROM pp_versoes WHERE raiz=?)",[destino,raiz,raiz]);
+    const detail=root.nome+" · "+from.nome+" → "+to.nome;
+    for(const project of [req.params.id,destino])await evento(run,req,project,raiz,"Item remanejado",detail);
+    return true;
+  });
+  if(!moved)return res.sendStatus(409);
+  res.json({ok:true});
+}));
 router.get("/arquivo/:id",wrap(async(req,res)=>{
-  const [file]=await q("SELECT nome FROM pp_itens WHERE id=? AND arquivo=1",[req.params.id]);
-  if(!file) return res.sendStatus(404);
+  const [file]=await q("SELECT nome,projeto FROM pp_itens WHERE id=? AND arquivo=1",[req.params.id]);
+  if(!file)return res.sendStatus(404);
   const parts=await q("SELECT dados FROM pp_partes WHERE item=? ORDER BY ordem",[req.params.id]);
+  await evento(q,req,file.projeto,req.params.id,"Arquivo aberto",file.nome);
   res.attachment(file.nome).type("application/octet-stream").send(Buffer.concat(parts.map(p=>p.dados)));
 }));
 export default router;

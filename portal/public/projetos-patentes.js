@@ -5,8 +5,8 @@
   function lock() {
     revision++; token="";
     el("vault").hidden=true; el("gate").hidden=false;
-    for(const id of ["unlock","create","add"]) el(id).reset();
-    for(const id of ["projects","entries","folder","msg"]) el(id).replaceChildren();
+    for(const id of ["unlock","create","add","info"]) el(id).reset();
+    for(const id of ["projects","entries","folder","msg","photos","history","description","meta"]) el(id).replaceChildren();
   }
   async function api(path,options={},binary=false) {
     const before=token;
@@ -26,33 +26,80 @@
     try{await fn(event);}catch(e){el("msg").textContent=e.message;}finally{button.disabled=false;}
   };}
   function json(body){return {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};}
-  async function entries(){
-    const request=++revision, id=el("projects").value, list=el("entries");
-    list.replaceChildren();
-    el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
-    const rows=await api("/"+id+"/itens");
-    if(request!==revision) return;
-    if(!rows.length) list.textContent="Este projeto ainda está vazio.";
-    for(const item of rows){
-      const card=document.createElement("article");
-      for(const [tag,value] of [["strong",item.nome],["p",item.nota],["small",[item.autor,new Date(item.criado).toLocaleDateString("pt-BR")].filter(Boolean).join(" · ")]]){
-        const child=document.createElement(tag);child.textContent=value;card.append(child);
-      }
-      if(item.arquivo){
-        const button=document.createElement("button");button.textContent="Baixar arquivo";button.className="secondary";
-        button.onclick=run(async()=>{
-          const url=URL.createObjectURL(await api("/arquivo/"+item.id,{},true));
-          const a=document.createElement("a");a.href=url;a.download=item.nome;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-        });card.append(document.createElement("br"),button);
-      }
-      list.append(card);
-    }
+  const date=value=>new Date(value).toLocaleString("pt-BR");
+  function node(tag,label){const n=document.createElement(tag);n.textContent=label;return n;}
+  function action(label,fn){const b=node("button",label);b.className="secondary";b.onclick=run(fn);return b;}
+  async function history(id,request){
+    const rows=await api("/"+id+"/historico");
+    if(request!==revision)return;
+    const creation=rows.find(e=>e.acao==="Projeto criado");
+    const latest=rows.find(e=>!["Projeto aberto","Arquivo aberto"].includes(e.acao));
+    const stamp=e=>date(e.data)+" · "+(e.pessoa||"Autor não registrado");
+    el("meta").textContent=(creation?"Criado em "+stamp(creation):"Criação sem registro anterior")+
+      (latest?" | Última alteração: "+stamp(latest):"");
+    const desc=rows.find(e=>e.acao==="Informações atualizadas")?.detalhe||"";
+    el("description").textContent=desc;
+    if(document.activeElement!==el("info").elements.texto)el("info").elements.texto.value=desc;
+    el("history").replaceChildren(...rows.map(e=>node("p",[e.acao,e.detalhe,stamp(e)].filter(Boolean).join(" · "))));
   }
+  async function entries(visit=false){
+    const request=++revision,id=el("projects").value;
+    for(const field of ["entries","photos","meta","description","history"])el(field).replaceChildren();
+    el("add").reset();el("info").reset();el("folder").textContent=el("projects").selectedOptions[0]?.textContent||"";
+    if(visit)await api("/"+id+"/visita",json({}));
+    const [rows]=await Promise.all([api("/"+id+"/itens"),history(id,request)]);
+    if(request!==revision)return;
+    for(const item of rows){
+      const card=node("article","");
+      card.append(node("strong",item.titulo),node("p",item.nota),node("small",item.categoria+" · v"+item.versao+" · "+date(item.criado)+" · "+(item.pessoa||"Autor não registrado")),node("br",""));
+      async function open(version,photo=false){
+        const blob=await api("/arquivo/"+version.id,{},true);
+        if(request!==revision)return;
+        if(photo){
+          const img=node("img","");img.alt=item.titulo;
+          const url=URL.createObjectURL(blob);img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;
+          card.querySelector("img")?.remove();card.append(img);
+        }else{
+          const url=URL.createObjectURL(blob),link=node("a","");link.href=url;link.download=version.nome;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }
+        await history(id,request);
+      }
+      if(item.arquivo)card.append(action("Baixar arquivo",()=>open(item)));
+      if(item.categoria==="Foto")card.append(action("Ver foto",()=>open(item,true)));
+      card.append(action("Nova versão",()=>{
+        const form=el("add");form.reset();form.parentElement.open=true;
+        form.elements.anterior.value=item.id;form.elements.nome.value=item.titulo;form.elements.nota.value=item.nota||"";
+        form.elements.categoria.value=item.categoria;form.elements.arquivo.required=!!item.arquivo;
+        el("editing").textContent="Atualizando "+item.titulo+" para v"+(Number(item.versao)+1);
+        form.scrollIntoView({block:"center"});form.elements.nome.focus();
+      }));
+      const versions=node("div","");
+      card.append(action("Consultar versões",async()=>{
+        const all=await api("/item/"+item.raiz+"/versoes");versions.replaceChildren();
+        for(const v of all){const line=node("p","v"+v.versao+" · "+v.titulo+" · "+date(v.criado)+" · "+(v.pessoa||"")+" · "+(v.nota||""));
+          if(v.arquivo)line.append(action("Baixar v"+v.versao,()=>open(v)));versions.append(line);}
+      }),versions);
+      const destinations=[...el("projects").options].filter(o=>o.value!==id);
+      if(destinations.length){
+        const more=node("details",""),select=node("select","");select.setAttribute("aria-label","Projeto de destino");
+        select.append(...destinations.map(o=>new Option(o.text,o.value)));more.append(node("summary","Remanejar para outro projeto"),select,action("Mover item e versões",async()=>{
+          await api("/"+id+"/mover",json({raiz:item.raiz,destino:select.value}));await entries();
+        }));card.append(more);
+      }
+      el(item.categoria==="Foto"?"photos":"entries").append(card);
+    }
+    if(!el("entries").children.length)el("entries").textContent="Nenhum documento ou anotação.";
+    if(!el("photos").children.length)el("photos").textContent="Para incluir uma imagem, selecione Foto em Adicionar arquivo ou anotação.";
+  }
+  el("add").onreset=()=>{el("editing").textContent="";el("add").elements.arquivo.required=false;};
+  el("info").onsubmit=run(async()=>{
+    await api("/"+el("projects").value+"/informacoes",json({texto:el("info").elements.texto.value}));await entries();
+  });
   async function projects(selected){
     const rows=await api("/");
     el("projects").replaceChildren(...rows.map(p=>new Option(p.nome,p.id)));
     if(selected) el("projects").value=selected;
-    await entries();
+    await entries(true);
   }
   el("unlock").onsubmit=run(async()=>{
     token=(await api("/abrir",json({senha:el("unlock").elements.senha.value}))).token;
@@ -68,7 +115,7 @@
     if(!file.size && !(data.get("nota").trim() && data.get("nome").trim()))throw Error("Selecione um arquivo ou informe o título e o texto da anotação.");
     await api("/"+el("projects").value+"/itens",{method:"POST",body:data});el("add").reset();await entries();
   });
-  el("projects").onchange=()=>entries().catch(e=>el("msg").textContent=e.message);
+  el("projects").onchange=()=>entries(true).catch(e=>el("msg").textContent=e.message);
   el("lock").onclick=lock;
   window.addEventListener("pagehide",lock);
 })();
