@@ -47,7 +47,7 @@
 <div class="campo-modal"><label>Perfil de acesso</label><select name="perfil"><option value="colaborador">Colaborador</option><option value="gestor">Gestor</option><option value="admin">Administrador</option></select></div>
 <div class="campo-modal"><label>Perfil de acesso personalizado</label><select name="access_profile_id" class="selPerfilPersonalizado"><option value="">Nenhum</option></select></div><div class="campo-modal"><label>Setor</label><select name="setor_id" class="selSetor"><option value="">Nenhum</option></select></div>
 <div class="campo-modal"><label>Cargo</label><select name="cargo_id" class="selCargo"><option value="">Nenhum</option></select></div>
-<p class="erro" id="erroEditarUsuario"></p>
+<fieldset><legend>Projetos e Patentes</legend><label>Senha de autorização individual<input id="ppSenha" type="password" autocomplete="new-password" placeholder="Pelo menos 12 caracteres"></label><button type="button" data-pp="salvar">Salvar senha de autorização</button> <button type="button" data-pp="revogar">Revogar acesso</button><p role="status" id="ppStatus"></p></fieldset><p class="erro" id="erroEditarUsuario"></p>
 <div class="botoes-modal"><button type="button" class="sec" id="cancelarEdicao">Cancelar</button><button type="submit">Salvar alterações</button></div>
 </form></dialog><dialog id="assinaturaColaborador" class="modal-usuario" aria-labelledby="tituloAssinatura">
 <form id="formAssinaturaColaborador">
@@ -67,4 +67,4 @@
 <div><button type="button" class="sec" id="salvarContatosOficiais">Salvar números para todos</button></div>
 <p id="erroAssinaturaColaborador" role="status"></p>
 <div class="botoes-modal"><button type="button" class="sec" id="fecharAssinatura">Fechar</button><button type="submit">Salvar modelo</button></div>
-</form></dialog></main><script src="/colaborador/app.js"></script><script src="/colaborador/admin.js?v=edicao-ferramentas-20261130"></script><script src="/colaborador/profile-photo.js?v=auth-hibrida-20261130" defer></script><script src="/colaborador/chat-nav.js?v=atalho-email" defer></script><script src="/colaborador/atendimento-alerta.js?v=1" defer></script><script src="/colaborador/portal-return.js?v=1" defer></script></body></html>
+</form></dialog></main><script src="/colaborador/app.js"></script><script src="/colaborador/admin.js?v=edicao-ferramentas-20261130"></script><script src="/colaborador/profile-photo.js?v=auth-hibrida-20261130" defer></script><script src="/colaborador/chat-nav.js?v=atalho-email" defer></script><script src="/colaborador/atendimento-alerta.js?v=1" defer></script><script src="/colaborador/portal-return.js?v=1" defer></script><script src="/colaborador/projetos-acesso.js"></script></body></html>
