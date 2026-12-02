@@ -243,7 +243,12 @@ export async function receberEventoRamal(req, res) {
     if (evento === "tocando") {
       await q("INSERT INTO uservoz_toques (destino,origem,inicio) VALUES (?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE inicio=UTC_TIMESTAMP(3)", [para,de]);
     } else {
-      await q("DELETE FROM uservoz_toques WHERE destino=? AND origem=?", [para,de]);
+      // A central pode inverter origem e destino ao desligar um ramal.
+      if (evento === "encerrada") {
+        await q("DELETE FROM uservoz_toques WHERE (destino=? AND origem=?) OR (destino=? AND origem=?)", [para,de,de,para]);
+      } else {
+        await q("DELETE FROM uservoz_toques WHERE destino=? AND origem=?", [para,de]);
+      }
     }
   }
   return res.sendStatus(204);
