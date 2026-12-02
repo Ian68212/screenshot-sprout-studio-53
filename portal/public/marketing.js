@@ -10,6 +10,66 @@ async function api(path="",options={}){
 }
 const normalize=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 function failure(error){el("status").textContent=error.message;el("retry").hidden=false;}
+let previewRequests=new AbortController();
+function staticPage(html){
+  const template=document.createElement("template");
+  template.innerHTML=html;
+  template.content.querySelectorAll("script,meta,base,link,iframe,frame,object,embed,portal,template,foreignObject,form,animate,set,animateTransform").forEach(n=>{
+    if(n.localName==="form")n.replaceWith(...n.childNodes);
+    else n.remove();
+  });
+  for(const n of template.content.querySelectorAll("*")){
+    for(const a of [...n.attributes]){
+      const key=a.name.toLowerCase();
+      if(key.startsWith("on") || ["href","xlink:href","action","formaction","srcset","autofocus","tabindex","target","is"].includes(key) && !(key.endsWith("href")&&a.value.startsWith("#")))n.removeAttribute(a.name);
+    }
+  }
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'"><style>html{background:white}</style>`+template.innerHTML;
+}
+function frame(title,doc){
+  const f=document.createElement("iframe");
+  f.title=title;f.setAttribute("sandbox","");f.referrerPolicy="no-referrer";f.tabIndex=-1;f.srcdoc=doc;return f;
+}
+const thumbnails=new IntersectionObserver(changes=>{
+  for(const {target,isIntersecting} of changes)if(isIntersecting){
+    thumbnails.unobserve(target);target.loadPreview();
+  }
+});
+function fileCard(file){
+  const row=tag("article","");row.className="asset";
+  const url=base+"/"+department.id+"/arquivo/"+file.id;
+  const html=/\.html?$/i.test(file.name)||file.mimeType==="text/html";
+  const tile=tag(html?"button":"div",html?"HTML":file.name.split(".").pop().toUpperCase());
+  tile.className="assetPreview";
+  if(html){
+    let pending;
+    const signal=previewRequests.signal;
+    const documentText=()=>pending??=(async()=>{
+      const response=await fetch(url,{signal,cache:"no-store"});
+      if(!response.ok)throw Error("Não foi possível carregar a prévia.");
+      return staticPage(await response.text());
+    })().catch(e=>{pending=null;throw e;});
+    tile.setAttribute("aria-label","Visualizar "+file.name);
+    tile.loadPreview=async()=>{
+      try{
+        const doc=await documentText();
+        if(tile.isConnected)tile.replaceChildren(frame(file.name,doc));
+      }catch{tile.textContent="Prévia indisponível";}
+    };
+    thumbnails.observe(tile);
+    tile.onclick=async()=>{
+      const body=el("viewerBody"),viewer=el("viewer");
+      el("viewerName").textContent=file.name;body.textContent="Carregando prévia…";viewer.showModal();
+      try{const doc=await documentText();if(viewer.open&&el("viewerName").textContent===file.name)body.replaceChildren(frame(file.name,doc));}
+      catch{body.textContent="Prévia indisponível. Você pode baixar o arquivo original.";}
+    };
+  }
+  const link=tag("a","Baixar");link.href=url;link.download=file.name;
+  row.append(tile,tag("strong",file.name),tag("small",Math.ceil(Number(file.size||0)/1024)+" KB · "+new Date(file.modifiedTime).toLocaleString("pt-BR")),link);
+  return row;
+}
+el("closeViewer").onclick=()=>el("viewer").close();
+el("viewer").onclose=()=>el("viewerBody").replaceChildren();
 function render(){
   const filter=normalize(el("search").value.trim());
   el("departments").replaceChildren(...departments.map(d=>{
@@ -28,11 +88,10 @@ function render(){
   }
   const files=content.files.filter(f=>(!currentFolder||f.parent===currentFolder.id)&&normalize(f.name).includes(filter));
   el("listTitle").textContent=currentFolder?"Arquivos da pasta":filter?"Arquivos encontrados":"Arquivos recentes";
-  el("files").replaceChildren(...files.map(f=>{
-    const row=tag("div","");row.className="file";const a=tag("a",f.name);
-    a.href=base+"/"+department.id+"/arquivo/"+f.id;a.download=f.name;
-    row.append(a,tag("small",f.name.includes(".")?f.name.split(".").pop().toUpperCase():"Arquivo"),tag("small",Math.ceil(Number(f.size||0)/1024)+" KB"),tag("small",new Date(f.modifiedTime).toLocaleString("pt-BR")));return row;
-  }));
+  thumbnails.disconnect();
+  previewRequests.abort();
+  previewRequests=new AbortController();
+  el("files").replaceChildren(...files.map(fileCard));
   if(!files.length)el("files").textContent=filter?"Nenhum arquivo encontrado.":"Nenhum arquivo enviado.";
 }
 async function select(d){
