@@ -1111,3 +1111,152 @@ dialog.ge-nfe-editor {
   .ge-product-overview .ge-product-photo { width: 116px; }
   .ge-product-sheet-header, .ge-product-sheet-main, .ge-product-sheet-side { padding: 8px; }
 }
+
+/* Ficha de ordem de serviço */
+#ge-live .ge-os:has(.ge-os-form) {
+  padding: 0;
+  border-color: #cfdfec;
+}
+#ge-live .ge-os-form {
+  --os-form-blue: #17558b;
+  --os-form-pale: #f1f7fd;
+  display: block;
+  min-width: 0;
+  container-type: inline-size;
+}
+#ge-live .ge-os-form-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 16px;
+  border-bottom: 1px solid #cbddec;
+  padding: 14px clamp(14px, 2vw, 26px);
+  background: var(--os-form-pale);
+}
+#ge-live .ge-os-form-header h2 {
+  color: var(--os-form-blue);
+  font-size: clamp(1.15rem, 1.7vw, 1.56rem);
+  line-height: 1.25;
+}
+#ge-live .ge-os-form-header > p { grid-column: 1 / -1; }
+#ge-live .ge-os-form-header .ge-os-actions { justify-content: flex-end; }
+#ge-live .ge-os-form-header .ge-os-actions button { min-width: 96px; }
+#ge-live .ge-os-form-body {
+  display: grid;
+  gap: 12px;
+  padding: clamp(10px, 1.65vw, 24px);
+}
+#ge-live .ge-os-form-section {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 15px;
+  border: 1px solid var(--os-line);
+  border-radius: 9px;
+  background: #fff;
+}
+#ge-live .ge-os-form-section > h3 {
+  color: #193c5b;
+  font-size: .92rem;
+  line-height: 1.3;
+}
+#ge-live .ge-os-form :is(button, .ge-os-primary) {
+  min-height: 34px;
+  padding: 5px 9px;
+  color: var(--os-form-blue);
+  border-color: #9cbada;
+  border-radius: 6px;
+}
+#ge-live .ge-os-form button.ge-os-primary { color: #fff; background: var(--os-form-blue); border-color: var(--os-form-blue); }
+#ge-live .ge-os-form button:not(.ge-os-primary):hover { background: #eaf4fe; }
+#ge-live .ge-os-form button.ge-os-primary:hover { background: #114575; }
+#ge-live .ge-os-form :is(input, select, textarea) {
+  padding: 5px 8px;
+  min-height: 34px;
+  background: #fff;
+  color: var(--os-ink);
+  font-size: .875rem;
+  font-weight: 400;
+}
+#ge-live .ge-os-form input[type=checkbox] { min-height: 0; accent-color: var(--os-form-blue); }
+#ge-live .ge-os-form input[readonly] { background: #f1f6fb; color: #264c6c; }
+#ge-live .ge-os-form .ge-os-form-grand { color: var(--os-form-blue); font-weight: 700; }
+#ge-live .ge-os-form textarea { min-height: 68px; }
+#ge-live .ge-os-form :is(.ge-os-form-members, .ge-os-form-row) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+#ge-live .ge-os-form .ge-os-form-members { grid-template-columns: minmax(245px, 2fr) minmax(190px, 1.4fr) minmax(115px, 1fr) minmax(115px, 1fr); align-items: start; }
+#ge-live .ge-os-form-members > label { align-self: start; }
+#ge-live .ge-os-form .ge-os-form-overview { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+#ge-live .ge-os-form :is(.ge-os-form-descricaoProblema, .ge-os-form-observacoes, .ge-os-form-observacoesInternas, .ge-os-form-observacoesServico) { grid-column: 1 / -1; }
+#ge-live .ge-os-form .ge-os-form-details { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#ge-live .ge-os-form-details > :is(:first-child, .ge-os-form-warranty) { grid-column: span 2; }
+#ge-live .ge-os-form-details > .ge-os-check { min-height: 34px; align-self: end; }
+#ge-live .ge-os-form .ge-os-form-totals { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#ge-live .ge-os-form .ge-os-form-tech { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+#ge-live .ge-os-form .ge-os-form-payment { grid-template-columns: minmax(150px, 2fr) minmax(120px, 1fr) auto minmax(120px, 1fr); }
+#ge-live .ge-os-form .ge-os-form-installment { grid-template-columns: minmax(170px, 2fr) minmax(110px, 1fr) minmax(90px, 1fr) minmax(130px, 1.2fr) auto; }
+#ge-live .ge-os-form .ge-os-form-complement { grid-template-columns: 2fr 1fr 1fr auto; }
+#ge-live .ge-os-form .ge-os-form-custom { grid-template-columns: 1fr 2fr auto; }
+#ge-live .ge-os-form .ge-os-lookup-controls {
+  display: flex;
+  align-items: end;
+  gap: 5px;
+  min-width: 0;
+}
+#ge-live .ge-os-form .ge-os-lookup-controls label { flex: 1; }
+#ge-live .ge-os-form .ge-os-picker > small:empty { display: none; }
+#ge-live .ge-os-form .ge-os-picker > small { line-height: 1.3; }
+#ge-live .ge-os-form-tabs {
+  display: flex;
+  gap: 5px;
+  border-bottom: 1px solid #d3e1ed;
+}
+#ge-live .ge-os-form .ge-os-form-tabs button {
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 5px 5px 0 0;
+  margin-bottom: -1px;
+  color: var(--os-muted);
+}
+#ge-live .ge-os-form .ge-os-form-tabs button[aria-selected=true] {
+  color: var(--os-form-blue);
+  border-bottom-color: var(--os-form-blue);
+  background: #f0f6fc;
+}
+#ge-live .ge-os-form .ge-os-item-scroll { overflow: auto; border: 1px solid var(--os-line); border-radius: 7px; }
+#ge-live .ge-os-form .ge-os-item-table { min-width: 700px; }
+#ge-live .ge-os-form .ge-os-item-table th { background: #edf4fa; color: #294a66; font-size: .78rem; }
+#ge-live .ge-os-form .ge-os-item-table :is(th, td) { padding: 6px 8px; }
+#ge-live .ge-os-form .ge-os-item-table td:first-child { width: clamp(230px, 40%, 620px); }
+#ge-live .ge-os-form .ge-os-item-table input[type=number] { min-width: 57px; }
+#ge-live .ge-os-form .ge-os-item-table input[type=text] { min-width: 46px; }
+#ge-live .ge-os-form .ge-os-item-table .ge-os-line-total { white-space: nowrap; font-weight: 650; }
+#ge-live .ge-os-form .ge-os-item-actions { display: flex; gap: 5px; }
+#ge-live .ge-os-form .ge-os-item-options td { width: auto; background: #f5f9fd; }
+#ge-live .ge-os-form .ge-os-form-add { display: flex; justify-content: flex-end; margin-top: 8px; }
+#ge-live .ge-os-form .ge-os-form-add:only-child { margin-top: 0; }
+#ge-live .ge-os-form .ge-os-attachments:empty, #ge-live .ge-os-form .ge-os-rows:empty { display: none; }
+@container (max-width: 900px) {
+  #ge-live .ge-os-form :is(.ge-os-form-members, .ge-os-form-tech, .ge-os-form-payment, .ge-os-form-installment, .ge-os-form-complement) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ge-live .ge-os-form :is(.ge-os-form-details, .ge-os-form-totals) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 530px) {
+  #ge-live .ge-os-form-header { grid-template-columns: 1fr; }
+  #ge-live .ge-os-form-header .ge-os-actions { justify-content: stretch; }
+  #ge-live .ge-os-form-header .ge-os-actions button { flex: 1; min-width: 0; }
+  #ge-live .ge-os-form-section { padding: 10px; }
+  #ge-live .ge-os-form :is(.ge-os-form-members, .ge-os-form-overview, .ge-os-form-tech, .ge-os-form-custom) { grid-template-columns: minmax(0, 1fr); }
+  #ge-live .ge-os-form :is(.ge-os-form-details, .ge-os-form-totals, .ge-os-form-payment, .ge-os-form-installment) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #ge-live .ge-os-form :is(input, select, textarea):not([type=checkbox]) { font-size: 1rem; }
+}

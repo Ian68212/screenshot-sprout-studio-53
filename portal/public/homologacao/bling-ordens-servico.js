@@ -1,5 +1,5 @@
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
-import { orderEditor } from "./ordem-servico-editor.js?v=2";
+import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";
 import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=3";
 import { importOrderHistory } from "./ordem-servico-historico.js?v=1";
 import { applyOrderAction, showOrderActions } from "./ordem-servico-acoes.js?v=1";
@@ -141,13 +141,12 @@ function drawDetail(view, data, id) {
     "Nenhuma parcela registrada nesta ordem.");
 }
 
-function drawEdit(parent, data, copying = false) {
+function drawEdit(panels, data, copying = false) {
   const fields = {};
   const initial = {};
-  const grid = element("div", undefined, parent, "ge-os-edit");
   const definitions = [
     ...dateFields.map(([key, label]) => [key, label, "date"]),
-    ["horaInicio", "Hora de início", "time"], ["horaFim", "Hora de fim", "time"], ["diasGarantia", "Garantia em dias", "number"],
+    ["horaInicio", "Hora de início", "time"], ["horaFim", "Hora de término", "time"], ["diasGarantia", "Garantia em dias", "number"],
     ...textFields.map(([key, label, expanded]) => [key, label, expanded ? "textarea" : "text"]),
     ["orcar", "Orçar", "checkbox"], ["orcado", "Orçado", "checkbox"],
   ];
@@ -157,7 +156,15 @@ function drawEdit(parent, data, copying = false) {
     if (field.type === "time" && field.value.length === 5) return field.value + ":00";
     return field.value;
   };
-  for (const [key, label, type] of definitions) {
+  const groups = {
+    main: ["equipamento", "numeroSerieEquipamento", "descricaoProblema", "observacoes", "observacoesInternas"],
+    details: [...dateFields.map(([key]) => key), "horaInicio", "horaFim", "diasGarantia", "orcar", "orcado", "garantia"],
+    notes: ["observacoesServico"],
+    tech: ["tecnico"],
+  };
+  for (const [panel, keys] of Object.entries(groups)) for (const key of keys) {
+    const [, label, type] = definitions.find(([field]) => field === key);
+    const grid = panels[panel];
     const value = key === "observacoesInternas" ? publicNotes(data[key]) : String(data[key] ?? "");
     const field = fields[key] = input(grid, label, type, key, type === "checkbox" ? "" : value);
     if (type === "time") field.step = "1";
@@ -170,7 +177,10 @@ function drawEdit(parent, data, copying = false) {
       field.max = "36500";
     }
     if (type === "textarea" || type === "text") field.maxLength = 16000;
-    if (type === "textarea") field.closest("label").className = "ge-os-wide";
+    if (panel === "main" || panel === "notes") {
+      field.closest("label").classList.add("ge-os-form-" + key);
+    }
+    if (key === "garantia") field.closest("label").classList.add("ge-os-form-warranty");
     initial[key] = valueOf(field);
   }
   return () => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, valueOf(field)])
@@ -179,7 +189,7 @@ function drawEdit(parent, data, copying = false) {
 
 const ui = { element, button, input, section, money, date, name };
 
-export function mountServiceOrders(view, { request, can, openId, openRecord }) {
+export function mountServiceOrders(view, { request, can, openId, openRecord, createContact }) {
   let sequence = 0;
   let page = 1;
   let currentId;
@@ -272,10 +282,19 @@ export function mountServiceOrders(view, { request, can, openId, openRecord }) {
     if (creation) currentId = undefined;
     const seq = ++sequence;
     view.replaceChildren();
-    const actions = top(copy ? "Clonar ordem de serviço" : creation ? "Nova ordem de serviço" : "Editar ordem de serviço");
-    const cancel = button(actions, "Cancelar", () => creation ? showList() : open(id));
-    const feedback = element("p", creation ? "" : "Consultando a versão atual…", view, "ge-os-feedback");
-    feedback.setAttribute("role", "status");
+    view.scrollTop = 0;
+    const form = element("form", undefined, view, "ge-os-editor ge-os-form");
+    const header = element("header", undefined, form, "ge-os-form-header");
+    const heading = element("div", undefined, header);
+    element("h2", copy ? "Clonar ordem de serviço" : creation ? "Nova ordem de serviço" : "Editar ordem de serviço", heading);
+    const actions = element("div", undefined, header, "ge-os-actions");
+    let savedId;
+    const cancel = button(actions, "Cancelar", () => savedId ? open(savedId, "Ordem criada.") : creation ? showList() : open(id));
+    const save = element("button", "Salvar", actions, "ge-os-primary");
+    save.type = "submit";
+    save.disabled = true;
+    const status = element("p", creation ? "" : "Consultando a versão atual…", header, "ge-os-feedback");
+    status.setAttribute("role", "status");
     try {
       const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", dateStyle: "short" }).format(new Date());
       const { data, versao } = creation ? { data: copy ? {
@@ -284,40 +303,74 @@ export function mountServiceOrders(view, { request, can, openId, openRecord }) {
         servicos: (copy.servicos ?? []).map(service => ({ ...service, concluido: false })),
       } : { data: today() } } : await request(editPath + "/" + id + "/edicao");
       if (!alive(seq)) return;
-      const form = element("form", undefined, view, "ge-os-editor");
-      const ref = orderEditor(ui, form, data, request, creation, !!copy);
-      const card = section(form, "Dados operacionais");
-      const changes = drawEdit(card, data, !!copy);
-      const formActions = element("div", undefined, form, "ge-os-actions");
-      const save = element("button", creation ? "Criar ordem" : "Salvar alterações", formActions, "ge-os-primary");
-      save.type = "submit";
-      feedback.textContent = "";
-      const resultStatus = element("p", "", formActions, "ge-os-feedback");
-      resultStatus.setAttribute("role", "status");
+      const body = element("div", undefined, form, "ge-os-form-body");
+      const extras = creation && can("vendas.editar_os") ? newOrderComplements(ui) : null;
+      const collect = orderEditor(ui, body, data, request, {
+        creation, copying: !!copy, complements: extras,
+        createContact: createContact && can("cadastros.criar") ? assign => createContact(item => { if (alive(seq)) assign(item); }) : null,
+        operational: panels => drawEdit(panels, data, !!copy),
+      });
+      status.textContent = "";
+      save.disabled = false;
       let requestId;
+      let pendingCreation;
+      let pendingExtras;
       form.onsubmit = async event => {
         event.preventDefault();
         if (save.disabled) return;
-        let dados;
-        try { dados = { ...changes(), ...ref() }; }
-        catch (error) { resultStatus.textContent = error.message; return; }
-        if (creation && dados.data === undefined) dados.data = data.data;
-        if (!Object.keys(dados).length) { resultStatus.textContent = "Altere um campo para salvar."; return; }
+        let dados = pendingCreation;
+        if (!savedId && !dados) {
+          try {
+            dados = collect();
+            pendingExtras = extras?.read();
+          } catch (error) { status.textContent = error.message; return; }
+          if (creation && dados.data === undefined) dados.data = data.data;
+          if (!Object.keys(dados).length) { status.textContent = "Altere um campo para salvar."; return; }
+        }
         save.disabled = cancel.disabled = true;
-        resultStatus.textContent = "Salvando a ordem…";
+        status.textContent = savedId ? "Salvando complementos…" : "Salvando a ordem…";
         try {
-          if (creation) requestId ??= window.crypto.randomUUID();
-          const result = creation ? await request(editPath, { method: "POST", body: { dados, requestId } })
-            : await request(editPath + "/" + id, { method: "PATCH", body: { dados, versao } });
-          if (alive(seq)) await open(creation ? result.id : id, result.aviso || (creation ? "Ordem criada." : "Ordem atualizada."));
+          if (!savedId) {
+            if (creation) {
+              requestId ??= window.crypto.randomUUID();
+              pendingCreation = dados;
+            }
+            const result = creation ? await request(editPath, { method: "POST", body: { dados, requestId } })
+              : await request(editPath + "/" + id, { method: "PATCH", body: { dados, versao } });
+            if (!alive(seq)) return;
+            if (!creation) { await open(id, result.aviso || "Ordem atualizada."); return; }
+            if (!validId(result.id)) throw Error("A resposta ainda não confirmou o identificador da ordem.");
+            savedId = result.id;
+          }
+          if (pendingExtras?.data || pendingExtras?.files.length) {
+            status.textContent = "Ordem criada. Salvando complementos…";
+            await saveNewOrderComplements(savedId, pendingExtras, request);
+          }
+          if (alive(seq)) await open(savedId, "Ordem criada.");
         } catch (error) {
-          if (alive(seq)) resultStatus.textContent = error.message;
+          if (!alive(seq)) return;
+          if (savedId) {
+            status.textContent = "Ordem criada. Complementos pendentes. " + error.message;
+            save.textContent = "Tentar salvar complementos";
+            cancel.textContent = "Abrir ordem";
+            body.remove();
+          } else {
+            status.textContent = error.message;
+            if (creation && (!error.status || error.status >= 500 || error.pendente)) {
+              save.textContent = "Consultar envio";
+              body.inert = true;
+            } else {
+              pendingCreation = undefined;
+              body.inert = false;
+              save.textContent = "Salvar";
+            }
+          }
         } finally {
           save.disabled = cancel.disabled = false;
         }
       };
     } catch (error) {
-      if (alive(seq)) feedback.textContent = error.message;
+      if (alive(seq)) status.textContent = error.message;
     }
   }
 

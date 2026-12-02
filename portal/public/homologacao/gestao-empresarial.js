@@ -103,7 +103,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-operacoes-1") : products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-formulario-1") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-interno-20261202")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;
@@ -111,7 +111,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
    };
    if (serviceOrders) {
-     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, openRecord: geDetail }));
+     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, openRecord: geDetail, createContact: select => geCatalogForm("contatos", null, null, select) }));
    } else if (products) {
      Object.assign(entry, module.mountProducts(view, options));
    } else {
@@ -528,7 +528,7 @@ function geOrderDetails(body, dialog, resource, data) {
  }
 }
 
-function geCatalogForm(resource, record, details) {
+function geCatalogForm(resource, record, details, onCreated) {
  const product = resource === "produtos";
  const { dialog, body, note, close } = geWorkDialog(record ? "Editar cadastro" : product ? "Incluir produto ou serviço" : "Incluir contato");
  const form = document.createElement("form");
@@ -595,7 +595,10 @@ function geCatalogForm(resource, record, details) {
      form.remove();
      close.textContent = "Concluir";
      if (details?.open) details.close();
-     if (geRoot?.isConnected) geLoad(geResource, 1, true);
+     if (onCreated) {
+       if (result.id) onCreated({ id: String(result.id), nome: values.nome });
+       else note.textContent += " Busque o cliente pelo nome para vinculá-lo à ordem.";
+     } else if (geRoot?.isConnected) geLoad(geResource, 1, true);
    } catch (error) {
      note.textContent = error.message;
      submit.disabled = false;
