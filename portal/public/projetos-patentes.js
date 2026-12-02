@@ -2,6 +2,14 @@
   const el=id=>document.getElementById(id);
   const root="/colaborador/api/projetos-patentes";
   let token="", revision=0;
+  const accessKey=el("accessKey"), reveal=el("revealKey");
+  function showKey(visible){
+    accessKey.type=visible?"text":"password";
+    reveal.setAttribute("aria-pressed",String(visible));
+    reveal.setAttribute("aria-label",visible?"Ocultar senha":"Mostrar senha");
+  }
+  reveal.onclick=()=>showKey(accessKey.type==="password");
+  el("unlock").addEventListener("reset",()=>showKey(false));
   function lock() {
     revision++; token="";
     el("vault").hidden=true; el("gate").hidden=false;
@@ -21,7 +29,7 @@
   }
   function run(fn){return async event=>{
     event.preventDefault();
-    const button=event.currentTarget.querySelector("button")||event.currentTarget;
+    const button=event.currentTarget.querySelector('button[type="submit"]')||event.currentTarget.querySelector("button")||event.currentTarget;
     button.disabled=true; el("msg").textContent="";
     try{await fn(event);}catch(e){el("msg").textContent=e.message;}finally{button.disabled=false;}
   };}
