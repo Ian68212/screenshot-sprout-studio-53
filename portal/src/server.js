@@ -11,7 +11,7 @@ import contratosRouter from "./contratos.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
 import { tasksRouter } from "./tasks-official.js";
 import { taskAttachmentsRouter } from "./task-attachments.js";
-import { blingRouter } from "./bling-oauth.js";
+import { blingRouter, stockCompanyId } from "./bling-oauth.js";
 import { googleDriveRouter } from "./google-drive-oauth.js";
 import { uploadDriveFile, readDriveFile, deleteDriveFile } from "./drive-storage.js";
 import chatInternoRouter from "./chat-interno.js";
@@ -133,17 +133,18 @@ app.use((req, res, next) => {
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
-app.post(BASE + "/api/bling/eventos-estoque", express.raw({type:"application/json", limit:"100kb"}), async (req,res,next) => {
+app.post([BASE + "/api/bling/eventos-estoque", BASE + "/api/bling/webhook"], express.raw({type:"application/json", limit:"100kb"}), async (req,res,next) => {
   try {
     const secret = process.env.BLING_CLIENT_SECRET;
-    const company = process.env.BLING_COMPANY_ID;
-    if (!secret || !company) return res.sendStatus(503);
+    if (!secret) return res.sendStatus(503);
     const signature = req.get("X-Bling-Signature-256") || "";
     if (!Buffer.isBuffer(req.body) || !/^sha256=[0-9a-f]{64}$/i.test(signature)) return res.sendStatus(401);
     const digest = crypto.createHmac("sha256",secret).update(req.body).digest();
     if (!crypto.timingSafeEqual(digest,Buffer.from(signature.slice(7),"hex"))) return res.sendStatus(401);
     const event = JSON.parse(req.body.toString("utf8"));
-    if (String(event.companyId) !== company || !/^stock\.(created|updated|deleted)$/.test(event.event)) return res.sendStatus(204);
+    if (!/^stock\.(created|updated|deleted)$/.test(event.event)) return res.sendStatus(204);
+    const company = await stockCompanyId();
+    if (String(event.companyId) !== company) return res.sendStatus(204);
     if (!/^[\da-f-]{36}$/i.test(event.eventId) || !Number.isFinite(Date.parse(event.date))) return res.sendStatus(400);
     await ensureStockEvents();
     await q("INSERT INTO rp_stock_events (event_id,company_id,event_time) VALUES (?,?,?) ON DUPLICATE KEY UPDATE event_id=event_id",
@@ -557,12 +558,12 @@ r.get("/api/monitoramento/movimentos",exigir("painel"),wrap(async(req,res)=>{
  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='monitoramento'");
  if(!resolverMenu(req.usuario,rules).monitoramento)return res.sendStatus(403);
  res.set("Cache-Control","no-store");
- if(!process.env.BLING_COMPANY_ID)return res.json({total:null});
+ const company = await stockCompanyId();
  await ensureStockEvents();
  const date=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
  const start=Date.parse(date+"T00:00:00-03:00");
- const [row]=await q("SELECT COUNT(*) total FROM rp_stock_events WHERE company_id=? AND event_time>=? AND event_time<?",[process.env.BLING_COMPANY_ID,start,start+86400000]);
- const [first]=await q("SELECT event_id FROM rp_stock_events WHERE company_id=? LIMIT 1",[process.env.BLING_COMPANY_ID]);
+ const [row]=await q("SELECT COUNT(*) total FROM rp_stock_events WHERE company_id=? AND event_time>=? AND event_time<?",[company,start,start+86400000]);
+ const [first]=await q("SELECT event_id FROM rp_stock_events WHERE company_id=? LIMIT 1",[company]);
  res.json({total:first?Number(row.total):null});
 }));
 r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{

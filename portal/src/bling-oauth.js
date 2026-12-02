@@ -123,6 +123,19 @@ const blingRequest = createBlingClient({ accessToken: async rejectedToken => {
   return accessToken(rejectedToken);
 } });
 
+let stockCompany;
+export async function stockCompanyId() {
+  if (process.env.BLING_COMPANY_ID) return process.env.BLING_COMPANY_ID;
+  if (stockCompany && stockCompany.until > Date.now()) return stockCompany.id;
+  const response = await blingRequest("empresas/me/dados-basicos");
+  if (!response.ok) { await response.body?.cancel(); throw Error("Empresa Bling indisponível"); }
+  const {data} = await response.json();
+  const id = String(data?.id ?? data?.idEmpresa ?? "");
+  if (!/^[1-9]\d*$/.test(id)) throw Error("Identificador da empresa indisponível");
+  stockCompany = { id, until: Date.now() + 300000 };
+  return id;
+}
+
 async function readStored(k){
  const [row]=await q("SELECT payload FROM rp_bling_read_cache WHERE cache_key=? AND expires_at>UTC_TIMESTAMP()",[hash(k)]);
  return row?decrypt(row.payload):null;
