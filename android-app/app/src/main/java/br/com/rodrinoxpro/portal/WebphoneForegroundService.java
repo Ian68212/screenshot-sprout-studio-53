@@ -157,9 +157,69 @@ public final class WebphoneForegroundService extends Service {
         }
     }
 
+    private static final java.util.WeakHashMap<WebView, Recovery> recoveries = new java.util.WeakHashMap<>();
+    private static final class Recovery {
+        long checkAt;
+        long retryAt;
+        long delay = 20000;
+        int misses;
+        boolean pending;
+    }
+
+    static void checkRecovery(WebView view, JSONObject status, ExecutorService executor,
+                              java.util.concurrent.Callable<Boolean> stillOwned, Runnable reopen) {
+        long now = SystemClock.elapsedRealtime();
+        Recovery recovery = recoveries.get(view);
+        if (recovery == null) {
+            recovery = new Recovery();
+            recoveries.put(view, recovery);
+        }
+        final Recovery line = recovery;
+        if (!status.optBoolean("needsRecovery")) {
+            line.misses = 0;
+            if (status.optBoolean("registered")) line.delay = 20000;
+            return;
+        }
+        if (line.pending || now < line.checkAt || now < line.retryAt) return;
+        line.checkAt = now + 10000;
+        if (++line.misses < 2) return;
+        String cookie = currentCookie();
+        if (cookie.isEmpty()) return;
+        line.pending = true;
+        line.retryAt = now + line.delay;
+        line.delay = Math.min(120000, line.delay * 2);
+        Handler ui = new Handler(Looper.getMainLooper());
+        executor.execute(() -> {
+            boolean available = false;
+            try {
+                JSONObject settings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
+                available = settings.optBoolean("webphoneDisponivel");
+            } catch (Exception ignored) {}
+            final boolean eligible = available;
+            ui.post(() -> {
+                try {
+                    if (eligible && stillOwned.call() && cookie.equals(currentCookie())) {
+                        view.evaluateJavascript("window.rpAndroidRecoveryNeeded?.() === true", value -> {
+                            line.pending = false;
+                            try {
+                                if ("true".equals(value) && stillOwned.call() && cookie.equals(currentCookie())) reopen.run();
+                            } catch (Exception ignored) {}
+                        });
+                        return;
+                    }
+                } catch (Exception ignored) {}
+                line.pending = false;
+            });
+        });
+    }
+
     private void pollPhone() {
         WebView phone = retainedPhone;
         if (phone == null) return;
+        if ((PortalRequest.ORIGIN + MainActivity.PORTAL_DIALER_PATH).equals(phone.getUrl())) {
+            handler.postDelayed(pollPhone, 900L);
+            return;
+        }
         if (!MainActivity.isWebphone(MainActivity.pageUri(phone))) {
             dropPhone();
             return;
@@ -174,6 +234,9 @@ public final class WebphoneForegroundService extends Service {
             if (state == null || !state.startsWith("{") || !currentCookie().equals(verifiedCookie)) return;
             try {
                 JSONObject status = new JSONObject(state);
+                checkRecovery(phone, status, network,
+                    () -> phone == retainedPhone && currentCookie().equals(verifiedCookie),
+                    () -> phone.loadUrl(PortalRequest.ORIGIN + MainActivity.PORTAL_DIALER_PATH));
                 updateLine(status.optBoolean("online"));
                 applyIncomingCall(this, phone, status, callerDirectory);
             } catch (JSONException ignored) {}
