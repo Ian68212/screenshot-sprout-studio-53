@@ -67,13 +67,24 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   const images = select([["", "Todas"], ["sim", "Com imagem"], ["nao", "Sem imagem"]]);
   const lot = element("input", null, { type: "search", maxLength: 100, placeholder: "Código do lote" });
   const categoryFilter = select([["", "Todas"]]);
+  const classification = select([["", "Todas"], ["00", "Mercadoria para Revenda"], ["01", "Matéria-Prima"],
+    ["02", "Embalagem"], ["03", "Produto em Processo"], ["04", "Produto Acabado"], ["05", "Subproduto"],
+    ["06", "Produto Intermediário"], ["07", "Material de Uso e Consumo"], ["08", "Ativo Imobilizado"],
+    ["09", "Serviços"], ["10", "Outros insumos"], ["99", "Outras"]]);
+  const hasNcm = select([["", "Selecione uma opção"], ["sem", "Sem NCM"], ["com", "Com NCM"]]);
   const ncm = element("input", null, { type: "search", maxLength: 8, placeholder: "Código NCM", inputMode: "numeric" });
+  hasNcm.onchange = () => {
+    ncm.hidden = hasNcm.value !== "com";
+    if (ncm.hidden) ncm.value = "";
+  };
+  ncm.setAttribute("aria-label", "Código NCM");
+  ncm.hidden = true;
   ncm.oninput = () => { ncm.value = ncm.value.replace(/\D/g, ""); };
   filterFields.append(label("Situação", criteria));
   if (can("estoque.ver")) filterFields.append(label("Estoque", balance));
   filterFields.append(label("Imagens", images));
   if (can("estoque.ver")) filterFields.append(label("Lote", lot));
-  filterFields.append(label("Categoria", categoryFilter), label("NCM", ncm), label("Tipo", type), label("Incluído de", start),
+  filterFields.append(label("Categoria", categoryFilter), label("NCM", hasNcm), ncm, label("Classificação", classification), label("Tipo", type), label("Incluído de", start),
     label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
   filters.append(icon(element("summary"), "Filtros", "▼"), filterFields);
   const chips = element("div", null, { className: "ge-products-chips" });
@@ -82,6 +93,8 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     stores.value = search.value = start.value = end.value = "";
     criteria.value = "1";
     type.value = "T";
+    classification.value = hasNcm.value = "";
+    ncm.hidden = true;
     lot.value = balance.value = images.value = categoryFilter.value = ncm.value = "";
     apply();
   }));
@@ -762,7 +775,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
 
-    params = new URLSearchParams({ lote: lot.value.trim(), estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
+    params = new URLSearchParams({ classificacao: classification.value, presencaNcm: hasNcm.value, lote: lot.value.trim(), estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
     load();
   }
   form.onsubmit = event => { event.preventDefault(); apply(); };
@@ -792,6 +805,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
 
