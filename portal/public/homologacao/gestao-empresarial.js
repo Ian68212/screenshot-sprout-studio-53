@@ -93,7 +93,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  geRows = [];
  const products = resource === "produtos";
  const serviceOrders = resource === "ordensServico";
- const label = serviceOrders ? "Ordens de serviço" : products ? "Produtos" : "Notas fiscais de saída";
+ const label = resource === "ordensProducao" ? "Ordens de produção" : serviceOrders ? "Ordens de serviço" : products ? "Produtos" : "Notas fiscais de saída";
  const panel = root.querySelector(".ge-panel");
  panel.hidden = true;
  const view = document.createElement("section");
@@ -103,6 +103,11 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
+   if (resource === "ordensProducao") {
+     view.className = "ge-production";
+     Object.assign(entry, geProduction(view));
+     return;
+   }
    const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-diagramacao-1") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-tags-20261203")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
@@ -132,7 +137,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
 
 async function geLoad(resource,page,forceRefresh=false){
  const root=document.querySelector("#ge-live");if(!root||!geCanView(resource))return;
- if (["notas","produtos","ordensServico"].includes(resource)) {
+ if (["notas","produtos","ordensServico","ordensProducao"].includes(resource)) {
    for (const tile of root.querySelectorAll("[data-ge-resource]")) tile.setAttribute("aria-pressed", String(tile.dataset.geResource === resource));
    return geShowCustomView(root, resource, forceRefresh);
  }
@@ -1393,4 +1398,107 @@ async function geOpenStockMenu(key) {
      form.remove();note.textContent="Lançamento confirmado pelo ERP.";
    }catch(error){note.textContent=error.message;save.disabled=false;}};
  }catch(error){note.textContent=error.message;body.append(button("Tentar novamente",()=>{dialog.close();return geOpenStockMenu(key);}));}
+}
+
+
+function geProduction(view) {
+  const make = (tag,text) => {
+    const el=document.createElement(tag);
+    if (text!=null) el.textContent=text;
+    return el;
+  };
+  const link = (text,fragment) => {
+    const el=make("a",text);
+    el.href="https://www.bling.com.br/ordens.producao.php"+fragment;
+    el.target="_blank"; el.rel="noopener noreferrer"; el.title="Abrir no Bling em nova aba";
+    return el;
+  };
+  const colors=["#66747b","#227591","#b03b36","#946514","#266978","#34774c","#217046"];
+  const states=["Não iniciado","Em produção","Atrasado","Pausado","Entrega parcial","Finalizado parcialmente","Finalizado"];
+  const validDate=v=>typeof v==="string" && /^\d{4}-\d{2}-\d{2}/.test(v) && !v.startsWith("0000");
+  const date=v=>validDate(v)?v.slice(0,10).split("-").reverse().join("/"):"—";
+  const normalize=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const status=r=>r.situacao?.nome || r.situacao?.descricao || (typeof r.situacao==="string"?r.situacao:"");
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  function group(r) {
+    const value=normalize(status(r));
+    if (/parcial/.test(value)) return /finaliz/.test(value)?5:4;
+    if (/finaliz|concluid/.test(value)||validDate(r.dataFim)) return 6;
+    if (/paus/.test(value)) return 3;
+    if (/atras/.test(value)||(validDate(r.dataPrevisaoFinal)&&r.dataPrevisaoFinal.slice(0,10)<today)) return 2;
+    if (/nao inici/.test(value)) return 0;
+    if (/produ[cç]ao|andamento/.test(value)||validDate(r.dataInicio)) return 1;
+    return -1;
+  }
+  view.style.cssText="overflow:auto;min-height:0;background:#f8fafb;padding:16px;color:#243c49";
+  const head=make("header"),cards=make("div"),tools=make("div"),table=make("table"),note=make("p");
+  head.style.cssText=tools.style.cssText="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px";
+  cards.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin:14px 0";
+  const title=make("h3","Ordens de produção");title.style.marginRight="auto";
+  const create=link("Nova ordem de produção","#add");create.style.cssText="background:#25884b;color:white;border-radius:5px;padding:9px 14px;text-decoration:none";
+  head.append(title,create);
+  const search=make("input");search.type="search";search.placeholder="Produto, código ou número da ordem";search.setAttribute("aria-label",search.placeholder);
+  const refresh=make("button","Atualizar");tools.append(search,refresh,link("Abrir painel completo","#list"));
+  table.className="ge-data-table";table.style.cssText="min-width:960px;background:white;width:100%";
+  const tr=table.createTHead().insertRow();
+  for(const name of ["Nº","Foto","Produto / equipamento","Código","Qtde.","Previsão inicial","Previsão final","Data início","Data fim","Situação",""])tr.append(make("th",name));
+  const body=table.createTBody(),wrap=make("div");wrap.style.overflowX="auto";wrap.append(table);
+  note.setAttribute("role","status");view.replaceChildren(head,cards,tools,note,wrap);
+  let rows=[],images={},selected=-1,revision=0;
+  function draw() {
+    cards.replaceChildren();body.replaceChildren();
+    const query=normalize(search.value.trim());
+    states.forEach((name,i)=>{
+      const btn=make("button");btn.type="button";btn.setAttribute("aria-pressed",String(selected===i));
+      btn.style.cssText="padding:10px;background:white;border:1px solid "+(selected===i?colors[i]:"#dce5e8")+";border-radius:6px";
+      const count=make("strong",rows.filter(r=>group(r)===i).length);count.style.cssText="display:block;font-size:21px";
+      const label=make("span",name);label.style.color=colors[i];btn.append(count,label);
+      btn.onclick=()=>{selected=selected===i?-1:i;draw();};cards.append(btn);
+    });
+    for(const r of rows){
+      if(selected!==-1&&group(r)!==selected)continue;
+      for(const item of r.itens?.length?r.itens:[{}]){
+        const p=item.produto??{},name=p.nome||p.descricao||item.descricao;
+        if(!normalize([r.numero,r.codigoBarras,p.codigo,name].join(" ")).includes(query))continue;
+        const row=body.insertRow();row.insertCell().textContent=r.numero??"—";
+        const pic=row.insertCell(),url=images[p.id]?.imagem;
+        if(url){const img=make("img");img.alt=name||"Produto";img.loading="lazy";img.width=42;img.height=42;img.style.objectFit="contain";img.src=url;pic.append(img);}else pic.textContent="—";
+        for(const v of [name,p.codigo,item.quantidade,date(r.dataPrevisaoInicio),date(r.dataPrevisaoFinal),date(r.dataInicio),date(r.dataFim)])row.insertCell().textContent=v??"—";
+        const badge=make("span",status(r)||"—");badge.style.cssText="display:inline-block;padding:3px 8px;color:white;border-radius:12px;background:"+(colors[group(r)]||"#486181");
+        row.insertCell().append(badge);const b=make("button","Abrir");b.onclick=()=>geDetail("ordensProducao",r.id);row.insertCell().append(b);
+      }
+    }
+    if(!body.rows.length){const cell=body.insertRow().insertCell();cell.colSpan=11;cell.textContent="Nenhuma ordem para exibir.";}
+  }
+  async function load(){
+    const version=++revision,active=()=>version===revision&&view.isConnected;
+    refresh.disabled=true;note.textContent="Consultando ordens…";
+    try{
+      const all=[],seen=new Set();
+      for(let page=1;;page++){
+        const res=await geBlingJson("consulta/ordensProducao?limite=100&pagina="+page);
+        if(!active())return;
+        for(const r of res.data){if(seen.has(r.id))throw Error("A consulta repetiu uma ordem. Atualize a lista.");seen.add(r.id);all.push(r);}
+        if(!res.hasMore||!res.data.length)break;
+      }
+      rows=all;images={};draw();let missing=0;
+      for(const r of rows){
+        if(!active())return;
+        if(!r.itens?.length || !r.itens.every(it=>it.produto?.nome)){
+          try{const {data}=await geBlingJson("consulta/ordensProducao/"+r.id);Object.assign(r,data);}catch{missing++;}
+        }
+      }
+      if(!active())return;draw();
+      if(geCanView("produtos")){
+        const ids=[...new Set(rows.flatMap(r=>(r.itens??[]).map(i=>i.produto?.id)).filter(Boolean))];
+        for(let i=0;i<ids.length;i+=6){
+          const result=await geBlingJson("catalogo/produtos/detalhes?ids="+ids.slice(i,i+6).join(","));
+          if(!active())return;Object.assign(images,result.data);
+        }
+      }
+      draw();note.textContent=rows.length+" ordens"+(missing?" · "+missing+" com detalhes indisponíveis":"");
+    }catch(e){if(active())note.textContent=e.message;}finally{if(active())refresh.disabled=false;}
+  }
+  search.oninput=draw;refresh.onclick=load;void load();
+  return {refresh:load,dispose:()=>{revision++;}};
 }
