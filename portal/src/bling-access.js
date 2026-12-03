@@ -11,6 +11,7 @@ export const BLING_PERMISSIONS = Object.freeze({
   "bling.vendas.excluir_os": "ERP · Excluir ordens de serviço",
   "bling.estoque.ver": "ERP · Consultar compras e estoque",
   "bling.estoque.movimentar": "ERP · Lançar saída de peças de ordens de serviço",
+  "bling.estoque.gerirProducao": "ERP · Criar e gerenciar ordens de produção",
   "bling.estoque.criar": "ERP · Incluir pedidos de compra",
   "bling.fiscal.ver": "ERP · Consultar notas fiscais",
   "bling.fiscal.incluir": "ERP · Incluir NF-e de saída",
@@ -70,3 +71,4 @@ export function blingAccess(user, rules) {
   if (user.perfil === "admin") visible.push("cadastrosOficiais", "integracaoBling");
   return { permissions, resources: visible };
 }
+
