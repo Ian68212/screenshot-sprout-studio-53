@@ -51,9 +51,8 @@ async function contents(dept){
   const direct=await children(dept);
   const folders=direct.filter(f=>f.mimeType===folderType);
   const files=direct.filter(f=>f.mimeType!==folderType).map(f=>({...f,parent:dept}));
-  for(const f of folders){
-    for(const item of await children(f.id))if(item.mimeType!==folderType)files.push({...item,parent:f.id});
-  }
+  const groups=await Promise.all(folders.map(async f=>(await children(f.id)).filter(item=>item.mimeType!==folderType).map(item=>({...item,parent:f.id}))));
+  files.push(...groups.flat());
   return {folders,files:files.sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))};
 }
 router.get("/:dept",wrap(async(req,res)=>res.json(await contents(req.department))));
@@ -120,6 +119,23 @@ router.post(fileRoute+"/versoes",wrap(authorizedFile),multer({limits:{fileSize:2
   await google("https://www.googleapis.com/upload/drive/v3/files/"+encodeURIComponent(req.marketingFile.id)+"?uploadType=media&keepRevisionForever=true",{method:"PATCH",headers:{"Content-Type":req.marketingFile.mimeType||"application/octet-stream"},body:req.file.buffer});
   res.json({ok:true});
 }));
+
+async function renameMarketing(req,res,id){
+  const name=String(req.body.nome||"").trim();
+  if(!name||name.length>200)return res.status(400).json({erro:"Informe um nome válido de até 200 caracteres."});
+  await google("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});
+  res.json({ok:true});
+}
+router.patch(fileRoute,wrap(authorizedFile),wrap((req,res)=>renameMarketing(req,res,req.marketingFile.id)));
+async function authorizedFolder(req,res,next){
+  const f=await managedDriveFile(req.params.folder);
+  if(f.trashed||f.mimeType!==folderType||!f.parents?.includes(req.department))return res.sendStatus(404);
+  req.marketingFolder=f;next();
+}
+router.patch("/:dept/pastas/:folder",wrap(authorizedFolder),wrap((req,res)=>renameMarketing(req,res,req.marketingFolder.id)));
+router.delete("/:dept/pastas/:folder",wrap(authorizedFolder),wrap(async(req,res)=>{await trashManagedDriveFile(req.marketingFolder.id);res.json({ok:true});}));
+router.patch("/:dept",wrap((req,res)=>renameMarketing(req,res,req.department)));
+router.delete("/:dept",wrap(async(req,res)=>{await trashManagedDriveFile(req.department);res.json({ok:true});}));
 router.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
   if(err.code==="LIMIT_FILE_SIZE")return res.status(413).json({erro:"O limite é de 25 MB por arquivo."});
