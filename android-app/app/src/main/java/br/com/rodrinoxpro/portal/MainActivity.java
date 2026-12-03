@@ -44,6 +44,22 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView webView;
+    private Button reconnectPhone;
+    private final Runnable phoneControl = new Runnable() {
+        @Override public void run() {
+            WebView current = webView;
+            if (current != null && reconnectPhone != null) {
+                String url = current.getUrl();
+                if (url != null && url.startsWith(PORTAL_URL)) {
+                    current.evaluateJavascript("(function(){var b=document.querySelector('[data-reconectar]');return !!(b && b.getClientRects().length);})()", value -> {
+                        if (current == webView && reconnectPhone != null)
+                            reconnectPhone.setVisibility("true".equals(value) ? View.VISIBLE : View.GONE);
+                    });
+                } else reconnectPhone.setVisibility(View.GONE);
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
     private View messageView;
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
@@ -61,6 +77,7 @@ public class MainActivity extends Activity {
         hideSystemBars();
         createAndLoadWebView();
         requestNotificationPermission();
+        handler.post(phoneControl);
     }
 
     private void requestNotificationPermission() {
@@ -85,6 +102,27 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ));
+
+            if (reconnectPhone != null) root.removeView(reconnectPhone);
+            reconnectPhone = new Button(this);
+            reconnectPhone.setText("Reconectar ramal");
+            reconnectPhone.setAllCaps(false);
+            reconnectPhone.setTextColor(Color.WHITE);
+            reconnectPhone.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(36, 91, 194)));
+            reconnectPhone.setVisibility(View.GONE);
+            FrameLayout.LayoutParams reconnectLayout = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+            int margin = (int) (16 * getResources().getDisplayMetrics().density);
+            reconnectLayout.setMargins(margin, margin, margin, margin);
+            root.addView(reconnectPhone, reconnectLayout);
+            reconnectPhone.setOnClickListener(v -> {
+                WebView current = webView;
+                if (current == null || current.getUrl() == null || !current.getUrl().startsWith(PORTAL_URL)) return;
+                current.evaluateJavascript("(function(){var b=document.querySelector('[data-reconectar]');if(!b||b.disabled)return false;b.click();return true;})()", value -> {
+                    if (!"true".equals(value)) Toast.makeText(this, "Abra a telefonia para reconectar o ramal.", Toast.LENGTH_SHORT).show();
+                });
+            });
 
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
@@ -381,6 +419,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(phoneControl);
         if (pendingMicrophoneRequest != null) {
             pendingMicrophoneRequest.deny();
             pendingMicrophoneRequest = null;
