@@ -65,12 +65,15 @@ export function mountProducts(root, { request, can, dialog }) {
   const filterFields = element("div", null, { className: "ge-products-filter-fields" });
   const balance = select([["", "Todos"], ["positivo", "Positivo"], ["zero", "Zerado"], ["negativo", "Negativo"]]);
   const images = select([["", "Todas"], ["sim", "Com imagem"], ["nao", "Sem imagem"]]);
+  const lot = element("input", null, { type: "search", maxLength: 100, placeholder: "Código do lote" });
   const categoryFilter = select([["", "Todas"]]);
   const ncm = element("input", null, { type: "search", maxLength: 8, placeholder: "Código NCM", inputMode: "numeric" });
   ncm.oninput = () => { ncm.value = ncm.value.replace(/\D/g, ""); };
   filterFields.append(label("Situação", criteria));
   if (can("estoque.ver")) filterFields.append(label("Estoque", balance));
-  filterFields.append(label("Imagens", images), label("Categoria", categoryFilter), label("NCM", ncm), label("Tipo", type), label("Incluído de", start),
+  filterFields.append(label("Imagens", images));
+  if (can("estoque.ver")) filterFields.append(label("Lote", lot));
+  filterFields.append(label("Categoria", categoryFilter), label("NCM", ncm), label("Tipo", type), label("Incluído de", start),
     label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
   filters.append(icon(element("summary"), "Filtros", "▼"), filterFields);
   const chips = element("div", null, { className: "ge-products-chips" });
@@ -79,7 +82,7 @@ export function mountProducts(root, { request, can, dialog }) {
     stores.value = search.value = start.value = end.value = "";
     criteria.value = "1";
     type.value = "T";
-    balance.value = images.value = categoryFilter.value = ncm.value = "";
+    lot.value = balance.value = images.value = categoryFilter.value = ncm.value = "";
     apply();
   }));
   const period = icon(button("", () => { filters.open = true; start.focus(); }), "Período de inclusão", "▦");
@@ -712,7 +715,7 @@ export function mountProducts(root, { request, can, dialog }) {
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
 
-    params = new URLSearchParams({ estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
+    params = new URLSearchParams({ lote: lot.value.trim(), estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
     load();
   }
   form.onsubmit = event => { event.preventDefault(); apply(); };
