@@ -148,16 +148,29 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   listing.prepend(form, notice);
   const layout = element("style");
   layout.textContent = `
-    .ge-products-grid.ge-nfe-grid {display:grid;grid-template-columns:minmax(124px,14%) minmax(0,1fr) minmax(134px,15%);align-items:start}
-    .ge-products-grid > .ge-products-left {position:static;min-width:0;background:white;padding:.5rem}
-    .ge-products-grid .ge-nfe-scroll {overflow-x:auto}
-    .ge-products-table {min-width:960px}
-    .ge-products-left > summary {cursor:pointer;color:#25844e;font-weight:600}
-    .ge-products-left[open] > .ge-products-filter-fields {position:static;display:grid;grid-template-columns:1fr;width:auto;min-width:0;box-shadow:none;padding:.4rem 0}
-    .ge-products-filter-fields input,.ge-products-filter-fields select {max-width:100%;width:100%;box-sizing:border-box}
-    .ge-products-grid .ge-products-list {min-width:0}
-    .ge-products-table td[data-label="Preço"] button {color:#23824c}
-    @media(max-width:800px){.ge-products-grid.ge-nfe-grid {grid-template-columns:minmax(0,1fr)}}
+    #ge-live .ge-products {display:flex;flex-direction:column;min-width:0;overflow:auto}
+    #ge-live .ge-products-grid {display:grid;grid-template-columns:clamp(145px,14%,200px) minmax(0,1fr) clamp(155px,15%,216px);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:10px;min-height:0;flex:1}
+    #ge-live .ge-products-left {grid-area:1/1;position:static;min-width:0;overflow:auto;background:white;border:1px solid #dce5ee;border-radius:6px;padding:8px}
+    #ge-live .ge-products-left > summary {cursor:pointer;color:#25844e;font-weight:600;list-style:none;width:auto;height:auto}
+    #ge-live .ge-products-left[open] > .ge-products-filter-fields {position:static;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:auto;min-width:0;border:0;box-shadow:none;padding:8px 0;margin:0}
+    #ge-live .ge-products-filter-fields label {display:grid;gap:3px;min-width:0;font-size:12px}
+    #ge-live .ge-products-filter-fields :is(input,select,button) {width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+    #ge-live .ge-products-list {grid-area:1/2;min-width:0;min-height:0}
+    #ge-live .ge-products-grid > .ge-nfe-sidebar {grid-area:1/3;min-width:0;max-height:100%;align-self:start;box-sizing:border-box}
+    #ge-live .ge-products-grid .ge-nfe-more button {display:block;width:100%;white-space:normal;text-align:left}
+    #ge-live .ge-products-list .ge-nfe-scroll {min-width:0;overflow:auto}
+    @container ge-workspace (width >= 700px) {
+      #ge-live .ge-products-list .ge-products-table {min-width:920px;width:100%;table-layout:auto}
+      #ge-live .ge-products-table th:nth-child(n) {width:auto;white-space:normal}
+      #ge-live .ge-products-table td:nth-child(3) {min-width:155px}
+      #ge-live .ge-products-table td {overflow-wrap:normal}
+    }
+    @container ge-workspace (width < 700px) {
+      #ge-live .ge-products-grid {display:flex;flex-direction:column;flex:none}
+      #ge-live .ge-products-grid > * {width:100%;box-sizing:border-box}
+      #ge-live .ge-products-left[open] > .ge-products-filter-fields {grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+      #ge-live .ge-products-list .ge-nfe-scroll {flex:none;max-height:58dvh}
+    }
   `;
   filters.classList.add("ge-products-left");
   grid.append(filters, listing, side);
@@ -841,6 +854,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
 
