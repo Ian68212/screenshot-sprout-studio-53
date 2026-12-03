@@ -261,6 +261,7 @@
     const caller = String(incomingSession?.remoteIdentity?.uri?.user ?? "");
     const result = {
       route: window.rpAndroidAudioRoute(), action: nextAction, ringing,
+      registered: phone?.registerer?.state === "Registered",
       online: Boolean(phone?.registerer && ["disponivel", "iniciando", "emChamada", "cancelando"].includes(state)),
       incomingCallId: incoming,
       incomingCallerLabel,
