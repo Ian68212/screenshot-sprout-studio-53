@@ -25,7 +25,7 @@
         <details class="telefonia-opcoes">
           <summary aria-label="Opções da telefonia">⋮</summary>
           <div class="telefonia-menu">
-            <button type="button" data-voltar-portal>Voltar ao portal</button>
+            <button type="button" data-voltar-portal>Voltar ao portal</button><button type="button" data-reconectar-menu>Reconectar ramal</button>
             <button type="button" data-ativar-uservoz hidden>Usar Webphone da UserVoz</button>
             <a data-webphone hidden href="/colaborador/api/telefonia/discador" target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
           </div>
@@ -36,7 +36,7 @@
         <div class="telefonia-ramal">
           <p data-ramal-label hidden>Seu ramal</p>
           <p role="status"></p>
-          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar hidden>Reconectar avisos do portal</button>
+          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar>Reconectar ramal</button>
         </div>
         <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
           <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
@@ -184,18 +184,27 @@
   }
 
   const reconectar = status.querySelector("[data-reconectar]");
-  reconectar.onclick = () => {
-    if (!discador?.alternativo) return;
-    montarWebphone(null);
-    discador = null;
-    reconectar.hidden = true;
-    atualizarRamal();
-  };
+  async function reconectarManual() {
+    if (reconectar.disabled) return;
+    if (!window.confirm("Reconectar o ramal? Uma ligação em andamento poderá ser interrompida.")) return;
+    reconectar.disabled = true;
+    opcoes.open = false;
+    try {
+      consulta?.abort();
+      const anterior = discador;
+      discador = null;
+      await anterior?.componente?.parar();
+      montarWebphone(null);
+      await atualizarRamal();
+    } finally { reconectar.disabled = false; }
+  }
+  reconectar.onclick = reconectarManual;
+  status.querySelector("[data-reconectar-menu]").onclick = reconectarManual;
   function mostrarWebphone(origem) {
     tecladoFixo.hidden = true;
     const avisoModo = status.querySelector("[data-modo-telefonia]");
     avisoModo.hidden = !origem;
-    reconectar.hidden = !discador?.alternativo;
+    reconectar.hidden = false;
     const motivo = tecladoFixo.dataset.registroSip;
     avisoModo.textContent = origem ? "Webphone UserVoz ativo. " +
       (motivo && motivo !== "registrado" ? "Registro do discador do portal: " + motivo + "." : "") : "";
