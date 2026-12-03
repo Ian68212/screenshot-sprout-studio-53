@@ -25,6 +25,7 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
  const [p]=admin?[]:await q("SELECT visualizar,editar FROM rp_prontuario_permissoes WHERE usuario_id=?",[req.usuario.id]);
  if(admin){req.prontuarioEditar=true;return next();}
  const level=await moduleLevel(req.usuario,"admin.pessoas");
+ if(level==="admin"&&!/^\/permissoes(?:\/|$)/.test(req.path)){req.prontuarioEditar=true;return next();}
  if(req.path==="/diretorio" && req.method==="GET" && level!=="none")return next();
  await initScopes();
  const parts=req.path.split("/").filter(Boolean),scope=parts.length===1?"cadastro":parts[1];
@@ -40,7 +41,7 @@ router.get("/diretorio",wrap(async(req,res)=>{
  await auditar(req.usuario.id,"colaboradores_diretorio","consulta",req.ip);
  res.json(await q("SELECT u.id,u.nome,u.foto_url,s.nome setor,c.nome cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.ativo=1 ORDER BY u.nome"));
 }));
-const admin=(req,res,next)=>req.usuario.perfil==="admin"?next():res.sendStatus(403);
+const admin=wrap(async(req,res,next)=>{if(req.usuario.perfil==="admin"||(!/^\/permissoes(?:\/|$)/.test(req.path)&&await moduleLevel(req.usuario,"admin.pessoas")==="admin"))return next();res.sendStatus(403);});
 const edit=(req,res,next)=>req.prontuarioEditar?next():res.sendStatus(403);
 const fields={nome_social:150,cpf:14,rg:30,orgao_emissor:30,nascimento:10,naturalidade:100,nacionalidade:80,estado_civil:40,cep:10,logradouro:200,numero:20,complemento:100,bairro:100,cidade:100,uf:2,celular:30,email_pessoal:254,emergencia_nome:150,emergencia_telefone:30,emergencia_parentesco:50,escolaridade:100,matricula:50,pis:30,ctps:50,admissao:10,regime:50,jornada:100};
 router.put("/permissoes/:id",admin,wrap(async(req,res)=>{
