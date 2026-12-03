@@ -166,6 +166,11 @@ public final class WebphoneForegroundService extends Service {
         boolean pending;
     }
 
+    static void transferRecovery(WebView previous, WebView replacement) {
+        Recovery recovery = recoveries.remove(previous);
+        if (recovery != null && replacement != null) recoveries.put(replacement, recovery);
+    }
+
     static void checkRecovery(WebView view, JSONObject status, ExecutorService executor,
                               java.util.concurrent.Callable<Boolean> stillOwned, Runnable reopen) {
         long now = SystemClock.elapsedRealtime();
