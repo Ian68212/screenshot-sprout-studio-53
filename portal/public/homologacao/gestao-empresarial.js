@@ -796,15 +796,17 @@ function geMenus() {
      ["Estoque", [["Lançamentos de estoque","estoqueMovimentos"],["Conferência de estoque","estoques"],["Ordens de produção","ordensProducao"],["Depósitos","depositos"],["Multiempresa"]]],
    ],
    Financeiro: [
-     ["Gestão financeira", [["Caixas e bancos","caixas"],["Contas a pagar","pagar"],["Contas a receber","receber"],["Remessas e retornos"],["Ficha financeira"],["Comissões"],["Controle de caixa"],["Faturamento agrupado"],["Ver relatórios financeiros","relatorioCaixas"]]],
-     ["Tributos e contabilidade", [["DAS MEI"],["GNRE e DARE-SP"],["Espaço meu contador"]]],
-     ["Soluções financeiras", [["Conta digital"]]],
+     ["Gestão financeira", [["Caixas e bancos","caixas"],["Contas a pagar","pagar"],["Contas a receber","receber"],["Remessas e retornos","caixas","https://bling.com.br/remessas.php#list"],["Ficha financeira","caixas","https://bling.com.br/conta.extrato.php"],["Comissões","caixas","https://bling.com.br/comissoes.php"],["Controle de caixa","caixas","https://bling.com.br/controle.caixa.php"],["Faturamento agrupado","caixas","https://bling.com.br/faturamento.agrupado.php#list"],["Ver relatórios financeiros","relatorioCaixas"]]],
+     ["Tributos e contabilidade", [["DAS MEI","caixas","https://bling.com.br/das.php"],["GNRE e DARE-SP","caixas","https://bling.com.br/gnres.php"],["Espaço meu contador","caixas","https://bling.com.br/espacos.contador.usuario.php"]]],
+     ["Soluções financeiras", [["Conta digital","caixas","https://bling.com.br/redirecionamento.blingconta.php"]]],
    ],
    "Administração": [
      ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"]]],
    ],
  };
- const tile=([label,key,style])=>key
+ const tile=([label,key,style])=>style?.startsWith("https://bling.com.br/")
+   ? '<a class="ge-tile" style="display:block;text-decoration:none" href="'+style+'" target="_blank" rel="noopener noreferrer" title="Abrir no Bling em nova aba">'+label+'</a>'
+   : key
    ? '<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>'
    : '<span class="ge-menu-unavailable'+(style ? ' '+style : '')+'" aria-disabled="true">'+label+'</span>';
  const administrator = geCanView("integracaoBling");
