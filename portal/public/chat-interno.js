@@ -413,7 +413,7 @@ function installModeration(){
  const dialog=el("dialog");dialog.style.cssText="width:min(760px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #888;border-radius:12px;background:#172b38;color:white";
  const close=el("button","","Fechar"),title=el("h2","","Moderação administrativa"),list=el("select"),area=el("div"),older=el("button","","Carregar mensagens anteriores"),status=el("p");
  close.type=older.type="button";list.setAttribute("aria-label","Selecionar conversa");
- dialog.append(close,title,list,status,area,older);document.body.append(dialog);
+ status.setAttribute("role","status");status.setAttribute("aria-live","polite");dialog.append(close,title,list,status,area,older);document.body.append(dialog);
  let pair=null,before=null,revision=0,moderationToken="";
  const modApi=(path,options={})=>api(path,{...options,headers:{...options.headers,"X-Portal":"1","X-Moderacao":moderationToken}});
  dialog.addEventListener("close",()=>{if(moderationToken)modApi("/moderacao/fechar",{method:"POST"}).catch(()=>{});moderationToken="";revision++;pair=null;area.replaceChildren();list.replaceChildren();});
@@ -434,8 +434,8 @@ function installModeration(){
      del.onclick=async()=>{
       if(!confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
       del.disabled=true;
-      try{await api("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE",headers:{"X-Portal":"1"}});row.remove();await refreshPeople();await refreshMessages();}
-      catch(e){status.textContent=e.message;del.disabled=false;}
+      try{await modApi("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE"});row.remove();status.textContent="Mensagem excluída para todos com sucesso.";Promise.allSettled([refreshPeople(),refreshMessages()]);}
+      catch(e){status.textContent="Não foi possível excluir: "+e.message;status.setAttribute("role","alert");del.disabled=false;}
      };row.append(del);
     }area.append(row);
    }
