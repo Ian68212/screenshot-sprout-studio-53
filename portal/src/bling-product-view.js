@@ -261,6 +261,21 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     res.json({ data: Object.fromEntries(results.filter(entry => entry.status === "fulfilled" && entry.value).map(entry => entry.value)) });
   }));
 
+  router.get([prefix + "/listas-precos", prefix + "/listas-precos/:lista/produtos"], read(async (req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    const { lista } = req.params;
+    const pagina = req.query.pagina ?? "1";
+    if ((lista && !isBlingId(lista)) || typeof pagina !== "string" || !/^[1-9]\d{0,3}$/.test(pagina)) return res.sendStatus(400);
+    try {
+      const route = lista ? "listas-precos/" + lista + "/produtos" : "listas-precos";
+      const data = await getList(route + "?" + new URLSearchParams({ pagina, limite: "50" }));
+      res.json({ data, hasMore: data.length === 50 });
+    } catch (error) {
+      if (error.status === 403) return res.status(403).json({ erro: "O ERP recusou a consulta. Confira o escopo Listas de Preços do aplicativo." });
+      sendError(res, error);
+    }
+  }));
+
   router.get(prefix + "/opcoes", read(async (_req, res) => {
     if (!configured()) return res.sendStatus(503);
     const key = "catalogo:lojas:v1";
@@ -316,5 +331,6 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
 
