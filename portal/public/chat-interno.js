@@ -123,7 +123,7 @@ async function refreshMessages(force=false){
     if(!window.confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
     remove.disabled=true;
     try{
-     await api("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE",headers:{"X-Portal":"1"}});
+     await modApi("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE",headers:{"X-Portal":"1"}});
      await refreshMessages(true);await refreshPeople();
     }catch(e){$("state").textContent=e.message;remove.disabled=false;}
    };
@@ -408,20 +408,22 @@ $("search").addEventListener("input",drawPeople);
 })();
 
 function installModeration(){
- const trigger=el("button","rh-chat-shortcut","Moderação de conversas");
+ const trigger=el("button","moderation-trigger","🛡 Moderação de conversas  🔒");trigger.style.cssText="display:flex;align-items:center;justify-content:center;width:100%;margin-top:10px;padding:11px 8px;border:1px solid #4c7698;border-radius:9px;background:linear-gradient(120deg,#173e60,#192d49);color:#d8edff;font:600 13px system-ui;cursor:pointer";
  trigger.type="button";document.querySelector(".contacts header").append(trigger);
  const dialog=el("dialog");dialog.style.cssText="width:min(760px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #888;border-radius:12px;background:#172b38;color:white";
  const close=el("button","","Fechar"),title=el("h2","","Moderação administrativa"),list=el("select"),area=el("div"),older=el("button","","Carregar mensagens anteriores"),status=el("p");
  close.type=older.type="button";list.setAttribute("aria-label","Selecionar conversa");
  dialog.append(close,title,list,status,area,older);document.body.append(dialog);
- let pair=null,before=null,revision=0;
+ let pair=null,before=null,revision=0,moderationToken="";
+ const modApi=(path,options={})=>api(path,{...options,headers:{...options.headers,"X-Moderacao":moderationToken}});
+ dialog.addEventListener("close",()=>{if(moderationToken)modApi("/moderacao/fechar",{method:"POST"}).catch(()=>{});moderationToken="";revision++;pair=null;area.replaceChildren();list.replaceChildren();});
  close.onclick=()=>dialog.close();
  async function load(append=false){
   const token=++revision;
   if(!pair)return;
   const current=pair;
   try{
-   const data=await api("/moderacao/mensagens/"+current.a+"/"+current.b+(append&&before?"?before="+before:""));
+   const data=await modApi("/moderacao/mensagens/"+current.a+"/"+current.b+(append&&before?"?before="+before:""));
    if(token!==revision)return;
    if(!append)area.replaceChildren();
    for(const m of data.mensagens){
@@ -442,10 +444,13 @@ function installModeration(){
   }catch(e){if(token===revision)status.textContent=e.message;}
  }
  older.onclick=()=>load(true);
- trigger.onclick=async()=>{
+ trigger.onclick=()=>{
+ const gate=el("dialog");gate.style.cssText="width:min(400px,90vw);padding:24px;border:1px solid #426783;border-radius:14px;background:#102940;color:#eaf4ff";const form=el("form"),heading=el("h2","","🔒 Acesso protegido"),hint=el("p","","Informe sua senha de Projetos e Patentes."),input=el("input"),feedback=el("p"),submit=el("button","","Desbloquear"),cancel=el("button","","Cancelar");input.type="password";input.required=true;input.autocomplete="current-password";input.setAttribute("aria-label","Senha de moderação");input.style.cssText="display:block;width:100%;box-sizing:border-box;padding:12px;margin:12px 0;background:#173650;color:white;border:1px solid #426783;border-radius:8px";submit.type="submit";cancel.type="button";cancel.onclick=()=>gate.close();for(const btn of [submit,cancel])btn.style.cssText="padding:10px;margin-right:8px;border:1px solid #426783;border-radius:8px;background:#17659b;color:white;cursor:pointer";form.append(heading,hint,input,feedback,submit,cancel);gate.append(form);document.body.append(gate);gate.addEventListener("close",()=>{input.value="";gate.remove();});form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const data=await api("/moderacao/abrir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({senha:input.value})});if(!gate.open)return;moderationToken=data.token;gate.close();await openModeration();}catch(err){feedback.textContent=err.message;input.value="";input.focus();}finally{submit.disabled=false;}};gate.showModal();input.focus();
+ };
+ async function openModeration(){
   if(!dialog.open)dialog.showModal();area.replaceChildren();list.replaceChildren();older.hidden=true;pair=null;revision++;status.textContent="Carregando conversas…";
   try{
-   const data=await api("/moderacao/conversas");
+   const data=await modApi("/moderacao/conversas");
    list.append(new Option("Selecione uma conversa",""));
    data.conversas.forEach((c,i)=>list.append(new Option(c.nome_a+" ↔ "+c.nome_b,String(i))));
    list.onchange=()=>{pair=list.value===""?null:data.conversas[Number(list.value)];before=null;revision++;area.replaceChildren();older.hidden=true;if(pair)load();};
