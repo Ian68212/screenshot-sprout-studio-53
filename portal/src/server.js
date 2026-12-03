@@ -1,3 +1,4 @@
+import { requireModule as delegatedModule } from "./module-access.js";
 import { alterarCorporativa } from "./senha-corporativa.js";
 import { ErroCaixa } from "./hostinger-mail-api.js";
 import centralPedidosRouter from "./central-pedidos.js";
@@ -920,6 +921,13 @@ r.post("/api/candidaturas", limiteCandidaturas, upload.single("curriculo"), wrap
   res.status(201).json({ ok: true });
 }));
 
+r.get("/api/delegados/organograma", exigir("painel"), delegatedModule("admin.organograma"), wrap(async(req,res)=>{
+ res.set("Cache-Control","no-store").json(await q("SELECT u.id,u.nome,s.nome setor,c.nome cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.ativo=1 ORDER BY s.nome,u.nome"));
+}));
+r.get("/api/delegados/recrutamento", exigir("painel"), delegatedModule("admin.candidaturas"), wrap(async(req,res)=>{
+ await auditar(req.usuario.id,"recrutamento_consultado","delegado",req.ip);
+ res.set("Cache-Control","no-store").json(await q("SELECT id,nome,area,cargo_pretendido,status,criado_em FROM candidaturas ORDER BY criado_em DESC LIMIT 500"));
+}));
 r.get("/api/admin/candidaturas", exigir("admin.usuarios"), wrap(async (_req, res) => {
   res.json(await q("SELECT id,nome,email,telefone,area,cargo_pretendido,status,criado_em FROM candidaturas ORDER BY criado_em DESC LIMIT 500"));
 }));
