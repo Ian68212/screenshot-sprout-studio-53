@@ -2,6 +2,7 @@ import {Router} from "express";
 import multer from "multer";
 import {exigir} from "./auth.js";
 import {podeAcessarMenu} from "./menu-permissoes.js";
+import {moduleLevel,ensureModuleAccess} from "./module-access.js";
 import {q,transaction,auditar} from "./db.js";
 import {folder,uploadDriveFile,streamDriveFile,driveFileIsOwnerOnly,trashManagedDriveFile} from "./drive-storage.js";
 const r=Router(), wrap=f=>(req,res,next)=>Promise.resolve(f(req,res,next)).catch(next);
@@ -18,10 +19,12 @@ async function schema(){
 }
 r.use(exigir("painel"),wrap(async(req,res,next)=>{
  res.set("Cache-Control","private,no-store");
- if(!await podeAcessarMenu(req.usuario,"documentos"))return res.sendStatus(403);
  await (ready??=schema().catch(e=>{ready=null;throw e;}));
- req.level=req.usuario.perfil==="admin"?"admin":(await q("SELECT level FROM rp_empresa_acl WHERE user_id=?",[req.usuario.id]))[0]?.level;
- if(!req.level)return res.sendStatus(403);
+ const acl=(await q("SELECT level FROM rp_empresa_acl WHERE user_id=?",[req.usuario.id]))[0]?.level;
+ const central=await moduleLevel(req.usuario,"documentos",acl?"colaborador":"none");
+ if(central==="none")return res.status(403).json({erro:"Acesso aos documentos não autorizado. Solicite a liberação em Permissões de Acesso."});
+ if(req.usuario.perfil!=="admin"&&!await podeAcessarMenu(req.usuario,"documentos"))return res.status(403).json({erro:"Menu Documentos desabilitado para este usuário."});
+ req.level=req.usuario.perfil==="admin"?"admin":central==="admin"?"write":acl||"read";
  if(!["GET","HEAD"].includes(req.method)&&req.level==="read"&&!req.path.endsWith("/favorite"))return res.sendStatus(403);
  next();
 }));
@@ -52,7 +55,7 @@ r.get("/docs/:id/versions",wrap(doc),wrap(async(req,res)=>res.json(await q("SELE
 r.post("/docs/:id/versions",wrap(doc),upload,wrap(async(req,res)=>{const drive=await store(req.file);try{await transaction(async x=>{const v=await x("INSERT INTO rp_empresa_versions(doc_id,drive_id,filename,mime,size,actor) VALUES (?,?,?,?,?,?)",[req.doc.id,drive,name(req.file.originalname),req.file.mimetype,req.file.size,req.usuario.id]);await x("UPDATE rp_empresa_docs SET head=? WHERE id=?",[v.insertId,req.doc.id]);await audit(req,"version",req.doc.id,x);});res.json({ok:true});}catch(e){await trashManagedDriveFile(drive).catch(()=>{});throw e;}}));
 r.post("/docs/:id/versions/:version/restore",wrap(doc),wrap(async(req,res)=>{await transaction(async x=>{const v=(await x("SELECT * FROM rp_empresa_versions WHERE id=? AND doc_id=?",[req.params.version,req.doc.id]))[0];if(!v)throw Error("Versão inexistente");const a=await x("INSERT INTO rp_empresa_versions(doc_id,drive_id,filename,mime,size,actor) VALUES (?,?,?,?,?,?)",[req.doc.id,v.drive_id,v.filename,v.mime,v.size,req.usuario.id]);await x("UPDATE rp_empresa_docs SET head=? WHERE id=?",[a.insertId,req.doc.id]);await audit(req,"version_restore",req.doc.id,x);});res.json({ok:true});}));
 r.get("/docs/:id/download",wrap(doc),wrap(async(req,res)=>{const v=(await q("SELECT * FROM rp_empresa_versions WHERE id=? AND doc_id=?",[req.query.version||req.doc.head,req.doc.id]))[0];if(!v)return res.sendStatus(404);if(!await driveFileIsOwnerOnly(v.drive_id))return res.sendStatus(403);await audit(req,"download",req.doc.id);res.attachment(req.doc.name).type("application/octet-stream");await streamDriveFile(v.drive_id,res);}));
-r.get("/permissions",wrap(async(req,res)=>{if(req.level!=="admin")return res.sendStatus(403);res.json(await q("SELECT u.id,u.nome,a.level FROM usuarios u LEFT JOIN rp_empresa_acl a ON a.user_id=u.id ORDER BY u.nome"));}));
-r.put("/permissions/:id",wrap(async(req,res)=>{if(req.level!=="admin")return res.sendStatus(403);const l=req.body.level;if(!["none","read","write"].includes(l))return res.sendStatus(400);await transaction(async x=>{if(l==="none")await x("DELETE FROM rp_empresa_acl WHERE user_id=?",[req.params.id]);else await x("INSERT INTO rp_empresa_acl VALUES (?,?) ON DUPLICATE KEY UPDATE level=VALUES(level)",[req.params.id,l]);await audit(req,"permission",req.params.id,x);});res.json({ok:true});}));
+r.get("/permissions",wrap(async(req,res)=>{if(req.level!=="admin")return res.sendStatus(403);await ensureModuleAccess();res.json(await q("SELECT u.id,u.nome,CASE WHEN m.nivel=\'none\' THEN NULL WHEN m.nivel=\'admin\' THEN \'write\' WHEN m.nivel=\'colaborador\' THEN COALESCE(a.level,\'read\') ELSE a.level END AS level FROM usuarios u LEFT JOIN rp_empresa_acl a ON a.user_id=u.id LEFT JOIN usuario_acesso_modulo m ON m.usuario_id=u.id AND m.modulo=\'documentos\' ORDER BY u.nome"));}));
+r.put("/permissions/:id",wrap(async(req,res)=>{if(req.level!=="admin")return res.sendStatus(403);const l=req.body.level;if(!["none","read","write"].includes(l))return res.sendStatus(400);await ensureModuleAccess();await transaction(async x=>{if(l==="none")await x("DELETE FROM rp_empresa_acl WHERE user_id=?",[req.params.id]);else await x("INSERT INTO rp_empresa_acl VALUES (?,?) ON DUPLICATE KEY UPDATE level=VALUES(level)",[req.params.id,l]);await x("INSERT INTO usuario_acesso_modulo(usuario_id,modulo,nivel,atualizado_por) VALUES (?,\'documentos\',?,?) ON DUPLICATE KEY UPDATE nivel=VALUES(nivel),atualizado_por=VALUES(atualizado_por)",[req.params.id,l==="none"?"none":l==="write"?"admin":"colaborador",req.usuario.id]);await audit(req,"permission",req.params.id,x);});res.json({ok:true});}));
 r.use((err,req,res,next)=>{if(res.headersSent)return next(err);console.error("empresa",err.code||err.name);res.status(err.code==="LIMIT_FILE_SIZE"?413:500).json({erro:"Não foi possível concluir a operação. Verifique o armazenamento e tente novamente."});});
 export default r;
