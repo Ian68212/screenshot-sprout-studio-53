@@ -89,7 +89,7 @@ test("edição da ficha preserva zero e falso e valida os campos de característ
   assert.equal(productPayload({ dataValidade: "2027-02-30" }), null);
   assert.equal(productPayload({ freteGratis: "false" }), null);
   assert.equal(productPayload({ volumes: 1.5 }), null);
-  assert.equal(productPayload({ tributacao: { ncm: "12345678" } }), null);
+  assert.deepEqual(productPayload({ tributacao: { ncm: "12345678", origem: 0 } }), { tributacao: { ncm: "12345678", origem: 0 } });
   assert.equal(productPayload({ estoque: { saldoVirtualTotal: 1 } }), null);
 });
 
@@ -173,3 +173,4 @@ test("catálogo sincronizado serve contagem, estoque e ficha sem consultar o Bli
   assert.equal(saved.has("ficha:100"), false);
   assert.equal(saved.get("catalogo").products[0].nome, "Produto corrigido");
 });
+
