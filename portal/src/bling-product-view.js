@@ -266,7 +266,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
         for (const item of rows) {
           if (seen.has(item.id)) continue;
           seen.add(item.id);
-          if (String(item.produto?.id) === id) links.push({ loja: String(item.loja?.id ?? ""), codigo: str(item.codigo), preco: num(item.preco) });
+          if (String(item.produto?.id) === id) links.push({ id: String(item.id), fornecedor: item.fornecedorLoja?.id ?? 0, marca: item.marcaLoja?.id ?? 0, precoPromocional: num(item.precoPromocional), loja: String(item.loja?.id ?? ""), codigo: str(item.codigo), preco: num(item.preco) });
         }
         if (rows.length < 100) break;
         if (previous === seen.size) throw new Error("A consulta repetiu uma página.");
@@ -294,4 +294,5 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
