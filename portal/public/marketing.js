@@ -35,6 +35,57 @@ const thumbnails=new IntersectionObserver(changes=>{
     thumbnails.unobserve(target);target.loadPreview();
   }
 });
+
+async function refreshFiles(d){
+  const result=await api(d.id);
+  if(department?.id===d.id){content=result;render();}
+}
+function fileOptions(file){
+  const d=department,path=d.id+"/arquivo/"+file.id;
+  const menu=document.createElement("details");menu.className="assetOptions";
+  const summary=tag("summary","⋯");summary.setAttribute("aria-label","Opções de "+file.name);menu.append(summary);
+  const actions=tag("div","");actions.className="assetActions";menu.append(actions);
+  function action(label,fn){const b=tag("button",label);b.type="button";b.onclick=()=>{menu.open=false;Promise.resolve().then(fn).catch(failure);};actions.append(b);}
+  function update(){
+    const input=document.createElement("input");input.type="file";input.required=true;
+    el("formTitle").textContent="Atualizar "+file.name;
+    el("label").textContent="Nova versão (até 25 MB)";el("label").append(input);
+    el("confirm").textContent="Atualizar";
+    submit=async()=>{
+      const f=input.files[0];if(!f?.size||f.size>25*1024*1024)throw Error("Escolha um arquivo de até 25 MB.");
+      const data=new FormData();data.append("arquivo",f);
+      await api(path+"/versoes",{method:"POST",body:data});
+      el("dialog").close();await refreshFiles(d);el("status").textContent="Nova versão salva. Histórico preservado.";
+    };
+    el("dialog").showModal();
+  }
+  action("Atualizar documento",update);
+  action("Histórico de versões",async()=>{
+    const viewer=el("viewer"),body=el("viewerBody");
+    el("viewerName").textContent="Histórico · "+file.name;body.textContent="Carregando…";viewer.showModal();
+    try{
+      const versions=await api(path+"/versoes");body.replaceChildren();
+      versions.reverse().forEach((v,i)=>{
+        const line=tag("div","");line.className="versionRow";
+        const info=tag("div","");info.append(tag("strong","Versão "+(versions.length-i)+(i===0?" · Atual":"")),tag("small",new Date(v.modifiedTime).toLocaleString("pt-BR")+" · "+Math.ceil(Number(v.size||0)/1024)+" KB"+(v.lastModifyingUser?.displayName?" · "+v.lastModifyingUser.displayName:"")));
+        const link=tag("a","Baixar");link.href=base+"/"+path+"/versoes/"+encodeURIComponent(v.id);link.download=file.name;
+        line.append(info,link);
+        if(i!==0){const restore=tag("button","Restaurar");restore.onclick=async()=>{
+          if(!confirm("Restaurar esta versão como uma nova atualização?"))return;
+          restore.disabled=true;
+          try{const response=await fetch(link.href);if(!response.ok)throw Error("Não foi possível baixar a versão.");const data=new FormData();data.append("arquivo",await response.blob(),file.name);await api(path+"/versoes",{method:"POST",body:data});viewer.close();await refreshFiles(d);el("status").textContent="Versão restaurada.";}catch(e){alert(e.message);}finally{restore.disabled=false;}
+        };line.append(restore);}
+        body.append(line);
+      });
+      if(!versions.length)body.textContent="Nenhuma revisão disponível.";
+    }catch(e){body.textContent=e.message;}
+  });
+  action("Excluir arquivo",async()=>{
+    if(!confirm("Enviar "+file.name+" e seu histórico para a lixeira do Google Drive?"))return;
+    await api(path,{method:"DELETE"});await refreshFiles(d);el("status").textContent="Arquivo enviado à lixeira.";
+  });
+  return menu;
+}
 function fileCard(file){
   const row=tag("article","");row.className="asset";
   const url=base+"/"+department.id+"/arquivo/"+file.id;
@@ -65,7 +116,7 @@ function fileCard(file){
     };
   }
   const link=tag("a","Baixar");link.href=url;link.download=file.name;
-  row.append(tile,tag("strong",file.name),tag("small",Math.ceil(Number(file.size||0)/1024)+" KB · "+new Date(file.modifiedTime).toLocaleString("pt-BR")),link);
+  row.append(fileOptions(file),tile,tag("strong",file.name),tag("small",Math.ceil(Number(file.size||0)/1024)+" KB · "+new Date(file.modifiedTime).toLocaleString("pt-BR")),link);
   return row;
 }
 el("closeViewer").onclick=()=>el("viewer").close();
