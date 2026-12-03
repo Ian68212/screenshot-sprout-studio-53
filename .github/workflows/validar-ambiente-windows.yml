@@ -18,7 +18,7 @@ jobs:
           foreach ($file in 'Ambiente.cs','Instalar.cmd') {
             if ((Get-Content "pacote/$file" -Raw).Replace("`r`n","`n") -cne (Get-Content "windows/ambiente-virtual/$file" -Raw).Replace("`r`n","`n")) { throw "Pacote divergente" }
           }
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote/Ambiente.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Abrir dois perfis independentes e verificar as janelas incorporadas
         shell: pwsh
