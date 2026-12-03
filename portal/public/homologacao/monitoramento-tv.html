@@ -123,4 +123,40 @@ header .cp-totals{font-size:clamp(11px,.85vw,15px);color:#d0e3ef;white-space:now
   #kpis .equipment-card::after{animation:equipmentLowerEdge 3.8s linear infinite}
   @keyframes equipmentLowerEdge{from{background-position-x:0%}to{background-position-x:100%}}
 }
+@media (max-width: 900px) {
+  html, body { height: auto; min-height: 100%; }
+  body { overflow: auto; }
+  #stage, body.embedded #stage {
+    position: relative; inset: auto; transform: none !important;
+    width: 100%; height: auto; min-height: 100vh; padding: 14px;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
+    gap: 14px; font-size: 15px;
+  }
+  #stage header { flex-wrap: wrap; gap: 8px 16px; align-items: center; padding-bottom: 12px; }
+  #stage header h1 { flex: 1 0 100%; font-size: 23px; margin: 0; }
+  #stage header .spacer { display: none; }
+  #stage header .weather { padding-left: 0; border: 0; min-width: 0; }
+  #stage header #clock { font-size: 24px; }
+  #stage .metrics-row, #stage .main, #stage .bottom {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none; grid-auto-rows: auto; gap: 10px;
+  }
+  #stage .orders-entry { grid-column: 1 / -1; min-height: 88px; }
+  #stage .card { min-height: 0; padding: 14px; }
+  #stage .kpi { min-height: 106px; }
+  #stage .main .card { grid-area: auto; }
+  #stage .main h2 { font-size: 18px; margin-bottom: 12px; }
+  #stage .row, #stage .line { gap: 10px; margin: 8px 0; overflow-wrap: anywhere; }
+  #stage .ringbox { flex-wrap: wrap; gap: 12px; }
+  #stage .ring { width: 78px; height: 78px; flex-shrink: 0; }
+  #stage .rx-brand { min-height: 150px; }
+  #stage .bottom .news strong { display: block; overflow: visible; }
+  #stage .ticker { min-height: 40px; min-width: 0; }
+}
+@media (max-width: 580px) {
+  #stage .main, #stage .bottom { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 350px) {
+  #stage .metrics-row { grid-template-columns: minmax(0, 1fr); }
+}
 </style><body><div id="stage"><header><h1>Central de Operações</h1><div class="spacer"></div><div class="weather"><small>Jundiaí · SP</small><div id="weather">Consultando clima…</div></div><div><small id="date"></small><div id="clock"></div></div><a id="external" href="./monitoramento-tv.html" target="_blank" rel="noopener noreferrer">Abrir em tela separada ↗</a><button id="full" title="Tela cheia">⛶</button></header><div class="metrics-row"><button class="orders-entry" type="button" hidden><span class="orders-title">Central de Pedidos<i aria-hidden="true">↗</i></span><span class="orders-periods"><span>Hoje<b>—</b></span><span>Mês<b>—</b></span><span>Ano<b>—</b></span></span></button><div class="kpis" id="kpis"></div></div><main class="main"><section class="card"><h2>Produção por etapa</h2><div id="production"></div></section><section class="card"><h2>Estoque e materiais</h2><div id="stock"></div></section><section class="card"><h2>Disponibilidade de materiais</h2><div class="ringbox"><div class="ring">—</div><small>Produtos com saldo positivo<br>Aguardando dados</small></div><div class="line">Saldos informados <b>—</b></div></section><section class="card"><h2>Projetos especiais</h2><div id="projects"></div></section><section class="card"><h2>Ordens de produção no mês</h2><div class="bars" id="chart"></div><div class="line">Ordens cadastradas <b>—</b></div><div class="track"></div></section><section class="card"><h2>Pedidos e logística</h2><div class="ringbox"><div class="ring">—</div><div id="orders"></div></div><div class="line">Entregas previstas <b>—</b></div></section><section class="card"><h2>Atividade da empresa</h2><small>Aguardando integração</small></section><section class="card rx-brand" aria-label="Rodrinoxpro"><div class="rx-orb" role="img" aria-label="Rodrinoxpro"><span class="rx-logo"></span><span class="rx-wheel"></span><span class="rx-ticks"></span><span class="rx-ring"></span><span class="rx-orbit"></span></div></section></main><div class="bottom"><section class="card news"><div class="tag">MERCADO / USD-BRL</div><strong id="fx">Consultando cotação…</strong></section><section class="card news"><div class="tag">GIRO EMPRESARIAL E LOCAL</div><strong>G1 Economia · integração pendente</strong></section></div><div class="ticker"><b>GIRO RODRINOXPRO</b><div class="marquee"><div class="strip" id="strip"></div></div></div></div><section id="equipmentPage" hidden aria-labelledby="equipmentTitle"><div class="equipment-panel"><a href="#monitoramento">← Central de Operações</a><h1 id="equipmentTitle">Equipamentos</h1><p id="equipmentStatus" role="status"></p><form id="equipmentForm"><label for="equipmentName">Nome do equipamento</label><div><input id="equipmentName" maxlength="100" required placeholder="Ex.: Torno CNC"><button>Adicionar equipamento</button></div></form><div id="equipmentList"></div></div></section><script src="./monitoramento-tv.js?v=engrenagens-2" defer></script></body></html>
