@@ -75,7 +75,11 @@ export function mountProducts(root, { request, can, dialog }) {
     apply();
   }));
   const period = icon(button("", () => { filters.open = true; start.focus(); }), "Período de inclusão", "▦");
-  form.append(filters, searchBox, period, chips);
+  form.append(searchBox, period, chips);
+  form.id = "ge-product-search";
+  filterFields.querySelector("button").setAttribute("form", form.id);
+  filters.firstChild.textContent = "Filtrar";
+  filters.open = true;
 
   const notice = element("div", null, { className: "ge-products-notice" });
   const noticeTitle = element("strong", "Aviso de atualização de estoque por NF-e");
@@ -95,7 +99,7 @@ export function mountProducts(root, { request, can, dialog }) {
   const selectAll = element("input", null, { type: "checkbox" });
   selectAll.setAttribute("aria-label", "Selecionar produtos desta página");
   tableHead.append(element("th"));
-  for (const text of ["Imagem", "Descrição", "Código", "Unidade", "Preço", "Estoque", ""]) {
+  for (const text of ["Imagem", "Descrição", "Código", "Unidade", "Preço", "Estoque", "NCM", "Marca", "Estoque mínimo", "Estoque máximo", "Preço de custo", ""]) {
     tableHead.append(element("th", text, { scope: "col" }));
   }
   const body = table.createTBody();
@@ -116,8 +120,23 @@ export function mountProducts(root, { request, can, dialog }) {
   pages.append(previous, pageLabel, next);
   scrolling.append(table);
   listing.append(info, scrolling, pages);
-  grid.append(listing, side);
-  root.replaceChildren(title, form, notice, grid);
+  listing.prepend(form, notice);
+  const layout = element("style");
+  layout.textContent = `
+    .ge-products-grid.ge-nfe-grid {display:grid;grid-template-columns:minmax(124px,14%) minmax(0,1fr) minmax(134px,15%);align-items:start}
+    .ge-products-grid > .ge-products-left {position:static;min-width:0;background:white;padding:.5rem}
+    .ge-products-grid .ge-nfe-scroll {overflow-x:auto}
+    .ge-products-table {min-width:960px}
+    .ge-products-left > summary {cursor:pointer;color:#25844e;font-weight:600}
+    .ge-products-left[open] > .ge-products-filter-fields {position:static;display:grid;grid-template-columns:1fr;width:auto;min-width:0;box-shadow:none;padding:.4rem 0}
+    .ge-products-filter-fields input,.ge-products-filter-fields select {max-width:100%;width:100%;box-sizing:border-box}
+    .ge-products-grid .ge-products-list {min-width:0}
+    .ge-products-table td[data-label="Preço"] button {color:#23824c}
+    @media(max-width:800px){.ge-products-grid.ge-nfe-grid {grid-template-columns:minmax(0,1fr)}}
+  `;
+  filters.classList.add("ge-products-left");
+  grid.append(filters, listing, side);
+  root.replaceChildren(layout, title, grid);
 
   const actions = element("div", null, { className: "ge-nfe-actions" });
   const selected = new Map();
@@ -127,7 +146,9 @@ export function mountProducts(root, { request, can, dialog }) {
   if (can("cadastros.editar")) actions.append(categorySelected);
   actions.append(printSelected);
   const more = element("details", null, { className: "ge-nfe-more" });
-  more.append(element("summary", "Mais ações"), exportSelected);
+  const exportFiltered = button("Exportar dados para planilha", exportCatalog);
+  more.open = true;
+  more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportSelected);
   const quantity = element("strong", "—");
   const selection = element("small");
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
@@ -208,11 +229,35 @@ export function mountProducts(root, { request, can, dialog }) {
     pageLabel.textContent = "Página " + page + " de " + totalPages;
   }
 
-  function exportCsv(products) {
+  async function exportCatalog() {
+    const query = new URLSearchParams(params);
+    query.set("limite", "20");
+    const products = new Map();
+    exportFiltered.disabled = true;
+    try {
+      for (let number = 1; ; number++) {
+        query.set("pagina", String(number));
+        const result = await request(endpoint + "?" + query);
+        if (disposed) return;
+        for (const product of result.data) products.set(product.id, product);
+        if (number >= result.paginas) {
+          if (result.completo === false) throw new Error("A consulta retornou um catálogo parcial. Refine os filtros para exportar.");
+          break;
+        }
+      }
+      exportCsv([...products.values()], "catalogo-produtos.csv");
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      exportFiltered.disabled = false;
+    }
+  }
+
+  function exportCsv(products, filename = "produtos-selecionados.csv") {
     const lines = [["Descrição", "Código", "GTIN", "Unidade", "Preço (R$)", "Estoque físico"],
       ...products.map(row => [row.nome, row.codigo, row.gtin, row.unidade, row.preco, row.estoque])];
     const url = URL.createObjectURL(new Blob(["\ufeff" + lines.map(line => line.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
-    element("a", "", { href: url, download: "produtos-selecionados.csv" }).click();
+    element("a", "", { href: url, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
@@ -404,16 +449,27 @@ export function mountProducts(root, { request, can, dialog }) {
       const price = numericText(reais, row.preco);
       const priceCell = tr.insertCell();
       priceCell.dataset.label = "Preço";
-      if (can("cadastros.editar") && row.situacao !== "E") priceCell.append(button(price, () => editPrice(row), { "aria-label": "Editar preço de " + row.nome }));
+      if (can("cadastros.editar") && row.situacao !== "E") priceCell.append(button("✎ " + price, () => editPrice(row), { "aria-label": "Editar preço de " + row.nome }));
       else priceCell.textContent = price;
       const balanceCell = tr.insertCell();
       balanceCell.dataset.label = "Estoque";
       stockCell(balanceCell, row);
+      const sheet = row.ficha;
+      for (const [name, value] of [
+        ["NCM", sheet?.tributacao?.ncm], ["Marca", sheet?.marca],
+        ["Estoque mínimo", numericText(decimal, sheet?.estoque?.minimo)],
+        ["Estoque máximo", numericText(decimal, sheet?.estoque?.maximo)],
+        ["Preço de custo", numericText(reais, sheet?.fornecedor?.precoCusto)],
+      ]) {
+        const cell = tr.insertCell();
+        cell.dataset.label = name;
+        cell.textContent = value || "—";
+      }
       tr.insertCell().append(icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
     }
     if (!rows.length) {
       const cell = body.insertRow().insertCell();
-      cell.colSpan = 8;
+      cell.colSpan = tableHead.cells.length;
       cell.textContent = "Nenhum produto encontrado.";
     }
     updateControls();
@@ -529,7 +585,7 @@ export function mountProducts(root, { request, can, dialog }) {
     size = fittingSize();
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
-    filters.open = false;
+
     params = new URLSearchParams({ criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
     load();
   }
@@ -552,3 +608,4 @@ export function mountProducts(root, { request, can, dialog }) {
     showList: () => leaveSheet?.(),
   };
 }
+
