@@ -35,7 +35,16 @@ final class WebphoneDirectory {
                     if (json.size() + count > MAX_RESPONSE_BYTES) throw new IOException("Portal directory is too large");
                     json.write(buffer, 0, count);
                 }
-                return parse(json.toString("UTF-8"));
+                List<Extension> entries = parse(json.toString("UTF-8"));
+                if (entries.stream().anyMatch(item -> item.photoPath.isEmpty())) {
+                    try {
+                        JSONObject contacts = (JSONObject) PortalRequest.json("chat-interno/pessoas", cookie, null);
+                        fillMissingPhotos(entries, contacts.optJSONArray("pessoas"));
+                    } catch (IOException | JSONException ignored) {
+                        // Directory selection remains available when the contacts service is offline.
+                    }
+                }
+                return entries;
             }
         } finally {
             connection.disconnect();
@@ -60,16 +69,40 @@ final class WebphoneDirectory {
             String title = entry.isNull("cargo") ? "" : entry.optString("cargo").trim();
             String sipIdentifier = entry.isNull("identificadorSip") ? "" : entry.optString("identificadorSip").trim();
             Extension item = new Extension(number, name, title, sipIdentifier);
-            String photo = entry.optString("foto_url", "");
-            if (photo.startsWith("/colaborador/api/perfil/foto/")) {
-                android.net.Uri uri = android.net.Uri.parse(photo);
-                String decoded = uri.getPath();
-                if (decoded != null && !decoded.contains("..") && !decoded.contains("\\") && uri.getFragment() == null)
-                    item.photoPath = photo;
-            }
+            item.photoPath = profilePath(entry.optString("foto_url"));
             result.add(item);
         }
         return result;
+    }
+
+    static String profilePath(String raw) {
+        try {
+            URI uri = URI.create(PortalRequest.ORIGIN + "/").resolve(raw.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme()) ||
+                !"rodrinoxpro.com.br".equalsIgnoreCase(uri.getRawAuthority()) || uri.getRawFragment() != null) return "";
+            String path = uri.getRawPath();
+            if (path == null || !path.matches("/colaborador/api/perfil/foto/[0-9]+/arquivo/[A-Za-z0-9_.-]+")) return "";
+            return path + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+        } catch (IllegalArgumentException error) { return ""; }
+    }
+
+    static void fillMissingPhotos(List<Extension> entries, JSONArray people) {
+        if (people == null) return;
+        java.util.Map<String,String> photos = new java.util.HashMap<>();
+        for (int i = 0; i < people.length(); i++) {
+            JSONObject person = people.optJSONObject(i);
+            if (person == null) continue;
+            String name = person.optString("nome").trim().toLowerCase(java.util.Locale.ROOT);
+            String path = profilePath(person.optString("foto_url"));
+            if (!path.startsWith("/colaborador/api/perfil/foto/" + person.optLong("id") + "/")) path = "";
+            photos.put(name, photos.containsKey(name) ? "" : path);
+        }
+        for (Extension entry : entries) {
+            if (entry.photoPath.isEmpty() && !entry.name.isEmpty()) {
+                String path = photos.get(entry.name.toLowerCase(java.util.Locale.ROOT));
+                if (path != null) entry.photoPath = path;
+            }
+        }
     }
 
     static Extension findCaller(List<Extension> entries, String caller, String extension) {
