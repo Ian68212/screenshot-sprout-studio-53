@@ -562,6 +562,53 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Button reconnectButton;
+    private WebView reconnectingPhone;
+    private WebView checkingPreviousPhone;
+    private final Runnable reconnectTimeout = () -> finishReconnect("Registro do ramal não confirmado. Tente novamente.");
+
+    private void finishReconnect(String message) {
+        handler.removeCallbacks(reconnectTimeout);
+        checkingPreviousPhone = null;
+        reconnectingPhone = null;
+        if (reconnectButton != null) reconnectButton.setEnabled(true);
+        if (message != null && !isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void reconnectPhone(WebView previous) {
+        if (previous == null || previous != phoneView || webView != previous || reconnectingPhone != null) return;
+        long owner = portalUser;
+        String cookie = CookieManager.getInstance().getCookie(PortalRequest.API);
+        checkingPreviousPhone = previous;
+        reconnectingPhone = previous;
+        reconnectButton.setEnabled(false);
+        Toast.makeText(this, "Reconectando ramal…", Toast.LENGTH_SHORT).show();
+        handler.postDelayed(reconnectTimeout, 25000);
+        directoryExecutor.execute(() -> {
+            boolean available;
+            try {
+                JSONObject settings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
+                available = settings.optBoolean("webphoneDisponivel");
+            } catch (Exception error) {
+                available = false;
+            }
+            final boolean canOpen = available;
+            handler.post(() -> {
+                if (isDestroyed() || reconnectingPhone != previous) return;
+                if (!canOpen || owner != portalUser || previous != webView ||
+                    !java.util.Objects.equals(cookie, CookieManager.getInstance().getCookie(PortalRequest.API))) {
+                    finishReconnect("Não foi possível confirmar o ramal desta sessão.");
+                    return;
+                }
+                closePhone();
+                openPhone();
+                reconnectingPhone = phoneView;
+                reconnectButton.setEnabled(false);
+                handler.postDelayed(reconnectTimeout, 25000);
+            });
+        });
+    }
+
     private void openPhone() {
         preparePhone();
         if (phoneView == null) return;
@@ -570,11 +617,26 @@ public class MainActivity extends Activity {
         phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         phoneView.bringToFront();
         phoneView.requestFocus();
+        if (reconnectButton == null) {
+            reconnectButton = new Button(this);
+            reconnectButton.setText("Reconectar ramal");
+            reconnectButton.setAllCaps(false);
+            reconnectButton.setOnClickListener(v -> {
+                WebView current = phoneView;
+                new AlertDialog.Builder(this).setMessage("Reconectar o ramal agora? Se houver uma ligação, ela será encerrada.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Reconectar", (dialog, which) -> reconnectPhone(current)).show();
+            });
+            root.addView(reconnectButton, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+        }
+        reconnectButton.setVisibility(View.VISIBLE);
+        reconnectButton.bringToFront();
         restoreDialerOnResume = false;
         pendingSection = null;
     }
 
     private void showPortal() {
+        if (reconnectButton != null) reconnectButton.setVisibility(View.GONE);
         if (portalView == null) return;
         clearCallScreen();
         hideMessage();
@@ -585,6 +647,7 @@ public class MainActivity extends Activity {
     }
 
     private void closePhone() {
+        finishReconnect(null);
         stopWebphoneAudio();
         if (phoneView != null) {
             PortalNotifications.endCall(this);
@@ -644,6 +707,8 @@ public class MainActivity extends Activity {
         if (state == null || !state.startsWith("{")) return;
         try {
             JSONObject status = new JSONObject(state);
+            if (phoneView != null && reconnectingPhone == phoneView && status.optBoolean("registered")
+                && reconnectingPhone != checkingPreviousPhone) finishReconnect("Ramal reconectado.");
             int route = status.optInt("route");
             phoneAudioRoute = route >= 0 && route <= 2 ? route : 0;
             webphoneAudio.select(phoneAudioRoute);
