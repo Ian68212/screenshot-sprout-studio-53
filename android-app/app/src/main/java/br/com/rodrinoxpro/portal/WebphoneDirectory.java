@@ -59,7 +59,10 @@ final class WebphoneDirectory {
             String name = entry.isNull("nome") ? "" : entry.optString("nome").trim();
             String title = entry.isNull("cargo") ? "" : entry.optString("cargo").trim();
             String sipIdentifier = entry.isNull("identificadorSip") ? "" : entry.optString("identificadorSip").trim();
-            result.add(new Extension(number, name, title, sipIdentifier));
+            Extension item = new Extension(number, name, title, sipIdentifier);
+            String photo = entry.optString("foto_url", "");
+            if (photo.matches("/colaborador/api/perfil/foto/[a-zA-Z0-9_-]+")) item.photoPath = photo;
+            result.add(item);
         }
         return result;
     }
@@ -75,6 +78,7 @@ final class WebphoneDirectory {
     }
 
     static final class Extension {
+        String photoPath = "";
         final String number;
         final String name;
         final String title;
