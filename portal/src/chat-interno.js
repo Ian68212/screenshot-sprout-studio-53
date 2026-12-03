@@ -3,7 +3,9 @@ import { Router, raw } from "express";
 import crypto from "node:crypto";
 import { enviarPushSemBloquear } from "./push-notificacoes.js";
 import { q, transaction, auditar } from "./db.js";
-import { exigir } from "./auth.js";
+import { exigir, COOKIE, senhaValida } from "./auth.js";
+import bcrypt from "bcryptjs";
+import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { uploadDriveFile, readDriveFile, deleteDriveFile, startResumableDriveUpload, appendResumableDriveChunk, streamDriveFile } from "./drive-storage.js";
 
@@ -95,15 +97,38 @@ router.get("/mensagens/:id", fail(async (req,res) => {
   await q("UPDATE chat_interno_mensagens SET lido_em=NOW() WHERE remetente_id=? AND destinatario_id=? AND lido_em IS NULL",[outro,id]);
   res.set("Cache-Control","no-store").json({pessoa:p,mensagens});
 }));
-const chatAdmin=(req,res,next)=>req.chatLevel==="admin"?next():res.status(403).json({erro:"Acesso exclusivo de administradores"});
-router.get("/moderacao/conversas",chatAdmin,fail(async(req,res)=>{
+const chatAdmin=(req,res,next)=>req.chatLevel==="admin"&&req.usuario.perfil==="admin"?next():res.status(403).json({erro:"Acesso exclusivo de administradores"});
+const moderationTokens=new Map();
+const moderationDigest=value=>crypto.createHash("sha256").update(value).digest("hex");
+const moderationSession=req=>moderationDigest(String(req.cookies?.[COOKIE]||""));
+router.post("/moderacao/abrir",chatAdmin,rateLimit({windowMs:900000,max:8,keyGenerator:req=>String(req.usuario.id),message:{erro:"Aguarde 15 minutos antes de tentar novamente."}}),fail(async(req,res)=>{
+ await q("CREATE TABLE IF NOT EXISTS pp_chaves (usuario BIGINT PRIMARY KEY, senha CHAR(60) NOT NULL)");
+ const [cred]=await q("SELECT senha FROM pp_chaves WHERE usuario=?",[req.usuario.id]);
+ const senha=req.body?.senha;
+ if(!cred||!senhaValida(senha)||!await bcrypt.compare(senha,cred.senha))return res.status(403).json({erro:"Senha inválida ou acesso ainda não liberado."});
+ const token=crypto.randomBytes(32).toString("hex");
+ for(const [key,v] of moderationTokens)if(v.expira<=Date.now()||String(v.id)===String(req.usuario.id)&&v.session===moderationSession(req))moderationTokens.delete(key);
+ await auditar(req.usuario.id,"chat_moderacao_abertura","Acesso autorizado",req.ip);
+ moderationTokens.set(moderationDigest(token),{id:req.usuario.id,session:moderationSession(req),hash:cred.senha,expira:Date.now()+1800000});
+ res.set("Cache-Control","no-store").json({token});
+}));
+const moderationGuard=async(req,res,next)=>{try{
+ const token=req.get("X-Moderacao")||"",v=/^[a-f0-9]{64}$/.test(token)?moderationTokens.get(moderationDigest(token)):null;
+ if(!v||v.expira<=Date.now()||String(v.id)!==String(req.usuario.id)||v.session!==moderationSession(req))return res.status(403).json({erro:"Desbloqueie a moderação novamente."});
+ const [cred]=await q("SELECT senha FROM pp_chaves WHERE usuario=?",[req.usuario.id]);
+ if(cred?.senha!==v.hash)return res.status(403).json({erro:"Desbloqueie a moderação novamente."});
+ next();
+}catch(e){next(e);}};
+router.post("/moderacao/fechar",chatAdmin,(req,res)=>{const key=moderationDigest(req.get("X-Moderacao")||"");const v=moderationTokens.get(key);if(v&&String(v.id)===String(req.usuario.id)&&v.session===moderationSession(req))moderationTokens.delete(key);res.json({ok:true});});
+
+router.get("/moderacao/conversas",chatAdmin,moderationGuard,fail(async(req,res)=>{
  const conversas=await q(`SELECT c.a,c.b,u.nome AS nome_a,v.nome AS nome_b,c.ultima
  FROM (SELECT LEAST(remetente_id,destinatario_id) AS a,GREATEST(remetente_id,destinatario_id) AS b,MAX(id) AS ultima
  FROM chat_interno_mensagens GROUP BY a,b) c
  JOIN usuarios u ON u.id=c.a JOIN usuarios v ON v.id=c.b ORDER BY c.ultima DESC`);
  res.set("Cache-Control","no-store").json({conversas});
 }));
-router.get("/moderacao/mensagens/:a/:b",chatAdmin,fail(async(req,res)=>{
+router.get("/moderacao/mensagens/:a/:b",chatAdmin,moderationGuard,fail(async(req,res)=>{
  const a=Number(req.params.a),b=Number(req.params.b),before=Number(req.query.before||Number.MAX_SAFE_INTEGER);
  if(![a,b,before].every(x=>Number.isSafeInteger(x)&&x>0)||a===b)return res.status(400).json({erro:"Conversa inválida"});
  const mensagens=await q(`SELECT m.id,m.remetente_id,m.texto,m.criado_em,u.nome AS remetente,a.nome AS anexo_nome
@@ -114,7 +139,7 @@ router.get("/moderacao/mensagens/:a/:b",chatAdmin,fail(async(req,res)=>{
  await auditar(req.usuario.id,"chat_moderacao_consulta",JSON.stringify({participantes:[a,b]}),req.ip);
  res.set("Cache-Control","no-store").json({mensagens});
 }));
-router.delete("/mensagens/:id", fail(async (req,res) => {
+router.delete("/mensagens/:id", chatAdmin, moderationGuard, fail(async (req,res) => {
   if(req.chatLevel !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({erro:"Mensagem inválida"});
