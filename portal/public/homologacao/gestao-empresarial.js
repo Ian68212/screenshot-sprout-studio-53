@@ -181,7 +181,7 @@ async function geLoad(resource,page,forceRefresh=false){
  }
  const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo ERP não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
-document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="listasPrecos")gePriceLists();else if(b.dataset.geResource==="relatoriosCadastros")geRegistryReport();else if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
+document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(Object.hasOwn(geStockMenus,b.dataset.geResource))geOpenStockMenu(b.dataset.geResource);else if(b.dataset.geResource==="listasPrecos")gePriceLists();else if(b.dataset.geResource==="relatoriosCadastros")geRegistryReport();else if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
 document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
 
 async function geDetail(resource,id){
@@ -776,7 +776,7 @@ function geMenus() {
    "Meu Negócio": [
      ["Vendas e Clientes", [["Mensal","relatorioMensal"],["Diário","relatorioDiario"],["Pedidos de Venda","vendas"],["Venda por Vendedor"],["Venda por Canal (24 meses)","relatorioCanal"],["Metas"],["Novos x Recorrentes"],["Atividade da Carteira"]]],
      ["Gestão de Marketplaces", [["Margem por Pedido"],["Margem por SKU"],["Acompanhe no WhatsApp"]]],
-     ["Produtos e Estoque", [["Estoque de Produtos","estoques"],["Previsão de Estoque"],["Sugestão de Compras"],["Sem Movimentação"],["Curva ABC"]]],
+     ["Produtos e Estoque", [["Estoque de Produtos","estoques"],["Previsão de Estoque"],["Sugestão de Compras","estoqueSugestoes"],["Sem Movimentação"],["Curva ABC"]]],
    ],
    Cadastros: [
      ["Cadastros", [
@@ -792,8 +792,8 @@ function geMenus() {
      ["Serviços", [["Contratos","contratos"],["Ordens de serviço","ordensServico"],["CT-e"],["Notas de serviço","nfse"],["Cobranças"],["Relatórios de serviço"]]],
    ],
    Estoque: [
-     ["Compras", [["Pedidos de compra","compras"],["Notas fiscais de entrada","notasEntrada"],["Fornecedores","fornecedores"],["Sugestão de Compras"],["Check-in de Recebimentos"],["Ver relatórios de compras e estoque"]]],
-     ["Estoque", [["Lançamentos de estoque"],["Conferência de estoque","estoques"],["Ordens de produção","ordensProducao"],["Depósitos","depositos"],["Multiempresa"]]],
+     ["Compras", [["Pedidos de compra","compras"],["Notas fiscais de entrada","notasEntrada"],["Fornecedores","fornecedores"],["Sugestão de Compras","estoqueSugestoes"],["Check-in de Recebimentos","estoqueRecebimentos"],["Ver relatórios de compras e estoque","estoqueRelatorios"]]],
+     ["Estoque", [["Lançamentos de estoque","estoqueMovimentos"],["Conferência de estoque","estoques"],["Ordens de produção","ordensProducao"],["Depósitos","depositos"],["Multiempresa"]]],
    ],
    Financeiro: [
      ["Gestão financeira", [["Caixas e bancos","caixas"],["Contas a pagar","pagar"],["Contas a receber","receber"],["Remessas e retornos"],["Ficha financeira"],["Comissões"],["Controle de caixa"],["Faturamento agrupado"],["Ver relatórios financeiros","relatorioCaixas"]]],
@@ -809,7 +809,7 @@ function geMenus() {
    : '<span class="ge-menu-unavailable'+(style ? ' '+style : '')+'" aria-disabled="true">'+label+'</span>';
  const administrator = geCanView("integracaoBling");
  return Object.entries(menus).flatMap(([name, groups]) => {
-   const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? geCanView(["listasPrecos","relatoriosCadastros"].includes(key) ? "produtos" : key) : administrator)])
+   const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? (key==="estoqueRecebimentos" && !geCanView("estoques") ? false : geCanView(geStockMenus[key]?.[1] ?? (["listasPrecos","relatoriosCadastros"].includes(key) ? "produtos" : key))) : administrator)])
      .filter(([, items]) => items.length);
    if (!visible.length) return [];
    const variant = name === "Cadastros" ? " ge-menu-cadastros" : name === "Administração" ? " ge-menu-admin" : "";
@@ -1308,3 +1308,87 @@ async function geCompareFinance(resource, from, to) {
 }
 
 
+
+
+const geStockMenus = {
+ estoqueMovimentos:["Lançamentos de estoque","estoques"], estoqueSugestoes:["Sugestão de Compras","estoques"],
+ estoqueRecebimentos:["Check-in de Recebimentos","notasEntrada"], estoqueRelatorios:["Ver relatórios de compras e estoque","estoques"]
+};
+async function geOpenStockMenu(key) {
+ const {body,note,dialog}=geWorkDialog(geStockMenus[key][0]);
+ const admin=geCanView("integracaoBling");
+ function button(text,fn) {
+   const b=document.createElement("button"); b.type="button"; b.textContent=text;
+   b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){note.textContent=e.message;}finally{b.disabled=false;}};
+   return b;
+ }
+ function table(headers,rows) {
+   const t=document.createElement("table"); t.className="ge-data-table";
+   const head=t.createTHead().insertRow();
+   for(const text of headers){const th=document.createElement("th");th.textContent=text;head.append(th);}
+   const tbody=t.createTBody();
+   for(const values of rows){const tr=tbody.insertRow();for(const v of values){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v??"—";}}
+   body.append(t);
+ }
+ async function report(type,page=1) {
+   const result=await geBlingJson("consulta/"+type+"?pagina="+page+"&limite=30");
+   body.replaceChildren(); reportOptions();
+   if(type==="compras")table(["Pedido","Fornecedor","Data","Total"],result.data.map(r=>[r.numero,r.fornecedor?.nome,r.data,r.total??r.valor]));
+   else table(["Produto","Código","Saldo físico","Disponível"],result.data.map(r=>[r.produto?.nome,r.produto?.codigo,r.saldoFisicoTotal,r.saldoVirtualTotal]));
+   note.textContent="Página "+page+" · "+result.data.length+" registros";
+   if(page>1)body.append(button("Anterior",()=>report(type,page-1)));
+   if(result.hasMore)body.append(button("Próxima",()=>report(type,page+1)));
+ }
+ function reportOptions(){body.append(button("Pedidos de compra",()=>report("compras")),button("Saldo de estoque",()=>report("estoques")));}
+ async function invoices(page=1) {
+   const result=await geBlingJson("consulta/notasEntrada?pagina="+page+"&limite=20");
+   body.replaceChildren();
+   table(["Nota de entrada","Emissão","Fornecedor",""],result.data.map(r=>[r.numero,r.dataEmissao,r.contato?.nome,button("Conferir itens",()=>inspect(r.id,page))]));
+   note.textContent="Página "+page+" · "+result.data.length+" notas";
+   if(page>1)body.append(button("Anterior",()=>invoices(page-1)));
+   if(result.hasMore)body.append(button("Próxima",()=>invoices(page+1)));
+ }
+ async function inspect(id,page) {
+   const {data}=await geBlingJson("consulta/notasEntrada/"+id);
+   body.replaceChildren();body.append(button("Voltar às notas",()=>invoices(page)));
+   const items=data.itens||[], inputs=[];
+   table(["Item","Quantidade na nota","Quantidade recebida"],items.map(v=>{
+     const input=document.createElement("input"); Object.assign(input,{type:"number",step:"any",min:"0",required:true,disabled:!admin});inputs.push(input);
+     return [v.descricao??v.codigo,v.quantidade,input];
+   }));
+   note.textContent="Conferência interna da nota "+data.numero;
+   if(admin && items.length)body.append(button("Registrar conferência no portal",async()=>{
+     if(!inputs.every(el=>el.reportValidity()))return;
+     await geBlingJson("estoque/checkin/"+id,{method:"POST",body:{quantidades:inputs.map(el=>Number(el.value))}});
+     body.replaceChildren(button("Voltar às notas",()=>invoices(page)));note.textContent="Recebimento conferido e registrado no portal.";
+   }));
+ }
+ try{
+   note.textContent="Consultando…";
+   if(key==="estoqueRelatorios")return await report("compras");
+   if(key==="estoqueRecebimentos")return await invoices();
+   if(key==="estoqueSugestoes"){
+     const result=await geBlingJson("estoque/reposicao");
+     table(["Produto","Código","Saldo físico","Mínimo","Comprar para atingir o mínimo"],result.data.map(v=>[v.nome,v.codigo,v.saldo,v.minimo,v.comprar]));
+     note.textContent=result.data.length+" produtos abaixo do mínimo. "+result.incompletos+" sem saldo ou mínimo informado.";
+     return;
+   }
+   if(!admin){note.textContent="Seu perfil pode consultar saldos. O lançamento manual exige acesso administrativo.";body.append(button("Consultar saldos",()=>report("estoques")));return;}
+   const deposits=await geBlingJson("consulta/depositos?limite=100");
+   const form=document.createElement("form");body.append(form);
+   const product=geOrderField(form,"ID do produto no ERP","text",{required:true,pattern:"[1-9][0-9]*"});
+   form.append(geOrderPicker("compras","produtos","Pesquisar produto",item=>{product.value=item.id;}));
+   function select(label,options){const l=document.createElement("label"),s=document.createElement("select");l.textContent=label;s.required=true;s.add(new Option("Selecione",""));for(const [key,name] of options)s.add(new Option(name,key));l.append(s);form.append(l);return s;}
+   const deposit=select("Depósito",deposits.data.map(d=>[String(d.id),d.descricao]));
+   const operation=select("Operação",[["E","Entrada"],["S","Saída"],["B","Balanço · definir saldo"]]);
+   const qty=geOrderField(form,"Quantidade","number",{min:"0",step:"any",required:true});
+   const obs=geOrderField(form,"Observações","text",{maxLength:500});
+   const save=document.createElement("button");save.textContent="Registrar lançamento";form.append(save);
+   note.textContent="O lançamento altera o estoque do produto no depósito selecionado.";
+   const token=crypto.randomUUID();
+   form.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;try{
+     await geBlingJson("estoque/lancamentos",{method:"POST",body:{chave:token,produto:product.value.trim(),deposito:deposit.value,operacao:operation.value,quantidade:Number(qty.value),observacoes:obs.value}});
+     form.remove();note.textContent="Lançamento confirmado pelo ERP.";
+   }catch(error){note.textContent=error.message;save.disabled=false;}};
+ }catch(error){note.textContent=error.message;body.append(button("Tentar novamente",()=>{dialog.close();return geOpenStockMenu(key);}));}
+}
