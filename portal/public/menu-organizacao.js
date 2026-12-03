@@ -15,8 +15,9 @@ async function refresh(){try{current=complete((await api()).ordem);apply()}catch
 refresh();window.addEventListener("focus",refresh);setInterval(refresh,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
 const trigger=document.getElementById("menuOrderNav");if(!trigger)return;
+trigger.hidden=true;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{});
 trigger.addEventListener("click",async()=>{
-if(document.getElementById("menuOrderDialog"))return;
+if(trigger.hidden||document.getElementById("menuOrderDialog"))return;
 const d=document.createElement("dialog");d.id="menuOrderDialog";d.style.cssText="width:min(760px,92vw);max-height:88vh;background:#10283f;color:#eef5ff;border:1px solid #41617c;border-radius:16px;padding:22px;font:14px system-ui;overflow:auto";
 d.innerHTML='<h2 style="margin:0 0 8px">Organização do Menu</h2><p>Arraste os módulos ou use as setas. As permissões não serão alteradas.</p><label>Aplicar para <select id="moScope" style="padding:9px;margin:8px;background:#193a55;color:white"><option value="all">Todos os colaboradores</option><option value="admin">Administradores</option></select></label><p id="moStatus" role="status"></p><div id="moRows" style="max-height:48vh;overflow:auto"></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button id="moReset">Restaurar padrão</button><button id="moSave" style="background:#ff902e;color:#102030">Salvar organização</button><button id="moClose">Fechar</button></div>';
 document.body.append(d);d.showModal();d.addEventListener("close",()=>d.remove());const $=id=>d.querySelector("#"+id),scope=$("moScope"),status=$("moStatus"),rows=$("moRows");let order=[],drag=null,reset=false,seq=0;
