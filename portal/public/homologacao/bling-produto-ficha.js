@@ -114,6 +114,11 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
   title.focus();
 
   let sending = false;
+  let savedRecord;
+  let preparing = false;
+  const pendingPhotos = [];
+  const photoRoute = productId => "/colaborador/api/bling/catalogo/produtos/" + productId + "/fotos";
+
   const fields = new Map();
   function changes() {
     const updates = {};
@@ -123,13 +128,22 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
       if (input.type === "number" && input.value === "") continue;
       updates[key] = parse(input.value);
     }
+    const axes = ["largura", "altura", "profundidade", "unidadeMedida"];
+    if (axes.some(key => Object.hasOwn(updates, key))) {
+      updates.dimensoes = {};
+      for (const key of axes) {
+        const value = fields.get(key)?.input.value;
+        if (value != null && value !== "") updates.dimensoes[key] = Number(value);
+        delete updates[key];
+      }
+    }
     return updates;
   }
 
   function leave() {
     if (sending) return;
     const dirty = [...fields.values()].some(({ input, initial }) => !input.disabled && !input.readOnly && input.value !== initial);
-    if (!dirty || confirm("Descartar as alterações neste produto?")) close();
+    if ((!dirty && !pendingPhotos.length) || confirm("Descartar as alterações neste produto?")) close();
   }
 
   function draw(product) {
@@ -236,9 +250,9 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
     add(extra, "pesoBruto", "Peso bruto (kg)", { type: "number" });
     const dimensions = product.dimensoes ?? {};
     for (const [key, label] of [["largura", "Largura"], ["altura", "Altura"], ["profundidade", "Profundidade"]]) {
-      add(extra, key, label, { value: dimensions[key], editableField: false });
+      add(extra, key, label, { value: dimensions[key], type: "number" });
     }
-    add(extra, "unidadeMedida", "Unidade das dimensões", { value: ["m", "cm", "mm"][dimensions.unidadeMedida], editableField: false });
+    add(extra, "unidadeMedida", "Unidade das dimensões", { value: dimensions.unidadeMedida ?? "", options: [["", "Selecione"], [0, "Metros"], [1, "Centímetros"], [2, "Milímetros"]] });
     add(extra, "volumes", "Volumes", { type: "number" });
     add(extra, "itensPorCaixa", "Itens por caixa", { type: "number" });
     add(extra, "gtin", "GTIN / EAN", { maxLength: 14 });
@@ -268,7 +282,60 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
       displayPhoto(frame, urls, "Imagem " + (index + 1) + " de " + product.nome, "lazy");
       gallery.append(frame);
     });
-    panels[1].panel.append(photoset.length ? gallery : node("p", "Nenhuma imagem cadastrada."));
+    const imagesPanel = panels[1].panel;
+    imagesPanel.append(gallery);
+    function portalPhoto(url, caption) {
+      const frame = grid("ge-product-photo");
+      frame.append(node("img", null, { src: url, alt: caption }),
+        node("a", "Baixar imagem", { href: url, download: "produto.jpg" }));
+      gallery.append(frame);
+      return frame;
+    }
+    if (!creating) {
+      request("catalogo/produtos/" + id + "/fotos").then(({ data }) => {
+        for (const { digest } of data) portalPhoto(photoRoute(id) + "/" + digest, "Foto do produto");
+      }).catch(error => imagesPanel.append(node("p", error.message)));
+    }
+    if (editable) {
+      const picker = node("input", null, { type: "file", multiple: true, accept: "image/jpeg,image/png,image/webp" });
+      const drop = node("label", "Arraste imagens para cá ou selecione os arquivos. As fotos ficam no portal interno.");
+      drop.style.cssText = "display:grid;gap:12px;padding:24px;border:2px dashed #309461;border-radius:8px";
+      drop.append(picker);
+      imagesPanel.prepend(drop);
+      async function attach(files) {
+        if (sending || preparing || savedRecord) return;
+        preparing = true;
+        try {
+          for (const file of Array.from(files)) {
+            if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 12*1024*1024) throw Error("Selecione uma imagem JPEG, PNG ou WebP de até 12 MB.");
+            const image = await createImageBitmap(file);
+            const scale = Math.min(1, 1800 / Math.max(image.width, image.height));
+            const canvas = node("canvas", null, {width: Math.max(1,Math.round(image.width*scale)), height: Math.max(1,Math.round(image.height*scale))});
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "white";
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.drawImage(image,0,0,canvas.width,canvas.height);
+            image.close();
+            const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.85));
+            if (!blob || blob.size > 3*1024*1024) throw Error("Não foi possível preparar a imagem. Escolha uma foto menor.");
+            const url = URL.createObjectURL(blob);
+            const frame = portalPhoto(url,file.name);
+            const item = {blob,url};
+            pendingPhotos.push(item);
+            frame.append(control("Remover anexo", () => {
+              if (sending) return;
+              pendingPhotos.splice(pendingPhotos.indexOf(item),1);
+              URL.revokeObjectURL(url);
+              frame.remove();
+            }));
+          }
+        } catch (error) { note.textContent = error.message; }
+        finally { preparing = false; picker.value = ""; }
+      }
+      picker.onchange = () => attach(picker.files);
+      drop.ondragover = event => event.preventDefault();
+      drop.ondrop = event => { event.preventDefault(); void attach(event.dataTransfer.files); };
+    }
     const video = https(product.midia?.video?.url);
     if (video) panels[1].panel.append(node("a", "Abrir vídeo do produto", { href: video, target: "_blank", rel: "noopener noreferrer" }));
     if (can("estoque.ver") && !creating) {
@@ -389,8 +456,9 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
   form.onsubmit = async event => {
     event.preventDefault();
     if (sending || save.hidden) return;
+    if (preparing) { note.textContent = "Aguarde o preparo das imagens."; return; }
     const body = changes();
-    if (!Object.keys(body).length) {
+    if (!Object.keys(body).length && !pendingPhotos.length) {
       note.textContent = "Nenhuma alteração para salvar.";
       return;
     }
@@ -399,16 +467,25 @@ export function showProductSheet(sheet, { id, initial, balance, request, can, cl
     const bodyFields = [...fields.values()].map(({ input }) => input).filter(input => !input.disabled);
     bodyFields.forEach(input => { input.disabled = true; });
     try {
-      const result = await request(creating ? "produtos" : "produtos/" + id, { method: creating ? "POST" : "PATCH", body });
+      const result = savedRecord || (!Object.keys(body).length ? { id } : await request(creating ? "produtos" : "produtos/" + id, { method: creating ? "POST" : "PATCH", body }));
+      savedRecord = result;
+      const productId = id || result.id;
+      while (pendingPhotos.length) {
+        if (!productId) throw Error("Produto salvo sem ID de retorno. Reabra o cadastro para anexar as fotos.");
+        const response = await fetch(photoRoute(productId) + (creating ? "/inclusao" : "/edicao"), { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Portal": "1" }, body: pendingPhotos[0].blob });
+        if (!response.ok) throw Error("Cadastro salvo. A foto ficou pendente. Clique em Salvar produto para reenviar.");
+        URL.revokeObjectURL(pendingPhotos.shift().url);
+      }
       if (sheet.isConnected) close(result.warning || "Produto salvo no ERP.", id || result.id);
     } catch (error) {
       note.textContent = error.message;
       note.scrollIntoView({ block: "nearest" });
     } finally {
       sending = save.disabled = back.disabled = cancel.disabled = false;
-      bodyFields.forEach(input => { input.disabled = false; });
+      bodyFields.forEach(input => { input.disabled = Boolean(savedRecord); });
     }
   };
   void load();
   return leave;
 }
+
