@@ -108,13 +108,38 @@ const productTexts = {
 };
 const productNumbers = new Set(["preco", "pesoLiquido", "pesoBruto", "volumes", "itensPorCaixa"]);
 
+const stockFields = {minimo:"number", maximo:"number", crossDocking:"integer", localizacao:"text"};
+const taxFields = {
+  origem:"origin", ncm:"text", cest:"text", spedTipoItem:"text", nFCI:"text", codigoListaServicos:"text",
+  codigoItem:"text", percentualTributos:"number", valorBaseStRetencao:"number", valorStRetencao:"number",
+  valorICMSSubstituto:"number", codigoExcecaoTipi:"text", classeEnquadramentoIpi:"text", valorIpiFixo:"number",
+  codigoSeloIpi:"text", valorPisFixo:"number", valorCofinsFixo:"number", codigoANP:"text", descricaoANP:"text",
+  percentualGLP:"number", percentualGasNacional:"number", percentualGasImportado:"number", valorPartida:"number",
+  dadosAdicionais:"text", grupoProduto:"reference"
+};
+function validGroup(value, schema) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length) return false;
+  return Object.entries(value).every(([key,v]) => {
+    if (!Object.hasOwn(schema,key)) return false;
+    switch (schema[key]) {
+      case "reference": return v && Number.isSafeInteger(v.id) && v.id > 0 && Object.keys(v).length === 1;
+      case "text": return typeof v === "string" && v.length <= (key === "dadosAdicionais" ? 5000 : 255);
+      case "origin": return Number.isInteger(v) && v >= 0 && v <= 8;
+      case "integer": return Number.isSafeInteger(v) && v >= 0 && v <= 999999999;
+      default: return Number.isFinite(v) && v >= 0 && v <= 999999999;
+    }
+  });
+}
 export function productPayload(body, create = false) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const payload = {};
   const entries = Object.entries(body);
   if (!entries.length) return null;
   for (const [key, value] of entries) {
-    if (key === "dimensoes") {
+    if (key === "estoque" || key === "tributacao") {
+      if (!validGroup(value, key === "estoque" ? stockFields : taxFields)) return null;
+      payload[key] = value;
+    } else if (key === "dimensoes") {
       if (!value || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length) return null;
       for (const [name, size] of Object.entries(value)) {
         if (name === "unidadeMedida" ? ![0, 1, 2].includes(size) :
@@ -145,4 +170,5 @@ export function productPayload(body, create = false) {
   if (!payload.nome || !/^[0-9A-Za-z_.\/-]+$/.test(payload.codigo ?? "") || !["P", "S"].includes(payload.tipo)) return null;
   return { ...payload, formato: "S", situacao: payload.situacao ?? "A" };
 }
+
 
