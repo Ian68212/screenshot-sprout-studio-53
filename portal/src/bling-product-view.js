@@ -9,14 +9,15 @@ const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
 function filters(query = {}) {
   const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1", limite = String(pageSizeMax) } = query;
-  const { lote = "", categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  const { classificacao = "", presencaNcm = "", lote = "", categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  if (typeof classificacao !== "string" || !/^(?:0[0-9]|10|99)?$/.test(classificacao) || !["", "com", "sem"].includes(presencaNcm)) return null;
   if (typeof lote !== "string" || lote.length > 100) return null;
   if ((categoria && !isBlingId(categoria)) || !["", "positivo", "zero", "negativo"].includes(estoque) ||
       !["", "sim", "nao"].includes(imagens) || typeof ncm !== "string" || !/^\d{0,8}$/.test(ncm)) return null;
   if (!["1","2","3","4","5"].includes(criterio) || !goods.includes(tipo) || (loja && !isBlingId(loja)) ||
     typeof pesquisa !== "string" || pesquisa.length > 120 || typeof pagina !== "string" || !/^\d{1,3}$/.test(pagina) ||
     Number(pagina) < 1 || typeof limite !== "string" || !/^[1-9]\d?$/.test(limite) || Number(limite) > pageSizeMax || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
-  return { lote: lote.trim(), categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
+  return { classificacao, presencaNcm, lote: lote.trim(), categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
 }
 
 function productQuery(query) {
@@ -152,7 +153,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     try {
       const snapshot = await sync?.getCatalog(refresh).catch(() => null);
       const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.categoria && !query.loja && !query.de && !query.ate;
-      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm && !query.lote;
+      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm && !query.lote && !query.classificacao && !query.presencaNcm;
       const catalog = defaultCatalog && snapshot ? { products: snapshot.products, complete: true }
         : await catalogRows(params, refresh, fast);
       const stockAccess = req.blingAccess?.permissions["bling.estoque.ver"] === true;
@@ -199,16 +200,18 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
           return query.estoque === "positivo" ? balance > 0 : query.estoque === "negativo" ? balance < 0 : balance === 0;
         });
       }
-      if (query.ncm || query.imagens) {
+      if (query.ncm || query.imagens || query.classificacao || query.presencaNcm) {
         const filtered = [];
         for (let offset = 0; offset < products.length; offset += 100) {
           const batch = products.slice(offset, offset + 100);
           const details = await sync?.readDetails(batch.map(row => row.id));
           for (const row of batch) {
             const detail = details?.[row.id]?.data;
-            if (!detail && (query.ncm || !row.imagem)) {
+            if (!detail && (query.ncm || query.classificacao || query.presencaNcm || !row.imagem)) {
               return res.status(503).json({ erro: "As fichas dos produtos ainda estão sincronizando. Tente novamente em instantes." });
             }
+            if (query.classificacao && String(detail.tributacao?.spedTipoItem ?? "") !== query.classificacao) continue;
+            if (query.presencaNcm && Boolean(String(detail.tributacao?.ncm ?? "").trim()) !== (query.presencaNcm === "com")) continue;
             if (query.ncm && !String(detail.tributacao?.ncm ?? "").replace(/\D/g, "").startsWith(query.ncm)) continue;
             if (query.imagens && Boolean(row.imagem || productImages(detail || {}).imagem) !== (query.imagens === "sim")) continue;
             filtered.push(row);
@@ -331,6 +334,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
 
 
