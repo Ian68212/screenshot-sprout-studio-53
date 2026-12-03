@@ -259,8 +259,69 @@
     return /^[0-9]{1,16}$/.test(extension) ? extension : "";
   }
 
+  // Both the activity and the foreground service poll this same phone view.
+  let nextLineCheck = Date.now() + 10000;
+  let missedChecks = 0;
+  let probing = false;
+  let retryAfter = Number(sessionStorage.getItem("rpLineRetryAfter")) || 0;
+  let retryDelay = Number(sessionStorage.getItem("rpLineRetryDelay")) || 20000;
+
+  function callInProgress(phone, state) {
+    const live = session => session && session.state !== "Terminated";
+    return !["disponivel", "indisponivel"].includes(state) ||
+      live(phone?.incomingSession) || live(phone?.outgoingSession);
+  }
+
+  function lineReady(phone, state) {
+    const transport = phone?.registerer?.userAgent?.transport?.state;
+    return phone?.registerer?.state === "Registered" && state === "disponivel" &&
+      (transport == null || transport === "Connected");
+  }
+
+  async function checkRegistration() {
+    const now = Date.now();
+    if (now < nextLineCheck || probing) return;
+    nextLineCheck = now + 10000;
+    const { phone, state } = readState();
+    if (!navigator.onLine || !phone || callInProgress(phone, state)) {
+      missedChecks = 0;
+      return;
+    }
+    if (lineReady(phone, state)) {
+      missedChecks = 0;
+      if (retryAfter) {
+        retryAfter = 0;
+        retryDelay = 20000;
+        sessionStorage.removeItem("rpLineRetryAfter");
+        sessionStorage.removeItem("rpLineRetryDelay");
+      }
+      return;
+    }
+    if (++missedChecks < 2 || now < retryAfter) return;
+    probing = true;
+    try {
+      // Check that the dialer page is reachable before reloading a working view.
+      const response = await fetch(location.href, {
+        method: "HEAD", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000)
+      });
+      const latest = readState();
+      if (!response.ok || !navigator.onLine || latest.phone !== phone ||
+          callInProgress(phone, latest.state) || lineReady(phone, latest.state)) return;
+      retryAfter = Date.now() + retryDelay;
+      retryDelay = Math.min(120000, retryDelay * 2);
+      sessionStorage.setItem("rpLineRetryAfter", String(retryAfter));
+      sessionStorage.setItem("rpLineRetryDelay", String(retryDelay));
+      location.reload();
+    } catch {
+      // Keep the dialer in place while the provider is unreachable.
+    } finally {
+      probing = false;
+    }
+  }
+  window.addEventListener("online", () => { nextLineCheck = 0; });
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
   window.rpAndroidDialerState = () => {
+    void checkRegistration();
     const { phone, ringing, state, busy } = readState();
     const incoming = syncIncomingCall(phone, busy);
     const caller = String(incomingSession?.remoteIdentity?.uri?.user ?? "");
