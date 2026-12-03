@@ -11,6 +11,7 @@ export const MENU_KEYS = Object.freeze(["marketing","projetos-patentes","monitor
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
 const ROTULOS = { marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
+const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const SCOPES = new Set(["perfil","setor","cargo","usuario"]);
 const router = Router();
@@ -108,7 +109,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
   botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
- botoes["admin.pessoas"]=(await moduleLevel(req.usuario,"admin.pessoas"))!=="none" && (req.usuario.perfil!=="admin" || botoes["admin.pessoas"]);
+ for(const key of DELEGATED) botoes[key]=(await moduleLevel(req.usuario,key))!=="none" && (req.usuario.perfil!=="admin" || botoes[key]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
  res.set("Cache-Control","no-store").json({ inicio:true, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
