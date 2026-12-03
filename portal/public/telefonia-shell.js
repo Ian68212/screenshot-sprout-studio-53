@@ -36,7 +36,7 @@
         <div class="telefonia-ramal">
           <p data-ramal-label hidden>Seu ramal</p>
           <p role="status"></p>
-          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar>Reconectar ramal</button>
+          <p data-webphone-aviso></p><p data-modo-telefonia hidden role="status"></p><button type="button" data-reconectar><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/></svg><span>Reconectar ramal</span></button>
         </div>
         <section data-painel-teclado aria-labelledby="telefonia-discador-titulo" hidden>
           <header><h3 id="telefonia-discador-titulo">Discador</h3></header>
@@ -52,6 +52,9 @@
         </section>
       </div>
     </div>`;
+  const reconnectStyle = document.createElement("style");
+  reconnectStyle.textContent = `#telefonia-conteudo button[data-reconectar]{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;max-width:100%;padding:10px 14px;border:1px solid #575775;border-radius:10px;background:#292e48;color:#e0d8f8;font:600 13px system-ui,sans-serif;white-space:nowrap;cursor:pointer;transition:background .18s,border-color .18s}#telefonia-conteudo button[data-reconectar] svg{width:18px;height:18px;flex:none;color:#c5b8f2}#telefonia-conteudo button[data-reconectar]:hover:not(:disabled){background:#373d59;border-color:#8276a6}#telefonia-conteudo button[data-reconectar]:focus-visible{outline:2px solid #b6a7e8;outline-offset:3px}#telefonia-conteudo button[data-reconectar]:disabled{opacity:.65;cursor:wait}#telefonia-conteudo button[data-reconectar]:disabled svg{animation:rpReconnectSpin 1s linear infinite}@keyframes rpReconnectSpin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#telefonia-conteudo button[data-reconectar]{transition:none}#telefonia-conteudo button[data-reconectar]:disabled svg{animation:none}}`;
+  document.head.append(reconnectStyle);
   main.append(painel);
 
   const status = painel.querySelector(".telefonia-status");
