@@ -668,6 +668,50 @@ function auditBlingWrite(user, resource, id, operation, fields) {
     [user, resource, id, operation, fields.join(",")]);
 }
 
+blingRouter.put("/catalogo/produtos/:id/lojas/:loja", guardBling("bling.cadastros.editar"), wrap(async (req, res) => {
+  if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+  if (!configured()) return res.sendStatus(503);
+  const { id, loja } = req.params;
+  const { vinculo, anterior, codigo, preco, precoPromocional } = req.body ?? {};
+  const validPrice = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 999999999;
+  if (![id, loja].every(value => isBlingId(value) && Number.isSafeInteger(Number(value))) ||
+      (vinculo !== null && !isBlingId(vinculo)) || typeof codigo !== "string" || !codigo.trim() || codigo.length > 100 ||
+      !validPrice(preco) || !validPrice(precoPromocional)) return res.sendStatus(400);
+  return lockBlingRecord("produto-loja/" + id + "/" + loja, async () => {
+    const params = new URLSearchParams({ idProduto: id, idLoja: loja, pagina: "1", limite: "2" });
+    const links = await listPayload("produtos/lojas?" + params, res);
+    if (!links) return;
+    const existing = links[0];
+    if (links.length > 1 || (existing && (String(existing.produto?.id) !== id || String(existing.loja?.id) !== loja)) ||
+        (existing ? String(existing.id) : null) !== vinculo) {
+      return res.status(409).json({ erro: "Os vínculos mudaram. Reabra o carrinho antes de salvar." });
+    }
+    const path = "produtos/lojas" + (existing ? "/" + existing.id : "");
+    let payload = { produto: { id: Number(id) }, loja: { id: Number(loja) } };
+    if (existing) {
+      const current = await blingRequest(path);
+      if (!current.ok) { await current.body?.cancel(); return res.status(502).json({ erro: "Falha ao consultar o vínculo atual." }); }
+      const { data } = await current.json();
+      if (String(data?.produto?.id) !== id || String(data?.loja?.id) !== loja || !anterior ||
+          (data.codigo ?? "") !== anterior.codigo || (data.preco ?? null) !== anterior.preco ||
+          (data.precoPromocional ?? null) !== anterior.precoPromocional) {
+        return res.status(409).json({ erro: "O vínculo foi alterado. Reabra o carrinho para atualizar." });
+      }
+      for (const key of ["fornecedorLoja", "marcaLoja", "categoriasProdutos"]) {
+        if (data[key] != null) payload[key] = data[key];
+      }
+    }
+    Object.assign(payload, { codigo: codigo.trim(), preco, precoPromocional });
+    const method = existing ? "PUT" : "POST";
+    const result = await blingRequest(path, { method, body: payload });
+    await result.body?.cancel();
+    if (!result.ok) return res.status([400, 403, 404, 409, 429].includes(result.status) ? result.status : 502)
+      .json({ erro: "O Bling não confirmou a gravação. Consulte o vínculo antes de repetir.", statusBling: result.status });
+    const logged = await auditBlingWrite(req.usuario.id, "produtos/lojas", id, method, ["codigo", "preco", "precoPromocional"]).then(() => true, () => false);
+    return res.json({ ok: true, mensagem: logged ? "Vínculo salvo no Bling." : "Vínculo salvo no Bling. Auditoria local pendente." });
+  }, res);
+}));
+
 mountProductView(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, cachedDetail, readStored, saveStored, configured, generation: () => cacheGeneration,
@@ -1016,3 +1060,4 @@ async function warmProductCatalog() {
 }
 setTimeout(() => warmProductCatalog().catch(() => {}), 1000).unref();
 setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unref();
+
