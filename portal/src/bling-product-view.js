@@ -9,13 +9,14 @@ const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
 function filters(query = {}) {
   const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1", limite = String(pageSizeMax) } = query;
-  const { categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  const { lote = "", categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  if (typeof lote !== "string" || lote.length > 100) return null;
   if ((categoria && !isBlingId(categoria)) || !["", "positivo", "zero", "negativo"].includes(estoque) ||
       !["", "sim", "nao"].includes(imagens) || typeof ncm !== "string" || !/^\d{0,8}$/.test(ncm)) return null;
   if (!["1","2","3","4","5"].includes(criterio) || !goods.includes(tipo) || (loja && !isBlingId(loja)) ||
     typeof pesquisa !== "string" || pesquisa.length > 120 || typeof pagina !== "string" || !/^\d{1,3}$/.test(pagina) ||
     Number(pagina) < 1 || typeof limite !== "string" || !/^[1-9]\d?$/.test(limite) || Number(limite) > pageSizeMax || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
-  return { categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
+  return { lote: lote.trim(), categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
 }
 
 function productQuery(query) {
@@ -151,7 +152,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     try {
       const snapshot = await sync?.getCatalog(refresh).catch(() => null);
       const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.categoria && !query.loja && !query.de && !query.ate;
-      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm;
+      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm && !query.lote;
       const catalog = defaultCatalog && snapshot ? { products: snapshot.products, complete: true }
         : await catalogRows(params, refresh, fast);
       const stockAccess = req.blingAccess?.permissions["bling.estoque.ver"] === true;
@@ -165,6 +166,27 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
           for (const product of gtin.products) matching.set(product.id, product);
         }
         products = [...matching.values()];
+      }
+      if (query.lote) {
+        if (!stockAccess) return res.sendStatus(403);
+        const matches = new Set();
+        for (let offset = 0; offset < products.length; offset += 50) {
+          const lotParams = new URLSearchParams({ limite: "100", "codigosLotes[]": query.lote });
+          for (const row of products.slice(offset, offset + 50)) lotParams.append("idsProdutos[]", row.id);
+          const seen = new Set();
+          for (let page = 1; ; page++) {
+            lotParams.set("pagina", String(page));
+            const lots = await getList("produtos/lotes?" + lotParams);
+            const count = seen.size;
+            for (const lot of lots) {
+              seen.add(String(lot.idLote));
+              if (fold(lot.codigoLote) === fold(query.lote)) matches.add(String(lot.produto?.id));
+            }
+            if (lots.length < 100) break;
+            if (count === seen.size) throw new Error("A consulta de lotes repetiu uma página.");
+          }
+        }
+        products = products.filter(row => matches.has(row.id));
       }
       if (query.estoque) {
         if (!stockAccess) return res.sendStatus(403);
