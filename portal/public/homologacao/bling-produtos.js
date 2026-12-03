@@ -214,10 +214,13 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   const exportStructure = button("Exportar dados de estrutura para planilha", () => exportCatalog(true));
   const exportLinks = button("Exportar planilha de produtos selecionados para vínculo multiloja", exportStoreLinks);
   more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportStructure, exportLinks, exportSelected);
-  const tagSelected = button("Incluir tags para selecionados", () => {
+  const tagSelected = button("Incluir tags para selecionados", () => editTags(false));
+  const removeTag = button("Remover tag dos selecionados", () => editTags(true));
+  function editTags(remove) {
     const ids = [...selected.keys()];
-    const modal = dialog("Incluir tag do portal");
-    const field = element("input", null, { required: true, maxLength: 64 });
+    const modal = dialog(remove ? "Remover tag do portal" : "Incluir tag do portal");
+    const field = remove ? select(Array.from(tags.options).filter(option => option.value.startsWith("+"))
+      .map(option => [option.text, option.text])) : element("input", null, { required: true, maxLength: 64 });
     const save = element("button", "Aplicar aos selecionados", { type: "submit" });
     const form = element("form");
     form.append(label("Nome da tag", field), save);
@@ -226,21 +229,22 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
       event.preventDefault();
       save.disabled = true;
       try {
-        await request(endpoint + "/tags", { method: "POST", body: { ids, tag: field.value.trim() } });
+        await request(endpoint + "/tags", { method: "POST", body: { ids, tag: field.value.trim(), acao: remove ? "remover" : "incluir" } });
         modal.dialog.close();
         await loadTags();
         apply();
       } catch (error) { modal.note.textContent = error.message; }
       finally { save.disabled = false; }
     };
-  });
-  if (can("cadastros.editar")) more.append(element("h5", "Edição"), tagSelected);
+  }
+  if (can("cadastros.editar")) more.append(element("h5", "Edição"), tagSelected, removeTag);
   async function loadTags() {
     const { data } = await request(endpoint + "/tags");
     const previous = tags.value;
     tags.replaceChildren(new Option("Todos", ""), new Option("Sem Tag", "-"));
     for (const tag of data) tags.add(new Option(tag, "+" + tag));
-    tags.value = previous;
+    tags.value = Array.from(tags.options).some(option => option.value === previous) ? previous : "";
+    updateControls();
   }
   loadTags().catch(error => { tags.title = error.message; });
   const quantity = element("strong", "—");
@@ -318,6 +322,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     exportSelected.disabled = printSelected.disabled = !selected.size;
     exportLinks.disabled = !selected.size || selected.size > 200;
     tagSelected.disabled = loading || !selected.size || selected.size > 200;
+    removeTag.disabled = tagSelected.disabled || tags.options.length <= 2;
     categorySelected.disabled = loading || !selected.size || selected.size > 25 || [...selected.values()].some(row => row.situacao === "E");
     selection.textContent = selected.size ? selected.size + " selecionado(s)" : "";
     previous.disabled = loading || page <= 1;
@@ -836,6 +841,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
 
