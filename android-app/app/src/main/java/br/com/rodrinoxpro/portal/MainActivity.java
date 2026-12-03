@@ -188,6 +188,7 @@ public class MainActivity extends Activity {
 
     private WebView createWebView(boolean telephone) {
         final WebView configured = new WebView(telephone ? new MutableContextWrapper(getApplicationContext()) : this);
+        if (telephone) configured.setBackgroundColor(Color.rgb(17, 29, 48));
         WebSettings settings = configured.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -708,8 +709,11 @@ public class MainActivity extends Activity {
                 WebphoneForegroundService.checkRecovery(observed, status, directoryExecutor,
                     () -> !isDestroyed() && phoneView == observed && reconnectingPhone == null && portalUser > 0,
                     () -> {
-                        openingWebphone = true;
-                        observed.loadUrl(PortalRequest.ORIGIN + PORTAL_DIALER_PATH);
+                        boolean visibleDialer = webView == observed;
+                        closePhone();
+                        if (visibleDialer) openPhone();
+                        else preparePhone();
+                        WebphoneForegroundService.transferRecovery(observed, phoneView);
                     });
             }
             int route = status.optInt("route");
