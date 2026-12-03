@@ -414,3 +414,17 @@ body.rp-android-login {
     outline-offset: -2px;
   }
 }
+
+/* O aplicativo marca o painel ao abrir sua WebView. */
+body.rp-android-attendance:has(#details:not([hidden]) .sst) #details > .back {
+  display: none !important;
+}
+body.rp-android-attendance:has(#details:not([hidden]) .sst) .work .top {
+  display: flex !important;
+  background: #031a2c !important;
+  border-bottom: 1px solid #234b66 !important;
+  color: #fff !important;
+}
+body.rp-android-attendance:has(#details:not([hidden]) .sst) .top :is(#menuToggle, #rp-mobile-bell) {
+  color: #fff !important;
+}
