@@ -222,3 +222,5 @@
     transition: none;
   }
 }
+
+.top img.rp-mobile-brand { visibility: hidden !important; pointer-events: none; }
