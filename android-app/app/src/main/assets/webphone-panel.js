@@ -265,10 +265,46 @@
     const live = session => session && session.state !== "Terminated";
     if (!navigator.onLine || ["emChamada", "iniciando", "cancelando"].includes(state) ||
         live(phone?.incomingSession) || live(phone?.outgoingSession)) return false;
-    const transport = phone?.registerer?.userAgent?.transport?.state;
+    const transport = phone?.userAgent?.transport?.state ?? phone?.registerer?.userAgent?.transport?.state;
     return state !== "disponivel" || phone?.registerer?.state !== "Registered" ||
         (transport != null && transport !== "Connected");
   };
+  // Give SIP a chance to recover in the existing dialer before native recovery.
+  let repairUntil = 0;
+  let repairAttempted = false;
+  let healthySince = 0;
+  let nextRepairCheck = Date.now() + 3000;
+  async function repairRegistration(phone) {
+    try {
+      const agent = phone.userAgent;
+      if (agent.transport.state === "Disconnected") await agent.reconnect();
+      if (Date.now() >= repairUntil || phone !== window.softphone ||
+          !window.rpAndroidRecoveryNeeded() || agent.transport.state !== "Connected") return;
+      if (!phone.registerer || phone.registerer.state === "Terminated") phone.registrar();
+      else await phone.registerer.register();
+    } catch {
+      // Native recovery checks the actual registration again after the grace period.
+    }
+  }
+  function needsNativeRecovery(phone) {
+    const now = Date.now();
+    if (!window.rpAndroidRecoveryNeeded()) {
+      if (phone?.statusChamada === "disponivel" && phone.registerer?.state === "Registered"
+          && phone.userAgent?.transport?.state === "Connected") {
+        if (!healthySince) healthySince = now;
+        if (now - healthySince >= 3000) { repairAttempted = false; repairUntil = 0; }
+      } else healthySince = 0;
+      return false;
+    }
+    healthySince = 0;
+    if (now < nextRepairCheck) return false;
+    if (!repairAttempted && phone?.userAgent && phone.statusChamada === "indisponivel") {
+      repairAttempted = true;
+      repairUntil = now + 10000;
+      void repairRegistration(phone);
+    }
+    return now >= repairUntil;
+  }
   window.rpAndroidAudioRoute = () => activeAudio ? (speaker ? 2 : 1) : 0;
   window.rpAndroidDialerState = () => {
 
@@ -277,7 +313,7 @@
     const caller = String(incomingSession?.remoteIdentity?.uri?.user ?? "");
     const result = {
       route: window.rpAndroidAudioRoute(), action: nextAction, ringing,
-      needsRecovery: window.rpAndroidRecoveryNeeded(),
+      needsRecovery: needsNativeRecovery(phone),
       registered: phone?.registerer?.state === "Registered",
       online: Boolean(phone?.registerer && ["disponivel", "iniciando", "emChamada", "cancelando"].includes(state)),
       incomingCallId: incoming,
