@@ -562,7 +562,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private Button reconnectButton;
     private WebView reconnectingPhone;
     private WebView checkingPreviousPhone;
     private long reconnectAttempt;
@@ -572,7 +571,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(reconnectTimeout);
         checkingPreviousPhone = null;
         reconnectingPhone = null;
-        if (reconnectButton != null) reconnectButton.setEnabled(true);
         if (message != null && !isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
@@ -583,7 +581,6 @@ public class MainActivity extends Activity {
         String cookie = CookieManager.getInstance().getCookie(PortalRequest.API);
         checkingPreviousPhone = previous;
         reconnectingPhone = previous;
-        reconnectButton.setEnabled(false);
         Toast.makeText(this, "Reconectando ramal…", Toast.LENGTH_SHORT).show();
         handler.postDelayed(reconnectTimeout, 25000);
         directoryExecutor.execute(() -> {
@@ -605,7 +602,6 @@ public class MainActivity extends Activity {
                 closePhone();
                 openPhone();
                 reconnectingPhone = phoneView;
-                reconnectButton.setEnabled(false);
                 handler.postDelayed(reconnectTimeout, 25000);
             });
         });
@@ -619,40 +615,21 @@ public class MainActivity extends Activity {
         phoneView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         phoneView.bringToFront();
         phoneView.requestFocus();
-        if (reconnectButton == null) {
-            reconnectButton = new Button(this);
-            reconnectButton.setText("Reconectar ramal");
-            reconnectButton.setAllCaps(false);
-            reconnectButton.setOnClickListener(v -> {
-                WebView current = phoneView;
-                new AlertDialog.Builder(this).setMessage("Reconectar o ramal agora? Se houver uma ligação, ela será encerrada.")
-                    .setNegativeButton("Cancelar", null)
-                    .setPositiveButton("Reconectar", (dialog, which) -> reconnectPhone(current)).show();
-            });
-            reconnectButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(35, 53, 80)));
-            reconnectButton.setTextColor(Color.WHITE);
-            reconnectButton.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> reserveReconnectSpace());
-            root.addView(reconnectButton, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
-        }
-        reconnectButton.setVisibility(View.VISIBLE);
-        reconnectButton.bringToFront();
-        reserveReconnectSpace();
         restoreDialerOnResume = false;
         pendingSection = null;
     }
 
-    private void reserveReconnectSpace() {
-        if (phoneView == null || webView != phoneView || reconnectButton == null) return;
-        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) phoneView.getLayoutParams();
-        int height = reconnectButton.getHeight();
-        if (layout.topMargin != height) {
-            layout.topMargin = height;
-            phoneView.setLayoutParams(layout);
-        }
+    private void confirmReconnect() {
+        if (reconnectingPhone != null) return;
+        WebView current = phoneView;
+        new AlertDialog.Builder(this)
+            .setMessage("Reconectar o ramal agora? Se houver uma ligação, ela será encerrada.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Reconectar", (dialog, which) -> reconnectPhone(current))
+            .show();
     }
 
     private void showPortal() {
-        if (reconnectButton != null) reconnectButton.setVisibility(View.GONE);
         if (portalView == null) return;
         clearCallScreen();
         hideMessage();
@@ -696,7 +673,6 @@ public class MainActivity extends Activity {
         if (phoneView == null || !WebphoneForegroundService.canRetain(portalUser, phoneView)) return false;
         stopWebphoneAudio();
         finishReconnect(null);
-        if (reconnectButton != null) reconnectButton.setVisibility(View.GONE);
         WebView retained = phoneView;
         phoneView = null;
         if (webView == retained) {
@@ -744,6 +720,7 @@ public class MainActivity extends Activity {
             if (action == 1 && route == 0) pickPhoneContact();
             else if (action == 2 || (action == 3 && route != 0)) showExtensions(action == 3);
             else if (action == 4) showPortal();
+            else if (action == 5) confirmReconnect();
         } catch (JSONException ignored) {}
     }
 
