@@ -124,7 +124,7 @@
 
   window.renderRh = async (target, painelRh, atalho) => {
     const root = document.createElement("section");
-    root.className = "rh-app";
+    root.className = painelRh ? "rh-app rh-admin-layout" : "rh-app";
     root.addEventListener("error", event => {
       if (event.target instanceof HTMLImageElement && event.target.closest(".rh-avatar")) event.target.remove();
     }, true);
