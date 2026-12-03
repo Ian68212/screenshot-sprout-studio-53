@@ -571,6 +571,7 @@ for (const [resource, config] of Object.entries(catalogWrites)) {
   blingRouter.post("/" + resource, guardBling("bling.cadastros.criar"), wrap(async (req, res) => {
     if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
+    if (resource === "produtos" && req.body?.estoque && !req.blingAccess.permissions["bling.estoque.ver"]) return res.sendStatus(403);
     const payload = config.validate(req.body, true);
     if (!payload) return res.status(400).json({ erro: "Preencha os dados obrigatórios e confira o documento ou código." });
     const identity = config.identity(payload);
@@ -596,6 +597,7 @@ for (const [resource, config] of Object.entries(catalogWrites)) {
     const { id } = req.params;
     if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
+    if (resource === "produtos" && req.body?.estoque && !req.blingAccess.permissions["bling.estoque.ver"]) return res.sendStatus(403);
     const payload = config.validate(req.body);
     if (!isBlingId(id) || !payload) return res.status(400).json({ erro: "Cadastro ou campos inválidos." });
     return lockBlingRecord(resource + "/" + id, () => writeCatalog(req, res, resource + "/" + id, "PATCH", payload, id), res);
@@ -668,6 +670,34 @@ function auditBlingWrite(user, resource, id, operation, fields) {
     [user, resource, id, operation, fields.join(",")]);
 }
 
+for (const [mode, permission] of [["inclusao","bling.cadastros.criar"],["edicao","bling.cadastros.editar"]]) {
+  blingRouter.put("/catalogo/produtos/:id/fornecedor/:supplier/"+mode, guardBling(permission,"bling.estoque.ver"), wrap(async (req,res) => {
+    if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+    const { id, supplier } = req.params;
+    if (![id,supplier].every(value => isBlingId(value) && Number.isSafeInteger(Number(value)))) return res.sendStatus(400);
+    if (mode === "inclusao") {
+      const [audit] = await q("SELECT id FROM rp_bling_write_audit WHERE resource='produtos' AND record_id=? AND user_id=? AND operation='POST' LIMIT 1",[id,req.usuario.id]);
+      if (!audit) return res.sendStatus(403);
+    }
+    const {codigo,precoCusto,precoCompra} = req.body ?? {};
+    if (typeof codigo !== "string" || codigo.length > 100 || [precoCusto,precoCompra].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>999999999))) return res.sendStatus(400);
+    return lockBlingRecord("produto-fornecedor/"+id+"/"+supplier,async () => {
+      const links = await listPayload("produtos/fornecedores?"+new URLSearchParams({idProduto:id,idFornecedor:supplier,limite:"100"}),res);
+      if (!links) return;
+      const link = links.find(row=>String(row.fornecedor?.id)===supplier && String(row.produto?.id)===id);
+      if (!link && links.length===100) return res.status(409).json({erro:"Confira o vínculo na lista de fornecedores."});
+      const fields = { ...(codigo && {codigo}), ...(precoCusto!==undefined && {precoCusto}), ...(precoCompra!==undefined && {precoCompra}) };
+      if (link && !Object.keys(fields).length) return res.json({ok:true});
+      const path = "produtos/fornecedores"+(link?"/"+link.id:"");
+      const payload = link ? fields : {...fields, produto:{id:Number(id)}, fornecedor:{id:Number(supplier)}};
+      const response = await blingRequest(path,{method:link?"PATCH":"POST",body:payload});
+      await response.body?.cancel();
+      if (!response.ok) return res.status(response.status >=500 ? 502 : response.status).json({erro:"O ERP não confirmou o vínculo do fornecedor. Confira os campos e o acesso do aplicativo."});
+      await Promise.allSettled([productSync.invalidate(id,{}),invalidateBlingCache(),auditBlingWrite(req.usuario.id,"produtos/fornecedores",id,link?"PATCH":"POST",Object.keys(payload))]);
+      res.json({ok:true});
+    },res);
+  }));
+}
 blingRouter.put("/catalogo/produtos/:id/lojas/:loja", guardBling("bling.cadastros.editar"), wrap(async (req, res) => {
   if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
   if (!configured()) return res.sendStatus(503);
@@ -1060,5 +1090,6 @@ async function warmProductCatalog() {
 }
 setTimeout(() => warmProductCatalog().catch(() => {}), 1000).unref();
 setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unref();
+
 
 
