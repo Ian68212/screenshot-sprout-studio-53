@@ -104,7 +104,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  const entry = geCustomView = { view, resource, openId };
  try {
    const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-diagramacao-1") : products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-sacola-20261203")
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-tags-20261203")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
@@ -1306,4 +1306,5 @@ async function geCompareFinance(resource, from, to) {
    note.textContent = error.message;
  }
 }
+
 
