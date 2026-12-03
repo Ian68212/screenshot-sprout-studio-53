@@ -1,4 +1,5 @@
 "use strict";
+if (navigator.userAgent.includes("RodrinoxAndroid/")) document.body.classList.add("android-app");
 if(new URLSearchParams(location.search).get("embedded")==="1")document.body.classList.add("embedded");
 const $=id=>document.getElementById(id);
 function fit(){$("stage").style.transform="translate(-50%,-50%) scale("+Math.min(innerWidth/1920,innerHeight/1080)+")"}addEventListener("resize",fit);fit();
