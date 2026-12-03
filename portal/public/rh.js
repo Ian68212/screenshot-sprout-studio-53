@@ -124,7 +124,7 @@
 
   window.renderRh = async (target, painelRh, atalho) => {
     const root = document.createElement("section");
-    root.className = painelRh ? "rh-app rh-admin-layout" : "rh-app";
+    root.className = painelRh ? "rh-app rh-admin-layout" : "rh-app rh-personal-layout";
     root.addEventListener("error", event => {
       if (event.target instanceof HTMLImageElement && event.target.closest(".rh-avatar")) event.target.remove();
     }, true);
@@ -180,7 +180,7 @@
       const action = manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
-        <header class="rh-heading"><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>
+        <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
           <div class="rh-heading-actions">
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
@@ -192,11 +192,11 @@
           ${Object.entries(views).map(([key, label]) => `<button type="button" data-rh-view="${key}" aria-pressed="${key === view}">${label}</button>`).join("")}
         </div>
         <p class="rh-feedback" role="status"></p>
-        ${view === "minhas" ? `<div class="rh-grid">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : "nova"}" data-rh-subject="${key}">${icon(key === "cadastro" ? "documento" : key)}${label}</button>`).join("")}</div>` : ""}
+        ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
+          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : "nova"}" data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
-        <div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+        ${manage ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
     };
 
     function paginacao(next) {
