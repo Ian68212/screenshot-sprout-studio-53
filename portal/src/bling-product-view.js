@@ -9,14 +9,18 @@ const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
 function filters(query = {}) {
   const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1", limite = String(pageSizeMax) } = query;
+  const { categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  if ((categoria && !isBlingId(categoria)) || !["", "positivo", "zero", "negativo"].includes(estoque) ||
+      !["", "sim", "nao"].includes(imagens) || typeof ncm !== "string" || !/^\d{0,8}$/.test(ncm)) return null;
   if (!["1","2","3","4","5"].includes(criterio) || !goods.includes(tipo) || (loja && !isBlingId(loja)) ||
     typeof pesquisa !== "string" || pesquisa.length > 120 || typeof pagina !== "string" || !/^\d{1,3}$/.test(pagina) ||
     Number(pagina) < 1 || typeof limite !== "string" || !/^[1-9]\d?$/.test(limite) || Number(limite) > pageSizeMax || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
-  return { criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
+  return { categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
 }
 
 function productQuery(query) {
   const params = new URLSearchParams({ ...base, criterio: query.criterio, tipo: query.tipo });
+  if (query.categoria) params.set("idCategoria", query.categoria);
   if (query.loja) params.set("idLoja", query.loja);
   if (query.de) params.set("dataInclusaoInicial", query.de);
   if (query.ate) params.set("dataInclusaoFinal", query.ate);
@@ -146,8 +150,8 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     const refresh = req.query.atualizar === "1";
     try {
       const snapshot = await sync?.getCatalog(refresh).catch(() => null);
-      const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.loja && !query.de && !query.ate;
-      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa;
+      const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.categoria && !query.loja && !query.de && !query.ate;
+      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm;
       const catalog = defaultCatalog && snapshot ? { products: snapshot.products, complete: true }
         : await catalogRows(params, refresh, fast);
       const stockAccess = req.blingAccess?.permissions["bling.estoque.ver"] === true;
@@ -161,6 +165,34 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
           for (const product of gtin.products) matching.set(product.id, product);
         }
         products = [...matching.values()];
+      }
+      if (query.estoque) {
+        if (!stockAccess) return res.sendStatus(403);
+        const balances = snapshot?.stock ?? {};
+        if (products.some(row => num(balances[row.id]?.saldoFisicoTotal) === null)) {
+          return res.status(503).json({ erro: "Ainda faltam saldos na sincronização do estoque." });
+        }
+        products = products.filter(row => {
+          const balance = Number(balances[row.id].saldoFisicoTotal);
+          return query.estoque === "positivo" ? balance > 0 : query.estoque === "negativo" ? balance < 0 : balance === 0;
+        });
+      }
+      if (query.ncm || query.imagens) {
+        const filtered = [];
+        for (let offset = 0; offset < products.length; offset += 100) {
+          const batch = products.slice(offset, offset + 100);
+          const details = await sync?.readDetails(batch.map(row => row.id));
+          for (const row of batch) {
+            const detail = details?.[row.id]?.data;
+            if (!detail && (query.ncm || !row.imagem)) {
+              return res.status(503).json({ erro: "As fichas dos produtos ainda estão sincronizando. Tente novamente em instantes." });
+            }
+            if (query.ncm && !String(detail.tributacao?.ncm ?? "").replace(/\D/g, "").startsWith(query.ncm)) continue;
+            if (query.imagens && Boolean(row.imagem || productImages(detail || {}).imagem) !== (query.imagens === "sim")) continue;
+            filtered.push(row);
+          }
+        }
+        products = filtered;
       }
       const totalPages = Math.max(1, Math.ceil(products.length / query.limite));
       const page = Math.min(query.pagina, totalPages);
@@ -221,6 +253,28 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 
+  router.get(prefix + "/:id/lojas", read(async (req, res) => {
+    const id = req.params.id;
+    if (!isBlingId(id)) return res.sendStatus(400);
+    const links = [];
+    const seen = new Set();
+    try {
+      for (let page = 1; ; page++) {
+        const params = new URLSearchParams({ idProduto: id, pagina: String(page), limite: "100" });
+        const rows = await getList("produtos/lojas?" + params);
+        const previous = seen.size;
+        for (const item of rows) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          if (String(item.produto?.id) === id) links.push({ loja: String(item.loja?.id ?? ""), codigo: str(item.codigo), preco: num(item.preco) });
+        }
+        if (rows.length < 100) break;
+        if (previous === seen.size) throw new Error("A consulta repetiu uma página.");
+      }
+      res.json({ data: links });
+    } catch (error) { sendError(res, error); }
+  }));
+
   router.get(prefix + "/:id/fornecedores", guard("bling.estoque.ver", async (req, res) => {
     if (!configured()) return res.sendStatus(503);
     const { id } = req.params;
@@ -240,3 +294,4 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
