@@ -787,9 +787,9 @@ function geMenus() {
      ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços","listasPrecos"]]],
    ],
    Vendas: [
-     ["Gestão", [["Gestão de anúncios","anuncios"],["Loja Virtual"],["Pedidos de venda","vendas"],["Notas fiscais de saída","notas"],["NFC-e","nfce"],["Frente de caixa"],["Importar pedidos manualmente"],["Propostas comerciais","propostas"],["Relatório avançado de vendas"],["Ver relatórios de vendas","relatorioMensal"]]],
-     ["Logística", [["Objetos de postagem"],["Logística reversa"],["Checkout de pedidos"],["Impressão automática de etiquetas"],["Envios integrados","logisticas"]]],
-     ["Serviços", [["Contratos","contratos"],["Ordens de serviço","ordensServico"],["CT-e"],["Notas de serviço","nfse"],["Cobranças"],["Relatórios de serviço"]]],
+     ["Gestão", [["Gestão de anúncios","anuncios"],["Loja Virtual","anuncios","https://bling.com.br/inscricao-bling-loja-virtual"],["Pedidos de venda","vendas"],["Notas fiscais de saída","notas"],["NFC-e","nfce"],["Frente de caixa","vendas","https://bling.com.br/pdv.php"],["Importar pedidos manualmente","vendas","https://bling.com.br/vendas.lojas.virtuais.php"],["Propostas comerciais","propostas"],["Relatório avançado de vendas","relatorioMensal","https://novo.bling.com.br/reports/sales-rocks"],["Ver relatórios de vendas","relatorioMensal"]]],
+     ["Logística", [["Objetos de postagem","logisticas","https://bling.com.br/integracoes.logisticas.php"],["Logística reversa","logisticas","https://bling.com.br/logistica.reversa.php"],["Checkout de pedidos","vendas","https://bling.com.br/vendas.checkout.php"],["Impressão automática de etiquetas","logisticas","https://bling.com.br/preferencias.php#logistica/logistica-correios/logistica-configuracao-impressao-automatica"],["Envios integrados","logisticas"]]],
+     ["Serviços", [["Contratos","contratos"],["Ordens de serviço","ordensServico"],["CT-e","notas","https://bling.com.br/ctes.php"],["Notas de serviço","nfse"],["Cobranças","receber","https://bling.com.br/cobrancas.php"],["Relatórios de serviço","ordensServico","https://bling.com.br/relatorios.php?id=6&nome=Servi%C3%A7os"]]],
    ],
    Estoque: [
      ["Compras", [["Pedidos de compra","compras"],["Notas fiscais de entrada","notasEntrada"],["Fornecedores","fornecedores"],["Sugestão de Compras","estoqueSugestoes"],["Check-in de Recebimentos","estoqueRecebimentos"],["Ver relatórios de compras e estoque","estoqueRelatorios"]]],
@@ -804,7 +804,7 @@ function geMenus() {
      ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"]]],
    ],
  };
- const tile=([label,key,style])=>style?.startsWith("https://bling.com.br/")
+ const tile=([label,key,style])=>(style?.startsWith("https://bling.com.br/") || style?.startsWith("https://novo.bling.com.br/"))
    ? '<a class="ge-tile" style="display:block;text-decoration:none" href="'+style+'" target="_blank" rel="noopener noreferrer" title="Abrir no Bling em nova aba">'+label+'</a>'
    : key
    ? '<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>'
