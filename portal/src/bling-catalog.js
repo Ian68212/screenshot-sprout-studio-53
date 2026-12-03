@@ -114,7 +114,14 @@ export function productPayload(body, create = false) {
   const entries = Object.entries(body);
   if (!entries.length) return null;
   for (const [key, value] of entries) {
-    if (key === "categoria") {
+    if (key === "dimensoes") {
+      if (!value || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length) return null;
+      for (const [name, size] of Object.entries(value)) {
+        if (name === "unidadeMedida" ? ![0, 1, 2].includes(size) :
+            !["largura", "altura", "profundidade"].includes(name) || !Number.isFinite(size) || size < 0 || size > 999999999) return null;
+      }
+      payload.dimensoes = { ...value };
+    } else if (key === "categoria") {
       if (create || !value || !Number.isSafeInteger(value.id) || value.id <= 0 || Object.keys(value).length !== 1) return null;
       payload.categoria = { id: value.id };
     } else if (productNumbers.has(key)) {
@@ -138,3 +145,4 @@ export function productPayload(body, create = false) {
   if (!payload.nome || !/^[0-9A-Za-z_.\/-]+$/.test(payload.codigo ?? "") || !["P", "S"].includes(payload.tipo)) return null;
   return { ...payload, formato: "S", situacao: payload.situacao ?? "A" };
 }
+
