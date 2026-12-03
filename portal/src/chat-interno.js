@@ -105,7 +105,8 @@ router.post("/moderacao/abrir",chatAdmin,rateLimit({windowMs:900000,max:8,keyGen
  await q("CREATE TABLE IF NOT EXISTS pp_chaves (usuario BIGINT PRIMARY KEY, senha CHAR(60) NOT NULL)");
  const [cred]=await q("SELECT senha FROM pp_chaves WHERE usuario=?",[req.usuario.id]);
  const senha=req.body?.senha;
- if(!cred||!senhaValida(senha)||!await bcrypt.compare(senha,cred.senha))return res.status(403).json({erro:"Senha inválida ou acesso ainda não liberado."});
+ if(!cred)return res.status(403).json({erro:"Acesso ainda não liberado. Configure sua senha em Projetos e Patentes."});
+ if(!senhaValida(senha)||!await bcrypt.compare(senha,cred.senha))return res.status(403).json({erro:"Senha incorreta. Tente novamente."});
  const token=crypto.randomBytes(32).toString("hex");
  for(const [key,v] of moderationTokens)if(v.expira<=Date.now()||String(v.id)===String(req.usuario.id)&&v.session===moderationSession(req))moderationTokens.delete(key);
  await auditar(req.usuario.id,"chat_moderacao_abertura","Acesso autorizado",req.ip);
