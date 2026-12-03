@@ -140,8 +140,10 @@ document.addEventListener("keydown", event => {
 window.addEventListener("hashchange", openPortalModule);
 openPortalModule();
 function configureAdminMenu(user) {
-  if (user.perfil !== "admin") return;
   const menu = $("portalAdminMenu");
+  if(user.perfil !== "admin"){
+    fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{if(!p?.botoes?.["admin.pessoas"])return;for(const a of menu.querySelectorAll("a"))a.hidden=a.dataset.menuPermissao!=="admin.pessoas";const a=menu.querySelector('[data-menu-permissao="admin.pessoas"]');a.href="/colaborador/colaboradores-delegados.html";menu.hidden=false;}).catch(console.warn);return;
+  }
   const environment = location.pathname.includes("/homologacao/") ? "homologacao" : "oficial";
   for (const link of menu.querySelectorAll("[data-admin-destino]")) {
     link.href = "/colaborador/painel/" + environment + "/" + link.dataset.adminDestino;
