@@ -66,6 +66,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   const balance = select([["", "Todos"], ["positivo", "Positivo"], ["zero", "Zerado"], ["negativo", "Negativo"]]);
   const images = select([["", "Todas"], ["sim", "Com imagem"], ["nao", "Sem imagem"]]);
   const lot = element("input", null, { type: "search", maxLength: 100, placeholder: "Código do lote" });
+  const tags = select([["", "Todos"], ["-", "Sem Tag"]]);
   const categoryFilter = select([["", "Todas"]]);
   const classification = select([["", "Todas"], ["00", "Mercadoria para Revenda"], ["01", "Matéria-Prima"],
     ["02", "Embalagem"], ["03", "Produto em Processo"], ["04", "Produto Acabado"], ["05", "Subproduto"],
@@ -84,7 +85,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   if (can("estoque.ver")) filterFields.append(label("Estoque", balance));
   filterFields.append(label("Imagens", images));
   if (can("estoque.ver")) filterFields.append(label("Lote", lot));
-  filterFields.append(label("Categoria", categoryFilter), label("NCM", hasNcm), ncm, label("Classificação", classification), label("Tipo", type), label("Incluído de", start),
+  filterFields.append(label("Tags do portal", tags), label("Categoria", categoryFilter), label("NCM", hasNcm), ncm, label("Classificação", classification), label("Tipo", type), label("Incluído de", start),
     label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
   filters.append(icon(element("summary"), "Filtros", "▼"), filterFields);
   const chips = element("div", null, { className: "ge-products-chips" });
@@ -93,7 +94,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     stores.value = search.value = start.value = end.value = "";
     criteria.value = "1";
     type.value = "T";
-    classification.value = hasNcm.value = "";
+    tags.value = classification.value = hasNcm.value = "";
     ncm.hidden = true;
     lot.value = balance.value = images.value = categoryFilter.value = ncm.value = "";
     apply();
@@ -213,6 +214,35 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
   const exportStructure = button("Exportar dados de estrutura para planilha", () => exportCatalog(true));
   const exportLinks = button("Exportar planilha de produtos selecionados para vínculo multiloja", exportStoreLinks);
   more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportStructure, exportLinks, exportSelected);
+  const tagSelected = button("Incluir tags para selecionados", () => {
+    const ids = [...selected.keys()];
+    const modal = dialog("Incluir tag do portal");
+    const field = element("input", null, { required: true, maxLength: 64 });
+    const save = element("button", "Aplicar aos selecionados", { type: "submit" });
+    const form = element("form");
+    form.append(label("Nome da tag", field), save);
+    modal.body.append(form);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        await request(endpoint + "/tags", { method: "POST", body: { ids, tag: field.value.trim() } });
+        modal.dialog.close();
+        await loadTags();
+        apply();
+      } catch (error) { modal.note.textContent = error.message; }
+      finally { save.disabled = false; }
+    };
+  });
+  if (can("cadastros.editar")) more.append(element("h5", "Edição"), tagSelected);
+  async function loadTags() {
+    const { data } = await request(endpoint + "/tags");
+    const previous = tags.value;
+    tags.replaceChildren(new Option("Todos", ""), new Option("Sem Tag", "-"));
+    for (const tag of data) tags.add(new Option(tag, "+" + tag));
+    tags.value = previous;
+  }
+  loadTags().catch(error => { tags.title = error.message; });
   const quantity = element("strong", "—");
   const selection = element("small");
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
@@ -287,6 +317,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     selectAll.disabled = loading || !rows.length;
     exportSelected.disabled = printSelected.disabled = !selected.size;
     exportLinks.disabled = !selected.size || selected.size > 200;
+    tagSelected.disabled = loading || !selected.size || selected.size > 200;
     categorySelected.disabled = loading || !selected.size || selected.size > 25 || [...selected.values()].some(row => row.situacao === "E");
     selection.textContent = selected.size ? selected.size + " selecionado(s)" : "";
     previous.disabled = loading || page <= 1;
@@ -775,7 +806,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
 
-    params = new URLSearchParams({ classificacao: classification.value, presencaNcm: hasNcm.value, lote: lot.value.trim(), estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
+    params = new URLSearchParams({ tag: tags.value, classificacao: classification.value, presencaNcm: hasNcm.value, lote: lot.value.trim(), estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
     load();
   }
   form.onsubmit = event => { event.preventDefault(); apply(); };
@@ -805,6 +836,7 @@ export function mountProducts(root, { request, can, dialog, createSale }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
 
