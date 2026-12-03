@@ -52,7 +52,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String PORTAL_URL = "https://rodrinoxpro.com.br/colaborador/";
-    private static final String PORTAL_DIALER_PATH = "/colaborador/api/telefonia/discador";
+    static final String PORTAL_DIALER_PATH = "/colaborador/api/telefonia/discador";
     private static final String WEBPHONE_HOST = "suite.uservoz.com.br";
     private static final String WEBPHONE_PATH = "/suite/softphone_web.php";
     private static final String WEBPHONE_SCRIPT_PATH = "/suite/js/softphone/softphone_web.js";
@@ -703,6 +703,15 @@ public class MainActivity extends Activity {
             JSONObject status = new JSONObject(state);
             if (phoneView != null && reconnectingPhone == phoneView && status.optBoolean("registered")
                 && reconnectingPhone != checkingPreviousPhone) finishReconnect("Ramal reconectado.");
+            WebView observed = phoneView;
+            if (observed != null && reconnectingPhone == null) {
+                WebphoneForegroundService.checkRecovery(observed, status, directoryExecutor,
+                    () -> !isDestroyed() && phoneView == observed && reconnectingPhone == null && portalUser > 0,
+                    () -> {
+                        openingWebphone = true;
+                        observed.loadUrl(PortalRequest.ORIGIN + PORTAL_DIALER_PATH);
+                    });
+            }
             int route = status.optInt("route");
             phoneAudioRoute = route >= 0 && route <= 2 ? route : 0;
             webphoneAudio.select(phoneAudioRoute);
