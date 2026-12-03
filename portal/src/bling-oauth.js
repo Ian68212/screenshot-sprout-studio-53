@@ -1151,3 +1151,76 @@ blingRouter.post("/estoque/checkin/:id",guardBling("bling.estoque.ver",blingReso
   if(!result.affectedRows)return res.status(409).json({erro:"Esta nota já tem conferência registrada no portal."});
   res.json({ok:true});
 }));
+
+
+const productionRead = guardBling("bling.estoque.ver");
+const productionWrite = guardBling("bling.estoque.ver","bling.estoque.gerirProducao");
+blingRouter.get("/producao/situacoes",productionRead,wrap(async (_req,res)=>{
+  const modules=await listPayload("situacoes/modulos",res);
+  if (!modules) return;
+  const mod=modules.find(m=>/produ[cç][aã]o/i.test([m.nome,m.descricao].join(" ")));
+  if (!isBlingId(mod?.id)) return res.status(502).json({erro:"O ERP não retornou o módulo de produção."});
+  const data=await listPayload("situacoes/modulos/"+mod.id,res);
+  if(data) res.json({data});
+}));
+blingRouter.get("/producao/produtos",productionRead,wrap(async(req,res)=>{
+  const nome=String(req.query.nome??"").trim();
+  if(nome.length<2||nome.length>120)return res.sendStatus(400);
+  const rows=await listPayload("produtos?"+new URLSearchParams({nome,tipo:"E",criterio:"2",limite:"100"}),res);
+  if(rows)res.json({data:rows.map(({id,nome,codigo})=>({id,nome,codigo}))});
+}));
+blingRouter.post("/producao/operacoes",productionWrite,wrap(async(req,res)=>{
+  if(req.get("origin")!=="https://rodrinoxpro.com.br"||!req.is("application/json"))return res.sendStatus(403);
+  if(!configured())return res.sendStatus(503);
+  const b=req.body??{},positive=n=>Number.isSafeInteger(n)&&n>0;
+  if(!/^[a-f0-9-]{36}$/.test(b.ticket)||!["criar","situacao","excluir"].includes(b.acao))return res.sendStatus(400);
+  const create=b.acao==="criar",remove=b.acao==="excluir";
+  if((!create&&!positive(b.id))||(!remove&&!positive(b.situacao)))return res.sendStatus(400);
+  let payload,method,path="ordens-producao";
+  if(create){
+    if(![b.numero,b.produto,b.origem,b.destino].every(positive)||!Number.isFinite(b.quantidade)||b.quantidade<=0||
+      [b.inicio,b.fim].some(v=>v&&!isBlingDate(v))||(b.inicio&&b.fim&&b.fim<b.inicio))return res.sendStatus(400);
+    method="POST";
+    payload={numero:b.numero,deposito:{idOrigem:b.origem,idDestino:b.destino},situacao:{id:b.situacao},itens:[{produto:{id:b.produto},quantidade:b.quantidade}],
+      ...(b.inicio&&{dataPrevisaoInicio:b.inicio}),...(b.fim&&{dataPrevisaoFinal:b.fim}),responsavel:String(b.responsavel??"").slice(0,120),observacoes:String(b.obs??"").slice(0,5000)};
+  }else{
+    path+="/"+b.id;
+    if(remove)method="DELETE";
+    else{
+      if(b.quantidade!=null&&(!Number.isFinite(b.quantidade)||b.quantidade<=0))return res.sendStatus(400);
+      method="PUT";path+="/situacoes";payload={idSituacao:b.situacao,observacoes:String(b.obs??"").slice(0,5000),...(b.quantidade!=null&&{quantidade:b.quantidade})};
+    }
+  }
+  await q("CREATE TABLE IF NOT EXISTS rp_production_requests (ticket CHAR(36) PRIMARY KEY, author BIGINT NOT NULL, op_id VARCHAR(20), action_name VARCHAR(16), result_id VARCHAR(20), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+  const saved=await q("INSERT IGNORE INTO rp_production_requests(ticket,author,op_id,action_name) VALUES(?,?,?,?)",[b.ticket,req.usuario.id,b.id??null,b.acao]);
+  if(!saved.affectedRows){
+    const [old]=await q("SELECT result_id FROM rp_production_requests WHERE ticket=? AND author=?",[b.ticket,req.usuario.id]);
+    return old?.result_id?res.json({ok:true,id:old.result_id}):res.status(409).json({erro:"Resultado pendente. Confira a listagem antes de repetir."});
+  }
+  const response=await blingRequest(path,{method,...(payload&&{body:payload})});
+  if(!response.ok){
+    const detail=await response.json().catch(()=>null);
+    if([400,403,404,422,429].includes(response.status))await q("DELETE FROM rp_production_requests WHERE ticket=?",[b.ticket]);
+    const fields=detail?.error?.fields;
+    return res.status(response.status>=500?502:response.status).json({erro:Array.isArray(fields)&&fields.length?fields.map(f=>f.msg||f.message).filter(Boolean).join(" · "):"O ERP não confirmou a operação. Confira os campos e o escopo de ordens de produção."});
+  }
+  const data=(await response.json().catch(()=>null))?.data;
+  const id=String(data?.id??b.id??"");
+  await q("UPDATE rp_production_requests SET result_id=? WHERE ticket=?",[id||"confirmada",b.ticket]);
+  await Promise.allSettled([invalidateBlingCache(),auditBlingWrite(req.usuario.id,"ordens-producao",id,method,Object.keys(payload??{}))]);
+  res.json({ok:true,id});
+}));
+blingRouter.get("/producao/produtos/:id/foto",guardBling("bling.estoque.ver","bling.cadastros.ver"),wrap(async(req,res)=>{
+  if(!isBlingId(req.params.id))return res.sendStatus(400);
+  const response=await blingRequest("produtos/"+req.params.id);
+  if(!response.ok){await response.body?.cancel();return res.sendStatus(response.status);}
+  const {data}=await response.json(), imgs=data?.midia?.imagens??{};
+  const urls=[...(imgs.internas??[]).flatMap(x=>[x.linkMiniatura,x.link]),...(imgs.externas??[]).map(x=>x.link),data?.imagemURL];
+  res.json({urls:[...new Set(urls.filter(x=>typeof x==="string"&&x.startsWith("https://")))]});
+}));
+blingRouter.get("/producao/produtos/:id/composicao",guardBling("bling.estoque.ver","bling.cadastros.ver"),wrap(async(req,res)=>{
+  if(!isBlingId(req.params.id))return res.sendStatus(400);
+  const response=await blingRequest("produtos/estruturas/"+req.params.id);
+  if(!response.ok){await response.body?.cancel();return res.sendStatus(response.status);}
+  const {data}=await response.json();res.json({data:data?.componentes??data?.estrutura?.componentes??[]});
+}));
