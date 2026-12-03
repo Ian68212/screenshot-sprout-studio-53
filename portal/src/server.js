@@ -1,4 +1,4 @@
-import { requireModule as delegatedModule } from "./module-access.js";
+import { moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
 import { alterarCorporativa } from "./senha-corporativa.js";
 import { ErroCaixa } from "./hostinger-mail-api.js";
 import centralPedidosRouter from "./central-pedidos.js";
@@ -188,7 +188,7 @@ r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
   if (req.path === "/email-corporativo.html" && !await podeAcessarEmail(req.usuario)) return res.sendStatus(403);
-  if (req.baseUrl.endsWith("/painel/oficial") && req.usuario.perfil !== "admin")
+  if (req.baseUrl.endsWith("/painel/oficial") && req.usuario.perfil !== "admin" && await delegatedLevel(req.usuario,"admin.pessoas")==="none")
     return res.status(403).type("text/plain").send("Acesso restrito a administradores da Rodrinox Pro.");
   next();
 }));
@@ -219,7 +219,7 @@ r.use("/painel/homologacao", wrap(async (req, res, next) => {
   await new Promise((resolve, reject) => carregarUsuario(req, res, (err) => err ? reject(err) : resolve()));
   res.setHeader("Cache-Control", "no-store");
   if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
-  if (req.usuario.perfil !== "admin") return res.status(403).type("text/plain").send("Acesso restrito a administradores da Rodrinox Pro.");
+  if (req.usuario.perfil !== "admin" && await delegatedLevel(req.usuario,"admin.pessoas")==="none") return res.status(403).type("text/plain").send("Acesso restrito a administradores da Rodrinox Pro.");
   next();
 }));
 
@@ -986,7 +986,7 @@ r.get("/api/admin/candidaturas/:id/curriculo", exigir("admin.usuarios"), wrap(as
 }));
 
 // ---------- Administração ----------
-r.get("/api/admin/estrutura", exigir("admin.estrutura"), wrap(async (_req, res) => {
+r.get("/api/admin/estrutura", exigir("painel"), delegatedModule("admin.pessoas"), wrap(async (_req, res) => {
   res.json({ setores: await q("SELECT * FROM setores ORDER BY nome"), cargos: await q("SELECT * FROM cargos ORDER BY nome"), perfis: PERFIS });
 }));
 for (const tabela of ["setores", "cargos"]) {
@@ -1018,7 +1018,7 @@ for (const tabela of ["setores", "cargos"]) {
   }));
 }
 
-r.get("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (_req, res) => {
+r.get("/api/admin/usuarios", exigir("painel"), delegatedModule("admin.pessoas"), wrap(async (_req, res) => {
   await ensureProfilePhotoSchema();
   await ensureAuthSchema();
   res.json(await q(`SELECT u.id, u.nome, u.email, u.username, u.foto_url, u.perfil, u.ativo, u.setor_id, u.cargo_id, s.nome setor, c.nome cargo
