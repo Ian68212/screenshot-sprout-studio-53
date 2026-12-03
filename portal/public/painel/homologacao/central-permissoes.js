@@ -20,12 +20,14 @@ function paint(){
  area.innerHTML='<div class="mp-always">⌂ Início <span>Sempre visível</span></div>'+state.botoes.map(key=>{
  const isAdmin=key.startsWith("admin.");
  const operational=key.startsWith("bling.") || key === "rh.gerenciar";
+ if(isAdmin&&!adminTarget&&scope==="usuario"&&["admin.pessoas","admin.organograma","admin.candidaturas"].includes(key))return '<div class="mp-item"><span>'+esc(labels[key])+'</span><button type="button" data-delegated-level>Configurar nível individual</button></div>';
  if(isAdmin&&!adminTarget)return '<div class="mp-item mp-locked"><span>'+esc(state.rotulos?.[key]||labels[key]||key)+'</span><span class="mp-lock">🔒 Exclusivo de administradores</span></div>';
  if(key==="admin.permissoes")return '<div class="mp-item mp-locked"><span>Permissões de Acesso</span><span class="mp-lock">Sempre visível ao administrador</span></div>';
  const found=state.regras.find(r=>r.escopo===scope&&r.alvo===target&&r.botao===key);
  const value=found?(Number(found.permitido)?"sim":"nao"):"herdar";
  return '<label class="mp-item"><span>'+esc(state.rotulos?.[key]||labels[key]||key)+'</span><select data-menu-key="'+esc(key)+'"><option value="herdar" '+(value==="herdar"?"selected":"")+'> '+inherited+' </option><option value="sim" '+(value==="sim"?"selected":"")+'>' + (operational?"Permitir":"Mostrar") + '</option><option value="nao" '+(value==="nao"?"selected":"")+'>' + (operational?"Negar":"Ocultar") + '</option></select></label>';
  }).join("");
+ area.querySelectorAll("[data-delegated-level]").forEach(b=>b.onclick=()=>openModuleLevels());
 }
 async function save(){
  const escopo=document.getElementById("mp-scope").value,alvo=document.getElementById("mp-target").value,status=document.getElementById("mp-status");
