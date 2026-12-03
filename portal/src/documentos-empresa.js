@@ -13,6 +13,8 @@ async function schema(){
  await q("CREATE TABLE IF NOT EXISTS rp_empresa_versions (id BIGINT AUTO_INCREMENT PRIMARY KEY,doc_id BIGINT NOT NULL,drive_id VARCHAR(200) NOT NULL,filename VARCHAR(200) NOT NULL,mime VARCHAR(150),size BIGINT,actor BIGINT,created_at DATETIME DEFAULT CURRENT_TIMESTAMP,INDEX(doc_id))");
  await q("CREATE TABLE IF NOT EXISTS rp_empresa_acl (user_id BIGINT PRIMARY KEY,level ENUM('read','write') NOT NULL)");
  await q("CREATE TABLE IF NOT EXISTS rp_empresa_favorites (user_id BIGINT,doc_id BIGINT,PRIMARY KEY(user_id,doc_id))");
+ await q("CREATE TABLE IF NOT EXISTS rp_empresa_setup (id INT PRIMARY KEY)");
+ await transaction(async x=>{const marker=await x("INSERT IGNORE INTO rp_empresa_setup(id) VALUES (1)");if(!marker.affectedRows)return;for(const n of ["CNPJ e Cadastro","Contrato Social","Endereço e Imóveis","IPTU e Tributos","Certificados Digitais","Licenças e Autorizações","Alvarás","Documentos Contábeis","Outros"])await x("INSERT INTO rp_empresa_folders(name,parent_id) SELECT ?,NULL WHERE NOT EXISTS (SELECT 1 FROM rp_empresa_folders WHERE parent_id IS NULL AND name=?)",[n,n]);});
 }
 r.use(exigir("painel"),wrap(async(req,res,next)=>{
  res.set("Cache-Control","private,no-store");
