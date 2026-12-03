@@ -20,6 +20,19 @@ jobs:
           }
           & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Instalar com o executável anterior bloqueado
+        shell: pwsh
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Rodrinox/AmbienteVirtual'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          $lock = [IO.File]::Open("$app/Ambiente.exe",'Create','ReadWrite','None')
+          try {
+            cmd /c pacote\Instalar.cmd
+            if ($LASTEXITCODE -ne 0) { throw 'Instalador falhou' }
+            $exe = (Get-Item 'HKCU:\Software\Classes\rodrinox-ambiente\shell\open\command').GetValue('').Trim('"')
+            if (!(Test-Path $exe) -or $exe -notlike "*\versoes\*") { throw 'Atalho inválido' }
+            Get-Process Ambiente -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process -Force
+          } finally { $lock.Dispose() }
       - name: Abrir dois perfis independentes e verificar as janelas incorporadas
         shell: pwsh
         run: |
