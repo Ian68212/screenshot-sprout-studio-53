@@ -1,0 +1,20 @@
+name: Validar documentos empresariais
+on:
+  push:
+    branches: ['homologacao/documentos-empresa']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check portal/src/documentos-empresa.js
+          node --check portal/src/server.js
+          node --check portal/public/documentos-empresa.js
+          node --check portal/public/homologacao/homologacao.js
