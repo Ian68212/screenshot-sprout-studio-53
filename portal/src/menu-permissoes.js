@@ -108,6 +108,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
   botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
+ botoes["admin.pessoas"]=(await moduleLevel(req.usuario,"admin.pessoas"))!=="none" && (req.usuario.perfil!=="admin" || botoes["admin.pessoas"]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
  res.set("Cache-Control","no-store").json({ inicio:true, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
