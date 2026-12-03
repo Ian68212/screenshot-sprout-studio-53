@@ -46,7 +46,9 @@ async function schema(){if(!schemaReady)schemaReady=(async()=>{
  }
  })().catch(e=>{schemaReady=null;throw e});return schemaReady}
 
-export async function salvarSenhaDaCaixaDoLogin(usuario, senha) {
+export async function prepararCredenciais() { key(); await schema(); }
+
+export async function salvarSenhaDaCaixaDoLogin(usuario, senha, verificar = false) {
   if (!emailRx.test(usuario.email)) return;
   const { data, iv, tag } = encrypt(senha);
   await schema();
@@ -58,6 +60,16 @@ export async function salvarSenhaDaCaixaDoLogin(usuario, senha) {
       cred_iv=IF(email_caixas.tipo='individual' AND email_caixas.usuario_dono_id=VALUES(usuario_dono_id) AND email_caixas.ativo=1, VALUES(cred_iv), email_caixas.cred_iv),
       cred_tag=IF(email_caixas.tipo='individual' AND email_caixas.usuario_dono_id=VALUES(usuario_dono_id) AND email_caixas.ativo=1, VALUES(cred_tag), email_caixas.cred_tag)`,
     [data, iv, tag, usuario.id, usuario.email, usuario.auth_revision]);
+  if (verificar) {
+    const [box] = await q("SELECT id FROM email_caixas WHERE usuario_dono_id=? AND endereco=? AND tipo='individual' AND ativo=1 AND cred_tag=?", [usuario.id, usuario.email, tag]);
+    if (!box) throw new Error("Reconexão pendente");
+    const idle = idleImap.get(String(box.id));
+    if (idle) {
+      idleImap.delete(String(box.id));
+      clearTimeout(idle.timer);
+      idle.client.close();
+    }
+  }
 }
 
 async function garantirCaixaIndividual(usuario) {

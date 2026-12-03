@@ -1,0 +1,21 @@
+name: Homologação da troca de senha
+on:
+  push:
+    branches: [integracao/senha-hostinger]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  senha:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node --check src/server.js && node --check public/profile-photo.js
+      - run: node --test test/hostinger-mail-api.test.js test/senha-corporativa.test.js

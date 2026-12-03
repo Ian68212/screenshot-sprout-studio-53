@@ -38,3 +38,9 @@
 .side #sidebarAttendance :is(a,button),
 .side #menu :is(a,button) { font-family:var(--portal-sidebar-font); letter-spacing:normal; }
 .side #menu :is(a,button) { font-size:12.5px; line-height:1.3; }
+
+.rp-password-dialog { width:min(420px,92vw); max-height:90dvh; overflow:auto; border:1px solid #385678; border-radius:16px; color:#102c4b; }
+.rp-password-dialog form,.rp-password-dialog label {display:grid;gap:.45rem}
+.rp-password-dialog .senha-campos {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem;align-items:end}
+.rp-password-dialog input {width:100%;min-width:0;box-sizing:border-box}
+.rp-password-dialog .senha-foto {border-radius:50%;object-fit:cover}
