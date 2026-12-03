@@ -13,6 +13,7 @@
       <button type="button" class="rp-menu" aria-label="Mais opções" aria-expanded="false" aria-controls="rp-dialer-menu">⋮</button>
       <div id="rp-dialer-menu" hidden>
         <button type="button" class="rp-directory">Ramais</button>
+        <button type="button" class="rp-reconnect">Reconectar ramal</button>
       </div>
     </header>
     <div class="rp-line">
@@ -211,6 +212,10 @@
   pick("directory").addEventListener("click", () => {
     showMenu(false);
     nextAction = 2;
+  });
+  pick("reconnect").addEventListener("click", () => {
+    showMenu(false);
+    nextAction = 5;
   });
   pick("transfer").addEventListener("click", () => {
     const { phone, active } = readState();
