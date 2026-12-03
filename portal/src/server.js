@@ -1,3 +1,5 @@
+import { alterarCorporativa } from "./senha-corporativa.js";
+import { ErroCaixa } from "./hostinger-mail-api.js";
 import centralPedidosRouter from "./central-pedidos.js";
 import { colaboradoresAtivos } from "./colaboradores-diretorio.js";
 import { iniciarPedidosWorker } from "./central-pedidos-import.js";
@@ -363,7 +365,23 @@ r.post("/api/logout", wrap(async (req, res) => {
 }));
 
 r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
-  if (req.usuario.email) return res.status(403).json({ erro: "Altere a senha de sua caixa postal na Hostinger." });
+  const body = req.body || {};
+  if (Object.keys(body).some(k => !["atual","nova","confirmacao","chaveDispositivo"].includes(k)))
+    return res.status(400).json({erro:"Solicitação inválida."});
+  if ((req.usuario.email || "confirmacao" in body) && body.confirmacao !== body.nova)
+    return res.status(400).json({erro:"A nova senha e a confirmação precisam ser iguais."});
+  if (req.usuario.email) {
+    if (!req.secure || typeof body.atual !== "string" || !body.atual || body.atual.length > 1024)
+      return res.status(400).json({erro:"Solicitação inválida."});
+    try {
+      const resultado = await alterarCorporativa(req.usuario,req.cookies[COOKIE],body.atual,body.nova,req.ip);
+      res.clearCookie(COOKIE,{path:BASE});
+      return res.status(resultado.pendente ? 202 : 200).json(resultado);
+    } catch(e) {
+      if (e instanceof ErroCaixa) return res.status(e.status).json({erro:e.message});
+      throw e;
+    }
+  }
   const { atual, nova } = req.body || {};
   if (typeof atual !== "string" || !atual || Buffer.byteLength(atual) > 72 || !senhaValida(nova))
     return res.status(400).json({ erro: mensagemSenha });

@@ -105,8 +105,63 @@ rhMenu.onclick = () => {
 };
 let user=null,photo="";
 function paint(){const full=user?.nome||"Meu perfil",first=full.trim().split(/\s+/)[0]||"Meu perfil",initials=full.split(" ").slice(0,2).map(v=>v[0]||"").join("").toUpperCase();avatar.replaceChildren();menuAvatar.replaceChildren();if(photo){const img=document.createElement("img");img.src=photo;img.alt="";img.onerror=()=>{avatar.textContent=initials;menuAvatar.textContent=initials};avatar.append(img);const img2=document.createElement("img");img2.src=photo;img2.alt="";menuAvatar.append(img2);preview.src=photo}else{avatar.textContent=initials;menuAvatar.textContent=initials;preview.removeAttribute("src")}name.textContent=first;const role=user?.cargo|| (user?.perfil==="admin"?"Administrador":"Colaborador");const identity=document.createElement("span");identity.className="rp-sst-identity";const strong=document.createElement("strong");strong.textContent=full;const small=document.createElement("small");small.textContent=role;identity.append(strong,small);root.querySelector(".rp-sst-identity")?.remove();name.after(identity);menuName.textContent=full;menuRole.textContent=role;}
+const senhaDialog = document.createElement("dialog");
+senhaDialog.className = "rp-dialog rp-password-dialog";
+senhaDialog.setAttribute("aria-label", "Alterar senha de acesso");
+senhaDialog.innerHTML = `<form><h2>Alterar senha de acesso</h2><img class="senha-foto" width="48" height="48" alt=""><strong class="senha-nome"></strong><small class="senha-conta"></small><p class="senha-escopo"></p><small class="senha-regras"></small><div class="senha-campos"></div><label>Segurança da nova senha <meter min="0" max="4" value="0"></meter></label><p role="status"></p><button type="submit" class="rp-save">Atualizar senha</button><button type="button" class="rp-cancel">Cancelar</button></form>`;
+root.append(senhaDialog);
+const senhaForm = senhaDialog.querySelector("form");
+for (const [name,title] of [["atual","Senha atual"],["nova","Nova senha"],["confirmacao","Confirmação da nova senha"]]) {
+  const label=document.createElement("label"),input=document.createElement("input"),button=document.createElement("button");
+  label.textContent=title;
+  input.name=name; input.type="password"; input.required=true;
+  input.autocomplete=name==="atual"?"current-password":"new-password";
+  button.type="button"; button.textContent="Mostrar"; button.setAttribute("aria-label","Mostrar "+title);
+  button.onclick=()=>{input.type=input.type==="password"?"text":"password";button.textContent=input.type==="text"?"Ocultar":"Mostrar";button.setAttribute("aria-label",button.textContent+" "+title);};
+  label.append(input);senhaDialog.querySelector(".senha-campos").append(label,button);
+}
+const feedbackSenha=senhaDialog.querySelector('[role="status"]');
+const salvarSenha=senhaForm.querySelector('[type="submit"]');
+let enviandoSenha=false, entrarNovamente=false;
+senhaForm.elements.nova.oninput=()=>{
+  const v=senhaForm.elements.nova.value;
+  senhaForm.querySelector("meter").value=v.length<12?0:[/[A-Z]/,/[a-z]/,/\d/,/[^\w\s]/].filter(rx=>rx.test(v)).length;
+};
+root.querySelector(".rp-change-password").onclick=e=>{
+  e.preventDefault(); if(!user)return;
+  root.querySelector(".rp-menu").hidden=true;
+  senhaForm.reset(); senhaForm.querySelector("meter").value=0;
+  for(const input of senhaForm.querySelectorAll("input")) {input.type="password";const b=input.parentElement.nextElementSibling;b.textContent="Mostrar";b.setAttribute("aria-label","Mostrar "+input.parentElement.textContent);}
+  feedbackSenha.textContent="";salvarSenha.disabled=false;entrarNovamente=false;
+  senhaForm.querySelector(".rp-cancel").textContent="Cancelar";
+  senhaForm.querySelector(".senha-nome").textContent=user.nome;
+  senhaForm.querySelector(".senha-conta").textContent=user.email||user.username;
+  const foto=senhaForm.querySelector(".senha-foto");foto.hidden=!user.foto_url;if(user.foto_url)foto.src=user.foto_url;
+  senhaForm.querySelector(".senha-regras").textContent=user.email?"Use de 12 a 50 caracteres, com maiúscula, minúscula, número e símbolo. Evite senhas comuns.":"Use pelo menos 12 caracteres e até 72 bytes.";
+  senhaForm.querySelector(".senha-escopo").textContent=user.email?"A alteração será aplicada ao seu acesso ao portal, aplicativo e e-mail corporativo.":"A alteração será aplicada ao seu acesso ao portal e aplicativo Rodrinoxpro.";
+  senhaDialog.showModal();
+};
+senhaDialog.oncancel=e=>{if(enviandoSenha)e.preventDefault();};
+senhaDialog.onclose=()=>{senhaForm.reset();if(entrarNovamente)location.assign("/colaborador/");};
+senhaForm.querySelector(".rp-cancel").onclick=()=>{if(!enviandoSenha)senhaDialog.close();};
+senhaForm.onsubmit=async e=>{
+  e.preventDefault();if(enviandoSenha||salvarSenha.disabled)return;
+  const body=Object.fromEntries(new FormData(senhaForm));
+  if(body.nova!==body.confirmacao){feedbackSenha.textContent="A nova senha e a confirmação precisam ser iguais.";return;}
+  body.chaveDispositivo=window.rpAndroidDeviceKey;
+  enviandoSenha=true;salvarSenha.disabled=true;feedbackSenha.textContent="Atualizando senha…";
+  try {
+    const res=await fetch("/colaborador/api/senha",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.erro||"Não foi possível confirmar a alteração.");
+    senhaForm.reset();entrarNovamente=!!user.email;
+    feedbackSenha.textContent=data.mensagem||"Sua senha foi atualizada com sucesso.";
+    senhaForm.querySelector(".rp-cancel").textContent=entrarNovamente?"Entrar novamente":"Concluir";
+  }catch(error){feedbackSenha.textContent=error instanceof TypeError?"A conexão foi interrompida. Verifique seu acesso antes de tentar novamente.":error.message;salvarSenha.disabled=false;}
+  finally{enviandoSenha=false;}
+};
 async function load(){try{const r=await fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"});if(!r.ok){root.hidden=true;return}root.hidden=false;user=await r.json();if(user.senha_provisoria){location.replace("/colaborador/");return;}
-root.querySelector(".rp-change-password").style.display=user.email?"none":"";
+root.querySelector(".rp-change-password").style.display="";
 photo=user.foto_url?user.foto_url+"?v="+Date.now():"";paint();
 const acesso = user.email ? await fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store"}) : null;
 emailAutorizado = Boolean(acesso?.ok && (await acesso.json()).botoes?.["link.email"]);
