@@ -157,7 +157,8 @@ export function mountProducts(root, { request, can, dialog }) {
   const exportFiltered = button("Exportar dados para planilha", () => exportCatalog(false));
   more.open = true;
   const exportStructure = button("Exportar dados de estrutura para planilha", () => exportCatalog(true));
-  more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportStructure, exportSelected);
+  const exportLinks = button("Exportar planilha de produtos selecionados para vínculo multiloja", exportStoreLinks);
+  more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportStructure, exportLinks, exportSelected);
   const quantity = element("strong", "—");
   const selection = element("small");
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
@@ -231,6 +232,7 @@ export function mountProducts(root, { request, can, dialog }) {
     selectAll.indeterminate = marked > 0 && marked < rows.length;
     selectAll.disabled = loading || !rows.length;
     exportSelected.disabled = printSelected.disabled = !selected.size;
+    exportLinks.disabled = !selected.size || selected.size > 200;
     categorySelected.disabled = loading || !selected.size || selected.size > 25 || [...selected.values()].some(row => row.situacao === "E");
     selection.textContent = selected.size ? selected.size + " selecionado(s)" : "";
     previous.disabled = loading || page <= 1;
@@ -372,6 +374,76 @@ export function mountProducts(root, { request, can, dialog }) {
     } catch (error) { modal.note.textContent = error.message; }
   }
 
+  function storeSelector() {
+    return select([["", "Selecione uma loja"], ...Array.from(stores.options).filter(option => option.value)
+      .map(option => [option.value, option.text])]);
+  }
+
+  function exportStoreLinks() {
+    const products = [...selected.values()];
+    const modal = dialog("Exportar vínculos multiloja");
+    const shop = storeSelector();
+    shop.value = stores.value;
+    const save = button("Exportar CSV", async () => {
+      if (!shop.value) { modal.note.textContent = "Selecione a loja para exportar."; return; }
+      save.disabled = shop.disabled = true;
+      const lines = [["ID do produto", "ID na loja", "Nome", "Código", "Preço", "Preço promocional",
+        "ID do fornecedor", "ID da marca", "Categoria Facebook", "Nome da loja"]];
+      try {
+        for (const row of products) {
+          if (!modal.dialog.open || disposed) return;
+          modal.note.textContent = "Consultando " + lines.length + " de " + products.length + " produtos…";
+          const { data } = await request(endpoint + "/" + row.id + "/lojas");
+          const matches = data.filter(link => link.loja === shop.value);
+          for (const link of matches.length ? matches : [null]) {
+            lines.push([row.id, link?.codigo, row.nome, row.codigo, link?.preco ?? row.preco,
+              link?.precoPromocional, link?.fornecedor ?? 0, link?.marca ?? 0, "", shop.selectedOptions[0].text]);
+          }
+        }
+        if (modal.dialog.open) { downloadCsv(lines, "vinculos-multiloja.csv"); modal.dialog.close(); }
+      } catch (error) { modal.note.textContent = error.message; }
+      finally { save.disabled = shop.disabled = false; }
+    });
+    modal.body.append(label("Loja", shop), save);
+  }
+
+  function linkEditor(modal, row, links) {
+    const form = element("form");
+    const shop = storeSelector();
+    const code = element("input", null, { required: true, maxLength: 100 });
+    const priceField = () => element("input", null, { type: "number", min: "0", max: "999999999", step: "any", required: true });
+    const price = priceField();
+    const promo = priceField();
+    const save = element("button", "Salvar vínculo", { type: "submit" });
+    const refresh = () => {
+      const matches = links.filter(link => link.loja === shop.value);
+      const link = matches[0];
+      code.value = link?.codigo ?? "";
+      price.value = link?.preco ?? row.preco ?? 0;
+      promo.value = link?.precoPromocional ?? 0;
+      save.disabled = !shop.value || matches.length > 1;
+      if (matches.length > 1) modal.note.textContent = "Há vários anúncios nesta loja para o mesmo produto.";
+    };
+    shop.onchange = refresh;
+    shop.value = stores.value || (links.length === 1 ? links[0].loja : "");
+    refresh();
+    form.append(label("Loja", shop), label("ID na loja", code), label("Preço", price),
+      label("Preço promocional", promo), save);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const link = links.find(item => item.loja === shop.value);
+      const body = { vinculo: link?.id ?? null, anterior: link || null, codigo: code.value.trim(),
+        preco: price.valueAsNumber, precoPromocional: promo.valueAsNumber };
+      save.disabled = true;
+      try {
+        const result = await request(endpoint + "/" + row.id + "/lojas/" + shop.value, { method: "PUT", body });
+        modal.body.replaceChildren();
+        modal.note.textContent = result.mensagem;
+      } catch (error) { modal.note.textContent = error.message; refresh(); }
+    };
+    modal.body.append(form);
+  }
+
   async function showLinks(row) {
     const modal = dialog("Vínculos com lojas · " + row.nome);
     modal.note.textContent = "Consultando vínculos…";
@@ -384,6 +456,7 @@ export function mountProducts(root, { request, can, dialog }) {
         modal.body.append(element("p", [names.get(link.loja) || "Loja " + link.loja,
           link.codigo, numericText(reais, link.preco)].filter(Boolean).join(" · ")));
       }
+      if (can("cadastros.editar") && row.situacao !== "E") linkEditor(modal, row, data);
     } catch (error) { modal.note.textContent = error.message; }
   }
 
@@ -669,5 +742,6 @@ export function mountProducts(root, { request, can, dialog }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
