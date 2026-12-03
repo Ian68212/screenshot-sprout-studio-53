@@ -14,8 +14,8 @@ android {
         applicationId "br.com.rodrinoxpro.portal"
         minSdk 23
         targetSdk 36
-        versionCode 94
-        versionName "1.0.34"
+        versionCode 95
+        versionName "1.0.35"
     }
 
     signingConfigs {
