@@ -4,9 +4,9 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-approved = "https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.29-89/Rodrinox-Pro-Android-v1.0.29-TESTE.apk"
-version = "v1.0.29"
-build = 89
+approved = "https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.37-97/Rodrinox-Pro-1.0.37-97.apk"
+version = "v1.0.37"
+build = 97
 pages = ("portal/public/index.html", "src/routes/aplicativo.tsx")
 for name in pages:
     text = (root / name).read_text(encoding="utf-8")
