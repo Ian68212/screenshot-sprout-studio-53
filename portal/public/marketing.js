@@ -40,6 +40,24 @@ async function refreshFiles(d){
   const result=await api(d.id);
   if(department?.id===d.id){content=result;render();}
 }
+
+function renameItem(item,path,after){
+  const name=prompt("Novo nome:",item.name);
+  if(name===null||!name.trim()||name.trim()===item.name)return;
+  return api(path,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({nome:name.trim()})}).then(after);
+}
+function containerOptions(item,path,after,kind){
+  const menu=tag("details","");menu.className="assetOptions";
+  const summary=tag("summary","⋯");summary.setAttribute("aria-label","Opções de "+item.name);menu.append(summary);
+  const actions=tag("div","");actions.className="assetActions";menu.append(actions);
+  for(const [label,fn] of [["Renomear",()=>renameItem(item,path,after)],["Excluir",async()=>{
+    if(!confirm("Enviar "+kind+" "+item.name+" e seu conteúdo para a lixeira do Google Drive?"))return;
+    await api(path,{method:"DELETE"});await after();
+  }]]){
+    const b=tag("button",label);b.type="button";b.onclick=()=>{menu.open=false;Promise.resolve().then(fn).catch(failure);};actions.append(b);
+  }
+  return menu;
+}
 function fileOptions(file){
   const d=department,path=d.id+"/arquivo/"+file.id;
   const menu=document.createElement("details");menu.className="assetOptions";
@@ -59,6 +77,7 @@ function fileOptions(file){
     };
     el("dialog").showModal();
   }
+  action("Renomear",()=>renameItem(file,path,()=>refreshFiles(d)));
   action("Atualizar documento",update);
   action("Histórico de versões",async()=>{
     const viewer=el("viewer"),body=el("viewerBody");
@@ -125,8 +144,9 @@ function render(){
   const filter=normalize(el("search").value.trim());
   el("departments").replaceChildren(...departments.map(d=>{
     const b=tag("button","▱　"+d.name);b.setAttribute("aria-current",d.id===department?.id);
-    b.onclick=()=>select(d).catch(failure);return b;
+    b.onclick=()=>select(d).catch(failure);const wrap=tag("div","");wrap.className="deptTile";wrap.append(b,containerOptions(d,d.id,()=>load(department?.id),"departamento"));return wrap;
   }));
+  el("deptCount").textContent=departments.length;el("fileCount").textContent=content.files.length;el("folderCount").textContent=content.folders.length;
   el("location").textContent=currentFolder?.name || department?.name || "Departamentos";
   el("back").hidden=!currentFolder;
   el("cards").replaceChildren();
@@ -134,7 +154,7 @@ function render(){
     for(const f of content.folders.filter(f=>normalize(f.name).includes(filter))){
       const index=defaults.indexOf(f.name),b=tag("button","");
       b.className="card cover"+index;b.append(tag("i",index<0?"📁":""),tag("span","📁　"+f.name));
-      b.onclick=()=>{currentFolder=f;el("search").value="";render();};el("cards").append(b);
+      b.onclick=()=>{currentFolder=f;el("search").value="";render();};const wrap=tag("div","");wrap.className="folderTile";const d=department;wrap.append(b,containerOptions(f,d.id+"/pastas/"+f.id,()=>refreshFiles(d),"pasta"));el("cards").append(wrap);
     }
   }
   const files=content.files.filter(f=>(!currentFolder||f.parent===currentFolder.id)&&normalize(f.name).includes(filter));
