@@ -44,7 +44,7 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function mountProducts(root, { request, can, dialog }) {
+export function mountProducts(root, { request, can, dialog, createSale }) {
   const title = element("header", null, { className: "ge-nfe-top ge-products-top" });
   const stores = select([["", "Todas as lojas"]]);
   stores.setAttribute("aria-label", "Loja");
@@ -151,6 +151,44 @@ export function mountProducts(root, { request, can, dialog }) {
 
   const actions = element("div", null, { className: "ge-nfe-actions" });
   const selected = new Map();
+  const bag = new Map();
+  const bagButton = button("Sacola (0)", reviewBag);
+  if (can("vendas.criar") && createSale) info.append(bagButton);
+  function updateBag() {
+    const amount = [...bag.values()].reduce((sum, item) => sum + item.quantidade, 0);
+    bagButton.textContent = "Sacola (" + amount + ")";
+    bagButton.disabled = !bag.size;
+  }
+  function addToBag(row) {
+    const item = bag.get(row.id);
+    if (item) item.quantidade++;
+    else {
+      if (bag.size >= 50) { status.textContent = "O pedido comporta até 50 produtos diferentes."; return; }
+      bag.set(row.id, { id: row.id, nome: row.nome, preco: row.preco, unidade: row.unidade, quantidade: 1 });
+    }
+    updateBag();
+    status.textContent = row.nome + " adicionado à sacola.";
+  }
+  function reviewBag() {
+    const modal = dialog("Sacola de venda");
+    const render = () => {
+      modal.body.replaceChildren();
+      for (const item of bag.values()) {
+        const line = element("div");
+        line.append(element("span", item.nome + " · " + item.quantidade + " un. "),
+          button("Remover", () => { bag.delete(item.id); updateBag(); render(); }));
+        modal.body.append(line);
+      }
+      const proceed = button("Gerar pedido de venda", () => {
+        modal.dialog.close();
+        createSale([...bag.values()].map(item => ({ ...item })), () => { bag.clear(); updateBag(); });
+      });
+      proceed.disabled = !bag.size;
+      modal.body.append(proceed);
+    };
+    render();
+  }
+  updateBag();
   const exportSelected = button("Exportar selecionados (CSV)", () => exportCsv([...selected.values()]));
   const printSelected = button("Imprimir etiquetas selecionadas", () => printLabels([...selected.values()]));
   const categorySelected = button("Incluir categoria para selecionados", () => changeCategory([...selected.values()]));
@@ -594,7 +632,16 @@ export function mountProducts(root, { request, can, dialog }) {
       path.setAttribute("d", "M2 3h3l1 3h15l-3 9H8L4 5H2z M9 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4m8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4");
       svg.append(path);
       cart.replaceChildren(svg);
-      shortcuts.append(cart, icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
+      if (can("estoque.ver") && row.saldos) shortcuts.append(icon(button("", () => openStock(row)), "Estoque por depósito de " + row.nome, "▣"));
+      shortcuts.append(cart);
+      if (can("vendas.criar") && createSale && row.situacao === "A") {
+        const addItem = icon(button("", () => addToBag(row)), "Adicionar à sacola de venda · " + row.nome, "");
+        const bagSvg = svg.cloneNode(true);
+        bagSvg.firstChild.setAttribute("d", "M7 7V6a5 5 0 0 1 10 0v1h3l1 14H3L4 7zm2 0h6V6a3 3 0 0 0-6 0z");
+        addItem.replaceChildren(bagSvg);
+        shortcuts.append(addItem);
+      }
+      shortcuts.append(icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
     }
     if (!rows.length) {
       const cell = body.insertRow().insertCell();
@@ -745,6 +792,7 @@ export function mountProducts(root, { request, can, dialog }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
 
 
