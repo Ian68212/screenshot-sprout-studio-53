@@ -22,7 +22,7 @@ body.rp-no-dock #rp-attendance-dock{display:grid!important}
 #rp-chat-window iframe{display:block;width:100%;height:100%;border:0}
 body > #rp-chat-window{position:fixed;inset:0 0 80px;z-index:99990}
 .work.rp-chat-open{height:100dvh!important;display:flex;flex-direction:column;overflow:hidden!important;padding-bottom:0}
-.work.rp-chat-open > :is(main,#portalModule){display:none}
+.work.rp-chat-open > :is(main,#portalModule){display:none!important}\nhtml:has(.work.rp-chat-open),body:has(.work.rp-chat-open),.shell:has(.work.rp-chat-open){height:100dvh!important;overflow:hidden!important}\n.shell .work.rp-chat-open{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important}\n.work.rp-chat-open > #rp-chat-window{flex:1 1 0;min-height:0;height:0}
 @media(min-width:781px){.work.rp-chat-open > .top{display:none}}
 @media(max-width:780px){
  .work.rp-chat-open > .top{flex:none}
