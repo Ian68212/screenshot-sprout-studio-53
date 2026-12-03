@@ -63,7 +63,14 @@ export function mountProducts(root, { request, can, dialog }) {
   const start = element("input", null, { type: "date" });
   const end = element("input", null, { type: "date" });
   const filterFields = element("div", null, { className: "ge-products-filter-fields" });
-  filterFields.append(label("Situação", criteria), label("Tipo", type), label("Incluído de", start),
+  const balance = select([["", "Todos"], ["positivo", "Positivo"], ["zero", "Zerado"], ["negativo", "Negativo"]]);
+  const images = select([["", "Todas"], ["sim", "Com imagem"], ["nao", "Sem imagem"]]);
+  const categoryFilter = select([["", "Todas"]]);
+  const ncm = element("input", null, { type: "search", maxLength: 8, placeholder: "Código NCM", inputMode: "numeric" });
+  ncm.oninput = () => { ncm.value = ncm.value.replace(/\D/g, ""); };
+  filterFields.append(label("Situação", criteria));
+  if (can("estoque.ver")) filterFields.append(label("Estoque", balance));
+  filterFields.append(label("Imagens", images), label("Categoria", categoryFilter), label("NCM", ncm), label("Tipo", type), label("Incluído de", start),
     label("Incluído até", end), element("button", "Aplicar filtros", { type: "submit" }));
   filters.append(icon(element("summary"), "Filtros", "▼"), filterFields);
   const chips = element("div", null, { className: "ge-products-chips" });
@@ -72,6 +79,7 @@ export function mountProducts(root, { request, can, dialog }) {
     stores.value = search.value = start.value = end.value = "";
     criteria.value = "1";
     type.value = "T";
+    balance.value = images.value = categoryFilter.value = ncm.value = "";
     apply();
   }));
   const period = icon(button("", () => { filters.open = true; start.focus(); }), "Período de inclusão", "▦");
@@ -146,9 +154,10 @@ export function mountProducts(root, { request, can, dialog }) {
   if (can("cadastros.editar")) actions.append(categorySelected);
   actions.append(printSelected);
   const more = element("details", null, { className: "ge-nfe-more" });
-  const exportFiltered = button("Exportar dados para planilha", exportCatalog);
+  const exportFiltered = button("Exportar dados para planilha", () => exportCatalog(false));
   more.open = true;
-  more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportSelected);
+  const exportStructure = button("Exportar dados de estrutura para planilha", () => exportCatalog(true));
+  more.append(element("summary", "Mais ações"), element("h5", "Planilhas"), exportFiltered, exportStructure, exportSelected);
   const quantity = element("strong", "—");
   const selection = element("small");
   side.append(actions, more, element("h5", "Informações"), element("span", "Quantidade de produtos"), quantity, selection);
@@ -203,6 +212,7 @@ export function mountProducts(root, { request, can, dialog }) {
   function fittingSize() {
     if (root.clientWidth < 700) return 8;
     const rowHeight = Number.parseFloat(getComputedStyle(table).getPropertyValue("--product-row-height")) || 55;
+    if (scrolling.clientHeight < rowHeight * 3) return 8;
     const headHeight = Math.max(32, table.tHead.offsetHeight);
     return Math.max(1, Math.min(20, Math.floor((scrolling.clientHeight - headHeight - 6) / (rowHeight + 5))));
   }
@@ -229,11 +239,12 @@ export function mountProducts(root, { request, can, dialog }) {
     pageLabel.textContent = "Página " + page + " de " + totalPages;
   }
 
-  async function exportCatalog() {
+  async function exportCatalog(structures) {
     const query = new URLSearchParams(params);
     query.set("limite", "20");
+    if (structures) query.set("tipo", "E");
     const products = new Map();
-    exportFiltered.disabled = true;
+    exportStructure.disabled = exportFiltered.disabled = true;
     try {
       for (let number = 1; ; number++) {
         query.set("pagina", String(number));
@@ -245,17 +256,31 @@ export function mountProducts(root, { request, can, dialog }) {
           break;
         }
       }
-      exportCsv([...products.values()], "catalogo-produtos.csv");
+      if (structures) {
+        const lines = [["ID composição", "Código composição", "Descrição", "ID componente", "Quantidade"]];
+        for (const row of products.values()) {
+          if (disposed) return;
+          const { data } = await request(endpoint + "/" + row.id + "/ficha");
+          const components = data.estrutura?.componentes;
+          if (!Array.isArray(components)) throw new Error("Estrutura indisponível para " + row.nome + ".");
+          for (const component of components) lines.push([row.id, row.codigo, row.nome, component.produto?.id, component.quantidade]);
+        }
+        downloadCsv(lines, "estruturas-produtos.csv");
+      } else exportCsv([...products.values()], "catalogo-produtos.csv");
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      exportFiltered.disabled = false;
+      exportStructure.disabled = exportFiltered.disabled = false;
     }
   }
 
   function exportCsv(products, filename = "produtos-selecionados.csv") {
     const lines = [["Descrição", "Código", "GTIN", "Unidade", "Preço (R$)", "Estoque físico"],
       ...products.map(row => [row.nome, row.codigo, row.gtin, row.unidade, row.preco, row.estoque])];
+    downloadCsv(lines, filename);
+  }
+
+  function downloadCsv(lines, filename) {
     const url = URL.createObjectURL(new Blob(["\ufeff" + lines.map(line => line.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     element("a", "", { href: url, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -344,6 +369,21 @@ export function mountProducts(root, { request, can, dialog }) {
       modal.note.textContent = all.length ? "A categoria escolhida será aplicada aos produtos selecionados." : "Nenhuma categoria disponível.";
       modal.body.append(label("Categoria de produto", category), apply);
       apply.disabled = !all.length;
+    } catch (error) { modal.note.textContent = error.message; }
+  }
+
+  async function showLinks(row) {
+    const modal = dialog("Vínculos com lojas · " + row.nome);
+    modal.note.textContent = "Consultando vínculos…";
+    try {
+      const { data } = await request(endpoint + "/" + row.id + "/lojas");
+      if (!modal.dialog.open) return;
+      const names = new Map(Array.from(stores.options, option => [option.value, option.text]));
+      modal.note.textContent = data.length ? "" : "Nenhum vínculo encontrado para este produto.";
+      for (const link of data) {
+        modal.body.append(element("p", [names.get(link.loja) || "Loja " + link.loja,
+          link.codigo, numericText(reais, link.preco)].filter(Boolean).join(" · ")));
+      }
     } catch (error) { modal.note.textContent = error.message; }
   }
 
@@ -465,7 +505,20 @@ export function mountProducts(root, { request, can, dialog }) {
         cell.dataset.label = name;
         cell.textContent = value || "—";
       }
-      tr.insertCell().append(icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
+      const shortcuts = tr.insertCell();
+      shortcuts.style.whiteSpace = "nowrap";
+      const cart = icon(button("", () => showLinks(row)), "Vínculos com lojas de " + row.nome, "");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "16");
+      svg.setAttribute("height", "16");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("fill", "#279758");
+      path.setAttribute("d", "M2 3h3l1 3h15l-3 9H8L4 5H2z M9 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4m8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4");
+      svg.append(path);
+      cart.replaceChildren(svg);
+      shortcuts.append(cart, icon(button("", () => productActions(row)), "Ações de " + row.nome, "⋮"));
     }
     if (!rows.length) {
       const cell = body.insertRow().insertCell();
@@ -586,7 +639,7 @@ export function mountProducts(root, { request, can, dialog }) {
     filterLabel.textContent = "Situação: " + criteria.selectedOptions[0].textContent +
       (start.value || end.value ? " · Período de inclusão" : "");
 
-    params = new URLSearchParams({ criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
+    params = new URLSearchParams({ estoque: balance.value, imagens: images.value, categoria: categoryFilter.value, ncm: ncm.value, criterio: criteria.value, tipo: type.value, loja: stores.value, de: start.value, ate: end.value, pesquisa: search.value.trim() });
     load();
   }
   form.onsubmit = event => { event.preventDefault(); apply(); };
@@ -598,6 +651,14 @@ export function mountProducts(root, { request, can, dialog }) {
     }
     draw();
   };
+  (async () => {
+    for (let page = 1; ; page++) {
+      const result = await request("consulta/categoriasProdutos?pagina=" + page + "&limite=100");
+      if (disposed) return;
+      for (const row of result.data) categoryFilter.add(new Option(row.descricao, row.id));
+      if (!result.hasMore || !result.data.length) break;
+    }
+  })().catch(() => { categoryFilter.title = "Categorias indisponíveis na consulta."; });
   request(endpoint + "/opcoes").then(({ data }) => {
     if (!disposed) for (const shop of data) stores.add(new Option(shop.nome, shop.id));
   }).catch(() => { stores.title = "Lojas indisponíveis na consulta."; });
@@ -608,4 +669,5 @@ export function mountProducts(root, { request, can, dialog }) {
     showList: () => leaveSheet?.(),
   };
 }
+
 
