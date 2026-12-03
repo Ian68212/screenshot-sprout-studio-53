@@ -9,7 +9,8 @@ const goods = ["T", "P", "S", "E", "PS", "C", "V"];
 
 function filters(query = {}) {
   const { criterio = "1", tipo = "T", loja = "", de = "", ate = "", pesquisa = "", pagina = "1", limite = String(pageSizeMax) } = query;
-  const { classificacao = "", presencaNcm = "", lote = "", categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  const { tag = "", classificacao = "", presencaNcm = "", lote = "", categoria = "", estoque = "", imagens = "", ncm = "" } = query;
+  if (typeof tag !== "string" || tag.length > 65) return null;
   if (typeof classificacao !== "string" || !/^(?:0[0-9]|10|99)?$/.test(classificacao) || !["", "com", "sem"].includes(presencaNcm)) return null;
   if (typeof lote !== "string" || lote.length > 100) return null;
   if ((categoria && !isBlingId(categoria)) || !["", "positivo", "zero", "negativo"].includes(estoque) ||
@@ -17,7 +18,7 @@ function filters(query = {}) {
   if (!["1","2","3","4","5"].includes(criterio) || !goods.includes(tipo) || (loja && !isBlingId(loja)) ||
     typeof pesquisa !== "string" || pesquisa.length > 120 || typeof pagina !== "string" || !/^\d{1,3}$/.test(pagina) ||
     Number(pagina) < 1 || typeof limite !== "string" || !/^[1-9]\d?$/.test(limite) || Number(limite) > pageSizeMax || (de && !isBlingDate(de)) || (ate && !isBlingDate(ate)) || (de && ate && de > ate)) return null;
-  return { classificacao, presencaNcm, lote: lote.trim(), categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
+  return { tag, classificacao, presencaNcm, lote: lote.trim(), categoria, estoque, imagens, ncm, criterio, tipo, loja, de, ate, pesquisa: pesquisa.trim(), pagina: Number(pagina), limite: Number(limite) };
 }
 
 function productQuery(query) {
@@ -77,7 +78,7 @@ function nameDeposits(stock, snapshot) {
   })) };
 }
 
-export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation, sync }) {
+export function mountProductView(router, { guard, request, cachedDetail, readStored, saveStored, configured, generation, sync, q }) {
   const jobs = new Map();
   const detailKey = id => "produto:visual:v2:" + id;
 
@@ -93,6 +94,30 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     return details;
   }
   const read = handler => guard("bling.cadastros.ver", handler);
+  let tagsReady;
+  function ensureTags() {
+    tagsReady ??= q("CREATE TABLE IF NOT EXISTS rp_product_tags (product_id VARCHAR(18) NOT NULL, tag VARCHAR(64) NOT NULL, created_by BIGINT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(product_id,tag), INDEX(tag)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+      .catch(error => { tagsReady = null; throw error; });
+    return tagsReady;
+  }
+  router.get(prefix + "/tags", read(async (_req, res) => {
+    await ensureTags();
+    const rows = await q("SELECT DISTINCT tag FROM rp_product_tags ORDER BY tag");
+    res.json({ data: rows.map(row => row.tag) });
+  }));
+  router.post(prefix + "/tags", guard("bling.cadastros.editar", async (req, res) => {
+    if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+    const tag = typeof req.body?.tag === "string" ? req.body.tag.trim() : "";
+    const ids = req.body?.ids;
+    if (!tag || tag.length > 64 || !Array.isArray(ids) || !ids.length || ids.length > 200 ||
+        !ids.every(id => typeof id === "string" && isBlingId(id))) return res.sendStatus(400);
+    const unique = [...new Set(ids)];
+    await ensureTags();
+    const values = unique.map(() => "(?, ?, ?)").join(",");
+    await q("INSERT INTO rp_product_tags(product_id,tag,created_by) VALUES " + values +
+      " ON DUPLICATE KEY UPDATE tag = rp_product_tags.tag", unique.flatMap(id => [id, tag, req.usuario.id]));
+    res.json({ ok: true });
+  }));
   async function getList(path) {
     const response = await request(path);
     if (!response.ok) {
@@ -153,7 +178,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     try {
       const snapshot = await sync?.getCatalog(refresh).catch(() => null);
       const defaultCatalog = query.criterio === "1" && query.tipo === "T" && !query.categoria && !query.loja && !query.de && !query.ate;
-      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm && !query.lote && !query.classificacao && !query.presencaNcm;
+      const fast = req.query.previa === "1" && query.pagina === 1 && !query.pesquisa && !query.estoque && !query.imagens && !query.ncm && !query.lote && !query.classificacao && !query.presencaNcm && !query.tag;
       const catalog = defaultCatalog && snapshot ? { products: snapshot.products, complete: true }
         : await catalogRows(params, refresh, fast);
       const stockAccess = req.blingAccess?.permissions["bling.estoque.ver"] === true;
@@ -167,6 +192,14 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
           for (const product of gtin.products) matching.set(product.id, product);
         }
         products = [...matching.values()];
+      }
+      if (query.tag) {
+        await ensureTags();
+        const without = query.tag === "-";
+        const tagged = without ? await q("SELECT DISTINCT product_id FROM rp_product_tags")
+          : await q("SELECT product_id FROM rp_product_tags WHERE tag=?", [query.tag.slice(1)]);
+        const ids = new Set(tagged.map(row => String(row.product_id)));
+        products = products.filter(row => ids.has(row.id) !== without);
       }
       if (query.lote) {
         if (!stockAccess) return res.sendStatus(403);
@@ -334,6 +367,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
 
 
