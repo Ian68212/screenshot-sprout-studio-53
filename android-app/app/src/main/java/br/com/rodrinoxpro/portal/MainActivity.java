@@ -887,6 +887,8 @@ public class MainActivity extends Activity {
         Uri phonePage = pageUri(webView);
         java.util.concurrent.ExecutorService photos = java.util.concurrent.Executors.newFixedThreadPool(2);
         android.util.LruCache<String, android.graphics.Bitmap> portraits = new android.util.LruCache<>(24);
+        String agent = portalView.getSettings().getUserAgentString();
+        java.util.Map<String, java.util.List<android.widget.ImageView>> waiting = new java.util.HashMap<>();
         android.widget.BaseAdapter rows = new android.widget.BaseAdapter() {
             public int getCount() { return extensions.size(); }
             public Object getItem(int i) { return extensions.get(i); }
@@ -917,14 +919,25 @@ public class MainActivity extends Activity {
                 if (!person.photoPath.isEmpty()) {
                     android.graphics.Bitmap saved = portraits.get(person.photoPath);
                     if (saved != null) image.setImageBitmap(saved);
-                    else if (!photos.isShutdown()) photos.execute(() -> {
-                        android.graphics.Bitmap bitmap = loadExtensionPortrait(person.photoPath, size);
-                        if (bitmap != null) handler.post(() -> {
-                            if (photos.isShutdown()) return;
-                            portraits.put(person.photoPath, bitmap);
-                            image.setImageBitmap(bitmap);
-                        });
-                    });
+                    else if (!photos.isShutdown()) {
+                        java.util.List<android.widget.ImageView> pending = waiting.get(person.photoPath);
+                        if (pending != null) pending.add(image);
+                        else {
+                            java.util.List<android.widget.ImageView> targets = new java.util.ArrayList<>();
+                            targets.add(image);
+                            waiting.put(person.photoPath, targets);
+                            String cookie = CookieManager.getInstance().getCookie(PortalRequest.ORIGIN + person.photoPath);
+                            photos.execute(() -> {
+                                android.graphics.Bitmap bitmap = loadExtensionPortrait(person.photoPath, size, cookie, agent);
+                                handler.post(() -> {
+                                    waiting.remove(person.photoPath);
+                                    if (photos.isShutdown() || bitmap == null) return;
+                                    portraits.put(person.photoPath, bitmap);
+                                    for (android.widget.ImageView target : targets) target.setImageBitmap(bitmap);
+                                });
+                            });
+                        }
+                    }
                 }
                 LinearLayout info = new LinearLayout(MainActivity.this);
                 info.setOrientation(LinearLayout.VERTICAL);
@@ -967,16 +980,17 @@ public class MainActivity extends Activity {
         directory.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(light);
     }
 
-    private android.graphics.Bitmap loadExtensionPortrait(String path, int size) {
+    private android.graphics.Bitmap loadExtensionPortrait(String path, int size, String cookie, String agent) {
         java.net.HttpURLConnection connection = null;
         try {
             String address = PortalRequest.ORIGIN + path;
-            String cookie = CookieManager.getInstance().getCookie(address);
             if (cookie == null || cookie.isEmpty()) return null;
             connection = (java.net.HttpURLConnection) new java.net.URL(address).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(5000);
-            connection.setReadTimeout(5000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("User-Agent", agent);
+            connection.setRequestProperty("Accept", "image/*");
             connection.setRequestProperty("Cookie", cookie);
             if (connection.getResponseCode() != 200) return null;
             try (InputStream stream = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
