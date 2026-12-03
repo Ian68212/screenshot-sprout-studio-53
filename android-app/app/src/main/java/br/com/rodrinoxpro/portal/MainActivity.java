@@ -867,17 +867,75 @@ public class MainActivity extends Activity {
     }
 
     private void showExtensionOptions(List<WebphoneDirectory.Extension> extensions, boolean transfer) {
-        AlertDialog.Builder picker = new AlertDialog.Builder(this)
+        int navy = Color.rgb(22, 39, 61);
+        int light = Color.rgb(184, 206, 231);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * density);
+        int size = Math.round(48 * density);
+        AlertDialog.Builder picker = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(transfer ? "Transferir para um ramal" : "Ramais dos colaboradores")
             .setNegativeButton("Fechar", null);
-        if (extensions.isEmpty()) {
-            picker.setMessage("Nenhum outro ramal ativo foi encontrado.").show();
-            return;
-        }
         Uri phonePage = pageUri(webView);
-        String[] labels = new String[extensions.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = extensions.get(i).label();
-        picker.setItems(labels, (dialog, index) -> {
+        java.util.concurrent.ExecutorService photos = java.util.concurrent.Executors.newFixedThreadPool(2);
+        android.util.LruCache<String, android.graphics.Bitmap> portraits = new android.util.LruCache<>(24);
+        android.widget.BaseAdapter rows = new android.widget.BaseAdapter() {
+            public int getCount() { return extensions.size(); }
+            public Object getItem(int i) { return extensions.get(i); }
+            public long getItemId(int i) { return i; }
+            public View getView(int i, View unused, android.view.ViewGroup parent) {
+                WebphoneDirectory.Extension person = extensions.get(i);
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(pad, pad / 2, pad, pad / 2);
+                row.setBackgroundColor(navy);
+                FrameLayout avatar = new FrameLayout(MainActivity.this);
+                android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+                circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                circle.setColor(Color.rgb(48, 77, 110));
+                avatar.setBackground(circle);
+                avatar.setClipToOutline(true);
+                row.addView(avatar, size, size);
+                TextView initials = new TextView(MainActivity.this);
+                String label = person.name.isEmpty() ? person.number : person.name;
+                String[] parts = label.trim().split("\\s+");
+                initials.setText((parts[0].substring(0, 1) + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : "")).toUpperCase(java.util.Locale.ROOT));
+                initials.setGravity(Gravity.CENTER);
+                initials.setTextColor(Color.WHITE);
+                avatar.addView(initials, -1, -1);
+                android.widget.ImageView image = new android.widget.ImageView(MainActivity.this);
+                image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                avatar.addView(image, -1, -1);
+                if (!person.photoPath.isEmpty()) {
+                    android.graphics.Bitmap saved = portraits.get(person.photoPath);
+                    if (saved != null) image.setImageBitmap(saved);
+                    else if (!photos.isShutdown()) photos.execute(() -> {
+                        android.graphics.Bitmap bitmap = loadExtensionPortrait(person.photoPath, size);
+                        if (bitmap != null) handler.post(() -> {
+                            if (photos.isShutdown()) return;
+                            portraits.put(person.photoPath, bitmap);
+                            image.setImageBitmap(bitmap);
+                        });
+                    });
+                }
+                LinearLayout info = new LinearLayout(MainActivity.this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                info.setPadding(pad, 0, 0, 0);
+                row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                TextView name = new TextView(MainActivity.this);
+                name.setText(label);
+                name.setTextColor(Color.WHITE);
+                name.setTextSize(16);
+                info.addView(name);
+                TextView detail = new TextView(MainActivity.this);
+                detail.setText("Ramal " + person.number + (person.title.isEmpty() ? "" : " · " + person.title));
+                detail.setTextColor(light);
+                detail.setTextSize(14);
+                info.addView(detail);
+                return row;
+            }
+        };
+        if (extensions.isEmpty()) picker.setMessage("Nenhum outro ramal ativo foi encontrado.");
+        else picker.setAdapter(rows, (dialog, index) -> {
             if (!isDialerPage(phonePage)) return;
             WebphoneDirectory.Extension selected = extensions.get(index);
             if (!transfer) {
@@ -892,7 +950,49 @@ public class MainActivity extends Activity {
                     if (isDialerPage(phonePage)) setDialerNumber(selected.number, true);
                 })
                 .show();
-        }).show();
+        });
+        AlertDialog directory = picker.create();
+        directory.setOnDismissListener(dialog -> photos.shutdownNow());
+        directory.show();
+        directory.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(navy));
+        directory.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(light);
+    }
+
+    private android.graphics.Bitmap loadExtensionPortrait(String path, int size) {
+        java.net.HttpURLConnection connection = null;
+        try {
+            String address = PortalRequest.ORIGIN + path;
+            String cookie = CookieManager.getInstance().getCookie(address);
+            if (cookie == null || cookie.isEmpty()) return null;
+            connection = (java.net.HttpURLConnection) new java.net.URL(address).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.setRequestProperty("Cookie", cookie);
+            if (connection.getResponseCode() != 200) return null;
+            try (InputStream stream = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = stream.read(buffer)) != -1) {
+                    if (output.size() + count > 8 * 1024 * 1024) return null;
+                    output.write(buffer, 0, count);
+                }
+                byte[] data = output.toByteArray();
+                android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > size * 2)
+                    options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                return android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            }
+        } catch (IOException ignored) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private void stopWebphoneAudio() {
