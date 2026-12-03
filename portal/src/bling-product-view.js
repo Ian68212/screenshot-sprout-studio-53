@@ -1,3 +1,5 @@
+import express from "express";
+import { createHash } from "node:crypto";
 import { isBlingDate, isBlingId } from "./bling-finance.js";
 
 const prefix = "/catalogo/produtos";
@@ -94,6 +96,45 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     return details;
   }
   const read = handler => guard("bling.cadastros.ver", handler);
+  let photosReady;
+  function ensurePhotos() {
+    photosReady ??= q("CREATE TABLE IF NOT EXISTS rp_product_photos (product_id VARCHAR(18) NOT NULL, digest CHAR(64) NOT NULL, photo MEDIUMBLOB NOT NULL, created_at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6), PRIMARY KEY(product_id,digest)) ENGINE=InnoDB")
+      .catch(error => { photosReady = null; throw error; });
+    return photosReady;
+  }
+  router.get(prefix + "/:id/fotos", read(async (req, res) => {
+    if (!isBlingId(req.params.id)) return res.sendStatus(400);
+    await ensurePhotos();
+    const data = await q("SELECT digest FROM rp_product_photos WHERE product_id=? ORDER BY created_at,digest", [req.params.id]);
+    res.json({ data });
+  }));
+  router.get(prefix + "/:id/fotos/:digest", read(async (req, res) => {
+    const { id, digest } = req.params;
+    if (!isBlingId(id) || !/^[a-f0-9]{64}$/.test(digest)) return res.sendStatus(400);
+    await ensurePhotos();
+    const [row] = await q("SELECT photo FROM rp_product_photos WHERE product_id=? AND digest=?", [id,digest]);
+    if (!row) return res.sendStatus(404);
+    res.set("Cache-Control", "private, no-store").set("X-Content-Type-Options","nosniff").type("image/jpeg").send(row.photo);
+  }));
+  function uploadPhoto(permission, suffix) {
+    router.post(prefix + "/:id/fotos/" + suffix, guard(permission, async (req, res) => {
+      const { id } = req.params;
+      if (!isBlingId(id) || req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("image/jpeg")) return res.sendStatus(403);
+      if (suffix === "inclusao") {
+        const [audit] = await q("SELECT id FROM rp_bling_write_audit WHERE resource='produtos' AND record_id=? AND user_id=? AND operation='POST' LIMIT 1", [id, req.usuario.id]);
+        if (!audit) return res.sendStatus(403);
+      }
+      await new Promise((resolve, reject) => express.raw({ type: "image/jpeg", limit: "3mb" })(req,res,error => error ? reject(error) : resolve()));
+      const bytes = req.body;
+      if (!Buffer.isBuffer(bytes) || bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length-2) !== 0xffd9) return res.sendStatus(400);
+      await ensurePhotos();
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      await q("INSERT INTO rp_product_photos(product_id,digest,photo) VALUES(?,?,?) ON DUPLICATE KEY UPDATE digest=VALUES(digest)", [id,digest,bytes]);
+      res.json({ digest });
+    }));
+  }
+  uploadPhoto("bling.cadastros.criar","inclusao");
+  uploadPhoto("bling.cadastros.editar","edicao");
   let tagsReady;
   function ensureTags() {
     tagsReady ??= q("CREATE TABLE IF NOT EXISTS rp_product_tags (product_id VARCHAR(18) NOT NULL, tag VARCHAR(64) NOT NULL, created_by BIGINT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(product_id,tag), INDEX(tag)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
@@ -373,6 +414,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
 
 
