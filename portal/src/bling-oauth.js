@@ -715,7 +715,7 @@ blingRouter.put("/catalogo/produtos/:id/lojas/:loja", guardBling("bling.cadastro
 mountProductView(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, cachedDetail, readStored, saveStored, configured, generation: () => cacheGeneration,
-  sync: productSync,
+  sync: productSync, q,
 });
 
 mountBlingOutgoingNfe(blingRouter, {
@@ -1060,4 +1060,5 @@ async function warmProductCatalog() {
 }
 setTimeout(() => warmProductCatalog().catch(() => {}), 1000).unref();
 setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unref();
+
 
