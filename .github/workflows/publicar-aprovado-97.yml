@@ -1,0 +1,21 @@
+name: Publicar binário aprovado build 97
+on:
+  push:
+    branches: [publicacao-aprovada-97]
+    paths: [.github/workflows/publicar-aprovado-97.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Ian68212/screenshot-sprout-studio-53
+        run: |
+          set -eu
+          gh run download 47053166201 --name Rodrinox-Pro-APK-v1.0.37-TESTE --dir artifact
+          mv artifact/*.apk Rodrinox-Pro-1.0.37-97.apk
+          echo 'd08200d71c234513e90f574846b6e9d57c16610f915e2a4c37d82cee6648b637  Rodrinox-Pro-1.0.37-97.apk' | sha256sum -c -
+          gh release create android-v1.0.37-97 Rodrinox-Pro-1.0.37-97.apk --target 722138796be6cdfdffbe88286bd8d4bddcf8ad18 --title 'Rodrinox Pro Android 1.0.37 (build 97)' --notes 'APK oficial aprovado para distribuição em 03/12/2026. SHA-256 d08200d71c234513e90f574846b6e9d57c16610f915e2a4c37d82cee6648b637.'
