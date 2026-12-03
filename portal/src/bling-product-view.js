@@ -113,6 +113,12 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
         !ids.every(id => typeof id === "string" && isBlingId(id))) return res.sendStatus(400);
     const unique = [...new Set(ids)];
     await ensureTags();
+    if (req.body.acao === "remover") {
+      const placeholders = unique.map(() => "?").join(",");
+      await q("DELETE FROM rp_product_tags WHERE tag=? AND product_id IN (" + placeholders + ")", [tag, ...unique]);
+      return res.json({ ok: true });
+    }
+    if (req.body.acao && req.body.acao !== "incluir") return res.sendStatus(400);
     const values = unique.map(() => "(?, ?, ?)").join(",");
     await q("INSERT INTO rp_product_tags(product_id,tag,created_by) VALUES " + values +
       " ON DUPLICATE KEY UPDATE tag = rp_product_tags.tag", unique.flatMap(id => [id, tag, req.usuario.id]));
@@ -367,6 +373,7 @@ export function mountProductView(router, { guard, request, cachedDetail, readSto
     } catch (error) { sendError(res, error); }
   }));
 }
+
 
 
 
