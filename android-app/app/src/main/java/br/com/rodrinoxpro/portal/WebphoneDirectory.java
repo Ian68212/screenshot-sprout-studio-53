@@ -61,7 +61,12 @@ final class WebphoneDirectory {
             String sipIdentifier = entry.isNull("identificadorSip") ? "" : entry.optString("identificadorSip").trim();
             Extension item = new Extension(number, name, title, sipIdentifier);
             String photo = entry.optString("foto_url", "");
-            if (photo.matches("/colaborador/api/perfil/foto/[a-zA-Z0-9_-]+")) item.photoPath = photo;
+            if (photo.startsWith("/colaborador/api/perfil/foto/")) {
+                android.net.Uri uri = android.net.Uri.parse(photo);
+                String decoded = uri.getPath();
+                if (decoded != null && !decoded.contains("..") && !decoded.contains("\\") && uri.getFragment() == null)
+                    item.photoPath = photo;
+            }
             result.add(item);
         }
         return result;
