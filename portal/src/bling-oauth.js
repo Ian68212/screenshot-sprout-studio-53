@@ -1093,3 +1093,61 @@ setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unre
 
 
 
+
+
+blingRouter.get("/estoque/reposicao", guardBling("bling.estoque.ver"), wrap(async (_req,res) => {
+  const snapshot = await productSync.getCatalog();
+  if (!snapshot) return res.status(503).json({erro:"O catálogo ainda está sincronizando."});
+  const data = [];
+  let incompletos = 0;
+  for (let i=0; i<snapshot.products.length; i+=100) {
+    const batch = snapshot.products.slice(i,i+100).filter(p=>p.situacao==="A" && p.tipo!=="S");
+    const details = await productSync.readDetails(batch.map(p=>p.id));
+    for (const p of batch) {
+      const minimo = details[p.id]?.data?.estoque?.minimo;
+      const saldo = snapshot.stock[p.id]?.saldoFisicoTotal;
+      if (!Number.isFinite(saldo) || !Number.isFinite(minimo)) { incompletos++; continue; }
+      if (saldo<minimo) data.push({nome:p.nome,codigo:p.codigo,minimo,saldo,comprar:minimo-saldo});
+    }
+  }
+  res.json({data,incompletos,atualizado:snapshot.updatedAt});
+}));
+
+function stockWriteAllowed(req,res,next) {
+  if (req.usuario?.perfil !== "admin" || req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+  next();
+}
+blingRouter.post("/estoque/lancamentos",guardBling("bling.estoque.ver"),stockWriteAllowed,wrap(async(req,res)=>{
+  const {chave,produto,deposito,operacao,quantidade,observacoes}=req.body||{};
+  if (!/^[0-9a-f-]{36}$/.test(chave) || ![produto,deposito].every(v=>isBlingId(v)&&Number.isSafeInteger(Number(v))) ||
+      !["E","S","B"].includes(operacao) || !Number.isFinite(quantidade) || quantidade<0 || (quantidade===0 && operacao!=="B") ||
+      typeof observacoes!=="string" || observacoes.length>500) return res.sendStatus(400);
+  await q("CREATE TABLE IF NOT EXISTS rp_stock_submissions (token CHAR(36) PRIMARY KEY,author BIGINT NOT NULL,state VARCHAR(16) NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+  const inserted=await q("INSERT IGNORE INTO rp_stock_submissions(token,author,state) VALUES(?,?,'pendente')",[chave,req.usuario.id]);
+  if (!inserted.affectedRows) {
+    const [row]=await q("SELECT state FROM rp_stock_submissions WHERE token=? AND author=?",[chave,req.usuario.id]);
+    return row?.state==="confirmado"?res.json({ok:true}):res.status(409).json({erro:"Lançamento pendente de conferência. Consulte o saldo antes de iniciar outro."});
+  }
+  const response=await blingRequest("estoques",{method:"POST",body:{produto:{id:Number(produto)},deposito:{id:Number(deposito)},operacao,quantidade,observacoes}});
+  await response.body?.cancel();
+  if (!response.ok) {
+    if ([400,403,422,429].includes(response.status)) await q("DELETE FROM rp_stock_submissions WHERE token=?",[chave]);
+    return res.status(response.status>=500?502:response.status).json({erro:"O ERP não confirmou o lançamento. Confira a permissão, os campos e o saldo."});
+  }
+  await q("UPDATE rp_stock_submissions SET state='confirmado' WHERE token=?",[chave]);
+  await Promise.allSettled([productSync.invalidate(produto,{}),invalidateBlingCache()]);
+  res.json({ok:true});
+}));
+
+blingRouter.post("/estoque/checkin/:id",guardBling("bling.estoque.ver",blingResourcePermission("notasEntrada")),stockWriteAllowed,wrap(async(req,res)=>{
+  const {id}=req.params;
+  const counts=req.body?.quantidades;
+  if (!isBlingId(id)||!Array.isArray(counts)||!counts.length||counts.some(v=>!Number.isFinite(v)||v<0)) return res.sendStatus(400);
+  const invoice=await cachedDetail("notasEntrada",id);
+  if (!invoice.data || String(invoice.data.tipo)!=="0" || invoice.data.itens?.length!==counts.length) return res.status(409).json({erro:"Confira os itens e o tipo da nota de entrada."});
+  const lines=invoice.data.itens.map((v,i)=>({codigo:v.codigo,descricao:v.descricao,esperado:v.quantidade,recebido:counts[i]}));
+  await q("CREATE TABLE IF NOT EXISTS rp_stock_receipts (invoice VARCHAR(18) PRIMARY KEY,author BIGINT NOT NULL,items MEDIUMTEXT NOT NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+  const result=await q("INSERT IGNORE INTO rp_stock_receipts(invoice,author,items) VALUES(?,?,?)",[id,req.usuario.id,JSON.stringify(lines)]);
+  if(!result.affectedRows)return res.status(409).json({erro:"Esta nota já tem conferência registrada no portal."});
+  res.json({ok:true});
+}));
