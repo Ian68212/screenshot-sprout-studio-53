@@ -7,6 +7,7 @@ import { uploadDriveFile, driveFileIsOwnerOnly, streamDriveFile, deleteDriveFile
 import { Router } from "express";
 import { q, transaction, auditar } from "./db.js";
 import { exigir } from "./auth.js";
+import { moduleLevel } from "./module-access.js";
 const router=Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 let schema;
@@ -23,6 +24,8 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
  const admin=req.usuario.perfil==="admin";
  const [p]=admin?[]:await q("SELECT visualizar,editar FROM rp_prontuario_permissoes WHERE usuario_id=?",[req.usuario.id]);
  if(admin){req.prontuarioEditar=true;return next();}
+ const level=await moduleLevel(req.usuario,"admin.pessoas");
+ if(req.path==="/diretorio" && req.method==="GET" && level!=="none")return next();
  await initScopes();
  const parts=req.path.split("/").filter(Boolean),scope=parts.length===1?"cadastro":parts[1];
  if(!/^[1-9]\d*$/.test(parts[0]||"")||!scopes.includes(scope))return res.sendStatus(403);
@@ -31,6 +34,11 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
  req.prontuarioEditar=!!p.editar&&!!grant.editar;
  if(!["GET","HEAD"].includes(req.method)&&!req.prontuarioEditar)return res.sendStatus(403);
  next();
+}));
+router.get("/diretorio",wrap(async(req,res)=>{
+ if(await moduleLevel(req.usuario,"admin.pessoas")==="none")return res.sendStatus(403);
+ await auditar(req.usuario.id,"colaboradores_diretorio","consulta",req.ip);
+ res.json(await q("SELECT u.id,u.nome,u.foto_url,s.nome setor,c.nome cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.ativo=1 ORDER BY u.nome"));
 }));
 const admin=(req,res,next)=>req.usuario.perfil==="admin"?next():res.sendStatus(403);
 const edit=(req,res,next)=>req.prontuarioEditar?next():res.sendStatus(403);
