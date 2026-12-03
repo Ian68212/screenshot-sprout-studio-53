@@ -27,7 +27,7 @@
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 1;
   padding: 4px; border: 1px solid #496185; border-radius: 14px; background: #182841;
 }
-#rp-dialer-menu button { min-width: 108px; min-height: 42px; padding: 0 12px; border-radius: 10px; text-align: left; }
+#rp-dialer-menu button { display: block; width: 100%; min-width: max-content; min-height: 44px; white-space: nowrap; padding: 0 12px; border-radius: 10px; text-align: left; }
 #rp-app-dialer .rp-line { width: 100%; min-height: 88px; max-width: 28rem; flex: 1 0 88px;
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; }
 #rp-app-dialer .rp-ramal { color: #d8caff; font-size: .84rem; }
