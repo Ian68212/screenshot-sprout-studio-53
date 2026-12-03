@@ -104,7 +104,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  const entry = geCustomView = { view, resource, openId };
  try {
    const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-diagramacao-1") : products
-     ? await import("/colaborador/homologacao/bling-produtos.js?v=erp-interno-20261202")
+     ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-sacola-20261203")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=erp-interno-20261202");
    if (geCustomView !== entry || !view.isConnected) return;
    const options = {
@@ -113,7 +113,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
    if (serviceOrders) {
      Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, openRecord: geDetail, createContact: select => module.openOrderContact(geBlingJson, select) }));
    } else if (products) {
-     Object.assign(entry, module.mountProducts(view, options));
+     Object.assign(entry, module.mountProducts(view, { ...options, createSale: (items, onConfirmed) => geCreateOrder("vendas", items, onConfirmed) }));
    } else {
      geDescribeNfeStatus = module.describeNfeStatus;
      entry.dispose = module.mountOutgoingNfe(view, options);
@@ -181,7 +181,7 @@ async function geLoad(resource,page,forceRefresh=false){
  }
  const res=await fetch("/colaborador/api/bling/consulta/"+resource+"?"+params,{cache:"no-store"});const data=await res.json();if(seq!==geSeq||!root.isConnected)return;if(!res.ok)throw Error(res.status===403?"O aplicativo ERP não tem acesso a esta consulta. Confira os escopos.":"Consulta indisponível ("+(data.statusBling||res.status)+").");geRows=Array.isArray(data.data)?data.data:[];geHasMore=data.hasMore===true;msg.textContent="Página "+page+" · "+geRows.length+" registros";root.querySelector("#ge-status").textContent="● Consulta conectada";geDraw()}catch(e){if(seq===geSeq&&root.isConnected)msg.textContent=e.message||"Falha na consulta."}
 }
-document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
+document.addEventListener("click",e=>{const b=e.target.closest("#ge-live [data-ge-resource],#ge-live [data-ge-action]");if(!b)return;if(b.dataset.geResource){for(const d of document.querySelectorAll("#ge-live .ge-menu"))d.open=false;if(b.dataset.geResource==="listasPrecos")gePriceLists();else if(b.dataset.geResource==="relatoriosCadastros")geRegistryReport();else if(b.dataset.geResource==="cadastrosOficiais")geOfficialRegistry();else if(b.dataset.geResource==="integracaoBling")geIntegrationStatus();else geLoad(b.dataset.geResource,1);return}if(!geResource||geRoot!==document.querySelector("#ge-live"))return;const a=b.dataset.geAction;if(["pagar","receber"].includes(geResource)&&["prev","next"].includes(a))return;if(a==="prev"&&gePage>1)geLoad(geResource,gePage-1);if(a==="next"&&geHasMore)geLoad(geResource,gePage+1);if(["period","nfe-period","report-period","order-period"].includes(a))geLoad(geResource,1);if(a==="refresh")geLoad(geResource,gePage,true);if(a==="catalog-add")geCatalogForm(geResource);if(a==="order-add")geCreateOrder(geResource);if(a==="catalog-search")geLoad(geResource,1);});
 document.addEventListener("input",e=>{if(["ge-filter","ge-state-filter","ge-nfe-state"].includes(e.target.id))geDraw()});
 
 async function geDetail(resource,id){
@@ -293,7 +293,7 @@ function geOrderTicket(resource, value) {
  }
 }
 
-async function geCreateOrder(resource) {
+async function geCreateOrder(resource, initialItems = [], onConfirmed) {
  const sales = resource === "vendas";
  const { dialog, body, note, close } = geWorkDialog(sales ? "Incluir pedido de venda" : "Incluir pedido de compra");
  const endpoint = "pedidos/" + resource;
@@ -305,7 +305,7 @@ async function geCreateOrder(resource) {
  const startOver = () => {
    geOrderTicket(resource, null);
    dialog.close();
-   geCreateOrder(resource);
+   geCreateOrder(resource, initialItems, onConfirmed);
  };
  function receipt(state, id, warning) {
    body.replaceChildren();
@@ -364,7 +364,7 @@ async function geCreateOrder(resource) {
  const add = document.createElement("button");
  add.type = "button";
  add.textContent = "+ Adicionar item";
- function addRow() {
+ function addRow(initial) {
    if (rows.length >= 50) return;
    const fieldset = document.createElement("fieldset");
    const legend = document.createElement("legend");
@@ -382,6 +382,13 @@ async function geCreateOrder(resource) {
    row.unidade = geOrderField(fieldset, "Unidade", "text", { maxLength: 12 });
    row.quantidade = geOrderField(fieldset, "Quantidade", "number", { required: true, min: "0.0001", step: "0.0001", max: "1000000", value: "1" });
    row.valor = geOrderField(fieldset, "Valor unitário (R$)", "number", { required: true, min: "0.0001", step: "0.0001", max: "100000000" });
+   if (initial) {
+     row.productId = initial.id;
+     row.descricao.value = initial.nome.slice(0, 120);
+     row.unidade.value = String(initial.unidade || "").slice(0, 12);
+     row.quantidade.value = initial.quantidade;
+     row.valor.value = initial.preco || "";
+   }
    const remove = document.createElement("button");
    remove.type = "button";
    remove.textContent = "Remover item";
@@ -396,8 +403,9 @@ async function geCreateOrder(resource) {
    rows.push(row);
    add.disabled = rows.length >= 50;
  }
- add.onclick = addRow;
- addRow();
+ add.onclick = () => addRow();
+ if (initialItems.length) initialItems.forEach(addRow);
+ else addRow();
  const save = document.createElement("button");
  save.type = "submit";
  save.textContent = "Criar pedido no ERP";
@@ -426,7 +434,7 @@ async function geCreateOrder(resource) {
        body: JSON.stringify({ requestId, pedido }),
      });
      const result = await response.json();
-     if (response.ok && result.state === "confirmed") receipt(result.state, result.id, result.aviso);
+     if (response.ok && result.state === "confirmed") { onConfirmed?.(); receipt(result.state, result.id, result.aviso); }
      else if (result.state === "rejected") {
        geOrderTicket(resource, null);
        note.textContent = result.erro;
@@ -774,9 +782,9 @@ function geMenus() {
      ["Cadastros", [
        ["Produtos","produtos"], ["Clientes e fornecedores","contatos"], ["Vendedores","vendedores"],
        ["Funcionários","funcionarios"], ["Contas Financeiras","portadores"], ["Categorias Financeiras","categorias"],
-       ["Formas de pagamento","formas"], ["Ver relatórios de cadastros",null,"ge-menu-reports"],
+       ["Formas de pagamento","formas"], ["Ver relatórios de cadastros","relatoriosCadastros"],
      ]],
-     ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços"]]],
+     ["Ferramentas", [["Categorias de produtos","categoriasProdutos"],["Listas de preços","listasPrecos"]]],
    ],
    Vendas: [
      ["Gestão", [["Gestão de anúncios","anuncios"],["Loja Virtual"],["Pedidos de venda","vendas"],["Notas fiscais de saída","notas"],["NFC-e","nfce"],["Frente de caixa"],["Importar pedidos manualmente"],["Propostas comerciais","propostas"],["Relatório avançado de vendas"],["Ver relatórios de vendas","relatorioMensal"]]],
@@ -801,7 +809,7 @@ function geMenus() {
    : '<span class="ge-menu-unavailable'+(style ? ' '+style : '')+'" aria-disabled="true">'+label+'</span>';
  const administrator = geCanView("integracaoBling");
  return Object.entries(menus).flatMap(([name, groups]) => {
-   const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? geCanView(key) : administrator)])
+   const visible = groups.map(([title, items]) => [title, items.filter(([,key]) => key ? geCanView(["listasPrecos","relatoriosCadastros"].includes(key) ? "produtos" : key) : administrator)])
      .filter(([, items]) => items.length);
    if (!visible.length) return [];
    const variant = name === "Cadastros" ? " ge-menu-cadastros" : name === "Administração" ? " ge-menu-admin" : "";
@@ -809,6 +817,70 @@ function geMenus() {
      visible.map(([title,items]) => '<section><strong>' + title + '</strong>' + items.map(tile).join("") + '</section>').join("") +
      '</div></details>';
  }).join("");
+}
+
+async function geRegistryReport() {
+ const modal = geWorkDialog("Relatórios de cadastros · Produtos");
+ modal.note.textContent = "Consultando os cadastros por situação…";
+ try {
+   const table = document.createElement("table");
+   table.className = "ge-data-table";
+   const header = table.createTHead().insertRow();
+   for (const name of ["Situação", "Quantidade de produtos"]) {
+     const cell = document.createElement("th"); cell.textContent = name; header.append(cell);
+   }
+   const body = table.createTBody();
+   for (const [criterion, label] of [["2", "Ativos"], ["3", "Inativos"], ["4", "Excluídos"]]) {
+     if (!modal.dialog.open) return;
+     const result = await geBlingJson("catalogo/produtos?somenteTotal=1&limite=1&criterio=" + criterion);
+     const row = body.insertRow();
+     row.insertCell().textContent = label;
+     row.insertCell().textContent = String(result.quantidade) + (result.completo ? "" : "+");
+   }
+   modal.body.append(table);
+   modal.note.textContent = "";
+ } catch (error) { modal.note.textContent = error.message; }
+}
+
+function gePriceLists() {
+ const modal = geWorkDialog("Listas de preços");
+ let revision = 0;
+ const action = (label, handler) => {
+   const button = document.createElement("button");
+   button.type = "button"; button.textContent = label; button.onclick = handler;
+   return button;
+ };
+ async function show(page, list, listPage = 1) {
+   const current = ++revision;
+   modal.body.replaceChildren();
+   modal.note.textContent = "Consultando listas de preços…";
+   if (list) modal.body.append(action("Voltar às listas", () => show(listPage)));
+   try {
+     const route = "catalogo/produtos/listas-precos" + (list ? "/" + list.id + "/produtos" : "");
+     const result = await geBlingJson(route + "?pagina=" + page);
+     if (!modal.dialog.open || current !== revision) return;
+     modal.note.textContent = result.data.length ? "Página " + page : "Nenhum registro nesta página.";
+     const table = document.createElement("table");
+     table.className = "ge-data-table";
+     const header = table.createTHead().insertRow();
+     for (const label of list ? ["Produto", "Preço"] : ["Lista de preços", "Produtos"]) {
+       const th = document.createElement("th"); th.textContent = label; header.append(th);
+     }
+     const body = table.createTBody();
+     for (const item of result.data) {
+       const row = body.insertRow();
+       const record = list ? (item.produto ?? item) : item;
+       row.insertCell().textContent = record.nome || record.descricao || record.codigo || String(record.id ?? "—");
+       const cell = row.insertCell();
+       if (list) cell.textContent = item.preco == null ? "—" : Number(item.preco).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+       else if (item.id) cell.append(action("Ver produtos", () => show(1, item, page)));
+     }
+     modal.body.append(table);
+     if (page > 1) modal.body.append(action("Anterior", () => show(page - 1, list, listPage)));
+     if (result.hasMore) modal.body.append(action("Próxima", () => show(page + 1, list, listPage)));
+   } catch (error) { if (current === revision) modal.note.textContent = error.message; }
+ }
+ show(1);
 }
 
 function geDescribeValue(value) {
@@ -1234,3 +1306,4 @@ async function geCompareFinance(resource, from, to) {
    note.textContent = error.message;
  }
 }
+
