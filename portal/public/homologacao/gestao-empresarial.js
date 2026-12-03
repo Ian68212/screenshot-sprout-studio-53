@@ -1451,21 +1451,63 @@ function geProduction(view) {
     const b=make("button",label);b.type="button";b.onclick=fn;return b;
   }
   async function newOrder(){
-    const host=sheet("Nova ordem de produção"),form=make("form"),grid=make("div"),msg=make("p");
-    grid.className="ge-op-grid";msg.setAttribute("role","status");host.append(form);form.append(grid);
-    const num=field(grid,"Número da OP","number",rows.length?Math.max(...rows.map(r=>Number(r.numero)||0))+1:"");
-    const searchBox=field(grid,"Pesquisar produto com composição","search");
-    const product=field(grid,"Item para produção","select");
-    grid.insertBefore(action("Buscar produto",async()=>{
-      if(searchBox.value.trim().length<2){msg.textContent="Digite pelo menos dois caracteres.";return;}
-      try{const v=await geBlingJson("producao/produtos?nome="+encodeURIComponent(searchBox.value.trim()));options(product,v.data.map(x=>({...x,nome:[x.codigo,x.nome].filter(Boolean).join(" · ")})));msg.textContent=v.data.length?"Selecione o item para produção.":"Nenhum produto com composição encontrado.";}catch(e){msg.textContent=e.message;}
-    }),product.parentNode);
-    const qty=field(grid,"Quantidade (meta)","number","1"),orig=field(grid,"Depósito de origem","select"),dest=field(grid,"Depósito de destino","select");
-    const start=field(grid,"Previsão inicial","date"),end=field(grid,"Previsão final","date"),owner=field(grid,"Responsável","text");
-    const state=field(grid,"Situação inicial","select"),obs=field(grid,"Observações","textarea");
-    for(const el of [num,qty,orig,dest,product,state])el.required=true;
+    const next=rows.length?Math.max(...rows.map(r=>Number(r.numero)||0))+1:"";
+    const host=sheet("Ordem de produção"+(next?" nº "+next:"")),form=make("form"),grid=make("div"),msg=make("p");
+    host.classList.add("ge-op-create");
+    const header=host.querySelector("header"),cancel=header.querySelector("button"),save=make("button","Salvar");
+    cancel.textContent="Cancelar";save.type="submit";form.id="ge-op-new";save.setAttribute("form",form.id);header.append(save);
+    grid.className="ge-create-fields";msg.setAttribute("role","status");host.append(form);
+    form.append(make("small","(*) Campos obrigatórios"),make("h4","Dados gerais"),grid,msg);
+    const searchBox=field(grid,"Item para produção *","search"),results=make("div");
+    searchBox.placeholder="Pesquise o produto";searchBox.required=true;searchBox.parentNode.after(results);
+    searchBox.parentNode.className="ge-op-wide";searchBox.parentNode.append(results);
+    const product=make("input");product.type="hidden";form.append(product);
+    const qty=field(grid,"Quantidade *","number","1"),orig=field(grid,"Depósito de origem *","select"),dest=field(grid,"Depósito de destino *","select");
+    const owner=field(grid,"Responsável","text");owner.parentNode.className="ge-op-wide";
+    const start=field(grid,"Previsão início","date"),end=field(grid,"Previsão término","date");
+    field(grid,"Para","text","Estoque").readOnly=true;
+    const comp=make("div"),history=make("div");comp.className=history.className="ge-create-panel";
+    form.append(make("h4","Composição (insumos)"),comp,make("h4","Histórico"),history);
+    const empty=()=>comp.replaceChildren(make("strong","Nenhum item registrado"),make("small","Selecione o item para produção para consultar os insumos."));
+    empty();history.append(make("strong","Nenhum registro no histórico"));
+    const more=make("details"),extra=make("div");extra.className="ge-create-fields";more.append(make("summary","Dados adicionais"),extra);form.append(more);
+    const num=field(extra,"Número da OP","number",next),state=field(extra,"Situação inicial","select"),obs=field(extra,"Observações","textarea");
+    for(const el of [num,qty,orig,dest,state])el.required=true;
+    form.addEventListener("invalid",e=>{if(more.contains(e.target))more.open=true;},true);
+    num.oninput=()=>header.querySelector("h3").textContent="Ordem de produção nº "+num.value;
     num.min="1";qty.min="0.0001";qty.step="any";owner.maxLength=120;obs.maxLength=5000;
-    const save=make("button","Salvar ordem de produção");save.type="submit";form.append(msg,save);
+    let serial=0,timer,components=[];
+    function drawComponents(){
+      const t=make("table"),head=t.createTHead().insertRow();
+      for(const label of ["Nº","Código","Insumo (matéria-prima)","Unidade","Qtde un.","Qtde total"])head.append(make("th",label));
+      const body=t.createTBody();
+      components.forEach((c,i)=>{const row=body.insertRow();for(const v of [i+1,c.produto.codigo,c.produto.nome||c.produto.id,c.produto.unidade,c.quantidade,Number(qty.value)*c.quantidade])row.insertCell().textContent=typeof v==="number"?v.toLocaleString("pt-BR"):v??"—";});
+      comp.replaceChildren(t);
+    }
+    qty.oninput=()=>{if(components.length)drawComponents();};
+    searchBox.oninput=()=>{
+      const version=++serial,q=searchBox.value.trim();clearTimeout(timer);product.value="";components=[];results.replaceChildren();empty();
+      searchBox.setCustomValidity("Selecione um produto da pesquisa.");if(q.length<2)return;
+      timer=setTimeout(async()=>{
+        try{
+          const found=await geBlingJson("producao/produtos?nome="+encodeURIComponent(q));if(version!==serial)return;
+          for(const item of found.data)results.append(action([item.codigo,item.nome].filter(Boolean).join(" · "),async()=>{
+            ++serial;product.value=item.id;searchBox.value=item.nome;searchBox.setCustomValidity("");results.replaceChildren();msg.textContent="";comp.textContent="Carregando insumos…";
+            try{
+              const reply=await geBlingJson("producao/produtos/"+item.id+"/composicao");
+              const list=await Promise.all(reply.data.map(async c=>{
+                const base=c.produto||{};if(base.nome||!base.id)return {...c,produto:base};
+                const ficha=await geBlingJson("catalogo/produtos/"+base.id+"/ficha").catch(()=>({}));
+                return {...c,produto:{...base,...ficha.data}};
+              }));
+              if(product.value!==String(item.id))return;
+              components=list;if(list.length)drawComponents();else comp.textContent="Nenhum insumo cadastrado para este produto.";
+            }catch(e){if(product.value===String(item.id))comp.textContent=e.message;}
+          }));
+          msg.textContent=found.data.length?"":"Nenhum produto com composição encontrado.";
+        }catch(e){if(version===serial)msg.textContent=e.message;}
+      },300);
+    };
     const ticket=crypto.randomUUID();
     form.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;
       try{
@@ -1475,7 +1517,7 @@ function geProduction(view) {
     };
     try{
       const [dep,st]=await Promise.all([geBlingJson("consulta/depositos?limite=100"),geBlingJson("producao/situacoes")]);
-      options(orig,dep.data);options(dest,dep.data);options(state,st.data,st.data.find(s=>normalize(s.nome)==="nao iniciado")?.id);
+      const geral=dep.data.find(d=>normalize(d.descricao||d.nome)==="geral")?.id;options(orig,dep.data,geral);options(dest,dep.data,geral);options(state,st.data,st.data.find(s=>normalize(s.nome)==="nao iniciado")?.id);
     }catch(err){msg.textContent=err.message;msg.append(action("Reabrir formulário",newOrder));}
   }
   function barcode(value){
@@ -1589,6 +1631,9 @@ function geProduction(view) {
   .ge-op-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end;gap:14px;margin:16px 0}
   .ge-op-grid small,.ge-op-grid strong,.ge-op-sheet label{display:block}
   .ge-op-sheet label input,.ge-op-sheet label select,.ge-op-sheet label textarea{display:block;width:100%;box-sizing:border-box;padding:8px;border:1px solid #d6e0df;border-radius:5px}
+  .ge-op-create header h3{margin-right:auto;font-size:24px}.ge-op-create header button{min-width:110px;border:1px solid #319960;border-radius:6px;padding:8px;background:white;color:#247749}.ge-op-create header button[type=submit]{background:#25894e;color:white}
+  .ge-op-create form>small{display:block;text-align:right;margin:9px 0}.ge-create-fields{display:grid;grid-template-columns:minmax(210px,3fr) repeat(3,minmax(115px,1fr));gap:12px}.ge-create-fields label{min-width:0;position:relative}.ge-create-fields label>div:not(:empty){position:absolute;z-index:2;width:100%;max-height:230px;overflow:auto;background:white;border:1px solid #cbd7ce}.ge-create-fields label>div button{display:block;width:100%;text-align:left;padding:9px}.ge-create-panel{border:1px solid #d4ded8;min-height:140px;display:grid;align-content:center;justify-items:center;gap:8px;overflow:auto}.ge-create-panel strong{color:#298950}.ge-create-panel table{width:100%;text-align:left}.ge-create-panel td,.ge-create-panel th{padding:8px}.ge-op-create details{margin-top:18px}.ge-op-create details summary{cursor:pointer}.ge-op-create details[open] summary{margin-bottom:12px}
+  @media(max-width:1050px){.ge-create-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.ge-op-wide{grid-column:1/-1}}@media(max-width:600px){.ge-create-fields{grid-template-columns:minmax(0,1fr)}}
   @media print{body:has(.ge-op-sheet) *{visibility:hidden}.ge-op-sheet,.ge-op-sheet *{visibility:visible!important}.ge-op-sheet{position:absolute;left:0;top:0;width:100%}.ge-op-sheet button,.ge-op-actions{display:none!important}}
   `;note.setAttribute("role","status");view.replaceChildren(style,head,cards,tools,note,wrap);
   let rows=[],images={},selected=-1,revision=0,mode="Tabela";
