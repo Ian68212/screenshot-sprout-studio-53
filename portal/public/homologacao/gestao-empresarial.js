@@ -844,7 +844,13 @@ function geOrderDetails(body, dialog, resource, data) {
  }
 }
 
-function geCatalogForm(resource, record, details) {
+async function geCatalogForm(resource, record, details) {
+ if(resource==="contatos"||resource==="fornecedores"){
+   try{
+     const {contactForm}=await import("/colaborador/homologacao/bling-ficha-contato.js?v=ficha-1");
+     return await contactForm({request:geBlingJson,record,closeDetails:()=>{if(details?.open)details.close()},refresh:()=>{if(geRoot?.isConnected)geLoad(geResource,1,true)}});
+   }catch(e){const d=geWorkDialog("Cliente ou Fornecedor");d.note.textContent=e.message||"Falha ao abrir o cadastro.";return}
+ }
  const product = resource === "produtos";
  const { dialog, body, note, close } = geWorkDialog(record ? "Editar cadastro" : product ? "Incluir produto ou serviço" : "Incluir contato");
  const form = document.createElement("form");
