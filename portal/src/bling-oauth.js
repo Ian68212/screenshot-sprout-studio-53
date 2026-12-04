@@ -966,7 +966,22 @@ blingRouter.get("/financeiro/pagar/pesquisa", guardBling("bling.financeiro.ver")
       found.set(String(row.id),{...row,contato:{id,nome}});
     })) return;
   }
-  res.json({data:sortFinanceRows(found.values()),contatos:[...contatos].map(([id,nome])=>({id,nome}))});
+  const titles=[];
+  for (const [id, summary] of found) {
+    const detail=await cachedDetail("pagar",id);
+    if (detail.status===404) continue;
+    if (!detail.data) {
+      return res.status([403,429].includes(detail.status)?detail.status:502)
+        .json({erro:"Não foi possível carregar os detalhes das contas pagas.",statusBling:detail.status});
+    }
+    const title={...summary,...detail.data};
+    const contactId=String(title.contato?.id??title.contato);
+    if (!contatos.has(contactId) || Number(title.situacao?.id??title.situacao)!==2 ||
+        title.vencimento<from || title.vencimento>to) continue;
+    title.contato={...title.contato,id:contactId,nome:contatos.get(contactId)};
+    titles.push(title);
+  }
+  res.json({data:sortFinanceRows(titles),contatos:[...contatos].map(([id,nome])=>({id,nome}))});
 }));
 
 blingRouter.get("/financeiro/:resource/snapshot", guardBling("bling.financeiro.ver"), wrap(async (req, res) => {
