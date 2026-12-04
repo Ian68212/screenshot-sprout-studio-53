@@ -399,6 +399,13 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  panel.after(view);
  const entry = geCustomView = { view, resource, openId };
  try {
+   if(resource==="contatos"){
+     const {mountContacts}=await import("/colaborador/homologacao/bling-contatos.js?v=cadastros-1");
+     if(geCustomView!==entry||!view.isConnected)return;
+     view.setAttribute("aria-label","Clientes e fornecedores");
+     Object.assign(entry,mountContacts(view,{request:geBlingJson,can:geCan,create:()=>geCatalogForm("contatos"),open:id=>geDetail("contatos",id)}));
+     return;
+   }
    if (resource === "ordensProducao") {
      view.className = "ge-production";
      Object.assign(entry, geProduction(view));
@@ -433,7 +440,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
 
 async function geLoad(resource,page,forceRefresh=false){
  const root=document.querySelector("#ge-live");if(!root||!geCanView(resource))return;
- if (["notas","produtos","ordensServico","ordensProducao"].includes(resource)) {
+ if (["contatos","notas","produtos","ordensServico","ordensProducao"].includes(resource)) {
    for (const tile of root.querySelectorAll("[data-ge-resource]")) tile.setAttribute("aria-pressed", String(tile.dataset.geResource === resource));
    return geShowCustomView(root, resource, forceRefresh);
  }
