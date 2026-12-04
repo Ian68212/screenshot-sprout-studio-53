@@ -400,10 +400,10 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
  const entry = geCustomView = { view, resource, openId };
  try {
    if(resource==="contatos"){
-     const {mountContacts}=await import("/colaborador/homologacao/bling-contatos.js?v=cadastros-1");
+     const {mountContacts}=await import("/colaborador/homologacao/bling-contatos.js?v=ficha-pagina-2");
      if(geCustomView!==entry||!view.isConnected)return;
      view.setAttribute("aria-label","Clientes e fornecedores");
-     Object.assign(entry,mountContacts(view,{request:geBlingJson,can:geCan,create:()=>geCatalogForm("contatos"),open:id=>geDetail("contatos",id)}));
+     Object.assign(entry,mountContacts(view,{request:geBlingJson,can:geCan,create:()=>geCatalogForm("contatos",null,null,view),open:id=>geCatalogForm("contatos",null,null,view,id)}));
      return;
    }
    if (resource === "ordensProducao") {
@@ -844,11 +844,11 @@ function geOrderDetails(body, dialog, resource, data) {
  }
 }
 
-async function geCatalogForm(resource, record, details) {
+async function geCatalogForm(resource, record, details,host,recordId) {
  if(resource==="contatos"||resource==="fornecedores"){
    try{
-     const {contactForm}=await import("/colaborador/homologacao/bling-ficha-contato.js?v=ficha-1");
-     return await contactForm({request:geBlingJson,record,closeDetails:()=>{if(details?.open)details.close()},refresh:()=>{if(geRoot?.isConnected)geLoad(geResource,1,true)}});
+     const {contactForm}=await import("/colaborador/homologacao/bling-ficha-contato.js?v=ficha-pagina-2");
+     return await contactForm({request:geBlingJson,record,host,recordId,readOnly:!!recordId&&!geCan("cadastros.editar"),closeDetails:()=>{if(details?.open)details.close()},refresh:()=>{if(geRoot?.isConnected)geLoad(geResource,1,true)}});
    }catch(e){const d=geWorkDialog("Cliente ou Fornecedor");d.note.textContent=e.message||"Falha ao abrir o cadastro.";return}
  }
  const product = resource === "produtos";
