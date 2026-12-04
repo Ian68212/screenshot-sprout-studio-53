@@ -1,3 +1,4 @@
+import multer from "multer";
 import { request as sefazHttpsRequest } from "node:https";
 import { Router } from "express";
 import crypto from "node:crypto";
@@ -509,6 +510,29 @@ blingRouter.get("/consulta/:resource/:id",guardBlingResource,wrap(async(req,res)
  res.json(result);
 }));
 
+const payFileRoute="/financeiro/pagar/:id/arquivos";
+const payFileUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:0}}).single("arquivo");
+async function preparePayFiles(req,res,next){
+ if(!/^\d{1,18}$/.test(req.params.id))return res.sendStatus(400);
+ try{
+ const account=await cachedDetail("pagar",req.params.id);
+ if(account.status||String(account.data?.id)!==req.params.id)return res.status(503).json({erro:"Não foi possível confirmar o lançamento."});
+ await q("CREATE TABLE IF NOT EXISTS rp_conta_pagar_arquivo (id CHAR(36) PRIMARY KEY, conta VARCHAR(18) NOT NULL, nome VARCHAR(255) NOT NULL, conteudo MEDIUMBLOB NOT NULL, INDEX(conta))");next();
+ }catch{res.status(503).json({erro:"Arquivos da conta indisponíveis."})}
+}
+blingRouter.get(payFileRoute,guardBling("bling.financeiro.ver"),preparePayFiles,wrap(async(req,res)=>res.json({data:await q("SELECT id,nome FROM rp_conta_pagar_arquivo WHERE conta=? ORDER BY nome",[req.params.id])})));
+blingRouter.post(payFileRoute,guardBling("bling.financeiro.ver","bling.financeiro.editar"),preparePayFiles,(req,res,next)=>payFileUpload(req,res,e=>e?res.status(400).json({erro:"Envie um arquivo de até 5 MB."}):next()),wrap(async(req,res)=>{
+ if(!req.file?.size)return res.status(400).json({erro:"Arquivo vazio."});
+ const id=crypto.randomUUID(),nome=req.file.originalname.slice(0,255);
+ await q("INSERT INTO rp_conta_pagar_arquivo(id,conta,nome,conteudo) VALUES(?,?,?,?)",[id,req.params.id,nome,req.file.buffer]);res.json({id,nome});
+}));
+blingRouter.get(payFileRoute+"/:file",guardBling("bling.financeiro.ver"),preparePayFiles,wrap(async(req,res)=>{
+ const [file]=await q("SELECT nome,conteudo FROM rp_conta_pagar_arquivo WHERE conta=? AND id=?",[req.params.id,req.params.file]);
+ if(!file)return res.sendStatus(404);res.attachment(file.nome).type("application/octet-stream").send(file.conteudo);
+}));
+blingRouter.delete(payFileRoute+"/:file",guardBling("bling.financeiro.ver","bling.financeiro.editar","bling.financeiro.excluir"),preparePayFiles,wrap(async(req,res)=>{
+ await q("DELETE FROM rp_conta_pagar_arquivo WHERE conta=? AND id=?",[req.params.id,req.params.file]);res.json({ok:true});
+}));
 blingRouter.get("/contatos/referencias/tipos", guardBling("bling.cadastros.criar"), wrap(async(_req, res) => {
   if (!configured()) return res.sendStatus(503);
   const data = await listPayload("contatos/tipos", res);
