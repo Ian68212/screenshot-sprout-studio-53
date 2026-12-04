@@ -45,7 +45,7 @@ jobs:
               Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
               using(var board=new Board()){
                 board.Show(); Application.DoEvents();
-                var add=board.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Single();
+                var add=board.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Single(x=>x.Text.Contains("Abrir navegador"));
                 for(int i=0;i<3;i++){
                   add.PerformClick(); Application.DoEvents();
                   var menu=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
@@ -123,6 +123,17 @@ jobs:
                   if(Native.IsIconic(first.Window))throw new Exception("Terceiro clique não restaurou");
                   first.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).Single(button=>button.AccessibleName=="Minimizar janela do Chrome").PerformClick();
                   if(!Native.IsIconic(first.Window) || Native.IsIconic(tiles[1].Window)!=otherMinimized || tiles.Count!=2)throw new Exception("Minimização individual incorreta");
+                  using(var external=new Form{Text="Janela externa de teste"}){
+                    external.Show();
+                    if(!b.IncludeWindow(external.Handle,external.Text) || b.IncludeWindow(external.Handle,external.Text))throw new Exception("Inclusão inválida");
+                    var imported=tiles.Last();imported.MinimizeBrowser();
+                    if(!Native.IsIconic(external.Handle))throw new Exception("Janela externa não minimizou");
+                    imported.MaximizeBrowser();
+                    if(external.WindowState!=FormWindowState.Maximized)throw new Exception("Janela externa não maximizou");
+                    typeof(Board).GetMethod("Remove",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(b,new object[]{imported});
+                    Application.DoEvents();
+                    if(external.IsDisposed || !external.Visible)throw new Exception("Remoção fechou a janela original");
+                  }
                   var parent=tiles[0].Parent;
                   for(int i=3;i<=10;i++){var t=new BrowserTile(i);parent.Controls.Add(t);tiles.Add(t);}
                   typeof(Board).GetMethod("Arrange",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(b,null);
