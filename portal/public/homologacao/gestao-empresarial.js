@@ -146,8 +146,14 @@ async function payAccountDrawer(row, status) {
    }
    const supplier=field("contato","Fornecedor","text",data.contato?.nome||row.contato?.nome);supplier.parentElement.style.gridColumn="span 2";
    const amount=field("valor","Valor (R$)","number",edit?.data.valor??data.valor,true);amount.step="0.01";amount.min="0.01";amount.required=true;
+   const bankNote=document.createElement("aside");bankNote.className="full";bankNote.hidden=true;bankNote.style.cssText="background:#def3fb;color:#096887;border-radius:10px;padding:15px 20px;white-space:pre-line";form.append(bankNote);
+   const contactId=data.contato?.id??row.contato?.id;
+   if(contactId)geBlingJson("consulta/contatos/"+encodeURIComponent(contactId)).then(({data:contact})=>{
+     const details=contact?.informacoesContato;
+     if(typeof details==="string"&&details.trim()){bankNote.textContent="ⓘ   "+details.trim();bankNote.hidden=false}
+   }).catch(()=>{bankNote.textContent="Informações do favorecido indisponíveis para consulta.";bankNote.hidden=false});
    for(const [key,title] of [["dataEmissao","Emissão"],["competencia","Competência"],["vencimento","Vencimento"]])field(key,title,"date",edit?.data[key]??data[key],key==="vencimento");
-   const history=field("historico","Histórico","textarea",edit?.data.historico??data.historico,true);history.parentElement.className="full";history.rows=4;
+   const history=field("historico","Histórico","textarea",edit?.data.historico??data.historico,true);history.parentElement.className="full";history.rows=4;history.maxLength=2000;const counter=document.createElement("small");const count=()=>counter.textContent=history.value.length+" de 2.000 caracteres";history.addEventListener("input",count);count();history.parentElement.append(counter);
    const nav=document.createElement("nav");form.append(nav);const panels=[];
    function tab(title){const panel=document.createElement("section");panel.className="full";panel.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px";const button=payButton(title,()=>{for(const [p,b] of panels){p.hidden=p!==panel;b.setAttribute("aria-pressed",String(p===panel))}});nav.append(button);form.append(panel);panels.push([panel,button]);return panel}
    const payment=tab("Pagamento"),occurrence=tab("Ocorrência"),attachments=tab("Anexos");panels[0][1].click();
@@ -157,10 +163,29 @@ async function payAccountDrawer(row, status) {
      if(edit){(async()=>{try{let page=1,result;do{result=await geBlingJson("consulta/"+group+"?limite=100&pagina="+page++);for(const item of result.data){if(String(item.id)===String(value))input.options[0].textContent=item.descricao||item.nome||String(value);else input.append(new Option(item.descricao||item.nome||String(item.id),item.id))}}while(result.hasMore&&dialog.open)}catch(e){input.title=e.message}})()}
    }
    payment.append(field("numeroDocumento","Número do documento","text",edit?.data.numeroDocumento??data.numeroDocumento,true).parentElement);
-   occurrence.textContent=data.ocorrencia?geDescribeValue(data.ocorrencia):"Ocorrência não informada pelo ERP.";
+   const kind=data.ocorrencia?.tipo;
+   const occ=field("ocorrencia","Ocorrência","text",Number(kind)===1?"Única":data.ocorrencia?.descricao??(kind==null?"Não informada":String(kind)));occurrence.append(occ.parentElement);
+   for(const [key,title] of [["juros","Juros mensal (%)"],["multa","Multa (%)"]]){
+     const rate=data[key]?.percentual??data[key+"Percentual"];payment.append(field(key,title,"text",rate==null?"—":Number(rate).toLocaleString("pt-BR",{minimumFractionDigits:2})).parentElement)
+   }
+   const totals=document.createElement("section");totals.className="full";totals.style.cssText="display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;background:#f8fafb;border:1px solid #e2e6e8;border-radius:8px;padding:18px";
+   const currency=n=>n==null||!Number.isFinite(Number(n))?"—":Number(n).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+   for(const [title,val] of [["Vencimento original",(data.vencimentoOriginal||data.vencimento||"").slice(0,10).split("-").reverse().join("/")],["Valor original",currency(data.valorOriginal??data.valor)],["Juros",currency(data.valorJuros??data.juros?.valor)],["Multa",currency(data.valorMulta??data.multa?.valor)],["Valor total",currency(data.valorTotal)]]){
+     const item=document.createElement("div"),label=document.createElement("strong");label.textContent=title;item.append(label,document.createElement("br"),val);totals.append(item)
+   }
+   form.append(totals);
    const files=data.anexos??data.attachments;let shown=0;
    for(const item of Array.isArray(files)?files:[]){const line=document.createElement("div"),name=item?.nome||item?.nomeArquivo||"Documento";let url;try{url=new URL(item?.url??item?.link??item)}catch{}if(url?.protocol==="https:"){const link=document.createElement("a");link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=name;line.append(link)}else line.textContent=name;attachments.append(line);shown++}
    if(!shown)attachments.textContent=payClip(row)?"Há indicação de anexo neste lançamento. O ERP não forneceu o arquivo para abertura.":"O ERP não retornou anexos para este lançamento.";
+   const filePath=path+"/arquivos",localFiles=document.createElement("div"),fileNote=document.createElement("small");attachments.append(localFiles,fileNote);
+   function addFile(file){const line=document.createElement("div"),link=document.createElement("a");line.style.cssText="display:flex;align-items:center;justify-content:space-between;background:#eef0f1;padding:12px;overflow-wrap:anywhere";link.href="/colaborador/api/bling/"+filePath+"/"+encodeURIComponent(file.id);link.textContent=file.nome;line.append(link);localFiles.append(line);
+     if(geCan("financeiro.editar")&&geCan("financeiro.excluir"))line.append(payButton("Excluir",async()=>{if(!confirm("Excluir este anexo do portal?"))return;try{await geBlingJson(filePath+"/"+file.id,{method:"DELETE"});line.remove()}catch(e){fileNote.textContent=e.message}}))}
+   geBlingJson(filePath).then(r=>r.data.forEach(addFile)).catch(e=>fileNote.textContent=e.message);
+   if(geCan("financeiro.editar")){
+     const input=document.createElement("input"),drop=payButton("Solte seus arquivos aqui ou clique para adicionar",()=>input.click());input.type="file";input.hidden=true;input.multiple=true;drop.style.cssText="border:2px dashed #999;padding:25px;color:#536471";attachments.append(input,drop);
+     async function upload(files){if(drop.disabled)return;drop.disabled=true;try{for(const file of files){const payload=new FormData();payload.append("arquivo",file);const response=await fetch("/colaborador/api/bling/"+filePath,{method:"POST",headers:{"X-Portal":"1"},body:payload});const result=await response.json();if(!response.ok)throw Error(result.erro||"Falha no envio.");addFile(result)}fileNote.textContent="Anexo salvo no portal."}catch(e){fileNote.textContent=e.message}finally{input.value="";drop.disabled=false}}
+     input.onchange=()=>upload(Array.from(input.files));drop.ondragover=e=>e.preventDefault();drop.ondrop=e=>{e.preventDefault();upload(Array.from(e.dataTransfer.files))};
+   }
    note.textContent=reason||"";if(!edit)return;
    let busy=false;
    async function save(settle){
