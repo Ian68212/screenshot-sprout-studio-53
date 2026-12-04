@@ -9,6 +9,12 @@ using System.Threading;
 using System.Windows.Forms;
 
 internal static class Native {
+    internal delegate bool EnumCallback(IntPtr h,IntPtr arg);
+    [DllImport("user32.dll")] internal static extern bool EnumWindows(EnumCallback callback,IntPtr arg);
+    [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern int GetWindowText(IntPtr h,System.Text.StringBuilder title,int length);
+    [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr h,out uint process);
+
     [StructLayout(LayoutKind.Sequential)] internal struct Rect {internal int left,top,right,bottom;}
     [StructLayout(LayoutKind.Sequential)] internal struct Thumbnail {
         internal uint flags;internal Rect destination,source;internal byte opacity;
@@ -110,6 +116,10 @@ internal sealed class BrowserTile : Panel {
         Native.SetForegroundWindow(Window);
         broughtForward=true;
     }
+    internal void MaximizeBrowser(){
+        if(Window==IntPtr.Zero)return;
+        Native.ShowWindow(Window,3);Native.SetForegroundWindow(Window);broughtForward=true;
+    }
     internal void MinimizeBrowser(){
         if(Window==IntPtr.Zero)return;
         if(!Native.IsIconic(Window))Native.ShowWindow(Window,6);
@@ -124,7 +134,7 @@ internal sealed class BrowserTile : Panel {
         if(Preview!=IntPtr.Zero){Native.DwmUnregisterThumbnail(Preview);Preview=IntPtr.Zero;}
         var handle=Window;
         if(handle==IntPtr.Zero && Chrome!=null && !Chrome.HasExited)handle=Chrome.MainWindowHandle;
-        if(handle!=IntPtr.Zero) {
+        if(Profile!=0 && handle!=IntPtr.Zero) {
             Native.PostMessage(handle,0x10,IntPtr.Zero,IntPtr.Zero);
         }
         if(Chrome!=null)Chrome.Dispose();
@@ -138,11 +148,12 @@ internal sealed class Board : Form {
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
     readonly string chrome;
+    readonly Button include=new ConsoleButton(Color.FromArgb(77,207,220));
     readonly Button add=new ConsoleButton(Color.FromArgb(255,157,62),true);
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
-        Text="Ambiente virtual | Rodrinoxpro";Width=1200;Height=800;MinimumSize=new Size(520,400);
+        Text="Ambiente virtual | Rodrinoxpro";Width=1200;Height=800;MinimumSize=new Size(740,400);
         BackColor=Color.FromArgb(10,20,32);Font=new Font("Segoe UI",10);
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
@@ -157,12 +168,13 @@ internal sealed class Board : Form {
         add.Text="+  Abrir navegador";add.Size=new Size(145,34);add.Click+=(s,e)=>Choose();
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
         var brand=new Label{Text="AMBIENTE VIRTUAL",AutoSize=true,ForeColor=Color.FromArgb(98,229,235),Margin=new Padding(6,10,14,0)};
-        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(count);Controls.Add(bar);
+        include.Text="Adicionar janela aberta";include.Size=new Size(178,34);include.Click+=(s,e)=>ChooseWindow();
+        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);Controls.Add(bar);
         viewport.Resize+=(s,e)=>Arrange();
         timer.Interval=400;timer.Tick+=(s,e)=>Poll();
         Shown+=(s,e)=>{
-            if(chrome==null){MessageBox.Show("Instale o Google Chrome neste computador para abrir os perfis.");Close();return;}
-            if(File.Exists(LayoutFile))foreach(string line in File.ReadAllLines(LayoutFile)){
+
+            if(chrome!=null && File.Exists(LayoutFile))foreach(string line in File.ReadAllLines(LayoutFile)){
                 int id;if(int.TryParse(line,out id)&&id>=1&&id<=30&&!tiles.Any(t=>t.Profile==id))Open(id);
             }
             Arrange();timer.Start();
@@ -209,17 +221,53 @@ internal sealed class Board : Form {
         profileMenu.Show(add,new Point(0,add.Height));
     }
     void Open(int id){
+        var t=CreateTile(id,ProfileName(id));
+        string folder=Path.Combine(root,"Perfis",id.ToString());
+        try{
+            t.Started=DateTime.UtcNow;
+            t.Chrome=Process.Start(new ProcessStartInfo(chrome,ChromeArguments(folder)){UseShellExecute=false});
+        }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
+    }
+    internal bool IncludeWindow(IntPtr window,string title){
+        if(tiles.Count>=30 || !Native.IsWindow(window) || tiles.Any(t=>t.Window==window))return false;
+        var t=CreateTile(0,title);
+        if(t.Attach(window))return true;
+        Remove(t);return false;
+    }
+    void ChooseWindow(){
+        using(var dialog=new Form{Text="Adicionar janela aberta",ClientSize=new Size(560,300),StartPosition=FormStartPosition.CenterParent}){
+            var list=new ListBox{Dock=DockStyle.Fill,HorizontalScrollbar=true};
+            var handles=new List<IntPtr>();
+            uint own=(uint)Process.GetCurrentProcess().Id;
+            Native.EnumWindows(delegate(IntPtr h,IntPtr arg){
+                uint pid;Native.GetWindowThreadProcessId(h,out pid);
+                if(pid==own || !Native.IsWindowVisible(h) || tiles.Any(t=>t.Window==h || (t.Chrome!=null && !t.Chrome.HasExited && t.Chrome.Id==pid)))return true;
+                var title=new System.Text.StringBuilder(512);
+                if(Native.GetWindowText(h,title,title.Capacity)>0){handles.Add(h);list.Items.Add(title.ToString());}
+                return true;
+            },IntPtr.Zero);
+            var ok=new Button{Dock=DockStyle.Bottom,Height=36,Text="Adicionar ao mosaico",DialogResult=DialogResult.OK,Enabled=false};
+            list.SelectedIndexChanged+=(s,e)=>ok.Enabled=list.SelectedIndex>=0;
+            list.DoubleClick+=(s,e)=>{if(ok.Enabled)dialog.DialogResult=DialogResult.OK;};
+            dialog.Controls.Add(list);dialog.Controls.Add(ok);dialog.AcceptButton=ok;
+            if(dialog.ShowDialog(this)==DialogResult.OK && list.SelectedIndex>=0 &&
+                !IncludeWindow(handles[list.SelectedIndex],(string)list.SelectedItem))
+                MessageBox.Show("Essa janela deixou de estar disponível. Abra a lista novamente.");
+        }
+    }
+    BrowserTile CreateTile(int id,string title){
         var t=new BrowserTile(id);
-        t.Title.Text=ProfileName(id);t.Title.AutoEllipsis=true;
+        t.Title.Text=title;t.Title.AutoEllipsis=true;
         var head=new Panel{Dock=DockStyle.Top,Height=36,Padding=new Padding(0,2,3,2),BackColor=Color.FromArgb(15,35,52)};
-        var zoom=new ConsoleButton(Color.FromArgb(77,207,220)){Text="↗",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
+        var zoom=new ConsoleButton(Color.FromArgb(77,207,220)){Text="↗",Dock=DockStyle.Right,Width=36,AccessibleName="Maximizar janela"};
         var minimize=new ConsoleButton(Color.FromArgb(77,207,220)){Text="−",Dock=DockStyle.Right,Width=32,AccessibleName="Minimizar janela do Chrome"};
         minimize.Click+=(s,e)=>t.MinimizeBrowser();
         var close=new ConsoleButton(Color.FromArgb(207,116,99)){Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
         var rename=new ConsoleButton(Color.FromArgb(95,150,169)){Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
+        if(id==0){close.AccessibleName="Retirar janela do mosaico";rename.Visible=false;}
         rename.Click+=(sender,args)=>Rename(t);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
-        zoom.Click+=(s,e)=>t.ActivateBrowser();
+        zoom.Click+=(s,e)=>t.MaximizeBrowser();
         t.Screen.Click+=(s,e)=>t.ToggleBrowser();
         close.Click+=(s,e)=>Remove(t);
         Point start=Point.Empty;
@@ -233,15 +281,12 @@ internal sealed class Board : Form {
         foreach(Control c in new Control[]{head,t.Title}){c.DragOver+=hover;c.DragEnter+=hover;c.DragDrop+=drop;}
         t.Screen.Resize+=(s,e)=>t.Fit();
         viewport.Controls.Add(t);tiles.Add(t);Arrange();
-        string folder=Path.Combine(root,"Perfis",id.ToString());
-        try{
-            t.Started=DateTime.UtcNow;
-            t.Chrome=Process.Start(new ProcessStartInfo(chrome,ChromeArguments(folder)){UseShellExecute=false});
-        }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
+        return t;
     }
     void Remove(BrowserTile t){tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
     void Poll(){
         foreach(var t in tiles.ToArray()){
+            if(t.Profile==0){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}
             if(t.Chrome==null)continue;
             t.Chrome.Refresh();
             if(t.Window!=IntPtr.Zero){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}
@@ -252,7 +297,7 @@ internal sealed class Board : Form {
         }
     }
     void Arrange(){
-        count.Text=tiles.Count+" de 30 navegadores";add.Enabled=tiles.Count<30;
+        count.Text=tiles.Count+" de 30 navegadores";add.Enabled=chrome!=null && tiles.Count<30;include.Enabled=tiles.Count<30;
         int n=tiles.Count;
         if(n==0)return;
         int width=Math.Max(1,viewport.ClientSize.Width),height=Math.Max(1,viewport.ClientSize.Height);
@@ -272,7 +317,8 @@ internal sealed class Board : Form {
         }
     }
     void Save(){
-        string tmp=LayoutFile+".tmp";File.WriteAllLines(tmp,tiles.Select(t=>t.Profile.ToString()).ToArray());
+        if(chrome==null)return;
+        string tmp=LayoutFile+".tmp";File.WriteAllLines(tmp,tiles.Where(t=>t.Profile!=0).Select(t=>t.Profile.ToString()).ToArray());
         if(File.Exists(LayoutFile))File.Replace(tmp,LayoutFile,null);else File.Move(tmp,LayoutFile);
     }
     [STAThread] static void Main(){
