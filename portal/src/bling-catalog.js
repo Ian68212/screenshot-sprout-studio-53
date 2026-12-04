@@ -172,3 +172,41 @@ export function productPayload(body, create = false) {
 }
 
 
+
+export function fullContactPayload(body) {
+  if (!plain(body)) return null;
+  const {endereco={},dadosAdicionais={},financeiro={},vendedor,pessoasContato=[],orgaoEmissor,inscricaoMunicipal,...base}=body;
+  if (!["F","J","E"].includes(base.tipo)) return null;
+  let result;
+  if(base.numeroDocumento && base.tipo!=="E")result=contactPayload(base,true);
+  else {
+    const {tipo,numeroDocumento,indicadorIe,codigo,ie,rg,emailNotaFiscal,tiposContato,...common}=base;
+    result=contactPayload(common);
+    if(!result?.nome || ![1,2,9].includes(indicadorIe) || (indicadorIe===1&&!ie) || (emailNotaFiscal&&!emailFormat.test(emailNotaFiscal)))return null;
+    if(![codigo,ie,rg,emailNotaFiscal,numeroDocumento].every(v=>v==null||typeof v==="string"&&v.length<=250))return null;
+    if(tiposContato && (!Array.isArray(tiposContato)||tiposContato.some(v=>!Number.isSafeInteger(v?.id)||v.id<1)))return null;
+    Object.assign(result,{tipo,numeroDocumento,indicadorIe,codigo,ie,rg,emailNotaFiscal,tiposContato});
+  }
+  if(!result||!plain(endereco)||!plain(dadosAdicionais)||!plain(financeiro))return null;
+  for(const [key,addr] of Object.entries(endereco)){
+    if(!["geral","cobranca"].includes(key))return null;
+    const parsed=contactAddress({geral:addr});if(!parsed)return null;
+    (result.endereco??={})[key]=parsed.geral;
+  }
+  for(const [key,value] of Object.entries(dadosAdicionais)){
+    if(!(key==="dataNascimento"&&isBlingDate(value)||key==="sexo"&&["M","F"].includes(value)||key==="naturalidade"&&typeof value==="string"&&value.length<=120))return null;
+    (result.dadosAdicionais??={})[key]=value;
+  }
+  const ref=v=>plain(v)&&Number.isSafeInteger(v.id)&&v.id>0;
+  if(vendedor){if(!ref(vendedor))return null;result.vendedor={id:vendedor.id}}
+  for(const [key,value] of Object.entries(financeiro)){
+    if(!(key==="limiteCredito"&&Number.isFinite(value)&&value>=0||key==="condicaoPagamento"&&typeof value==="string"&&value.length<=250||key==="categoria"&&ref(value)))return null;
+    (result.financeiro??={})[key]=key==="categoria"?{id:value.id}:value;
+  }
+  for(const [key,value] of Object.entries({orgaoEmissor,inscricaoMunicipal})){
+    if(value!==undefined){if(typeof value!=="string"||value.length>80)return null;result[key]=value}
+  }
+  if(!Array.isArray(pessoasContato)||pessoasContato.length>100||pessoasContato.some(p=>typeof p?.descricao!=="string"||!p.descricao.trim()||p.descricao.length>250||p.id!=null&&!ref(p)))return null;
+  result.pessoasContato=pessoasContato.map(p=>({...p.id&&{id:p.id},descricao:p.descricao.trim()}));
+  return result;
+}
