@@ -12,7 +12,8 @@ import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-r
 import { mountServiceOperations } from "./service-order-operations.js";
 import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
-import { cepAddress, contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
+import { parseContactForm, mountContactExtras, saveExtra } from "./bling-contact-extra.js";
+import { fullContactPayload, cepAddress, contactPayload, normalizeCnpj, normalizeCpf, productPayload } from "./bling-catalog.js";
 import { catalogProduct, mountProductView } from "./bling-product-view.js";
 import { createProductSync } from "./bling-product-sync.js";
 import { mountBlingOutgoingNfe } from "./bling-nfe-routes.js";
@@ -564,23 +565,41 @@ async function writeCatalog(req, res, path, method, payload, existingId) {
   ]);
   let warning = outcomes.some(outcome => outcome.status === "rejected")
     ? "Operação confirmada pelo Bling. Atualização local ou auditoria pendente." : null;
+  if(req.contactExtra && isBlingId(id)){try{await saveExtra(id,req.contactExtra)}catch{warning="Cadastro "+id+" confirmado no ERP. Os dados complementares e arquivos não foram gravados no portal."}}
   if (!id) warning = "O Bling confirmou a inclusão sem informar o ID. Atualize a consulta antes de repetir.";
   res.status(method === "POST" ? 201 : 200).json({ ok: true, id, warning });
 }
 
+mountContactExtras(blingRouter,guardBling,wrap);
+blingRouter.put("/contatos/:id/ficha",guardBling("bling.cadastros.editar"),parseContactForm,wrap(async(req,res)=>{
+  const {id}=req.params;
+  if(!req.contactExtra||!isBlingId(id))return res.sendStatus(400);
+  const fields=fullContactPayload(req.body);if(!fields)return res.status(400).json({erro:"Confira os campos do cadastro."});
+  return lockBlingRecord("contatos/"+id,async()=>{
+    const read=await blingRequest("contatos/"+id);
+    if(!read.ok){await read.body?.cancel();return res.status(502).json({erro:"Não foi possível carregar a ficha atual."})}
+    const {data}=await read.json();if(String(data?.id)!==id)return res.sendStatus(502);
+    const changed={...data,...fields};
+    for(const key of ["codigo","fantasia","rg","ie","orgaoEmissor","inscricaoMunicipal","telefone","celular","email","emailNotaFiscal"])changed[key]=fields[key]??"";
+    changed.endereco=fields.endereco??{};changed.dadosAdicionais=fields.dadosAdicionais??{};
+    changed.financeiro=fields.financeiro??{};changed.vendedor=fields.vendedor??{id:0};
+    return writeCatalog(req,res,"contatos/"+id,"PUT",changed,id);
+  },res);
+}));
 for (const [resource, config] of Object.entries(catalogWrites)) {
-  blingRouter.post("/" + resource, guardBling("bling.cadastros.criar"), wrap(async (req, res) => {
-    if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) return res.sendStatus(403);
+  blingRouter.post("/" + resource, guardBling("bling.cadastros.criar"), ...(resource==="contatos"?[parseContactForm]:[]), wrap(async (req, res) => {
+    if (req.get("origin") !== "https://rodrinoxpro.com.br" || (!req.is("application/json") && !req.contactExtra)) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
     if (resource === "produtos" && req.body?.estoque && !req.blingAccess.permissions["bling.estoque.ver"]) return res.sendStatus(403);
-    const payload = config.validate(req.body, true);
+    const payload = req.contactExtra ? fullContactPayload(req.body) : config.validate(req.body, true);
     if (!payload) return res.status(400).json({ erro: "Preencha os dados obrigatórios e confira o documento ou código." });
-    const identity = config.identity(payload);
+    const identity = config.identity(payload) || String(payload.nome).trim().toLowerCase();
     return lockBlingRecord(catalogRecordKey(resource, identity), async () => {
       if (resource === "contatos" && payload.email) {
         const [internal] = await q("SELECT id FROM usuarios WHERE email=? LIMIT 1", [payload.email]);
         if (internal) return res.status(409).json({ erro: "Este e-mail pertence a um colaborador. Confira o vínculo na Central de Cadastros Oficiais." });
       }
+      if(resource==="contatos" && !payload.numeroDocumento) return writeCatalog(req,res,resource,"POST",payload);
       const query = config.duplicates(payload);
       const records = await listPayload(resource + "?" + query, res);
       if (!records) return;
