@@ -35,6 +35,7 @@ export function requireAction(module,action){
   return async(req,res,next)=>{
     try{
       const grants=await moduleActions(req.usuario,module);
+      if(!grants[action] && action==="excluir")res.set("X-Permissao-Negada","excluir");
       if(!grants[action])return res.status(req.usuario?403:401).json({erro:action==="excluir" ? "Você não tem permissão para excluir esse item." : "Ação não autorizada neste módulo."});
       next();
     }catch(error){next(error);}
