@@ -63,7 +63,7 @@ export async function contactForm({request,record,closeDetails,refresh,host,reco
  .ct-record .ct-additional label:has([name="tiposContato"],[name="vendedor.id"]){grid-column:span 5}
  }
  @container(max-width:520px){.contact-office .ct-record header{grid-template-columns:1fr 1fr;gap:8px}.contact-office .ct-record header h2{grid-column:1/-1}}
- </style>`;
+ .ct-record button.sefaz-link{position:static;float:right;border:0;background:transparent;color:#278c51;padding:0;font:600 13px Arial;cursor:pointer}.sefaz-import{box-sizing:border-box;width:min(690px,94vw);height:min(605px,86dvh);border:0;border-radius:18px;padding:24px;color:#485560;font:16px Arial,sans-serif}.sefaz-import::backdrop{background:#0004}.sefaz-import h2{margin:0 0 42px;font-size:26px}.sefaz-import form{display:flex;align-items:end;gap:6px;flex-wrap:wrap}.sefaz-import label{display:grid;gap:5px}.sefaz-import :is(input,select,button){font:inherit;border:1px solid #cfd6d3;border-radius:8px;background:white;padding:10px;min-height:42px}.sefaz-import button{color:#268d52;cursor:pointer}.sefaz-import>button:first-child{float:right;font-size:24px;border:0;padding:0 5px}.sefaz-import [aria-live]{margin-top:20px}</style>`;
  dialog.append(form);
  const originalFocus=document.activeElement, scroll=host?.scrollTop||0;
  const leave=()=>{if(host){dialog.dispatchEvent(new Event("close"));dialog.remove();host.scrollTop=scroll;if(originalFocus?.isConnected)originalFocus.focus({preventScroll:true})}else dialog.close()};
@@ -100,6 +100,45 @@ export async function contactForm({request,record,closeDetails,refresh,host,reco
    const find=btn("Consultar CEP",async()=>{try{const result=await request("contatos/referencias/cep/"+cep.value.replace(/\D/g,""));for(const [k,v] of Object.entries(result.data))if(inputs.has(prefix+k))inputs.get(prefix+k).value=v;notice.textContent=""}catch(e){notice.textContent=e.message}});find.title="Consultar CEP";find.setAttribute("aria-label","Consultar CEP");find.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>';cep.parentElement.append(find);
    field(pane,prefix+"uf","UF","select",[["","Selecione"],..."AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ").map(v=>[v,v])]);
    for(const [k,t] of [["municipio","Cidade"],["bairro","Bairro"],["endereco","Endereço"],["numero","Número"],["complemento","Complemento"]])field(pane,prefix+k,t);
+   if(!readOnly){
+     const open=btn("⤓ Importar endereço da SEFAZ",()=>{
+       const modal=el("dialog"), heading=el("h2","Importar endereço da SEFAZ");
+       modal.className="sefaz-import";modal.setAttribute("aria-label",heading.textContent);
+       const close=btn("×",()=>modal.close());close.setAttribute("aria-label","Fechar");
+       const controls=el("form"),cnpj=el("input"),uf=inputs.get(prefix+"uf").cloneNode(true),result=el("div");
+       uf.removeAttribute("name");uf.value=inputs.get(prefix+"uf").value;uf.required=true;
+       cnpj.value=doc.value;cnpj.required=true;cnpj.maxLength=22;
+       for(const [label,input] of [["CNPJ",cnpj],["UF",uf]]){const group=el("label",label);group.append(input);controls.append(group)}
+       const search=el("button");search.innerHTML=find.innerHTML;search.setAttribute("aria-label","Pesquisar endereço");search.type="submit";
+       controls.append(search);result.setAttribute("aria-live","polite");modal.append(close,heading,controls,result);
+       document.body.append(modal);modal.onclose=()=>modal.remove();modal.showModal();cnpj.focus();
+       controls.onsubmit=async event=>{
+         event.preventDefault();if(search.disabled)return;
+         const state=uf.value,number=cnpj.value.toUpperCase().replace(/[.\/\s-]/g,"");
+         search.disabled=uf.disabled=cnpj.disabled=true;result.textContent="Consultando a SEFAZ…";
+         try{
+           const response=await request("contatos/referencias/sefaz?"+new URLSearchParams({uf:state,cnpj:number}));
+           const xml=new DOMParser().parseFromString(response.data.xml,"application/xml");
+           const nodes=(parent,tag)=>Array.from(parent.getElementsByTagNameNS("*",tag));
+           const value=(parent,tag)=>nodes(parent,tag)[0]?.textContent.trim()||"";
+           const info=nodes(xml,"infCons")[0];if(!info)throw Error("Resposta inválida da SEFAZ.");
+           if(!["111","112"].includes(value(info,"cStat")))throw Error(value(info,"xMotivo")||"Cadastro não localizado.");
+           result.replaceChildren();
+           for(const item of nodes(info,"infCad")){
+             const address=nodes(item,"ender")[0];
+             if(!address||value(item,"UF")!==state||value(item,"CNPJ")!==number)continue;
+             const fields={uf:state};for(const [key,tag] of Object.entries({cep:"CEP",municipio:"xMun",bairro:"xBairro",endereco:"xLgr",numero:"nro",complemento:"xCpl"}))fields[key]=value(address,tag);
+             if(!fields.endereco&&!fields.cep)continue;
+             const preview=el("p",[fields.endereco,fields.numero,fields.complemento,fields.bairro,fields.municipio,state,fields.cep].filter(Boolean).join(", "));
+             result.append(preview,btn("Usar este endereço",()=>{for(const [key,v] of Object.entries(fields))inputs.get(prefix+key).value=v;modal.close()}));
+           }
+           if(!result.childElementCount)result.textContent="Nenhum endereço retornado para este CNPJ nesta UF.";
+         }catch(error){result.textContent=error.message}finally{search.disabled=uf.disabled=cnpj.disabled=false}
+       };
+     });
+     open.className="sefaz-link";const caption=inputs.get(prefix+"endereco").previousSibling;caption.append(open);
+     const visibility=()=>{open.hidden=kind.value!=="J"};kind.addEventListener("change",visibility);visibility();
+   }
  }
  const contact=section("Contato");field(contact,"portal.informacoesContato","Informações do contato").parentElement.className="ct-contact-info";const people=el("div");people.className="people full";const persons=[];
  function person(p={}){const line=el("div"),input=el("input");input.value=p.descricao||"";input.maxLength=250;input.setAttribute("aria-label","Pessoa de contato");line.append(input,btn("Remover",()=>line.remove()));people.append(line);persons.push({line,input,id:p.id})}
