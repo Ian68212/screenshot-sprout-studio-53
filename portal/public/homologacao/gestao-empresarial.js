@@ -1133,10 +1133,13 @@ function payOverlay(menu){
 async function payBatch(rows){
  const {dialog,body,note,close}=geWorkDialog("Baixa de lançamentos");
  dialog.classList.add("pay-settle");note.textContent="Consultando os lançamentos no ERP…";
+ async function readTitle(row){
+   const {data}=await geBlingJson("consulta/pagar/"+row.id);
+   if(!data||String(data.id)!==String(row.id)||Number(data.saldo)!==Number(row.saldo)||![1,3].includes(Number(data.situacao?.id??data.situacao)))throw Error("O lançamento mudou. Atualize a lista antes da baixa.");
+   return {...row,...data,contato:data.contato?.nome?data.contato:row.contato,numeroDocumento:String(data.numeroDocumento??"").trim()||row.numeroDocumento};
+ }
  try{
-   const current=[];for(const row of rows){if(!dialog.open)return;const {data}=await geBlingJson("consulta/pagar/"+row.id);
-     if(!data||String(data.id)!==String(row.id)||Number(data.saldo)!==Number(row.saldo)||![1,3].includes(Number(data.situacao?.id??data.situacao)))throw Error("O lançamento mudou. Atualize a lista antes da baixa.");
-     current.push({...row,...data,contato:data.contato?.nome?data.contato:row.contato,numeroDocumento:String(data.numeroDocumento??"").trim()||row.numeroDocumento});}
+   const current=[];for(const row of rows){if(!dialog.open)return;current.push(await readTitle(row));}
    rows=current;
  }catch(e){note.textContent=e.message;return;}
  if(!dialog.open)return;note.textContent="";
@@ -1164,7 +1167,7 @@ async function payBatch(rows){
  const total=field(general,"Valor total");total.readOnly=true;
  const selected=el(form,"details");selected.open=true;el(selected,"summary","Lançamentos selecionados ("+rows.length+")");const info=el(selected,"p","ⓘ  Confira os juros e a multa do lançamento. Os valores em reais entram no cálculo do valor pago.");info.className="pay-info";
 
- const entries=rows.map(row=>{
+ function renderTitle(row){
    const card=el(selected,"article"),meta=el(card,"header");meta.className="pay-title-meta";
    for(const [label,value] of [["Cliente",row.contato?.nome],["Nº do documento",row.numeroDocumento],["Vencimento",String(row.vencimento).slice(0,10).split("-").reverse().join("/")],["Valor original",money(Number(row.valor))]]){
      const pair=el(meta,"span");pair.title=String(value??"");el(pair,"b",label+": ");pair.append(document.createTextNode(String(value??"").trim()||"Não informado"));
@@ -1178,8 +1181,9 @@ async function payBatch(rows){
    const paid=field(grid,"Valor pago");paid.readOnly=true;
    const counter=el(history.parentElement,"small");const count=()=>counter.textContent=history.value.length+" de 2.000 caracteres";history.oninput=count;count();
    if(rows.length===1)form.insertBefore(history.parentElement,selected);
-   return {row,account,category,history,adj,paid};
- });
+   return {row,card,account,category,history,adj,paid};
+ }
+ const entries=rows.map(renderTitle);
  same.onchange=()=>{common.disabled=!same.checked;common.required=same.checked;entries.forEach(e=>e.category.disabled=same.checked);};
  destination.onchange=()=>{if(destination.value)entries.forEach(e=>e.account.value=destination.value);};
  const net=({row,adj})=>Math.round(row.saldo*100)+Object.entries(adj).reduce((n,[k,i])=>n+(k==="desconto"?-1:1)*Math.round(Number(i.value)*100),0);
@@ -1187,8 +1191,32 @@ async function payBatch(rows){
  const update=()=>{total.value=money(amount());for(const e of entries)e.paid.value=(net(e)/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});};form.oninput=update;update();
  const foot=el(dialog,"footer");foot.append(close);const save=el(foot,"button","Baixar pagamento");form.id="pay-batch-"+crypto.randomUUID();save.setAttribute("form",form.id);save.type="submit";close.textContent="Cancelar";save.textContent=rows.length>1?"Baixar pagamentos":"Baixar pagamento";
  let locked=false;dialog.addEventListener("cancel",e=>{if(locked)e.preventDefault();});
+ const picker=el(form,"details");el(picker,"summary","Adicionar lançamento à seleção");
+ const candidates=geRows.filter(geCanSettle);
+ const choice=field(picker,"Documento disponível neste período","select");
+ function refreshChoices(){
+   choice.replaceChildren(new Option("Selecione o documento",""));
+   const included=new Set(rows.map(r=>String(r.id)));
+   for(const r of candidates)if(!included.has(String(r.id)))choice.append(new Option([r.contato?.nome,r.numeroDocumento,money(Number(r.saldo))].filter(Boolean).join(" · "),String(r.id)));
+ }
+ refreshChoices();
+ const add=el(picker,"button","Adicionar à conferência");add.type="button";
+ add.onclick=async()=>{
+   const candidate=candidates.find(r=>String(r.id)===choice.value);
+   if(!candidate||locked||save.disabled)return;
+   add.disabled=save.disabled=true;
+   try{
+     const row=await readTitle(candidate);if(!dialog.open)return;
+     if(rows.length===1)entries[0].card.append(entries[0].history.parentElement);
+     rows.push(row);const entry=renderTitle(row);entries.push(entry);entry.category.disabled=same.checked;
+     if(destination.value!==entry.account.value)destination.value="";
+     selected.open=true;selected.querySelector("summary").textContent="Lançamentos selecionados ("+rows.length+")";
+     save.textContent="Baixar pagamentos";note.textContent="";update();refreshChoices();picker.open=false;
+   }catch(e){note.textContent=e.message;}
+   finally{add.disabled=save.disabled=false;}
+ };
  form.onsubmit=async e=>{
-   e.preventDefault();if(locked||!confirm("Registrar "+rows.length+" baixa(s), total "+money(amount())+"?"))return;
+   e.preventDefault();if(locked||save.disabled||!confirm("Registrar "+rows.length+" baixa(s), total "+money(amount())+"?"))return;
    const jobs=entries.map(({row,account,category,history,adj})=>({id:row.id,body:{confirmar:true,data:due.checked?row.vencimento:date.value,usarVencimento:due.checked,portador:Number(account.value),categoria:(same.checked?common:category).value||undefined,historico:history.value,valor:Number(row.saldo),saldoEsperado:Number(row.saldo),...Object.fromEntries(Object.entries(adj).map(([k,v])=>[k,Number(v.value)]))}}));
    locked=true;save.disabled=true;close.disabled=true;form.querySelectorAll("button,input,textarea,select").forEach(n=>n.disabled=true);let done=0;
    try{for(const j of jobs){note.textContent="Registrando "+(done+1)+" de "+jobs.length;const result=await geBlingJson("financeiro/pagar/"+j.id+"/baixar",{method:"POST",body:j.body});if(!result.ok)throw Error(result.erro||"Baixa sem confirmação.");done++;}note.textContent=done+" baixa(s) confirmada(s).";}
