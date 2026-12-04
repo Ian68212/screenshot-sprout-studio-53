@@ -19,8 +19,7 @@ export function ensureModuleAccess(){
 export function resolveModuleLevel(usuario, modulo, rules, fallback="none"){
  if(!usuario?.ativo||!MODULE_KEYS.includes(modulo))return "none";
  if(usuario.perfil==="admin")return "admin";
- // Delegation of permission management is deliberately reserved for global administrators.
- if(modulo==="admin.permissoes")return "none";
+ if(modulo==="admin.permissoes")fallback="none";
  const level=rules.find(r=>r.modulo===modulo)?.nivel;
  return MODULE_LEVELS.includes(level)?level:MODULE_LEVELS.includes(fallback)?fallback:"none";
 }
@@ -51,5 +50,5 @@ export async function todosModulosBloqueados(usuario) {
   const denied = new Set(rows.map(row => row.modulo));
   if (!editableModules.filter(key=>!NEW_MENU_MODULES.includes(key)).every(key=>denied.has(key))) return false;
   const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN (?,?,?) AND nivel IN ('colaborador','admin')",[usuario.id,...NEW_MENU_MODULES]);
-  return grants.length===0;
+  return grants.length===0 && (await moduleLevel(usuario,"admin.permissoes"))==="none";
 }

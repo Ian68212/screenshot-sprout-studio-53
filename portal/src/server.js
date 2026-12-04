@@ -254,6 +254,14 @@ r.get("/homologacao/email-corporativo.html", wrap(async (req, res, next) => {
 // Arquivos públicos do portal não dependem do MySQL nem de sessão.
 if (publicDir) {
   console.info("Portal: arquivos públicos servidos de", publicDir);
+  const matrizDelegada = [wrap(carregarUsuario), exigir("painel"), delegatedModule("admin.permissoes")];
+  r.get("/matriz-delegada.html", ...matrizDelegada, (_req,res)=>{
+    const page=fs.readFileSync(path.join(publicDir,"painel/homologacao/matriz-permissoes.html"),"utf8")
+      .replace('src="./matriz-permissoes.js"', 'src="/colaborador/matriz-delegada-ui.js"')
+      .replace("</body>",'<script src="/colaborador/matriz-delegada-inicio.js"></script></body>');
+    res.set("Cache-Control","no-store").type("html").send(page);
+  });
+  r.get("/matriz-delegada-ui.js", ...matrizDelegada, (_req,res)=>res.set("Cache-Control","no-store").sendFile(path.join(publicDir,"painel/homologacao/matriz-permissoes.js")));
   r.get("/telefonia-admin.html", wrap(carregarUsuario), (req, res, next) => {
     if (!req.usuario || req.usuario.senha_provisoria) return res.redirect(302, BASE + "/");
     next();

@@ -24,7 +24,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   const dirty = () => Object.keys(changes).length > 0;
   const leave = () => !saving && (!dirty() || confirm("Descartar alterações pendentes?"));
   const modules = () => (snapshot?.modulos || []).filter(key => !key.startsWith("pedidos."));
-  const locked = key => !snapshot || saving || snapshot.perfil === "admin" || snapshot.protegidos.includes(key);
+  const locked = key => !snapshot || saving || snapshot.somenteConsulta || snapshot.perfil === "admin" || snapshot.protegidos.includes(key);
   const level = key => snapshot.perfil === "admin" ? "admin" : changes[key] ?? snapshot.niveis[key] ?? "";
   const dialog = (caption, content) => {
     $("modalBody").replaceChildren(node("h2", caption), content, button("Fechar", () => $("modal").close()));
@@ -210,6 +210,8 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   $("mc").textContent=people.length;
   $("mp").textContent=new Set(people.map(p=>p.perfil).filter(Boolean)).size;
   $("tabs").append(button("Colaboradores",peopleList,"active"),button("Perfis",()=>{if(leave())profiles();}),button("Setores",()=>{if(leave())rules();}));
+  if (!profiles) for (const tab of Array.from($("tabs").children).slice(1)) tab.hidden=true;
+  if (!rules) $("addEntity").hidden=true;
   $("addEntity").onclick=()=>{if(leave())rules();};
   fill($("profileFilter"),[["","Todos os setores"],...Array.from(new Set(people.map(p=>p.setor).filter(Boolean))).sort().map(v=>[v,v])]);
   fill($("sectorFilter"),[["","Todas as categorias"],...["Portal","Administração","Ferramentas"].map(v=>[v,v])]);
@@ -218,7 +220,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   $("profileFilter").onchange=$("personSearch").oninput=peopleList;
   $("sectorFilter").onchange=$("levelFilter").onchange=$("moduleSearch").oninput=draw;
   $("all").onchange=()=>{for(const k of visible())if(!locked(k))$("all").checked?selected.add(k):selected.delete(k);draw();};
-  document.querySelector("section .primary").onclick=()=>{for(const k of selected)set(k,$("bulk").value);draw();};
+  document.querySelector("section .primary").onclick=()=>{for(const k of selected)if(k!=="admin.permissoes")set(k,$("bulk").value);draw();};
   catalog.onclick=()=>dialog("Catálogo do servidor",node("p",modules().map(title).join(" · ")));
   preview.textContent="◉ Revisar níveis"; preview.onclick=()=>dialog("Níveis configurados",node("p",modules().map(k=>title(k)+" — "+choices[level(k)]).join(" · ")));
   history.hidden=true;
@@ -232,7 +234,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
         const data=await api(source.value);
         if(person.id!==dest || !$("modal").open)return;
         const actionKeys=Object.entries(snapshot.actionCatalog || {}).flatMap(([module,actions])=>actions.map(action=>"acao."+module+"."+action));
-        const keys=[...data.modulos,...actionKeys].filter(k=>!locked(k)&&level(k)!==(data.niveis[k]??""));
+        const keys=[...data.modulos,...actionKeys].filter(k=>k!=="admin.permissoes"&&!locked(k)&&level(k)!==(data.niveis[k]??""));
         box.replaceChildren(node("p",keys.map(k=>title(k)+" → "+choices[data.niveis[k]??""]).join(" · ")||"Nenhuma diferença."),button("Aplicar à edição",()=>{for(const k of keys)set(k,data.niveis[k]??"");$("modal").close();draw();}));
       }catch(e){box.append(node("p",e.message));}
     })); dialog("Copiar permissões individuais",box);

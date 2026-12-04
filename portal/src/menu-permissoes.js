@@ -1,7 +1,7 @@
 import {ACTION_CATALOG,validActionKey,moduleActions} from "./module-actions.js";
 import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
-import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
+import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel, requireModule } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar, transaction } from "./db.js";
 import { exigir } from "./auth.js";
@@ -122,6 +122,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
  if(!req.usuario.email)botoes["link.email"]=false;
+ botoes["admin.permissoes"]=(await moduleLevel(req.usuario,"admin.permissoes"))!=="none";
  for(const key of DELEGATED) botoes[key]=(await moduleLevel(req.usuario,key))!=="none" && (req.usuario.perfil!=="admin" || botoes[key]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
  res.set("Cache-Control","no-store").json({ inicio:botoes.inicio, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
@@ -172,9 +173,15 @@ router.put("/regras", exigir("admin.usuarios"), async (req,res,next) => {
     res.json({ ok:true });
   } catch(e) { next(e); }
 });
-router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
+const consultarMatriz = requireModule("admin.permissoes");
+router.get("/matriz/pessoas", exigir("painel"), consultarMatriz, async(req,res,next)=>{
+ try {
+  const people=await q("SELECT u.id,u.nome,u.perfil,u.foto_url,s.nome AS setor,c.nome AS cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id ORDER BY u.nome");
+  res.set("Cache-Control","no-store").json(people);
+ }catch(e){next(e)}
+});
+router.get("/niveis/:id", exigir("painel"), consultarMatriz, async(req,res,next)=>{
  try{
-  if(req.usuario.perfil!=="admin")return res.status(403).json({erro:"Acesso exclusivo do administrador geral"});
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({erro:"Colaborador inválido"});
   const [u]=await q("SELECT u.id,u.perfil,u.ativo,u.setor_id,u.cargo_id,u.email,s.nome AS setor FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id WHERE u.id=?",[id]);
@@ -186,16 +193,16 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const herdados=resolve(u,rules);
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
  }catch(e){next(e)}
 });
-router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
+router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","admin"), async(req,res,next)=>{
  try{
-  if(req.usuario.perfil!=="admin")return res.status(403).json({erro:"Acesso exclusivo do administrador geral"});
   const id=Number(req.params.id), levels=req.body?.niveis;
   if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
   const entries=Object.entries(levels);
-  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(validActionKey(k)&&["","none","colaborador"].includes(v))||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  if(req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || entries.some(([key])=>key==="admin.permissoes")))return res.status(403).json({erro:"Somente o administrador geral pode alterar esta autorização."});
+  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(validActionKey(k)&&["","none","colaborador"].includes(v))||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
   const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});
