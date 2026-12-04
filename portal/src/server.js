@@ -1,4 +1,4 @@
-import { moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
+import { todosModulosBloqueados, moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
 import { alterarCorporativa } from "./senha-corporativa.js";
 import { ErroCaixa } from "./hostinger-mail-api.js";
 import centralPedidosRouter from "./central-pedidos.js";
@@ -183,6 +183,13 @@ async function garantirColunaImagemFerramentas() {
 }
 // Publicação oficial dos dois painéis, reutilizando os mesmos componentes validados.
 // URLs próprias; homologação continua intacta para testes futuros.
+// A revogação total inclui atalhos avulsos e páginas legadas fora da matriz.
+r.get(["/oficial", "/painel/oficial", "/homologacao", "/painel/homologacao", /\.html$/i, "/ambiente-virtual-windows.zip"], wrap(async (req,res,next)=>{
+  if (!req.cookies?.[COOKIE] || ["/sem-modulos.html","/index.html"].includes(req.path)) return next();
+  await carregarUsuario(req,res,()=>{});
+  if (await todosModulosBloqueados(req.usuario)) return res.set("Cache-Control","no-store").redirect(302, BASE+"/sem-modulos.html");
+  next();
+}));
 r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   await new Promise((resolve, reject) => carregarUsuario(req, res, err => err ? reject(err) : resolve()));
   res.setHeader("Cache-Control", "no-store");
@@ -261,6 +268,17 @@ r.use((req, res, next) => {
     return res.status(403).json({ erro: "Troque a senha provisória para continuar." });
   next();
 });
+
+r.use("/api", wrap(async(req,res,next)=>{
+  if (!req.usuario || req.method==="OPTIONS" || ["/login","/logout","/senha"].includes(req.path.toLowerCase().replace(/\/$/,""))) return next();
+  const blocked = await todosModulosBloqueados(req.usuario);
+  if (req.path.toLowerCase().replace(/\/$/,"")==="/eu") {
+    req.semModulos=blocked;
+    return next();
+  }
+  if (blocked) return res.status(403).set("Cache-Control","no-store").json({erro:"Nenhum módulo liberado.",codigo:"SEM_MODULOS"});
+  next();
+}));
 
 // CORS restrito ao site institucional para receber candidaturas sem expor a API administrativa.
 const siteOrigins = new Set(["https://rodrinoxpro.com.br", "https://www.rodrinoxpro.com.br"]);
@@ -393,7 +411,7 @@ r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfilePhotoSchema(); const [u]=await q("SELECT foto_url FROM usuarios WHERE id=?",[req.usuario.id]); res.json({...req.usuario,foto_url:u?.foto_url||null}); }));
+r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfilePhotoSchema(); const [u]=await q("SELECT foto_url FROM usuarios WHERE id=?",[req.usuario.id]); res.set("Cache-Control","no-store").json({...req.usuario,semModulos:req.semModulos===true,foto_url:u?.foto_url||null}); }));
 r.use("/api/perfil", profilePhotoRouter);
 r.use("/api/chat-interno", chatInternoRouter);
 r.use("/api/propostas-comerciais", propostasComerciaisRouter);

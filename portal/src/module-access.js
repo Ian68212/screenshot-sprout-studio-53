@@ -39,3 +39,13 @@ export function requireModule(modulo,minimum="colaborador"){
   }catch(e){next(e)}
  };
 }
+
+const editableModules = MODULE_KEYS.filter(key => key !== "admin.permissoes" && !key.startsWith("pedidos."));
+
+export async function todosModulosBloqueados(usuario) {
+  if (!usuario || usuario.perfil === "admin") return false;
+  await ensureModuleAccess();
+  const rows = await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND nivel='none'", [usuario.id]);
+  const denied = new Set(rows.map(row => row.modulo));
+  return editableModules.every(key => denied.has(key));
+}
