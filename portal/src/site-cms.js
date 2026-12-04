@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
 import { exigir } from "./auth.js";

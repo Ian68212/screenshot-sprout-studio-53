@@ -1,0 +1,42 @@
+import {q} from "./db.js";
+import {ensureModuleAccess} from "./module-access.js";
+
+const all=["criar","editar","excluir"];
+export const ACTION_CATALOG=Object.freeze({
+  "admin.site":all,"gestao-empresarial":all,"chat-interno":all,atendimento:["criar","editar"],"link.email":all,
+  "admin.email":["criar","editar"],rh:["criar"],"rh.gerenciar":["criar","editar","excluir"],
+  marketing:all, documentos:all, contratos:all, propostas:all, "projetos-patentes":all,
+  seguranca:all, "central-pedidos":["criar","editar"], "link.drive":["criar","excluir"],
+  "admin.pessoas":all, "admin.candidaturas":["editar","excluir"], monitoramento:["criar","editar"]
+});
+
+export function validActionKey(key){
+  const match=/^acao\.(.+)\.(criar|editar|excluir)$/.exec(key);
+  return !!match && ACTION_CATALOG[match[1]]?.includes(match[2])===true;
+}
+
+export async function moduleActions(user,key){
+  const actions=ACTION_CATALOG[key];
+  if(!actions)throw Error("Módulo sem catálogo de ações");
+  if(!user?.ativo)return Object.fromEntries(actions.map(a=>[a,false]));
+  if(user.perfil==="admin")return Object.fromEntries(actions.map(a=>[a,true]));
+  await ensureModuleAccess();
+  const keys=[key,...actions.map(a=>"acao."+key+"."+a)];
+  const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+keys.map(()=>"?").join(",")+")",[user.id,...keys]);
+  const levels=Object.fromEntries(rows.map(r=>[r.modulo,r.nivel]));
+  return Object.fromEntries(actions.map(a=>{
+    const override=levels["acao."+key+"."+a];
+    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : key!=="marketing"))];
+  }));
+}
+
+export function requireAction(module,action){
+  if(!ACTION_CATALOG[module]?.includes(action))throw Error("Ação não registrada");
+  return async(req,res,next)=>{
+    try{
+      const grants=await moduleActions(req.usuario,module);
+      if(!grants[action])return res.status(req.usuario?403:401).json({erro:"Ação não autorizada neste módulo."});
+      next();
+    }catch(error){next(error);}
+  };
+}

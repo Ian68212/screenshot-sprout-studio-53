@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import { randomInt } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
@@ -200,7 +201,7 @@ router.get("/integracao", handle(async (req, res) => {
   res.json({ ativo: process.env.CENTRAL_PEDIDOS_IMAP === "1", ultima: last?.fim ?? null, runs, erros });
 }));
 
-router.post("/integracao", handle(async (req, res) => {
+router.post("/integracao",requireAction("central-pedidos","editar"), handle(async (req, res) => {
   action(req, "integracao");
   if (process.env.CENTRAL_PEDIDOS_IMAP !== "1") fail(503, "Sincronização IMAP desativada neste ambiente.");
   const sync = sincronizarPedidos();
@@ -338,7 +339,7 @@ function mutation(work) {
   });
 }
 
-router.patch("/pedidos/:id", mutation(async (req, order, execute) => {
+router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(async (req, order, execute) => {
   const updates = { status: "status", tipo: "status", prazo: "status", arquivado: "arquivar", responsavel_id: "delegar" };
   const received = Object.entries(req.body || {});
   if (!received.length || received.some(([key]) => !Object.hasOwn(updates, key))) fail(400, "Alteração inválida.");
@@ -372,7 +373,7 @@ router.patch("/pedidos/:id", mutation(async (req, order, execute) => {
     Object.fromEntries(changes.map(([key, value]) => [key, { de: order[key], para: value }])));
 }));
 
-router.post("/pedidos/:id/ordem-servico", handle(async (req, res) => {
+router.post("/pedidos/:id/ordem-servico",requireAction("central-pedidos","criar"), handle(async (req, res) => {
   if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
   if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) fail(403, "Origem do envio inválida.");
   const permissions = await serviceOrderAccess(req);
@@ -388,14 +389,14 @@ router.post("/pedidos/:id/ordem-servico", handle(async (req, res) => {
   res.json(ordem);
 }));
 
-router.post("/pedidos/:id/comentarios", mutation(async (req, order, execute) => {
+router.post("/pedidos/:id/comentarios",requireAction("central-pedidos","criar"), mutation(async (req, order, execute) => {
   action(req, "comentar");
   const message = text(req.body?.texto, 4000);
   if (!message) fail(400, "Escreva um comentário.");
   await evento(execute, order.id, req.usuario.id, req.body?.ocorrencia === true ? "ocorrencia" : "comentario", { texto: message });
 }));
 
-router.post("/pedidos/:id/anexos", (req, res, next) => {
+router.post("/pedidos/:id/anexos",requireAction("central-pedidos","criar"), (req, res, next) => {
   if (!req.pedidoAccess.comentar) return res.status(403).json({ erro: "Anexo não autorizado." });
   upload.single("arquivo")(req, res, next);
 }, mutation(async (req, order, execute) => {
@@ -408,7 +409,7 @@ router.post("/pedidos/:id/anexos", (req, res, next) => {
   return { id: saved.insertId };
 }));
 
-router.post("/pedidos/:id/pcp", mutation(async (req, order, execute) => {
+router.post("/pedidos/:id/pcp",requireAction("central-pedidos","editar"), mutation(async (req, order, execute) => {
   action(req, "pcp");
   const [link] = await execute("SELECT referencia FROM cp_vinculos WHERE pedido_id=? AND tipo='pcp'", [order.id]);
   if (link) return link;
@@ -423,7 +424,7 @@ router.post("/pedidos/:id/pcp", mutation(async (req, order, execute) => {
   return { referencia: order.id };
 }));
 
-router.post("/pedidos/:id/op", mutation(async (req, order, execute) => {
+router.post("/pedidos/:id/op",requireAction("central-pedidos","editar"), mutation(async (req, order, execute) => {
   action(req, "pcp");
   const referencia = req.body?.referencia;
   if (!validId(referencia)) fail(400, "Informe o número da ordem de produção existente.");
@@ -451,7 +452,7 @@ router.post("/pedidos/:id/op", mutation(async (req, order, execute) => {
   return { referencia: Number(referencia) };
 }));
 
-router.post("/pedidos/:id/tarefa", handle(async (req, res) => {
+router.post("/pedidos/:id/tarefa",requireAction("central-pedidos","criar"), handle(async (req, res) => {
   action(req, "tarefas");
   if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
   const policy = await taskPolicy(req.usuario);

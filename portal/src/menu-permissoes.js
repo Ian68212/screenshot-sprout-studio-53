@@ -1,3 +1,4 @@
+import {ACTION_CATALOG,validActionKey,moduleActions} from "./module-actions.js";
 import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
 import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
@@ -74,7 +75,15 @@ export async function resolverAcessoRh(usuario) {
 export async function resolverAcessoBling(usuario) {
   await schema();
   const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao LIKE 'bling.%'");
-  return blingAccess(usuario, rules);
+  const result=blingAccess(usuario,rules);
+  const grants=await moduleActions(usuario,"gestao-empresarial");
+  for(const key of Object.keys(result.permissions)){
+    const op=key.split(".").pop();
+    if(["ver","exportar"].includes(op))continue;
+    const action=op.startsWith("excluir")?"excluir":/^(criar|incluir)/.test(op)?"criar":"editar";
+    result.permissions[key] &&= grants[action];
+  }
+  return result;
 }
 export async function podeAcessarEmail(usuario) {
   if (!usuario?.email) return false;
@@ -177,7 +186,7 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const herdados=resolve(u,rules);
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
@@ -186,7 +195,7 @@ router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const id=Number(req.params.id), levels=req.body?.niveis;
   if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
   const entries=Object.entries(levels);
-  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(validActionKey(k)&&["","none","colaborador"].includes(v))||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
   const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});

@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import express from "express";
 import multer from "multer";
 import bcrypt from "bcryptjs";
@@ -70,13 +71,13 @@ router.use(wrap(async(req,res,next)=>{
   next();
 }));
 router.get("/",wrap(async(req,res)=>res.json(await q("SELECT id,nome FROM pp_projetos WHERE id NOT IN (SELECT projeto FROM pp_lixeira) ORDER BY nome"))));
-router.post("/",wrap(async(req,res)=>{
+router.post("/",requireAction("projetos-patentes","criar"),wrap(async(req,res)=>{
   const nome=String(req.body.nome||"").trim();
   if(!nome || nome.length>160) return res.sendStatus(400);
   try {const row=await transaction(async run=>{const project=await run("INSERT INTO pp_projetos(nome) VALUES(?)",[nome]);await evento(run,req,project.insertId,null,"Projeto criado",nome);return project;});res.status(201).json({id:row.insertId});}
   catch(e){if(e.code!=="ER_DUP_ENTRY") throw e;res.status(409).json({erro:"Já existe um projeto com esse nome."});}
 }));
-router.put("/:id/nome",wrap(async(req,res)=>{
+router.put("/:id/nome",requireAction("projetos-patentes","editar"),wrap(async(req,res)=>{
   const nome=typeof req.body.nome==="string"?req.body.nome.trim():"";
   if(!nome||nome.length>160)return res.status(400).json({erro:"Informe um nome de até 160 caracteres."});
   try{
@@ -119,9 +120,9 @@ async function changeArchive(req,res,restore){
   res.status(status).json(status===200?{ok:true}:{erro:"O projeto mudou. Atualize o acervo."});
 }
 const archive=wrap((req,res)=>changeArchive(req,res,false));
-router.delete("/:id",exigir("admin.usuarios"),archive);
-router.post("/:id/arquivar",exigir("admin.usuarios"),archive);
-router.post("/:id/restaurar",exigir("admin.usuarios"),wrap((req,res)=>changeArchive(req,res,true)));
+router.delete("/:id",requireAction("projetos-patentes","excluir"),exigir("admin.usuarios"),archive);
+router.post("/:id/arquivar",requireAction("projetos-patentes","excluir"),exigir("admin.usuarios"),archive);
+router.post("/:id/restaurar",requireAction("projetos-patentes","editar"),exigir("admin.usuarios"),wrap((req,res)=>changeArchive(req,res,true)));
 async function active(run,id){
   const [project]=await run("SELECT id FROM pp_projetos WHERE id=? FOR UPDATE",[id]);
   if(!project)return false;
@@ -146,7 +147,7 @@ const view = `SELECT i.*,COALESCE(v.raiz,i.id) raiz,COALESCE(v.versao,1) versao,
 router.get("/:id/itens",wrap(async(req,res)=>{
   res.json(await q(view+" WHERE i.projeto=? AND NOT EXISTS(SELECT 1 FROM pp_versoes n WHERE n.raiz=COALESCE(v.raiz,i.id) AND n.versao>COALESCE(v.versao,1)) ORDER BY i.id DESC",[req.params.id]));
 }));
-router.put("/:id/capa",wrap(async(req,res)=>{
+router.put("/:id/capa",requireAction("projetos-patentes","editar"),wrap(async(req,res)=>{
   const updated=await transaction(async run=>{
     if(!await active(run,req.params.id))return false;
     const [photo]=await run(view+" WHERE i.projeto=? AND i.id=? AND i.arquivo=1 AND v.categoria='Foto' FOR UPDATE",[req.params.id,req.body.item]);
@@ -173,7 +174,7 @@ router.get("/:id/historico",wrap(async(req,res)=>{
     ORDER BY data DESC,id DESC`,[id,id]);
   res.json(eventos);
 }));
-router.post("/:id/informacoes",wrap(async(req,res)=>{
+router.post("/:id/informacoes",requireAction("projetos-patentes","criar"),wrap(async(req,res)=>{
   const texto=String(req.body.texto||"").trim();
   if(!texto||texto.length>8000)return res.sendStatus(400);
   const saved=await transaction(async run=>{
@@ -184,7 +185,7 @@ router.post("/:id/informacoes",wrap(async(req,res)=>{
 }));
 const categories=["Projeto","AutoCAD","Patente","PDF","Informação","Foto","Documento"];
 const upload=multer({limits:{files:1,fileSize:25*1024*1024,fields:5,fieldSize:32000}}).single("arquivo");
-router.post("/:id/itens",upload,wrap(async(req,res)=>{
+router.post("/:id/itens",requireAction("projetos-patentes","criar"),upload,wrap(async(req,res)=>{
   const file=req.file, nota=String(req.body.nota||"").trim();
   const nome=String(file?.originalname||req.body.nome||"").trim();
   const titulo=String(req.body.nome||nome).trim();
@@ -214,7 +215,7 @@ router.post("/:id/itens",upload,wrap(async(req,res)=>{
   if(!result)return res.status(409).json({erro:"Confira o projeto, a versão atual e o tipo de anexo antes de salvar."});
   res.status(201).json({ok:true});
 }));
-router.post("/:id/mover",wrap(async(req,res)=>{
+router.post("/:id/mover",requireAction("projetos-patentes","editar"),wrap(async(req,res)=>{
   const {raiz,destino}=req.body;
   if(!Number.isSafeInteger(Number(destino))||String(destino)===req.params.id)return res.sendStatus(400);
   const moved=await transaction(async run=>{

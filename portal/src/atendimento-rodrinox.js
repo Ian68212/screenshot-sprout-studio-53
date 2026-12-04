@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import { classificarChamadoCorporativo } from "./digisac-identidade.js";
 import { Router } from "express";
 import { q, auditar } from "./db.js";
@@ -66,7 +67,7 @@ router.get("/atribuicoes",exigir("painel"),async(req,res,next)=>{
     res.set("Cache-Control","no-store").json({atribuicoes:rows,usuario:{id:req.usuario.id,nome:req.usuario.nome,perfil:req.usuario.perfil,setor_id:req.usuario.setor_id}});
   }catch(e){next(e)}
 });
-router.put("/atribuicoes/:contato",exigir("painel"),async(req,res,next)=>{
+router.put("/atribuicoes/:contato",requireAction("atendimento","editar"),exigir("painel"),async(req,res,next)=>{
   try{
     if(!admin(req.usuario))return res.status(403).json({erro:"Somente administradores podem distribuir atendimentos."});
     const contato=String(req.params.contato||"");

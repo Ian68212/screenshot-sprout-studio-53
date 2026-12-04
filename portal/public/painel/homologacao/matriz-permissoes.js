@@ -78,6 +78,45 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     el.setAttribute("role","switch"); el.setAttribute("aria-checked",String(on));
     el.setAttribute("aria-label",text); el.disabled = locked(key); return el;
   }
+  const actionNames={criar:"Criar",editar:"Editar",excluir:"Excluir"};
+  function actionSwitch(module,action){
+    if(module==="tarefas" && snapshot.taskActions?.length){
+      const groups={
+        criar:["projects.create","tasks.create","tasks.attachments.upload"],
+        editar:["projects.edit","tasks.assign","tasks.due","tasks.priority","tasks.checklist","tasks.comment","tasks.recurrence","tasks.status"],
+        excluir:["projects.delete","tasks.delete","tasks.attachments.delete"]
+      };
+      const parent=level(module);
+      const available=parent?parent!=="none":snapshot.herdados?.tarefas===true;
+      const actions=groups[action];
+      const enabled=actions.filter(a=>{
+        const value=level("tarefa."+a);
+        return available && (parent==="admin" || (value?value!=="none":snapshot.taskDefaults?.[a]===true));
+      }).length;
+      const on=enabled===actions.length;
+      const toggle=switchFor(module,on,actionNames[action]+" · "+title(module),()=>{
+        focus=module;
+        for(const a of actions)set("tarefa."+a,on?"none":"colaborador");
+        draw();
+      });
+      toggle.title=enabled+" de "+actions.length+" ações habilitadas. Ajuste cada ação no painel lateral.";
+      toggle.disabled ||= !available || parent==="admin";
+      return toggle;
+    }
+    if(!snapshot.actionCatalog?.[module]?.includes(action))return "—";
+    const key="acao."+module+"."+action;
+    const parent=level(module);
+    const available=parent?parent!=="none":snapshot.herdados?.[module]===true;
+    const override=level(key);
+    const on=available && (parent==="admin" || (override?override!=="none":module!=="marketing"));
+    const toggle=switchFor(key,on,actionNames[action]+" · "+title(module),()=>{
+      focus=module;
+      set(key,on?"none":"colaborador");
+      draw();
+    });
+    toggle.disabled ||= !available || parent==="admin";
+    return toggle;
+  }
   function draw() {
     peopleList();
     save.disabled = !dirty() || saving;
@@ -99,7 +138,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
       check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{focus=k;check.checked?selected.add(k):selected.delete(k);draw();};
       const select = node("select"); fill(select,Object.entries(choices)); select.value=level(k); select.disabled=locked(k);
       select.ariaLabel = "Nível de " + title(k); select.onchange=()=>{focus=k;set(k,select.value);draw();};
-      for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,"—","—","—",switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
+      for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,...Object.keys(actionNames).map(action=>actionSwitch(k,action)),switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
         const cell=node("td");cell.append(item);row.append(cell);
       }
       return row;
@@ -111,6 +150,11 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
       const el=button(label,()=>{set(focus,v);draw();},level(focus)===v?"chosen":"");el.disabled=locked(focus);$("levels").append(el);
     }
     $("detail").append(node("h3",title(focus)));
+    for(const action of snapshot.actionCatalog?.[focus] || []){
+      const row=node("div",undefined,"permission");
+      row.append(node("span",actionNames[action]),actionSwitch(focus,action));
+      $("detail").append(row);
+    }
     if(focus==="tarefas"){
       const parent = level(focus);
       const available = parent ? parent !== "none" : snapshot.herdados?.tarefas === true;
@@ -158,7 +202,8 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
         if(!source.value)return;
         const data=await api(source.value);
         if(person.id!==dest || !$("modal").open)return;
-        const keys=data.modulos.filter(k=>!locked(k)&&level(k)!==(data.niveis[k]??""));
+        const actionKeys=Object.entries(snapshot.actionCatalog || {}).flatMap(([module,actions])=>actions.map(action=>"acao."+module+"."+action));
+        const keys=[...data.modulos,...actionKeys].filter(k=>!locked(k)&&level(k)!==(data.niveis[k]??""));
         box.replaceChildren(node("p",keys.map(k=>title(k)+" → "+choices[data.niveis[k]??""]).join(" · ")||"Nenhuma diferença."),button("Aplicar à edição",()=>{for(const k of keys)set(k,data.niveis[k]??"");$("modal").close();draw();}));
       }catch(e){box.append(node("p",e.message));}
     })); dialog("Copiar permissões individuais",box);

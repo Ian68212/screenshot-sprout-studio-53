@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import {Router} from "express";
 import crypto from "node:crypto";
 import {q,auditar} from "./db.js";
@@ -45,7 +46,7 @@ router.get("/conversas/:telefone/mensagens",exigir("painel"),async(req,res,next)
  const rows=await q("SELECT meta_id,direcao,tipo,texto,estado,criado_em,usuario_id FROM rp_wa_mensagens WHERE telefone=? ORDER BY criado_em DESC,id DESC LIMIT 100",[req.params.telefone]);
  res.set("Cache-Control","no-store").json({mensagens:rows.reverse()});
 }catch(e){next(e)}});
-router.put("/conversas/:telefone/atribuir",exigir("painel"),async(req,res,next)=>{try{
+router.put("/conversas/:telefone/atribuir",requireAction("atendimento","editar"),exigir("painel"),async(req,res,next)=>{try{
  if(!isAdmin(req.usuario))return res.status(403).json({erro:"Apenas administrador"});
  const telefone=req.params.telefone;if(!phone(telefone))return res.status(400).json({erro:"Telefone inválido"});
  const uid=req.body?.usuario_id==null?null:Number(req.body.usuario_id),sid=req.body?.setor_id==null?null:Number(req.body.setor_id);
@@ -58,7 +59,7 @@ router.put("/conversas/:telefone/atribuir",exigir("painel"),async(req,res,next)=
  await auditar(req.usuario.id,"wa_atribuicao",JSON.stringify({telefone,uid,sid}),req.ip);
  res.json({ok:true});
 }catch(e){next(e)}});
-router.post("/conversas/:telefone/enviar",exigir("painel"),async(req,res,next)=>{try{
+router.post("/conversas/:telefone/enviar",requireAction("atendimento","criar"),exigir("painel"),async(req,res,next)=>{try{
  const telefone=req.params.telefone,body=String(req.body?.texto||"").trim();
  if(!phone(telefone)||!body||body.length>4096)return res.status(400).json({erro:"Telefone ou mensagem inválidos"});
  if(!configured())return res.status(503).json({erro:"Configure a integração Meta antes de enviar"});

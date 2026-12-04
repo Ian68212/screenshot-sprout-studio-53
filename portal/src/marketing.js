@@ -1,3 +1,4 @@
+import {moduleActions,requireAction} from "./module-actions.js";
 import { Router } from "express";
 import multer from "multer";
 import { exigir } from "./auth.js";
@@ -35,13 +36,14 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
   req.marketingRoot=await (setup??=initialize().catch(error=>{setup=null;throw error;}));
   next();
 }));
+router.get("/permissoes-acoes",wrap(async(req,res)=>res.json(await moduleActions(req.usuario,"marketing"))));
 router.get("/",wrap(async(req,res)=>res.json((await children(req.marketingRoot)).filter(f=>f.mimeType===folderType))));
 async function createFolder(req,res,parent){
   const name=String(req.body.nome||"").trim();
   if(!name || name.length>120)return res.status(400).json({erro:"Informe um nome de até 120 caracteres."});
   res.json({id:await folder(name,parent)});
 }
-router.post("/",wrap((req,res)=>createFolder(req,res,req.marketingRoot)));
+router.post("/",requireAction("marketing","criar"),wrap((req,res)=>createFolder(req,res,req.marketingRoot)));
 router.use("/:dept",wrap(async(req,res,next)=>{
   const dept=await managedDriveFile(req.params.dept);
   if(dept.trashed || dept.mimeType!==folderType || !dept.parents?.includes(req.marketingRoot))return res.sendStatus(404);
@@ -56,13 +58,13 @@ async function contents(dept){
   return {folders,files:files.sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime))};
 }
 router.get("/:dept",wrap(async(req,res)=>res.json(await contents(req.department))));
-router.post("/:dept/pastas",wrap((req,res)=>createFolder(req,res,req.department)));
+router.post("/:dept/pastas",requireAction("marketing","criar"),wrap((req,res)=>createFolder(req,res,req.department)));
 async function validParent(id,dept){
   if(id===dept)return true;
   const parent=await managedDriveFile(id);
   return !parent.trashed && parent.mimeType===folderType && parent.parents?.includes(dept);
 }
-router.post("/:dept/enviar/:parent",wrap(async(req,res,next)=>{
+router.post("/:dept/enviar/:parent",requireAction("marketing","criar"),wrap(async(req,res,next)=>{
   if(!await validParent(req.params.parent,req.department))return res.sendStatus(404);
   next();
 }),multer({limits:{fileSize:25*1024*1024,files:1}}).single("arquivo"),wrap(async(req,res)=>{
@@ -95,7 +97,7 @@ async function revisions(req){
   }while(token);
   return result;
 }
-router.delete(fileRoute,wrap(authorizedFile),wrap(async(req,res)=>{
+router.delete(fileRoute,requireAction("marketing","excluir"),wrap(authorizedFile),wrap(async(req,res)=>{
   await trashManagedDriveFile(req.marketingFile.id);res.json({ok:true});
 }));
 router.get(fileRoute+"/versoes",wrap(authorizedFile),wrap(async(req,res)=>{
@@ -109,7 +111,7 @@ router.get(fileRoute+"/versoes/:revision",wrap(authorizedFile),wrap(async(req,re
   const {Readable}=await import("node:stream");const {pipeline}=await import("node:stream/promises");
   await pipeline(Readable.fromWeb(response.body),res);
 }));
-router.post(fileRoute+"/versoes",wrap(authorizedFile),multer({limits:{fileSize:25*1024*1024,files:1}}).single("arquivo"),wrap(async(req,res)=>{
+router.post(fileRoute+"/versoes",requireAction("marketing","editar"),wrap(authorizedFile),multer({limits:{fileSize:25*1024*1024,files:1}}).single("arquivo"),wrap(async(req,res)=>{
   if(!req.file?.size)return res.status(400).json({erro:"Escolha um arquivo com conteúdo."});
   if(req.marketingFile.mimeType.startsWith("application/vnd.google-apps."))return res.status(400).json({erro:"Atualize documentos nativos diretamente no Google Drive."});
   const history=await revisions(req);
@@ -126,16 +128,16 @@ async function renameMarketing(req,res,id){
   await google("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});
   res.json({ok:true});
 }
-router.patch(fileRoute,wrap(authorizedFile),wrap((req,res)=>renameMarketing(req,res,req.marketingFile.id)));
+router.patch(fileRoute,requireAction("marketing","editar"),wrap(authorizedFile),wrap((req,res)=>renameMarketing(req,res,req.marketingFile.id)));
 async function authorizedFolder(req,res,next){
   const f=await managedDriveFile(req.params.folder);
   if(f.trashed||f.mimeType!==folderType||!f.parents?.includes(req.department))return res.sendStatus(404);
   req.marketingFolder=f;next();
 }
-router.patch("/:dept/pastas/:folder",wrap(authorizedFolder),wrap((req,res)=>renameMarketing(req,res,req.marketingFolder.id)));
-router.delete("/:dept/pastas/:folder",wrap(authorizedFolder),wrap(async(req,res)=>{await trashManagedDriveFile(req.marketingFolder.id);res.json({ok:true});}));
-router.patch("/:dept",wrap((req,res)=>renameMarketing(req,res,req.department)));
-router.delete("/:dept",wrap(async(req,res)=>{await trashManagedDriveFile(req.department);res.json({ok:true});}));
+router.patch("/:dept/pastas/:folder",requireAction("marketing","editar"),wrap(authorizedFolder),wrap((req,res)=>renameMarketing(req,res,req.marketingFolder.id)));
+router.delete("/:dept/pastas/:folder",requireAction("marketing","excluir"),wrap(authorizedFolder),wrap(async(req,res)=>{await trashManagedDriveFile(req.marketingFolder.id);res.json({ok:true});}));
+router.patch("/:dept",requireAction("marketing","editar"),wrap((req,res)=>renameMarketing(req,res,req.department)));
+router.delete("/:dept",requireAction("marketing","excluir"),wrap(async(req,res)=>{await trashManagedDriveFile(req.department);res.json({ok:true});}));
 router.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
   if(err.code==="LIMIT_FILE_SIZE")return res.status(413).json({erro:"O limite é de 25 MB por arquivo."});

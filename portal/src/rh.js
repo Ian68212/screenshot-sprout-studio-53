@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -305,7 +306,7 @@ router.get("/solicitacoes/:id", wrap(async (req, res) => {
   res.json({ ...formatarPedido(pedido), eventos,cadastro, acoes: acoesDisponiveisRh(pedido, gerenciar) });
 }));
 
-router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
+router.post("/solicitacoes",requireAction("rh","criar"), limiteEscrita, upload, wrap(async (req, res) => {
   const body = req.body || {};
   const gerenciar = equipe(req, body.visao);
   const autor = req.usuario.id;
@@ -348,7 +349,7 @@ router.post("/solicitacoes", limiteEscrita, upload, wrap(async (req, res) => {
   res.status(201).json({ id, protocolo: protocolo(id) });
 }));
 
-router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (req, res) => {
+router.post("/solicitacoes/:id/respostas",requireAction("rh.gerenciar","editar"), limiteEscrita, upload, wrap(async (req, res) => {
   const id = identificador(req.params.id);
   const body = req.body || {};
   const { gerenciar, nome } = visao(req, body.visao);
@@ -412,7 +413,7 @@ router.post("/solicitacoes/:id/respostas", limiteEscrita, upload, wrap(async (re
   res.json({ ok: true });
 }));
 
-router.post("/solicitacoes/:id/excluir", exigirEquipe, limiteEscrita, wrap(async (req, res) => {
+router.post("/solicitacoes/:id/excluir",requireAction("rh.gerenciar","excluir"), exigirEquipe, limiteEscrita, wrap(async (req, res) => {
   const id = identificador(req.params.id);
   const versao = identificador(req.body?.versao);
   await transaction(async execute => {
@@ -475,7 +476,7 @@ router.get("/documentos", wrap(async (req, res) => {
   res.json({ itens: rows.slice(0, 25), proxima: rows.length > 25 });
 }));
 
-router.post("/documentos", exigirEquipe, limiteEscrita, upload, wrap(async (req, res) => {
+router.post("/documentos",requireAction("rh.gerenciar","criar"), exigirEquipe, limiteEscrita, upload, wrap(async (req, res) => {
   const body = req.body || {};
   const usuario = identificador(body.usuario_id);
   const autor = req.usuario.id;

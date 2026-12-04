@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import {Router} from "express";
 import multer from "multer";
 import {exigir} from "./auth.js";
@@ -43,7 +44,7 @@ router.get("/listar",wrap(async(req,res)=>{
  res.set("Cache-Control","no-store").json({files:files.map(f=>({...f,webViewLink:taskIds.has(f.id)?undefined:f.webViewLink,chat:chatMap.get(f.id)||null,origem:siteIds.has(f.id)?"Mídias do site":taskIds.has(f.id)?"Tarefas":chatMap.has(f.id)?"Chat Interno":null,emUso:siteIds.has(f.id)||taskIds.has(f.id)||chatMap.has(f.id)})),nextPageToken:data.nextPageToken||null});
 }));
 router.get("/categorias",(_req,res)=>res.json({categories}));
-router.post("/adicionar",upload.single("arquivo"),wrap(async(req,res)=>{
+router.post("/adicionar",requireAction("link.drive","criar"),upload.single("arquivo"),wrap(async(req,res)=>{
  const category=String(req.body?.categoria||"");
  if(!categories.includes(category)||!req.file)return res.status(400).json({erro:"Escolha uma categoria e um arquivo de até 25 MB"});
  const id=await uploadManagedDriveFile({category,name:req.file.originalname,mime:req.file.mimetype,buffer:req.file.buffer});
@@ -60,7 +61,7 @@ router.get("/baixar/:id",wrap(async(req,res)=>{
  res.set("Content-Disposition","attachment; filename*=UTF-8''"+encodeURIComponent(f.name||"arquivo"));
  await streamDriveFile(f.id,res);
 }));
-router.post("/lixeira/:id",wrap(async(req,res)=>{
+router.post("/lixeira/:id",requireAction("link.drive","excluir"),wrap(async(req,res)=>{
  const f=await managedDriveFile(req.params.id);
  if(await reservado(f))return res.status(403).json({erro:"Arquivo restrito ao prontuário do RH"});
  if(f.trashed)return res.status(404).json({erro:"Arquivo já está na lixeira"});

@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import { moduleLevel } from "./module-access.js";
 import { Router, raw } from "express";
 import crypto from "node:crypto";
@@ -140,7 +141,7 @@ router.get("/moderacao/mensagens/:a/:b",chatAdmin,moderationGuard,fail(async(req
  await auditar(req.usuario.id,"chat_moderacao_consulta",JSON.stringify({participantes:[a,b]}),req.ip);
  res.set("Cache-Control","no-store").json({mensagens});
 }));
-router.delete("/mensagens/:id", chatAdmin, moderationGuard, fail(async (req,res) => {
+router.delete("/mensagens/:id",requireAction("chat-interno","excluir"), chatAdmin, moderationGuard, fail(async (req,res) => {
   if(req.chatLevel !== "admin") return res.status(403).json({erro:"Acesso exclusivo de administradores"});
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({erro:"Mensagem inválida"});
@@ -157,7 +158,7 @@ router.delete("/mensagens/:id", chatAdmin, moderationGuard, fail(async (req,res)
   if(result===409) return res.status(409).json({erro:"Anexos não podem ser excluídos por este recurso"});
   res.json({ok:true});
 }));
-router.post("/mensagens", fail(async (req,res) => {
+router.post("/mensagens",requireAction("chat-interno","criar"), fail(async (req,res) => {
   const id=req.usuario.id, outro=Number(req.body?.destinatario_id), texto=String(req.body?.texto??"").trim();
   if(!Number.isSafeInteger(outro)||outro<=0||outro===id||!texto||texto.length>3000)
     return res.status(400).json({erro:"Informe destinatário e mensagem de até 3.000 caracteres"});
@@ -167,7 +168,7 @@ router.post("/mensagens", fail(async (req,res) => {
   res.status(201).json({ok:true,id:result.insertId});
   enviarPushSemBloquear(outro,{type:"message",title:"Chat interno Rodrinox Pro",body:"Você recebeu uma nova mensagem."});
 }));
-router.post("/anexos",attachmentUpload.single("arquivo"),fail(async(req,res)=>{
+router.post("/anexos",requireAction("chat-interno","criar"),attachmentUpload.single("arquivo"),fail(async(req,res)=>{
   const id=req.usuario.id,outro=Number(req.body?.destinatario_id),file=req.file;
   if(!Number.isSafeInteger(outro)||outro<=0||outro===id||!file)return res.status(400).json({erro:"Selecione um destinatário e um arquivo válido."});
   const [p]=await q("SELECT id FROM usuarios WHERE id=? AND ativo=1",[outro]);
@@ -183,7 +184,7 @@ router.post("/anexos",attachmentUpload.single("arquivo"),fail(async(req,res)=>{
 }));
 const MAX_CHAT_FILE=2*1024*1024*1024;
 const CHAT_CHUNK=8*1024*1024;
-router.post("/uploads/iniciar",fail(async(req,res)=>{
+router.post("/uploads/iniciar",requireAction("chat-interno","criar"),fail(async(req,res)=>{
  const id=req.usuario.id,outro=Number(req.body?.destinatario_id),size=Number(req.body?.tamanho);
  const nome=safeName(req.body?.nome),mime=String(req.body?.mime||"application/octet-stream").slice(0,150);
  if(!Number.isSafeInteger(outro)||outro<=0||outro===id||!Number.isSafeInteger(size)||size<1||size>MAX_CHAT_FILE)
@@ -201,7 +202,7 @@ router.get("/uploads/:uploadId",fail(async(req,res)=>{
  if(!u)return res.status(404).json({erro:"Envio não encontrado"});
  res.set("Cache-Control","no-store").json({offset:Number(u.offset_atual),tamanho:Number(u.tamanho)});
 }));
-router.put("/uploads/:uploadId/bloco",raw({type:"application/octet-stream",limit:"9mb"}),fail(async(req,res)=>{
+router.put("/uploads/:uploadId/bloco",requireAction("chat-interno","criar"),raw({type:"application/octet-stream",limit:"9mb"}),fail(async(req,res)=>{
  const [u]=await q("SELECT * FROM chat_interno_uploads WHERE id=? AND remetente_id=?",[req.params.uploadId,req.usuario.id]);
  if(!u)return res.status(404).json({erro:"Envio não encontrado"});
  const offset=Number(u.offset_atual),total=Number(u.tamanho),chunk=req.body;
@@ -268,7 +269,7 @@ async function authorizedCall(req,res){
  const [call]=await q("SELECT * FROM chat_interno_chamadas WHERE id=? AND (origem_id=? OR destino_id=?)",[req.params.id,req.usuario.id,req.usuario.id]);
  if(!call){res.status(404).json({erro:"Chamada não encontrada"});return null}return call;
 }
-router.post("/chamadas",callFail(async(req,res)=>{
+router.post("/chamadas",requireAction("chat-interno","criar"),callFail(async(req,res)=>{
  const to=Number(req.body?.destinatario_id),from=req.usuario.id;
  if(!Number.isSafeInteger(to)||to<=0||to===from)return res.status(400).json({erro:"Destinatário inválido"});
  const [person]=await q("SELECT id FROM usuarios WHERE id=? AND ativo=1",[to]);
@@ -289,7 +290,7 @@ router.get("/chamadas/:id",callFail(async(req,res)=>{
  const c=await authorizedCall(req,res);if(!c)return;
  res.set("Cache-Control","no-store").json({id:c.id,estado:c.estado,origem_id:c.origem_id,destino_id:c.destino_id});
 }));
-router.post("/chamadas/:id/estado",callFail(async(req,res)=>{
+router.post("/chamadas/:id/estado",requireAction("chat-interno","editar"),callFail(async(req,res)=>{
  const c=await authorizedCall(req,res);if(!c)return;
  const state=String(req.body?.estado||"");
  if(!["active","declined","ended"].includes(state))return res.status(400).json({erro:"Estado inválido"});
@@ -298,7 +299,7 @@ router.post("/chamadas/:id/estado",callFail(async(req,res)=>{
  await q("UPDATE chat_interno_chamadas SET estado=? WHERE id=?",[state,c.id]);
  res.json({ok:true,estado:state});
 }));
-router.post("/chamadas/:id/sinais",callFail(async(req,res)=>{
+router.post("/chamadas/:id/sinais",requireAction("chat-interno","editar"),callFail(async(req,res)=>{
  const c=await authorizedCall(req,res);if(!c)return;
  const tipo=String(req.body?.tipo||""),conteudo=JSON.stringify(req.body?.conteudo??null);
  if(!["offer","answer","candidate"].includes(tipo)||conteudo.length>12000)return res.status(400).json({erro:"Sinal inválido"});

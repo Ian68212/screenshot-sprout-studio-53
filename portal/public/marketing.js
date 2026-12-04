@@ -54,8 +54,10 @@ function containerOptions(item,path,after,kind){
     if(!confirm("Enviar "+kind+" "+item.name+" e seu conteúdo para a lixeira do Google Drive?"))return;
     await api(path,{method:"DELETE"});await after();
   }]]){
+    if(!(label==="Renomear"?rights.editar:rights.excluir))continue;
     const b=tag("button",label);b.type="button";b.onclick=()=>{menu.open=false;Promise.resolve().then(fn).catch(failure);};actions.append(b);
   }
+  menu.hidden=!actions.childElementCount;
   return menu;
 }
 function fileOptions(file){
@@ -77,8 +79,8 @@ function fileOptions(file){
     };
     el("dialog").showModal();
   }
-  action("Renomear",()=>renameItem(file,path,()=>refreshFiles(d)));
-  action("Atualizar documento",update);
+  if(rights.editar)action("Renomear",()=>renameItem(file,path,()=>refreshFiles(d)));
+  if(rights.editar)action("Atualizar documento",update);
   action("Histórico de versões",async()=>{
     const viewer=el("viewer"),body=el("viewerBody");
     el("viewerName").textContent="Histórico · "+file.name;body.textContent="Carregando…";viewer.showModal();
@@ -89,7 +91,7 @@ function fileOptions(file){
         const info=tag("div","");info.append(tag("strong","Versão "+(versions.length-i)+(i===0?" · Atual":"")),tag("small",new Date(v.modifiedTime).toLocaleString("pt-BR")+" · "+Math.ceil(Number(v.size||0)/1024)+" KB"+(v.lastModifyingUser?.displayName?" · "+v.lastModifyingUser.displayName:"")));
         const link=tag("a","Baixar");link.href=base+"/"+path+"/versoes/"+encodeURIComponent(v.id);link.download=file.name;
         line.append(info,link);
-        if(i!==0){const restore=tag("button","Restaurar");restore.onclick=async()=>{
+        if(rights.editar && i!==0){const restore=tag("button","Restaurar");restore.onclick=async()=>{
           if(!confirm("Restaurar esta versão como uma nova atualização?"))return;
           restore.disabled=true;
           try{const response=await fetch(link.href);if(!response.ok)throw Error("Não foi possível baixar a versão.");const data=new FormData();data.append("arquivo",await response.blob(),file.name);await api(path+"/versoes",{method:"POST",body:data});viewer.close();await refreshFiles(d);el("status").textContent="Versão restaurada.";}catch(e){alert(e.message);}finally{restore.disabled=false;}
@@ -99,7 +101,7 @@ function fileOptions(file){
       if(!versions.length)body.textContent="Nenhuma revisão disponível.";
     }catch(e){body.textContent=e.message;}
   });
-  action("Excluir arquivo",async()=>{
+  if(rights.excluir)action("Excluir arquivo",async()=>{
     if(!confirm("Enviar "+file.name+" e seu histórico para a lixeira do Google Drive?"))return;
     await api(path,{method:"DELETE"});await refreshFiles(d);el("status").textContent="Arquivo enviado à lixeira.";
   });
@@ -171,7 +173,10 @@ async function select(d){
   content=result;content.folders.sort((a,b)=>(defaults.includes(a.name)?defaults.indexOf(a.name):99)-(defaults.includes(b.name)?defaults.indexOf(b.name):99)||a.name.localeCompare(b.name));
   render();
 }
+let rights={criar:false,editar:false,excluir:false};
 async function load(chosen){
+  rights=await api("permissoes-acoes");
+  for(const id of ["createDept","newFolder","send"])el(id).hidden=!rights.criar;
   departments=await api();el("drive").textContent="Google Drive conectado";el("drive").dataset.up="true";el("retry").hidden=true;el("status").textContent="";
   const d=departments.find(d=>d.id===chosen)||departments.find(d=>d.name==="Site e conteúdo")||departments[0];
   if(d)await select(d);

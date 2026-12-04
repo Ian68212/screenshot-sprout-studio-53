@@ -1,3 +1,4 @@
+import {requireAction} from "./module-actions.js";
 import { todosModulosBloqueados, moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
 import { alterarCorporativa } from "./senha-corporativa.js";
 import { ErroCaixa } from "./hostinger-mail-api.js";
@@ -638,13 +639,13 @@ r.use("/api/monitoramento/equipamentos", exigir("painel"), wrap(async (req,res,n
 r.get("/api/monitoramento/equipamentos",wrap(async(req,res)=>{
   res.set("Cache-Control","no-store").json(await q("SELECT id,nome,ligado FROM monitor_equipamentos ORDER BY id"));
 }));
-r.post("/api/monitoramento/equipamentos",wrap(async(req,res)=>{
+r.post("/api/monitoramento/equipamentos",requireAction("monitoramento","criar"),wrap(async(req,res)=>{
   const nome=typeof req.body?.nome==="string"?req.body.nome.trim():"";
   if (!nome || nome.length>100) return res.sendStatus(400);
   await q("INSERT INTO monitor_equipamentos (nome,ligado) VALUES (?,0)",[nome]);
   res.sendStatus(201);
 }));
-r.patch("/api/monitoramento/equipamentos/:id",wrap(async(req,res)=>{
+r.patch("/api/monitoramento/equipamentos/:id",requireAction("monitoramento","editar"),wrap(async(req,res)=>{
   const id=Number(req.params.id);
   if (!Number.isSafeInteger(id)||id<1||typeof req.body?.ligado!=="boolean") return res.sendStatus(400);
   await q("UPDATE monitor_equipamentos SET ligado=? WHERE id=?",[req.body.ligado?1:0,id]);
@@ -711,7 +712,7 @@ r.get("/api/monitoramento/whatsapp",exigir("painel"),wrap(async(req,res)=>{
 r.get("/api/atendimento/conexoes-whatsapp",wrap(async(req,res)=>{
  res.set("Cache-Control","no-store");try{res.json(await whatsappConnections());}catch(e){res.status(502).json({erro:"Não foi possível consultar as conexões de WhatsApp."});}
 }));
-r.post("/api/atendimento/contatos",wrap(async(req,res)=>{
+r.post("/api/atendimento/contatos",requireAction("atendimento","criar"),wrap(async(req,res)=>{
  res.set("Cache-Control","no-store");
  const {nome,numero,serviceId}=req.body||{};
  if(typeof nome!=="string"||!nome.trim()||nome.length>150||typeof numero!=="string"||!/^\+?[1-9][0-9]{7,14}$/.test(numero)||!digiId(serviceId))return res.status(400).json({erro:"Informe nome, número internacional e conexão válidos."});
@@ -739,7 +740,7 @@ r.get("/api/atendimento/atendentes", wrap(async (_req, res) => {
   res.json(atendentes.map(({ id, nome, foto_url, setor, cargo }) => ({ id, name: nome, foto_url, setor, cargo })));
 }));
 
-r.post("/api/atendimento/transferir", exigir("painel"), wrap(async (req, res) => {
+r.post("/api/atendimento/transferir",requireAction("atendimento","editar"), exigir("painel"), wrap(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const { contactId, departmentId, userId, comments = "", assumir = false, portalUserId = null } = req.body || {};
   const byUserId = autorDigiSac(req.identidadeDigiSac, req.body?.byUserId);
@@ -776,8 +777,8 @@ r.post("/api/atendimento/transferir", exigir("painel"), wrap(async (req, res) =>
   }
 }));
 
-r.post("/api/atendimento/etiquetas",exigir("painel"),wrap(async(req,res)=>{res.setHeader("Cache-Control","no-store");const {contactId,tagIds}=req.body||{};if(!digiId(contactId)||!Array.isArray(tagIds)||tagIds.length>50||!tagIds.every(digiId))return res.status(400).json({erro:"Contato ou etiquetas inválidos."});try{const data=await chamarDigiSac("/contacts/"+encodeURIComponent(contactId),"PUT",{tagIds});await auditar(req.usuario.id,"digisac_etiquetas",JSON.stringify({contactId,tagIds}),req.ip);res.json({ok:true,data})}catch(e){res.status(e.status||502).json({erro:e.message||"Não foi possível atualizar as etiquetas."})}}));
-r.post("/api/atendimento/finalizar",exigir("painel"),wrap(async(req,res)=>{res.setHeader("Cache-Control","no-store");const {contactId,ticketTopicIds=[],comments=""}=req.body||{};const byUserId=autorDigiSac(req.identidadeDigiSac,req.body?.byUserId);if(!digiId(contactId)||!Array.isArray(ticketTopicIds)||ticketTopicIds.length>10||!ticketTopicIds.every(digiId)||(byUserId&&!digiId(byUserId)))return res.status(400).json({erro:"Contato ou assunto inválido."});if(typeof comments!=="string"||comments.length>500)return res.status(400).json({erro:"Comentário inválido."});try{const data=await chamarDigiSac("/contacts/"+encodeURIComponent(contactId)+"/ticket/close","POST",{ticketTopicIds,comments:comments.trim(),...(byUserId?{byUserId}:{})});if(req.identidadeDigiSac.corporativa)await atribuirAtendimento(contactId,null,null,req.usuario.id);await auditar(req.usuario.id,"digisac_atendimento_finalizado",JSON.stringify({contactId,ticketTopicIds}),req.ip);res.json({ok:true,data})}catch(e){res.status(e.status||502).json({erro:e.message||"Não foi possível finalizar o atendimento."})}}));
+r.post("/api/atendimento/etiquetas",requireAction("atendimento","editar"),exigir("painel"),wrap(async(req,res)=>{res.setHeader("Cache-Control","no-store");const {contactId,tagIds}=req.body||{};if(!digiId(contactId)||!Array.isArray(tagIds)||tagIds.length>50||!tagIds.every(digiId))return res.status(400).json({erro:"Contato ou etiquetas inválidos."});try{const data=await chamarDigiSac("/contacts/"+encodeURIComponent(contactId),"PUT",{tagIds});await auditar(req.usuario.id,"digisac_etiquetas",JSON.stringify({contactId,tagIds}),req.ip);res.json({ok:true,data})}catch(e){res.status(e.status||502).json({erro:e.message||"Não foi possível atualizar as etiquetas."})}}));
+r.post("/api/atendimento/finalizar",requireAction("atendimento","editar"),exigir("painel"),wrap(async(req,res)=>{res.setHeader("Cache-Control","no-store");const {contactId,ticketTopicIds=[],comments=""}=req.body||{};const byUserId=autorDigiSac(req.identidadeDigiSac,req.body?.byUserId);if(!digiId(contactId)||!Array.isArray(ticketTopicIds)||ticketTopicIds.length>10||!ticketTopicIds.every(digiId)||(byUserId&&!digiId(byUserId)))return res.status(400).json({erro:"Contato ou assunto inválido."});if(typeof comments!=="string"||comments.length>500)return res.status(400).json({erro:"Comentário inválido."});try{const data=await chamarDigiSac("/contacts/"+encodeURIComponent(contactId)+"/ticket/close","POST",{ticketTopicIds,comments:comments.trim(),...(byUserId?{byUserId}:{})});if(req.identidadeDigiSac.corporativa)await atribuirAtendimento(contactId,null,null,req.usuario.id);await auditar(req.usuario.id,"digisac_atendimento_finalizado",JSON.stringify({contactId,ticketTopicIds}),req.ip);res.json({ok:true,data})}catch(e){res.status(e.status||502).json({erro:e.message||"Não foi possível finalizar o atendimento."})}}));
 
 async function auditarEnvioDigiSac(req, acao, contactId, mensagemId) {
   try {
@@ -788,7 +789,7 @@ async function auditarEnvioDigiSac(req, acao, contactId, mensagemId) {
 }
 
 // O autor enviado à DigiSac é corporativo quando configurado no servidor.
-r.post("/api/atendimento/enviar", exigir("painel"), wrap(async (req,res)=>{
+r.post("/api/atendimento/enviar",requireAction("atendimento","criar"), exigir("painel"), wrap(async (req,res)=>{
   res.setHeader("Cache-Control","no-store");
   const {contactId,text:message}=req.body||{};
   const userId=autorDigiSac(req.identidadeDigiSac,req.body?.userId);
@@ -817,7 +818,7 @@ r.post("/api/atendimento/enviar", exigir("painel"), wrap(async (req,res)=>{
 // Envio experimental de mídia: faz upload na DigiSac e só envia mensagem após receber um ID válido.
 // Não reenvia automaticamente em caso de timeout, para evitar duplicação.
 const digiMediaUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1}});
-r.post("/api/atendimento/enviar-anexo",exigir("painel"),(req,res,next)=>digiMediaUpload.single("arquivo")(req,res,err=>err?res.status(400).json({erro:err.code==="LIMIT_FILE_SIZE"?"Arquivo acima de 15 MB.":"Falha ao receber arquivo."}):next()),wrap(async(req,res)=>{
+r.post("/api/atendimento/enviar-anexo",requireAction("atendimento","criar"),exigir("painel"),(req,res,next)=>digiMediaUpload.single("arquivo")(req,res,err=>err?res.status(400).json({erro:err.code==="LIMIT_FILE_SIZE"?"Arquivo acima de 15 MB.":"Falha ao receber arquivo."}):next()),wrap(async(req,res)=>{
  res.setHeader("Cache-Control","no-store");
  if(!req.usuario?.ativo)return res.status(403).json({erro:"Acesso não autorizado."});
  const {contactId,text:caption=""}=req.body||{};
@@ -963,7 +964,7 @@ r.get("/api/admin/candidaturas", exigir("painel"), delegatedModule("admin.candid
   res.json(await q("SELECT id,nome,email,telefone,area,cargo_pretendido,status,criado_em FROM candidaturas ORDER BY criado_em DESC LIMIT 500"));
 }));
 
-r.patch("/api/admin/candidaturas/:id", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
+r.patch("/api/admin/candidaturas/:id",requireAction("admin.candidaturas","editar"), exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
   const status = String(req.body?.status || "");
   const validos = ["recebido","em_analise","entrevista","aprovado","reprovado"];
   if (!validos.includes(status)) return res.status(400).json({ erro: "Status inválido." });
@@ -972,7 +973,7 @@ r.patch("/api/admin/candidaturas/:id", exigir("painel"), delegatedModule("admin.
   res.json({ ok: true });
 }));
 
-r.delete("/api/admin/candidaturas/:id", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
+r.delete("/api/admin/candidaturas/:id",requireAction("admin.candidaturas","excluir"), exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({erro:"Identificador inválido."});
   const [item]=await q("SELECT arquivo_path FROM candidaturas WHERE id=?",[id]);
@@ -1061,7 +1062,7 @@ const emailValido = (email) => email.length <= 190 && /^[^\s@]+@rodrinoxpro\.com
 const statusValido = (ativo) => [true, false, 0, 1].includes(ativo);
 const validarVinculo = (valor) => valor === "" || valor == null ? null : Number(valor);
 
-r.post("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.post("/api/admin/usuarios",requireAction("admin.pessoas","criar"), exigir("admin.usuarios"), wrap(async (req, res) => {
   const { nome, email, username, senha, perfil = "colaborador", setor_id, cargo_id, ativo = true } = req.body || {};
   const caixa = normalize(email);
   const usuario = normalize(username);
@@ -1084,7 +1085,7 @@ r.post("/api/admin/usuarios", exigir("admin.usuarios"), wrap(async (req, res) =>
   res.json({ ok: true, id });
 }));
 
-r.patch("/api/admin/usuarios/:id", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.patch("/api/admin/usuarios/:id",requireAction("admin.pessoas","editar"), exigir("admin.usuarios"), wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ erro: "Identificador inválido." });
   const body = req.body || {};
@@ -1151,7 +1152,7 @@ r.patch("/api/admin/usuarios/:id", exigir("admin.usuarios"), wrap(async (req, re
   res.json(result);
 }));
 
-r.delete("/api/admin/usuarios/:id", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.delete("/api/admin/usuarios/:id",requireAction("admin.pessoas","excluir"), exigir("admin.usuarios"), wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ erro: "Identificador inválido." });
   if (id === req.usuario.id) return res.status(400).json({ erro: "Você não pode excluir o próprio usuário." });
