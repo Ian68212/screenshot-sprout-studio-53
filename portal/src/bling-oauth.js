@@ -942,6 +942,14 @@ function startSnapshot(resource, from, to, key) {
   snapshotJobs.set(key, job);
   return job;
 }
+blingRouter.get("/financeiro/pagar/sugestoes", guardBling("bling.financeiro.ver"), wrap(async(req,res)=>{
+  const pesquisa=String(req.query.pesquisa??"").trim(), pagina=Number(req.query.pagina??1);
+  if (!pesquisa || pesquisa.length>160 || !Number.isSafeInteger(pagina) || pagina<1) return res.status(400).json({erro:"Informe um termo de pesquisa válido."});
+  const rows=await listPayload("contatos?"+new URLSearchParams({pesquisa,criterio:"1",pagina:String(pagina),limite:"20"}),res);
+  if (!rows) return;
+  res.json({data:rows.map(({id,nome,numeroDocumento,situacao})=>({id,nome,numeroDocumento,situacao})),hasMore:rows.length===20});
+}));
+
 blingRouter.get("/financeiro/pagar/pesquisa", guardBling("bling.financeiro.ver"), wrap(async (req,res) => {
   const {from,to} = req.query;
   const termo = String(req.query.termo || "").trim();
@@ -959,7 +967,7 @@ blingRouter.get("/financeiro/pagar/pesquisa", guardBling("bling.financeiro.ver")
   }
   const selected=req.query.idContato;
   if (selected!==undefined && !isBlingId(selected)) return res.status(400).json({erro:"Contato inválido."});
-  const filter=selected?{"idsContatos[]":String(selected)}:{pesquisa:termo};
+  const filter=selected?{"idsContatos[]":String(selected),criterio:"1"}:{pesquisa:termo,criterio:"1"};
   if (!await pages("contatos",filter,row=>{if(row.id && (!selected || String(row.id)===String(selected)))contatos.set(String(row.id),row.nome)})) return;
   const found=new Map();
   for (const [id,nome] of contatos) {
