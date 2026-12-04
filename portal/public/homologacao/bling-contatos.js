@@ -36,7 +36,7 @@ export function mountContacts(view,{request,can,create,open}){
  function draw(){
    const body=get("tbody");body.replaceChildren();for(const row of records.slice(page*pageSize,(page+1)*pageSize)){
      const tr=body.insertRow(),cb=node("input");cb.type="checkbox";cb.checked=selected.has(String(row.id));cb.setAttribute("aria-label","Selecionar "+row.nome);cb.onchange=()=>{if(cb.checked)selected.add(String(row.id));else selected.delete(String(row.id));update()};tr.insertCell().append(cb);
-     for(const v of values(row))tr.insertCell().textContent=v||"—";const more=button("⋮",()=>open(row.id));more.title="Detalhes de "+row.nome;tr.insertCell().append(more);
+     for(const [index,v] of values(row).entries()){const td=tr.insertCell();if(index===1){const link=button(v||"Abrir cadastro",()=>open(row.id));link.style.cssText="border:0;background:transparent;padding:0;text-align:left;color:inherit";td.append(link)}else td.textContent=v||"—";}const more=button("⋮",()=>open(row.id));more.title="Detalhes de "+row.nome;tr.insertCell().append(more);
    }nav.replaceChildren();const prev=button("Anterior",()=>show(page-1)),next=button("Próxima",()=>show(page+1));prev.disabled=!page;next.disabled=(page+1)*pageSize>=records.length;nav.append(prev,node("span","Página "+(page+1)+" de "+Math.max(1,Math.ceil(records.length/pageSize))),next);update();
  }
  async function show(i){page=i;draw();const token=version;try{for(const row of records.slice(i*pageSize,(i+1)*pageSize)){if(token!==version||page!==i)return;Object.assign(row,await detail(row));if(token!==version||page!==i)return;}draw()}catch(e){if(token===version)status.textContent=e.message}}
