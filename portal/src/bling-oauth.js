@@ -1,3 +1,4 @@
+import { request as sefazHttpsRequest } from "node:https";
 import { Router } from "express";
 import crypto from "node:crypto";
 import { q, pool, transaction, auditar } from "./db.js";
@@ -516,6 +517,65 @@ blingRouter.get("/contatos/referencias/tipos", guardBling("bling.cadastros.criar
     .map(({ id, descricao }) => ({ id: String(id), descricao })) });
 }));
 
+const cadastroSefaz = {
+  "BA": [
+    "https://nfe.sefaz.ba.gov.br/webservices/CadConsultaCadastro4/CadConsultaCadastro4.asmx",
+    "consultaCadastro"
+  ],
+  "GO": [
+    "https://nfe.sefaz.go.gov.br/nfe/services/CadConsultaCadastro4",
+    "consultaCadastro"
+  ],
+  "MG": [
+    "https://nfe.fazenda.mg.gov.br/nfe2/services/CadConsultaCadastro4",
+    "consultaCadastro4"
+  ],
+  "MS": [
+    "https://nfe.sefaz.ms.gov.br/ws/CadConsultaCadastro4",
+    "consultaCadastro"
+  ],
+  "MT": [
+    "https://nfe.sefaz.mt.gov.br/nfews/v2/services/CadConsultaCadastro4",
+    "consultaCadastro"
+  ],
+  "PE": [
+    "https://nfe.sefaz.pe.gov.br/nfe-service/services/CadConsultaCadastro4",
+    "consultaCadastro4"
+  ],
+  "PR": [
+    "https://nfe.sefa.pr.gov.br/nfe/CadConsultaCadastro4",
+    "consultaCadastro4"
+  ],
+  "RS": [
+    "https://cad.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx",
+    "consultaCadastro4"
+  ],
+  "SP": [
+    "https://nfe.fazenda.sp.gov.br/ws/cadconsultacadastro4.asmx",
+    "consultaCadastro"
+  ]
+};
+blingRouter.get("/contatos/referencias/sefaz", guardBling("bling.cadastros.ver"), async (req,res)=>{
+  const permissions=req.blingAccess.permissions;
+  if (!permissions["bling.cadastros.editar"] && !permissions["bling.cadastros.criar"]) return res.sendStatus(403);
+  const cnpj=normalizeCnpj(req.query.cnpj), uf=String(req.query.uf||"").toUpperCase();
+  if (!cnpj || !/^[A-Z]{2}$/.test(uf)) return res.status(400).json({erro:"Informe um CNPJ válido e a UF."});
+  if (!Object.hasOwn(cadastroSefaz,uf)) return res.status(422).json({erro:"Consulta cadastral indisponível para esta UF no portal."});
+  if (!process.env.SEFAZ_PFX_BASE64) return res.status(503).json({erro:"Configure o certificado digital da empresa no servidor para consultar a SEFAZ."});
+  const [url,method]=cadastroSefaz[uf], ns="http://www.portalfiscal.inf.br/nfe/wsdl/CadConsultaCadastro4";
+  const body='<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><nfeDadosMsg xmlns="'+ns+'"><consCad xmlns="http://www.portalfiscal.inf.br/nfe" versao="2.00"><infCons><xServ>CONS-CAD</xServ><UF>'+uf+'</UF><CNPJ>'+cnpj+'</CNPJ></infCons></consCad></nfeDadosMsg></s:Body></s:Envelope>';
+  try {
+    const xml=await new Promise((resolve,reject)=>{
+      const call=sefazHttpsRequest(url,{method:"POST",pfx:Buffer.from(process.env.SEFAZ_PFX_BASE64,"base64"),passphrase:process.env.SEFAZ_PFX_PASSWORD,signal:AbortSignal.timeout(15000),headers:{"Content-Type":'application/soap+xml; charset=utf-8; action="'+ns+'/'+method+'"'}},reply=>{
+        if(reply.statusCode!==200){reply.resume();reject(new Error("HTTP"));return}
+        const chunks=[];let bytes=0;
+        reply.on("error",reject).on("data",chunk=>{bytes+=chunk.length;if(bytes>524288)reply.destroy(new Error("Limite de resposta"));else chunks.push(chunk)}).on("end",()=>resolve(Buffer.concat(chunks).toString("utf8")));
+      });
+      call.on("error",reject);call.end(body);
+    });
+    res.json({data:{xml}});
+  } catch {res.status(502).json({erro:"A SEFAZ não concluiu a consulta. Verifique o certificado e tente novamente."})}
+});
 blingRouter.get("/contatos/referencias/cep/:cep", guardBling("bling.cadastros.criar"), async (req, res) => {
   const { cep } = req.params;
   if (!/^\d{8}$/.test(cep)) return res.status(400).json({ erro: "Informe os oito dígitos do CEP." });
