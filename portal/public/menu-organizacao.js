@@ -9,7 +9,7 @@ const key=e=>e.id==="adminLink"?"utility.admin":e.id==="siteLink"?"utility.site"
 const shortcut=e=>e.dataset.open==="whatsapp"?"shortcut.whatsapp":e.dataset.open==="chat"?"shortcut.chat":e.hasAttribute("data-sidebar-email")?"shortcut.email":/ligaç|telefon/i.test(e.textContent)?"shortcut.phone":null;
 function discover(){for(const e of menu.querySelectorAll("button,a")){const k=key(e);if(k&&!["atendimento","chat-interno"].includes(k)&&!labels[k]&&/^[a-z0-9.:-]{1,80}$/.test(k)){labels[k]=e.textContent.trim().replace(/^[^\\p{L}\\p{N}]+/u,"").trim()||k;defaults.push(k);}}}
 const complete=a=>[...new Set([...a.filter(k=>defaults.includes(k)),...defaults])];
-discover();let current=[...defaults];
+discover();let current=[...defaults], hiddenKeys=new Set();
 // Keep original DOM ancestry and event handlers; flatten only the layout boxes.
 const attendance=document.getElementById("sidebarAttendance");
 const style=document.createElement("style");
@@ -21,6 +21,7 @@ style.textContent=`
 #menu.rp-unified-order .sidebar-utility-links{display:contents!important}
 #menu.rp-unified-order #portalAdminMenu[hidden]{display:none!important}
 #menu.rp-unified-order .portal-admin-label{display:none!important}
+#menu.rp-unified-order .rp-order-hidden{display:none!important}
 #menu.rp-unified-order [hidden]{display:none!important}
 #menu.rp-unified-order :is(button,a){flex-shrink:0}
 #menu.rp-unified-order #rp-attendance-dock :is(button,a){margin:2px 4px;width:auto}
@@ -33,24 +34,21 @@ function apply(){
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   const i=current.indexOf(k);
-  if(i>=0)e.style.order=String(i);
+  if(i>=0)e.style.order=String(i);e.classList.toggle("rp-order-hidden",k!=="admin.ordem"&&hiddenKeys.has(k));
  }
 }
 async function api(path="",options={}){const r=await fetch(base+path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Content-Type":"application/json","X-Portal":"1","Accept":"application/json"}});if(!r.ok){const detail=await r.json().catch(()=>({}));throw Error((detail.erro||"Falha na operação")+" ("+r.status+")");}return r.json();}
-async function refresh(){try{current=complete((await api()).ordem);apply()}catch(e){console.warn("Organização do menu",e)}}
+async function refresh(){try{const data=await api();current=complete(data.ordem);hiddenKeys=new Set(data.ocultos||[]);apply()}catch(e){console.warn("Organização do menu",e)}}
 refresh();window.addEventListener("focus",refresh);setInterval(refresh,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true,subtree:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
 const trigger=document.getElementById("menuOrderNav");if(!trigger)return;
 trigger.hidden=true;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{});
-trigger.addEventListener("click",async()=>{
-if(trigger.hidden||document.getElementById("menuOrderDialog"))return;
-const d=document.createElement("dialog");d.id="menuOrderDialog";d.style.cssText="width:min(760px,92vw);max-height:88vh;background:#10283f;color:#eef5ff;border:1px solid #41617c;border-radius:16px;padding:22px;font:14px system-ui;overflow:auto";
-d.innerHTML='<h2 style="margin:0 0 8px">Organização do Menu</h2><p>Arraste os módulos ou use as setas. As permissões não serão alteradas.</p><label>Aplicar para <select id="moScope" style="padding:9px;margin:8px;background:#193a55;color:white"><option value="all">Todos os colaboradores</option><option value="admin">Administradores</option></select></label><label style="display:block;margin:8px 0">Buscar módulo <input id="moSearch" type="search" placeholder="Digite o nome do módulo" style="display:block;width:100%;box-sizing:border-box;padding:10px;background:#193a55;color:white;border:1px solid #41617c;border-radius:7px"></label><p id="moStatus" role="status"></p><div id="moRows" style="max-height:48vh;overflow:auto"></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button id="moReset">Restaurar padrão</button><button id="moSave" style="background:#ff902e;color:#102030">Salvar organização</button><button id="moClose">Fechar</button></div>';
-document.body.append(d);d.showModal();d.addEventListener("close",()=>d.remove());const $=id=>d.querySelector("#"+id),scope=$("moScope"),status=$("moStatus"),rows=$("moRows");let order=[],drag=null,reset=false,seq=0;
-const normalize=s=>s.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();$("moSearch").oninput=()=>draw();
-function draw(){rows.replaceChildren();const query=normalize($("moSearch").value.trim());order.forEach((k,i)=>{if(!normalize(labels[k]||k).includes(query))return;const row=document.createElement("div");row.draggable=true;row.style.cssText="display:flex;align-items:center;gap:8px;padding:8px;margin:4px 0;background:#19364f;border-radius:7px";const label=document.createElement("span");label.style.flex="1";label.textContent="☰  "+(i+1)+". "+labels[k];row.append(label);for(const [delta,symbol] of [[-1,"↑"],[1,"↓"]]){const b=document.createElement("button");b.textContent=symbol;b.disabled=i+delta<0||i+delta>=order.length;b.setAttribute("aria-label",(delta<0?"Subir ":"Descer ")+labels[k]);b.onclick=()=>{[order[i],order[i+delta]]=[order[i+delta],order[i]];reset=false;draw()};row.append(b)}row.ondragstart=e=>{drag=k;e.dataTransfer.setData("text/plain",k)};row.ondragover=e=>e.preventDefault();row.ondrop=e=>{e.preventDefault();if(!drag||drag===k)return;order.splice(order.indexOf(drag),1);order.splice(i,0,drag);drag=null;reset=false;draw()};rows.append(row)});if(!rows.children.length)rows.textContent="Nenhum módulo encontrado.";}
-async function load(){const n=++seq;status.textContent="Carregando...";$("moSave").disabled=true;try{const data=await api("/config/"+encodeURIComponent(scope.value));if(n!==seq)return;discover();order=complete(data.ordem);reset=false;draw();status.textContent="";$("moSave").disabled=false}catch(e){status.textContent=e.message}}
-scope.onchange=load;$("moClose").onclick=()=>d.close();$("moReset").onclick=()=>{order=[...defaults];reset=true;draw();status.textContent="Padrão selecionado. Salve para aplicar."};$("moSave").onclick=async()=>{const target=scope.value;$("moSave").disabled=true;scope.disabled=true;try{await api("/config/"+encodeURIComponent(target),{method:"PUT",body:JSON.stringify({ordem:reset?null:order})});await refresh();status.textContent="Organização salva com sucesso."}catch(e){status.textContent=e.message}finally{$("moSave").disabled=false;scope.disabled=false}};
-try{for(const u of await api("/usuarios")){const o=document.createElement("option");o.value="user:"+u.id;o.textContent=u.nome;scope.append(o)}}catch(e){status.textContent=e.message}await load();
+
+trigger.addEventListener("click",()=>{
+if(trigger.hidden||document.getElementById("menuOrderFrame"))return;
+const d=document.createElement("dialog");d.id="menuOrderFrame";d.style.cssText="width:98vw;height:96vh;max-width:none;max-height:none;padding:0;border:1px solid #476785;border-radius:12px;background:#041222;overflow:hidden";
+const frame=document.createElement("iframe");frame.src="/colaborador/menu-organizacao-editor.html?v=1";frame.title="Organização do Menu";frame.style.cssText="width:100%;height:100%;border:0";d.append(frame);document.body.append(d);d.showModal();
+const listener=e=>{if(e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==="rp-menu-close")d.close();if(e.data?.type==="rp-menu-saved")refresh();if(e.data?.type==="rp-menu-catalog"){discover();frame.contentWindow.postMessage({type:"rp-menu-catalog",labels,defaults},location.origin)}};
+window.addEventListener("message",listener);d.addEventListener("close",()=>{window.removeEventListener("message",listener);d.remove()});
 });
 })();
