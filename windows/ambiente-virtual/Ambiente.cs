@@ -61,6 +61,7 @@ internal sealed class Board : Form {
     readonly string chrome;
     BrowserTile expanded;
     readonly Button add=new Button();
+    readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
         Text="Ambiente virtual | Rodrinoxpro";Width=1200;Height=800;MinimumSize=new Size(520,400);
@@ -70,6 +71,11 @@ internal sealed class Board : Form {
         Directory.CreateDirectory(root);
         viewport.Dock=DockStyle.Fill;viewport.AutoScroll=true;Controls.Add(viewport);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=54,Padding=new Padding(8),BackColor=Color.FromArgb(17,43,65)};
+        foreach(int profile in Enumerable.Range(1,30)){
+            int id=profile;
+            var item=profileMenu.Items.Add("Perfil "+id,null,(sender,args)=>{expanded=null;Open(id);Save();});
+            item.Tag=id;
+        }
         add.Text="Abrir navegador";add.AutoSize=true;add.BackColor=Color.White;add.Click+=(s,e)=>Choose();
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
         bar.Controls.Add(add);bar.Controls.Add(count);Controls.Add(bar);
@@ -84,12 +90,14 @@ internal sealed class Board : Form {
         };
         FormClosing+=(s,e)=>{timer.Stop();Save();foreach(var t in tiles)t.Stop();};
     }
+    protected override void Dispose(bool disposing){
+        if(disposing)profileMenu.Dispose();
+        base.Dispose(disposing);
+    }
     void Choose(){
-        var menu=new ContextMenuStrip();menu.Closed+=(s,e)=>menu.Dispose();
-        foreach(int n in Enumerable.Range(1,30).Where(i=>!tiles.Any(t=>t.Profile==i))){
-            int id=n;menu.Items.Add("Perfil "+id,null,(s,e)=>{expanded=null;Open(id);Save();});
-        }
-        menu.Show(add,new Point(0,add.Height));
+        foreach(ToolStripItem item in profileMenu.Items)
+            item.Available=!tiles.Any(t=>t.Profile==(int)item.Tag);
+        profileMenu.Show(add,new Point(0,add.Height));
     }
     void Open(int id){
         var t=new BrowserTile(id);
