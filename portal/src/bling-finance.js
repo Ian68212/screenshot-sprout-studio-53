@@ -103,6 +103,9 @@ const adjustmentFields = ["juros", "desconto", "acrescimo", "tarifa"];
 export function settlementPayload(body, row) {
   if (!isBlingDate(body?.data) || !reference(body.portador) ||
       typeof body.valor !== "number" || cents(body.valor) <= 0 || body.valor > 999999999) return null;
+  if (body.categoria != null && !reference(body.categoria)) return null;
+  if (body.historico != null && (typeof body.historico !== "string" || body.historico.length > 2000)) return null;
+  if (body.usarVencimento === true && !isBlingDate(row.vencimento)) return null;
   const adjustments = {};
   for (const field of adjustmentFields) {
     if (body[field] == null) continue;
@@ -112,11 +115,11 @@ export function settlementPayload(body, row) {
   if ((cents(adjustments.desconto) ?? 0) > cents(body.valor)) return null;
 
   return {
-    data: body.data,
-    usarDataVencimento: false,
+    data: body.usarVencimento === true ? row.vencimento : body.data,
+    usarDataVencimento: body.usarVencimento === true,
     portador: reference(body.portador),
-    categoria: reference(row.categoria) ?? { id: 0 },
-    historico: typeof row.historico === "string" ? row.historico : "",
+    categoria: reference(body.categoria) ?? reference(row.categoria) ?? { id: 0 },
+    historico: body.historico ?? (typeof row.historico === "string" ? row.historico : ""),
     valorRecebido: body.valor,
     ...adjustments,
   };
