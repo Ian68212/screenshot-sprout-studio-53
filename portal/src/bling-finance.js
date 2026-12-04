@@ -49,9 +49,9 @@ function financeFields(body, allowed) {
   const fields = {};
   for (const [name, value] of Object.entries(body)) {
     if (!allowed.includes(name)) return null;
-    if (name === "vencimento" && isBlingDate(value)) fields[name] = value;
+    if (["vencimento", "dataEmissao", "competencia"].includes(name) && isBlingDate(value)) fields[name] = value;
     else if (name === "valor" && typeof value === "number" && cents(value) > 0 && value <= 999999999) fields[name] = value;
-    else if (noteFields.includes(name) && typeof value === "string" && value.length <= 250) fields[name] = value;
+    else if (noteFields.includes(name) && typeof value === "string" && value.length <= (name === "historico" ? 2000 : 250)) fields[name] = value;
     else if ([...referenceFields, "contato"].includes(name) && reference(value)) fields[name] = reference(value);
     else return null;
   }
@@ -59,7 +59,7 @@ function financeFields(body, allowed) {
 }
 
 export function createFinancePayload(body) {
-  const fields = financeFields(body, [...editableFields, "contato"]);
+  const fields = financeFields(body, [...editableFields, "contato", "dataEmissao", "competencia"]);
   if (!fields?.contato || !fields.vencimento || !fields.valor) return null;
   return { ...fields, situacao: 1, ocorrencia: { tipo: 1 } };
 }
