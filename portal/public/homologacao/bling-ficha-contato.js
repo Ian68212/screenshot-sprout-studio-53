@@ -1,17 +1,47 @@
-export async function contactForm({request,record,closeDetails,refresh}){
+export async function contactForm({request,record,closeDetails,refresh,host,recordId,readOnly=false}){
  const el=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text??""});
  const btn=(text,click)=>{const b=el("button",text);b.type="button";b.onclick=click;return b};
- const dialog=el("dialog"),form=el("form");dialog.className="ct-record";
+ const dialog=el(host?"section":"dialog"),form=el("form");dialog.className="ct-record";
  dialog.innerHTML=`<style>
  dialog.ct-record{box-sizing:border-box;width:min(1580px,97vw);height:94dvh;max-height:96dvh;padding:0;border:0;border-radius:10px;color:#344853;font:15px/1.4 Arial,sans-serif;overflow:auto}dialog.ct-record::backdrop{background:#17304275}.ct-record *{box-sizing:border-box}.ct-record form{padding:0 clamp(16px,2vw,32px) 32px}.ct-record header{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:white;z-index:2;padding:16px 0;border-bottom:1px solid #e1e7e4}.ct-record h2{margin:0 auto 0 0}.ct-record h3,.ct-record summary{font-size:20px;margin:22px 0 12px;font-weight:600}.ct-record button{border:1px solid #36a367;color:#24814f;background:white;border-radius:8px;padding:8px 14px;cursor:pointer}.ct-record header button{min-width:clamp(75px,12vw,230px);font-weight:bold}.ct-record header button[type=submit]{background:#289757;color:white}.ct-record .grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 18px}.ct-record label{display:flex;flex-direction:column;gap:4px;grid-column:span 2;min-width:0}.ct-record :is(input,select,textarea){font:inherit;width:100%;min-width:0;padding:9px;border:1px solid #cdd7d2;border-radius:8px;color:inherit;background:white}.ct-record input:focus,.ct-record select:focus{outline:2px solid #55ad76}.ct-record textarea{min-height:100px}.ct-record nav{display:flex;gap:8px;margin-bottom:15px}.ct-record nav button[aria-pressed=true]{border-bottom:3px solid #299353}.ct-record .full{grid-column:1/-1}.ct-record [hidden]{display:none!important}.ct-record .people>div{display:flex;gap:8px;margin-bottom:5px}.ct-record small{color:#50645b}.ct-record [role=status]{color:#77530b}.ct-record .flag{display:inline-flex;flex-direction:row;align-items:center}.ct-record .flag input{width:auto;accent-color:#289757}.ct-record img{max-height:84px;max-width:100%}@media(max-width:900px){.ct-record .grid{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:580px){.ct-record .grid{grid-template-columns:1fr}.ct-record label{grid-column:1}.ct-record h2{font-size:18px}.ct-record header{flex-wrap:wrap}}
+
+ .contact-office:has(> .ct-record)>:not(.ct-record){display:none!important}
+ .contact-office:has(> .ct-record){padding:0;background:white}
+ .contact-office .ct-record{display:block;background:white;width:100%;min-height:100%;color:#465662;font:16px/1.4 Arial,sans-serif;container-type:inline-size}
+ .contact-office .ct-record form{padding:0 18px 36px}
+ .contact-office .ct-record header{display:flex;flex-wrap:nowrap;margin:0;padding:20px 0 10px;justify-content:flex-start;border:0}
+ .contact-office .ct-record h2{font-size:clamp(22px,2vw,34px)}
+ .contact-office .ct-record header button{width:16%;height:44px;min-width:80px;background:white;color:#27945a;border:1px solid #32a467}
+ .contact-office .ct-record header button[type=submit]{background:#32a467;color:white}
+ .ct-record form>small{display:block;text-align:right}.ct-record [role=status]:empty{display:none}
+ .contact-office .ct-record h3{margin:30px 0 12px;font-size:21px}
+ .contact-office .ct-record :is(input:not([type=checkbox]),select){min-height:44px}
+ .contact-office .ct-record nav{border-bottom:1px solid #d6dcda;gap:10px;margin:0 0 10px}
+ .contact-office .ct-record nav button{border:0;border-radius:0;color:#43555e}
+ .contact-office .ct-record nav button[aria-pressed=true]{border-bottom:4px solid #36a467}
+ .ct-record label:has(input[name$=".cep"]){position:relative}
+ .ct-record label:has(input[name$=".cep"]) input{padding-right:40px}
+ .ct-record label:has(input[name$=".cep"]) button{position:absolute;right:4px;bottom:3px;border:0;background:transparent;color:#239952}
+ @container(min-width:900px){
+ .ct-record .grid{grid-template-columns:repeat(12,minmax(0,1fr))}
+ .ct-record label{grid-column:span 4}
+ .ct-record label:has([name="portal.clienteDesde"],[name="indicadorIe"],[name$=".cep"],[name$=".uf"],[name$=".numero"]){grid-column:span 2}
+ .ct-record label:has([name$=".endereco"],[name$=".complemento"]){grid-column:span 5}
+ .ct-record label.full{grid-column:1/-1}
+ }
+ @container(max-width:899px){.ct-record .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-record label{grid-column:span 1}}
+ @container(max-width:520px){.ct-record .grid{grid-template-columns:1fr}.contact-office .ct-record header{flex-wrap:wrap}.ct-record h2{width:100%}}
  </style>`;
- dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();
+ dialog.append(form);
+ const originalFocus=document.activeElement, scroll=host?.scrollTop||0;
+ const leave=()=>{if(host){dialog.dispatchEvent(new Event("close"));dialog.remove();host.scrollTop=scroll;if(originalFocus?.isConnected)originalFocus.focus({preventScroll:true})}else dialog.close()};
+ if(host){if(host.querySelector(":scope > .ct-record"))return;host.append(dialog);host.scrollTop=0}else{document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal()}
  const header=el("header"),save=el("button","Salvar"),notice=el("p");notice.setAttribute("role","status");
- const cancel=btn("Cancelar",()=>dialog.close());save.type="submit";save.disabled=true;
+ const cancel=btn(readOnly?"Voltar":"Cancelar",leave);save.type="submit";save.disabled=true;
  header.append(el("h2","Cliente ou Fornecedor"),cancel,save);form.append(header,notice,el("small","(*) Campos obrigatórios"));
  let supplemental={dados:{},arquivos:[]};
- if(record){try{supplemental=await request("contatos/"+record.id+"/ficha")}catch(e){notice.textContent=e.message;return}}
- if(!dialog.open)return;
+ if(record||recordId){try{const id=recordId||record.id;[record,supplemental]=await Promise.all([record?Promise.resolve(record):request("consulta/contatos/"+id).then(r=>r.data),request("contatos/"+id+"/ficha")])}catch(e){notice.textContent=e.message;return}}
+ if(!dialog.isConnected)return;
  const data=record||{},extra=supplemental.dados,inputs=new Map();
  const section=(title,fold=false)=>{const part=el(fold?"details":"section");if(fold)part.open=title==="Dados adicionais";part.append(el(fold?"summary":"h3",title));const grid=el("div");grid.className="grid";part.append(grid);form.append(part);return grid};
  function field(parent,key,label,type="text",options=[],initial){
@@ -35,7 +65,7 @@ export async function contactForm({request,record,closeDetails,refresh}){
    const pane=el("div");pane.className="grid full";addresses.append(pane);pane.hidden=key==="cobranca";
    const tab=btn(title,()=>{for(const [p,b] of panes){p.hidden=p!==pane;b.setAttribute("aria-pressed",String(p===pane))}});tabs.append(tab);tab.setAttribute("aria-pressed",String(!pane.hidden));panes.push([pane,tab]);
    const prefix="endereco."+key+".",cep=field(pane,prefix+"cep","CEP");
-   const find=btn("Consultar CEP",async()=>{try{const result=await request("contatos/referencias/cep/"+cep.value.replace(/\D/g,""));for(const [k,v] of Object.entries(result.data))if(inputs.has(prefix+k))inputs.get(prefix+k).value=v;notice.textContent=""}catch(e){notice.textContent=e.message}});cep.parentElement.append(find);
+   const find=btn("Consultar CEP",async()=>{try{const result=await request("contatos/referencias/cep/"+cep.value.replace(/\D/g,""));for(const [k,v] of Object.entries(result.data))if(inputs.has(prefix+k))inputs.get(prefix+k).value=v;notice.textContent=""}catch(e){notice.textContent=e.message}});find.title="Consultar CEP";find.setAttribute("aria-label","Consultar CEP");find.textContent="⚲";cep.parentElement.append(find);
    field(pane,prefix+"uf","UF","select",[["","Selecione"],..."AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ").map(v=>[v,v])]);
    for(const [k,t] of [["municipio","Cidade"],["bairro","Bairro"],["endereco","Endereço"],["numero","Número"],["complemento","Complemento"]])field(pane,prefix+k,t);
  }
@@ -63,12 +93,16 @@ export async function contactForm({request,record,closeDetails,refresh}){
  const obs=section("Observações");field(obs,"portal.observacoes","Observações","textarea").parentElement.className="full";
  const files=section("Anexos",true),attachments=field(files,"anexos","Adicionar anexos","file");attachments.multiple=true;
  for(const f of supplemental.arquivos){const a=el("a",f.nome);a.href="/colaborador/api/bling/contatos/"+record.id+"/ficha/"+f.id;(f.tipo==="foto"?photo.parentElement:files).append(a)}
- async function options(select,path,current){if(current)select.append(new Option("Cadastro "+current,current,true,true));try{let page=1,result;do{result=await request(path+(path.includes("?")?"&":"?")+"pagina="+page++ +"&limite=100");for(const item of result.data){const id=String(item.id);let o=Array.from(select.options).find(v=>v.value===id);if(!o){o=new Option("",id);select.append(o)}o.textContent=item.descricao||item.nome||item.contato?.nome||id;if(current&&id===String(current)||select===types&&selectedTypes.has(id))o.selected=true}}while(result.hasMore&&dialog.open)}catch(e){notice.textContent=e.message}}
+ async function options(select,path,current){if(current)select.append(new Option("Cadastro "+current,current,true,true));try{let page=1,result;do{result=await request(path+(path.includes("?")?"&":"?")+"pagina="+page++ +"&limite=100");for(const item of result.data){const id=String(item.id);let o=Array.from(select.options).find(v=>v.value===id);if(!o){o=new Option("",id);select.append(o)}o.textContent=item.descricao||item.nome||item.contato?.nome||id;if(current&&id===String(current)||select===types&&selectedTypes.has(id))o.selected=true}}while(result.hasMore&&dialog.isConnected)}catch(e){notice.textContent=e.message}}
  for(const id of selectedTypes)types.append(new Option("Tipo "+id,id,true,true));
  options(types,"contatos/referencias/tipos");options(seller,"consulta/vendedores",data.vendedor?.id);options(category,"consulta/categorias",data.financeiro?.categoria?.id);
- save.disabled=false;name.focus();
+ if(readOnly){
+   save.hidden=true;
+   for(const control of form.querySelectorAll("input,select,textarea,button"))if(control!==cancel&&!control.closest("nav"))control.disabled=true;
+   cancel.focus();
+ }else{save.disabled=false;name.focus({preventScroll:true})}
  form.onsubmit=async e=>{
-   e.preventDefault();if(save.disabled)return;
+   e.preventDefault();if(readOnly||save.disabled)return;
    const payload={},portal={},body=new FormData();
    for(const [key,c] of inputs){if(c.type==="file"||key==="tiposContato"||c.disabled)continue;const v=c.value.trim();
      if(key.startsWith("portal.")){portal[key.slice(7)]=v;continue}
@@ -79,7 +113,7 @@ export async function contactForm({request,record,closeDetails,refresh}){
    body.set("cadastro",JSON.stringify(payload));body.set("portal",JSON.stringify(portal));
    if(photo.files[0])body.set("foto",photo.files[0]);for(const f of attachments.files)body.append("anexos",f);
    save.disabled=cancel.disabled=true;dialog.oncancel=ev=>ev.preventDefault();notice.textContent="Salvando cadastro…";
-   try{const result=await request(record?"contatos/"+record.id+"/ficha":"contatos",{method:record?"PUT":"POST",body});closeDetails?.();refresh();if(result.warning){notice.textContent=result.warning;cancel.textContent="Fechar";cancel.disabled=false;dialog.oncancel=null}else dialog.close()}
+   try{const result=await request(record?"contatos/"+record.id+"/ficha":"contatos",{method:record?"PUT":"POST",body});closeDetails?.();refresh();if(result.warning){notice.textContent=result.warning;cancel.textContent="Fechar";cancel.disabled=false;dialog.oncancel=null}else leave()}
    catch(err){notice.textContent=err.message;save.disabled=cancel.disabled=false;dialog.oncancel=null}
  };
 }
