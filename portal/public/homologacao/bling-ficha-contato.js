@@ -31,6 +31,38 @@ export async function contactForm({request,record,closeDetails,refresh,host,reco
  }
  @container(max-width:899px){.ct-record .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-record label{grid-column:span 1}}
  @container(max-width:520px){.ct-record .grid{grid-template-columns:1fr}.contact-office .ct-record header{flex-wrap:wrap}.ct-record h2{width:100%}}
+
+ .contact-office .ct-record{font:12px/1.35 Arial,sans-serif;color:#495769}
+ .contact-office .ct-record form{padding:0 16px 24px}
+ .contact-office .ct-record header{display:grid;grid-template-columns:8fr 2fr 2fr;gap:16px;padding:8px 0;background:white}
+ .contact-office .ct-record header h2{font:700 24px/28px Arial,sans-serif;margin:0}
+ .contact-office .ct-record header button{width:100%;height:32px;padding:0 12px;font:700 12px Arial,sans-serif;border-radius:8px;border-color:#34ad61;color:#34ad61}
+ .contact-office .ct-record header button[type=submit]{background:#34ad61;color:white}
+ .contact-office .ct-record h3,.contact-office .ct-record summary{font:700 16px/18px Arial,sans-serif;margin:24px 0 10px}
+ .ct-record .grid{gap:8px 16px}.contact-office .ct-record label{gap:4px;font:12px/14px Arial,sans-serif}
+ .contact-office .ct-record :is(input:not([type=checkbox]),select,textarea){font:12px Arial,sans-serif;color:#111829;border:1px solid #d1d5d5;border-radius:8px;background-color:white}
+ .contact-office .ct-record :is(input:not([type=checkbox]),select:not([multiple])){height:32px;min-height:32px;padding:4px 12px}
+ .ct-record .people>button{width:100%;height:32px;text-align:right;font-size:19px;padding:0 10px}
+ .ct-record .ct-photo{position:relative;align-self:start}.ct-record .ct-photo input{position:absolute;opacity:0;inset:18px 0 0;cursor:pointer}
+ .ct-record .ct-photo::after{content:"+";display:grid;place-items:center;width:72px;height:72px;border:1px dashed #34ad61;border-radius:8px;color:#688171;font-size:26px;pointer-events:none}
+ .ct-record .ct-photo:focus-within::after{outline:2px solid #34ad61}
+ .ct-record .ct-credit{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.ct-credit>span{width:100%}
+ .contact-office .ct-record .flag{display:inline-flex;flex-direction:row;align-items:center}
+ .ct-record .flag input{appearance:none;width:30px;height:17px;border:0;padding:0;border-radius:20px;background:radial-gradient(circle at 8px center,#fff 6px,transparent 7px),#a1acb7}
+ .ct-record .flag input:checked{background:radial-gradient(circle at 22px center,#fff 6px,transparent 7px),#34ad61}
+ @container(min-width:900px){
+ .ct-record .ct-contact-info,.ct-record .people.full{grid-column:1/span 6}
+ .ct-record label:has([name="telefone"]){grid-column:1/span 2}
+ .ct-record label:has([name="celular"],[name="portal.operadora"],[name="portal.fax"],[name="portal.proximaVisita"]){grid-column:span 2}
+ .ct-record label:has([name="portal.website"],[name="portal.skype"]){grid-column:span 3}
+ .ct-record .ct-additional{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+ .ct-record .ct-additional>.grid{grid-column:span 10}
+ .ct-record .ct-additional>.ct-photo{grid-column:span 2}
+ .ct-record .ct-additional label:has([name="portal.estadoCivil"],[name="dadosAdicionais.sexo"],[name="dadosAdicionais.dataNascimento"],[name="portal.cpfPai"],[name="portal.cpfMae"],[name="situacao"]){grid-column:span 2}
+ .ct-record .ct-additional label:has([name="portal.profissao"],[name="dadosAdicionais.naturalidade"]){grid-column:span 3}
+ .ct-record .ct-additional label:has([name="tiposContato"],[name="vendedor.id"]){grid-column:span 5}
+ }
+ @container(max-width:520px){.contact-office .ct-record header{grid-template-columns:1fr 1fr;gap:8px}.contact-office .ct-record header h2{grid-column:1/-1}}
  </style>`;
  dialog.append(form);
  const originalFocus=document.activeElement, scroll=host?.scrollTop||0;
@@ -65,17 +97,17 @@ export async function contactForm({request,record,closeDetails,refresh,host,reco
    const pane=el("div");pane.className="grid full";addresses.append(pane);pane.hidden=key==="cobranca";
    const tab=btn(title,()=>{for(const [p,b] of panes){p.hidden=p!==pane;b.setAttribute("aria-pressed",String(p===pane))}});tabs.append(tab);tab.setAttribute("aria-pressed",String(!pane.hidden));panes.push([pane,tab]);
    const prefix="endereco."+key+".",cep=field(pane,prefix+"cep","CEP");
-   const find=btn("Consultar CEP",async()=>{try{const result=await request("contatos/referencias/cep/"+cep.value.replace(/\D/g,""));for(const [k,v] of Object.entries(result.data))if(inputs.has(prefix+k))inputs.get(prefix+k).value=v;notice.textContent=""}catch(e){notice.textContent=e.message}});find.title="Consultar CEP";find.setAttribute("aria-label","Consultar CEP");find.textContent="⚲";cep.parentElement.append(find);
+   const find=btn("Consultar CEP",async()=>{try{const result=await request("contatos/referencias/cep/"+cep.value.replace(/\D/g,""));for(const [k,v] of Object.entries(result.data))if(inputs.has(prefix+k))inputs.get(prefix+k).value=v;notice.textContent=""}catch(e){notice.textContent=e.message}});find.title="Consultar CEP";find.setAttribute("aria-label","Consultar CEP");find.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>';cep.parentElement.append(find);
    field(pane,prefix+"uf","UF","select",[["","Selecione"],..."AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ").map(v=>[v,v])]);
    for(const [k,t] of [["municipio","Cidade"],["bairro","Bairro"],["endereco","Endereço"],["numero","Número"],["complemento","Complemento"]])field(pane,prefix+k,t);
  }
- const contact=section("Contato");field(contact,"portal.informacoesContato","Informações do contato");const people=el("div");people.className="people full";const persons=[];
+ const contact=section("Contato");field(contact,"portal.informacoesContato","Informações do contato").parentElement.className="ct-contact-info";const people=el("div");people.className="people full";const persons=[];
  function person(p={}){const line=el("div"),input=el("input");input.value=p.descricao||"";input.maxLength=250;input.setAttribute("aria-label","Pessoa de contato");line.append(input,btn("Remover",()=>line.remove()));people.append(line);persons.push({line,input,id:p.id})}
- people.append(btn("+ Pessoa de contato",()=>person()));contact.append(people);for(const p of data.pessoasContato||[])person(p);
+ people.append(el("span","Pessoas de contato"),btn("+",()=>person()));people.querySelector("button").setAttribute("aria-label","Adicionar pessoa de contato");contact.append(people);for(const p of data.pessoasContato||[])person(p);
  for(const [k,t,type] of [["telefone","Fone","tel"],["portal.fax","Fax","tel"],["celular","Celular","tel"],["portal.operadora","Operadora"],["email","E-mail","email"],["emailNotaFiscal","E-mail para envio da NF-e","email"],["portal.website","Website"],["portal.skype","Skype"],["portal.proximaVisita","Próxima visita","date"]])field(contact,k,t,type);
  const add=section("Dados adicionais",true),choices=arr=>[["","Selecione"],...arr.map(v=>[v,v])];
  field(add,"portal.estadoCivil","Estado civil","select",choices(["Solteiro(a)","Casado(a)","União estável","Divorciado(a)","Viúvo(a)","Separado(a)"]));field(add,"portal.profissao","Profissão");field(add,"dadosAdicionais.sexo","Sexo","select",[["","Selecione"],["M","Masculino"],["F","Feminino"]]);field(add,"dadosAdicionais.dataNascimento","Data de nascimento","date");field(add,"dadosAdicionais.naturalidade","Naturalidade");
- const photo=field(add,"foto","Foto","file");photo.accept="image/jpeg,image/png,image/webp";const img=el("img");img.hidden=true;photo.parentElement.append(img);let preview;
+ const addLayout=el("div");addLayout.className="ct-additional";add.before(addLayout);addLayout.append(add);const photo=field(addLayout,"foto","Foto","file");photo.parentElement.className="ct-photo";photo.accept="image/jpeg,image/png,image/webp";const img=el("img");img.hidden=true;photo.parentElement.append(img);let preview;
  photo.onchange=()=>{if(preview)URL.revokeObjectURL(preview);img.hidden=!photo.files.length;if(!img.hidden){preview=URL.createObjectURL(photo.files[0]);img.src=preview}};dialog.addEventListener("close",()=>{if(preview)URL.revokeObjectURL(preview)});
  for(const [k,t] of [["nomePai","Nome do pai"],["cpfPai","CPF do pai"],["nomeMae","Nome da mãe"],["cpfMae","CPF da mãe"]])field(add,"portal."+k,t);
  const types=field(add,"tiposContato","Tipo de contato","select",[]);types.multiple=true;
@@ -85,10 +117,10 @@ export async function contactForm({request,record,closeDetails,refresh,host,reco
  const seller=field(add,"vendedor.id","Vendedor","select",[["","Selecione"]]);
  field(add,"portal.naturezaOperacao","Natureza de operação padrão");field(add,"portal.usoConsumo","Indicador de uso e consumo (NFS-e)","select",[["0","0 - Não (operação B2B)"],["1","1 - Sim (uso e consumo)"]]);
  const fin=section("Financeiro"),limit=field(fin,"financeiro.limiteCredito","Limite de crédito","number");limit.min=0;limit.step="0.01";
- const toggles=el("div");fin.prepend(toggles);
+ const toggles=el("div");fin.prepend(toggles);toggles.className="ct-credit full";toggles.append(el("span","Limite de crédito"));
  const toggle=text=>{const l=el("label");l.className="flag";const c=el("input");c.type="checkbox";c.setAttribute("role","switch");l.append(c,el("span",text));toggles.append(l);return c};
  const unlimited=toggle("Ilimitado"),zero=toggle("Limite zero");unlimited.checked=(extra.modoCredito??(data.financeiro?.limiteCredito==null?"ilimitado":"valor"))==="ilimitado";zero.checked=extra.modoCredito==="zero";
- function credit(changed){if(changed?.checked)(changed===zero?unlimited:zero).checked=false;limit.disabled=zero.checked||unlimited.checked;limit.required=!limit.disabled}unlimited.onchange=()=>credit(unlimited);zero.onchange=()=>credit(zero);credit();
+ function credit(changed){if(changed?.checked)(changed===zero?unlimited:zero).checked=false;limit.disabled=zero.checked||unlimited.checked;limit.required=!limit.disabled;limit.parentElement.hidden=limit.disabled}unlimited.onchange=()=>credit(unlimited);zero.onchange=()=>credit(zero);credit();
  field(fin,"financeiro.condicaoPagamento","Condição de pagamento");const category=field(fin,"financeiro.categoria.id","Categoria","select",[["","Sem categoria"]]);
  const obs=section("Observações");field(obs,"portal.observacoes","Observações","textarea").parentElement.className="full";
  const files=section("Anexos",true),attachments=field(files,"anexos","Adicionar anexos","file");attachments.multiple=true;
