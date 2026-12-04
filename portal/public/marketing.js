@@ -1,11 +1,28 @@
 "use strict";
+function exclusaoNegada(item = "esse documento") {
+  const mensagem = "Você não tem permissão para excluir " + item + ".";
+  const aviso = document.createElement("dialog");
+  aviso.setAttribute("role", "alertdialog");
+  aviso.setAttribute("aria-label", mensagem);
+  const texto = document.createElement("p");
+  texto.textContent = mensagem;
+  const fechar = document.createElement("button");
+  fechar.textContent = "Entendi";
+  fechar.onclick = () => aviso.close();
+  aviso.addEventListener("close", () => aviso.remove(), {once: true});
+  aviso.append(texto, fechar);
+  document.body.append(aviso);
+  aviso.showModal();
+  return mensagem;
+}
+
 const el=id=>document.getElementById(id), base="/colaborador/api/marketing";
 const defaults=["Fotos para o site","Programação do site","Arquivos HTML","Logos da empresa"];
 let departments=[],department=null,currentFolder=null,content={folders:[],files:[]},sequence=0;
 function tag(type,value){const n=document.createElement(type);n.textContent=value;return n;}
 async function api(path="",options={}){
   const r=await fetch(base+"/"+path,{...options,cache:"no-store",headers:{"X-Portal":"1",...options.headers}});
-  if(r.status===403 && options.method==="DELETE" && path.includes("/arquivo/")){alert("Você não tem permissão para excluir esse documento.");throw Error("Você não tem permissão para excluir esse documento.");}
+  if(r.status===403 && options.method==="DELETE"){throw Error(exclusaoNegada(path.includes("/arquivo/") ? "esse documento" : path.includes("/pastas/") ? "essa pasta" : "esse departamento"));}
   if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro || "Não foi possível acessar o Marketing.");
   return r.json();
 }
@@ -52,10 +69,11 @@ function containerOptions(item,path,after,kind){
   const summary=tag("summary","⋯");summary.setAttribute("aria-label","Opções de "+item.name);menu.append(summary);
   const actions=tag("div","");actions.className="assetActions";menu.append(actions);
   for(const [label,fn] of [["Renomear",()=>renameItem(item,path,after)],["Excluir",async()=>{
+    if(!rights.excluir){exclusaoNegada(kind==="pasta"?"essa pasta":"esse departamento");return;}
     if(!confirm("Enviar "+kind+" "+item.name+" e seu conteúdo para a lixeira do Google Drive?"))return;
     await api(path,{method:"DELETE"});await after();
   }]]){
-    if(!(label==="Renomear"?rights.editar:rights.excluir))continue;
+    if(label==="Renomear" && !rights.editar)continue;
     const b=tag("button",label);b.type="button";b.onclick=()=>{menu.open=false;Promise.resolve().then(fn).catch(failure);};actions.append(b);
   }
   menu.hidden=!actions.childElementCount;
@@ -103,7 +121,7 @@ function fileOptions(file){
     }catch(e){body.textContent=e.message;}
   });
   action("Excluir arquivo",async()=>{
-    if(!rights.excluir){alert("Você não tem permissão para excluir esse documento.");return;}
+    if(!rights.excluir){exclusaoNegada();return;}
     if(!confirm("Enviar "+file.name+" e seu histórico para a lixeira do Google Drive?"))return;
     await api(path,{method:"DELETE"});await refreshFiles(d);el("status").textContent="Arquivo enviado à lixeira.";
   });
