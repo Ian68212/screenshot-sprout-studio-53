@@ -164,11 +164,16 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   if(req.usuario.perfil!=="admin")return res.status(403).json({erro:"Acesso exclusivo do administrador geral"});
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({erro:"Colaborador inválido"});
-  const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
+  const [u]=await q("SELECT u.id,u.perfil,u.ativo,u.setor_id,u.cargo_id,u.email,s.nome AS setor FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id WHERE u.id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   await ensureModuleAccess();
   const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[id]);
-  res.set("Cache-Control","no-store").json({modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  await schema();
+  const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes");
+  const herdados=resolve(u,rules);
+  herdados.inicio=true;
+  herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
+  res.set("Cache-Control","no-store").json({herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{

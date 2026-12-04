@@ -196,8 +196,9 @@ window.abrirCentralPermissoes = function(p, s) {
  structure = s || structure;
  const root = document.getElementById("adminContent");
  const frame = document.createElement("iframe");
+ frame.className = "matriz-permissoes-frame";
  frame.title = "Central unificada de permissões";
- frame.style.cssText = "width:100%;height:calc(100vh - 105px);min-height:640px;border:0";
+ frame.style.cssText = "width:100%;display:block;height:calc(100dvh - 36px);min-height:340px;border:0";
  frame.src = "./matriz-permissoes.html";
  frame.onload = () => frame.contentWindow.iniciarMatriz?.({
    people, labels, profiles: openCustomProfiles,

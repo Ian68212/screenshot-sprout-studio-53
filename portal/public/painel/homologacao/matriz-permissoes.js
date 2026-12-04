@@ -84,7 +84,14 @@ window.iniciarMatriz = function ({people, labels, profiles, rules}) {
     save.disabled = !dirty() || saving;
     $("pending").textContent = dirty() ? Object.keys(changes).length + " alterações pendentes" : "Sem alterações pendentes";
     $("mm").textContent = snapshot ? modules().length : "—";
-    $("pct").textContent = snapshot && modules().every(k => level(k)) ? Math.round(100 * modules().filter(k=>level(k)!=="none").length / modules().length) + "%" : "—";
+    const catalog = modules();
+    const granted = catalog.filter(key => {
+      if (!snapshot.ativo) return false;
+      const configured = level(key);
+      return configured ? configured !== "none" : snapshot.herdados?.[key] === true;
+    }).length;
+    $("pct").textContent = snapshot ? (catalog.length ? Math.round(100 * granted / catalog.length) : 0) + "%" : "—";
+    $("pct").parentElement.title = snapshot ? granted + " de " + catalog.length + " módulos liberados na matriz" : "";
     const list = snapshot ? visible() : [];
     $("all").checked = list.length > 0 && list.every(k=>selected.has(k));
     $("rows").replaceChildren(...list.map(k=>{
