@@ -957,7 +957,10 @@ blingRouter.get("/financeiro/pagar/pesquisa", guardBling("bling.financeiro.ver")
     res.status(422).json({erro:"Refine sua pesquisa para consultar todos os resultados."});
     return false;
   }
-  if (!await pages("contatos",{pesquisa:termo},row=>{if(row.id)contatos.set(String(row.id),row.nome)})) return;
+  const selected=req.query.idContato;
+  if (selected!==undefined && !isBlingId(selected)) return res.status(400).json({erro:"Contato inválido."});
+  const filter=selected?{"idsContatos[]":String(selected)}:{pesquisa:termo};
+  if (!await pages("contatos",filter,row=>{if(row.id && (!selected || String(row.id)===String(selected)))contatos.set(String(row.id),row.nome)})) return;
   const found=new Map();
   for (const [id,nome] of contatos) {
     const filters={idContato:id,dataVencimentoInicial:from,dataVencimentoFinal:to,situacao:"2"};
