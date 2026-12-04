@@ -24,6 +24,55 @@ internal static class Native {
     [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr handle,uint msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr handle);
 }
+internal sealed class ConsoleButton : Button {
+    readonly Color accent;
+    readonly bool primary;
+    readonly System.Windows.Forms.Timer transition=new System.Windows.Forms.Timer();
+    int glow,goal;
+    internal ConsoleButton(Color color,bool solid=false){
+        accent=color;primary=solid;FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
+        Cursor=Cursors.Hand;DoubleBuffered=true;
+        transition.Interval=24;
+        transition.Tick+=(s,e)=>{
+            glow+=Math.Sign(goal-glow)*Math.Min(25,Math.Abs(goal-glow));
+            Invalidate();if(glow==goal)transition.Stop();
+        };
+    }
+    void Fade(int value){
+        goal=value;
+        if(SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)transition.Start();
+        else {glow=goal;Invalidate();}
+    }
+    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);Fade(125);}
+    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);Fade(0);}
+    protected override void OnPaint(PaintEventArgs e){
+        if(SystemInformation.HighContrast){base.OnPaint(e);return;}
+        int w=Width-1,h=Height-1;if(w<10||h<10)return;
+        var shape=new[]{new Point(6,1),new Point(w,1),new Point(w,h-6),new Point(w-6,h),new Point(1,h),new Point(1,7)};
+        var g=e.Graphics;
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.Clear(Parent==null?BackColor:Parent.BackColor);
+        using(var fill=new SolidBrush(primary?accent:Color.FromArgb(24,49,68)))
+        using(var light=new SolidBrush(Color.FromArgb(glow,primary?Color.White:accent)))
+        using(var edge=new Pen(Focused?Color.White:accent)){
+            g.FillPolygon(fill,shape);g.FillPolygon(light,shape);g.DrawPolygon(edge,shape);
+        }
+        TextRenderer.DrawText(g,Text,Font,ClientRectangle,!Enabled?Color.Gray:primary?Color.FromArgb(11,25,39):Color.White,
+            TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+        if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-5,-4));
+    }
+    protected override void Dispose(bool disposing){if(disposing)transition.Dispose();base.Dispose(disposing);}
+}
+internal sealed class ConsoleSurface : Panel {
+    internal ConsoleSurface(){DoubleBuffered=true;BackColor=Color.FromArgb(10,20,32);}
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        using(var pen=new Pen(Color.FromArgb(23,40,55))){
+            for(int x=0;x<Width;x+=32)e.Graphics.DrawLine(pen,x,0,x,Height);
+            for(int y=0;y<Height;y+=32)e.Graphics.DrawLine(pen,0,y,Width,y);
+        }
+    }
+}
 internal sealed class BrowserTile : Panel {
     internal readonly int Profile;
     internal readonly Panel Screen = new Panel();
@@ -32,10 +81,10 @@ internal sealed class BrowserTile : Panel {
     internal IntPtr Window;
     internal DateTime Started;
     internal BrowserTile(int id) {
-        Profile=id; BackColor=Color.FromArgb(23,55,78); Padding=new Padding(2);
+        Profile=id; BackColor=Color.FromArgb(54,113,135); Padding=new Padding(2);
         Screen.Dock=DockStyle.Fill; Screen.BackColor=Color.FromArgb(17,36,52); Screen.Cursor=Cursors.Hand;
         Title.Text="Perfil "+id; Title.ForeColor=Color.White;Title.Dock=DockStyle.Fill;
-        Title.TextAlign=ContentAlignment.MiddleLeft; Title.Cursor=Cursors.SizeAll;
+        Title.Padding=new Padding(7,0,0,0);Title.TextAlign=ContentAlignment.MiddleLeft; Title.Cursor=Cursors.SizeAll;
         Controls.Add(Screen);
     }
     internal IntPtr Preview;
@@ -72,30 +121,31 @@ internal sealed class BrowserTile : Panel {
 }
 internal sealed class Board : Form {
     readonly List<BrowserTile> tiles=new List<BrowserTile>();
-    readonly Panel viewport=new Panel();
+    readonly Panel viewport=new ConsoleSurface();
     readonly Label count=new Label();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
     readonly string chrome;
-    readonly Button add=new Button();
+    readonly Button add=new ConsoleButton(Color.FromArgb(255,157,62),true);
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
         Text="Ambiente virtual | Rodrinoxpro";Width=1200;Height=800;MinimumSize=new Size(520,400);
-        BackColor=Color.FromArgb(238,243,247);Font=new Font("Segoe UI",10);
+        BackColor=Color.FromArgb(10,20,32);Font=new Font("Segoe UI",10);
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
         Directory.CreateDirectory(root);
         viewport.Dock=DockStyle.Fill;viewport.AutoScroll=false;Controls.Add(viewport);
-        var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=54,Padding=new Padding(8),BackColor=Color.FromArgb(17,43,65)};
+        var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=60,WrapContents=false,Padding=new Padding(8),BackColor=Color.FromArgb(14,30,46)};
         foreach(int profile in Enumerable.Range(1,30)){
             int id=profile;
             var item=profileMenu.Items.Add(ProfileName(id),null,(sender,args)=>{Open(id);Save();});
             item.Tag=id;
         }
-        add.Text="Abrir navegador";add.AutoSize=true;add.BackColor=Color.White;add.Click+=(s,e)=>Choose();
+        add.Text="+  Abrir navegador";add.Size=new Size(145,34);add.Click+=(s,e)=>Choose();
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
-        bar.Controls.Add(add);bar.Controls.Add(count);Controls.Add(bar);
+        var brand=new Label{Text="AMBIENTE VIRTUAL",AutoSize=true,ForeColor=Color.FromArgb(98,229,235),Margin=new Padding(6,10,14,0)};
+        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(count);Controls.Add(bar);
         viewport.Resize+=(s,e)=>Arrange();
         timer.Interval=400;timer.Tick+=(s,e)=>Poll();
         Shown+=(s,e)=>{
@@ -149,10 +199,10 @@ internal sealed class Board : Form {
     void Open(int id){
         var t=new BrowserTile(id);
         t.Title.Text=ProfileName(id);t.Title.AutoEllipsis=true;
-        var head=new Panel{Dock=DockStyle.Top,Height=30};
-        var zoom=new Button{Text="⛶",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
-        var close=new Button{Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
-        var rename=new Button{Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
+        var head=new Panel{Dock=DockStyle.Top,Height=36,Padding=new Padding(0,2,3,2),BackColor=Color.FromArgb(15,35,52)};
+        var zoom=new ConsoleButton(Color.FromArgb(77,207,220)){Text="↗",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
+        var close=new ConsoleButton(Color.FromArgb(207,116,99)){Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
+        var rename=new ConsoleButton(Color.FromArgb(95,150,169)){Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
         rename.Click+=(sender,args)=>Rename(t);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.ActivateBrowser();
