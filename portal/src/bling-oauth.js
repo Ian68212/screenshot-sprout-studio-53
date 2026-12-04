@@ -942,6 +942,33 @@ function startSnapshot(resource, from, to, key) {
   snapshotJobs.set(key, job);
   return job;
 }
+blingRouter.get("/financeiro/pagar/pesquisa", guardBling("bling.financeiro.ver"), wrap(async (req,res) => {
+  const {from,to} = req.query;
+  const termo = String(req.query.termo || "").trim();
+  if (!isFinancePeriod(from,to) || termo.length < 2 || termo.length > 160) return res.status(400).json({erro:"Revise o período e o termo de pesquisa."});
+  const contatos = new Map();
+  async function pages(path,params,visit) {
+    for (let page=1; page<=50; page++) {
+      const rows=await listPayload(path+"?"+new URLSearchParams({...params,pagina:String(page),limite:"100"}),res);
+      if (!rows) return false;
+      rows.forEach(visit);
+      if (rows.length<100) return true;
+    }
+    res.status(422).json({erro:"Refine sua pesquisa para consultar todos os resultados."});
+    return false;
+  }
+  if (!await pages("contatos",{pesquisa:termo},row=>{if(row.id)contatos.set(String(row.id),row.nome)})) return;
+  const found=new Map();
+  for (const [id,nome] of contatos) {
+    const filters={idContato:id,dataVencimentoInicial:from,dataVencimentoFinal:to,situacao:"2"};
+    if (!await pages("contas/pagar",filters,row=>{
+      if (String(row.contato?.id??row.contato)!==id || Number(row.situacao?.id??row.situacao)!==2 || row.vencimento<from || row.vencimento>to) return;
+      found.set(String(row.id),{...row,contato:{id,nome}});
+    })) return;
+  }
+  res.json({data:sortFinanceRows(found.values()),contatos:[...contatos].map(([id,nome])=>({id,nome}))});
+}));
+
 blingRouter.get("/financeiro/:resource/snapshot", guardBling("bling.financeiro.ver"), wrap(async (req, res) => {
   const { resource } = req.params;
   const { from, to } = req.query;
