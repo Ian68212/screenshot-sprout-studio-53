@@ -79,6 +79,12 @@ internal sealed class ConsoleSurface : Panel {
         }
     }
 }
+[ComImport,Guid("56FDF342-FD6D-11d0-958A-006097C9A090"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IWindowsTaskbar {
+    void HrInit();
+    void AddTab(IntPtr window);
+    void DeleteTab(IntPtr window);
+}
 internal sealed class BrowserTile : Panel {
     internal readonly int Profile;
     internal readonly Panel Screen = new Panel();
@@ -92,6 +98,18 @@ internal sealed class BrowserTile : Panel {
         Title.Text="Perfil "+id; Title.ForeColor=Color.White;Title.Dock=DockStyle.Fill;
         Title.Padding=new Padding(7,0,0,0);Title.TextAlign=ContentAlignment.MiddleLeft; Title.Cursor=Cursors.SizeAll;
         Controls.Add(Screen);
+    }
+    IWindowsTaskbar taskbar;
+    internal readonly Button DockButton=new ConsoleButton(Color.FromArgb(77,207,220));
+    internal void UsePanelBar(){
+        try{
+            if(taskbar==null){
+                var type=Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"));
+                taskbar=(IWindowsTaskbar)Activator.CreateInstance(type);
+                taskbar.HrInit();
+            }
+            taskbar.DeleteTab(Window);
+        }catch(COMException){/* Explorer pode estar reiniciando; a janela continua acessível. */}
     }
     internal IntPtr Preview;
     internal void Fit() {
@@ -107,23 +125,23 @@ internal sealed class BrowserTile : Panel {
     }
     internal bool Attach(IntPtr handle) {
         if(Native.DwmRegisterThumbnail(FindForm().Handle,handle,out Preview)!=0)return false;
-        Window=handle;Fit();return true;
+        Window=handle;Fit();UsePanelBar();return true;
     }
     bool broughtForward;
     internal void ActivateBrowser(){
         if(Window==IntPtr.Zero)return;
         if(Native.IsIconic(Window))Native.ShowWindow(Window,9);
         Native.SetForegroundWindow(Window);
-        broughtForward=true;
+        broughtForward=true;UsePanelBar();
     }
     internal void MaximizeBrowser(){
         if(Window==IntPtr.Zero)return;
-        Native.ShowWindow(Window,3);Native.SetForegroundWindow(Window);broughtForward=true;
+        Native.ShowWindow(Window,3);Native.SetForegroundWindow(Window);broughtForward=true;UsePanelBar();
     }
     internal void MinimizeBrowser(){
         if(Window==IntPtr.Zero)return;
         if(!Native.IsIconic(Window))Native.ShowWindow(Window,6);
-        broughtForward=false;
+        broughtForward=false;UsePanelBar();
     }
     internal void ToggleBrowser(){
         if(Window==IntPtr.Zero)return;
@@ -131,6 +149,10 @@ internal sealed class BrowserTile : Panel {
         else ActivateBrowser();
     }
     internal void Stop() {
+        if(taskbar!=null){
+            try{if(Window!=IntPtr.Zero && Native.IsWindow(Window))taskbar.AddTab(Window);}
+            catch(COMException){}finally{Marshal.ReleaseComObject(taskbar);taskbar=null;}
+        }
         if(Preview!=IntPtr.Zero){Native.DwmUnregisterThumbnail(Preview);Preview=IntPtr.Zero;}
         var handle=Window;
         if(handle==IntPtr.Zero && Chrome!=null && !Chrome.HasExited)handle=Chrome.MainWindowHandle;
@@ -144,6 +166,7 @@ internal sealed class BrowserTile : Panel {
 internal sealed class Board : Form {
     readonly List<BrowserTile> tiles=new List<BrowserTile>();
     readonly Panel viewport=new ConsoleSurface();
+    readonly FlowLayoutPanel dock=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true,Padding=new Padding(4,1,4,1)};
     readonly Label count=new Label();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
@@ -159,6 +182,9 @@ internal sealed class Board : Form {
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
         Directory.CreateDirectory(root);
         viewport.Dock=DockStyle.Fill;viewport.AutoScroll=false;Controls.Add(viewport);
+        var dockHost=new Panel{Dock=DockStyle.Bottom,Height=58,BackColor=Color.FromArgb(14,30,46)};
+        var dockLabel=new Label{Text="Janelas",Dock=DockStyle.Left,Width=72,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White};
+        dockHost.Controls.Add(dock);dockHost.Controls.Add(dockLabel);Controls.Add(dockHost);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=60,WrapContents=false,Padding=new Padding(8),BackColor=Color.FromArgb(14,30,46)};
         foreach(int profile in Enumerable.Range(1,30)){
             int id=profile;
@@ -205,7 +231,7 @@ internal sealed class Board : Form {
                 File.WriteAllText(tmp,value);
                 if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
             }catch(IOException){MessageBox.Show("Não foi possível salvar o nome deste perfil.");return;}
-            tile.Title.Text=value;
+            tile.Title.Text=value;tile.DockButton.Text=value;tile.DockButton.AccessibleName=value;
             profileMenu.Items[tile.Profile-1].Text=value;
         }
     }
@@ -277,13 +303,16 @@ internal sealed class Board : Form {
         head.AllowDrop=true;t.Title.AllowDrop=true;
         DragEventHandler hover=(s,e)=>{if(e.Data.GetDataPresent(typeof(BrowserTile)))e.Effect=DragDropEffects.Move;};
         DragEventHandler drop=(s,e)=>{var from=e.Data.GetData(typeof(BrowserTile)) as BrowserTile;
-            if(from==null||from==t)return;int target=tiles.IndexOf(t);tiles.Remove(from);tiles.Insert(target,from);Arrange();Save();};
+            if(from==null||from==t)return;int target=tiles.IndexOf(t);tiles.Remove(from);tiles.Insert(target,from);dock.Controls.SetChildIndex(from.DockButton,target);Arrange();Save();};
         foreach(Control c in new Control[]{head,t.Title}){c.DragOver+=hover;c.DragEnter+=hover;c.DragDrop+=drop;}
         t.Screen.Resize+=(s,e)=>t.Fit();
+        t.DockButton.Text=title;t.DockButton.AccessibleName=title;t.DockButton.Size=new Size(138,30);
+        t.DockButton.Click+=(s,e)=>t.ToggleBrowser();
+        dock.Controls.Add(t.DockButton);
         viewport.Controls.Add(t);tiles.Add(t);Arrange();
         return t;
     }
-    void Remove(BrowserTile t){tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
+    void Remove(BrowserTile t){t.DockButton.Dispose();tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
     void Poll(){
         foreach(var t in tiles.ToArray()){
             if(t.Profile==0){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}

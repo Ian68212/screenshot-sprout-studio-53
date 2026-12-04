@@ -117,7 +117,7 @@ jobs:
                     if(Native.DwmQueryThumbnailSourceSize(t.Preview,out size)!=0 || size.Width<1 || size.Height<1)throw new Exception("Fonte inválida");
                   }
                   var first=tiles[0];bool otherMinimized=Native.IsIconic(tiles[1].Window);
-                  first.ToggleBrowser();first.ToggleBrowser();
+                  first.DockButton.PerformClick();first.DockButton.PerformClick();
                   if(!Native.IsIconic(first.Window))throw new Exception("Segundo clique não minimizou");
                   first.ToggleBrowser();
                   if(Native.IsIconic(first.Window))throw new Exception("Terceiro clique não restaurou");
