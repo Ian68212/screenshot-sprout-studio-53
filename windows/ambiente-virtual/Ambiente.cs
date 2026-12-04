@@ -103,10 +103,22 @@ internal sealed class BrowserTile : Panel {
         if(Native.DwmRegisterThumbnail(FindForm().Handle,handle,out Preview)!=0)return false;
         Window=handle;Fit();return true;
     }
+    bool broughtForward;
     internal void ActivateBrowser(){
         if(Window==IntPtr.Zero)return;
         if(Native.IsIconic(Window))Native.ShowWindow(Window,9);
         Native.SetForegroundWindow(Window);
+        broughtForward=true;
+    }
+    internal void MinimizeBrowser(){
+        if(Window==IntPtr.Zero)return;
+        if(!Native.IsIconic(Window))Native.ShowWindow(Window,6);
+        broughtForward=false;
+    }
+    internal void ToggleBrowser(){
+        if(Window==IntPtr.Zero)return;
+        if(broughtForward && !Native.IsIconic(Window))MinimizeBrowser();
+        else ActivateBrowser();
     }
     internal void Stop() {
         if(Preview!=IntPtr.Zero){Native.DwmUnregisterThumbnail(Preview);Preview=IntPtr.Zero;}
@@ -201,12 +213,14 @@ internal sealed class Board : Form {
         t.Title.Text=ProfileName(id);t.Title.AutoEllipsis=true;
         var head=new Panel{Dock=DockStyle.Top,Height=36,Padding=new Padding(0,2,3,2),BackColor=Color.FromArgb(15,35,52)};
         var zoom=new ConsoleButton(Color.FromArgb(77,207,220)){Text="↗",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
+        var minimize=new ConsoleButton(Color.FromArgb(77,207,220)){Text="−",Dock=DockStyle.Right,Width=32,AccessibleName="Minimizar janela do Chrome"};
+        minimize.Click+=(s,e)=>t.MinimizeBrowser();
         var close=new ConsoleButton(Color.FromArgb(207,116,99)){Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
         var rename=new ConsoleButton(Color.FromArgb(95,150,169)){Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
         rename.Click+=(sender,args)=>Rename(t);
-        head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
+        head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.ActivateBrowser();
-        t.Screen.Click+=(s,e)=>t.ActivateBrowser();
+        t.Screen.Click+=(s,e)=>t.ToggleBrowser();
         close.Click+=(s,e)=>Remove(t);
         Point start=Point.Empty;
         t.Title.MouseDown+=(s,e)=>start=e.Location;
