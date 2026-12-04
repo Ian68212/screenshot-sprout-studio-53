@@ -150,6 +150,27 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
       const el=button(label,()=>{set(focus,v);draw();},level(focus)===v?"chosen":"");el.disabled=locked(focus);$("levels").append(el);
     }
     $("detail").append(node("h3",title(focus)));
+    const writes = snapshot.actionCatalog?.[focus] || [];
+    if (writes.length || (focus === "tarefas" && snapshot.taskActions?.length)) {
+      const readOnly = button("Somente visualizar", () => {
+        set(focus, "colaborador");
+        for (const action of writes) set("acao." + focus + "." + action, "none");
+        if (focus === "tarefas") {
+          for (const action of snapshot.taskActions) {
+            set("tarefa." + action, action === "projects.view" ? "colaborador" : "none");
+          }
+        }
+        if (focus === "central-pedidos") {
+          for (const key of snapshot.modulos.filter(key => key.startsWith("pedidos."))) {
+            set(key, key === "pedidos.visualizar" ? "colaborador" : "none");
+          }
+        }
+        draw();
+      });
+      readOnly.disabled = locked(focus) || !snapshot.ativo;
+      readOnly.title = "Permitir abrir e consultar. Desativar as ações de alteração deste módulo.";
+      $("detail").append(readOnly);
+    }
     for(const action of snapshot.actionCatalog?.[focus] || []){
       const row=node("div",undefined,"permission");
       row.append(node("span",actionNames[action]),actionSwitch(focus,action));
