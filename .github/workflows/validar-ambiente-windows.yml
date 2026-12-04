@@ -116,6 +116,13 @@ jobs:
                     Size size;
                     if(Native.DwmQueryThumbnailSourceSize(t.Preview,out size)!=0 || size.Width<1 || size.Height<1)throw new Exception("Fonte inválida");
                   }
+                  var first=tiles[0];bool otherMinimized=Native.IsIconic(tiles[1].Window);
+                  first.ToggleBrowser();first.ToggleBrowser();
+                  if(!Native.IsIconic(first.Window))throw new Exception("Segundo clique não minimizou");
+                  first.ToggleBrowser();
+                  if(Native.IsIconic(first.Window))throw new Exception("Terceiro clique não restaurou");
+                  first.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Button>()).Single(button=>button.AccessibleName=="Minimizar janela do Chrome").PerformClick();
+                  if(!Native.IsIconic(first.Window) || Native.IsIconic(tiles[1].Window)!=otherMinimized || tiles.Count!=2)throw new Exception("Minimização individual incorreta");
                   var parent=tiles[0].Parent;
                   for(int i=3;i<=10;i++){var t=new BrowserTile(i);parent.Controls.Add(t);tiles.Add(t);}
                   typeof(Board).GetMethod("Arrange",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(b,null);
