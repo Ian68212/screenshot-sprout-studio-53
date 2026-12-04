@@ -50,13 +50,18 @@ jobs:
                   add.PerformClick(); Application.DoEvents();
                   var menu=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
                   if(menu==null || !menu.Visible)throw new Exception("Menu ausente");
-                  if(i==2) menu.Items[0].PerformClick();
+                  if(i==2) menu.Items[2].PerformClick();
                   menu.Close(); Application.DoEvents();
                 }
                 add.PerformClick(); Application.DoEvents();
                 var next=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
-                if(next==null || next.Items[0].Available || !next.Items[1].Available)throw new Exception("Seleção inválida");
-                next.Close();board.Close();
+                if(next==null || next.Items[2].Available || !next.Items[1].Available)throw new Exception("Seleção inválida");
+                next.Close();
+                var tile=board.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<BrowserTile>()).Single();
+                var until=DateTime.UtcNow.AddSeconds(40);
+                while(tile.Window==IntPtr.Zero && DateTime.UtcNow<until){Application.DoEvents();System.Threading.Thread.Sleep(50);}
+                if(tile.Window==IntPtr.Zero)throw new Exception("Perfil selecionado não abriu.");
+                board.Close();
               }
             }
           }
