@@ -118,6 +118,14 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     return toggle;
   }
   function draw() {
+    const viewport = $("rows").closest(".tablewrap");
+    const top = viewport.scrollTop;
+    const left = viewport.scrollLeft;
+    render();
+    viewport.scrollTop = top;
+    viewport.scrollLeft = left;
+  }
+  function render() {
     peopleList();
     save.disabled = !dirty() || saving;
     $("pending").textContent = dirty() ? Object.keys(changes).length + " alterações pendentes" : "Sem alterações pendentes";
