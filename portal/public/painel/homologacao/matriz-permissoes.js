@@ -48,7 +48,6 @@ window.iniciarMatriz = function ({people, labels, profiles, rules}) {
       const avatar = node("span", String(p.nome).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join(""), "avatar");
       if (p.foto_url) {
         const img = node("img"); img.alt = ""; img.src = p.foto_url;
-        img.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:inherit";
         img.onload = () => avatar.replaceChildren(img);
         // Keep initials while the image loads.
       }
