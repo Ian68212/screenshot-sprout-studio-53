@@ -4,7 +4,7 @@
   if(button){
     button.hidden=!allowed;
     if(allowed){
-      const openMatrix=()=>location.assign("/colaborador/matriz-delegada.html");
+      const openMatrix=()=>location.assign("/colaborador/"+(location.pathname.includes("/homologacao/")?"homologacao":"oficial")+"/#permissoes");
       if(new URLSearchParams(location.search).get("aba")==="permissoes"){openMatrix();return;}
     }
   }

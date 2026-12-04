@@ -31,6 +31,9 @@ async function mostrarContatos(){
 }
 
 const moduleRoutes = {
+  permissoes: {url:"/colaborador/matriz-delegada.html",title:"Permissões de Acesso"},
+  organograma: {url:"/colaborador/gestao-delegada.html?modulo=organograma",title:"Organograma"},
+  recrutamento: {url:"/colaborador/gestao-delegada.html?modulo=recrutamento",title:"Recrutamento"},
   email: { url: "./email-corporativo.html?noPortal=1&v=assinatura-colaborador", title: "E-mail corporativo" },
   propostas: { url: "/colaborador/propostas-comerciais.html?noPortal=1", title: "Propostas Comerciais" }
 };
@@ -142,7 +145,7 @@ openPortalModule();
 function configureAdminMenu(user) {
   const menu = $("portalAdminMenu");
   if(user.perfil !== "admin"){
-    fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{const destinations={"admin.permissoes":"matriz-delegada.html","admin.pessoas":"colaboradores-delegados.html","admin.organograma":"gestao-delegada.html?modulo=organograma","admin.candidaturas":"gestao-delegada.html?modulo=recrutamento"};let any=false;for(const a of menu.querySelectorAll("a")){const key=a.dataset.menuPermissao;a.hidden=!(destinations[key]&&p?.botoes?.[key]);if(!a.hidden){a.href=key==="admin.pessoas"?"/colaborador/painel/"+(location.pathname.includes("/homologacao/")?"homologacao":"oficial")+"/?aba=pessoas":"/colaborador/"+destinations[key];any=true;}}menu.hidden=!any;}).catch(console.warn);return;
+    fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{const destinations={"admin.permissoes":"matriz-delegada.html","admin.pessoas":"colaboradores-delegados.html","admin.organograma":"gestao-delegada.html?modulo=organograma","admin.candidaturas":"gestao-delegada.html?modulo=recrutamento"};let any=false;for(const a of menu.querySelectorAll("a")){const key=a.dataset.menuPermissao;a.hidden=!(destinations[key]&&p?.botoes?.[key]);if(!a.hidden){a.href=key==="admin.pessoas"?"/colaborador/painel/"+(location.pathname.includes("/homologacao/")?"homologacao":"oficial")+"/?aba=pessoas":"/colaborador/"+destinations[key];const embedded={"admin.permissoes":"permissoes","admin.organograma":"organograma","admin.candidaturas":"recrutamento"}[key];if(embedded){a.dataset.module=embedded;a.href="#"+embedded;}any=true;}}menu.hidden=!any;}).catch(console.warn);return;
   }
   const environment = location.pathname.includes("/homologacao/") ? "homologacao" : "oficial";
   for (const link of menu.querySelectorAll("[data-admin-destino]")) {
