@@ -9,11 +9,18 @@ using System.Threading;
 using System.Windows.Forms;
 
 internal static class Native {
-    [DllImport("user32.dll")] internal static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-    [DllImport("user32.dll")] internal static extern IntPtr GetParent(IntPtr child);
-    [DllImport("user32.dll", EntryPoint="GetWindowLongW")] internal static extern int Style(IntPtr handle, int index);
-    [DllImport("user32.dll", EntryPoint="SetWindowLongW")] internal static extern int SetStyle(IntPtr handle,int index,int style);
-    [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+    [StructLayout(LayoutKind.Sequential)] internal struct Rect {internal int left,top,right,bottom;}
+    [StructLayout(LayoutKind.Sequential)] internal struct Thumbnail {
+        internal uint flags;internal Rect destination,source;internal byte opacity;
+        internal int visible,clientOnly;
+    }
+    [DllImport("dwmapi.dll")] internal static extern int DwmRegisterThumbnail(IntPtr destination,IntPtr source,out IntPtr thumbnail);
+    [DllImport("dwmapi.dll")] internal static extern int DwmQueryThumbnailSourceSize(IntPtr thumbnail,out Size size);
+    [DllImport("dwmapi.dll")] internal static extern int DwmUpdateThumbnailProperties(IntPtr thumbnail,ref Thumbnail properties);
+    [DllImport("dwmapi.dll")] internal static extern int DwmUnregisterThumbnail(IntPtr thumbnail);
+    [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool ShowWindow(IntPtr window,int command);
     [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr handle,uint msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr handle);
 }
@@ -26,26 +33,37 @@ internal sealed class BrowserTile : Panel {
     internal DateTime Started;
     internal BrowserTile(int id) {
         Profile=id; BackColor=Color.FromArgb(23,55,78); Padding=new Padding(2);
-        Screen.Dock=DockStyle.Fill; Screen.BackColor=Color.White;
+        Screen.Dock=DockStyle.Fill; Screen.BackColor=Color.FromArgb(17,36,52); Screen.Cursor=Cursors.Hand;
         Title.Text="Perfil "+id; Title.ForeColor=Color.White;Title.Dock=DockStyle.Fill;
         Title.TextAlign=ContentAlignment.MiddleLeft; Title.Cursor=Cursors.SizeAll;
         Controls.Add(Screen);
     }
+    internal IntPtr Preview;
     internal void Fit() {
-        if(Window!=IntPtr.Zero)Native.SetWindowPos(Window,IntPtr.Zero,0,0,Math.Max(1,Screen.Width),Math.Max(1,Screen.Height),0x34);
+        var board=FindForm();
+        Size size;
+        if(Preview==IntPtr.Zero || board==null || Native.DwmQueryThumbnailSourceSize(Preview,out size)!=0 || size.Width<=0 || size.Height<=0)return;
+        var area=board.RectangleToClient(Screen.RectangleToScreen(Screen.ClientRectangle));
+        double scale=Math.Min((double)area.Width/size.Width,(double)area.Height/size.Height);
+        int w=(int)(size.Width*scale),h=(int)(size.Height*scale);
+        int x=area.Left+(area.Width-w)/2,y=area.Top+(area.Height-h)/2;
+        var props=new Native.Thumbnail{flags=9,visible=1,destination=new Native.Rect{left=x,top=y,right=x+w,bottom=y+h}};
+        Native.DwmUpdateThumbnailProperties(Preview,ref props);
     }
     internal bool Attach(IntPtr handle) {
-        int old=Native.Style(handle,-16);
-        Native.SetParent(handle,Screen.Handle);
-        if(Native.GetParent(handle)!=Screen.Handle)return false;
-        Native.SetStyle(handle,-16,(old & ~unchecked((int)0x80CF0000)) | 0x40000000);
-        Window=handle; Fit();return true;
+        if(Native.DwmRegisterThumbnail(FindForm().Handle,handle,out Preview)!=0)return false;
+        Window=handle;Fit();return true;
+    }
+    internal void ActivateBrowser(){
+        if(Window==IntPtr.Zero)return;
+        if(Native.IsIconic(Window))Native.ShowWindow(Window,9);
+        Native.SetForegroundWindow(Window);
     }
     internal void Stop() {
+        if(Preview!=IntPtr.Zero){Native.DwmUnregisterThumbnail(Preview);Preview=IntPtr.Zero;}
         var handle=Window;
         if(handle==IntPtr.Zero && Chrome!=null && !Chrome.HasExited)handle=Chrome.MainWindowHandle;
         if(handle!=IntPtr.Zero) {
-            Native.SetParent(handle,IntPtr.Zero);
             Native.PostMessage(handle,0x10,IntPtr.Zero,IntPtr.Zero);
         }
         if(Chrome!=null)Chrome.Dispose();
@@ -59,7 +77,6 @@ internal sealed class Board : Form {
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
     readonly string chrome;
-    BrowserTile expanded;
     readonly Button add=new Button();
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
@@ -69,11 +86,11 @@ internal sealed class Board : Form {
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
         Directory.CreateDirectory(root);
-        viewport.Dock=DockStyle.Fill;viewport.AutoScroll=true;Controls.Add(viewport);
+        viewport.Dock=DockStyle.Fill;viewport.AutoScroll=false;Controls.Add(viewport);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=54,Padding=new Padding(8),BackColor=Color.FromArgb(17,43,65)};
         foreach(int profile in Enumerable.Range(1,30)){
             int id=profile;
-            var item=profileMenu.Items.Add("Perfil "+id,null,(sender,args)=>{expanded=null;Open(id);Save();});
+            var item=profileMenu.Items.Add("Perfil "+id,null,(sender,args)=>{Open(id);Save();});
             item.Tag=id;
         }
         add.Text="Abrir navegador";add.AutoSize=true;add.BackColor=Color.White;add.Click+=(s,e)=>Choose();
@@ -102,14 +119,15 @@ internal sealed class Board : Form {
     void Open(int id){
         var t=new BrowserTile(id);
         var head=new Panel{Dock=DockStyle.Top,Height=30};
-        var zoom=new Button{Text="⛶",Dock=DockStyle.Right,Width=36,AccessibleName="Ampliar ou voltar ao mosaico"};
+        var zoom=new Button{Text="⛶",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
         var close=new Button{Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
         head.Controls.Add(t.Title);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
-        zoom.Click+=(s,e)=>{expanded=expanded==t?null:t;Arrange();};
+        zoom.Click+=(s,e)=>t.ActivateBrowser();
+        t.Screen.Click+=(s,e)=>t.ActivateBrowser();
         close.Click+=(s,e)=>Remove(t);
         Point start=Point.Empty;
         t.Title.MouseDown+=(s,e)=>start=e.Location;
-        t.Title.MouseMove+=(s,e)=>{if(expanded==null && e.Button==MouseButtons.Left &&
+        t.Title.MouseMove+=(s,e)=>{if(e.Button==MouseButtons.Left &&
             (Math.Abs(e.X-start.X)>5||Math.Abs(e.Y-start.Y)>5))t.Title.DoDragDrop(t,DragDropEffects.Move);};
         head.AllowDrop=true;t.Title.AllowDrop=true;
         DragEventHandler hover=(s,e)=>{if(e.Data.GetDataPresent(typeof(BrowserTile)))e.Effect=DragDropEffects.Move;};
@@ -124,29 +142,37 @@ internal sealed class Board : Form {
             t.Chrome=Process.Start(new ProcessStartInfo(chrome,"--user-data-dir=\""+folder+"\" --no-first-run --no-default-browser-check --disable-background-mode --new-window https://rodrinoxpro.com.br/colaborador/"){UseShellExecute=false});
         }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
     }
-    void Remove(BrowserTile t){if(expanded==t)expanded=null;tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
+    void Remove(BrowserTile t){tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
     void Poll(){
         foreach(var t in tiles.ToArray()){
             if(t.Chrome==null)continue;
             t.Chrome.Refresh();
-            if(t.Window!=IntPtr.Zero){if(!Native.IsWindow(t.Window))Remove(t);continue;}
+            if(t.Window!=IntPtr.Zero){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}
             var h=t.Chrome.HasExited?IntPtr.Zero:t.Chrome.MainWindowHandle;
-            if(h!=IntPtr.Zero && t.Attach(h))continue;
+            if(h!=IntPtr.Zero && t.Attach(h)){Activate();continue;}
             if(t.Chrome.HasExited || (DateTime.UtcNow-t.Started).TotalSeconds>45){
                 Remove(t);MessageBox.Show("Não foi possível encaixar o Chrome do perfil "+t.Profile+". Feche a janela separada desse perfil e tente novamente.");}
         }
     }
     void Arrange(){
         count.Text=tiles.Count+" de 30 navegadores";add.Enabled=tiles.Count<30;
-        int width=Math.Max(1,viewport.ClientSize.Width-20);
-        int cols=Math.Max(1,width/238), cell=width/cols;
-        var offset=viewport.AutoScrollPosition;
-        for(int i=0;i<tiles.Count;i++){
-            var t=tiles[i];t.Visible=expanded==null||expanded==t;
-            if(expanded==null)t.SetBounds(offset.X+5+i%cols*cell,offset.Y+5+i/cols*220,Math.Max(1,cell-8),212);
-            else if(t==expanded)t.SetBounds(0,0,width,Math.Max(1,viewport.ClientSize.Height-4));
+        int n=tiles.Count;
+        if(n==0)return;
+        int width=Math.Max(1,viewport.ClientSize.Width),height=Math.Max(1,viewport.ClientSize.Height);
+        int cols=1;double best=0;
+        for(int c=1;c<=n;c++){
+            int rows=(n+c-1)/c;
+            double available=Math.Min((width/c-12)/1.7778,height/rows-44);
+            if(available>best){best=available;cols=c;}
         }
-        viewport.AutoScrollMinSize=new Size(0,expanded==null?((tiles.Count+cols-1)/cols)*220:0);
+        int lines=(n+cols-1)/cols;
+        for(int i=0;i<n;i++){
+            int row=i/cols,col=i%cols;
+            int inRow=Math.Min(cols,n-row*cols);
+            int x=(width-width*inRow/cols)/2+width*col/cols;
+            tiles[i].SetBounds(x+5,height*row/lines+5,Math.Max(1,width/cols-10),Math.Max(1,height/lines-10));
+            tiles[i].Fit();
+        }
     }
     void Save(){
         string tmp=LayoutFile+".tmp";File.WriteAllLines(tmp,tiles.Select(t=>t.Profile.ToString()).ToArray());
