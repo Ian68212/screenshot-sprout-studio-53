@@ -33,6 +33,38 @@ jobs:
             if (!(Test-Path $exe) -or $exe -notlike "*\versoes\*") { throw 'Atalho inválido' }
             Get-Process Ambiente -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process -Force
           } finally { $lock.Dispose() }
+      - name: Abrir, cancelar e reutilizar o seletor de perfis
+        shell: pwsh
+        run: |
+          @'
+          using System;
+          using System.Linq;
+          using System.Windows.Forms;
+          class MenuTest {
+            [STAThread] static void Main() {
+              Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+              using(var board=new Board()){
+                board.Show(); Application.DoEvents();
+                var add=board.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Single();
+                for(int i=0;i<3;i++){
+                  add.PerformClick(); Application.DoEvents();
+                  var menu=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
+                  if(menu==null || !menu.Visible)throw new Exception("Menu ausente");
+                  if(i==2) menu.Items[0].PerformClick();
+                  menu.Close(); Application.DoEvents();
+                }
+                add.PerformClick(); Application.DoEvents();
+                var next=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
+                if(next==null || next.Items[0].Available || !next.Items[1].Available)throw new Exception("Seleção inválida");
+                next.Close();board.Close();
+              }
+            }
+          }
+          '@ | Set-Content -Encoding utf8 MenuTest.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:MenuTest /out:MenuTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs MenuTest.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./MenuTest.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Abrir dois perfis independentes e verificar as janelas incorporadas
         shell: pwsh
         run: |
