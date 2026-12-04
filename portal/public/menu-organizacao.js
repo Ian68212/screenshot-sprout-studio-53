@@ -51,7 +51,7 @@ trigger.addEventListener("click",()=>{
 if(trigger.hidden||document.getElementById("menuOrderFrame"))return;
 const main=document.querySelector(".shell > .work > main, .shell > main");if(!main){console.error("Área de conteúdo do portal não encontrada");return;}
 const d=document.createElement("section");d.id="menuOrderFrame";d.style.cssText="display:block;flex:none;min-height:0;min-width:0;width:100%;overflow:hidden;background:#041222";
-const frame=document.createElement("iframe");frame.src="/colaborador/menu-organizacao-editor.html?v=rename-1";frame.title="Organização do Menu";frame.style.cssText="display:block;width:100%;height:100%;min-height:0;border:0";d.append(frame);
+const frame=document.createElement("iframe");frame.src="/colaborador/menu-organizacao-editor.html?v=selection-stable-20261204";frame.title="Organização do Menu";frame.style.cssText="display:block;width:100%;height:100%;min-height:0;border:0";d.append(frame);
 const css=document.createElement("style");css.textContent="main.rp-menu-editor-open > :not(#menuOrderFrame){display:none!important}main.rp-menu-editor-open{display:flex!important;flex-direction:column;min-width:0;min-height:var(--rp-editor-height, 70vh)!important;height:var(--rp-editor-height, 70vh)!important;flex:1 0 auto!important;overflow:hidden!important;padding:0!important}";document.head.append(css);
 main.append(d);main.classList.add("rp-menu-editor-open");
 function fit(){const top=d.getBoundingClientRect().top;const h=Math.max(240,Math.floor(window.innerHeight-Math.max(0,top)));d.style.height=h+"px";main.style.setProperty("--rp-editor-height",h+"px");}
