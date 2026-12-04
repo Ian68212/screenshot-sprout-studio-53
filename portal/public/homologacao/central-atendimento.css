@@ -248,3 +248,11 @@
 .ca-root .ca-compose{background:#10253a;border-color:#243e56;padding:12px;gap:6px}.ca-root .ca-compose textarea{background:#112a40;color:#e9f1fa;border-color:#29455d;border-radius:12px;min-height:44px}.ca-root .ca-compose #caSend{background:#0879ca;color:white;border-radius:11px;padding:0 18px}.ca-root .ca-ticket-actions button,.ca-root .ca-compose .ca-icon-button{color:#b8cde0;background:transparent}.ca-root .ca-ticket-actions button:hover,.ca-root .ca-compose .ca-icon-button:hover{background:#1c3c55;color:white}
 #details:has(#items.ca-root) #sectionTitle .rp-wa-button{background:transparent!important;border:0!important;box-shadow:none!important;padding:8px 0!important;gap:16px!important}#details:has(#items.ca-root) #sectionTitle .rp-wa-text strong{font-size:22px!important;font-weight:650!important}#details:has(#items.ca-root) #sectionTitle .rp-wa-text small{font-size:13px!important;color:#a7d8c4!important}
 @media(max-width:760px){#items.ca-root{background:#081a2b!important}.ca-root .ca-layout{gap:0}.ca-root .ca-left,.ca-root .ca-conversation{border-radius:0}.ca-root .ca-mobile-top,.ca-root .ca-mobile-bottom,.ca-root .ca-mobile-bottom button{background:#10253a;color:#b8cde0;border-color:#243e56}.ca-root .ca-mobile-bottom button.active{color:#25d366}.ca-root .ca-messages{padding:12px}}
+
+
+/* WhatsApp: reserva espaço para o pulso sem recortar o anel (2026-12-04). */
+@media (min-width:761px){
+ #details:has(#items.ca-root) > #sectionTitle{overflow:visible!important;min-width:0}
+ #details:has(#items.ca-root) #sectionTitle .rp-wa-button{overflow:visible!important;padding:16px 18px!important;position:relative}
+ #details:has(#items.ca-root) #sectionTitle .rp-wa-logo{overflow:visible!important;flex-shrink:0}
+}
