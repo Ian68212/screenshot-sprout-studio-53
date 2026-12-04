@@ -66,32 +66,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./MenuTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Abrir dois perfis independentes e verificar as janelas incorporadas
+      - name: Validar duas miniaturas nativas e dez posições do mosaico
         shell: pwsh
         run: |
           $app = Join-Path $env:LOCALAPPDATA 'Rodrinox/AmbienteVirtual'
-          New-Item -ItemType Directory -Force $app | Out-Null
           Set-Content "$app/ordem.txt" -Value '1','2'
-          $board = Start-Process ./Ambiente.exe -PassThru
-          Add-Type @'
+          @'
           using System;
-          using System.Text;
-          using System.Runtime.InteropServices;
-          public class CheckWindows {
-            public delegate bool Callback(IntPtr h, IntPtr p);
-            [DllImport("user32")] static extern bool EnumChildWindows(IntPtr parent, Callback fn, IntPtr p);
-            [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
-            public static int Count(IntPtr parent) {
-              int count=0; if(parent==IntPtr.Zero)return 0;
-              EnumChildWindows(parent,delegate(IntPtr h,IntPtr p){var s=new StringBuilder(200);GetClassName(h,s,200);if(s.ToString()=="Chrome_WidgetWin_1")count++;return true;},IntPtr.Zero);return count;
+          using System.Drawing;
+          using System.Linq;
+          using System.Windows.Forms;
+          using System.Collections.Generic;
+          using System.Reflection;
+          class PreviewTest {
+            [STAThread] static void Main(){
+              Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+              using(var b=new Board()){
+                var tiles=(List<BrowserTile>)typeof(Board).GetField("tiles",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(b);
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                var timer=new Timer{Interval=250};
+                timer.Tick+=(s,e)=>{
+                  if(clock.Elapsed.TotalSeconds>42)throw new Exception("Miniaturas indisponíveis");
+                  if(tiles.Count!=2 || tiles.Any(t=>t.Preview==IntPtr.Zero))return;
+                  timer.Stop();
+                  foreach(var t in tiles){
+                    Size size;
+                    if(Native.DwmQueryThumbnailSourceSize(t.Preview,out size)!=0 || size.Width<1 || size.Height<1)throw new Exception("Fonte inválida");
+                  }
+                  var parent=tiles[0].Parent;
+                  for(int i=3;i<=10;i++){var t=new BrowserTile(i);parent.Controls.Add(t);tiles.Add(t);}
+                  typeof(Board).GetMethod("Arrange",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(b,null);
+                  foreach(var t in tiles){
+                    if(!parent.ClientRectangle.Contains(t.Bounds) || tiles.Any(o=>o!=t && o.Bounds.IntersectsWith(t.Bounds)))throw new Exception("Layout inválido");
+                  }
+                  b.Close();
+                };
+                timer.Start();Application.Run(b);
+              }
             }
           }
-          '@
-          try {
-            for ($i=0;$i -lt 40;$i++) {
-              Start-Sleep -Seconds 1
-              $board.Refresh()
-              if ([CheckWindows]::Count($board.MainWindowHandle) -ge 2 -and (Test-Path "$app/Perfis/1/Local State") -and (Test-Path "$app/Perfis/2/Local State")) { return }
-            }
-            throw 'Duas janelas do Chrome não foram incorporadas.'
-          } finally { if (!$board.HasExited) { $null=$board.CloseMainWindow() } }
+          '@ | Set-Content -Encoding utf8 PreviewTest.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:PreviewTest /out:PreviewTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs PreviewTest.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./PreviewTest.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
