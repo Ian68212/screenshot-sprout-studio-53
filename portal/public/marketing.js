@@ -5,6 +5,7 @@ let departments=[],department=null,currentFolder=null,content={folders:[],files:
 function tag(type,value){const n=document.createElement(type);n.textContent=value;return n;}
 async function api(path="",options={}){
   const r=await fetch(base+"/"+path,{...options,cache:"no-store",headers:{"X-Portal":"1",...options.headers}});
+  if(r.status===403 && options.method==="DELETE" && path.includes("/arquivo/")){alert("Você não tem permissão para excluir esse documento.");throw Error("Você não tem permissão para excluir esse documento.");}
   if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro || "Não foi possível acessar o Marketing.");
   return r.json();
 }
@@ -101,7 +102,8 @@ function fileOptions(file){
       if(!versions.length)body.textContent="Nenhuma revisão disponível.";
     }catch(e){body.textContent=e.message;}
   });
-  if(rights.excluir)action("Excluir arquivo",async()=>{
+  action("Excluir arquivo",async()=>{
+    if(!rights.excluir){alert("Você não tem permissão para excluir esse documento.");return;}
     if(!confirm("Enviar "+file.name+" e seu histórico para a lixeira do Google Drive?"))return;
     await api(path,{method:"DELETE"});await refreshFiles(d);el("status").textContent="Arquivo enviado à lixeira.";
   });
