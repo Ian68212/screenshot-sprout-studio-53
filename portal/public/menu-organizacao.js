@@ -47,10 +47,10 @@ trigger.hidden=true;fetch("/colaborador/api/eu",{credentials:"same-origin",cache
 
 trigger.addEventListener("click",()=>{
 if(trigger.hidden||document.getElementById("menuOrderFrame"))return;
-const main=document.querySelector(".shell > main");if(!main)return;
+const main=document.querySelector(".shell > .work > main, .shell > main");if(!main){console.error("Área de conteúdo do portal não encontrada");return;}
 const d=document.createElement("section");d.id="menuOrderFrame";d.style.cssText="display:flex;flex:1;min-height:0;min-width:0;width:100%;height:100%;overflow:hidden;background:#041222";
 const frame=document.createElement("iframe");frame.src="/colaborador/menu-organizacao-editor.html?v=1";frame.title="Organização do Menu";frame.style.cssText="display:block;flex:1;width:100%;height:100%;min-height:0;border:0";d.append(frame);
-const css=document.createElement("style");css.textContent=".shell > main.rp-menu-editor-open > :not(#menuOrderFrame){display:none!important}.shell > main.rp-menu-editor-open{display:flex!important;flex-direction:column;min-width:0;min-height:0;overflow:hidden!important;padding:0!important}";document.head.append(css);
+const css=document.createElement("style");css.textContent="main.rp-menu-editor-open > :not(#menuOrderFrame){display:none!important}main.rp-menu-editor-open{display:flex!important;flex-direction:column;min-width:0;min-height:0;overflow:hidden!important;padding:0!important}";document.head.append(css);
 main.append(d);main.classList.add("rp-menu-editor-open");
 const previous=[...menu.querySelectorAll(".active")];previous.forEach(e=>e.classList.remove("active"));trigger.classList.add("active");
 function close(restore){window.removeEventListener("message",listener);menu.removeEventListener("click",navigate,true);main.classList.remove("rp-menu-editor-open");d.remove();css.remove();trigger.classList.remove("active");if(restore)previous.forEach(e=>e.classList.add("active"))}
