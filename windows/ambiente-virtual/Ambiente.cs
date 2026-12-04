@@ -229,7 +229,7 @@ internal sealed class Board : Form {
         }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
     }
     internal bool IncludeWindow(IntPtr window,string title){
-        if(tiles.Count>=30 || !Native.IsWindow(window) || tiles.Any(t=>t.Window==window))return false;
+        if(tiles.Count>=30 || !Native.IsWindow(window) || tiles.Any(existing=>existing.Window==window))return false;
         var t=CreateTile(0,title);
         if(t.Attach(window))return true;
         Remove(t);return false;
