@@ -66,6 +66,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./MenuTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Reabrir a última página de um perfil Chrome existente
+        shell: pwsh
+        run: |
+          $chrome = "${env:ProgramFiles}/Google/Chrome/Application/chrome.exe"
+          $dir = Join-Path $env:RUNNER_TEMP 'Perfil de teste'
+          $fixture = Join-Path $env:RUNNER_TEMP 'pagina-retomada.html'
+          Set-Content $fixture '<title>RodrinoxTesteRetomada</title>'
+          $url = ([uri]$fixture).AbsoluteUri
+          function Wait-Page($proc) {
+            for ($i=0;$i -lt 100;$i++) {
+              $proc.Refresh()
+              if ($proc.MainWindowTitle -like '*RodrinoxTesteRetomada*') { return }
+              Start-Sleep -Milliseconds 300
+            }
+            throw 'Página do perfil não foi restaurada'
+          }
+          $argsChrome = "--user-data-dir=`"$dir`" --no-first-run --no-default-browser-check --disable-background-mode"
+          $proc = Start-Process $chrome "$argsChrome --new-window $url" -PassThru
+          Wait-Page $proc
+          $null=$proc.CloseMainWindow()
+          if (!$proc.WaitForExit(30000)) { throw 'Chrome não encerrou' }
+          $proc = Start-Process $chrome "$argsChrome --restore-last-session" -PassThru
+          try { Wait-Page $proc } finally { $null=$proc.CloseMainWindow() }
       - name: Validar duas miniaturas nativas e dez posições do mosaico
         shell: pwsh
         run: |

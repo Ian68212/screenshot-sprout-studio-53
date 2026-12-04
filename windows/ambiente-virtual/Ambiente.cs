@@ -90,7 +90,7 @@ internal sealed class Board : Form {
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=54,Padding=new Padding(8),BackColor=Color.FromArgb(17,43,65)};
         foreach(int profile in Enumerable.Range(1,30)){
             int id=profile;
-            var item=profileMenu.Items.Add("Perfil "+id,null,(sender,args)=>{Open(id);Save();});
+            var item=profileMenu.Items.Add(ProfileName(id),null,(sender,args)=>{Open(id);Save();});
             item.Tag=id;
         }
         add.Text="Abrir navegador";add.AutoSize=true;add.BackColor=Color.White;add.Click+=(s,e)=>Choose();
@@ -111,6 +111,36 @@ internal sealed class Board : Form {
         if(disposing)profileMenu.Dispose();
         base.Dispose(disposing);
     }
+    string NameFile(int id){return Path.Combine(root,"nome-"+id+".txt");}
+    string ProfileName(int id){
+        string path=NameFile(id);
+        return File.Exists(path)?File.ReadAllText(path):"Perfil "+id;
+    }
+    void Rename(BrowserTile tile){
+        using(var dialog=new Form{Text="Editar nome do perfil",ClientSize=new Size(350,104),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+            var name=new TextBox{Text=tile.Title.Text,Left=12,Top=12,Width=324,MaxLength=40};
+            var save=new Button{Text="Salvar",Left=250,Top=58,DialogResult=DialogResult.OK};
+            var cancel=new Button{Text="Cancelar",Left=164,Top=58,DialogResult=DialogResult.Cancel};
+            dialog.Controls.AddRange(new Control[]{name,save,cancel});dialog.AcceptButton=save;dialog.CancelButton=cancel;
+            name.SelectAll();dialog.ActiveControl=name;
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            string value=name.Text.Trim();
+            if(value.Length==0)value="Perfil "+tile.Profile;
+            string file=NameFile(tile.Profile),tmp=file+".tmp";
+            try{
+                File.WriteAllText(tmp,value);
+                if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+            }catch(IOException){MessageBox.Show("Não foi possível salvar o nome deste perfil.");return;}
+            tile.Title.Text=value;
+            profileMenu.Items[tile.Profile-1].Text=value;
+        }
+    }
+    internal static string ChromeArguments(string folder){
+        bool existing=File.Exists(Path.Combine(folder,"Default","Preferences")) ||
+            Directory.Exists(Path.Combine(folder,"Default","Sessions"));
+        return "--user-data-dir=\""+folder+"\" --no-first-run --no-default-browser-check --disable-background-mode "+
+            (existing?"--restore-last-session":"--new-window https://rodrinoxpro.com.br/colaborador/");
+    }
     void Choose(){
         foreach(ToolStripItem item in profileMenu.Items)
             item.Available=!tiles.Any(t=>t.Profile==(int)item.Tag);
@@ -118,10 +148,13 @@ internal sealed class Board : Form {
     }
     void Open(int id){
         var t=new BrowserTile(id);
+        t.Title.Text=ProfileName(id);t.Title.AutoEllipsis=true;
         var head=new Panel{Dock=DockStyle.Top,Height=30};
         var zoom=new Button{Text="⛶",Dock=DockStyle.Right,Width=36,AccessibleName="Abrir janela do Chrome"};
         var close=new Button{Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
-        head.Controls.Add(t.Title);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
+        var rename=new Button{Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
+        rename.Click+=(sender,args)=>Rename(t);
+        head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.ActivateBrowser();
         t.Screen.Click+=(s,e)=>t.ActivateBrowser();
         close.Click+=(s,e)=>Remove(t);
@@ -139,7 +172,7 @@ internal sealed class Board : Form {
         string folder=Path.Combine(root,"Perfis",id.ToString());
         try{
             t.Started=DateTime.UtcNow;
-            t.Chrome=Process.Start(new ProcessStartInfo(chrome,"--user-data-dir=\""+folder+"\" --no-first-run --no-default-browser-check --disable-background-mode --new-window https://rodrinoxpro.com.br/colaborador/"){UseShellExecute=false});
+            t.Chrome=Process.Start(new ProcessStartInfo(chrome,ChromeArguments(folder)){UseShellExecute=false});
         }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
     }
     void Remove(BrowserTile t){tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
