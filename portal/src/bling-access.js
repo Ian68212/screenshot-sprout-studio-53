@@ -2,6 +2,7 @@ export const BLING_PERMISSIONS = Object.freeze({
   "bling.colaboradores.ver": "ERP · Consultar colaboradores",
   "bling.cadastros.ver": "ERP · Consultar cadastros",
   "bling.cadastros.criar": "ERP · Incluir cadastros",
+  "bling.cadastros.excluir": "ERP · Excluir contatos",
   "bling.cadastros.editar": "ERP · Editar cadastros",
   "bling.vendas.ver": "ERP · Consultar vendas e serviços",
   "bling.vendas.criar": "ERP · Incluir pedidos de venda",
