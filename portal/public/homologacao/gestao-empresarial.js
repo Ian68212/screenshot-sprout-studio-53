@@ -847,7 +847,7 @@ function geOrderDetails(body, dialog, resource, data) {
 async function geCatalogForm(resource, record, details,host,recordId) {
  if(resource==="contatos"||resource==="fornecedores"){
    try{
-     const {contactForm}=await import("/colaborador/homologacao/bling-ficha-contato.js?v=html-2ab4633f");
+     const {contactForm}=await import("/colaborador/homologacao/bling-ficha-contato.js?v=sefaz-d8405c67");
      return await contactForm({request:geBlingJson,record,host,recordId,readOnly:!!recordId&&!geCan("cadastros.editar"),closeDetails:()=>{if(details?.open)details.close()},refresh:()=>{if(geRoot?.isConnected)geLoad(geResource,1,true)}});
    }catch(e){const d=geWorkDialog("Cliente ou Fornecedor");d.note.textContent=e.message||"Falha ao abrir o cadastro.";return}
  }
