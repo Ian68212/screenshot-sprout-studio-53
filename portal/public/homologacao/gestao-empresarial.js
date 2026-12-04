@@ -148,14 +148,36 @@ function mountPaySearch(root) {
  list.id="ge-pay-contacts";input.setAttribute("list",list.id);
  const matches=new Map();let timer,version=0;
  box.matchesContact=row=>matches.has(String(row.contato?.id??row.contato));
+ let remote=null;
+ const context=()=>JSON.stringify([input.value.trim(),root.querySelector("#ge-from").value,root.querySelector("#ge-to").value,root.querySelector("#ge-state-filter").value]);
+ box.searchRows=rows=>{
+   if(!remote||remote.key!==context())return rows;
+   const joined=new Map(rows.map(row=>[String(row.id),row]));
+   for(const row of remote.rows){
+     const previous=joined.get(String(row.id));
+     joined.set(String(row.id),{...previous,...row});
+   }
+   return [...joined.values()].sort((a,b)=>String(a.vencimento).localeCompare(String(b.vencimento)));
+ };
  const current=token=>version===token&&box.isConnected&&geResource==="pagar";
  async function lookup(refresh=false){
    clearTimeout(timer);
    const token=++version,term=input.value.trim();
    matches.clear();list.replaceChildren();
-   if(refresh)geLoad("pagar",1,true);
+   remote=null;
+   const state=root.querySelector("#ge-state-filter").value;
+   const paid=state==="2"&&term.length>=2;
+   if(refresh&&!paid)geLoad("pagar",1,true);
    if(!term)return;
    try{
+     if(paid){
+       const key=context();
+       const params=new URLSearchParams({termo:term,from:root.querySelector("#ge-from").value,to:root.querySelector("#ge-to").value});
+       const result=await geBlingJson("financeiro/pagar/pesquisa?"+params);
+       if(!current(token)||key!==context())return;
+       for(const contact of result.contatos)matches.set(String(contact.id),contact);
+       remote={key,rows:result.data};
+     }else{
      let page=1,result;
      do{
        result=await geBlingJson("consulta/contatos?"+new URLSearchParams({pesquisa:term,pagina:page,limite:100}));
@@ -165,6 +187,7 @@ function mountPaySearch(root) {
        }
        page++;
      }while(result.hasMore&&result.data?.length);
+     }
      for(const name of new Set([...matches.values()].map(c=>c.nome).filter(Boolean)))list.append(new Option(name,name));
      geDraw();
    }catch(error){if(current(token))root.querySelector("#ge-message").textContent=error.message||"Falha ao pesquisar contatos.";}
@@ -175,6 +198,7 @@ function mountPaySearch(root) {
  const typing=()=>{version++;matches.clear();list.replaceChildren();clearTimeout(timer);timer=setTimeout(lookup,350);};
  const submit=e=>{if(e.key==="Enter"){e.preventDefault();lookup(true);}};
  input.addEventListener("input",typing);input.addEventListener("keydown",submit);
+ box.runSearch=()=>lookup(false);
  box.append(button,list);
  box.cleanup=()=>{version++;clearTimeout(timer);input.removeEventListener("input",typing);input.removeEventListener("keydown",submit);input.removeAttribute("list");box.replaceWith(input);};
 }
@@ -211,7 +235,7 @@ function payPanel(root){
  }
  const apply=document.createElement("button");apply.textContent="Filtrar";apply.type="submit";
  panel.append(apply,payButton("Limpar filtros",()=>{panel.reset();fields.state.value="all";panel.requestSubmit();}));
- panel.onsubmit=e=>{e.preventDefault();root.querySelector("#ge-state-filter").value=fields.state.value;payFilters=Object.fromEntries(Object.entries(fields).filter(([k])=>k!=="state").map(([k,i])=>[k,i.value]));geSelected.clear();geDraw();};
+ panel.onsubmit=e=>{e.preventDefault();root.querySelector("#ge-state-filter").value=fields.state.value;payFilters=Object.fromEntries(Object.entries(fields).filter(([k])=>k!=="state").map(([k,i])=>[k,i.value]));geSelected.clear();geDraw();root.querySelector(".pay-search")?.runSearch();};
  root.querySelector(".ge-workspace").prepend(panel);void loadPayReferences(panel);
 }
 async function payCategory(rows){
@@ -253,7 +277,7 @@ function geDraw(){
  orderButton.textContent = geResource === "vendas" ? "+ Incluir pedido de venda" : "+ Incluir pedido de compra";
  root.querySelector("#ge-order-filters").hidden = !order;
  const out=root.querySelector("#ge-results");const scrollTop=out.scrollTop,scrollLeft=out.scrollLeft;out.replaceChildren();
- payPanel(root);const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=["notas","notasEntrada","nfce","nfse"].includes(geResource),nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const rows=geRows.filter(x=>geResource!=="pagar"||payMatches(x)).filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>(JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term.trim())||(geResource==="pagar"&&root.querySelector(".pay-search")?.matchesContact(x)))&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?geOpenFinance(x):Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
+ payPanel(root);const financeFilter=["pagar","receber"].includes(geResource);root.querySelector("#ge-dates").hidden=!financeFilter;const from=root.querySelector("#ge-from").value,to=root.querySelector("#ge-to").value;const stateFilter=root.querySelector("#ge-state-filter").value;const nf=["notas","notasEntrada","nfce","nfse"].includes(geResource),nfFilters=root.querySelector("#ge-nfe-filters");nfFilters.hidden=!nf;const nfState=root.querySelector("#ge-nfe-state"),previous=nfState.value;const states=[...new Set(geRows.map(x=>String(x.situacao?.id??x.situacao??"")).filter(Boolean))];nfState.replaceChildren(new Option("Todas",""),...states.map(v=>new Option(v,v)));nfState.value=states.includes(previous)?previous:"";const nfFrom=root.querySelector("#ge-nfe-from").value,nfTo=root.querySelector("#ge-nfe-to").value;const displayRows=geResource==="pagar"?root.querySelector(".pay-search").searchRows(geRows):geRows;const rows=displayRows.filter(x=>geResource!=="pagar"||payMatches(x)).filter(x=>!nf||((!nfFrom||String(x.dataEmissao??"").slice(0,10)>=nfFrom)&&(!nfTo||String(x.dataEmissao??"").slice(0,10)<=nfTo)&&(!nfState.value||String(x.situacao?.id??x.situacao??"")===nfState.value))).filter(x=>(JSON.stringify(x).toLocaleLowerCase("pt-BR").includes(term.trim())||(geResource==="pagar"&&root.querySelector(".pay-search")?.matchesContact(x)))&&(!financeFilter||stateFilter==="all"||(stateFilter==="open"?geOpenFinance(x):Number(x.situacao?.id??x.situacao)===Number(stateFilter)))&&(!financeFilter||((!from||String(x.vencimento||"")>=from)&&(!to||String(x.vencimento||"")<=to))));
  const labels={id:geResource==="funcionarios"?"Cadastro":"ID ERP",periodo:"Período",pedidos:"Pedidos",lancamentos:"Lançamentos",creditos:"Créditos",debitos:"Débitos",movimentoLiquido:"Movimento líquido",incompletos:"Valores incompletos",semValor:"Pedidos sem valor informado",debCred:"Crédito / débito",contaFinanceira:"Conta financeira",saldoFisicoTotal:"Saldo físico",saldoVirtualTotal:"Saldo virtual",depositos:"Depósitos",dataPrevisaoInicio:"Início previsto",dataPrevisaoFinal:"Fim previsto",nome:"Nome / razão social",numeroDocumento:"CPF / CNPJ",situacao:"Situação",codigo:"Código",preco:"Preço",numero:"Número",data:"Data",valor:"Valor",total:"Total",contato:"Contato",fornecedor:"Fornecedor"};
  const finance=["pagar","receber"].includes(geResource);root.classList.toggle("ge-finance",finance);for(const b of root.querySelectorAll("[data-ge-action=prev],[data-ge-action=next]"))b.hidden=finance||report;
  root.querySelector("[data-ge-action=prev]").disabled=gePage<=1;
@@ -385,7 +409,7 @@ async function geLoad(resource,page,forceRefresh=false){
    root.querySelector(".ge-panel").hidden = false;
  }
  for(const b of root.querySelectorAll("[data-ge-resource]"))b.setAttribute("aria-pressed",String(b.dataset.geResource===resource));if(geRoot!==root||geResource!==resource)root.querySelector("#ge-filter").value="";geSelected.clear();geRoot=root;geResource=resource;gePage=page;geRows=[];geComplete=false;geHasMore=false;geDraw();const seq=++geSeq;
- const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";
+ const msg=root.querySelector("#ge-message");msg.textContent="Carregando registros…";if(resource==="pagar"&&root.querySelector("#ge-state-filter").value==="2"&&root.querySelector("#ge-filter").value.trim())root.querySelector(".pay-search")?.runSearch();
  const tile=root.querySelector('[data-ge-resource="'+resource+'"]');root.querySelector("#ge-title").textContent=tile?.textContent.trim()||"Registros empresariais";
  try{if(["pagar","receber"].includes(resource)){const from=root.querySelector("#ge-from"),to=root.querySelector("#ge-to");if(!from.value&&!to.value){const now=new Date();const m=Math.floor(now.getMonth()/3)*3;from.value=now.getFullYear()+"-"+String(m+1).padStart(2,"0")+"-01";to.value=now.getFullYear()+"-"+String(m+3).padStart(2,"0")+"-"+new Date(now.getFullYear(),m+3,0).getDate()}if(!from.value||!to.value||from.value>to.value)throw Error("Informe um período válido.");const url="/colaborador/api/bling/financeiro/"+resource+"/snapshot?"+new URLSearchParams({from:from.value,to:to.value});for(let attempt=0;attempt<120;attempt++){if(seq!==geSeq||!root.isConnected)return;const response=await fetch(url+(forceRefresh&&attempt===0?"&refresh=1":""),{cache:"no-store"});const payload=await response.json();if(!response.ok)throw Error(payload.erro||"Consulta indisponível ("+response.status+")");if(seq!==geSeq||!root.isConnected)return;if(Array.isArray(payload.data)){geRows=payload.data;geComplete=true;geDraw();msg.textContent=resource==="pagar"?(payload.failed?"Falha na atualização. Exibindo a última consulta disponível.":""):"Dados sincronizados em "+new Date(payload.updatedAt).toLocaleString("pt-BR")+(payload.refreshing?" · Atualização em segundo plano":payload.failed?(payload.statusBling===429?" · Limite da API atingido; exibindo última sincronização":" · Falha na atualização; exibindo última sincronização"):"");root.querySelector("#ge-status").textContent="● Consulta conectada";if(payload.refreshing){await new Promise(r=>setTimeout(r,5000));continue;}return}if(payload.partial?.data){geRows=payload.partial.data;geDraw();msg.textContent="Sincronizando detalhes: "+payload.partial.done+" de "+geRows.length;}if(payload.failed)throw Error(payload.statusBling===403?"O aplicativo ERP não tem acesso a esta consulta. Confira os escopos.":"Sincronização não concluída. Atualize a consulta em instantes.");if(!payload.partial)msg.textContent="Preparando primeira sincronização completa…";await new Promise(r=>setTimeout(r,3000))}if(geComplete){msg.textContent="Exibindo última sincronização disponível. Atualização em segundo plano.";return;}throw Error("Sincronização ainda não concluída. Tente atualizar.");}if(geSalesReport(resource)){
    const grouping=geReports[resource];
