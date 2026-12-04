@@ -872,10 +872,10 @@ async function buildFinanceSnapshot(resource, from, to, key) {
   for (const row of ordered) {
     if (isOpenFinance(row)) continue;
     reuseClosedFinanceDetails(row, previousById.get(String(row.id)));
-    progress.done++;
+    if (resource !== "pagar" || row.contato?.nome || row.contato?.id) progress.done++;
   }
 
-  for (const row of ordered.filter(isOpenFinance)) {
+  for (const row of ordered.filter(row => isOpenFinance(row) || (resource === "pagar" && !row.contato?.nome && !row.contato?.id))) {
     if (generation !== cacheGeneration) return;
     detailQueries++;
     const detail = await cachedDetail(resource, String(row.id));
