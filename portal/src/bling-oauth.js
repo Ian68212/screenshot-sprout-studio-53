@@ -413,6 +413,7 @@ blingRouter.get("/consulta/:resource",guardBlingResource,wrap(async(req,res)=>{
      url.searchParams.set("dataFinal", to);
    }
  }
+ if (["contatos","fornecedores"].includes(req.params.resource)) url.searchParams.set("criterio","1");
  if (["contatos","fornecedores"].includes(req.params.resource) && typeof req.query.pesquisa === "string") {
    const term = req.query.pesquisa.trim();
    if (term.length > 160) return res.sendStatus(400);
@@ -601,6 +602,22 @@ for (const [resource, config] of Object.entries(catalogWrites)) {
     const payload = config.validate(req.body);
     if (!isBlingId(id) || !payload) return res.status(400).json({ erro: "Cadastro ou campos inválidos." });
     return lockBlingRecord(resource + "/" + id, () => writeCatalog(req, res, resource + "/" + id, "PATCH", payload, id), res);
+  }));
+}
+
+for (const [action,permission] of [["excluir","excluir"],["vendedor","editar"]]) {
+  blingRouter.post("/cadastro/contatos/:id/"+action,guardBling("bling.cadastros."+permission),wrap(async(req,res)=>{
+    const id=req.params.id;
+    if(req.get("origin")!=="https://rodrinoxpro.com.br" || !req.is("application/json"))return res.sendStatus(403);
+    if(!isBlingId(id) || (action==="vendedor" && !isBlingId(req.body?.idVendedor)))return res.sendStatus(400);
+    return lockBlingRecord("contatos/"+id,async()=>{
+      if(action==="excluir")return writeCatalog(req,res,"contatos/"+id,"DELETE",{},id);
+      const response=await blingRequest("contatos/"+id);
+      if(!response.ok){await response.body?.cancel();return res.status([403,404,429].includes(response.status)?response.status:502).json({erro:"Falha ao consultar o contato."})}
+      const {data}=await response.json();
+      if(!data || String(data.id)!==id)return res.status(502).json({erro:"Contato não confirmado pelo ERP."});
+      return writeCatalog(req,res,"contatos/"+id,"PUT",{...data,vendedor:{id:Number(req.body.idVendedor)}},id);
+    },res);
   }));
 }
 
