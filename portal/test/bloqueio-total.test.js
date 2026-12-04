@@ -8,6 +8,7 @@ test("bloqueio total exige negativa explícita nos módulos editáveis e respeit
   let denied = [];
   t.mock.method(pool, "execute", async (sql, params) => {
     if (sql.startsWith("CREATE TABLE")) return [{}];
+    if(sql.includes("modulo IN (?,?,?)"))return [[]];
     assert.match(sql, /nivel='none'/);
     assert.deepEqual(params,[user.id]);
     return [denied.map(modulo=>({modulo}))];

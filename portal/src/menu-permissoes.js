@@ -1,6 +1,6 @@
 import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
-import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
+import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar, transaction } from "./db.js";
 import { exigir } from "./auth.js";
@@ -8,7 +8,7 @@ import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
-export const MENU_KEYS = Object.freeze(["marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
+export const MENU_KEYS = Object.freeze(["inicio","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
 const ROTULOS = { marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
@@ -38,6 +38,7 @@ function target(u, scope) {
 }
 export function resolve(u, rows) {
   const visible = Object.fromEntries(MENU_KEYS.map(k => [k, (k === "monitoramento" || k === "atendimento" || k === "atendimento.fila") ? u.perfil === "admin" : (!ADMIN_KEYS.has(k) || u.perfil === "admin")]));
+  for(const key of NEW_MENU_MODULES)visible[key]=u.perfil==="admin";
   visible[RH_MANAGER_KEY] = u.perfil === "admin" || setorRh(u.setor);
   // Mais específico prevalece: perfil < setor < cargo < usuário.
   for (const scope of ["perfil","setor","cargo","usuario"]) {
@@ -60,6 +61,7 @@ export async function podeAcessarMenu(usuario, botao) {
   await schema();
   const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao=?", [botao]);
   const legacy = resolve(usuario, rules)[botao] === true;
+  if(CONTROLLED_MENU_MODULES.includes(botao))return (await moduleLevel(usuario,botao,legacy?"colaborador":"none"))!=="none";
   if(botao==="pcp")return (await moduleLevel(usuario,"pcp",legacy?"colaborador":"none"))!=="none";
   return legacy;
 }
@@ -107,12 +109,13 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   for(const [key,level] of Object.entries(niveis)){
    if(level==="none" && Object.hasOwn(botoes,key) && key!=="seguranca")botoes[key]=false;
   }
+  for(const key of CONTROLLED_MENU_MODULES)if(Object.hasOwn(niveis,key))botoes[key]=niveis[key]!=="none";
   if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
   botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
  for(const key of DELEGATED) botoes[key]=(await moduleLevel(req.usuario,key))!=="none" && (req.usuario.perfil!=="admin" || botoes[key]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
- res.set("Cache-Control","no-store").json({ inicio:true, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
+ res.set("Cache-Control","no-store").json({ inicio:botoes.inicio, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
 });
 router.get("/regras", exigir("admin.usuarios"), async (_req,res,next) => {
@@ -174,7 +177,7 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const herdados=resolve(u,rules);
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{

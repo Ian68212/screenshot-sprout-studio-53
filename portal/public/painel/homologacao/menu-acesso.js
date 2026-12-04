@@ -11,6 +11,11 @@ window.aplicarPermissoesMenu=async function(){
     const r=await fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store",headers:{"Accept":"application/json"}});
     if(!r.ok)throw Error("Permissões indisponíveis");
     const result=await r.json();
+    document.querySelectorAll("[data-matriz]").forEach(el=>{
+      const allowed=result.botoes?.[el.dataset.matriz]===true;
+      el.toggleAttribute("data-liberado",allowed);
+      el.hidden=!allowed;
+    });
     buttons.forEach(b=>{b.hidden=key(b)!=="inicio"&&!result.botoes?.[key(b)]});
     quick.forEach((b,i)=>b.hidden=!result.botoes?.[quickKeys[i]]);
     const selected=document.querySelector("#menu button.active");

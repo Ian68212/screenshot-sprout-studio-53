@@ -46,7 +46,7 @@ import { PERFIS, podeVerFerramenta } from "./permissions.js";
 import { siteRouter } from "./site-cms.js";
 import { mediaRouter } from "./site-media.js";
 import { publicSiteRouter } from "./public-site.js";
-import menuPermissoesRouter, { atendentesDoPortal, exigirAtendimento, podeAcessarAtendimento, podeAcessarEmail, resolve as resolverMenu } from "./menu-permissoes.js";
+import menuPermissoesRouter, { podeAcessarMenu, atendentesDoPortal, exigirAtendimento, podeAcessarAtendimento, podeAcessarEmail, resolve as resolverMenu } from "./menu-permissoes.js";
 import emailCorporativoRouter, { salvarSenhaDaCaixaDoLogin } from "./email-corporativo.js";
 import { profilePhotoRouter, ensureProfilePhotoSchema } from "./profile-photo.js";
 
@@ -183,6 +183,19 @@ async function garantirColunaImagemFerramentas() {
 }
 // Publicação oficial dos dois painéis, reutilizando os mesmos componentes validados.
 // URLs próprias; homologação continua intacta para testes futuros.
+function exigirModuloMenu(key){
+  return wrap(async(req,res,next)=>{
+    if(!req.usuario || !await podeAcessarMenu(req.usuario,key))return res.status(req.usuario?403:401).set("Cache-Control","no-store").send("Acesso ao módulo não autorizado.");
+    next();
+  });
+}
+const paginasControladas={
+ "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip"],
+ marketing:["/marketing.html"],
+ "projetos-patentes":["/projetos-patentes.html"],
+ propostas:["/propostas-comerciais.html"]
+};
+for(const [key,pages] of Object.entries(paginasControladas))r.get(pages,wrap(carregarUsuario),exigirModuloMenu(key));
 // A revogação total inclui atalhos avulsos e páginas legadas fora da matriz.
 r.get(["/oficial", "/painel/oficial", "/homologacao", "/painel/homologacao", /\.html$/i, "/ambiente-virtual-windows.zip"], wrap(async (req,res,next)=>{
   if (!req.cookies?.[COOKIE] || ["/sem-modulos.html","/index.html"].includes(req.path)) return next();
@@ -414,7 +427,7 @@ r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
 r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfilePhotoSchema(); const [u]=await q("SELECT foto_url FROM usuarios WHERE id=?",[req.usuario.id]); res.set("Cache-Control","no-store").json({...req.usuario,semModulos:req.semModulos===true,foto_url:u?.foto_url||null}); }));
 r.use("/api/perfil", profilePhotoRouter);
 r.use("/api/chat-interno", chatInternoRouter);
-r.use("/api/propostas-comerciais", propostasComerciaisRouter);
+r.use("/api/propostas-comerciais", exigirModuloMenu("propostas"), propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
 r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
 r.use("/api/telefonia", (req, res, next) => {
@@ -434,11 +447,11 @@ r.get("/api/telefonia/discador", (req, res, next) => {
   next();
 }, exigir("painel"), wrap(abrirMeuWebphone));
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
-r.use("/api/sst", sstRouter);
+r.use("/api/sst", exigirModuloMenu("seguranca"), sstRouter);
 r.use("/api/contratos", contratosRouter);
 r.use("/api/marketing", marketingRouter);
 r.use("/api/documentos-empresa", empresaDocsRouter);
-r.use("/api/projetos-patentes", projetosPatentesRouter);
+r.use("/api/projetos-patentes", exigirModuloMenu("projetos-patentes"), projetosPatentesRouter);
 
 // Exigir permissão real no servidor, inclusive em chamadas diretas à API.
 r.use("/api/atendimento", exigir("painel"), exigirAtendimento, (req, res, next) => {
