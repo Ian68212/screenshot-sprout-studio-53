@@ -180,7 +180,7 @@ async function openModuleLevels(){
   finally{user.disabled=false;}
  };
 }
-window.abrirCentralPermissoes=async function(p,s){
+async function abrirRegrasAnteriores(p,s){
  people=Array.isArray(p)?p:[];structure=s||structure;
  const root=document.getElementById("adminContent");
  root.innerHTML='<div class="mp-wrap"><div class="mp-intro"><h3>Central de Permissões</h3><button type="button" id="mp-profiles"><span>Perfis personalizados</span><small>Gestão de Tarefas · Configurar acessos →</small></button><p>Configure a visibilidade do menu por perfil, setor, cargo ou colaborador. Regras individuais têm prioridade sobre as demais. Os itens administrativos são exclusivos de administradores.</p></div><div class="mp-controls"><label>Aplicar a<select id="mp-scope"><option value="usuario">Colaborador</option><option value="setor">Setor</option><option value="cargo">Cargo / função</option><option value="perfil">Perfil</option></select></label><label>Selecionar<select id="mp-target"></select></label><div id="mp-person-preview" hidden></div></div><div class="mp-list" id="mp-list"><p>Carregando permissões...</p></div><div class="mp-footer"><span id="mp-status">Início permanece visível para todos.</span><button id="mp-save" type="button">Salvar permissões</button></div><p class="mp-note">Este controle personaliza o menu. O acesso às páginas e aos dados confidenciais exige autorização independente no servidor. Perfis administrativos não podem ser bloqueados aqui.</p></div>';
@@ -190,5 +190,19 @@ window.abrirCentralPermissoes=async function(p,s){
  document.getElementById("mp-target").addEventListener("change",paint);
  document.getElementById("mp-save").addEventListener("click",save);
  try{state=await api("regras");targets()}catch(e){document.getElementById("mp-list").textContent="Não foi possível carregar as regras: "+e.message;document.getElementById("mp-save").disabled=true}
+};
+window.abrirCentralPermissoes = function(p, s) {
+ people = Array.isArray(p) ? p : [];
+ structure = s || structure;
+ const root = document.getElementById("adminContent");
+ const frame = document.createElement("iframe");
+ frame.title = "Central unificada de permissões";
+ frame.style.cssText = "width:100%;height:calc(100vh - 105px);min-height:640px;border:0";
+ frame.src = "./matriz-permissoes.html";
+ frame.onload = () => frame.contentWindow.iniciarMatriz?.({
+   people, labels, profiles: openCustomProfiles,
+   rules: () => abrirRegrasAnteriores(people, structure)
+ });
+ root.replaceChildren(frame);
 };
 })();
