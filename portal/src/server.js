@@ -431,7 +431,7 @@ r.use("/api/chat-interno", chatInternoRouter);
 r.use("/api/propostas-comerciais", exigirModuloMenu("propostas"), propostasComerciaisRouter);
 r.use("/api/push", pushNotificacoesRouter);
 r.use("/api/admin/telefonia/ramais", uservozRamaisRouter);
-r.use("/api/telefonia", (req, res, next) => {
+r.use("/api/telefonia", exigirModuloMenu("ligacao-telefonica"), (req, res, next) => {
   if (req.method === "GET" && ["/discador", "/meu-ramal"].includes(req.path) && req.query.consulta !== "chamada") {
     const rota = req.path;
     const android = /RodrinoxAndroid|Android/i.test(req.get("User-Agent") || "");

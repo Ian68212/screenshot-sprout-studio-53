@@ -1,7 +1,11 @@
-(() => {
+(async () => {
   const dock = document.querySelector("#sidebarAttendance #rp-attendance-dock");
   const main = document.querySelector("main");
   if (!main) return;
+  try {
+    const response = await fetch("/colaborador/api/menu/minhas",{cache:"no-store"});
+    if (!response.ok || !(await response.json()).botoes?.["ligacao-telefonica"]) return;
+  } catch { return; }
 
   const atalho = document.createElement("button");
   atalho.type = "button";
