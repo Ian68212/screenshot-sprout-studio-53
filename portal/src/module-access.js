@@ -3,7 +3,7 @@ import { q } from "./db.js";
 
 export const MODULE_LEVELS = Object.freeze(["none","colaborador","admin"]);
 export const NEW_MENU_MODULES = ["ambiente-virtual","marketing","projetos-patentes"];
-export const CONTROLLED_MENU_MODULES = ["inicio","seguranca","propostas","link.email","ligacao-telefonica",...NEW_MENU_MODULES];
+export const CONTROLLED_MENU_MODULES = ["inicio","seguranca","propostas","rh","rh.gerenciar","link.email","ligacao-telefonica",...NEW_MENU_MODULES];
 export const MODULE_KEYS = Object.freeze(["inicio",...NEW_MENU_MODULES,...pedidoModuleKeys,"monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","ligacao-telefonica","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
 let ready;
 export function ensureModuleAccess(){

@@ -71,7 +71,11 @@ export async function resolverAcessoRh(usuario) {
   await schema();
   const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao IN ('rh','rh.gerenciar')");
   const access = resolve(usuario, rows);
-  return { pessoal: access.rh, equipe: access[RH_MANAGER_KEY] };
+  const [pessoal,equipe]=await Promise.all([
+    moduleLevel(usuario,"rh",access.rh?"colaborador":"none"),
+    moduleLevel(usuario,RH_MANAGER_KEY,access[RH_MANAGER_KEY]?"colaborador":"none")
+  ]);
+  return { pessoal:pessoal!=="none", equipe:equipe!=="none" };
 }
 export async function resolverAcessoBling(usuario) {
   await schema();
@@ -193,7 +197,7 @@ router.get("/niveis/:id", exigir("painel"), consultarMatriz, async(req,res,next)
   const herdados=resolve(u,rules);
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{rh:"Meu RH",[RH_MANAGER_KEY]:"Painel do RH",...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","admin"), async(req,res,next)=>{

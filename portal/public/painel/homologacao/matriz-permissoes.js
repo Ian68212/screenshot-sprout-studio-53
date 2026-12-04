@@ -36,7 +36,8 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     else changes[key] = value;
   }
   function visible() {
-    return modules().filter(key => title(key).toLocaleLowerCase().includes($("moduleSearch").value.toLocaleLowerCase()) &&
+    const terms=$("moduleSearch").value.trim().toLocaleLowerCase().split(/\s+/);
+    return modules().filter(key => terms.every(term => title(key).toLocaleLowerCase().includes(term)) &&
       (!$("sectorFilter").value || categories(key) === $("sectorFilter").value) &&
       ($("levelFilter").value === "*" || level(key) === $("levelFilter").value));
   }
