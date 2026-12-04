@@ -2,11 +2,9 @@
   const dock = document.querySelector("#sidebarAttendance #rp-attendance-dock");
   const main = document.querySelector("main");
   if (!main) return;
-  try {
-    const response = await fetch("/colaborador/api/menu/minhas",{cache:"no-store"});
-    if (!response.ok || !(await response.json()).botoes?.["ligacao-telefonica"]) return;
-  } catch { return; }
-
+  if (!document.documentElement.hasAttribute("data-ligacao-liberada")) {
+    await new Promise(resolve => window.addEventListener("rp-ligacao-liberada", resolve, {once:true}));
+  }
   const atalho = document.createElement("button");
   atalho.type = "button";
   atalho.className = "telefonia-atalho";

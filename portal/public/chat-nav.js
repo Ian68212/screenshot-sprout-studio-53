@@ -54,12 +54,7 @@ const sidebarAttendance = document.getElementById("sidebarAttendance");
 const emailShortcut = sidebarAttendance?.closest(".side")?.querySelector("[data-sidebar-email]");
 if (emailShortcut) {
   emailShortcut.innerHTML = '<span class="rp-dock-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span><span>Minha caixa de e-mails</span>';
-  emailShortcut.remove();
-  fetch("/colaborador/api/menu/minhas",{cache:"no-store"}).then(async response=>{
-    if(response.ok && (await response.json()).botoes?.["link.email"]){
-      dock.insertBefore(emailShortcut,dock.querySelector(".telefonia-atalho"));
-    }
-  }).catch(()=>{});
+  dock.append(emailShortcut);
 }
 (sidebarAttendance || document.body).append(dock);
 const chatDockButton=dock.querySelector('[data-open="chat"]');const chatDockCount=document.createElement("span");chatDockCount.className="rp-dock-count";chatDockCount.hidden=true;chatDockCount.setAttribute("aria-label","Mensagens não lidas");chatDockButton.append(chatDockCount);
