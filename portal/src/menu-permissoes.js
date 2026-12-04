@@ -1,7 +1,7 @@
 import {pedidoActions} from "./central-pedidos-config.js";
 import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
 import { Router } from "express";
-import { q, auditar } from "./db.js";
+import { q, auditar, transaction } from "./db.js";
 import { exigir } from "./auth.js";
 import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 import { setorRh } from "./rh-politicas.js";
@@ -177,14 +177,35 @@ router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const id=Number(req.params.id), levels=req.body?.niveis;
   if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
   const entries=Object.entries(levels);
-  if(!entries.length||entries.some(([k,v])=>!MODULE_KEYS.includes(k)||k==="admin.permissoes"||!MODULE_LEVELS.includes(v)))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  if(!entries.length||entries.some(([k,v])=>!MODULE_KEYS.includes(k)||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
   const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});
   await ensureModuleAccess();
-  await q("INSERT INTO usuario_acesso_modulo (usuario_id,modulo,nivel,atualizado_por) VALUES "+entries.map(()=>"(?,?,?,?)").join(",")+" ON DUPLICATE KEY UPDATE nivel=VALUES(nivel), atualizado_por=VALUES(atualizado_por)",entries.flatMap(([k,v])=>[id,k,v,req.usuario.id]));
-  await auditar(req.usuario.id,"atualizou_niveis_modulo",JSON.stringify({usuario_id:id,niveis:levels}),req.ip);
-  res.json({ok:true});
+  const expected=req.body.anteriores;
+  if(expected!==undefined && (!expected || typeof expected!=="object" || entries.some(([key])=>!Object.hasOwn(expected,key))))
+    return res.status(400).json({erro:"Versão anterior inválida."});
+  const result=await transaction(async execute=>{
+    const [target]=await execute("SELECT perfil FROM usuarios WHERE id=? FOR UPDATE",[id]);
+    if(!target || target.perfil==="admin")return {status:409,erro:"Cadastro alterado ou protegido."};
+    const current=Object.fromEntries((await execute("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=? FOR UPDATE",[id])).map(row=>[row.modulo,row.nivel]));
+    if(expected && entries.some(([key])=>(current[key]??"")!==expected[key]))
+      return {status:409,erro:"Outro administrador alterou estas permissões. Reabra o colaborador para revisar."};
+    for(const [key,value] of entries){
+      const previous=current[key]??"";
+      if(value===previous)continue;
+      if(value){
+        await execute("INSERT INTO usuario_acesso_modulo(usuario_id,modulo,nivel,atualizado_por) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE nivel=VALUES(nivel),atualizado_por=VALUES(atualizado_por)",[id,key,value,req.usuario.id]);
+        current[key]=value;
+      }else{
+        await execute("DELETE FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo=?",[id,key]);
+        delete current[key];
+      }
+      await auditar(req.usuario.id,"atualizou_niveis_modulo",JSON.stringify({usuario_id:id,modulo:key,anterior:previous,novo:value}),req.ip,execute);
+    }
+    return {ok:true,niveis:current};
+  });
+  res.status(result.status||200).json(result);
  }catch(e){next(e)}
 });
 

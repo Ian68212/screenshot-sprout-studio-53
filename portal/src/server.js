@@ -928,11 +928,11 @@ r.get("/api/delegados/recrutamento", exigir("painel"), delegatedModule("admin.ca
  await auditar(req.usuario.id,"recrutamento_consultado","delegado",req.ip);
  res.set("Cache-Control","no-store").json(await q("SELECT id,nome,area,cargo_pretendido,status,criado_em FROM candidaturas ORDER BY criado_em DESC LIMIT 500"));
 }));
-r.get("/api/admin/candidaturas", exigir("admin.usuarios"), wrap(async (_req, res) => {
+r.get("/api/admin/candidaturas", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (_req, res) => {
   res.json(await q("SELECT id,nome,email,telefone,area,cargo_pretendido,status,criado_em FROM candidaturas ORDER BY criado_em DESC LIMIT 500"));
 }));
 
-r.patch("/api/admin/candidaturas/:id", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.patch("/api/admin/candidaturas/:id", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
   const status = String(req.body?.status || "");
   const validos = ["recebido","em_analise","entrevista","aprovado","reprovado"];
   if (!validos.includes(status)) return res.status(400).json({ erro: "Status inválido." });
@@ -941,7 +941,7 @@ r.patch("/api/admin/candidaturas/:id", exigir("admin.usuarios"), wrap(async (req
   res.json({ ok: true });
 }));
 
-r.delete("/api/admin/candidaturas/:id", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.delete("/api/admin/candidaturas/:id", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({erro:"Identificador inválido."});
   const [item]=await q("SELECT arquivo_path FROM candidaturas WHERE id=?",[id]);
@@ -970,7 +970,7 @@ r.delete("/api/admin/candidaturas/:id", exigir("admin.usuarios"), wrap(async (re
   res.json({ok:true});
 }));
 
-r.get("/api/admin/candidaturas/:id/curriculo", exigir("admin.usuarios"), wrap(async (req, res) => {
+r.get("/api/admin/candidaturas/:id/curriculo", exigir("painel"), delegatedModule("admin.candidaturas", "admin"), wrap(async (req, res) => {
   const [item] = await q("SELECT arquivo_nome,arquivo_path FROM candidaturas WHERE id=?", [Number(req.params.id)]);
   if(!item)return res.status(404).json({erro:"Currículo não encontrado."});
   if(String(item.arquivo_path||"").startsWith("gdrive:")){

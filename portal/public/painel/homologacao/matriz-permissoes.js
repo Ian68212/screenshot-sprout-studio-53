@@ -1,0 +1,154 @@
+"use strict";
+
+window.iniciarMatriz = function ({people, labels, profiles, rules}) {
+  const $ = id => document.getElementById(id);
+  const node = (tag, text, cls) => {
+    const el = document.createElement(tag);
+    if (text !== undefined) el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+  };
+  const choices = { "": "Herdado", none: "Sem acesso", colaborador: "Colaborador", admin: "Administrador" };
+  const categories = key => key.startsWith("admin.") ? "Administração" : key.startsWith("link.") ? "Ferramentas" : "Portal";
+  const title = key => snapshot?.rotulos[key] || labels[key] || ({contratos:"Contratos",inicio:"Início",propostas:"Propostas comerciais",telefonia:"Telefonia UserVoz"})[key] || key;
+  const button = (text, action, cls) => {
+    const el = node("button", text, cls);
+    el.onclick = action;
+    return el;
+  };
+  const fill = (el, entries) => el.replaceChildren(...entries.map(([value,text]) => new Option(text,value)));
+  const [history, save] = document.querySelectorAll("header > button");
+  const [catalog, copy, preview] = document.querySelectorAll("section .toolbar:last-child button");
+  let person, snapshot, focus, saving = false, generation = 0;
+  let changes = {}, selected = new Set();
+  const dirty = () => Object.keys(changes).length > 0;
+  const leave = () => !saving && (!dirty() || confirm("Descartar alterações pendentes?"));
+  const modules = () => (snapshot?.modulos || []).filter(key => !key.startsWith("pedidos."));
+  const locked = key => !snapshot || saving || snapshot.perfil === "admin" || snapshot.protegidos.includes(key);
+  const level = key => snapshot.perfil === "admin" ? "admin" : changes[key] ?? snapshot.niveis[key] ?? "";
+  const dialog = (caption, content) => {
+    $("modalBody").replaceChildren(node("h2", caption), content, button("Fechar", () => $("modal").close()));
+    $("modal").showModal();
+  };
+  function set(key, value) {
+    if (locked(key)) return;
+    if ((snapshot.niveis[key] ?? "") === value) delete changes[key];
+    else changes[key] = value;
+  }
+  function visible() {
+    return modules().filter(key => title(key).toLocaleLowerCase().includes($("moduleSearch").value.toLocaleLowerCase()) &&
+      (!$("sectorFilter").value || categories(key) === $("sectorFilter").value) &&
+      ($("levelFilter").value === "*" || level(key) === $("levelFilter").value));
+  }
+  function peopleList() {
+    const list = people.filter(p => (!$("profileFilter").value || p.setor === $("profileFilter").value) &&
+      String(p.nome).toLocaleLowerCase().includes($("personSearch").value.toLocaleLowerCase()));
+    $("people").replaceChildren(...list.map(p => {
+      const el = button("", () => choose(p), "person" + (person?.id === p.id ? " active" : ""));
+      const avatar = node("span", String(p.nome).trim().split(/\s+/).map(s=>s[0]).slice(0,2).join(""), "avatar");
+      if (p.foto_url) {
+        const img = node("img"); img.alt = ""; img.src = p.foto_url;
+        img.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:inherit";
+        img.onload = () => avatar.replaceChildren(img);
+        // Keep initials while the image loads.
+      }
+      const info = node("span");
+      info.append(node("b",p.nome),node("small",[p.cargo,p.setor].filter(Boolean).join(" · ")));
+      el.append(avatar, info);
+      return el;
+    }));
+  }
+  async function api(id, options = {}) {
+    const r = await fetch("/colaborador/api/menu/niveis/" + encodeURIComponent(id), {cache:"no-store", ...options});
+    if (!r.ok) throw Error((await r.json().catch(()=>({}))).erro || "Falha na consulta.");
+    return r.json();
+  }
+  async function choose(p) {
+    if (!leave()) return;
+    const token = ++generation;
+    changes = {}; selected.clear(); snapshot = null; person = p; draw();
+    $("last").textContent = "Consultando o servidor…";
+    try {
+      const result = await api(p.id);
+      if (token !== generation) return;
+      snapshot = result; focus = modules()[0]; $("last").textContent = "Dados do servidor"; draw();
+    } catch (e) { if (token === generation) $("last").textContent = e.message; }
+  }
+  function switchFor(key, on, text, action) {
+    const el = button("",action,"switch" + (on ? " on" : ""));
+    el.setAttribute("role","switch"); el.setAttribute("aria-checked",String(on));
+    el.setAttribute("aria-label",text); el.disabled = locked(key); return el;
+  }
+  function draw() {
+    peopleList();
+    save.disabled = !dirty() || saving;
+    $("pending").textContent = dirty() ? Object.keys(changes).length + " alterações pendentes" : "Sem alterações pendentes";
+    $("mm").textContent = snapshot ? modules().length : "—";
+    $("pct").textContent = snapshot && modules().every(k => level(k)) ? Math.round(100 * modules().filter(k=>level(k)!=="none").length / modules().length) + "%" : "—";
+    const list = snapshot ? visible() : [];
+    $("all").checked = list.length > 0 && list.every(k=>selected.has(k));
+    $("rows").replaceChildren(...list.map(k=>{
+      const row = node("tr",undefined,k===focus?"selected":"");
+      const check = node("input"); check.type = "checkbox"; check.checked = selected.has(k); check.disabled=locked(k);
+      check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{check.checked?selected.add(k):selected.delete(k);draw();};
+      const select = node("select"); fill(select,Object.entries(choices)); select.value=level(k); select.disabled=locked(k);
+      select.ariaLabel = "Nível de " + title(k); select.onchange=()=>{focus=k;set(k,select.value);draw();};
+      for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,"—","—","—",switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
+        const cell=node("td");cell.append(item);row.append(cell);
+      }
+      return row;
+    }));
+    $("profileCard").replaceChildren(node("b",person?.nome || "Selecione um colaborador"),node("p",[person?.cargo,person?.setor].filter(Boolean).join(" · ")));
+    $("levels").replaceChildren(); $("detail").replaceChildren(); $("origin").textContent=""; $("diag").textContent="";
+    if(!snapshot || !focus)return;
+    for(const [v,label] of Object.entries(choices)){
+      const el=button(label,()=>{set(focus,v);draw();},level(focus)===v?"chosen":"");el.disabled=locked(focus);$("levels").append(el);
+    }
+    $("detail").append(node("h3",title(focus)));
+    if(focus==="central-pedidos")for(const k of snapshot.modulos.filter(k=>k.startsWith("pedidos."))){
+      const entry=node("div",undefined,"permission"),parent=level(focus);
+      const on=["colaborador","admin"].includes(parent) && (level(k)?level(k)!=="none":parent==="admin"||k==="pedidos.visualizar") && (k!=="pedidos.integracao"||parent==="admin");
+      entry.append(node("span",title(k)),switchFor(k,on,title(k),()=>{set(k,on?"none":"colaborador");draw();}));$("detail").append(entry);
+    }
+    $("origin").textContent=snapshot.perfil==="admin"?"Administrador geral":Object.hasOwn(changes,focus)?"Alteração pendente":snapshot.niveis[focus]?"Regra individual":"Regra herdada";
+    $("diag").textContent="Nível cadastrado. A autorização de cada operação depende das regras do módulo.";
+  }
+  $("mc").textContent=people.length;
+  $("mp").textContent=new Set(people.map(p=>p.perfil).filter(Boolean)).size;
+  $("tabs").append(button("Colaboradores",peopleList,"active"),button("Perfis",()=>{if(leave())profiles();}),button("Setores",()=>{if(leave())rules();}));
+  $("addEntity").onclick=()=>{if(leave())rules();};
+  fill($("profileFilter"),[["","Todos os setores"],...Array.from(new Set(people.map(p=>p.setor).filter(Boolean))).sort().map(v=>[v,v])]);
+  fill($("sectorFilter"),[["","Todas as categorias"],...["Portal","Administração","Ferramentas"].map(v=>[v,v])]);
+  fill($("levelFilter"),[["*","Todos os níveis"],...Object.entries(choices)]);
+  fill($("bulk"),Object.entries(choices));
+  $("profileFilter").onchange=$("personSearch").oninput=peopleList;
+  $("sectorFilter").onchange=$("levelFilter").onchange=$("moduleSearch").oninput=draw;
+  $("all").onchange=()=>{for(const k of visible())if(!locked(k))$("all").checked?selected.add(k):selected.delete(k);draw();};
+  document.querySelector("section .primary").onclick=()=>{for(const k of selected)set(k,$("bulk").value);draw();};
+  catalog.onclick=()=>dialog("Catálogo do servidor",node("p",modules().map(title).join(" · ")));
+  preview.textContent="◉ Revisar níveis"; preview.onclick=()=>dialog("Níveis configurados",node("p",modules().map(k=>title(k)+" — "+choices[level(k)]).join(" · ")));
+  history.hidden=true;
+  copy.onclick=()=>{
+    if(!snapshot||locked(focus))return;
+    const dest=person.id, box=node("div"), source=node("select");
+    fill(source,people.filter(p=>p.id!==dest&&p.perfil!=="admin").map(p=>[p.id,p.nome]));
+    box.append(source,button("Visualizar cópia",async()=>{
+      try{
+        if(!source.value)return;
+        const data=await api(source.value);
+        if(person.id!==dest || !$("modal").open)return;
+        const keys=data.modulos.filter(k=>!locked(k)&&level(k)!==(data.niveis[k]??""));
+        box.replaceChildren(node("p",keys.map(k=>title(k)+" → "+choices[data.niveis[k]??""]).join(" · ")||"Nenhuma diferença."),button("Aplicar à edição",()=>{for(const k of keys)set(k,data.niveis[k]??"");$("modal").close();draw();}));
+      }catch(e){box.append(node("p",e.message));}
+    })); dialog("Copiar permissões individuais",box);
+  };
+  save.onclick=async()=>{
+    if(!snapshot||saving||!dirty())return;
+    saving=true;draw();
+    try{
+      const result=await api(person.id,{method:"PUT",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({niveis:changes,anteriores:Object.fromEntries(Object.keys(changes).map(k=>[k,snapshot.niveis[k]??""]))})});
+      snapshot.niveis=result.niveis;changes={};$("last").textContent="Alterações salvas no servidor";
+    }catch(e){$("last").textContent=e.message;}finally{saving=false;draw();}
+  };
+  people.length ? choose(people[0]) : draw();
+};

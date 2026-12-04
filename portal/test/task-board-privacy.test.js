@@ -40,6 +40,7 @@ test("board and attachment routes enforce project privacy before general grants"
  const refresh_token_enc=Buffer.concat([iv,cipher.getAuthTag(),payload]).toString("base64");
 
  t.mock.method(pool,"execute",async (sql,params=[]) => {
+  if (sql.startsWith("SELECT modulo,nivel FROM usuario_acesso_modulo")) return [[]];
   if (/^(CREATE|INSERT IGNORE|SHOW COLUMNS)/.test(sql)) return [[{Field:"drive_file_id"}]];
   if (sql.startsWith("SELECT refresh_token_enc")) return [[{refresh_token_enc}]];
   if (sql.startsWith("SELECT p.scope")) return [params[0]===4?[]:[{
