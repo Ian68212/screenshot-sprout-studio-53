@@ -104,6 +104,7 @@ tasksRouter.get("/board",wrap(async(req,res)=>{
  const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  res.setHeader("Cache-Control","no-store");
  const policy=await taskPolicy(req.usuario);
+ if(!policy.grants["projects.view"])return res.status(403).json({erro:"Visualização de projetos não autorizada."});
  res.json({revision:Number(row.revision),state:visibleTaskBoard(JSON.parse(row.state_json),req.usuario),permissions:policy,moduleLevel:req.tasksLevel,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
 }));
 tasksRouter.put("/board",wrap(async(req,res)=>{
@@ -121,6 +122,7 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
  if(req.tasksLevel!=="admin"){
    const policy=await taskPolicy(req.usuario);
    const grants=policy.grants;
+   if(!grants["projects.view"])return res.status(403).json({erro:"Visualização de projetos não autorizada."});
    const before=visibleTaskBoard(stored,req.usuario);
    const userId=Number(req.usuario.id);
    const ownedPrivateProjects=new Set(before.projects.filter(p=>p.visibility==="private"&&Number(p.createdById)===userId).map(p=>String(p.id)));

@@ -85,6 +85,19 @@ export async function taskPolicy(user) {
  const level=await moduleLevel(user,"tarefas","colaborador");
  if(level==="none")return {scope:"own",grants:Object.fromEntries(TASK_ACTIONS.map(k=>[k,false])),custom:true};
  if(level==="admin")return {scope:"all",grants:Object.fromEntries(TASK_ACTIONS.map(k=>[k,true])),custom:user.perfil!=="admin"};
+ const policy=await inheritedTaskPolicy(user);
+ const rows=await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo LIKE 'tarefa.%'",[user.id]);
+ if (!rows.length) return policy;
+ const grants={...policy.grants};
+ for(const row of rows){
+   const action=row.modulo.slice("tarefa.".length);
+   if(TASK_ACTIONS.includes(action)) grants[action]=row.nivel!=="none";
+ }
+ return {...policy,grants,custom:true};
+}
+
+export async function inheritedTaskPolicy(user) {
+ await schema();
  const [row]=await q("SELECT p.scope,p.grants_json FROM rp_access_profile_users a JOIN rp_access_profiles p ON p.id=a.profile_id WHERE a.user_id=? AND p.active=1",[user.id]);
  if(row)return {scope:row.scope,grants:JSON.parse(row.grants_json),custom:true};
  return {scope:"own",grants:{"projects.view":true,"tasks.status":true,"tasks.comment":true,"tasks.history":true},custom:false};

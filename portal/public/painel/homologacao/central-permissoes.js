@@ -201,7 +201,7 @@ window.abrirCentralPermissoes = function(p, s) {
  frame.style.cssText = "width:100%;display:block;height:calc(100dvh - 36px);min-height:340px;border:0";
  frame.src = "./matriz-permissoes.html";
  frame.onload = () => frame.contentWindow.iniciarMatriz?.({
-   people, labels, profiles: openCustomProfiles,
+   people, labels, taskLabels, profiles: openCustomProfiles,
    rules: () => abrirRegrasAnteriores(people, structure)
  });
  root.replaceChildren(frame);

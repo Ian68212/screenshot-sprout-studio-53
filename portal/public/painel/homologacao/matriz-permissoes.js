@@ -1,6 +1,6 @@
 "use strict";
 
-window.iniciarMatriz = function ({people, labels, profiles, rules}) {
+window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rules}) {
   const $ = id => document.getElementById(id);
   const node = (tag, text, cls) => {
     const el = document.createElement(tag);
@@ -96,7 +96,7 @@ window.iniciarMatriz = function ({people, labels, profiles, rules}) {
     $("rows").replaceChildren(...list.map(k=>{
       const row = node("tr",undefined,k===focus?"selected":"");
       const check = node("input"); check.type = "checkbox"; check.checked = selected.has(k); check.disabled=locked(k);
-      check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{check.checked?selected.add(k):selected.delete(k);draw();};
+      check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{focus=k;check.checked?selected.add(k):selected.delete(k);draw();};
       const select = node("select"); fill(select,Object.entries(choices)); select.value=level(k); select.disabled=locked(k);
       select.ariaLabel = "Nível de " + title(k); select.onchange=()=>{focus=k;set(k,select.value);draw();};
       for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,"—","—","—",switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
@@ -111,6 +111,21 @@ window.iniciarMatriz = function ({people, labels, profiles, rules}) {
       const el=button(label,()=>{set(focus,v);draw();},level(focus)===v?"chosen":"");el.disabled=locked(focus);$("levels").append(el);
     }
     $("detail").append(node("h3",title(focus)));
+    if(focus==="tarefas"){
+      const parent = level(focus);
+      const available = parent ? parent !== "none" : snapshot.herdados?.tarefas === true;
+      for(const action of snapshot.taskActions || []){
+        const key = "tarefa." + action;
+        const override = level(key);
+        const on = available && (parent === "admin" || (override ? override !== "none" : snapshot.taskDefaults?.[action] === true));
+        const label = taskLabels[action] || action;
+        const toggle = switchFor(key,on,label,()=>{set(key,on ? "none" : "colaborador");draw();});
+        toggle.disabled ||= !available || parent === "admin";
+        const entry = node("div",undefined,"permission");
+        entry.append(node("span",label),toggle);
+        $("detail").append(entry);
+      }
+    }
     if(focus==="central-pedidos")for(const k of snapshot.modulos.filter(k=>k.startsWith("pedidos."))){
       const entry=node("div",undefined,"permission"),parent=level(focus);
       const on=["colaborador","admin"].includes(parent) && (level(k)?level(k)!=="none":parent==="admin"||k==="pedidos.visualizar") && (k!=="pedidos.integracao"||parent==="admin");

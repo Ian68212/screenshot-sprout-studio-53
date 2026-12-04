@@ -1,3 +1,4 @@
+import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
 import { MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel } from "./module-access.js";
 import { Router } from "express";
@@ -173,7 +174,7 @@ router.get("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const herdados=resolve(u,rules);
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{"central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),protegidos:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
@@ -182,7 +183,7 @@ router.put("/niveis/:id", exigir("admin.usuarios"), async(req,res,next)=>{
   const id=Number(req.params.id), levels=req.body?.niveis;
   if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
   const entries=Object.entries(levels);
-  if(!entries.length||entries.some(([k,v])=>!MODULE_KEYS.includes(k)||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||k==="admin.permissoes"||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
   const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});
