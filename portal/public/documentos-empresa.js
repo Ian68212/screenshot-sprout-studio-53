@@ -35,8 +35,24 @@ function folderEditor(f){editor(f?"Renomear pasta":"Nova categoria ou subpasta",
 function docEditor(d){const fields=[["name","Nome","text",d?.name,true],["description","Descrição","textarea",d?.description],["expiry","Validade","date",d?.validity]];if(!d)fields.push(["arquivo","Arquivo (até 25 MB)","file","",true]);editor(d?"Editar documento":"Enviar documento",fields,data=>{if(d)return api("/docs/"+d.id,json("PATCH",Object.fromEntries(data)));if(selected)data.set("folder_id",selected);return api("/docs",{method:"POST",body:data});});}
 function versionEditor(d){editor("Nova versão · "+d.name,[["arquivo","Arquivo","file","",true]],data=>api("/docs/"+d.id+"/versions",{method:"POST",body:data}));}
 function download(d,v){const a=node("a","Baixar");a.href=base+"/docs/"+d.id+"/download"+(v?"?version="+encodeURIComponent(v):"");a.download=d.name;return a;}
-async function preview(d){const b=modal(d.name);b.textContent="Carregando…";const r=await fetch(download(d).href);if(!r.ok)throw Error("Prévia indisponível");const blob=await r.blob();if(!$("modal").open)return;b.replaceChildren();if(["image/png","image/jpeg","image/webp","image/gif","application/pdf"].includes(d.mime)){objectUrl=URL.createObjectURL(new Blob([blob],{type:d.mime}));const n=node(d.mime==="application/pdf"?"iframe":"img");n.src=objectUrl;n.style.maxWidth="100%";if(n.tagName==="IFRAME")n.setAttribute("sandbox","");b.append(n);}else b.append(node("p","Formato sem prévia segura."));b.append(download(d));}
-async function history(d){const b=modal("Histórico · "+d.name);const versions=await api("/docs/"+d.id+"/versions");for(const v of versions){const row=node("div");row.className="doc";row.append(node("span",v.filename+" · "+new Date(v.created_at).toLocaleString("pt-BR")+" · usuário "+v.actor+(String(v.id)===String(d.head)?" · Atual":"")),download(d,v.id));if(write()&&String(v.id)!==String(d.head))row.append(button("Restaurar",async()=>{if(confirm("Restaurar como nova versão?")){await api("/docs/"+d.id+"/versions/"+v.id+"/restore",{method:"POST"});$("modal").close();await load();}}));b.append(row);}}
+async function preview(d,v){
+ const b=modal(d.name);b.textContent="Carregando…";
+ const url=base+"/docs/"+d.id+"/preview"+(v?"?version="+encodeURIComponent(v):"");
+ const mime=d.mime;
+ try{
+  if(!["image/png","image/jpeg","image/webp","image/gif","application/pdf"].includes(mime))throw Error("Formato sem prévia segura.");
+  const r=await fetch(url,{cache:"no-store",headers:{"X-Portal":"1"}});
+  if(!r.ok||r.headers.get("content-type")?.split(";")[0]!==mime)throw Error("Prévia indisponível. Verifique o arquivo ou suas permissões.");
+  if(!$( "modal").open||b.textContent!=="Carregando…")return;
+  if(r.body)await r.body.cancel();
+  b.replaceChildren();
+  const n=node(mime==="application/pdf"?"iframe":"img");
+  n.src=url;n.title=d.name;n.style.maxWidth="100%";
+  if(n.tagName==="IFRAME"){n.style.width="100%";n.style.height="65vh";}else n.onerror=()=>{n.replaceWith(node("p","Não foi possível carregar a imagem."));};
+  b.append(n,download(d,v));
+ }catch(e){if($("modal").open){b.replaceChildren(node("p",e.message),download(d,v));}}
+}
+async function history(d){const b=modal("Histórico · "+d.name);const versions=await api("/docs/"+d.id+"/versions");for(const v of versions){const row=node("div");row.className="doc";row.append(node("span",v.filename+" · "+new Date(v.created_at).toLocaleString("pt-BR")+" · usuário "+v.actor+(String(v.id)===String(d.head)?" · Atual":"")),button("Visualizar",()=>preview({...d,mime:v.mime},v.id)),download(d,v.id));if(write()&&String(v.id)!==String(d.head))row.append(button("Restaurar",async()=>{if(confirm("Restaurar como nova versão?")){await api("/docs/"+d.id+"/versions/"+v.id+"/restore",{method:"POST"});$("modal").close();await load();}}));b.append(row);}}
 async function permissions(){const b=modal("Permissões individuais");for(const u of await api("/permissions")){const row=node("div");row.className="doc";const s=node("select");for(const [v,t] of [["none","Sem acesso"],["read","Leitura"],["write","Edição"]])s.append(new Option(t,v));s.value=u.level||"none";row.append(node("span",u.nome),s,button("Salvar",()=>api("/permissions/"+u.id,json("PUT",{level:s.value}))));b.append(row);}}
 async function trash(path,restore=false){if(!confirm(restore?"Recuperar item?":"Enviar item e conteúdo para a lixeira?"))return;await api(path+(restore?"/restore":""),{method:restore?"POST":"DELETE"});await load();}
 const styles={"CNPJ e Cadastro":["#38aaff","▥"],"Contrato Social":["#b478ff","▤"],"Endereço e Imóveis":["#38e5a2","⌖"],"IPTU e Tributos":["#ff9d36","%"],"Certificados Digitais":["#38aaff","◆"],"Licenças e Autorizações":["#c080ff","⚙"],"Alvarás":["#ffd34c","▣"],"Documentos Contábeis":["#38aaff","▥"],"Outros":["#a9b9cc","•••"]};
