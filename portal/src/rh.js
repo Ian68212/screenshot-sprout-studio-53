@@ -1,4 +1,4 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum } from "./secullum-client.js";
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -518,6 +518,21 @@ router.get("/arquivos/:id", wrap(async (req, res) => {
   res.attachment(arquivo.nome).type(arquivo.mime).send(arquivo.bytes);
 }));
 
+
+router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
+ const {data,grupo,confirmado}=req.body, codigo=limpar(req.body.justificativa), motivo=limpar(req.body.motivo);
+ if(!dataRhValida(data)||!Number.isInteger(grupo)||grupo<1||grupo>5||!codigo||codigo.length>7||!motivo||motivo.length>150||confirmado!==true)throw new ErroRh(400,"Confira os dados e confirme a substituição do grupo.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_justificativas (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, dia DATE NOT NULL, grupo INT NOT NULL, anterior TEXT, codigo VARCHAR(7) NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ const rows=await listarBatidasSecullum(data,data);
+ const anterior=JSON.stringify(rows.filter(b=>Number(b.FuncionarioId)===sid).map(b=>[b["Entrada"+grupo]??null,b["Saida"+grupo]??null]));
+ try{await q("INSERT INTO rp_rh_ponto_justificativas (chave,autor_id,secullum_id,dia,grupo,anterior,codigo,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,grupo,anterior,codigo,motivo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Confira a folha.");throw e;}
+ try{await incluirJustificativaSecullum(f,data,grupo,codigo);}catch(e){await q("UPDATE rp_rh_ponto_justificativas SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Envio não confirmado. Confira a folha antes de repetir.");}
+ await q("UPDATE rp_rh_ponto_justificativas SET estado='enviado' WHERE chave=?",[chave]);
+ res.json({ok:true,estado:"enviado"});
+}));
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
   if (error instanceof multer.MulterError) {
