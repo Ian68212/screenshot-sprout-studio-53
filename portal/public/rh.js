@@ -576,6 +576,20 @@
  const form=d.querySelector("form"),chave=crypto.randomUUID();
  form.onsubmit=async e=>{e.preventDefault();form.querySelector('[type="submit"]').disabled=true;try{const v=new FormData(form);await api("/ponto/justificativa",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),grupo:Number(v.get("grupo")),justificativa:v.get("codigo"),motivo:v.get("motivo"),confirmado:v.has("confirmado"),chave});d.close();await el("read").onclick();msg("Justificativa enviada à Secullum. Confira a folha atualizada.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de repetir.";}};d.showModal();
  });
+
+ const abrirConsultaPonto=async(titulo,rota,chave,campos)=>{
+ try{
+ const result=await api(rota);
+ if(!area.isConnected)return;
+ const dados=result[chave];if(!Array.isArray(dados))throw new Error("Resposta inesperada.");
+ const d=document.createElement("dialog");d.className="rh-ponto-history";
+ const valor=(obj,k)=>{const key=Object.keys(obj||{}).find(x=>x.toLowerCase()===k.toLowerCase());const v=key?obj[key]:null;return v==null?"—":typeof v==="object"?JSON.stringify(v):String(v);};
+ d.innerHTML='<h3>'+escape(titulo)+'</h3><p>Consulta oficial Secullum — somente leitura</p><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+campos.map(c=>'<th>'+escape(c[1])+'</th>').join("")+'</tr></thead><tbody>'+dados.map(a=>'<tr>'+campos.map(c=>'<td>'+escape(valor(a,c[0]))+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(!dados.length?'<p>Nenhum registro encontrado.</p>':'')+'<button type="button" class="rh-primary">Fechar</button>';
+ area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();
+ }catch(e){msg(e.message);}
+ };
+ add("Afastamentos",()=>abrirConsultaPonto("Afastamentos — "+folha.nome,"/ponto/afastamentos?"+new URLSearchParams({funcionario:params.get("funcionario"),inicio:params.get("inicio"),fim:params.get("fim")}),"afastamentos",[["inicio","Início"],["fim","Fim"],["motivo","Motivo"],["justificativaNome","Justificativa"]]));
+ add("Horários cadastrados",()=>abrirConsultaPonto("Horários cadastrados","/ponto/horarios","horarios",[["numero","Número"],["descricao","Descrição"],["nome","Nome"]]));
  add("Histórico de ajustes",async()=>{
  try{
  const result=await api("/ponto/historico?"+new URLSearchParams({funcionario:params.get("funcionario")}));
