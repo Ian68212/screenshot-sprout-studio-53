@@ -559,6 +559,17 @@
  const form=dialog.querySelector("form"), chave=crypto.randomUUID();
  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
  });
+
+ add("Histórico de ajustes",async()=>{
+ try{
+ const result=await api("/ponto/historico?"+new URLSearchParams({funcionario:params.get("funcionario")}));
+ if(!area.isConnected)return;
+ const d=document.createElement("dialog");d.className="rh-ponto-history";
+ const cols=[["dia","Data"],["coluna","Marcação"],["anterior","Anterior"],["hora","Novo horário"],["motivo","Motivo"],["responsavel","Responsável"],["estado","Situação"],["criado_em","Registro"]];
+ d.innerHTML='<h3>Histórico de ajustes — '+escape(folha.nome)+'</h3><p>Últimos 200 ajustes registrados no portal.</p><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+cols.map(c=>'<th>'+escape(c[1])+'</th>').join("")+'</tr></thead><tbody>'+result.ajustes.map(a=>'<tr>'+cols.map(c=>'<td>'+escape(a[c[0]]??"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(!result.ajustes.length?'<p>Nenhum ajuste registrado.</p>':'')+'<button type="button" class="rh-primary">Fechar</button>';
+ area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();
+ }catch(e){msg(e.message);}
+ });
  el("result").prepend(tools);
  }msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};
       if(!painelRh) el("read").click();
