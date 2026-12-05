@@ -525,33 +525,30 @@ let schemaProtocolos;
 function initProtocolos(){
  return schemaProtocolos??=q("CREATE TABLE IF NOT EXISTS rp_rh_atestado_protocolo (chave CHAR(36) PRIMARY KEY, pedido_id BIGINT UNSIGNED NOT NULL, autor_id INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(pedido_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{schemaProtocolos=null;throw e;});
 }
-const medico=codigo=>/^atest/i.test(codigo);
-const pedidosAtestado=` FROM rp_rh_pedidos p JOIN rp_rh_ponto_vinculos v ON v.usuario_id=p.usuario_id
- WHERE v.secullum_id=? AND p.assunto='atestado' AND p.status='validado' AND p.excluido_em IS NULL
- AND ? BETWEEN p.data_inicio AND COALESCE(p.data_fim,p.data_inicio)
- AND EXISTS(SELECT 1 FROM rp_rh_eventos e JOIN rp_rh_arquivos a ON a.evento_id=e.id WHERE e.pedido_id=p.id)`;
-async function vincularAtestado(exec,sid,dia,pedido,chave,autor){
- const [permitido]=await exec("SELECT p.id"+pedidosAtestado+" AND p.id=? FOR UPDATE",[sid,dia,pedido]);
- if(!permitido)throw new ErroRh(409,"Selecione um atestado validado do colaborador que cubra esta data. Confira também o vínculo com a Secullum.");
+const pedidosParaPonto=` FROM rp_rh_pedidos p JOIN rp_rh_ponto_vinculos v ON v.usuario_id=p.usuario_id
+ WHERE v.secullum_id=? AND p.excluido_em IS NULL`;
+async function vincularProtocolo(exec,sid,pedido,chave,autor){
+ const [permitido]=await exec("SELECT p.id"+pedidosParaPonto+" AND p.id=? FOR UPDATE",[sid,pedido]);
+ if(!permitido)throw new ErroRh(409,"Selecione um protocolo ativo do colaborador vinculado à Secullum.");
  await exec("INSERT INTO rp_rh_atestado_protocolo(chave,pedido_id,autor_id) VALUES (?,?,?)",[chave,pedido,autor]);
 }
-router.get("/ponto/protocolos-atestado",exigirEquipe,wrap(async(req,res)=>{
+router.get(["/ponto/protocolos","/ponto/protocolos-atestado"],exigirEquipe,wrap(async(req,res)=>{
  const sid=identificador(req.query.funcionario),dia=req.query.dia;
  if(!dataRhValida(dia))throw new ErroRh(400,"Data inválida.");
  await initPonto();
- const rows=await q("SELECT p.id"+pedidosAtestado+" ORDER BY p.id DESC",[sid,dia]);
- res.json({itens:rows.map(r=>({id:r.id,protocolo:protocolo(r.id)}))});
+ const rows=await q("SELECT p.id,p.assunto,p.status"+pedidosParaPonto+" ORDER BY p.id DESC",[sid]);
+ res.json({itens:rows.map(r=>({id:r.id,protocolo:protocolo(r.id),assunto:assuntosRh[r.assunto],status:estadosRh[r.status]}))});
 }));
-router.post("/ponto/vincular-atestado",exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
+router.post(["/ponto/vincular-justificativa","/ponto/vincular-atestado"],exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
  const {dia,grupo,codigo}=req.body,sid=identificador(req.body.funcionario),pedido=identificador(req.body.pedido);
- if(!dataRhValida(dia)||!Number.isInteger(grupo)||grupo<1||grupo>5||!medico(codigo))throw new ErroRh(400,"Selecione um lançamento de atestado.");
+ if(!dataRhValida(dia)||!Number.isInteger(grupo)||grupo<1||grupo>5||(typeof codigo!=="string"||!codigo.trim()||codigo.length>7))throw new ErroRh(400,"Selecione uma justificativa.");
  const row=(await listarBatidasSecullum(dia,dia)).find(b=>Number(b.FuncionarioId)===sid);
  if(!row||![row["Entrada"+grupo],row["Saida"+grupo]].includes(codigo))throw new ErroRh(409,"O ponto mudou. Consulte novamente.");
  await initProtocolos();
  await transaction(async exec=>{
    const [j]=await exec("SELECT chave,codigo,estado FROM rp_rh_ponto_justificativas WHERE secullum_id=? AND dia=? AND grupo=? ORDER BY criado_em DESC,chave DESC LIMIT 1 FOR UPDATE",[sid,dia,grupo]);
    if(!j||j.codigo!==codigo||j.estado!=="enviado")throw new ErroRh(409,"Não há lançamento confirmado pelo portal para este par.");
-   try{await vincularAtestado(exec,sid,dia,pedido,j.chave,req.usuario.id);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Este lançamento já tem protocolo.");throw e;}
+   try{await vincularProtocolo(exec,sid,pedido,j.chave,req.usuario.id);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Este lançamento já tem protocolo.");throw e;}
  });
  res.json({ok:true});
 }));
@@ -563,6 +560,36 @@ async function protocolosDaGrade(sid,inicio,fim){
  WHERE j.secullum_id=? AND j.dia BETWEEN ? AND ? AND j.estado='enviado' AND p.excluido_em IS NULL
  AND NOT EXISTS(SELECT 1 FROM rp_rh_ponto_justificativas n WHERE n.secullum_id=j.secullum_id AND n.dia=j.dia AND n.grupo=j.grupo AND (n.criado_em,n.chave)>(j.criado_em,j.chave))`,[sid,inicio,fim]);}
  catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e;}
+}
+async function registrarOperacaoPonto(req,sid,chave,sql,params){
+ const pedido=req.body.pedido==null?null:identificador(req.body.pedido);
+ if(!pedido)return q(sql,params);
+ await initProtocolos();
+ await transaction(async exec=>{
+   await exec(sql,params);
+   await vincularProtocolo(exec,sid,pedido,chave,req.usuario.id);
+ });
+}
+async function protocolosHorarios(sid,inicio,fim){
+ const consultas=[
+   ["rp_rh_ponto_ajustes","DATE_FORMAT(j.dia,'%Y-%m-%d')","j.coluna","j.dia BETWEEN ? AND ?"],
+   ["rp_rh_ponto_trocas","LEFT(j.destino,10)","SUBSTRING(j.destino,12)","LEFT(j.destino,10) BETWEEN ? AND ?"]
+ ];
+ const registros=[];
+ for(const [tabela,dia,coluna,filtro] of consultas){
+   try{
+     const rows=await q(`SELECT ${dia} dia,${coluna} coluna,j.hora codigo,p.id,j.criado_em,j.chave
+       FROM ${tabela} j LEFT JOIN rp_rh_atestado_protocolo l ON l.chave=j.chave
+       LEFT JOIN rp_rh_ponto_vinculos v ON v.secullum_id=j.secullum_id
+       LEFT JOIN rp_rh_pedidos p ON p.id=l.pedido_id AND p.usuario_id=v.usuario_id AND p.excluido_em IS NULL
+       WHERE j.secullum_id=? AND ${filtro} AND j.estado='confirmado'`,[sid,inicio,fim]);
+     registros.push(...rows);
+   }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+ }
+ const recentes=new Map();
+ registros.sort((a,b)=>new Date(a.criado_em)-new Date(b.criado_em)||a.chave.localeCompare(b.chave));
+ for(const r of registros)recentes.set(r.dia+"/"+r.coluna,r);
+ return [...recentes.values()].filter(r=>r.id).map(({dia,coluna,codigo,id})=>({dia,coluna,codigo,id}));
 }
 router.get("/ponto/justificativas", exigirEquipe, wrap(async(req,res)=>res.json({justificativas:await listarJustificativasSecullum()})));
 router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
@@ -576,11 +603,10 @@ router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","
  const rows=await listarBatidasSecullum(data,data);
  const anterior=JSON.stringify(rows.filter(b=>Number(b.FuncionarioId)===sid).map(b=>[b["Entrada"+grupo]??null,b["Saida"+grupo]??null]));
  const pedido=req.body.pedido==null?null:identificador(req.body.pedido);
- if(pedido && !medico(codigo))throw new ErroRh(400,"Vínculo disponível para atestados.");
  if(pedido)await initProtocolos();
  try{await transaction(async exec=>{
    await exec("INSERT INTO rp_rh_ponto_justificativas (chave,autor_id,secullum_id,dia,grupo,anterior,codigo,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,grupo,anterior,codigo,motivo,"pendente"]);
-   if(pedido)await vincularAtestado(exec,sid,data,pedido,chave,req.usuario.id);
+   if(pedido)await vincularProtocolo(exec,sid,pedido,chave,req.usuario.id);
  });}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Confira a folha.");throw e;}
  try{await incluirJustificativaSecullum(f,data,grupo,codigo);}catch(e){await q("UPDATE rp_rh_ponto_justificativas SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Envio não confirmado. Confira a folha antes de repetir.");}
  await q("UPDATE rp_rh_ponto_justificativas SET estado='enviado' WHERE chave=?",[chave]);
@@ -670,7 +696,7 @@ router.get("/ponto/folha",wrap(async(req,res)=>{
    ajusteManual ? null : calcularSecullum(f,inicio,fim)
  ]);
  const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null])));
- if(ajusteManual)return res.json({nome:f.Nome,batidas:marcacoes,protocolos:await protocolosDaGrade(sid,inicio,fim),editaveis:await manuaisConfirmadas(f,inicio,fim,marcacoes)});
+ if(ajusteManual)return res.json({nome:f.Nome,batidas:marcacoes,protocolos:[...await protocolosDaGrade(sid,inicio,fim),...await protocolosHorarios(sid,inicio,fim)],editaveis:await manuaisConfirmadas(f,inicio,fim,marcacoes)});
 
  res.json({nome:f.Nome,numeroFolha:f.NumeroFolha??null, ...(req.query.visao==="equipe" ? {relatorio:relatorioOficial(calculos)} : {}),batidas:marcacoes,totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]})),calculosDiarios:(Array.isArray(calculos.Linhas)?calculos.Linhas:[]).filter(l=>typeof l.Key==="string"&&l.Key.slice(0,10)>=inicio&&l.Key.slice(0,10)<=fim&&Array.isArray(l.Value)).map(l=>({data:l.Key.slice(0,10),valores:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:l.Value[i]??null}))}))});
 }));
@@ -690,7 +716,7 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  if([anterior,diaAtual?.[par]].some(v=>horarioPonto(v)&&!/^\d{2}:\d{2}(:\d{2})?$/.test(horarioPonto(v))))throw new ErroRh(409,"O período contém uma justificativa. Consulte a folha.");
  if(req.body.anterior!==undefined && horarioPonto(anterior)!==horarioPonto(req.body.anterior))throw new ErroRh(409,"A marcação mudou. Consulte novamente.");
  if(horarioPonto(anterior) && !(await manuaisConfirmadas(f,data,data,[diaAtual])).includes(data+"/"+coluna))throw new ErroRh(409,"Marcação protegida. O horário registrado será preservado.");
- try {await q("INSERT INTO rp_rh_ponto_ajustes (chave,autor_id,secullum_id,dia,coluna,anterior,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,coluna,anterior,hora,motivo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Consulte a folha antes de repetir.");throw e;}
+ try {await registrarOperacaoPonto(req,sid,chave,"INSERT INTO rp_rh_ponto_ajustes (chave,autor_id,secullum_id,dia,coluna,anterior,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,coluna,anterior,hora,motivo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Consulte a folha antes de repetir.");throw e;}
  try {await incluirBatidaManualSecullum(f,data,coluna,hora,motivo);}
  catch(e){await q("UPDATE rp_rh_ponto_ajustes SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Gravação não confirmada. Confira a folha antes de repetir.");}
  await q("UPDATE rp_rh_ponto_ajustes SET estado='enviado' WHERE chave=?",[chave]);
@@ -715,7 +741,7 @@ router.post("/ponto/remanejar",exigirEquipe,requireAction("rh.gerenciar","editar
  const rows=await ler(),origem=horarioPonto(linha(rows,dia)[coluna]),alvo=linha(rows,diaDestino);
  if(!/^\d{2}:\d{2}(:\d{2})?$/.test(origem)||origem!==anterior||horarioPonto(alvo[destino])||(!mesmoDia&&colunasPonto.some(k=>horarioPonto(alvo[k])===origem)))throw new ErroRh(409,"Confira a origem e escolha um destino livre.");
  await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_trocas (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, origem VARCHAR(40), destino VARCHAR(40), hora VARCHAR(10), motivo VARCHAR(150), estado VARCHAR(24), criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
- try{await q("INSERT INTO rp_rh_ponto_trocas (chave,autor_id,secullum_id,origem,destino,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,'pendente')",[chave,req.usuario.id,sid,dia+" "+coluna,diaDestino+" "+destino,origem,motivo]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada.");throw e;}
+ try{await registrarOperacaoPonto(req,sid,chave,"INSERT INTO rp_rh_ponto_trocas (chave,autor_id,secullum_id,origem,destino,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,'pendente')",[chave,req.usuario.id,sid,dia+" "+coluna,diaDestino+" "+destino,origem,motivo]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada.");throw e;}
  let ok=false;
  try{
    await moverMarcacao(f,dia,coluna,diaDestino,destino);

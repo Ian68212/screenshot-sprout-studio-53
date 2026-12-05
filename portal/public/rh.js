@@ -679,26 +679,25 @@
      confirmar.append(aceite,"Aplicar à Entrada "+grupo+" e à Saída "+grupo+". Marcações manuais ou pré-assinaladas desse par podem ser substituídas.");
      form.querySelector("footer").before(confirmar);
      const justificando=()=>a.value.startsWith("just:");
-     const existente=/^atest/i.test(valor);
-     if(existente)a.add(new Option("Vincular protocolo ao atestado","vincular"));
+     const existente=Boolean(valor) && !horario;
+     if(existente)a.add(new Option("Vincular protocolo à justificativa","vincular"));
      const campoPedido=document.createElement("label"),pedido=document.createElement("select");
-     campoPedido.append("Deseja vincular o atestado médico a um protocolo?",pedido);
+     campoPedido.append("Deseja vincular a um protocolo?",pedido);
      form.querySelector("label[data-hour]").before(campoPedido);
      const opcoesPedido=async()=>{
        pedido.replaceChildren(new Option(existente?"Selecione um protocolo":"Sem vínculo",""));
        try{
-         const r=await api("/ponto/protocolos-atestado?"+new URLSearchParams({funcionario:params.get("funcionario"),dia}));
-         for(const item of r.itens)pedido.add(new Option(item.protocolo+" · Validado",item.id));
-         if(!r.itens.length){const vazio=new Option("Nenhum protocolo validado para este colaborador e data","");vazio.disabled=true;pedido.add(vazio);};
+         const r=await api("/ponto/protocolos?"+new URLSearchParams({funcionario:params.get("funcionario"),dia}));
+         for(const item of r.itens)pedido.add(new Option([item.protocolo,item.assunto,item.status].filter(Boolean).join(" · "),item.id));
+         if(!r.itens.length){const vazio=new Option("Nenhum protocolo disponível para este colaborador","");vazio.disabled=true;pedido.add(vazio);};
        }catch{form.querySelector("[role=status]").textContent="Não foi possível consultar os protocolos.";}
      };
      const update=()=>{
        const editar=a.value==="editar", justificar=justificando();
        d.querySelector("[data-hour]").hidden=!editar;
        d.querySelector("[data-target]").hidden=a.value!=="mover";
-       const medico=existente || /^just:atest/i.test(a.value);
-       campoPedido.hidden=!medico;pedido.required=existente;
-       if(medico && !pedido.options.length)opcoesPedido();
+       pedido.required=existente;
+       if(!pedido.options.length)opcoesPedido();
        form.elements.motivo.closest("label").hidden=existente;form.elements.motivo.required=!existente;
        h.required=editar;confirmar.hidden=!justificar;aceite.required=justificar;aceite.checked=false;
        form.querySelector("[type=submit]").textContent=existente?"Vincular protocolo":justificar?"Aplicar justificativa":"Confirmar ajuste";
@@ -708,12 +707,12 @@
      const chave=crypto.randomUUID();
      form.onsubmit=async e=>{
        e.preventDefault();const mover=a.value==="mover",[diaDestino,destino]=dest.value.split("/");
-       const payload={funcionario:Number(params.get("funcionario")),coluna:k,chave,anterior:valor,motivo:form.elements.motivo.value};
+       const payload={pedido:pedido.value?Number(pedido.value):null,funcionario:Number(params.get("funcionario")),coluna:k,chave,anterior:valor,motivo:form.elements.motivo.value};
        form.querySelector("[type=submit]").disabled=true;
        try{
          if(existente){
-           await api("/ponto/vincular-atestado",{funcionario:payload.funcionario,dia,grupo,codigo:valor,pedido:Number(pedido.value)});
-           d.close();await el("read").onclick();msg("Protocolo vinculado ao atestado.");return;
+           await api("/ponto/vincular-justificativa",{funcionario:payload.funcionario,dia,grupo,codigo:valor,pedido:Number(pedido.value)});
+           d.close();await el("read").onclick();msg("Protocolo vinculado à justificativa.");return;
          }
          if(justificando()){
            await api("/ponto/justificativa",{funcionario:payload.funcionario,data:dia,grupo,justificativa:a.value.slice(5),pedido:!campoPedido.hidden && pedido.value?Number(pedido.value):null,motivo:payload.motivo,confirmado:aceite.checked,chave});
@@ -782,17 +781,23 @@
      row.insertCell().textContent=date(dia);
      for(const k of keys.slice(1)){
        const cell=row.insertCell(),valor=String(linhas.get(dia)?.[k]??"").trim(),manual=folha.editaveis?.includes(dia+"/"+k);
-       if(/^atest/i.test(valor)){
+       if(valor && !/^\d{2}:\d{2}(:\d{2})?$/.test(valor)){
          const vinculo=folha.protocolos?.find(p=>p.dia===dia && Number(p.grupo)===Number(k.slice(-1)) && p.codigo===valor);
          if(vinculo || data.acoes.editar){
            const btn=document.createElement("button");btn.type="button";btn.className="rh-slot";
            btn.textContent=vinculo?valor+" · RH-"+String(vinculo.id).padStart(4,"0"):valor;
-           btn.title=vinculo?"Abrir protocolo e visualizar o anexo":"Vincular protocolo ao atestado já lançado";
+           btn.title=vinculo?"Abrir protocolo e visualizar o anexo":"Vincular protocolo à justificativa já lançado";
            btn.onclick=()=>{if(vinculo){trocarVisao("equipe");abrirPedido(vinculo.id);}else abrirCelula(dia,k,valor,false);};
            cell.append(btn);continue;
          }
        }
-       if(!data.acoes.editar || (valor&&!/^\d{2}:\d{2}(:\d{2})?$/.test(valor))){cell.textContent=valor||"—";continue;}
+       const associado=folha.protocolos?.find(p=>p.dia===dia && p.coluna===k && p.codigo===valor);
+       if(associado){
+         const link=document.createElement("button");link.type="button";link.className="rh-slot";
+         link.textContent="RH-"+String(associado.id).padStart(4,"0");
+         link.onclick=()=>{trocarVisao("equipe");abrirPedido(associado.id);};cell.append(link);
+       }
+       if(!data.acoes.editar || (valor&&!/^\d{2}:\d{2}(:\d{2})?$/.test(valor))){cell.append(document.createTextNode(valor||"—"));continue;}
        const button=document.createElement("button");
        button.type="button";button.className=valor?"rh-slot":"rh-slot livre";button.textContent=valor||"+";
        button.title=(valor?(manual?"Editar ou remanejar":"Remanejar horário protegido"):"Incluir horário")+" · "+titulo(k)+" · "+date(dia);
