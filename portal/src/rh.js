@@ -599,8 +599,15 @@ router.get("/ponto/folha",wrap(async(req,res)=>{
  if(typeof inicio!=="string"||typeof fim!=="string"||!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>31)throw new ErroRh(400,"Período inválido.");
  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
- const [batidas,calculos]=await Promise.all([listarBatidasSecullum(inicio,fim),calcularSecullum(f,inicio,fim)]);
- res.json({nome:f.Nome,numeroFolha:f.NumeroFolha??null, ...(req.query.visao==="equipe" ? {relatorio:relatorioOficial(calculos)} : {}),batidas:batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null]))),totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]})),calculosDiarios:(Array.isArray(calculos.Linhas)?calculos.Linhas:[]).filter(l=>typeof l.Key==="string"&&l.Key.slice(0,10)>=inicio&&l.Key.slice(0,10)<=fim&&Array.isArray(l.Value)).map(l=>({data:l.Key.slice(0,10),valores:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:l.Value[i]??null}))}))});
+ const ajusteManual=req.query.visao==="equipe" && req.query.consulta==="marcacoes";
+ const [batidas,calculos]=await Promise.all([
+   listarBatidasSecullum(inicio,fim),
+   ajusteManual ? null : calcularSecullum(f,inicio,fim)
+ ]);
+ const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null])));
+ if(ajusteManual)return res.json({nome:f.Nome,batidas:marcacoes});
+
+ res.json({nome:f.Nome,numeroFolha:f.NumeroFolha??null, ...(req.query.visao==="equipe" ? {relatorio:relatorioOficial(calculos)} : {}),batidas:marcacoes,totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]})),calculosDiarios:(Array.isArray(calculos.Linhas)?calculos.Linhas:[]).filter(l=>typeof l.Key==="string"&&l.Key.slice(0,10)>=inicio&&l.Key.slice(0,10)<=fim&&Array.isArray(l.Value)).map(l=>({data:l.Key.slice(0,10),valores:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:l.Value[i]??null}))}))});
 }));
 
 

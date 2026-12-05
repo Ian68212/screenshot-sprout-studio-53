@@ -561,7 +561,7 @@
       const imprimir=()=>{if(!folha)return;const w=window.open("","_blank");if(!w){$("msg").textContent="Permita a abertura da janela de impressão.";return;}w.opener=null;w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Folha de ponto</title><style>body{font:12px Arial}td,th{border:1px solid #aaa;padding:5px}table{border-collapse:collapse}@page{size:landscape}</style><h1>Folha de ponto — '+escape(folha.nome)+'</h1><p>'+escape(periodo)+'</p><table><thead><tr>'+["Data",...keys,"Status"].map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+filtered().map(r=>'<tr>'+[r.b.Data,...keys.map(k=>r.b[k]),r.status].map(v=>'<td>'+escape(v||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table>'+summary()+'</html>');w.document.close();w.print();};$("pdf").onclick=imprimir;$("print").onclick=imprimir;
       await $("consultar").onclick();
     }
-    async function abrirFolha(gestaoVinculos = false){
+    async function abrirFolha(gestaoVinculos = false, ajusteManual = false){
       if(!painelRh)return abrirFolhaIndividual();
       const panel=document.createElement("section");
       panel.className="rh-workspace";
@@ -633,9 +633,21 @@
             finally{salvando=false;atualizar();}
           };
         }
-        el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>';if(painelRh){
+        el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value,...(ajusteManual?{consulta:"marcacoes"}:{})}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(ajusteManual?'':'<h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>');if(painelRh){
  const tools=document.createElement("div");tools.style.cssText="display:flex;gap:10px;flex-wrap:wrap;padding:12px 0";
  const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="rh-primary";b.textContent=label;b.onclick=fn;tools.append(b);};
+ if(data.acoes.editar)add("Incluir / ajustar marcação manual",()=>{
+ const dialog=document.createElement("dialog");
+ dialog.innerHTML='<form method="dialog"><h3>Ajuste manual de ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Marcação <select name="coluna">'+keys.slice(1).map(k=>'<option>'+escape(k)+'</option>').join("")+'</select></label><label>Horário <input name="hora" type="time" required></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><p>Marcações originais não podem ser sobrescritas por esta operação.</p><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar na Secullum</button></form>';
+ area.append(dialog);dialog.addEventListener("close",()=>dialog.remove());dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+ const form=dialog.querySelector("form"), chave=crypto.randomUUID();
+ form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
+ });
+ if(ajusteManual){
+   el("result").prepend(tools);
+   msg(data.acoes.editar?"Marcações consultadas.":"Seu perfil permite apenas consultar as marcações.");
+   return;
+ }
  const hasTime=v=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(String(v??"").trim());
  const incomplete=folha.batidas.map((b,i)=>({b,i})).filter(({b})=>keys.slice(1).filter(k=>hasTime(b[k])).length%2===1);
  const rows=Array.from(el("result").querySelectorAll(".rh-table-wrap:first-of-type tbody tr"));
@@ -649,13 +661,7 @@
 
  if(data.acoes.editar) add("Extrato do Período — colaborador",()=>{const d=document.createElement("dialog");d.className="rh-ponto-history";d.innerHTML=extratoPeriodoHTML([folha])+'<button type="button">Fechar</button>';area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();});
  add("Extrato do Período — equipe",async()=>{try{const result=await api("/ponto/consolidado?"+new URLSearchParams({inicio:params.get("inicio"),fim:params.get("fim")}));if(!area.isConnected)return;const d=document.createElement("dialog");d.className="rh-ponto-history";d.style.maxWidth="95vw";d.innerHTML=extratoPeriodoHTML(result.individuais)+'<button type="button">Fechar</button>';area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();}catch(e){msg(e.message);}});
- add("Incluir / ajustar marcação manual",()=>{
- const dialog=document.createElement("dialog");
- dialog.innerHTML='<form method="dialog"><h3>Ajuste manual de ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Marcação <select name="coluna">'+keys.slice(1).map(k=>'<option>'+escape(k)+'</option>').join("")+'</select></label><label>Horário <input name="hora" type="time" required></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><p>Marcações originais não podem ser sobrescritas por esta operação.</p><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar na Secullum</button></form>';
- area.append(dialog);dialog.addEventListener("close",()=>dialog.remove());dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
- const form=dialog.querySelector("form"), chave=crypto.randomUUID();
- form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
- });
+
 
 
  if(data.acoes.editar) add("Justificar ponto",async()=>{
@@ -966,7 +972,7 @@
         voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral da folha de ponto";
         root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true,"folha");};
         if(acao==="Solicitações"){montarFiltros();carregarLista();return;}
-        await abrirFolha(acao === "Equipe");
+        await abrirFolha(acao === "Equipe", acao === "Incluir / ajustar marcação manual");
         const seletor=root.querySelector("[data-ponto-f]");
         if(!seletor)return;
         if(id && [...seletor.options].some(o=>o.value===String(id)))seletor.value=String(id);
