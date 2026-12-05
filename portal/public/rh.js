@@ -940,16 +940,18 @@
       const frame=document.createElement("iframe");
       frame.title="Painel do RH · Gestão de Ponto e Jornada";
       frame.src="/colaborador/rh-gestao.html";
-      frame.style.cssText="width:100%;height:calc(100dvh - 76px);min-height:520px;border:0;border-radius:10px;display:block";
-      const retornar = document.createElement("button");
-      retornar.type = "button";
-      retornar.className = "rh-primary";
-      retornar.textContent = "← Painel do RH";
-      retornar.onclick = () => {
-        window.removeEventListener("message", navigate);
-        window.renderRh(target, true);
-      };
-      root.replaceChildren(retornar, frame);
+      frame.style.cssText="width:100%;height:0;border:0;border-radius:10px;display:block";
+      root.replaceChildren(frame);
+      let frameObserver;
+      frame.addEventListener("load",()=>{
+        frameObserver?.disconnect();
+        const doc=frame.contentDocument;
+        if(!doc?.body)return;
+        const resize=()=>{if(!frame.isConnected){frameObserver?.disconnect();return;}frame.style.height=Math.ceil(doc.body.getBoundingClientRect().height)+"px";};
+        frameObserver=new ResizeObserver(resize);
+        frameObserver.observe(doc.body);
+        resize();
+      });
       atualizarPainelAberto=null;
       const navigate=async event=>{
         if(!root.isConnected){window.removeEventListener("message",navigate);return;}
@@ -958,6 +960,7 @@
         const permitidas=["Solicitações","Equipe","Folha de ponto","Incluir / ajustar marcação manual","Auditoria do ponto","Banco de horas e cálculos","Jornada individual","Escalas e vigências","Fechamento mensal","Afastamentos","Cadastrar afastamento"];
         if(!permitidas.includes(acao))return;
         window.removeEventListener("message",navigate);
+        frameObserver?.disconnect();
         head();
         const voltar=document.createElement("button");
         voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral da folha de ponto";
