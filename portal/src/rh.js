@@ -794,6 +794,34 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes){
   }
   return {individuais,limiteAtingido,consolidado:individuais.some(i=>i.calculoDisponivel===false)?[]:somarDuracoes(individuais)};
 }
+
+router.get("/ponto/relatorio-contabilidade", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
+ const {inicio,fim}=req.query;
+ if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)throw new ErroRh(400,"Período inválido.");
+ const {individuais}=await calcularEquipe(inicio,fim,false);
+ const campos=["NORMAIS","DSR","CARGA","EX50%","EX60%","EX80%","EX100%","EX150%","FALTAS.D","ATRAS."];
+ const norm=v=>String(v??"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+ const linhas=individuais.map(r=>[r.numeroFolha??"—",r.nome,...campos.map(k=>{const i=r.colunas.findIndex(c=>norm(c)===norm(k));return i<0?"—":String(r.totais[i]??"");})]);
+ const totais=campos.map((k,i)=>{const vs=linhas.map(l=>l[i+2]).filter(v=>v!=="");if(!vs.length)return "";if(k==="FALTAS.D"){if(!vs.every(v=>/^\d+(?:[.,]\d+)?$/.test(v)))return "—";return vs.reduce((a,v)=>a+Number(v.replace(",",".")),0).toFixed(2).replace(".",",");}if(!vs.every(v=>/^-?\d+:[0-5]\d$/.test(v)))return "—";const n=vs.reduce((a,v)=>{const [h,m]=v.replace("-","").split(":").map(Number);return a+(v.startsWith("-")?-1:1)*(h*60+m);},0);return (n<0?"-":"")+Math.floor(Math.abs(n)/60)+":"+String(Math.abs(n)%60).padStart(2,"0");});
+ const {PDFDocument,StandardFonts,rgb}=await import("pdf-lib");
+ const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+ const widths=[94,220,58,48,55,49,49,49,49,49,55,49], x0=18;
+ const br=v=>v.split("-").reverse().join("/");
+ const pages=Math.max(1,Math.ceil(linhas.length/23));
+ for(let p=0;p<pages;p++){
+ const page=pdf.addPage([860,595]);
+ const draw=(v,x,y,size=9,f=font)=>{let t=String(v??"").replace(/[^\x20-\x7e\xa0-\xff—]/g,"?");page.drawText(t,{x,y,size,font:f,color:rgb(0,0,0)});};
+ const center=(v,y,size,f)=>draw(v,(860-f.widthOfTextAtSize(v,size))/2,y,size,f);
+ center("EXTRATO DO PERÍODO",565,14,bold);center("Período: "+br(inicio)+" até "+br(fim)+".",547,10,font);center("Rodrinoxpro | Dados Secullum RH",533,9,font);
+ const row=(vals,y,f=font)=>{let x=x0;vals.forEach((v,i)=>{let t=String(v??"").replace(/[^\x20-\x7e\xa0-\xff—]/g,"?");let size=9;while(size>5&&f.widthOfTextAtSize(t,size)>widths[i]-5)size-=.25;draw(t,x,y,size,f);x+=widths[i];});};
+ row(["Nº FOLHA","NOME",...campos],508,bold);page.drawLine({start:{x:18,y:503},end:{x:842,y:503},thickness:.5});
+ linhas.slice(p*23,p*23+23).forEach((l,i)=>row(l,486-i*18));
+ if(p===pages-1)row(["","TOTAIS",...totais],486-linhas.slice(p*23,p*23+23).length*18-8,bold);
+ draw("— Campo indisponível na consulta; não equivale a zero.",18,35,8);draw("Emitido em "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}),590,35,8);draw("PÁGINA "+(p+1)+" DE "+pages,735,20,8);
+ }
+ res.set({"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="extrato-contabilidade-'+inicio+'-'+fim+'.pdf"',"Cache-Control":"no-store"}).send(Buffer.from(await pdf.save()));
+}));
+
 router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
   const {inicio,fim}=req.query;
   if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
