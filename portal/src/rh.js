@@ -558,18 +558,6 @@ router.post("/ponto/afastamentos", exigirEquipe, requireAction("rh.gerenciar","e
  res.json({ok:true,estado:"enviado"});
 }));
 router.get("/ponto/horarios", exigirEquipe, wrap(async(req,res)=>res.json({horarios:await listarHorariosSecullum()})));
-router.use((error, req, res, _next) => {
-  if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
-  if (error instanceof multer.MulterError) {
-    const grande = error.code === "LIMIT_FILE_SIZE";
-    return res.status(grande ? 413 : 400).json({ erro: grande ? "O arquivo deve ter até 5 MB." : "Confira os campos e envie apenas um arquivo." });
-  }
-  // Campos e anexos do RH nunca devem aparecer nos logs de erro.
-  console.error("[rh] falha na operação", { method: req.method, code: error?.code || "INTERNO" });
-  res.status(500).json({ erro: "Não foi possível concluir a operação do RH. Tente novamente." });
-});
-
-
 // Secullum: explicit links, deny by default, authenticated RH routes.
 let pontoSchema;
 function initPonto(){
@@ -641,4 +629,44 @@ router.get("/ponto/historico", exigirEquipe, wrap(async(req,res)=>{
  const ajustes=await q("SELECT a.dia,a.coluna,a.anterior,a.hora,a.motivo,a.estado,a.criado_em,u.nome AS responsavel FROM rp_rh_ponto_ajustes a LEFT JOIN usuarios u ON u.id=a.autor_id WHERE a.secullum_id=? ORDER BY a.criado_em DESC LIMIT 200",[sid]);
  res.json({ajustes});
 }));
+router.get("/ponto/auditoria", exigirEquipe, wrap(async (req, res) => {
+  const sid = identificador(req.query.funcionario);
+  const { inicio, fim } = req.query;
+  if (!dataRhValida(inicio) || !dataRhValida(fim) || fim < inicio ||
+      Date.parse(fim) - Date.parse(inicio) > 31 * 86400000) {
+    throw new ErroRh(400, "Selecione até 32 dias de operações.");
+  }
+  const fontes = [
+    ["rp_rh_ponto_ajustes", "Ajuste", "a.coluna", "a.anterior", "a.hora"],
+    ["rp_rh_ponto_justificativas", "Justificativa", "CONCAT('Grupo ', a.grupo)", "a.anterior", "a.codigo"],
+    ["rp_rh_ponto_afastamentos_audit", "Cadastro de afastamento", "CONCAT(a.inicio, ' a ', a.fim)", "NULL", "a.codigo"]
+  ];
+  const registros = [];
+  for (const [tabela, tipo, campo, anterior, posterior] of fontes) {
+    try {
+      const itens = await q(`SELECT ? AS tipo, ${campo} AS campo, ${anterior} AS anterior,
+        ${posterior} AS posterior, a.motivo, a.estado, a.criado_em, u.nome AS responsavel
+        FROM ${tabela} a LEFT JOIN usuarios u ON u.id=a.autor_id
+        WHERE a.secullum_id=? AND a.criado_em>=? AND a.criado_em<DATE_ADD(?, INTERVAL 1 DAY)`,
+        [tipo, sid, inicio, fim]);
+      registros.push(...itens);
+    } catch (error) {
+      if (error.code !== "ER_NO_SUCH_TABLE") throw error;
+    }
+  }
+  registros.sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+  res.json({ registros });
+}));
+router.use((error, req, res, _next) => {
+  if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
+  if (error instanceof multer.MulterError) {
+    const grande = error.code === "LIMIT_FILE_SIZE";
+    return res.status(grande ? 413 : 400).json({ erro: grande ? "O arquivo deve ter até 5 MB." : "Confira os campos e envie apenas um arquivo." });
+  }
+  // Campos e anexos do RH nunca devem aparecer nos logs de erro.
+  console.error("[rh] falha na operação", { method: req.method, code: error?.code || "INTERNO" });
+  res.status(500).json({ erro: "Não foi possível concluir a operação do RH. Tente novamente." });
+});
+
+
 export default router;

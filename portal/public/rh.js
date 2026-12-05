@@ -626,15 +626,35 @@
  });
  add("Afastamentos",()=>abrirConsultaPonto("Afastamentos — "+folha.nome,"/ponto/afastamentos?"+new URLSearchParams({funcionario:params.get("funcionario"),inicio:params.get("inicio"),fim:params.get("fim")}),"afastamentos",[["inicio","Início"],["fim","Fim"],["motivo","Motivo"],["justificativaNome","Justificativa"]]));
  add("Horários cadastrados",()=>abrirConsultaPonto("Horários cadastrados","/ponto/horarios","horarios",[["numero","Número"],["descricao","Descrição"],["nome","Nome"]]));
- add("Histórico de ajustes",async()=>{
- try{
- const result=await api("/ponto/historico?"+new URLSearchParams({funcionario:params.get("funcionario")}));
- if(!area.isConnected)return;
- const d=document.createElement("dialog");d.className="rh-ponto-history";
- const cols=[["dia","Data"],["coluna","Marcação"],["anterior","Anterior"],["hora","Novo horário"],["motivo","Motivo"],["responsavel","Responsável"],["estado","Situação"],["criado_em","Registro"]];
- d.innerHTML='<h3>Histórico de ajustes — '+escape(folha.nome)+'</h3><p>Últimos 200 ajustes registrados no portal.</p><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+cols.map(c=>'<th>'+escape(c[1])+'</th>').join("")+'</tr></thead><tbody>'+result.ajustes.map(a=>'<tr>'+cols.map(c=>'<td>'+escape(a[c[0]]??"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(!result.ajustes.length?'<p>Nenhum ajuste registrado.</p>':'')+'<button type="button" class="rh-primary">Fechar</button>';
- area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();
- }catch(e){msg(e.message);}
+ add("Auditoria do ponto", async () => {
+   try {
+     const { registros } = await api("/ponto/auditoria?" + params);
+     if (!area.isConnected) return;
+     const d = document.createElement("dialog");
+     d.className = "rh-ponto-history";
+     const cols = [["criado_em","Data da operação"],["tipo","Operação"],["campo","Campo ou período"],["anterior","Anterior"],["posterior","Posterior"],["motivo","Motivo"],["responsavel","Responsável"],["estado","Sincronização"]];
+     d.innerHTML = '<h3>Auditoria do ponto — '+escape(folha.nome)+'</h3><p>Operações registradas entre '+escape(params.get("inicio"))+' e '+escape(params.get("fim"))+'.</p><label>Pesquisar no histórico <input type="search"></label><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+cols.map(c=>'<th>'+escape(c[1])+'</th>').join("")+'</tr></thead><tbody></tbody></table></div><p role="status"></p><button type="button" data-export>Exportar CSV</button> <button type="button" data-close>Fechar</button>';
+     const alvo = d.querySelector("tbody"), busca = d.querySelector("input");
+     let linhas;
+     function atualizar() {
+       const termo = busca.value.trim().toLocaleLowerCase("pt-BR");
+       linhas = registros.map(item => cols.map(([key]) => key === "criado_em" ? new Date(item[key]).toLocaleString("pt-BR") : String(item[key] ?? "—")))
+         .filter(row => row.some(value => value.toLocaleLowerCase("pt-BR").includes(termo)));
+       alvo.innerHTML = linhas.map(row => "<tr>"+row.map(value=>"<td>"+escape(value)+"</td>").join("")+"</tr>").join("");
+       d.querySelector('[role="status"]').textContent = linhas.length+" registro(s).";
+     }
+     busca.oninput = atualizar;
+     d.querySelector("[data-export]").onclick = () => {
+       const cells = [["Colaborador", ...cols.map(c=>c[1])], ...linhas.map(row=>[folha.nome,...row])];
+       const csv = cells.map(row=>row.map(value=>'"'+String(value).replace(/^(?=\s*[=+@-]|[\t\r])/,"'").replaceAll('"','""')+'"').join(";")).join("\r\n");
+       const url = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+       const link = document.createElement("a"); link.href=url; link.download="auditoria-ponto.csv"; link.click();
+       setTimeout(()=>URL.revokeObjectURL(url),1000);
+     };
+     d.querySelector("[data-close]").onclick=()=>d.close();
+     d.addEventListener("close",()=>d.remove());
+     area.append(d); atualizar(); d.showModal();
+   } catch (error) { msg(error.message); }
  });
  el("result").prepend(tools);
  }msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};
