@@ -84,3 +84,9 @@ export async function incluirJustificativaSecullum(funcionario,data,grupo,justif
   if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
   return {ok:true};
 }
+
+export async function listarJustificativasSecullum(){
+ const rows=await read("/Justificativas");
+ if(!Array.isArray(rows))throw new Error("Resposta Secullum inesperada");
+ return rows.filter(j=>typeof j.NomeAbreviado==="string"&&j.NomeAbreviado.length>0&&j.NomeAbreviado.length<=7).map(j=>({codigo:j.NomeAbreviado,descricao:j.NomeCompleto||j.NomeAbreviado,ajuste:j.Ajuste===true,abono2:j.Abono2===true,abono3:j.Abono3===true,abono4:j.Abono4===true}));
+}
