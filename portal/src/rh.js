@@ -1,4 +1,4 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum } from "./secullum-client.js";
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -542,6 +542,20 @@ router.get("/ponto/afastamentos", exigirEquipe, wrap(async(req,res)=>{
  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
  res.json({afastamentos:await listarAfastamentosSecullum(f,inicio,fim)});
+}));
+
+router.post("/ponto/afastamentos", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
+ const {inicio,fim,confirmado}=req.body, motivo=limpar(req.body.motivo), codigo=limpar(req.body.justificativa);
+ if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||!motivo||motivo.length>150||!codigo||confirmado!==true)throw new ErroRh(400,"Confira os dados e confirme o afastamento.");
+ if(!(await listarJustificativasSecullum()).some(j=>j.codigo===codigo))throw new ErroRh(400,"Justificativa inválida.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_afastamentos_audit (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, inicio DATE NOT NULL, fim DATE NOT NULL, motivo VARCHAR(150) NOT NULL, codigo VARCHAR(7) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ try{await q("INSERT INTO rp_rh_ponto_afastamentos_audit (chave,autor_id,secullum_id,inicio,fim,motivo,codigo,estado) VALUES (?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,inicio,fim,motivo,codigo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada.");throw e;}
+ try{await salvarAfastamentoSecullum(f,inicio,fim,motivo,codigo);}catch(e){await q("UPDATE rp_rh_ponto_afastamentos_audit SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Envio não confirmado. Confira os afastamentos antes de repetir.");}
+ await q("UPDATE rp_rh_ponto_afastamentos_audit SET estado='enviado' WHERE chave=?",[chave]);
+ res.json({ok:true,estado:"enviado"});
 }));
 router.get("/ponto/horarios", exigirEquipe, wrap(async(req,res)=>res.json({horarios:await listarHorariosSecullum()})));
 router.use((error, req, res, _next) => {
