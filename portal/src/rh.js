@@ -1,4 +1,4 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum } from "./secullum-client.js";
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -535,6 +535,15 @@ router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","
  await q("UPDATE rp_rh_ponto_justificativas SET estado='enviado' WHERE chave=?",[chave]);
  res.json({ok:true,estado:"enviado"});
 }));
+
+router.get("/ponto/afastamentos", exigirEquipe, wrap(async(req,res)=>{
+ const sid=identificador(req.query.funcionario), {inicio,fim}=req.query;
+ if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>31)throw new ErroRh(400,"Período inválido.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ res.json({afastamentos:await listarAfastamentosSecullum(f,inicio,fim)});
+}));
+router.get("/ponto/horarios", exigirEquipe, wrap(async(req,res)=>res.json({horarios:await listarHorariosSecullum()})));
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
   if (error instanceof multer.MulterError) {
