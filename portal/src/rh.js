@@ -848,29 +848,39 @@ router.post("/gestao/validar",exigirEquipe,requireAction("rh.gerenciar","editar"
 
 // Compartilha consultas simultâneas do painel. A autorização da equipe precede o cache.
 const resumosPainel = new Map();
-async function calcularEquipe(inicio,fim,mostrarMarcacoes){
+async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico){
   const funcionarios=(await listarFuncionariosSecullum()).filter(f=>
     (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
   const batidas=mostrarMarcacoes?await listarBatidasSecullum(inicio,fim):[];
   const individuais=[];
   let limiteAtingido=false;
-  for(const f of funcionarios){
+  const ordem = historico ? [...funcionarios].sort((a,b)=>
+    (historico.get(a.Id)?.em || 0) - (historico.get(b.Id)?.em || 0)) : funcionarios;
+  for(const f of ordem){
     let colunas=[],totais=[],calculoDisponivel=false;
+    const anterior=historico?.get(f.Id);
+    let calculoAnterior=false;
     if(!limiteAtingido){
       try{
         const resposta=await calcularSecullum(f,inicio,fim,true);
         const relatorio=relatorioOficial({...resposta,Linhas:[]});
         colunas=relatorio.colunas;totais=relatorio.totais;calculoDisponivel=true;
+        historico?.set(f.Id,{colunas,totais,em:Date.now()});
       }catch(error){
         if(!mostrarMarcacoes)throw error;
         limiteAtingido=error.upstreamStatus===429;
       }
     }
+    if(!calculoDisponivel && anterior && Date.now()-anterior.em<3600000){
+      ({colunas,totais}=anterior);
+      calculoAnterior=true;
+    }
     const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
       dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
     })).sort((a,b)=>a.dia.localeCompare(b.dia));
-    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
+    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel,calculoAnterior,calculadoEm:historico?.get(f.Id)?.em}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
   }
+  if(historico) individuais.sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   return {individuais,limiteAtingido,consolidado:individuais.some(i=>i.calculoDisponivel===false)?[]:somarDuracoes(individuais)};
 }
 
@@ -928,11 +938,12 @@ router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res
     throw new ErroRh(400,"Período inválido.");
   if(req.query.painel!=="1")return res.json(await calcularEquipe(inicio,fim,false));
   const chave=inicio+"/"+fim;
-  for(const [key,r] of resumosPainel)if(r.ate<Date.now())resumosPainel.delete(key);
+  for(const [key,r] of resumosPainel)if(r.ate+3600000<Date.now())resumosPainel.delete(key);
   let cache=resumosPainel.get(chave);
-  if(!cache){
-    if(resumosPainel.size>=12)resumosPainel.delete(resumosPainel.keys().next().value);
-    cache={ate:Date.now()+300000,resultado:calcularEquipe(inicio,fim,true)};
+  if(!cache || cache.ate<=Date.now()){
+    const historico=cache?.historico || new Map();
+    if(!cache && resumosPainel.size>=12)resumosPainel.delete(resumosPainel.keys().next().value);
+    cache={ate:Date.now()+300000,historico,resultado:calcularEquipe(inicio,fim,true,historico)};
     resumosPainel.set(chave,cache);
   }
   try {res.json(await cache.resultado);}
