@@ -593,4 +593,12 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  res.json({ok:confirmado,estado:confirmado?"confirmado":"verificar"});
 }));
 
+
+router.get("/ponto/historico", exigirEquipe, wrap(async(req,res)=>{
+ const sid=identificador(req.query.funcionario);
+ const existe=await q("SHOW TABLES LIKE 'rp_rh_ponto_ajustes'");
+ if(!existe.length)return res.json({ajustes:[]});
+ const ajustes=await q("SELECT a.dia,a.coluna,a.anterior,a.hora,a.motivo,a.estado,a.criado_em,u.nome AS responsavel FROM rp_rh_ponto_ajustes a LEFT JOIN usuarios u ON u.id=a.autor_id WHERE a.secullum_id=? ORDER BY a.criado_em DESC LIMIT 200",[sid]);
+ res.json({ajustes});
+}));
 export default router;
