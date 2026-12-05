@@ -823,7 +823,7 @@
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
       if (rhDo === "folha") {
-        if (painelRh) abrirFolha();
+        if (painelRh) window.renderRh(root.parentElement, true, "folha");
         else {
           target.disabled = true;
           api("/ponto/status").then(status => {
@@ -885,12 +885,20 @@
         abrirPedido(selected.id, false);
       }
     };
-    if (painelRh && !atalho) {
+    if (painelRh && atalho === "folha") {
       const frame=document.createElement("iframe");
       frame.title="Painel do RH · Gestão de Ponto e Jornada";
       frame.src="/colaborador/rh-gestao.html";
       frame.style.cssText="width:100%;height:calc(100dvh - 76px);min-height:520px;border:0;border-radius:10px;display:block";
-      root.replaceChildren(frame);
+      const retornar = document.createElement("button");
+      retornar.type = "button";
+      retornar.className = "rh-primary";
+      retornar.textContent = "← Painel do RH";
+      retornar.onclick = () => {
+        window.removeEventListener("message", navigate);
+        window.renderRh(target, true);
+      };
+      root.replaceChildren(retornar, frame);
       atualizarPainelAberto=null;
       const navigate=async event=>{
         if(!root.isConnected){window.removeEventListener("message",navigate);return;}
@@ -901,8 +909,8 @@
         window.removeEventListener("message",navigate);
         head();
         const voltar=document.createElement("button");
-        voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral do RH";
-        root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true);};
+        voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral da folha de ponto";
+        root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true,"folha");};
         if(acao==="Solicitações"){montarFiltros();carregarLista();return;}
         await abrirFolha();
         const seletor=root.querySelector("[data-ponto-f]");
