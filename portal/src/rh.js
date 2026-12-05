@@ -805,19 +805,40 @@ router.get("/ponto/relatorio-contabilidade", exigirEquipe, limiteEscrita, wrap(a
  const totais=campos.map((k,i)=>{const vs=linhas.map(l=>l[i+2]).filter(v=>v!=="");if(!vs.length)return "";if(k==="FALTAS.D"){if(!vs.every(v=>/^\d+(?:[.,]\d+)?$/.test(v)))return "—";return vs.reduce((a,v)=>a+Number(v.replace(",",".")),0).toFixed(2).replace(".",",");}if(!vs.every(v=>/^-?\d+:[0-5]\d$/.test(v)))return "—";const n=vs.reduce((a,v)=>{const [h,m]=v.replace("-","").split(":").map(Number);return a+(v.startsWith("-")?-1:1)*(h*60+m);},0);return (n<0?"-":"")+Math.floor(Math.abs(n)/60)+":"+String(Math.abs(n)%60).padStart(2,"0");});
  const {PDFDocument,StandardFonts,rgb}=await import("pdf-lib");
  const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
- const widths=[94,220,58,48,55,49,49,49,49,49,55,49], x0=18;
+
+ const {readFile}=await import("node:fs/promises");
+ const logo=await pdf.embedPng(await readFile(new URL("../public/assets/Logo Horizontal Rodrinoxpro Soluções Inovação Resultados Branca PNG.png",import.meta.url)));
+ const W=842,H=595, x0=24, widths=[88,210,53,45,50,47,47,47,47,47,58,55];
+ const navy=rgb(.035,.14,.24), orange=rgb(.91,.42,.08), white=rgb(1,1,1), ink=rgb(.08,.14,.20), pale=rgb(.93,.95,.97), green=rgb(.12,.46,.32), red=rgb(.65,.18,.19);
  const br=v=>v.split("-").reverse().join("/");
- const pages=Math.max(1,Math.ceil(linhas.length/23));
+ const extras=totais.slice(3,8);
+ const extraTotal=extras.some(v=>v==="—")?"—":(()=>{const n=extras.reduce((a,v)=>{if(!v)return a;const [h,m]=v.replace("-","").split(":").map(Number);return a+(v.startsWith("-")?-1:1)*(h*60+m);},0);return extras.every(v=>!v)?"":(n<0?"-":"")+Math.floor(Math.abs(n)/60)+":"+String(Math.abs(n)%60).padStart(2,"0");})();
+ const pages=Math.max(1,Math.ceil(linhas.length/12));
+ const emitido=new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
  for(let p=0;p<pages;p++){
- const page=pdf.addPage([860,595]);
- const draw=(v,x,y,size=9,f=font)=>{let t=String(v??"").replace(/[^\x20-\x7e\xa0-\xff—]/g,"?");page.drawText(t,{x,y,size,font:f,color:rgb(0,0,0)});};
- const center=(v,y,size,f)=>draw(v,(860-f.widthOfTextAtSize(v,size))/2,y,size,f);
- center("EXTRATO DO PERÍODO",565,14,bold);center("Período: "+br(inicio)+" até "+br(fim)+".",547,10,font);center("Rodrinoxpro | Dados Secullum RH",533,9,font);
- const row=(vals,y,f=font)=>{let x=x0;vals.forEach((v,i)=>{let t=String(v??"").replace(/[^\x20-\x7e\xa0-\xff—]/g,"?");let size=9;while(size>5&&f.widthOfTextAtSize(t,size)>widths[i]-5)size-=.25;draw(t,x,y,size,f);x+=widths[i];});};
- row(["Nº FOLHA","NOME",...campos],508,bold);page.drawLine({start:{x:18,y:503},end:{x:842,y:503},thickness:.5});
- linhas.slice(p*23,p*23+23).forEach((l,i)=>row(l,486-i*18));
- if(p===pages-1)row(["","TOTAIS",...totais],486-linhas.slice(p*23,p*23+23).length*18-8,bold);
- draw("— Campo indisponível na consulta; não equivale a zero.",18,35,8);draw("Emitido em "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}),590,35,8);draw("PÁGINA "+(p+1)+" DE "+pages,735,20,8);
+ const page=pdf.addPage([W,H]);
+ const rect=(x,y,width,height,color)=>page.drawRectangle({x,y,width,height,color});
+ const clean=v=>String(v??"").replace(/[^\x20-\x7e\xa0-\xff—]/g,"?");
+ const draw=(v,x,y,size=9,f=font,color=ink)=>page.drawText(clean(v),{x,y,size,font:f,color});
+ const right=(v,x,y,size=9,f=font,color=ink)=>draw(v,x-f.widthOfTextAtSize(clean(v),size),y,size,f,color);
+ rect(0,505,W,90,navy);rect(0,502,W,3,orange);
+ const scale=Math.min(190/logo.width,65/logo.height);page.drawImage(logo,{x:24,y:517,width:logo.width*scale,height:logo.height*scale});
+ right("RELATÓRIO DE APONTAMENTO DE JORNADA",W-24,558,18,bold,white);
+ right("Recursos Humanos | Controle de ponto",W-24,538,10,font,white);
+ draw("EXTRATO DO PERÍODO",30,470,16,bold,navy);draw("Período de apuração: "+br(inicio)+" até "+br(fim),30,452,10);
+ const cards=[["COLABORADORES",String(linhas.length).padStart(2,"0"),navy],["HORAS NORMAIS",totais[0],navy],["HORAS EXTRAS",extraTotal,green],["CARGA HORÁRIA",totais[2],navy],["FALTAS (DIAS)",totais[8],red],["ATRASOS",totais[9],orange]];
+ const cw=(W-48-5*4)/6;
+ cards.forEach(([label,value,color],i)=>{let x=x0+i*(cw+4);rect(x,381,cw,57,pale);draw(label,x+8,420,8,bold,color);draw(value,x+8,394,19,bold,color);});
+ const row=(vals,y,f=font,color=ink)=>{let x=x0;vals.forEach((v,i)=>{let t=clean(v),size=8;while(size>5&&f.widthOfTextAtSize(t,size)>widths[i]-7)size-=.25;const tx=i<2?x+5:x+(widths[i]-f.widthOfTextAtSize(t,size))/2;draw(t,tx,y,size,f,color);x+=widths[i];});};
+ const tw=widths.reduce((a,b)=>a+b,0);
+ rect(x0,343,tw,25,navy);row(["Nº FOLHA","NOME",...campos],352,bold,white);
+ const chunk=linhas.slice(p*12,p*12+12);
+ chunk.forEach((l,i)=>{const y=343-(i+1)*20;if(i%2===1)rect(x0,y,tw,20,pale);row(l,y+7);});
+ if(p===pages-1){const y=343-chunk.length*20-26;rect(x0,y,tw,26,navy);rect(x0+tw-widths[10]-widths[11],y,widths[10],26,red);rect(x0+tw-widths[11],y,widths[11],26,orange);row(["TOTAIS GERAIS","",...totais],y+9,bold,white);}
+ draw("Observações",30,61,10,bold,navy);draw("Horas no formato hh:mm. Campos vazios preservados.",30,47,8);draw("— Campo indisponível; não equivale a zero.",30,36,8);
+ draw("Responsável pelo RH",380,61,10,bold,navy);draw("Conferido / Contabilidade",610,61,10,bold,navy);
+ for(const x of [380,610])page.drawLine({start:{x,y:39},end:{x:x+145,y:39},thickness:.6,color:navy});
+ rect(0,0,W,25,navy);draw("rodrinoxpro.com.br | Uso interno e contábil",24,9,8,font,white);right("Emitido em "+emitido+" | Página "+(p+1)+" de "+pages,W-24,9,8,font,white);
  }
  res.set({"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="extrato-contabilidade-'+inicio+'-'+fim+'.pdf"',"Cache-Control":"no-store"}).send(Buffer.from(await pdf.save()));
 }));
