@@ -885,6 +885,40 @@
         abrirPedido(selected.id, false);
       }
     };
+    if (painelRh && !atalho) {
+      const frame=document.createElement("iframe");
+      frame.title="Painel do RH · Gestão de Ponto e Jornada";
+      frame.src="/colaborador/rh-gestao.html";
+      frame.style.cssText="width:100%;height:calc(100dvh - 76px);min-height:520px;border:0;border-radius:10px;display:block";
+      root.replaceChildren(frame);
+      atualizarPainelAberto=null;
+      const navigate=async event=>{
+        if(!root.isConnected){window.removeEventListener("message",navigate);return;}
+        if(event.origin!==location.origin || event.source!==frame.contentWindow || event.data?.tipo!=="rh-navegar")return;
+        const {acao,id,inicio,fim}=event.data;
+        const permitidas=["Solicitações","Equipe","Folha de ponto","Incluir / ajustar marcação manual","Auditoria do ponto","Banco de horas e cálculos","Jornada individual","Escalas e vigências","Fechamento mensal","Afastamentos","Cadastrar afastamento"];
+        if(!permitidas.includes(acao))return;
+        window.removeEventListener("message",navigate);
+        head();
+        const voltar=document.createElement("button");
+        voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral do RH";
+        root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true);};
+        if(acao==="Solicitações"){montarFiltros();carregarLista();return;}
+        await abrirFolha();
+        const seletor=root.querySelector("[data-ponto-f]");
+        if(!seletor)return;
+        if(id && [...seletor.options].some(o=>o.value===String(id)))seletor.value=String(id);
+        seletor.dispatchEvent(new Event("change"));
+        if(acao==="Equipe")return;
+        root.querySelector("[data-ponto-inicio]").value=inicio;
+        root.querySelector("[data-ponto-fim]").value=fim;
+        await root.querySelector("[data-ponto-read]").onclick();
+        if(acao!=="Folha de ponto") [...root.querySelectorAll("[data-ponto-result] button")].find(b=>b.textContent===acao)?.click();
+      };
+      window.addEventListener("message",navigate);
+      frame.addEventListener("load",()=>frame.contentWindow?.postMessage({tipo:"rh-pronto"},location.origin));
+      return;
+    }
     head();
     montarFiltros();
     carregarLista();

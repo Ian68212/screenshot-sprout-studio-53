@@ -1,0 +1,172 @@
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const hoje = new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+let inicio = hoje.slice(0,7)+"-01", fim = hoje, lista=[], registros=[], ajustes=[], acoes={}, pagina="Início", ocupado=false, carregado=false;
+const menus=["Início","Folha de Ponto","Ajustes de Ponto","Tratativas e Ocorrências","Banco de Horas","Gestão de Jornada","Afastamentos","Férias","13º Salário","Relatórios","Causas Trabalhistas","Integração Secullum","Configurações"];
+const icones=["⌂","◷","☷","⚠","▱","▦","✚","☀","♔","▥","⚖","⇄","⚙"];
+const abas=["Visão Geral","Pontos do Dia","Ajustes Pendentes","Ocorrências","Relatórios","Gestão de Equipe"];
+const botoes=(id,itens,icons=[])=>{$(id).innerHTML=itens.map((s,i)=>'<button data-nav="'+esc(s)+'">'+(icons[i]||'')+' '+esc(s)+'</button>').join("");};
+botoes("nav",menus,icones);botoes("tabs",abas);
+async function api(rota,body){
+ const r=await fetch("/colaborador/api/rh"+rota,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
+ const data=await r.json();if(!r.ok)throw Error(data.erro||"Consulta indisponível.");return data;
+}
+function aviso(texto){$("toast").textContent=texto;$("toast").style.display="block";clearTimeout(aviso.timer);aviso.timer=setTimeout(()=>$("toast").style.display="none",5000);}
+const dataBR=d=>d.split("-").reverse().join("/");
+function info(titulo,html){
+ const d=$("modal");if(d.open)d.close();
+ d.innerHTML='<h2>'+esc(titulo)+'</h2>'+html+'<footer><button data-close>Fechar</button></footer>';
+ d.querySelector("[data-close]").onclick=()=>d.close();d.showModal();return d;
+}
+function tabela(cols,rows){
+ return '<div style="overflow:auto"><table><thead><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v??"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+}
+function navegar(acao,id){
+ parent.postMessage({tipo:"rh-navegar",acao,id,inicio,fim},location.origin);
+}
+const opcoes=()=>lista.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+'</option>').join("");
+function escolher(titulo,acao){
+ if(!lista.length)return aviso("Consulte um período com colaboradores.");
+ const d=info(titulo,'<label>Colaborador<select>'+opcoes()+'</select></label><button class="primary" data-open>Continuar</button>');
+ d.querySelector("[data-open]").onclick=()=>navegar(acao,d.querySelector("select").value);
+}
+function minutos(valor){
+ const m=/^(-?)(\d+):([0-5]\d)$/.exec(String(valor??"").trim());
+ return m?(m[1]?-1:1)*(Number(m[2])*60+Number(m[3])):null;
+}
+const fmt=n=>n==null?"—":(n<0?"−":"")+Math.floor(Math.abs(n)/60)+"h"+String(Math.abs(n)%60).padStart(2,"0");
+function total(x,pattern){
+ const valores=x.colunas.flatMap((c,i)=>pattern.test(String(c).trim())?[minutos(x.totais[i])]:[]).filter(v=>v!==null);
+ return valores.length?valores.reduce((a,b)=>a+b,0):null;
+}
+function resumir(x){
+ const normais=total(x,/^Normais$/i),extra=total(x,/^(Ex|Extra[s]?\s*)\s*\d+%$/i);
+ const saldo=total(x,/^(saldo( do)? banco( de horas)?|BSaldo|saldo banco horas)$/i);
+ const falta=total(x,/^Faltas$/i);
+ const pares=x.marcacoes.flatMap(d=>d.pares);
+ const hora=v=>/^\d{2}:\d{2}/.test(v||"");
+ const pendente=pares.some(([a,b])=>hora(a)!==hora(b));
+ const status=pendente?"Ajuste pendente":falta>0?"Ausência":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
+ return {...x,normais,extra,saldo,status,carga:total(x,/^Carga$/i)};
+}
+function soma(chave){const v=lista.map(x=>x[chave]).filter(x=>x!=null);return v.length===lista.length&&v.length?v.reduce((a,b)=>a+b,0):null;}
+const situacoes=["Regular","Ajuste pendente","Ausência","Horas negativas","Sem marcações"];
+const cor=["green","amber","red","purple","blue"];
+function render(){
+ $("periodLabel").textContent=dataBR(inicio)+" a "+dataBR(fim);
+ const cont=situacoes.map(s=>lista.filter(x=>x.status===s).length);
+ const k=[["Colaboradores",lista.length,"","Todas"],["Pontos Regulares",cont[0],"green",situacoes[0]],["Com Pendências",cont[1],"amber",situacoes[1]],["Ausências",cont[2],"red",situacoes[2]],["Horas Extras",fmt(soma("extra")),"purple","extras"],["Banco de Horas",fmt(soma("saldo")),"blue","banco"]];
+ $("kpis").innerHTML=k.map(([l,v,c,f])=>'<button class="tile '+c+'" data-filtro="'+f+'">'+l+'<strong>'+(carregado?esc(v):"—")+'</strong></button>').join("");
+ const pc=lista.length?100*cont[0]/lista.length:0;
+ $("percent").textContent=lista.length?pc.toFixed(1).replace(".",",")+"%":"—";
+ $("donut").title="Percentual de colaboradores com marcações regulares no período";
+ let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699"];
+ $("donut").style.background=lista.length?"conic-gradient("+cont.map((v,i)=>{const a=acum;acum+=100*v/lista.length;return cores[i]+" "+a+"% "+acum+"%";}).join(",")+")":"#34516e";
+ $("legend").innerHTML=situacoes.map((s,i)=>'<div><span style="color:'+cores[i]+'">●</span> '+s+': '+(carregado?cont[i]:"—")+'</div>').join("");
+ const series=[["Normais",soma("normais")],["Extras",soma("extra")],["Carga",soma("carga")],["Banco",soma("saldo")]];
+ const max=Math.max(1,...series.map(([,v])=>Math.abs(v||0)));
+ $("bars").innerHTML=series.map(([s,v],i)=>'<div class="bar"><b>'+fmt(v)+'</b><i style="height:'+Math.round(Math.abs(v||0)*105/max)+'px;background:'+["#29c94c","#198dff","#eab52c","#8758e6"][i]+'"></i>'+s+'</div>').join("");
+ $("adjustStats").innerHTML=[["recebido","Aguardando validação"],["em_analise","Em andamento"],["aguardando","Aguardando complemento"],["validado","Validados"]].map(([key,label])=>'<div class="line">'+label+'<b>'+(carregado?Number(ajustes.find(r=>r.status===key)?.total||0):"—")+'</b></div>').join("");
+ $("alerts").innerHTML='<div class="line">Marcações incompletas <b>'+cont[1]+'</b></div><div class="line">Faltas no período <b>'+cont[2]+'</b></div><div class="line">Registros aguardando validação <b>'+registros.filter(r=>r.estado==="Aguardando validação").length+'</b></div><button data-nav="Fechamento mensal">Conferir fechamento</button>';
+ renderRows();document.querySelector(".quick button").hidden=!acoes.editar;document.querySelectorAll(".quick button")[1].hidden=!acoes.criar;
+}
+function filtrada(){return lista.filter(x=>x.nome.toLocaleLowerCase("pt-BR").includes($("search").value.toLocaleLowerCase("pt-BR"))&&($("sector").value==="Todos"||x.setor===$("sector").value)&&($("status").value==="Todas"||x.status===$("status").value));}
+function renderRows(){
+ const marcas=$("mode").selectedIndex===1;
+ const cols=["Colaborador","Setor",...(marcas?["Data","Entrada 1","Saída 1","Entrada 2","Saída 2"]:["Carga","Normais","Extras","Banco de horas"]),"Situação","Ações"];
+ $("thead").innerHTML="<tr>"+cols.map(c=>"<th>"+c+"</th>").join("")+"</tr>";
+ $("rows").innerHTML=filtrada().flatMap(x=>(marcas?(x.marcacoes.length?x.marcacoes:[null]):[null]).map(m=>{
+ const valores=marcas?[m?dataBR(m.dia):"—",...(m?.pares.slice(0,2).flat()||[null,null,null,null])]:[x.carga,x.normais,x.extra,x.saldo].map(fmt);
+ return '<tr><td><span class="avatar">'+esc(x.nome.split(/\s+/).slice(0,2).map(s=>s[0]).join(""))+'</span>'+esc(x.nome)+'</td><td>'+esc(x.setor||"—")+'</td>'+valores.map(v=>'<td>'+esc(v||"—")+'</td>').join("")+'<td><span class="pill '+cor[situacoes.indexOf(x.status)]+'">'+x.status+'</span></td><td><button data-acao="Folha de ponto" data-id="'+Number(x.id)+'" title="Ver folha">◉</button>'+(acoes.editar?'<button data-acao="Incluir / ajustar marcação manual" data-id="'+Number(x.id)+'" title="Ajustar ponto">✎</button>':'')+(acoes.criar?'<button data-oc="'+Number(x.id)+'" title="Registrar ocorrência">▦</button>':'')+'</td></tr>';
+ })).join("")||'<tr><td colspan="'+cols.length+'">'+(ocupado?"Consultando a equipe…":"Nenhum colaborador para os filtros selecionados.")+'</td></tr>';
+}
+async function carregar(){
+ if(ocupado)return;ocupado=true;carregado=false;lista=[];registros=[];ajustes=[];render();
+ const pill=document.querySelector(".right .pill");pill.textContent="Consultando";pill.className="pill amber";$("syncTime").textContent="Lendo a Secullum…";
+ try{
+ const query="?"+new URLSearchParams({inicio,fim,painel:"1"});
+ const [equipe,controle,dados]=await Promise.all([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
+ lista=dados.individuais.map(resumir);acoes=equipe.acoes;registros=controle.registros;ajustes=controle.ajustes;
+ const setor=$("sector").value;$("sector").innerHTML='<option>Todos</option>'+[...new Set(lista.map(x=>x.setor).filter(Boolean))].sort().map(s=>'<option>'+esc(s)+'</option>').join("");if([...$("sector").options].some(o=>o.value===setor))$("sector").value=setor;
+ carregado=true;pill.textContent="Conectada";pill.className="pill green";$("syncTime").textContent="Consultado (cache de até 5 min) em "+new Date().toLocaleString("pt-BR");
+ }catch(e){pill.textContent="Falha na consulta";pill.className="pill red";$("syncTime").textContent=e.message;aviso(e.message);}
+ finally{ocupado=false;render();if(!$("sub").hidden)abrir(pagina);}
+}
+function relatorio(){
+ const linhas=[["Nº folha","Nome","Setor","Normais","Extras","Banco de horas","Situação"],...filtrada().map(x=>[x.numeroFolha,x.nome,x.setor,fmt(x.normais),fmt(x.extra),fmt(x.saldo),x.status])];
+ const csv=linhas.map(row=>row.map(v=>'"'+String(v??"").replace(/^(?=\s*[=+@-]|[\t\r])/,"'").replaceAll('"','""')+'"').join(";")).join("\r\n");
+ const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="RH-"+inicio+"-"+fim+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function periodo(){
+ if(ocupado)return aviso("Aguarde a consulta em andamento.");
+ const d=info("Período de apuração",'<form><label>Início<input name="inicio" type="date" required value="'+inicio+'"></label><label>Fim<input name="fim" type="date" required value="'+fim+'"></label><button class="primary">Aplicar período</button></form>');
+ d.querySelector("form").onsubmit=e=>{e.preventDefault();const v=new FormData(e.target),a=v.get("inicio"),b=v.get("fim");if(b<a||Date.parse(b)-Date.parse(a)>31*86400000)return aviso("Selecione até 32 dias consecutivos.");inicio=a;fim=b;d.close();abrir("Início");carregar();};
+}
+const cadastros=["Ocorrências","Férias","13º Salário","Causas Trabalhistas"];
+async function recarregarRegistros(){
+ const r=await api("/gestao/registros?"+new URLSearchParams({inicio,fim}));registros=r.registros;ajustes=r.ajustes;render();abrir(pagina);
+}
+function registrar(tipo,id){
+ const d=info(tipo,'<form><label>Colaborador<select name="funcionario" required>'+opcoes()+'</select></label><label>Data<input type="date" name="dia" required value="'+fim+'" min="'+inicio+'" max="'+fim+'"></label><label>Descrição ou justificativa<textarea name="descricao" required maxlength="1500"></textarea></label><button class="primary">Salvar registro</button><p role="status"></p></form>');
+ const f=d.querySelector("form");if(id)f.elements.funcionario.value=String(id);const chave=crypto.randomUUID();
+ f.onsubmit=async e=>{e.preventDefault();const btn=f.querySelector("button");btn.disabled=true;try{await api("/gestao/registros",{...Object.fromEntries(new FormData(f)),tipo,chave});d.close();await recarregarRegistros();aviso("Registro salvo no portal.");}catch(error){f.querySelector('[role="status"]').textContent=error.message;}finally{btn.disabled=false;}};
+}
+const botao=(nome,destino)=>'<button data-dest="'+esc(destino||nome)+'">'+esc(nome)+'</button>';
+function abrir(nome){
+ if(nome==="Visão Geral")nome="Início";if(nome==="Tratativas e Ocorrências")nome="Ocorrências";
+ pagina=nome;
+ const inicial=["Início","Pontos do Dia","Folha de Ponto"].includes(nome);
+ $("dashboard").hidden=!inicial;$("sub").hidden=inicial;
+ for(const b of document.querySelectorAll("[data-nav]"))b.classList.toggle("active",b.dataset.nav===nome||(nome==="Início"&&b.dataset.nav==="Visão Geral"));
+ if(inicial){
+   $("mode").selectedIndex=nome==="Início"?0:1;
+   if(nome==="Pontos do Dia"&&!ocupado&&(inicio!==hoje||fim!==hoje)){inicio=hoje;fim=hoje;carregar();}
+   renderRows();return;
+ }
+ let html="";
+ if(cadastros.includes(nome)){
+   const rows=registros.filter(r=>r.tipo===nome);
+   html=(acoes.criar?'<button data-new class="primary">＋ Novo registro</button>':'')+(nome==="13º Salário"?'<p>Controle administrativo de solicitações do 13º salário.</p>':"")+
+     '<div style="overflow:auto"><table><thead><tr><th>Colaborador</th><th>Data</th><th>Descrição</th><th>Situação</th><th>Ação</th></tr></thead><tbody>'+
+     rows.map(r=>'<tr><td>'+esc(r.nome)+'</td><td>'+dataBR(r.dia)+'</td><td>'+esc(r.descricao)+'</td><td>'+esc(r.estado)+'</td><td>'+(acoes.editar&&r.estado!=="Validado"?'<button data-validar="'+Number(r.id)+'">Validar</button>':"—")+'</td></tr>').join("")+'</tbody></table></div>'+(!rows.length?'<p>Nenhum registro neste período.</p>':'');
+ }else if(nome==="Relatórios"){
+   html='<button data-csv class="primary">Exportar CSV da equipe</button> '+botao("Folha individual","Folha de ponto")+' '+botao("Auditoria do ponto")+' '+botao("Fechamento mensal")+tabela(["Colaborador","Normais","Extras","Saldo"],filtrada().map(x=>[x.nome,fmt(x.normais),fmt(x.extra),fmt(x.saldo)]));
+ }else if(nome==="Integração Secullum"){
+   html='<p>Secullum Ponto Web · '+esc($("syncTime").textContent)+'</p><button data-sync>Atualizar dados da Secullum</button>';
+ }else if(nome==="Configurações"){
+   html=botao("Vínculos e liberação individual","Equipe")+' '+botao("Caixa de solicitações e documentos","Solicitações");
+ }else if(nome==="Alertas e Prazos"){
+   html=$("alerts").innerHTML+' '+botao("Escalas e vigências");
+ }else if(nome==="Ajuda"){
+   html='<p>Selecione o período no cabeçalho. Use os cartões para filtrar a equipe e o olho ao lado do nome para abrir a folha. O lápis abre o ajuste com justificativa.</p><p>O traço indica um campo que a Secullum não forneceu. As ocorrências, as escalas internas e o fechamento ficam registrados no portal.</p>';
+ }else{
+   const destinos=({
+    "Gestão de Equipe":["Equipe","Solicitações"],"Ajustes Pendentes":["Solicitações","Auditoria do ponto"],
+    "Ajustes de Ponto":[...(acoes.editar?["Incluir / ajustar marcação manual"]:[]),"Auditoria do ponto"],
+    "Banco de Horas":["Banco de horas e cálculos","Fechamento mensal"],"Gestão de Jornada":["Jornada individual","Escalas e vigências","Fechamento mensal"],
+    "Afastamentos":["Afastamentos",...(acoes.criar?["Cadastrar afastamento"]:[])],"Fechamento mensal":["Fechamento mensal"]
+   })[nome]||[];
+   html=destinos.map(a=>botao(a)).join(" ")+tabela(["Colaborador","Setor","Carga","Situação"],filtrada().map(x=>[x.nome,x.setor||"—",fmt(x.carga),x.status]));
+ }
+ $("sub").innerHTML='<section class="panel"><h3>'+esc(nome)+'</h3><div class="content">'+html+'</div></section>';
+}
+document.addEventListener("click",async e=>{
+ const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.nav)return abrir(b.dataset.nav);
+ if(b.dataset.acao)return navegar(b.dataset.acao,b.dataset.id);
+ if(b.dataset.oc)return registrar("Ocorrências",b.dataset.oc);
+ if(b.dataset.filtro){const s=b.dataset.filtro;if(s==="extras"||s==="banco")return abrir(s==="extras"?"Relatórios":"Banco de Horas");$("status").value=s;renderRows();return;}
+ if(b.dataset.dest){const a=b.dataset.dest;return ["Equipe","Solicitações"].includes(a)?navegar(a):escolher(a,a);}
+ if(b.hasAttribute("data-new"))return registrar(pagina);
+ if(b.hasAttribute("data-csv"))return relatorio();
+ if(b.hasAttribute("data-sync")){await carregar();abrir(pagina);return;}
+ if(b.dataset.validar){
+   const d=info("Validar registro",'<p>Confirma a validação deste registro de '+esc(pagina)+'?</p><button class="primary" data-confirm>Confirmar validação</button>');
+   d.querySelector("[data-confirm]").onclick=async event=>{event.target.disabled=true;try{await api("/gestao/validar",{id:b.dataset.validar});d.close();await recarregarRegistros();aviso("Registro validado.");}catch(error){aviso(error.message);event.target.disabled=false;}};
+ }
+});
+const cab=document.querySelectorAll("header button");cab[0].onclick=periodo;cab[1].onclick=()=>abrir("Alertas e Prazos");cab[2].onclick=()=>abrir("Ajuda");cab[3].onclick=()=>abrir("Configurações");
+const quick=document.querySelectorAll(".quick button");quick[0].onclick=()=>escolher("Ajustar ponto","Incluir / ajustar marcação manual");quick[1].onclick=()=>registrar("Ocorrências");quick[2].onclick=carregar;quick[3].onclick=relatorio;quick[4].onclick=carregar;
+$("search").oninput=renderRows;for(const id of ["sector","status","mode"])$(id).onchange=renderRows;
+document.querySelector(".filters button").onclick=renderRows;
+abrir("Início");carregar();

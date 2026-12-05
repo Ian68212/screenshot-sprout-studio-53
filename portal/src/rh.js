@@ -679,19 +679,75 @@ router.get("/ponto/jornada", exigirEquipe, wrap(async (req, res) => {
   })) });
 }));
 
-router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
-  const {inicio,fim}=req.query;
-  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
-    throw new ErroRh(400,"Período inválido.");
+const tiposControleRh = new Set(["Ocorrências","Férias","13º Salário","Causas Trabalhistas"]);
+const tabelaControlesRh = `CREATE TABLE IF NOT EXISTS rp_rh_controles (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(36) NOT NULL UNIQUE, tipo VARCHAR(32) NOT NULL,
+ secullum_id INT NOT NULL, nome VARCHAR(200) NOT NULL, dia DATE NOT NULL, descricao VARCHAR(1500) NOT NULL,
+ estado VARCHAR(32) NOT NULL DEFAULT 'Aguardando validação', autor_id INT NOT NULL, INDEX(tipo,dia)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+router.get("/gestao/registros", exigirEquipe, wrap(async(req,res)=>{
+ const {inicio,fim}=req.query;
+ if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)throw new ErroRh(400,"Período inválido.");
+ await q(tabelaControlesRh);
+ const registros=await q("SELECT id,tipo,secullum_id,nome,DATE_FORMAT(dia,'%Y-%m-%d') dia,descricao,estado FROM rp_rh_controles WHERE dia BETWEEN ? AND ? ORDER BY dia DESC,id DESC",[inicio,fim]);
+ const ajustes=await q("SELECT status,COUNT(*) total FROM rp_rh_pedidos WHERE assunto='ponto' AND excluido_em IS NULL AND criado_em>=? AND criado_em<DATE_ADD(?,INTERVAL 1 DAY) GROUP BY status",[inicio,fim]);
+ res.json({registros,ajustes});
+}));
+router.post("/gestao/registros", exigirEquipe, requireAction("rh.gerenciar","criar"),limiteEscrita,wrap(async(req,res)=>{
+ const {tipo,dia}=req.body, sid=identificador(req.body.funcionario),descricao=limpar(req.body.descricao),chave=chaveOperacao(req.body.chave);
+ if(!tiposControleRh.has(tipo)||!dataRhValida(dia)||!descricao||descricao.length>1500)throw new ErroRh(400,"Confira o tipo, a data e a descrição.");
+ const f=(await listarFuncionariosSecullum()).find(x=>Number(x.Id)===sid);
+ if(!f)throw new ErroRh(404,"Colaborador indisponível.");
+ await q(tabelaControlesRh);
+ await transaction(async execute=>{
+   try{const result=await execute("INSERT INTO rp_rh_controles(chave,tipo,secullum_id,nome,dia,descricao,autor_id) VALUES(?,?,?,?,?,?,?)",[chave,tipo,sid,f.Nome,dia,descricao,req.usuario.id]);
+   await auditar(req.usuario.id,"rh_registrou_controle",tipo+" #"+result.insertId,req.ip,execute);}
+   catch(error){if(error.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Registro já recebido. Consulte a lista.");throw error;}
+ });
+ res.json({ok:true});
+}));
+router.post("/gestao/validar",exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
+ const id=identificador(req.body.id);
+ await transaction(async execute=>{
+   const r=await execute("UPDATE rp_rh_controles SET estado='Validado' WHERE id=? AND estado='Aguardando validação'",[id]);
+   if(!r.affectedRows)throw new ErroRh(409,"Registro indisponível ou já validado.");
+   await auditar(req.usuario.id,"rh_validou_controle",String(id),req.ip,execute);
+ });
+ res.json({ok:true});
+}));
+
+// Compartilha consultas simultâneas do painel. A autorização da equipe precede o cache.
+const resumosPainel = new Map();
+async function calcularEquipe(inicio,fim,mostrarMarcacoes){
   const funcionarios=(await listarFuncionariosSecullum()).filter(f=>
     (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
+  const batidas=mostrarMarcacoes?await listarBatidasSecullum(inicio,fim):[];
   const individuais=[];
   for(const f of funcionarios){
     const calculo=await calcularSecullum(f,inicio,fim);
     const {colunas,totais}=relatorioOficial(calculo);
-    individuais.push({nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
+    const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
+      dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
+    })).sort((a,b)=>a.dia.localeCompare(b.dia));
+    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
   }
-  res.json({individuais,consolidado:somarDuracoes(individuais)});
+  return {individuais,consolidado:somarDuracoes(individuais)};
+}
+router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
+  const {inicio,fim}=req.query;
+  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
+    throw new ErroRh(400,"Período inválido.");
+  if(req.query.painel!=="1")return res.json(await calcularEquipe(inicio,fim,false));
+  const chave=inicio+"/"+fim;
+  for(const [key,r] of resumosPainel)if(r.ate<Date.now())resumosPainel.delete(key);
+  let cache=resumosPainel.get(chave);
+  if(!cache){
+    if(resumosPainel.size>=12)resumosPainel.delete(resumosPainel.keys().next().value);
+    cache={ate:Date.now()+300000,resultado:calcularEquipe(inicio,fim,true)};
+    resumosPainel.set(chave,cache);
+  }
+  try {res.json(await cache.resultado);}
+  catch(error){if(resumosPainel.get(chave)===cache)resumosPainel.delete(chave);throw error;}
 }));
 
 const tabelaEscalas = `CREATE TABLE IF NOT EXISTS rp_rh_ponto_escalas (
