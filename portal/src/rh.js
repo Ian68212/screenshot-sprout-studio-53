@@ -1,4 +1,4 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum } from "./secullum-client.js";
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -571,6 +571,26 @@ router.get("/ponto/folha",wrap(async(req,res)=>{
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
  const [batidas,calculos]=await Promise.all([listarBatidasSecullum(inicio,fim),calcularSecullum(f,inicio,fim)]);
  res.json({nome:f.Nome,batidas:batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null]))),totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]}))});
+}));
+
+
+router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
+ const {data,coluna,hora}=req.body, motivo=limpar(req.body.motivo);
+ if(!dataRhValida(data)||! /^(Entrada|Saida)[1-5]$/.test(coluna)||! /^([01]\d|2[0-3]):[0-5]\d$/.test(hora)||!motivo||motivo.length>150) throw new ErroRh(400,"Confira data, coluna, horário e motivo.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_ajustes (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, dia DATE NOT NULL, coluna VARCHAR(15) NOT NULL, anterior VARCHAR(40), hora CHAR(5) NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ const rows=await listarBatidasSecullum(data,data);
+ const anterior=rows.find(b=>Number(b.FuncionarioId)===sid)?.[coluna]??null;
+ try {await q("INSERT INTO rp_rh_ponto_ajustes (chave,autor_id,secullum_id,dia,coluna,anterior,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,coluna,anterior,hora,motivo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Consulte a folha antes de repetir.");throw e;}
+ try {await incluirBatidaManualSecullum(f,data,coluna,hora,motivo);}
+ catch(e){await q("UPDATE rp_rh_ponto_ajustes SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Gravação não confirmada. Confira a folha antes de repetir.");}
+ await q("UPDATE rp_rh_ponto_ajustes SET estado='enviado' WHERE chave=?",[chave]);
+ const atual=await listarBatidasSecullum(data,data);
+ const confirmado=atual.some(b=>Number(b.FuncionarioId)===sid&&String(b[coluna])===hora);
+ if(confirmado)await q("UPDATE rp_rh_ponto_ajustes SET estado='confirmado' WHERE chave=?",[chave]);
+ res.json({ok:confirmado,estado:confirmado?"confirmado":"verificar"});
 }));
 
 export default router;
