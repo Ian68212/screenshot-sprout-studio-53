@@ -648,6 +648,7 @@
    const grade=campo.querySelector("table");
    grade.tBodies[0].replaceChildren();
    [...grade.tHead.rows[0].cells].forEach((cell,i)=>cell.textContent=i?titulo(keys[i]):"Data");
+   let catalogoCelula;
    function abrirCelula(dia,k,valor,manual,destinoArrastado){
      const d=document.createElement("dialog");
      d.className="rh-dialog-grade";
@@ -670,7 +671,21 @@
        if(!dest.value)return;
        a.value="mover";
      }
-     const update=()=>{const editar=a.value==="editar";d.querySelector("[data-hour]").hidden=!editar;d.querySelector("[data-target]").hidden=editar;h.required=editar;form.querySelector("[type=submit]").disabled=!a.value;};
+     const grupo=Number(k.slice(-1));
+     const confirmar=document.createElement("label");
+     const aceite=document.createElement("input");
+     aceite.type="checkbox";
+     aceite.style.width="auto";
+     confirmar.append(aceite,"Aplicar à Entrada "+grupo+" e à Saída "+grupo+". Marcações manuais ou pré-assinaladas desse par podem ser substituídas.");
+     form.querySelector("footer").before(confirmar);
+     const justificando=()=>a.value.startsWith("just:");
+     const update=()=>{
+       const editar=a.value==="editar", justificar=justificando();
+       d.querySelector("[data-hour]").hidden=!editar;
+       d.querySelector("[data-target]").hidden=a.value!=="mover";
+       h.required=editar;confirmar.hidden=!justificar;aceite.required=justificar;aceite.checked=false;
+       form.querySelector("[type=submit]").textContent=justificar?"Aplicar justificativa":"Confirmar ajuste";
+     };
      h.value=manual?valor.slice(0,5):"";a.onchange=update;update();
      area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-close]").onclick=()=>d.close();
      const chave=crypto.randomUUID();
@@ -679,11 +694,27 @@
        const payload={funcionario:Number(params.get("funcionario")),coluna:k,chave,anterior:valor,motivo:form.elements.motivo.value};
        form.querySelector("[type=submit]").disabled=true;
        try{
+         if(justificando()){
+           await api("/ponto/justificativa",{funcionario:payload.funcionario,data:dia,grupo,justificativa:a.value.slice(5),motivo:payload.motivo,confirmado:aceite.checked,chave});
+           d.close();await el("read").onclick();msg("Justificativa enviada à Secullum. Confira o par na grade atualizada.");
+           return;
+         }
          const r=await api(mover?"/ponto/remanejar":"/ponto/manual",mover?{...payload,dia,diaDestino,destino}:{...payload,data:dia,hora:h.value});
          d.close();await el("read").onclick();msg(r.ok?"Alteração confirmada na Secullum.":"Confira a sincronização antes de repetir.");
        }catch(err){form.querySelector("[role=status]").textContent=err.message+" Feche e consulte a grade antes de repetir.";}
      };
      d.showModal();
+     if(!valor){
+       const status=form.querySelector("[role=status]");
+       status.textContent="Carregando justificativas da Secullum…";
+       catalogoCelula??=api("/ponto/justificativas").then(r=>r.justificativas).catch(err=>{catalogoCelula=null;throw err;});
+       catalogoCelula.then(lista=>{
+         if(!d.open)return;
+         const opcoes=document.createElement("optgroup");opcoes.label="Justificativas da Secullum";
+         for(const item of lista)opcoes.append(new Option(item.descricao+" · "+item.codigo,"just:"+item.codigo));
+         a.append(opcoes);status.textContent=lista.length?"":"Nenhuma justificativa cadastrada na Secullum.";
+       }).catch(()=>{if(d.open)status.textContent="Justificativas indisponíveis. Feche e abra a célula para consultar novamente.";});
+     }
      if(destinoArrastado)form.elements.motivo.focus();
    }
    function ativarArraste(button,dia,coluna,valor,manual){
