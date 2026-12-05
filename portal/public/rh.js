@@ -567,6 +567,14 @@
  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
  });
 
+
+ add("Justificar ponto",()=>{
+ const d=document.createElement("dialog");
+ d.innerHTML='<form method="dialog"><h3>Justificar ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Grupo <select name="grupo">'+[1,2,3,4,5].map(i=>'<option value="'+i+'">Entrada '+i+' / Saída '+i+'</option>').join("")+'</select></label><label>Código cadastrado na Secullum <input name="codigo" maxlength="7" required></label><label>Motivo para auditoria <textarea name="motivo" maxlength="150" required></textarea></label><label><input type="checkbox" name="confirmado" required> Confirmo que a justificativa pode substituir marcações manuais ou pré-assinaladas deste grupo.</label><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar justificativa</button></form>';
+ area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-cancel]").onclick=()=>d.close();
+ const form=d.querySelector("form"),chave=crypto.randomUUID();
+ form.onsubmit=async e=>{e.preventDefault();form.querySelector('[type="submit"]').disabled=true;try{const v=new FormData(form);await api("/ponto/justificativa",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),grupo:Number(v.get("grupo")),justificativa:v.get("codigo"),motivo:v.get("motivo"),confirmado:v.has("confirmado"),chave});d.close();await el("read").onclick();msg("Justificativa enviada à Secullum. Confira a folha atualizada.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de repetir.";}};d.showModal();
+ });
  add("Histórico de ajustes",async()=>{
  try{
  const result=await api("/ponto/historico?"+new URLSearchParams({funcionario:params.get("funcionario")}));
