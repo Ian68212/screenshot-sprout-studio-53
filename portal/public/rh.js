@@ -1137,9 +1137,6 @@
         window.removeEventListener("message",navigate);
         frameObserver?.disconnect();
         head();
-        const voltar=document.createElement("button");
-        voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral da folha de ponto";
-        root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true,"folha");};
         if(acao==="Solicitações"){montarFiltros();carregarLista();return;}
         await abrirFolha(acao === "Equipe", acao === "Incluir / ajustar marcação manual");
         const seletor=root.querySelector("[data-ponto-f]");
