@@ -183,7 +183,7 @@
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
           <div class="rh-heading-actions">
-            ${manage && pontoLiberado ? '<button type="button" class="rh-primary" data-rh-do="folha">Folha de ponto</button>' : ""}
+            ${manage && pontoLiberado ? '<button type="button" class="rh-primary rh-ponto-destaque" data-rh-do="folha" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:linear-gradient(135deg,#075985,#087f9a);border:1px solid #38bdf8;box-shadow:0 2px 8px #0284c733;border-radius:8px;color:#fff;font-weight:700"><span aria-hidden="true" style="font-size:18px;line-height:1">🕒</span> Gestão Folha de Ponto</button>' : ""}
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
             </button>` : ""}
