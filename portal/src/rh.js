@@ -728,7 +728,8 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes){
     let colunas=[],totais=[],calculoDisponivel=false;
     if(!limiteAtingido){
       try{
-        const relatorio=relatorioOficial(await calcularSecullum(f,inicio,fim));
+        const resposta=await calcularSecullum(f,inicio,fim,true);
+        const relatorio=relatorioOficial({...resposta,Linhas:[]});
         colunas=relatorio.colunas;totais=relatorio.totais;calculoDisponivel=true;
       }catch(error){
         if(!mostrarMarcacoes)throw error;

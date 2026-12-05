@@ -56,14 +56,15 @@ const cor=["green","amber","red","purple","blue","amber"];
 function render(){
  $("periodLabel").textContent=dataBR(inicio)+" a "+dataBR(fim);
  const cont=situacoes.map(s=>lista.filter(x=>x.status===s).length);
- const k=[["Colaboradores",lista.length,"","Todas"],["Pontos Regulares",cont[0],"green",situacoes[0]],["Com Pendências",cont[1],"amber",situacoes[1]],["Ausências",cont[2],"red",situacoes[2]],["Horas Extras",fmt(soma("extra")),"purple","extras"],["Banco de Horas",fmt(soma("saldo")),"blue","banco"]];
+ const completo=carregado && lista.every(x=>x.calculoDisponivel!==false);
+ const k=[["Colaboradores",lista.length,"","Todas"],["Pontos Regulares",completo?cont[0]:"—","green",situacoes[0]],["Com Pendências",completo?cont[1]:"—","amber",situacoes[1]],["Ausências",completo?cont[2]:"—","red",situacoes[2]],["Horas Extras",fmt(soma("extra")),"purple","extras"],["Banco de Horas",fmt(soma("saldo")),"blue","banco"]];
  $("kpis").innerHTML=k.map(([l,v,c,f])=>'<button class="tile '+c+'" data-filtro="'+f+'">'+l+'<strong>'+(carregado?esc(v):"—")+'</strong></button>').join("");
  const pc=lista.length?100*cont[0]/lista.length:0;
- $("percent").textContent=lista.length?pc.toFixed(1).replace(".",",")+"%":"—";
+ $("percent").textContent=completo&&lista.length?pc.toFixed(1).replace(".",",")+"%":"—";
  $("donut").title="Percentual de colaboradores com marcações regulares no período";
  let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699","#969da5"];
  $("donut").style.background=lista.length?"conic-gradient("+cont.map((v,i)=>{const a=acum;acum+=100*v/lista.length;return cores[i]+" "+a+"% "+acum+"%";}).join(",")+")":"#34516e";
- $("legend").innerHTML=situacoes.map((s,i)=>'<div><span style="color:'+cores[i]+'">●</span> '+s+': '+(carregado?cont[i]:"—")+'</div>').join("");
+ $("legend").innerHTML=situacoes.map((s,i)=>'<div><span style="color:'+cores[i]+'">●</span> '+s+': '+(completo||carregado&&s==="Dados pendentes"?cont[i]:"—")+'</div>').join("");
  const series=[["Normais",soma("normais")],["Extras",soma("extra")],["Carga",soma("carga")],["Banco",soma("saldo")]];
  const max=Math.max(1,...series.map(([,v])=>Math.abs(v||0)));
  $("bars").innerHTML=series.map(([s,v],i)=>'<div class="bar"><b>'+fmt(v)+'</b><i style="height:'+Math.round(Math.abs(v||0)*105/max)+'px;background:'+["#29c94c","#198dff","#eab52c","#8758e6"][i]+'"></i>'+s+'</div>').join("");

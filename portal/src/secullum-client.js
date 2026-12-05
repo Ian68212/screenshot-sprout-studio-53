@@ -54,10 +54,10 @@ export async function listarBatidasSecullum(start,end) {
   if (!Array.isArray(rows)) throw new Error("Resposta Secullum inesperada");
   return rows;
 }
-export async function calcularSecullum(funcionario,start,end) {
+export async function calcularSecullum(funcionario,start,end,somenteTotais=false) {
   period(start,end);
   if (!funcionario?.Cpf && !funcionario?.NumeroPis) throw new Error("Identificação Secullum ausente");
-  return read("/Calcular",{method:"POST",body:JSON.stringify({FuncionarioCpf:funcionario.Cpf,FuncionarioPis:funcionario.NumeroPis,DataInicial:start,DataFinal:end})});
+  return read(somenteTotais?"/Calcular/SomenteTotais":"/Calcular",{method:"POST",body:JSON.stringify({FuncionarioCpf:funcionario.Cpf,FuncionarioPis:funcionario.NumeroPis,DataInicial:start,DataFinal:end})});
 }
 
 
