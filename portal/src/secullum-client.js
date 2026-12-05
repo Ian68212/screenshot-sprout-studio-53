@@ -72,3 +72,15 @@ export async function incluirBatidaManualSecullum(funcionario,data,coluna,hora,m
   if (!response.ok) throw new Error("Secullum: HTTP "+response.status);
   return {ok:true};
 }
+
+
+export async function incluirJustificativaSecullum(funcionario,data,grupo,justificativa) {
+  period(data,data);
+  if(!Number.isInteger(grupo)||grupo<1||grupo>5||typeof justificativa!=="string"||!justificativa.trim()||justificativa.length>7) throw new Error("Justificativa inválida");
+  const identificacao=funcionario?.Cpf?{Cpf:funcionario.Cpf}:funcionario?.NumeroPis?{Pis:funcionario.NumeroPis}:null;
+  if(!identificacao)throw new Error("Identificação Secullum ausente");
+  const c=config(), value=await token();
+  const response=await fetch(apiBase+"/CartaoPonto/Justificativa",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...identificacao,Data:data,Grupo:grupo,Justificativa:justificativa.trim()})});
+  if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
+  return {ok:true};
+}
