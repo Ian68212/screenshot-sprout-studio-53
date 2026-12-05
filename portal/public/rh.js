@@ -174,7 +174,7 @@
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
+    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
@@ -183,7 +183,7 @@
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
           <div class="rh-heading-actions">
-            ${pontoLiberado ? '<button type="button" class="rh-primary" data-rh-do="folha">Folha de ponto</button>' : ""}
+            ${manage && pontoLiberado ? '<button type="button" class="rh-primary" data-rh-do="folha">Folha de ponto</button>' : ""}
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
             </button>` : ""}
@@ -195,7 +195,7 @@
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : "nova"}" data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação"})[key]}</small></button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova"}" data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         ${manage ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
@@ -546,6 +546,7 @@
           el("save").onclick=async()=>{el("save").disabled=true;try{if(!el("u").value)throw Error("Selecione o cadastro correto.");const uid=Number(el("u").value),sid=Number(el("f").value),liberado=el("l").checked;await api("/ponto/vinculo",{usuario_id:uid,secullum_id:sid,liberado});data.vinculos=data.vinculos.filter(v=>Number(v.usuario_id)!==uid);data.vinculos.push({usuario_id:uid,secullum_id:sid,liberado:liberado?1:0});msg("Vínculo salvo.");}catch(e){msg(e.message);}finally{el("save").disabled=false;}};
         }
         el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>';msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};
+      if(!painelRh) el("read").click();
       }catch(e){area.textContent=e.message;}
     }
     function trocarVisao(next, pendentes = false) {
@@ -565,7 +566,7 @@
       if (!target) return;
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
-      if (rhDo === "folha") abrirFolha();
+      if (rhDo === "folha") { if (painelRh || pontoLiberado) abrirFolha(); else mensagemNaTela("Sua folha de ponto ainda não foi liberada pelo RH. Solicite a liberação ao responsável."); }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
