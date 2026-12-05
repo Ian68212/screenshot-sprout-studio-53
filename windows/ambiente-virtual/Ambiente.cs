@@ -87,6 +87,7 @@ internal interface IWindowsTaskbar {
 }
 internal sealed class BrowserTile : Panel {
     internal readonly int Profile;
+    internal string Symbol="";
     internal readonly Panel Screen = new Panel();
     internal readonly Label Title = new Label();
     internal Process Chrome;
@@ -176,7 +177,7 @@ internal sealed class Board : Form {
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
-        Text="Ambiente virtual | Rodrinoxpro";Width=1200;Height=800;MinimumSize=new Size(740,400);
+        Text="Ambiente Virtual | Rodrinoxpro - Game Pro";Width=1200;Height=800;MinimumSize=new Size(740,400);
         BackColor=Color.FromArgb(10,20,32);Font=new Font("Segoe UI",10);
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
@@ -226,13 +227,29 @@ internal sealed class Board : Form {
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             string value=name.Text.Trim();
             if(value.Length==0)value="Perfil "+tile.Profile;
+            if(tile.Profile==0){tile.Title.Text=value;tile.DockButton.Text=value;tile.DockButton.AccessibleName=value;return;}
             string file=NameFile(tile.Profile),tmp=file+".tmp";
             try{
                 File.WriteAllText(tmp,value);
                 if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
             }catch(IOException){MessageBox.Show("Não foi possível salvar o nome deste perfil.");return;}
-            tile.Title.Text=value;tile.DockButton.Text=value;tile.DockButton.AccessibleName=value;
+            tile.Title.Text=value;tile.DockButton.Text=(tile.Symbol+" "+value).Trim();tile.DockButton.AccessibleName=value;
             profileMenu.Items[tile.Profile-1].Text=value;
+        }
+    }
+    void StyleTile(BrowserTile t){
+        using(var d=new Form{Text="Personalizar janela",ClientSize=new Size(360,155),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,25,48),ForeColor=Color.White}){
+            var symbol=new TextBox{Left=12,Top=35,Width=330,Text=t.Symbol,MaxLength=12};
+            var label=new Label{Text="Símbolo (emoji ou texto)",Left=12,Top=12,AutoSize=true};
+            Color selected=t.BackColor;
+            var color=new Button{Text="Escolher cor",Left=12,Top=70,Width=150};
+            color.Click+=(a,b)=>{using(var picker=new ColorDialog{Color=selected,FullOpen=true})if(picker.ShowDialog(d)==DialogResult.OK){selected=picker.Color;color.BackColor=selected;}};
+            var ok=new Button{Text="Salvar",Left=240,Top=110,Width=100,DialogResult=DialogResult.OK};
+            d.Controls.AddRange(new Control[]{label,symbol,color,ok});d.AcceptButton=ok;
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            t.Symbol=symbol.Text.Trim();t.BackColor=selected;t.Title.BackColor=selected;t.Title.ForeColor=selected.GetBrightness()>0.55?Color.Black:Color.White;
+            t.DockButton.Text=(t.Symbol+" "+t.Title.Text).Trim();
+            if(t.Profile>0)File.WriteAllLines(Path.Combine(root,"estilo-"+t.Profile+".txt"),new[]{selected.ToArgb().ToString(),t.Symbol});
         }
     }
     internal static string ChromeArguments(string folder){
@@ -290,8 +307,11 @@ internal sealed class Board : Form {
         minimize.Click+=(s,e)=>t.MinimizeBrowser();
         var close=new ConsoleButton(Color.FromArgb(207,116,99)){Text="×",Dock=DockStyle.Right,Width=32,AccessibleName="Fechar navegador"};
         var rename=new ConsoleButton(Color.FromArgb(95,150,169)){Text="Nome",Dock=DockStyle.Right,Width=54,AccessibleName="Editar nome do perfil"};
-        if(id==0){close.AccessibleName="Retirar janela do mosaico";rename.Visible=false;}
+        if(id==0){close.AccessibleName="Retirar janela do mosaico";}
         rename.Click+=(sender,args)=>Rename(t);
+        var style=new ConsoleButton(Color.FromArgb(168,85,247)){Text="⋯",Dock=DockStyle.Right,Width=34,AccessibleName="Cores e símbolos"};
+        style.Click+=(s,e)=>StyleTile(t);
+        head.Controls.Add(style);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.MaximizeBrowser();
         t.Screen.Click+=(s,e)=>t.ToggleBrowser();
@@ -306,7 +326,8 @@ internal sealed class Board : Form {
             if(from==null||from==t)return;int target=tiles.IndexOf(t);tiles.Remove(from);tiles.Insert(target,from);dock.Controls.SetChildIndex(from.DockButton,target);Arrange();Save();};
         foreach(Control c in new Control[]{head,t.Title}){c.DragOver+=hover;c.DragEnter+=hover;c.DragDrop+=drop;}
         t.Screen.Resize+=(s,e)=>t.Fit();
-        t.DockButton.Text=title;t.DockButton.AccessibleName=title;t.DockButton.Size=new Size(138,30);
+        t.DockButton.Text=title;t.DockButton.AccessibleName=title;
+        if(id>0){try{var f=Path.Combine(root,"estilo-"+id+".txt");if(File.Exists(f)){var a=File.ReadAllLines(f);int rgb;if(a.Length>1&&int.TryParse(a[0],out rgb)){t.BackColor=Color.FromArgb(rgb);t.Title.BackColor=t.BackColor;t.Title.ForeColor=t.BackColor.GetBrightness()>0.55?Color.Black:Color.White;t.Symbol=a[1];t.DockButton.Text=(t.Symbol+" "+title).Trim();}}}catch(IOException){}}t.DockButton.Size=new Size(138,30);
         t.DockButton.Click+=(s,e)=>t.ToggleBrowser();
         dock.Controls.Add(t.DockButton);
         viewport.Controls.Add(t);tiles.Add(t);Arrange();
