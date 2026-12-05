@@ -567,7 +567,7 @@
         const msg=t=>el("msg").textContent=t;
         if(painelRh){
           const sync=()=>{const v=data.vinculos.find(v=>Number(v.secullum_id)===Number(el("f").value));el("u").value=v?String(v.usuario_id):"";el("l").checked=!!Number(v?.liberado);};
-          el("f").onchange=sync;sync();
+          el("f").onchange=()=>{sync();el("result").replaceChildren();};sync();el("save").hidden=!data.acoes.editar;
           el("save").onclick=async()=>{el("save").disabled=true;try{if(!el("u").value)throw Error("Selecione o cadastro correto.");const uid=Number(el("u").value),sid=Number(el("f").value),liberado=el("l").checked;await api("/ponto/vinculo",{usuario_id:uid,secullum_id:sid,liberado});data.vinculos=data.vinculos.filter(v=>Number(v.usuario_id)!==uid);data.vinculos.push({usuario_id:uid,secullum_id:sid,liberado:liberado?1:0});msg("Vínculo salvo.");}catch(e){msg(e.message);}finally{el("save").disabled=false;}};
         }
         el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>';if(painelRh){
@@ -584,7 +584,7 @@
  add("Imprimir folha / PDF",()=>{const w=window.open("","_blank");if(!w){msg("Permita a abertura de janelas para imprimir.");return;}w.opener=null;const table=el("result").cloneNode(true);table.querySelectorAll("button,dialog").forEach(n=>n.remove());table.querySelectorAll("tr").forEach(n=>{n.hidden=false;n.style.display="";});w.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Folha de ponto</title><style>body{font:12px Arial;padding:20px}table{border-collapse:collapse;width:100%;margin-bottom:20px}td,th{border:1px solid #ccc;padding:5px;text-align:left}@page{size:landscape;margin:12mm}</style></head><body><h1>Folha de ponto — Rodrinoxpro</h1><p>'+escape(params.get("inicio"))+' a '+escape(params.get("fim"))+'</p>'+table.innerHTML+'</body></html>');w.document.close();w.focus();w.print();});
  add("Exportar CSV",()=>{const cell=v=>'"'+String(v??"").replace(/^[=+@-]/,m=>"'"+m).replace(/"/g,'""')+'"';const rows=[[folha.nome],[params.get("inicio"),params.get("fim")],keys,...folha.batidas.map(b=>keys.map(k=>b[k])),[],["Totais oficiais","Valor"],...folha.totais.map(t=>[t.nome,t.valor])];const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(row=>row.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="folha-ponto.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 
- add("Incluir / ajustar marcação manual",()=>{
+ if(data.acoes.editar) add("Incluir / ajustar marcação manual",()=>{
  const dialog=document.createElement("dialog");
  dialog.innerHTML='<form method="dialog"><h3>Ajuste manual de ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Marcação <select name="coluna">'+keys.slice(1).map(k=>'<option>'+escape(k)+'</option>').join("")+'</select></label><label>Horário <input name="hora" type="time" required></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><p>Marcações originais não podem ser sobrescritas por esta operação.</p><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar na Secullum</button></form>';
  area.append(dialog);dialog.addEventListener("close",()=>dialog.remove());dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
@@ -593,7 +593,7 @@
  });
 
 
- add("Justificar ponto",async()=>{
+ if(data.acoes.editar) add("Justificar ponto",async()=>{
  let catalogo;try{catalogo=(await api("/ponto/justificativas")).justificativas;}catch(e){msg(e.message);return;}if(!area.isConnected)return;if(!catalogo?.length){msg("Nenhuma justificativa cadastrada na Secullum.");return;}
  const d=document.createElement("dialog");
  d.innerHTML='<form method="dialog"><h3>Justificar ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Grupo <select name="grupo">'+[1,2,3,4,5].map(i=>'<option value="'+i+'">Entrada '+i+' / Saída '+i+'</option>').join("")+'</select></label><label>Código cadastrado na Secullum <select name="codigo" required><option value="">Selecione</option>'+catalogo.map(j=>'<option value="'+escape(j.codigo)+'">'+escape(j.codigo+" — "+j.descricao+([j.ajuste,j.abono2,j.abono3,j.abono4].some(Boolean)?" (abono configurado)":""))+'</option>').join("")+'</select></label><label>Motivo para auditoria <textarea name="motivo" maxlength="150" required></textarea></label><label><input type="checkbox" name="confirmado" required> Confirmo que a justificativa pode substituir marcações manuais ou pré-assinaladas deste grupo.</label><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar justificativa</button></form>';
@@ -614,7 +614,7 @@
  }catch(e){msg(e.message);}
  };
 
- add("Cadastrar afastamento",async()=>{
+ if(data.acoes.criar) add("Cadastrar afastamento",async()=>{
  let catalogo;try{catalogo=(await api("/ponto/justificativas")).justificativas;}catch(e){msg(e.message);return;}
  if(!area.isConnected)return;
  if(!catalogo?.length){msg("Nenhuma justificativa cadastrada.");return;}
@@ -625,7 +625,137 @@
  form.onsubmit=async e=>{e.preventDefault();const v=new FormData(form);if(v.get("fim")<v.get("inicio")){form.querySelector('[role="status"]').textContent="O fim deve ser igual ou posterior ao início.";return;}form.querySelector('[type="submit"]').disabled=true;try{await api("/ponto/afastamentos",{funcionario:Number(params.get("funcionario")),inicio:v.get("inicio"),fim:v.get("fim"),justificativa:v.get("codigo"),motivo:v.get("motivo"),confirmado:v.has("confirmado"),chave});d.close();await el("read").onclick();msg("Afastamento enviado. Confira a consulta de afastamentos.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Confira a consulta antes de repetir.";}};d.showModal();
  });
  add("Afastamentos",()=>abrirConsultaPonto("Afastamentos — "+folha.nome,"/ponto/afastamentos?"+new URLSearchParams({funcionario:params.get("funcionario"),inicio:params.get("inicio"),fim:params.get("fim")}),"afastamentos",[["inicio","Início"],["fim","Fim"],["motivo","Motivo"],["justificativaNome","Justificativa"]]));
+ if(data.acoes.excluir) add("Excluir afastamento",async()=>{
+   try {
+     const {afastamentos}=await api("/ponto/afastamentos?"+params);
+     if(!afastamentos.length){msg("Nenhum afastamento encontrado neste período.");return;}
+     const d=dialogoPonto("Excluir afastamento — "+folha.nome,'<form><label>Afastamento <select name="item">'+
+       afastamentos.map((a,i)=>'<option value="'+i+'">'+escape(a.inicio+" a "+a.fim+" · "+a.justificativaNome+" · "+a.motivo)+'</option>').join("")+
+       '</select></label><label>Motivo da exclusão <input name="motivo" required maxlength="150"></label><label><input type="checkbox" required> Confirmo a exclusão deste período na Secullum.</label><button>Excluir afastamento selecionado</button><p role="status"></p></form>');
+     const form=d.querySelector("form"),chave=crypto.randomUUID();
+     form.onsubmit=async event=>{
+       event.preventDefault();form.querySelector("button").disabled=true;
+       const a=afastamentos[Number(form.elements.item.value)];
+       try {
+         const r=await api("/ponto/afastamentos/excluir",{funcionario:Number(params.get("funcionario")),inicio:a.inicio,fim:a.fim,anterior:a,motivo:form.elements.motivo.value,chave,confirmado:true});
+         d.close();await el("read").onclick();msg(r.estado==="confirmado"?"Exclusão confirmada na Secullum.":"Confira a sincronização antes de repetir.");
+       }catch(error){form.querySelector('[role="status"]').textContent=error.message+" Consulte o histórico antes de repetir.";}
+     };
+   }catch(error){msg(error.message);}
+ });
  add("Horários cadastrados",()=>abrirConsultaPonto("Horários cadastrados","/ponto/horarios","horarios",[["numero","Número"],["descricao","Descrição"],["nome","Nome"]]));
+ function tabelaPonto(colunas, linhas) {
+   return '<div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+
+     colunas.map(c=>'<th>'+escape(c)+'</th>').join('')+'</tr></thead><tbody>'+
+     linhas.map(row=>'<tr>'+row.map(v=>'<td>'+escape(String(v??"—"))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ }
+ function dialogoPonto(titulo,conteudo) {
+   const d=document.createElement("dialog");
+   d.className="rh-ponto-history";
+   d.innerHTML='<h3>'+escape(titulo)+'</h3>'+conteudo+'<button type="button" data-fechar>Fechar</button>';
+   area.append(d);
+   d.querySelector("[data-fechar]").onclick=()=>d.close();
+   d.addEventListener("close",()=>d.remove());
+   d.showModal();
+   return d;
+ }
+ add("Banco de horas e cálculos",()=>{
+   const r=folha.relatorio;
+   dialogoPonto("Banco de horas e cálculos — "+folha.nome,
+     '<p>'+escape(params.get("inicio"))+' a '+escape(params.get("fim"))+' · Colunas fornecidas pela Secullum para este colaborador.</p>'+
+     tabelaPonto(r.colunas,[...r.linhas,r.totais]));
+ });
+ add("Consolidar horas da equipe",async()=>{
+   const btn=tools.querySelector("[data-consolidar]");
+   if(btn)btn.disabled=true;
+   msg("Consultando cálculos da equipe na Secullum…");
+   try{
+     const r=await api("/ponto/consolidado?"+params);
+     if(!area.isConnected)return;
+     const nomes=[...new Set(r.individuais.flatMap(i=>i.colunas.filter((c,n)=>i.totais[n]!==""&&i.totais[n]!=null)))];
+     const linhas=r.individuais.map(i=>[i.nome,...nomes.map(n=>i.totais[i.colunas.indexOf(n)]??"")]);
+     const d=dialogoPonto("Relatório de horas da equipe",'<p>'+escape(params.get("inicio"))+' a '+escape(params.get("fim"))+'</p>'+
+       tabelaPonto(["Colaborador",...nomes],linhas)+tabelaPonto(["Coluna oficial","Total de horas"],r.consolidado.map(t=>[t.nome,t.valor])));
+     exportarTabela(d,"horas-equipe");
+     msg("Consulta consolidada concluída.");
+   }catch(error){msg(error.message);}
+   finally{if(btn)btn.disabled=false;}
+ });
+ tools.lastElementChild.dataset.consolidar="";
+ function exportarTabela(d,nome){
+   const b=document.createElement("button");
+   b.type="button";b.textContent="Exportar relatório CSV";d.querySelector("[data-fechar]").before(b);
+   b.onclick=()=>{
+     const linhas=[...d.querySelectorAll("tr")].map(row=>[...row.cells].map(cell=>{
+       const texto=cell.textContent;
+       return '"'+(/^\s*[=+@-]|^[\t\r]/.test(texto)?"'":"")+texto.replaceAll('"','""')+'"';
+     }).join(";"));
+     const url=URL.createObjectURL(new Blob(["\uFEFF",linhas.join("\r\n")],{type:"text/csv;charset=utf-8"}));
+     const link=document.createElement("a");link.download=nome+".csv";link.href=url;link.click();
+     setTimeout(()=>URL.revokeObjectURL(url),1000);
+   };
+ }
+ add("Jornada individual",async()=>{
+   try {
+     const j=await api("/ponto/jornada?funcionario="+params.get("funcionario"));
+     if(!area.isConnected)return;
+     dialogoPonto("Jornada — "+folha.nome,'<p>'+escape(j.nome||"Horário sem identificação no cadastro consultado.")+'</p>'+
+       tabelaPonto(["Dia da escala","Períodos de trabalho"],j.dias.map(d=>[d.dia,d.intervalos])));
+   } catch(error){msg(error.message);}
+ });
+ add("Escalas e vigências",async()=>{
+   try{
+     const sid=params.get("funcionario");
+     const [{escalas},{horarios}]=await Promise.all([api("/ponto/escalas?funcionario="+sid),api("/ponto/horarios")]);
+     const d=dialogoPonto("Escala interna — "+folha.nome,'<p>Cada escala vale até a próxima vigência. O planejamento fica no portal. A jornada oficial segue o cadastro da Secullum.</p>'+
+       tabelaPonto(["Vigente a partir de","Horário","Motivo","Responsável"],escalas.map(e=>[e.inicio,e.descricao,e.motivo,e.responsavel])));
+     if(!data.acoes.editar)return;
+     const form=document.createElement("form");
+     form.innerHTML='<label>Início da vigência <input type="date" name="inicio" required></label><label>Horário <select name="horario" required>'+
+       horarios.filter(h=>h.Numero!=null).map(h=>'<option value="'+escape(String(h.Numero))+'">'+escape(h.Descricao||String(h.Numero))+'</option>').join("")+
+       '</select></label><label>Motivo <input name="motivo" required maxlength="150"></label><label><input type="checkbox" required> Confirmo a programação interna</label><button>Registrar vigência</button><p role="status"></p>';
+     d.querySelector("[data-fechar]").before(form);
+     form.onsubmit=async event=>{
+       event.preventDefault();const btn=form.querySelector("button");btn.disabled=true;
+       try{await api("/ponto/escalas",{funcionario:sid,inicio:form.elements.inicio.value,horario:form.elements.horario.value,motivo:form.elements.motivo.value,confirmado:true});d.close();msg("Vigência registrada no portal.");}
+       catch(error){form.querySelector('[role="status"]').textContent=error.message;btn.disabled=false;}
+     };
+   }catch(error){msg(error.message);}
+ });
+ add("Fechamento mensal",()=>{
+   const d=dialogoPonto("Fechamento mensal interno",
+     '<p>Conferência do portal por colaborador. Os totais ficam registrados na data do fechamento. A Secullum mantém sua própria competência.</p>'+
+     '<label>Competência <input type="month" required></label><button data-consultar>Consultar competência</button><section></section><p role="status"></p>');
+   const mes=d.querySelector("input"),section=d.querySelector("section"),status=d.querySelector('[role="status"]'),consultar=d.querySelector("[data-consultar]");
+   mes.value=params.get("fim").slice(0,7);
+   async function carregar(){
+     section.replaceChildren();status.textContent="Consultando…";consultar.disabled=true;mes.disabled=true;
+     try{
+       const periodo=mes.value, result=await api("/ponto/competencia?mes="+encodeURIComponent(periodo));
+       const atual=result.registros.find(r=>String(r.secullum_id)===params.get("funcionario"));
+       const fechado=Boolean(Number(atual?.fechado));
+       section.innerHTML='<h4>'+escape(folha.nome)+'</h4><p>'+ (fechado?"Fechada":"Aberta")+'</p><h4>Competências por colaborador</h4>'+
+         tabelaPonto(["Nome","Situação","Responsável","Atualização"],result.registros.map(r=>[r.nome,Number(r.fechado)?"Fechada":"Aberta",r.responsavel,new Date(r.atualizado_em).toLocaleString("pt-BR")]))+
+         '<h4>Horas consolidadas dos fechamentos internos</h4>'+tabelaPonto(["Coluna oficial","Total"],result.consolidado.map(t=>[t.nome,t.valor]));
+       if(atual?.resumo) section.insertAdjacentHTML("beforeend",tabelaPonto(atual.resumo.colunas,[atual.resumo.totais]));
+       if(data.acoes.editar && (!fechado || data.reabrir)){
+         const form=document.createElement("form");
+         form.innerHTML='<label>Motivo <input name="motivo" required maxlength="150"></label><label><input type="checkbox" required> Confirmo a operação para '+escape(folha.nome)+' em '+escape(periodo)+'</label><button class="rh-primary">'+(fechado?"Reabrir":"Fechar")+' competência interna</button>';
+         section.append(form);
+         form.onsubmit=async event=>{
+           event.preventDefault();form.querySelector("button").disabled=true;mes.disabled=true;consultar.disabled=true;
+           try{await api("/ponto/competencia",{mes:periodo,funcionario:Number(params.get("funcionario")),versao:Number(atual?.versao||0),fechar:!fechado,motivo:form.elements.motivo.value,confirmado:true});await carregar();}
+           catch(error){status.textContent=error.message;}
+           finally{mes.disabled=false;consultar.disabled=false;}
+         };
+       }
+       status.textContent=result.registros.length+" registro(s) de fechamento ou reabertura.";
+     }catch(error){status.textContent=error.message;}
+     finally{consultar.disabled=false;mes.disabled=false;}
+   }
+   exportarTabela(d,"fechamento-interno");mes.onchange=carregar;consultar.onclick=carregar;carregar();
+ });
+
  add("Auditoria do ponto", async () => {
    try {
      const { registros } = await api("/ponto/auditoria?" + params);

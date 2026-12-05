@@ -120,7 +120,9 @@ export async function salvarAfastamentoSecullum(funcionario,inicio,fim,motivo,ju
 }
 
 export async function excluirAfastamentoSecullum(funcionario,inicio,fim){
- period(inicio,fim);
+ period(inicio,inicio);
+ period(fim,fim);
+ if(fim<inicio)throw new Error("Período inválido");
  const p=new URLSearchParams({dataInicio:inicio,dataFim:fim});
  let rota="/FuncionariosAfastamentos";
  if(funcionario?.Cpf){rota+="/Cpf";p.set("funcionarioCpf",funcionario.Cpf);}

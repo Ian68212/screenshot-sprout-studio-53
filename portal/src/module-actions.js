@@ -26,7 +26,7 @@ export async function moduleActions(user,key){
   const levels=Object.fromEntries(rows.map(r=>[r.modulo,r.nivel]));
   return Object.fromEntries(actions.map(a=>{
     const override=levels["acao."+key+"."+a];
-    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : key!=="marketing"))];
+    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : !["marketing","rh.gerenciar"].includes(key)))];
   }));
 }
 

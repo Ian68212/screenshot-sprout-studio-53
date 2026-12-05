@@ -109,7 +109,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     const parent=level(module);
     const available=parent?parent!=="none":snapshot.herdados?.[module]===true;
     const override=level(key);
-    const on=available && (parent==="admin" || (override?override!=="none":module!=="marketing"));
+    const on=available && (parent==="admin" || (override?override!=="none":!["marketing","rh.gerenciar"].includes(module)));
     const toggle=switchFor(key,on,actionNames[action]+" · "+title(module),()=>{
       focus=module;
       set(key,on?"none":"colaborador");

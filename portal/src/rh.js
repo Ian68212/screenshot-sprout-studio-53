@@ -1,5 +1,7 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
-import {requireAction} from "./module-actions.js";
+import { excluirAfastamentoSecullum, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
+import { moduleLevel } from "./module-access.js";
+import { relatorioOficial, somarDuracoes } from "./rh-ponto-relatorio.js";
+import {moduleActions,requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -541,10 +543,10 @@ router.get("/ponto/afastamentos", exigirEquipe, wrap(async(req,res)=>{
  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>31)throw new ErroRh(400,"Período inválido.");
  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
- res.json({afastamentos:await listarAfastamentosSecullum(f,inicio,fim)});
+ res.json({afastamentos:(await listarAfastamentosSecullum(f,inicio,fim)).map(afastamentoResumo)});
 }));
 
-router.post("/ponto/afastamentos", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
+router.post("/ponto/afastamentos", exigirEquipe, requireAction("rh.gerenciar","criar"), limiteEscrita, wrap(async(req,res)=>{
  const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
  const {inicio,fim,confirmado}=req.body, motivo=limpar(req.body.motivo), codigo=limpar(req.body.justificativa);
  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||!motivo||motivo.length>150||!codigo||confirmado!==true)throw new ErroRh(400,"Confira os dados e confirme o afastamento.");
@@ -566,7 +568,7 @@ function initPonto(){
 router.get("/ponto/equipe", exigirEquipe, wrap(async(req,res)=>{
  await initPonto();
  const [funcionarios,usuarios,vinculos]=await Promise.all([listarFuncionariosSecullum(),q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),q("SELECT * FROM rp_rh_ponto_vinculos")]);
- res.json({funcionarios:funcionarios.map(f=>({id:f.Id,nome:f.Nome})),usuarios,vinculos});
+ res.json({acoes:await moduleActions(req.usuario,"rh.gerenciar"),reabrir:await moduleLevel(req.usuario,"rh.gerenciar")==="admin",funcionarios:funcionarios.map(f=>({id:f.Id,nome:f.Nome})),usuarios,vinculos});
 }));
 router.post("/ponto/vinculo", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
  await initPonto();
@@ -598,7 +600,7 @@ router.get("/ponto/folha",wrap(async(req,res)=>{
  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
  const [batidas,calculos]=await Promise.all([listarBatidasSecullum(inicio,fim),calcularSecullum(f,inicio,fim)]);
- res.json({nome:f.Nome,batidas:batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null]))),totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]}))});
+ res.json({nome:f.Nome, ...(req.query.visao==="equipe" ? {relatorio:relatorioOficial(calculos)} : {}),batidas:batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null]))),totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]}))});
 }));
 
 
@@ -618,6 +620,7 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  const atual=await listarBatidasSecullum(data,data);
  const confirmado=atual.some(b=>Number(b.FuncionarioId)===sid&&String(b[coluna])===hora);
  if(confirmado)await q("UPDATE rp_rh_ponto_ajustes SET estado='confirmado' WHERE chave=?",[chave]);
+ else await q("UPDATE rp_rh_ponto_ajustes SET estado='verificar' WHERE chave=?",[chave]);
  res.json({ok:confirmado,estado:confirmado?"confirmado":"verificar"});
 }));
 
@@ -629,6 +632,159 @@ router.get("/ponto/historico", exigirEquipe, wrap(async(req,res)=>{
  const ajustes=await q("SELECT a.dia,a.coluna,a.anterior,a.hora,a.motivo,a.estado,a.criado_em,u.nome AS responsavel FROM rp_rh_ponto_ajustes a LEFT JOIN usuarios u ON u.id=a.autor_id WHERE a.secullum_id=? ORDER BY a.criado_em DESC LIMIT 200",[sid]);
  res.json({ajustes});
 }));
+const afastamentoResumo = item => {
+  const campos = Object.fromEntries(Object.entries(item).map(([chave,valor])=>[chave.toLowerCase(),valor]));
+  return { inicio:String(campos.inicio||"").slice(0,10), fim:String(campos.fim||"").slice(0,10),
+    motivo: String(campos.motivo||""), justificativaNome:String(campos.justificativanome||"") };
+};
+router.post("/ponto/afastamentos/excluir", exigirEquipe, requireAction("rh.gerenciar","excluir"), limiteEscrita, wrap(async(req,res)=>{
+  const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
+  const {inicio,fim,confirmado,anterior}=req.body, motivo=limpar(req.body.motivo);
+  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||!motivo||motivo.length>150||confirmado!==true||
+     anterior?.inicio!==inicio || anterior?.fim!==fim) throw new ErroRh(400,"Confira o afastamento e confirme a exclusão.");
+  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+  const consultar=async()=>(await listarAfastamentosSecullum(f,inicio,inicio)).map(afastamentoResumo)
+    .filter(a=>a.inicio===inicio && a.fim===fim);
+  const anteriores=await consultar();
+  if(anteriores.length!==1 || anteriores[0].motivo!==anterior.motivo || anteriores[0].justificativaNome!==anterior.justificativaNome)
+    throw new ErroRh(409,"Afastamento ausente, duplicado ou alterado. Consulte novamente.");
+  await q(`CREATE TABLE IF NOT EXISTS rp_rh_ponto_exclusoes (chave CHAR(36) PRIMARY KEY,
+    autor_id INT NOT NULL, secullum_id INT NOT NULL, inicio DATE NOT NULL, fim DATE NOT NULL,
+    anterior TEXT NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL,
+    criado_em DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(secullum_id,inicio,fim)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  try {
+    await q("INSERT INTO rp_rh_ponto_exclusoes (chave,autor_id,secullum_id,inicio,fim,anterior,motivo,estado) VALUES(?,?,?,?,?,?,?,'pendente')",
+      [chave,req.usuario.id,sid,inicio,fim,JSON.stringify(anteriores[0]),motivo]);
+  } catch(error){if(error.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Solicitação já registrada.");throw error;}
+  let estado="verificar";
+  try {
+    await excluirAfastamentoSecullum(f,inicio,fim);
+    if(!(await consultar()).length) estado="confirmado";
+  } finally {
+    await q("UPDATE rp_rh_ponto_exclusoes SET estado=? WHERE chave=?",[estado,chave]);
+  }
+  res.json({estado});
+}));
+
+router.get("/ponto/jornada", exigirEquipe, wrap(async (req, res) => {
+  const sid = identificador(req.query.funcionario);
+  const f = (await listarFuncionariosSecullum()).find(item => Number(item.Id) === sid);
+  if (!f) throw new ErroRh(404, "Funcionário não localizado.");
+  const horarios = await listarHorariosSecullum();
+  const horario = horarios.find(h => f.HorarioNumero != null && String(h.Numero) === String(f.HorarioNumero))
+    ?? horarios.find(h => f.HorarioId != null && String(h.Id) === String(f.HorarioId));
+  res.json({ nome: horario?.Descricao || "", dias: (horario?.Dias || []).map(d => ({
+    dia: d.DiaSemana, intervalos: [1,2,3,4,5].map(i => [d["Entrada"+i], d["Saida"+i]].filter(Boolean).join(" – ")).filter(Boolean).join(" / ")
+  })) });
+}));
+
+router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
+  const {inicio,fim}=req.query;
+  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
+    throw new ErroRh(400,"Período inválido.");
+  const funcionarios=(await listarFuncionariosSecullum()).filter(f=>
+    (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
+  const individuais=[];
+  for(const f of funcionarios){
+    const calculo=await calcularSecullum(f,inicio,fim);
+    const {colunas,totais}=relatorioOficial(calculo);
+    individuais.push({nome:f.Nome,colunas,totais});
+  }
+  res.json({individuais,consolidado:somarDuracoes(individuais)});
+}));
+
+const tabelaEscalas = `CREATE TABLE IF NOT EXISTS rp_rh_ponto_escalas (
+  secullum_id INT NOT NULL, inicio DATE NOT NULL, horario VARCHAR(50) NOT NULL, descricao VARCHAR(180) NOT NULL,
+  motivo VARCHAR(150) NOT NULL, autor_id INT NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(secullum_id,inicio)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+router.get("/ponto/escalas", exigirEquipe, wrap(async(req,res)=>{
+  const sid=identificador(req.query.funcionario);
+  await q(tabelaEscalas);
+  const escalas=await q(`SELECT DATE_FORMAT(e.inicio,'%Y-%m-%d') inicio,e.descricao,e.motivo,u.nome responsavel
+    FROM rp_rh_ponto_escalas e LEFT JOIN usuarios u ON u.id=e.autor_id WHERE secullum_id=? ORDER BY inicio`,[sid]);
+  res.json({escalas});
+}));
+router.post("/ponto/escalas", exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
+  const sid=identificador(req.body.funcionario), {inicio,horario,confirmado}=req.body, motivo=limpar(req.body.motivo);
+  if(!dataRhValida(inicio)||!motivo||motivo.length>150||confirmado!==true)throw new ErroRh(400,"Confira a vigência e o motivo.");
+  const [funcionarios,horarios]=await Promise.all([listarFuncionariosSecullum(),listarHorariosSecullum()]);
+  const h=horarios.find(h=>h.Numero!=null&&String(h.Numero)===String(horario));
+  if(!h||!funcionarios.some(f=>Number(f.Id)===sid))throw new ErroRh(404,"Funcionário ou horário indisponível.");
+  await q(tabelaEscalas);
+  await transaction(async execute=>{
+    try{
+      await execute("INSERT INTO rp_rh_ponto_escalas (secullum_id,inicio,horario,descricao,motivo,autor_id) VALUES(?,?,?,?,?,?)",
+        [sid,inicio,String(h.Numero),h.Descricao||String(h.Numero),motivo,req.usuario.id]);
+    }catch(error){if(error.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Já existe uma escala com esse início.");throw error;}
+    await auditar(req.usuario.id,"rh_programou_escala",sid+" "+inicio+" horário "+h.Numero+" "+motivo,req.ip,execute);
+  });
+  res.json({ok:true});
+}));
+
+const tabelaFechamentos = `CREATE TABLE IF NOT EXISTS rp_rh_ponto_competencias (
+  competencia CHAR(7) NOT NULL, secullum_id INT NOT NULL, fechado TINYINT NOT NULL,
+  versao INT UNSIGNED NOT NULL DEFAULT 0, nome VARCHAR(255), resumo JSON,
+  autor_id INT NOT NULL, atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (competencia,secullum_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+function periodoCompetencia(mes) {
+  if (typeof mes !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(mes)) throw new ErroRh(400, "Competência inválida.");
+  const [ano, numero] = mes.split("-").map(Number);
+  return [mes+"-01", new Date(Date.UTC(ano, numero, 0)).toISOString().slice(0,10)];
+}
+router.get("/ponto/competencia", exigirEquipe, wrap(async (req, res) => {
+  const mes = req.query.mes;
+  periodoCompetencia(mes);
+  await q(tabelaFechamentos);
+  const rows = await q(`SELECT c.secullum_id,c.nome,c.versao,c.fechado,c.resumo,c.atualizado_em,u.nome responsavel
+    FROM rp_rh_ponto_competencias c LEFT JOIN usuarios u ON u.id=c.autor_id WHERE competencia=? ORDER BY c.nome`, [mes]);
+  const fechados = rows.filter(r => Number(r.fechado));
+  res.json({ registros: rows, consolidado: somarDuracoes(fechados.map(r => r.resumo)) });
+}));
+router.post("/ponto/competencia", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async (req, res) => {
+  const { mes, fechar, versao, confirmado } = req.body;
+  const sid = identificador(req.body.funcionario), motivo = limpar(req.body.motivo);
+  const [inicio,fim] = periodoCompetencia(mes);
+  if (confirmado !== true || typeof fechar !== "boolean" || !Number.isSafeInteger(versao) || versao < 0 ||
+      !motivo || motivo.length > 150) throw new ErroRh(400, "Confirme a operação e informe o motivo.");
+  if (!fechar && await moduleLevel(req.usuario,"rh.gerenciar") !== "admin") throw new ErroRh(403,"Reabertura exclusiva da administração do RH.");
+  if (fechar && fim >= new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"})) throw new ErroRh(409,"A competência ainda está em curso.");
+  let nome = null, resumo = null;
+  if (fechar) {
+    const f = (await listarFuncionariosSecullum()).find(item => Number(item.Id) === sid);
+    if (!f) throw new ErroRh(404,"Funcionário não localizado.");
+    const [calculo,batidas] = await Promise.all([calcularSecullum(f,inicio,fim),listarBatidasSecullum(inicio,fim)]);
+    const relatorio = relatorioOficial(calculo);
+    if (!relatorio.linhas.length) throw new ErroRh(409,"Sem cálculos oficiais para fechar a competência.");
+    const impar = batidas.filter(b=>Number(b.FuncionarioId)===sid).some(b=>
+      Object.entries(b).filter(([k,v])=>/^(Entrada|Saida)[1-5]$/.test(k) && /^\d{2}:\d{2}/.test(String(v))).length%2===1);
+    if (impar) throw new ErroRh(409,"Há dias com quantidade ímpar de marcações. Revise a folha.");
+    for (const [tabela,data] of [["rp_rh_ponto_ajustes","dia"],["rp_rh_ponto_justificativas","dia"],["rp_rh_ponto_afastamentos_audit","inicio"],["rp_rh_ponto_exclusoes","inicio"]]) {
+      try {
+        const filtro = data==="inicio" ? "inicio<=? AND fim>=?" : "dia BETWEEN ? AND ?";
+        const args = data==="inicio" ? [fim,inicio] : [inicio,fim];
+        const pendentes = await q(`SELECT 1 FROM ${tabela} WHERE secullum_id=? AND ${filtro} AND estado IN ('pendente','verificar') LIMIT 1`,[sid,...args]);
+        if (pendentes.length) throw new ErroRh(409,"Há operações de ponto pendentes de conferência.");
+      } catch (error) { if (error.code !== "ER_NO_SUCH_TABLE") throw error; }
+    }
+    nome = f.Nome;
+    resumo = JSON.stringify({colunas:relatorio.colunas,totais:relatorio.totais});
+  }
+  await q(tabelaFechamentos);
+  await transaction(async execute => {
+    await execute(`INSERT INTO rp_rh_ponto_competencias (competencia,secullum_id,fechado,autor_id)
+      VALUES (?,?,0,?) ON DUPLICATE KEY UPDATE competencia=VALUES(competencia)`,[mes,sid,req.usuario.id]);
+    const [atual] = await execute("SELECT fechado,versao FROM rp_rh_ponto_competencias WHERE competencia=? AND secullum_id=? FOR UPDATE",[mes,sid]);
+    if (Number(atual.versao)!==versao || Boolean(atual.fechado)===fechar) throw new ErroRh(409,"A situação mudou. Consulte novamente.");
+    await execute(`UPDATE rp_rh_ponto_competencias SET fechado=?,versao=versao+1,nome=COALESCE(?,nome),resumo=COALESCE(?,resumo),
+      autor_id=?,atualizado_em=CURRENT_TIMESTAMP WHERE competencia=? AND secullum_id=?`,[fechar,nome,resumo,req.usuario.id,mes,sid]);
+    await auditar(req.usuario.id, fechar?"rh_fechou_competencia":"rh_reabriu_competencia",mes+" #"+sid+" "+motivo,req.ip,execute);
+  });
+  res.json({ok:true});
+}));
+
 router.get("/ponto/auditoria", exigirEquipe, wrap(async (req, res) => {
   const sid = identificador(req.query.funcionario);
   const { inicio, fim } = req.query;
@@ -637,6 +793,7 @@ router.get("/ponto/auditoria", exigirEquipe, wrap(async (req, res) => {
     throw new ErroRh(400, "Selecione até 32 dias de operações.");
   }
   const fontes = [
+    ["rp_rh_ponto_exclusoes", "Exclusão de afastamento", "CONCAT(a.inicio, ' a ', a.fim)", "a.anterior", "NULL"],
     ["rp_rh_ponto_ajustes", "Ajuste", "a.coluna", "a.anterior", "a.hora"],
     ["rp_rh_ponto_justificativas", "Justificativa", "CONCAT('Grupo ', a.grupo)", "a.anterior", "a.codigo"],
     ["rp_rh_ponto_afastamentos_audit", "Cadastro de afastamento", "CONCAT(a.inicio, ' a ', a.fim)", "NULL", "a.codigo"]
