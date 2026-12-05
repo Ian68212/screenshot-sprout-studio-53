@@ -59,3 +59,16 @@ export async function calcularSecullum(funcionario,start,end) {
   if (!funcionario?.Cpf && !funcionario?.NumeroPis) throw new Error("Identificação Secullum ausente");
   return read("/Calcular",{method:"POST",body:JSON.stringify({FuncionarioCpf:funcionario.Cpf,FuncionarioPis:funcionario.NumeroPis,DataInicial:start,DataFinal:end})});
 }
+
+
+ // Official manual treatment endpoint; never retries a write after an ambiguous failure.
+export async function incluirBatidaManualSecullum(funcionario,data,coluna,hora,motivo) {
+  period(data,data);
+  if (!/^(Entrada|Saida)[1-5]$/.test(coluna) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora) || typeof motivo!=="string" || !motivo.trim() || motivo.length>150) throw new Error("Parâmetros de ajuste inválidos");
+  const identificacao=funcionario?.Cpf?{Cpf:funcionario.Cpf}:funcionario?.NumeroPis?{Pis:funcionario.NumeroPis}:null;
+  if (!identificacao) throw new Error("Identificação Secullum ausente");
+  const c=config(), value=await token();
+  const response=await fetch(apiBase+"/CartaoPonto/Manual",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...identificacao,Data:data,Coluna:coluna,Hora:hora,Motivo:motivo.trim()})});
+  if (!response.ok) throw new Error("Secullum: HTTP "+response.status);
+  return {ok:true};
+}
