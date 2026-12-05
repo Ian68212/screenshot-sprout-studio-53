@@ -90,3 +90,20 @@ export async function listarJustificativasSecullum(){
  if(!Array.isArray(rows))throw new Error("Resposta Secullum inesperada");
  return rows.filter(j=>typeof j.NomeAbreviado==="string"&&j.NomeAbreviado.length>0&&j.NomeAbreviado.length<=7).map(j=>({codigo:j.NomeAbreviado,descricao:j.NomeCompleto||j.NomeAbreviado,ajuste:j.Ajuste===true,abono2:j.Abono2===true,abono3:j.Abono3===true,abono4:j.Abono4===true}));
 }
+
+export async function listarAfastamentosSecullum(funcionario,inicio,fim){
+ period(inicio,fim);
+ const p=new URLSearchParams({dataInicio:inicio,dataFim:fim});
+ let rota="/FuncionariosAfastamentos";
+ if(funcionario?.Cpf){rota+="/Cpf";p.set("funcionarioCpf",funcionario.Cpf);}
+ else if(funcionario?.NumeroPis){p.set("funcionarioPis",funcionario.NumeroPis);}
+ else throw new Error("Identificação Secullum ausente");
+ const rows=await read(rota+"?"+p);
+ if(!Array.isArray(rows))throw new Error("Resposta de afastamentos inesperada");
+ return rows;
+}
+export async function listarHorariosSecullum(){
+ const rows=await read("/Horarios");
+ if(!Array.isArray(rows))throw new Error("Resposta de horários inesperada");
+ return rows;
+}
