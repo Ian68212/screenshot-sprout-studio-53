@@ -869,9 +869,11 @@ async function atualizarPainel(inicio,fim){
     return {individuais:[...salvos.values()].map(x=>({...x,calculadoEm:x.em,calculoAnterior:true,calculoDisponivel:false})),consolidado:[],consultaAnterior:true};
   }
 }
-async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico){
+async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico,selecionados){
   const funcionarios=(await listarFuncionariosSecullum()).filter(f=>
     (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
+  if(selecionados && selecionados.some(id=>!funcionarios.some(f=>String(f.Id)===id)))throw new ErroRh(400,"Colaborador indisponível no período.");
+  if(selecionados) funcionarios.splice(0,funcionarios.length,...funcionarios.filter(f=>selecionados.includes(String(f.Id))));
   const batidas=mostrarMarcacoes?await listarBatidasSecullum(inicio,fim):[];
   const individuais=[];
   let limiteAtingido=false;
@@ -913,10 +915,19 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico){
   return {individuais,limiteAtingido,consolidado:individuais.some(i=>i.calculoDisponivel===false)?[]:somarDuracoes(individuais)};
 }
 
+router.get("/ponto/relatorio-contabilidade/colaboradores", exigirEquipe, wrap(async(req,res)=>{
+ const {inicio,fim}=req.query;
+ if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)throw new ErroRh(400,"Período inválido.");
+ const lista=(await listarFuncionariosSecullum()).filter(f=>(!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio)).map(f=>({id:String(f.Id),nome:f.Nome})).sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+ res.json({colaboradores:lista});
+}));
 router.get("/ponto/relatorio-contabilidade", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
  const {inicio,fim}=req.query;
  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)throw new ErroRh(400,"Período inválido.");
- const {individuais}=await calcularEquipe(inicio,fim,false);
+ const filtro=req.query.colaboradores;
+ if(filtro!==undefined && (typeof filtro!=="string"||!/^\d+(,\d+)*$/.test(filtro)||filtro.length>4000))throw new ErroRh(400,"Seleção inválida.");
+ const selecionados=filtro===undefined?undefined:[...new Set(filtro.split(","))];
+ const {individuais}=await calcularEquipe(inicio,fim,false,undefined,selecionados);
  const campos=["NORMAIS","DSR","CARGA","EX50%","EX60%","EX80%","EX100%","EX150%","FALTAS.D","ATRAS."];
  const norm=v=>String(v??"").toUpperCase().replace(/[^A-Z0-9]/g,"");
  const linhas=individuais.map(r=>[r.numeroFolha??"—",r.nome,...campos.map(k=>{const i=r.colunas.findIndex(c=>norm(c)===norm(k));return i<0?"—":String(r.totais[i]??"");})]);
