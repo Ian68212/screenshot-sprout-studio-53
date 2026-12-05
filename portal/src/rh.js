@@ -1,4 +1,4 @@
-import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum } from "./secullum-client.js";
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -519,10 +519,12 @@ router.get("/arquivos/:id", wrap(async (req, res) => {
 }));
 
 
+router.get("/ponto/justificativas", exigirEquipe, wrap(async(req,res)=>res.json({justificativas:await listarJustificativasSecullum()})));
 router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
  const sid=identificador(req.body.funcionario), chave=chaveOperacao(req.body.chave);
  const {data,grupo,confirmado}=req.body, codigo=limpar(req.body.justificativa), motivo=limpar(req.body.motivo);
  if(!dataRhValida(data)||!Number.isInteger(grupo)||grupo<1||grupo>5||!codigo||codigo.length>7||!motivo||motivo.length>150||confirmado!==true)throw new ErroRh(400,"Confira os dados e confirme a substituição do grupo.");
+ if(!(await listarJustificativasSecullum()).some(j=>j.codigo===codigo))throw new ErroRh(400,"Justificativa não cadastrada na Secullum.");
  const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
  if(!f)throw new ErroRh(404,"Funcionário não localizado.");
  await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_justificativas (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, dia DATE NOT NULL, grupo INT NOT NULL, anterior TEXT, codigo VARCHAR(7) NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
