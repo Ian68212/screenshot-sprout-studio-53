@@ -118,3 +118,16 @@ export async function salvarAfastamentoSecullum(funcionario,inicio,fim,motivo,ju
  if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
  return {ok:true};
 }
+
+export async function excluirAfastamentoSecullum(funcionario,inicio,fim){
+ period(inicio,fim);
+ const p=new URLSearchParams({dataInicio:inicio,dataFim:fim});
+ let rota="/FuncionariosAfastamentos";
+ if(funcionario?.Cpf){rota+="/Cpf";p.set("funcionarioCpf",funcionario.Cpf);}
+ else if(funcionario?.NumeroPis){p.set("funcionarioPis",funcionario.NumeroPis);}
+ else throw new Error("Identificação Secullum ausente");
+ const c=config(),value=await token();
+ const response=await fetch(apiBase+rota+"?"+p,{method:"DELETE",redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Bearer "+value,secullumidbancoselecionado:c.database}});
+ if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
+ return {ok:true};
+}
