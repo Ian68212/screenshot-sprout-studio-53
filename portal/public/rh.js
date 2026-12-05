@@ -16,23 +16,23 @@
   };
   const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
   const labels = {
-    em_analise: "Em andamento", aguardando: "Aguardando complemento", validado: "Validados", avaliado: "Avaliadas",
+    em_analise: "Em andamento", aguardando: "Aguardando complemento", validado: "Validados", recusado: "Recusados", avaliado: "Avaliadas",
     autorizado: "Autorizadas", nao_autorizado: "Não autorizadas", concluido: "Concluídas",
     enviado: "Solicitação enviada", solicitado_pelo_rh: "Solicitado pelo RH", assumir: "Atendimento assumido",
     responder: "Resposta do RH", pedir_complemento: "Complemento solicitado", concluir: "Solicitação concluída",
-    complementar: "Complemento enviado", validar: "Validação registrada", avaliar: "Solicitação avaliada",
+    complementar: "Complemento enviado", validar: "Validação registrada", recusar: "Solicitação recusada", avaliar: "Solicitação avaliada",
     autorizar: "Solicitação autorizada", nao_autorizar: "Solicitação não autorizada",
   };
   const timestamp = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
   const date = value => value ? String(value).slice(0, 10).split("-").reverse().join("/") : "";
   const actions = {
     assumir: "Assumir atendimento", responder: "Responder", pedir_complemento: "Pedir complemento",
-    validar: "Validado", avaliar: "Registrar avaliação", autorizar: "Autorizar solicitação", nao_autorizar: "Não autorizar solicitação",
+    validar: "Validado", recusar: "Recusado", avaliar: "Registrar avaliação", autorizar: "Autorizar solicitação", nao_autorizar: "Não autorizar solicitação",
     concluir: "Concluir atendimento", complementar: "Enviar complemento",
   };
   const tituloAcao = (acao, pedido) => acao === "assumir" && pedido.status === "recebido" ? "Iniciar análise" : actions[acao];
   const statusEnviado = "Aguardando validação";
-  const camposAcao = { avaliar: "Parecer do RH", autorizar: "Decisão do RH", nao_autorizar: "Motivo da decisão", concluir: "Retorno final" };
+  const camposAcao = { recusar: "Motivo da recusa", avaliar: "Parecer do RH", autorizar: "Decisão do RH", nao_autorizar: "Motivo da decisão", concluir: "Retorno final" };
   const contagem = value => value > 99 ? "99+" : String(value);
   const empty = text => `<p class="rh-empty" role="status">${escape(text)}</p>`;
   const fileInput = required => `<label>Anexo <input name="arquivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" ${required ? "required" : ""}><small>PDF, JPG, PNG ou WebP de até 5 MB.</small></label>`;
@@ -293,7 +293,7 @@
 
     function pintarPedido(aside, pedido) {
       const manage = telaEquipe();
-      const ordem = ["assumir", "avaliar", "autorizar", "complementar", "responder", "pedir_complemento", "validar", "nao_autorizar", "concluir"];
+      const ordem = ["assumir", "avaliar", "autorizar", "complementar", "responder", "pedir_complemento", "validar", "recusar", "nao_autorizar", "concluir"];
       const disponiveis = ordem.filter(acao => pedido.acoes?.includes(acao));
       const principal = disponiveis[0];
       const pares = [
@@ -521,7 +521,7 @@
       const titulo = tituloAcao(acao, pedido);
       modal(titulo, assumir ? `<p>Você ficará responsável pelo protocolo ${escape(pedido.protocolo)}.</p>`
         : `<label>${camposAcao[acao] || "Mensagem"} <textarea name="mensagem" maxlength="2000" rows="3" ${acao !== "complementar" ? "required" : ""}></textarea></label>${periodo ? `<div class="rh-form-fields">${periodo}</div>` : ""}${fileInput(requireFile)}`,
-      assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", salvar);
+      acao === "recusar" ? "Confirmar recusa" : assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", salvar);
     }
 
 
