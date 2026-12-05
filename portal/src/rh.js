@@ -530,13 +530,17 @@ const pedidosParaPonto=` FROM rp_rh_pedidos p JOIN rp_rh_ponto_vinculos v ON v.u
 async function vincularProtocolo(exec,sid,pedido,chave,autor){
  const [permitido]=await exec("SELECT p.id"+pedidosParaPonto+" AND p.id=? FOR UPDATE",[sid,pedido]);
  if(!permitido)throw new ErroRh(409,"Selecione um protocolo ativo do colaborador vinculado à Secullum.");
+ // A linha do pedido permanece bloqueada até o commit. A leitura atual inclui vínculos recém-confirmados.
+ const [utilizado]=await exec("SELECT chave FROM rp_rh_atestado_protocolo WHERE pedido_id=? LIMIT 1 FOR UPDATE",[pedido]);
+ if(utilizado)throw new ErroRh(409,"Este protocolo já foi vinculado a outro lançamento. Reabra a seleção.");
  await exec("INSERT INTO rp_rh_atestado_protocolo(chave,pedido_id,autor_id) VALUES (?,?,?)",[chave,pedido,autor]);
 }
 router.get(["/ponto/protocolos","/ponto/protocolos-atestado"],exigirEquipe,wrap(async(req,res)=>{
  const sid=identificador(req.query.funcionario),dia=req.query.dia;
  if(!dataRhValida(dia))throw new ErroRh(400,"Data inválida.");
- await initPonto();
- const rows=await q("SELECT p.id,p.assunto,p.status"+pedidosParaPonto+" ORDER BY p.id DESC",[sid]);
+ await Promise.all([initPonto(),initProtocolos()]);
+ const rows=await q("SELECT p.id,p.assunto,p.status"+pedidosParaPonto+" AND NOT EXISTS (SELECT 1 FROM rp_rh_atestado_protocolo l WHERE l.pedido_id=p.id) ORDER BY p.id DESC",[sid]);
+ res.set("Cache-Control","private, no-store");
  res.json({itens:rows.map(r=>({id:r.id,protocolo:protocolo(r.id),assunto:assuntosRh[r.assunto],status:estadosRh[r.status]}))});
 }));
 router.post(["/ponto/vincular-justificativa","/ponto/vincular-atestado"],exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
