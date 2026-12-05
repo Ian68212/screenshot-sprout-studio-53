@@ -9,7 +9,7 @@ const botoes=(id,itens,icons=[])=>{$(id).innerHTML=itens.map((s,i)=>'<button dat
 botoes("nav",menus,icones);botoes("tabs",abas);
 async function api(rota,body){
  const r=await fetch("/colaborador/api/rh"+rota,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
- const data=await r.json();if(!r.ok)throw Error(data.erro||"Consulta indisponível.");return data;
+ const data=await r.json();if(!r.ok)throw Object.assign(Error(data.erro||"Consulta indisponível."),{status:r.status});return data;
 }
 function aviso(texto){$("toast").textContent=texto;$("toast").style.display="block";clearTimeout(aviso.timer);aviso.timer=setTimeout(()=>$("toast").style.display="none",5000);}
 const dataBR=d=>d.split("-").reverse().join("/");
@@ -80,16 +80,43 @@ function renderRows(){
  $("thead").innerHTML="<tr>"+cols.map(c=>"<th>"+c+"</th>").join("")+"</tr>";
  $("rows").innerHTML=filtrada().flatMap(x=>(marcas?(x.marcacoes.length?x.marcacoes:[null]):[null]).map(m=>{
  const valores=marcas?[m?dataBR(m.dia):"—",...(m?.pares.slice(0,2).flat()||[null,null,null,null])]:[x.carga,x.normais,x.extra,x.saldo].map(fmt);
- return '<tr><td><span class="avatar">'+esc(x.nome.split(/\s+/).slice(0,2).map(s=>s[0]).join(""))+'</span>'+esc(x.nome)+'</td><td>'+esc(x.setor||"—")+'</td>'+valores.map(v=>'<td>'+esc(v||"—")+'</td>').join("")+'<td><span class="pill '+cor[situacoes.indexOf(x.status)]+'">'+x.status+'</span>'+(x.calculoAnterior?' <small>Horas da consulta das '+new Date(x.calculadoEm).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+'</small>':'')+'</td><td><button data-acao="Folha de ponto" data-id="'+Number(x.id)+'" title="Ver folha">◉</button>'+(acoes.editar?'<button data-acao="Incluir / ajustar marcação manual" data-id="'+Number(x.id)+'" title="Ajustar ponto">✎</button>':'')+(acoes.criar?'<button data-oc="'+Number(x.id)+'" title="Registrar ocorrência">▦</button>':'')+'</td></tr>';
+ return '<tr><td><span class="avatar">'+esc(x.nome.split(/\s+/).slice(0,2).map(s=>s[0]).join(""))+'</span>'+esc(x.nome)+'</td><td>'+esc(x.setor||"—")+'</td>'+valores.map(v=>'<td>'+esc(v||"—")+'</td>').join("")+'<td><span class="pill '+cor[situacoes.indexOf(x.status)]+'">'+x.status+'</span>'+(x.calculoAnterior?' <small>Último cálculo: '+new Date(x.calculadoEm).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"})+'</small>':'')+'</td><td><button data-acao="Folha de ponto" data-id="'+Number(x.id)+'" title="Ver folha">◉</button>'+(acoes.editar?'<button data-acao="Incluir / ajustar marcação manual" data-id="'+Number(x.id)+'" title="Ajustar ponto">✎</button>':'')+(acoes.criar?'<button data-oc="'+Number(x.id)+'" title="Registrar ocorrência">▦</button>':'')+'</td></tr>';
  })).join("")||'<tr><td colspan="'+cols.length+'">'+(ocupado?"Consultando a equipe…":!carregado?"Equipe indisponível neste período.":"Nenhum colaborador para os filtros selecionados.")+'</td></tr>';
 }
-let timerRetomada;
+let timerRetomada, periodoExibido="", lendoConfirmados=false;
+async function mostrarConfirmados(){
+ if(lendoConfirmados)return;
+ const periodo=inicio+"/"+fim;
+ lendoConfirmados=true;
+ try{
+   const salvos=await api("/ponto/calculos-confirmados?"+new URLSearchParams({inicio,fim}));
+   if(periodo!==inicio+"/"+fim||!salvos.length)return;
+   if(!lista.length){
+     lista=salvos.map(x=>resumir({...x,calculoAnterior:true,calculoDisponivel:false}));
+   }else{
+     const porId=new Map(salvos.map(x=>[Number(x.id),x]));
+     lista=lista.map(atual=>{
+       const salvo=porId.get(Number(atual.id));
+       if(!salvo||salvo.em<=(atual.calculadoEm||0))return atual;
+       return resumir({...salvo,calculoAnterior:true,calculoDisponivel:false});
+     });
+   }
+   render();
+ }catch(error){/* A consulta principal também verifica o acesso e informa falhas. */
+   if(error.status===401||error.status===403){lista=[];acoes={};carregado=false;render();}
+ }finally{lendoConfirmados=false;}
+}
+setInterval(()=>{if(!document.hidden)mostrarConfirmados();},20000);
 async function carregar(){
- if(ocupado)return;clearTimeout(timerRetomada);ocupado=true;carregado=false;controleOk=false;acoes={};lista=[];registros=[];ajustes=[];render();
+ if(ocupado)return;clearTimeout(timerRetomada);ocupado=true;
+ const periodo=inicio+"/"+fim;
+ if(periodoExibido!==periodo){carregado=false;controleOk=false;acoes={};lista=[];registros=[];ajustes=[];periodoExibido=periodo;}
+ mostrarConfirmados();render();
  const pill=document.querySelector(".right .pill");pill.textContent="Consultando";pill.className="pill amber";$("syncTime").textContent="Lendo a Secullum…";
  try{
  const query="?"+new URLSearchParams({inicio,fim,painel:"1"});
  const [equipe,controle,consulta]=await Promise.allSettled([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
+ if(periodo!==inicio+"/"+fim)return;
  const avisos=[];
  if(controle.status==="fulfilled"){registros=controle.value.registros;ajustes=controle.value.ajustes;controleOk=true;}
  else avisos.push("Solicitações do RH indisponíveis.");
@@ -99,19 +126,20 @@ async function carregar(){
    lista=consulta.value.individuais.map(resumir);carregado=true;
    if(consulta.value.limiteAtingido){
      avisos.push("Limite temporário da Secullum. "+lista.filter(x=>x.calculoDisponivel).length+" de "+lista.length+" cálculos atualizados. Nova consulta em 5 minutos.");
-     timerRetomada=setTimeout(carregar,301000);
+
    }
+   else if(consulta.value.consultaAnterior)avisos.push("Exibindo a última consulta salva no portal.");
    else if(lista.some(x=>x.calculoDisponivel===false))avisos.push("Cálculos pendentes para parte da equipe.");
  }else{
    avisos.push("Marcações e cálculos indisponíveis para o período.");
-   if(equipe.status==="fulfilled")lista=equipe.value.funcionarios.map(f=>resumir({...f,setor:"",colunas:[],totais:[],marcacoes:[],calculoDisponivel:false}));
+   if(!lista.length&&equipe.status==="fulfilled")lista=equipe.value.funcionarios.map(f=>resumir({...f,setor:"",colunas:[],totais:[],marcacoes:[],calculoDisponivel:false}));
  }
  const setor=$("sector").value;$("sector").innerHTML='<option>Todos</option>'+[...new Set(lista.map(x=>x.setor).filter(Boolean))].sort().map(s=>'<option>'+esc(s)+'</option>').join("");if([...$("sector").options].some(o=>o.value===setor))$("sector").value=setor;
  pill.textContent=avisos.length?(lista.length||controleOk?"Consulta parcial":"Falha na consulta"):"Conectada";
  pill.className=avisos.length?"pill amber":"pill green";
  $("syncTime").textContent=avisos.length?avisos.join(" "):"Consultado (cache de até 5 min) em "+new Date().toLocaleString("pt-BR");
  }catch(e){pill.textContent="Falha na consulta";pill.className="pill red";$("syncTime").textContent=e.message;aviso(e.message);}
- finally{ocupado=false;render();if(!$("sub").hidden)abrir(pagina);}
+ finally{ocupado=false;timerRetomada=setTimeout(carregar,301000);render();if(!$("sub").hidden)abrir(pagina);if(periodo!==inicio+"/"+fim)carregar();}
 }
 function relatorio(){
  const linhas=[["Nº folha","Nome","Setor","Normais","Extras","Banco de horas","Situação"],...filtrada().map(x=>[x.numeroFolha,x.nome,x.setor,fmt(x.normais),fmt(x.extra),fmt(x.saldo),x.status])];

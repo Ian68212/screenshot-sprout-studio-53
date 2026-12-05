@@ -17,6 +17,11 @@ const router = Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 let schema;
 const tables = [
+  `CREATE TABLE IF NOT EXISTS rp_rh_calculos_confirmados (
+    inicio DATE NOT NULL, fim DATE NOT NULL, funcionario_id BIGINT NOT NULL,
+    consultado_ms BIGINT NOT NULL, resultado JSON NOT NULL,
+    PRIMARY KEY (inicio,fim,funcionario_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS rp_rh_pedidos (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     usuario_id INT NOT NULL,
@@ -848,6 +853,22 @@ router.post("/gestao/validar",exigirEquipe,requireAction("rh.gerenciar","editar"
 
 // Compartilha consultas simultâneas do painel. A autorização da equipe precede o cache.
 const resumosPainel = new Map();
+async function lerCalculosConfirmados(inicio,fim){
+  const rows=await q("SELECT funcionario_id,consultado_ms,resultado FROM rp_rh_calculos_confirmados WHERE inicio=? AND fim=?",[inicio,fim]);
+  return new Map(rows.map(row=>{
+    const dados=typeof row.resultado==="string"?JSON.parse(row.resultado):row.resultado;
+    return [Number(row.funcionario_id),{...dados,em:Number(row.consultado_ms)}];
+  }));
+}
+async function atualizarPainel(inicio,fim){
+  const salvos=await lerCalculosConfirmados(inicio,fim);
+  try{
+    return await calcularEquipe(inicio,fim,true,salvos);
+  }catch(error){
+    if(!salvos.size)throw error;
+    return {individuais:[...salvos.values()].map(x=>({...x,calculadoEm:x.em,calculoAnterior:true,calculoDisponivel:false})),consolidado:[],consultaAnterior:true};
+  }
+}
 async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico){
   const funcionarios=(await listarFuncionariosSecullum()).filter(f=>
     (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
@@ -855,30 +876,38 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico){
   const individuais=[];
   let limiteAtingido=false;
   const ordem = historico ? [...funcionarios].sort((a,b)=>
-    (historico.get(a.Id)?.em || 0) - (historico.get(b.Id)?.em || 0)) : funcionarios;
+    (historico.get(Number(a.Id))?.em || 0) - (historico.get(Number(b.Id))?.em || 0)) : funcionarios;
   for(const f of ordem){
     let colunas=[],totais=[],calculoDisponivel=false;
-    const anterior=historico?.get(f.Id);
+    const anterior=historico?.get(Number(f.Id));
     let calculoAnterior=false;
+    const consultadoEm=Date.now();
     if(!limiteAtingido){
       try{
         const resposta=await calcularSecullum(f,inicio,fim,true);
         const relatorio=relatorioOficial({...resposta,Linhas:[]});
         colunas=relatorio.colunas;totais=relatorio.totais;calculoDisponivel=true;
-        historico?.set(f.Id,{colunas,totais,em:Date.now()});
+
       }catch(error){
         if(!mostrarMarcacoes)throw error;
         limiteAtingido=error.upstreamStatus===429;
       }
     }
-    if(!calculoDisponivel && anterior && Date.now()-anterior.em<3600000){
+    if(!calculoDisponivel && anterior){
       ({colunas,totais}=anterior);
       calculoAnterior=true;
     }
     const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
       dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
     })).sort((a,b)=>a.dia.localeCompare(b.dia));
-    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel,calculoAnterior,calculadoEm:historico?.get(f.Id)?.em}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
+    const linha={...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel,calculoAnterior,calculadoEm:calculoDisponivel?consultadoEm:anterior?.em}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais};
+    if(historico && calculoDisponivel){
+      await q(`INSERT INTO rp_rh_calculos_confirmados (inicio,fim,funcionario_id,consultado_ms,resultado)
+        VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE
+        resultado=IF(VALUES(consultado_ms)>=consultado_ms,VALUES(resultado),resultado),
+        consultado_ms=GREATEST(consultado_ms,VALUES(consultado_ms))`,[inicio,fim,f.Id,consultadoEm,JSON.stringify(linha)]);
+    }
+    individuais.push(linha);
   }
   if(historico) individuais.sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
   return {individuais,limiteAtingido,consolidado:individuais.some(i=>i.calculoDisponivel===false)?[]:somarDuracoes(individuais)};
@@ -932,6 +961,13 @@ router.get("/ponto/relatorio-contabilidade", exigirEquipe, limiteEscrita, wrap(a
  res.set({"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="extrato-contabilidade-'+inicio+'-'+fim+'.pdf"',"Cache-Control":"no-store"}).send(Buffer.from(await pdf.save()));
 }));
 
+router.get("/ponto/calculos-confirmados", exigirEquipe, wrap(async(req,res)=>{
+  const {inicio,fim}=req.query;
+  if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
+    throw new ErroRh(400,"Período inválido.");
+  res.json([...((await lerCalculosConfirmados(inicio,fim)).values())]);
+}));
+
 router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
   const {inicio,fim}=req.query;
   if(!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||Date.parse(fim)-Date.parse(inicio)>31*86400000)
@@ -941,9 +977,9 @@ router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res
   for(const [key,r] of resumosPainel)if(r.ate+3600000<Date.now())resumosPainel.delete(key);
   let cache=resumosPainel.get(chave);
   if(!cache || cache.ate<=Date.now()){
-    const historico=cache?.historico || new Map();
+
     if(!cache && resumosPainel.size>=12)resumosPainel.delete(resumosPainel.keys().next().value);
-    cache={ate:Date.now()+300000,historico,resultado:calcularEquipe(inicio,fim,true,historico)};
+    cache={ate:Date.now()+300000,resultado:atualizarPainel(inicio,fim)};
     resumosPainel.set(chave,cache);
   }
   try {res.json(await cache.resultado);}
