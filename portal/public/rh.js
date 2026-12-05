@@ -535,7 +535,7 @@
         const data=painelRh?await api("/ponto/equipe"):null;
         if(!panel.isConnected)return;
         const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
-        area.innerHTML='<h3>Folha de ponto</h3><p>Consulta oficial Secullum. Ajustes diretos ainda não habilitados.</p>'+
+        area.innerHTML='<h3>Folha de ponto</h3><p>Consulta oficial Secullum. Ajustes manuais disponíveis para o RH autorizado.</p>'+
           (painelRh?'<label>Funcionário Secullum <select data-ponto-f>'+options(data.funcionarios.map(f=>[f.id,f.nome]))+'</select></label><label>Cadastro Rodrinox <select data-ponto-u><option value="">Selecione</option>'+options(data.usuarios.map(u=>[u.id,u.nome]))+'</select></label><label><input type="checkbox" data-ponto-l> Liberar folha individual</label><button type="button" class="rh-primary" data-ponto-save>Salvar vínculo</button>':'')+
           '<label>Início <input type="date" data-ponto-inicio value="'+today.slice(0,7)+'-01"></label><label>Fim <input type="date" data-ponto-fim value="'+today+'"></label><button type="button" class="rh-primary" data-ponto-read>Consultar</button><p role="status" data-ponto-msg></p><div data-ponto-result></div>';
         const el=k=>area.querySelector("[data-ponto-"+k+"]");
@@ -550,7 +550,15 @@
  const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="rh-primary";b.textContent=label;b.onclick=fn;tools.append(b);};
  const incomplete=folha.batidas.filter(b=>keys.slice(1).filter(k=>/^\\d{2}:\\d{2}$/.test(String(b[k]||""))).length%2===1);
  const info=document.createElement("p");info.textContent=incomplete.length+" dia(s) com quantidade ímpar de marcações — revisar";tools.append(info);
- add("Exportar CSV",()=>{const cell=v=>'"'+String(v??"").replace(/^[=+@-]/,"'msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};").replace(/"/g,'""')+'"';const rows=[[folha.nome],[params.get("inicio"),params.get("fim")],keys,...folha.batidas.map(b=>keys.map(k=>b[k])),[],["Totais oficiais","Valor"],...folha.totais.map(t=>[t.nome,t.valor])];const url=URL.createObjectURL(new Blob(["\\uFEFF"+rows.map(row=>row.map(cell).join(";")).join("\\r\\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="folha-ponto.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+ add("Exportar CSV",()=>{const cell=v=>'"'+String(v??"").replace(/^[=+@-]/,m=>"'"+m).replace(/"/g,'""')+'"';const rows=[[folha.nome],[params.get("inicio"),params.get("fim")],keys,...folha.batidas.map(b=>keys.map(k=>b[k])),[],["Totais oficiais","Valor"],...folha.totais.map(t=>[t.nome,t.valor])];const url=URL.createObjectURL(new Blob(["\\uFEFF"+rows.map(row=>row.map(cell).join(";")).join("\\r\\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="folha-ponto.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+
+ add("Incluir / ajustar marcação manual",()=>{
+ const dialog=document.createElement("dialog");
+ dialog.innerHTML='<form method="dialog"><h3>Ajuste manual de ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Marcação <select name="coluna">'+keys.slice(1).map(k=>'<option>'+escape(k)+'</option>').join("")+'</select></label><label>Horário <input name="hora" type="time" required></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><p>Marcações originais não podem ser sobrescritas por esta operação.</p><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar na Secullum</button></form>';
+ area.append(dialog);dialog.addEventListener("close",()=>dialog.remove());dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+ const form=dialog.querySelector("form"), chave=crypto.randomUUID();
+ form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
+ });
  el("result").prepend(tools);
  }msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};
       if(!painelRh) el("read").click();
