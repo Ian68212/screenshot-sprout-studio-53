@@ -46,12 +46,13 @@ function resumir(x){
  const pares=x.marcacoes.flatMap(d=>d.pares);
  const hora=v=>/^\d{2}:\d{2}/.test(v||"");
  const pendente=pares.some(([a,b])=>hora(a)!==hora(b));
- const status=pendente?"Ajuste pendente":falta>0?"Ausência":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
+ const status=x.calculoDisponivel===false?"Dados pendentes":pendente?"Ajuste pendente":falta>0?"Ausência":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
  return {...x,normais,extra,saldo,status,carga:total(x,/^Carga$/i)};
 }
 function soma(chave){const v=lista.map(x=>x[chave]).filter(x=>x!=null);return v.length===lista.length&&v.length?v.reduce((a,b)=>a+b,0):null;}
-const situacoes=["Regular","Ajuste pendente","Ausência","Horas negativas","Sem marcações"];
-const cor=["green","amber","red","purple","blue"];
+let controleOk=false;
+const situacoes=["Regular","Ajuste pendente","Ausência","Horas negativas","Sem marcações","Dados pendentes"];
+const cor=["green","amber","red","purple","blue","amber"];
 function render(){
  $("periodLabel").textContent=dataBR(inicio)+" a "+dataBR(fim);
  const cont=situacoes.map(s=>lista.filter(x=>x.status===s).length);
@@ -60,14 +61,14 @@ function render(){
  const pc=lista.length?100*cont[0]/lista.length:0;
  $("percent").textContent=lista.length?pc.toFixed(1).replace(".",",")+"%":"—";
  $("donut").title="Percentual de colaboradores com marcações regulares no período";
- let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699"];
+ let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699","#969da5"];
  $("donut").style.background=lista.length?"conic-gradient("+cont.map((v,i)=>{const a=acum;acum+=100*v/lista.length;return cores[i]+" "+a+"% "+acum+"%";}).join(",")+")":"#34516e";
  $("legend").innerHTML=situacoes.map((s,i)=>'<div><span style="color:'+cores[i]+'">●</span> '+s+': '+(carregado?cont[i]:"—")+'</div>').join("");
  const series=[["Normais",soma("normais")],["Extras",soma("extra")],["Carga",soma("carga")],["Banco",soma("saldo")]];
  const max=Math.max(1,...series.map(([,v])=>Math.abs(v||0)));
  $("bars").innerHTML=series.map(([s,v],i)=>'<div class="bar"><b>'+fmt(v)+'</b><i style="height:'+Math.round(Math.abs(v||0)*105/max)+'px;background:'+["#29c94c","#198dff","#eab52c","#8758e6"][i]+'"></i>'+s+'</div>').join("");
- $("adjustStats").innerHTML=[["recebido","Aguardando validação"],["em_analise","Em andamento"],["aguardando","Aguardando complemento"],["validado","Validados"]].map(([key,label])=>'<div class="line">'+label+'<b>'+(carregado?Number(ajustes.find(r=>r.status===key)?.total||0):"—")+'</b></div>').join("");
- $("alerts").innerHTML='<div class="line">Marcações incompletas <b>'+cont[1]+'</b></div><div class="line">Faltas no período <b>'+cont[2]+'</b></div><div class="line">Registros aguardando validação <b>'+registros.filter(r=>r.estado==="Aguardando validação").length+'</b></div><button data-nav="Fechamento mensal">Conferir fechamento</button>';
+ $("adjustStats").innerHTML=[["recebido","Aguardando validação"],["em_analise","Em andamento"],["aguardando","Aguardando complemento"],["validado","Validados"]].map(([key,label])=>'<div class="line">'+label+'<b>'+(controleOk?Number(ajustes.find(r=>r.status===key)?.total||0):"—")+'</b></div>').join("");
+ $("alerts").innerHTML='<div class="line">Marcações incompletas <b>'+(carregado&&!lista.some(x=>x.calculoDisponivel===false)?cont[1]:"—")+'</b></div><div class="line">Faltas no período <b>'+(carregado&&!lista.some(x=>x.calculoDisponivel===false)?cont[2]:"—")+'</b></div><div class="line">Registros aguardando validação <b>'+(controleOk?registros.filter(r=>r.estado==="Aguardando validação").length:"—")+'</b></div><button data-nav="Fechamento mensal">Conferir fechamento</button>';
  renderRows();document.querySelector(".quick button").hidden=!acoes.editar;document.querySelectorAll(".quick button")[1].hidden=!acoes.criar;
 }
 function filtrada(){return lista.filter(x=>x.nome.toLocaleLowerCase("pt-BR").includes($("search").value.toLocaleLowerCase("pt-BR"))&&($("sector").value==="Todos"||x.setor===$("sector").value)&&($("status").value==="Todas"||x.status===$("status").value));}
@@ -78,17 +79,31 @@ function renderRows(){
  $("rows").innerHTML=filtrada().flatMap(x=>(marcas?(x.marcacoes.length?x.marcacoes:[null]):[null]).map(m=>{
  const valores=marcas?[m?dataBR(m.dia):"—",...(m?.pares.slice(0,2).flat()||[null,null,null,null])]:[x.carga,x.normais,x.extra,x.saldo].map(fmt);
  return '<tr><td><span class="avatar">'+esc(x.nome.split(/\s+/).slice(0,2).map(s=>s[0]).join(""))+'</span>'+esc(x.nome)+'</td><td>'+esc(x.setor||"—")+'</td>'+valores.map(v=>'<td>'+esc(v||"—")+'</td>').join("")+'<td><span class="pill '+cor[situacoes.indexOf(x.status)]+'">'+x.status+'</span></td><td><button data-acao="Folha de ponto" data-id="'+Number(x.id)+'" title="Ver folha">◉</button>'+(acoes.editar?'<button data-acao="Incluir / ajustar marcação manual" data-id="'+Number(x.id)+'" title="Ajustar ponto">✎</button>':'')+(acoes.criar?'<button data-oc="'+Number(x.id)+'" title="Registrar ocorrência">▦</button>':'')+'</td></tr>';
- })).join("")||'<tr><td colspan="'+cols.length+'">'+(ocupado?"Consultando a equipe…":"Nenhum colaborador para os filtros selecionados.")+'</td></tr>';
+ })).join("")||'<tr><td colspan="'+cols.length+'">'+(ocupado?"Consultando a equipe…":!carregado?"Equipe indisponível neste período.":"Nenhum colaborador para os filtros selecionados.")+'</td></tr>';
 }
 async function carregar(){
- if(ocupado)return;ocupado=true;carregado=false;lista=[];registros=[];ajustes=[];render();
+ if(ocupado)return;ocupado=true;carregado=false;controleOk=false;acoes={};lista=[];registros=[];ajustes=[];render();
  const pill=document.querySelector(".right .pill");pill.textContent="Consultando";pill.className="pill amber";$("syncTime").textContent="Lendo a Secullum…";
  try{
  const query="?"+new URLSearchParams({inicio,fim,painel:"1"});
- const [equipe,controle,dados]=await Promise.all([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
- lista=dados.individuais.map(resumir);acoes=equipe.acoes;registros=controle.registros;ajustes=controle.ajustes;
+ const [equipe,controle,consulta]=await Promise.allSettled([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
+ const avisos=[];
+ if(controle.status==="fulfilled"){registros=controle.value.registros;ajustes=controle.value.ajustes;controleOk=true;}
+ else avisos.push("Solicitações do RH indisponíveis.");
+ if(equipe.status==="fulfilled")acoes=equipe.value.acoes;
+ else avisos.push("Vínculos indisponíveis.");
+ if(consulta.status==="fulfilled"){
+   lista=consulta.value.individuais.map(resumir);carregado=true;
+   if(consulta.value.limiteAtingido)avisos.push("A Secullum atingiu o limite temporário de consultas de cálculo.");
+   else if(lista.some(x=>x.calculoDisponivel===false))avisos.push("Cálculos pendentes para parte da equipe.");
+ }else{
+   avisos.push("Marcações e cálculos indisponíveis para o período.");
+   if(equipe.status==="fulfilled")lista=equipe.value.funcionarios.map(f=>resumir({...f,setor:"",colunas:[],totais:[],marcacoes:[],calculoDisponivel:false}));
+ }
  const setor=$("sector").value;$("sector").innerHTML='<option>Todos</option>'+[...new Set(lista.map(x=>x.setor).filter(Boolean))].sort().map(s=>'<option>'+esc(s)+'</option>').join("");if([...$("sector").options].some(o=>o.value===setor))$("sector").value=setor;
- carregado=true;pill.textContent="Conectada";pill.className="pill green";$("syncTime").textContent="Consultado (cache de até 5 min) em "+new Date().toLocaleString("pt-BR");
+ pill.textContent=avisos.length?(lista.length||controleOk?"Consulta parcial":"Falha na consulta"):"Conectada";
+ pill.className=avisos.length?"pill amber":"pill green";
+ $("syncTime").textContent=avisos.length?avisos.join(" "):"Consultado (cache de até 5 min) em "+new Date().toLocaleString("pt-BR");
  }catch(e){pill.textContent="Falha na consulta";pill.className="pill red";$("syncTime").textContent=e.message;aviso(e.message);}
  finally{ocupado=false;render();if(!$("sub").hidden)abrir(pagina);}
 }

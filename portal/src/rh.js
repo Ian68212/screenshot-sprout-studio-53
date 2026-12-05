@@ -723,15 +723,24 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes){
     (!f.Admissao||String(f.Admissao).slice(0,10)<=fim)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=inicio));
   const batidas=mostrarMarcacoes?await listarBatidasSecullum(inicio,fim):[];
   const individuais=[];
+  let limiteAtingido=false;
   for(const f of funcionarios){
-    const calculo=await calcularSecullum(f,inicio,fim);
-    const {colunas,totais}=relatorioOficial(calculo);
+    let colunas=[],totais=[],calculoDisponivel=false;
+    if(!limiteAtingido){
+      try{
+        const relatorio=relatorioOficial(await calcularSecullum(f,inicio,fim));
+        colunas=relatorio.colunas;totais=relatorio.totais;calculoDisponivel=true;
+      }catch(error){
+        if(!mostrarMarcacoes)throw error;
+        limiteAtingido=error.upstreamStatus===429;
+      }
+    }
     const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
       dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
     })).sort((a,b)=>a.dia.localeCompare(b.dia));
-    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
+    individuais.push({...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais});
   }
-  return {individuais,consolidado:somarDuracoes(individuais)};
+  return {individuais,limiteAtingido,consolidado:individuais.some(i=>i.calculoDisponivel===false)?[]:somarDuracoes(individuais)};
 }
 router.get("/ponto/consolidado", exigirEquipe, limiteEscrita, wrap(async(req,res)=>{
   const {inicio,fim}=req.query;
