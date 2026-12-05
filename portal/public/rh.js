@@ -566,7 +566,18 @@
       if (!target) return;
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
-      if (rhDo === "folha") { if (painelRh || pontoLiberado) abrirFolha(); else mensagemNaTela("Sua folha de ponto ainda não foi liberada pelo RH. Solicite a liberação ao responsável."); }
+      if (rhDo === "folha") {
+        if (painelRh) abrirFolha();
+        else {
+          target.disabled = true;
+          api("/ponto/status").then(status => {
+            if (!ativo()) return;
+            if (status.liberado) { mensagemNaTela(""); abrirFolha(); }
+            else mensagemNaTela("Sua folha de ponto ainda não foi liberada neste ambiente. Solicite a conferência do vínculo ao RH.");
+          }).catch(error => { if (ativo()) mensagemNaTela("Não foi possível verificar a liberação: " + error.message); })
+          .finally(() => { target.disabled = false; });
+        }
+      }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
