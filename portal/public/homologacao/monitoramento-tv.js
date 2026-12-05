@@ -153,21 +153,6 @@ refreshCentralPedidos();
 setInterval(refreshCentralPedidos,60000);
 
 function refreshActivitySummary(){
- const section=document.querySelector(".main>section:nth-child(7)");
- if(!section)return;
- const labels=["Ordens de produção","E-mails recebidos hoje","Mensagens WhatsApp"];
- const indices=[0,4,5];
- const fragment=document.createDocumentFragment();
- labels.forEach((label,i)=>{
- const card=$("kpis").children[indices[i]],value=card?.querySelector("strong")?.textContent||"—";
- const row=document.createElement("div");row.className="line";
- const name=document.createElement("span");name.textContent=label;
- const number=document.createElement("b");number.textContent=value+(card?.querySelectorAll("small")[1]?.textContent.startsWith("Anterior")?" · anterior":"");
- row.append(name,number);fragment.append(row);
- });
- let content=section.querySelector("[data-activity-summary]");
- if(!content){section.querySelector("small")?.remove();content=document.createElement("div");content.dataset.activitySummary="1";section.append(content);}
- content.replaceChildren(fragment);
  const entry=document.querySelector(".orders-entry");
  if(!entry)return;
  entry.hidden=!pedidosCentral;

@@ -1,3 +1,5 @@
+import {listarBatidasSecullum,listarFuncionariosSecullum,listarHorariosSecullum,calcularSecullum} from "./secullum-client.js";
+import {diaSP,jornadaDia,situacao,faltaOficial} from "./presenca-rh.js";
 import { contarEntradaContato } from "./email-corporativo.js";
 import { pedidoMode, pedidoPermissions } from "./central-pedidos-access.js";
 import { statsPedidos } from "./central-pedidos.js";
@@ -5,7 +7,7 @@ import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { Router } from "express";
 import { exigir } from "./auth.js";
 import { q } from "./db.js";
-import { podeAcessarMenu, resolve } from "./menu-permissoes.js";
+import { podeAcessarMenu, resolverAcessoRh, resolve } from "./menu-permissoes.js";
 const router=Router();
 const cache=new Map(), pending=new Map();
 async function cached(key,ttl,load){
@@ -54,5 +56,62 @@ router.get("/entrada-contato", exigir("painel"), async (req,res,next) => {
     if (!await podeAcessarMenu(req.usuario,"monitoramento")) return res.sendStatus(403);
     res.set("Cache-Control","no-store").json(await contarEntradaContato());
   } catch(error){next(error);}
+});
+const gruposPresenca=["entradas","presentes","almoco","retornos","encerrados","faltas"];
+async function carregarPresenca(dia){
+ const ontem=new Date(Date.parse(dia)-86400000).toISOString().slice(0,10);
+ const [pessoas,batidas,horarios]=await Promise.all([listarFuncionariosSecullum(),listarBatidasSecullum(ontem,dia),listarHorariosSecullum()]);
+ const grupos=Object.fromEntries(gruposPresenca.map(k=>[k,[]]));
+ const incompletos=new Set();
+ const ativos=new Map(pessoas.filter(f=>(!f.Admissao||String(f.Admissao).slice(0,10)<=dia)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=dia)).map(f=>[String(f.Id),f]));
+ for(const [id,f] of ativos){
+   const h=horarios.find(h=>f.HorarioNumero!=null && String(h.Numero)===String(f.HorarioNumero) || f.HorarioId!=null && String(h.Id)===String(f.HorarioId));
+   const linha=d=>batidas.find(b=>String(b.FuncionarioId)===id && String(b.Data).slice(0,10)===d);
+   const jornada=jornadaDia(h,dia), atual=situacao(linha(dia),jornada);
+   let status=atual;
+   if(!atual.entrada && !atual.estado){
+     const anterior=jornadaDia(h,ontem);
+     const fim=[5,4,3,2,1].map(i=>anterior?.["Saida"+i]).find(Boolean);
+     const agora=new Date().toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo"}).slice(0,5);
+     if(fim && anterior.Entrada1>fim && agora<=fim)status=situacao(linha(ontem),anterior);
+   }
+   const item={id,nome:f.Nome,setor:f.DepartamentoDescricao||"",entrada:status.primeira,intervalo:status.intervalo,retorno:status.volta,saida:status.saida,situacao:status.estado};
+   if(atual.entrada)grupos.entradas.push(item);
+   if(atual.retorno)grupos.retornos.push(item);
+   if(status.estado)grupos[status.estado].push(item);
+   if(status.incerto)for(const k of ["almoco","encerrados"])incompletos.add(k);
+   if(!atual.entrada && !atual.estado){
+     const ultimo=[5,4,3,2,1].map(i=>jornada?.["Saida"+i]).find(Boolean);
+     if(!jornada){incompletos.add("faltas");continue;}
+     if(!ultimo || ultimo<jornada.Entrada1 || new Date().toLocaleTimeString("en-GB",{timeZone:"America/Sao_Paulo"}).slice(0,5)<ultimo)continue;
+     const falta=await cached("falta:"+id,900000,async()=>({dia,valor:faltaOficial(await calcularSecullum(f,dia,dia,true))}));
+     if(falta.stale||falta.value?.dia!==dia||falta.value.valor==null)incompletos.add("faltas");
+     else if(falta.value.valor)grupos.faltas.push({...item,situacao:"faltas"});
+   }
+ }
+ return {dia,grupos,incompletos:[...incompletos]};
+}
+router.get("/presenca-rh",exigir("painel"),async(req,res,next)=>{
+ try{
+   res.set("Cache-Control","private, no-store");
+   if(!await podeAcessarMenu(req.usuario,"monitoramento"))return res.sendStatus(403);
+   const grupo=req.query.grupo;
+   const detalhes=(await resolverAcessoRh(req.usuario)).equipe;
+   if(grupo && !detalhes)return res.sendStatus(403);
+   if(grupo && !gruposPresenca.includes(grupo))return res.sendStatus(400);
+   const dia=diaSP();
+   const r=await cached("presenca:"+dia,25000,()=>carregarPresenca(dia));
+   for(const key of cache.keys())if(key.startsWith("presenca:")&&key!=="presenca:"+dia)cache.delete(key);
+   const indicadores=Object.fromEntries(gruposPresenca.map(k=>[k,r.value&&!r.value.incompletos.includes(k)?r.value.grupos[k].length:null]));
+   let pessoas;
+   if(grupo){
+     pessoas=r.value?.grupos[grupo]||[];
+     if(pessoas.length){
+       const fotos=await q("SELECT v.secullum_id,u.foto_url FROM rp_rh_ponto_vinculos v JOIN usuarios u ON u.id=v.usuario_id WHERE u.foto_url IS NOT NULL").catch(e=>{if(e.code==="ER_NO_SUCH_TABLE")return [];throw e;});
+       pessoas=pessoas.map(({id,...p})=>({...p,foto:fotos.find(v=>String(v.secullum_id)===id)?.foto_url||null}));
+     }
+   }
+   res.json({data:dia,atualizado_em:r.at,desatualizado:r.stale,indicadores,detalhes,pessoas});
+ }catch(e){next(e);}
 });
 export default router;
