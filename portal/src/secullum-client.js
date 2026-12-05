@@ -107,3 +107,14 @@ export async function listarHorariosSecullum(){
  if(!Array.isArray(rows))throw new Error("Resposta de horários inesperada");
  return rows;
 }
+
+export async function salvarAfastamentoSecullum(funcionario,inicio,fim,motivo,justificativaNome){
+ const valid=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+ if(!valid(inicio)||!valid(fim)||fim<inicio||!motivo?.trim()||!justificativaNome?.trim())throw new Error("Afastamento inválido");
+ const identificacao=funcionario?.Cpf?{cpf:funcionario.Cpf}:funcionario?.NumeroPis?{numeroPis:funcionario.NumeroPis}:null;
+ if(!identificacao)throw new Error("Identificação Secullum ausente");
+ const c=config(),value=await token();
+ const response=await fetch(apiBase+"/FuncionariosAfastamentos",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...identificacao,inicio,fim,motivo,justificativaNome})});
+ if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
+ return {ok:true};
+}
