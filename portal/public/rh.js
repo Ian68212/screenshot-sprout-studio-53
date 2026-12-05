@@ -588,6 +588,17 @@
  area.append(d);d.querySelector("button").onclick=()=>d.close();d.addEventListener("close",()=>d.remove());d.showModal();
  }catch(e){msg(e.message);}
  };
+
+ add("Cadastrar afastamento",async()=>{
+ let catalogo;try{catalogo=(await api("/ponto/justificativas")).justificativas;}catch(e){msg(e.message);return;}
+ if(!area.isConnected)return;
+ if(!catalogo?.length){msg("Nenhuma justificativa cadastrada.");return;}
+ const d=document.createElement("dialog");d.className="rh-ponto-history";
+ d.innerHTML='<form method="dialog"><h3>Cadastrar afastamento</h3><p>'+escape(folha.nome)+'</p><label>Início <input type="date" name="inicio" required value="'+escape(params.get("inicio"))+'"></label><label>Fim <input type="date" name="fim" required value="'+escape(params.get("fim"))+'"></label><label>Justificativa <select name="codigo" required><option value="">Selecione</option>'+catalogo.map(j=>'<option value="'+escape(j.codigo)+'">'+escape(j.codigo+" — "+j.descricao)+'</option>').join("")+'</select></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><label><input type="checkbox" name="confirmado" required> Confirmo o envio do afastamento à Secullum.</label><p role="status"></p><button type="button" data-cancel>Cancelar</button><button type="submit" class="rh-primary">Salvar afastamento</button></form>';
+ area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-cancel]").onclick=()=>d.close();
+ const form=d.querySelector("form"),chave=crypto.randomUUID();
+ form.onsubmit=async e=>{e.preventDefault();const v=new FormData(form);if(v.get("fim")<v.get("inicio")){form.querySelector('[role="status"]').textContent="O fim deve ser igual ou posterior ao início.";return;}form.querySelector('[type="submit"]').disabled=true;try{await api("/ponto/afastamentos",{funcionario:Number(params.get("funcionario")),inicio:v.get("inicio"),fim:v.get("fim"),justificativa:v.get("codigo"),motivo:v.get("motivo"),confirmado:v.has("confirmado"),chave});d.close();await el("read").onclick();msg("Afastamento enviado. Confira a consulta de afastamentos.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Confira a consulta antes de repetir.";}};d.showModal();
+ });
  add("Afastamentos",()=>abrirConsultaPonto("Afastamentos — "+folha.nome,"/ponto/afastamentos?"+new URLSearchParams({funcionario:params.get("funcionario"),inicio:params.get("inicio"),fim:params.get("fim")}),"afastamentos",[["inicio","Início"],["fim","Fim"],["motivo","Motivo"],["justificativaNome","Justificativa"]]));
  add("Horários cadastrados",()=>abrirConsultaPonto("Horários cadastrados","/ponto/horarios","horarios",[["numero","Número"],["descricao","Descrição"],["nome","Nome"]]));
  add("Histórico de ajustes",async()=>{
