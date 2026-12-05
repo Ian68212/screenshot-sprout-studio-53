@@ -133,3 +133,21 @@ export async function excluirAfastamentoSecullum(funcionario,inicio,fim){
  if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
  return {ok:true};
 }
+
+export async function fontesMarcacoes(funcionario,inicio,fim) {
+  period(inicio,fim);
+  const id=funcionario.Cpf?{funcionarioCpf:funcionario.Cpf}:{funcionarioPis:funcionario.NumeroPis};
+  if(!Object.values(id)[0])return [];
+  const rows=await read("/FonteDados?"+new URLSearchParams({dataInicio:inicio,dataFim:fim,...id}));
+  return Array.isArray(rows)?rows:[];
+}
+
+export async function moverMarcacao(funcionario,dia,coluna,diaDestino,destino) {
+  const id=funcionario.Cpf?{Cpf:funcionario.Cpf}:{Pis:funcionario.NumeroPis};
+  if(!Object.values(id)[0])throw new Error("Identificação Secullum ausente");
+  const mesmoDia=dia===diaDestino;
+  const campos=mesmoDia?{Data:dia,ColunaOrigem:coluna,ColunaDestino:destino}:{DataOrigem:dia,Coluna:coluna,DataDestino:diaDestino};
+  const c=config(),value=await token();
+  const resposta=await fetch(apiBase+"/CartaoPonto/"+(mesmoDia?"Troca":"TrocaDia"),{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...id,...campos})});
+  if(!resposta.ok)throw new Error("Troca não confirmada");
+}

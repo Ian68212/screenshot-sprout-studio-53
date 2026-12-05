@@ -1,4 +1,4 @@
-import { excluirAfastamentoSecullum, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
+import { fontesMarcacoes, moverMarcacao, excluirAfastamentoSecullum, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
 import { moduleLevel } from "./module-access.js";
 import { relatorioOficial, somarDuracoes } from "./rh-ponto-relatorio.js";
 import {moduleActions,requireAction} from "./module-actions.js";
@@ -590,6 +590,22 @@ router.get("/ponto/status",wrap(async(req,res)=>{
  const [v]=await q("SELECT liberado FROM rp_rh_ponto_vinculos WHERE usuario_id=?",[req.usuario.id]);
  res.json({liberado:!!(req.acessoRh.pessoal&&v?.liberado)});
 }));
+const colunasPonto=Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat();
+const horarioPonto=v=>String(v??"").trim();
+async function manuaisConfirmadas(f,inicio,fim,rows){
+ const fontes=await fontesMarcacoes(f,inicio,fim).catch(()=>[]);
+ const editaveis=[];
+ for(const row of rows){
+   const dia=String(row.Data).slice(0,10);
+   for(const coluna of colunasPonto){
+     const hora=horarioPonto(row[coluna]);
+     if(!hora || colunasPonto.filter(k=>horarioPonto(row[k])===hora).length!==1)continue;
+     const matches=fontes.filter(x=>Number(x.FuncionarioId)===Number(f.Id)&&String(x.Data).slice(0,10)===dia&&horarioPonto(x.Hora).slice(0,5)===hora.slice(0,5));
+     if(matches.length===1 && String(matches[0].Tipo)==="1")editaveis.push(dia+"/"+coluna);
+   }
+ }
+ return editaveis;
+}
 router.get("/ponto/folha",wrap(async(req,res)=>{
  await initPonto();
  let sid;
@@ -605,7 +621,7 @@ router.get("/ponto/folha",wrap(async(req,res)=>{
    ajusteManual ? null : calcularSecullum(f,inicio,fim)
  ]);
  const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null])));
- if(ajusteManual)return res.json({nome:f.Nome,batidas:marcacoes});
+ if(ajusteManual)return res.json({nome:f.Nome,batidas:marcacoes,editaveis:await manuaisConfirmadas(f,inicio,fim,marcacoes)});
 
  res.json({nome:f.Nome,numeroFolha:f.NumeroFolha??null, ...(req.query.visao==="equipe" ? {relatorio:relatorioOficial(calculos)} : {}),batidas:marcacoes,totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]})),calculosDiarios:(Array.isArray(calculos.Linhas)?calculos.Linhas:[]).filter(l=>typeof l.Key==="string"&&l.Key.slice(0,10)>=inicio&&l.Key.slice(0,10)<=fim&&Array.isArray(l.Value)).map(l=>({data:l.Key.slice(0,10),valores:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:l.Value[i]??null}))}))});
 }));
@@ -620,6 +636,11 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_ajustes (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, dia DATE NOT NULL, coluna VARCHAR(15) NOT NULL, anterior VARCHAR(40), hora CHAR(5) NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
  const rows=await listarBatidasSecullum(data,data);
  const anterior=rows.find(b=>Number(b.FuncionarioId)===sid)?.[coluna]??null;
+ const diaAtual=rows.find(b=>Number(b.FuncionarioId)===sid);
+ const par=coluna.startsWith("Entrada")?"Saida"+coluna.slice(-1):"Entrada"+coluna.slice(-1);
+ if([anterior,diaAtual?.[par]].some(v=>horarioPonto(v)&&!/^\d{2}:\d{2}(:\d{2})?$/.test(horarioPonto(v))))throw new ErroRh(409,"O período contém uma justificativa. Consulte a folha.");
+ if(req.body.anterior!==undefined && horarioPonto(anterior)!==horarioPonto(req.body.anterior))throw new ErroRh(409,"A marcação mudou. Consulte novamente.");
+ if(horarioPonto(anterior) && !(await manuaisConfirmadas(f,data,data,[diaAtual])).includes(data+"/"+coluna))throw new ErroRh(409,"Marcação protegida. O horário registrado será preservado.");
  try {await q("INSERT INTO rp_rh_ponto_ajustes (chave,autor_id,secullum_id,dia,coluna,anterior,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,?,?)",[chave,req.usuario.id,sid,data,coluna,anterior,hora,motivo,"pendente"]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada. Consulte a folha antes de repetir.");throw e;}
  try {await incluirBatidaManualSecullum(f,data,coluna,hora,motivo);}
  catch(e){await q("UPDATE rp_rh_ponto_ajustes SET estado='verificar' WHERE chave=?",[chave]);throw new ErroRh(502,"Gravação não confirmada. Confira a folha antes de repetir.");}
@@ -631,6 +652,29 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  res.json({ok:confirmado,estado:confirmado?"confirmado":"verificar"});
 }));
 
+
+router.post("/ponto/remanejar",exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario),chave=chaveOperacao(req.body.chave);
+ const {dia,coluna,diaDestino,destino,anterior}=req.body,motivo=limpar(req.body.motivo);
+ const mesmoDia=dia===diaDestino;
+ if(!dataRhValida(dia)||!dataRhValida(diaDestino)||!colunasPonto.includes(coluna)||!colunasPonto.includes(destino)||!motivo||motivo.length>150||
+   (mesmoDia?coluna===destino:(Math.abs(Date.parse(dia)-Date.parse(diaDestino))!==86400000||coluna!==destino)))throw new ErroRh(400,"Confira o destino e o motivo.");
+ const f=(await listarFuncionariosSecullum()).find(x=>Number(x.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ const ler=async()=>{const datas=[dia,diaDestino].sort();const rows=await listarBatidasSecullum(...datas);return rows.filter(b=>Number(b.FuncionarioId)===sid);};
+ const linha=(rows,d)=>rows.find(b=>String(b.Data).slice(0,10)===d)||{};
+ const rows=await ler(),origem=horarioPonto(linha(rows,dia)[coluna]),alvo=linha(rows,diaDestino);
+ if(!/^\d{2}:\d{2}(:\d{2})?$/.test(origem)||origem!==anterior||horarioPonto(alvo[destino])||(!mesmoDia&&colunasPonto.some(k=>horarioPonto(alvo[k])===origem)))throw new ErroRh(409,"Confira a origem e escolha um destino livre.");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_trocas (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, origem VARCHAR(40), destino VARCHAR(40), hora VARCHAR(10), motivo VARCHAR(150), estado VARCHAR(24), criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ try{await q("INSERT INTO rp_rh_ponto_trocas (chave,autor_id,secullum_id,origem,destino,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,'pendente')",[chave,req.usuario.id,sid,dia+" "+coluna,diaDestino+" "+destino,origem,motivo]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada.");throw e;}
+ let ok=false;
+ try{
+   await moverMarcacao(f,dia,coluna,diaDestino,destino);
+   const depois=await ler();
+   ok=!horarioPonto(linha(depois,dia)[coluna])&&horarioPonto(linha(depois,diaDestino)[destino])===origem;
+ }finally{await q("UPDATE rp_rh_ponto_trocas SET estado=? WHERE chave=?",[ok?"confirmado":"verificar",chave]);}
+ res.json({ok});
+}));
 
 router.get("/ponto/historico", exigirEquipe, wrap(async(req,res)=>{
  const sid=identificador(req.query.funcionario);
@@ -867,6 +911,7 @@ router.get("/ponto/auditoria", exigirEquipe, wrap(async (req, res) => {
   }
   const fontes = [
     ["rp_rh_ponto_exclusoes", "Exclusão de afastamento", "CONCAT(a.inicio, ' a ', a.fim)", "a.anterior", "NULL"],
+    ["rp_rh_ponto_trocas","Remanejamento","a.hora","a.origem","a.destino"],
     ["rp_rh_ponto_ajustes", "Ajuste", "a.coluna", "a.anterior", "a.hora"],
     ["rp_rh_ponto_justificativas", "Justificativa", "CONCAT('Grupo ', a.grupo)", "a.anterior", "a.codigo"],
     ["rp_rh_ponto_afastamentos_audit", "Cadastro de afastamento", "CONCAT(a.inicio, ' a ', a.fim)", "NULL", "a.codigo"]

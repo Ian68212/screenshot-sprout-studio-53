@@ -241,3 +241,22 @@
 .rh-vinculos .rv-card button:disabled{opacity:.55;cursor:default}
 .rh-vinculos .rv-msg:empty{display:none}
 .rh-vinculos [data-ponto-result]{min-width:0;max-width:100%;overflow:auto}
+
+.rh-grade-ajuste .rh-list {padding:clamp(14px,2vw,28px);min-width:0}
+.rh-grade-ajuste h3,.rh-dialog-grade h3 {margin:0 0 14px;font-size:1.25rem}
+.rh-grade-filtros {display:flex;align-items:end;flex-wrap:wrap;gap:12px}
+.rh-grade-filtros label,.rh-dialog-grade label {display:grid;gap:5px;font-weight:600}
+.rh-grade-filtros label:first-child {flex:2 1 240px}
+.rh-grade-filtros label {flex:1 1 135px}
+.rh-grade-ajuste .rh-table-wrap {max-width:100%;overflow:auto}
+.rh-grade-ajuste .rh-table th,.rh-grade-ajuste .rh-table td {white-space:nowrap}
+.rh-grade-ajuste .rh-slot {min-width:48px;padding:6px;border:1px solid #45657f;border-radius:7px;background:#153450;color:#eaf4ff;font:inherit;cursor:pointer}
+.rh-grade-ajuste .rh-slot.livre {color:#8bc7ff;border-style:dashed}
+.rh-grade-ajuste .rh-slot:hover,.rh-grade-ajuste .rh-slot:focus-visible {background:#155a99;color:white}
+.rh-dialog-grade {width:min(440px,90vw);box-sizing:border-box;border:1px solid #47647d;border-radius:14px;background:#102a41;color:#f2f7ff;padding:24px;color-scheme:dark}
+.rh-dialog-grade::backdrop {background:#051324ae}
+.rh-dialog-grade form {display:grid;gap:12px}
+.rh-dialog-grade p {margin:0}
+.rh-dialog-grade [hidden] {display:none!important}
+.rh-dialog-grade :is(textarea,select,input) {width:100%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #45657f;background:#0b2135;color:white}
+.rh-dialog-grade footer {display:flex;justify-content:flex-end;gap:10px}

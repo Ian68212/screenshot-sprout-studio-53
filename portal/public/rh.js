@@ -594,9 +594,15 @@
               <button type="button" class="rh-primary" data-ponto-read>Consultar folha</button>
             </section></div><p class="rv-msg" role="status" data-ponto-msg></p><div data-ponto-result></div>`;
         }
+        if(ajusteManual){
+          panel.classList.add("rh-grade-ajuste");
+          area.innerHTML='<h3>Ajustes de ponto</h3><div class="rh-grade-filtros"><label>Colaborador<select data-ponto-f>'+options(data.funcionarios.map(f=>[f.id,f.nome]))+'</select></label><label>De<input type="date" data-ponto-inicio></label><label>Até<input type="date" data-ponto-fim></label><button type="button" class="rh-primary" data-ponto-read>Consultar</button></div><p role="status" data-ponto-msg></p><div data-ponto-result></div>';
+        }
         const el=k=>area.querySelector("[data-ponto-"+k+"]");
         const msg=t=>el("msg").textContent=t;
-        if(painelRh){
+        if(ajusteManual){
+          area.onchange=e=>{if(e.target.closest(".rh-grade-filtros")){el("result").replaceChildren();msg("Consulte o período selecionado.");}};
+        }else if(painelRh){
           let salvando=false;
           const vinculoAtual=()=>data.vinculos.find(v=>Number(v.secullum_id)===Number(el("f").value));
           const atualizar=()=>{
@@ -633,9 +639,63 @@
             finally{salvando=false;atualizar();}
           };
         }
-        el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value,...(ajusteManual?{consulta:"marcacoes"}:{})}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(ajusteManual?'':'<h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>');if(painelRh){
+        el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value,...(ajusteManual?{consulta:"marcacoes"}:{})}:{})});const folha=await api("/ponto/folha?"+params);if(ajusteManual && (params.get("funcionario")!==el("f").value || params.get("inicio")!==el("inicio").value || params.get("fim")!==el("fim").value))return;const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>'+(ajusteManual?'':'<h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>');if(painelRh){
  const tools=document.createElement("div");tools.style.cssText="display:flex;gap:10px;flex-wrap:wrap;padding:12px 0";
  const add=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="rh-primary";b.textContent=label;b.onclick=fn;tools.append(b);};
+ if(ajusteManual){
+   const titulo=k=>k.replace("Entrada","Entrada ").replace("Saida","Saída ");
+   const campo=el("result"), linhas=new Map(folha.batidas.map(b=>[String(b.Data).slice(0,10),b]));
+   const grade=campo.querySelector("table");
+   grade.tBodies[0].replaceChildren();
+   [...grade.tHead.rows[0].cells].forEach((cell,i)=>cell.textContent=i?titulo(keys[i]):"Data");
+   function abrirCelula(dia,k,valor,manual){
+     const d=document.createElement("dialog");
+     d.className="rh-dialog-grade";
+     const horario=/^\d{2}:\d{2}(:\d{2})?$/.test(valor);
+     const podeEditar=!valor || manual;
+     d.innerHTML='<form><h3>'+escape(titulo(k))+' · '+escape(date(dia))+'</h3><p>'+escape(folha.nome)+'</p><p data-atual></p><label>Ação<select name="acao"></select></label><label data-hour>Horário<input type="time" name="hora"></label><label data-target>Destino<select name="destino"></select></label><label>Motivo<textarea name="motivo" required maxlength="150" rows="3"></textarea></label><p role="status"></p><footer><button type="button" data-close>Cancelar</button><button type="submit" class="rh-primary">Confirmar ajuste</button></footer></form>';
+     const form=d.querySelector("form"),a=form.elements.acao,dest=form.elements.destino,h=form.elements.hora;
+     d.querySelector("[data-atual]").textContent=valor?(manual?"Marcação manual · ":"Horário protegido · ")+valor:"Marcação em branco";
+     if(podeEditar)a.add(new Option(valor?"Alterar horário manual":"Incluir horário","editar"));
+     if(horario){
+       for(const col of keys.slice(1))if(col!==k&&!String(linhas.get(dia)?.[col]??"").trim())dest.add(new Option(titulo(col)+" · "+date(dia),dia+"/"+col));
+       for(const offset of [-1,1]){
+         const outro=new Date(Date.parse(dia)+offset*86400000).toISOString().slice(0,10);
+         if(!String(linhas.get(outro)?.[k]??"").trim())dest.add(new Option(titulo(k)+" · "+date(outro),outro+"/"+k));
+       }
+       if(dest.length)a.add(new Option("Remanejar mantendo "+valor,"mover"));
+     }
+     const update=()=>{const editar=a.value==="editar";d.querySelector("[data-hour]").hidden=!editar;d.querySelector("[data-target]").hidden=editar;h.required=editar;form.querySelector("[type=submit]").disabled=!a.value;};
+     h.value=manual?valor.slice(0,5):"";a.onchange=update;update();
+     area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-close]").onclick=()=>d.close();
+     const chave=crypto.randomUUID();
+     form.onsubmit=async e=>{
+       e.preventDefault();const mover=a.value==="mover",[diaDestino,destino]=dest.value.split("/");
+       const payload={funcionario:Number(params.get("funcionario")),coluna:k,chave,anterior:valor,motivo:form.elements.motivo.value};
+       form.querySelector("[type=submit]").disabled=true;
+       try{
+         const r=await api(mover?"/ponto/remanejar":"/ponto/manual",mover?{...payload,dia,diaDestino,destino}:{...payload,data:dia,hora:h.value});
+         d.close();await el("read").onclick();msg(r.ok?"Alteração confirmada na Secullum.":"Confira a sincronização antes de repetir.");
+       }catch(err){form.querySelector("[role=status]").textContent=err.message+" Feche e consulte a grade antes de repetir.";}
+     };
+     d.showModal();
+   }
+   for(let n=Date.parse(params.get("inicio"));n<=Date.parse(params.get("fim"));n+=86400000){
+     const dia=new Date(n).toISOString().slice(0,10),row=grade.tBodies[0].insertRow();
+     row.insertCell().textContent=date(dia);
+     for(const k of keys.slice(1)){
+       const cell=row.insertCell(),valor=String(linhas.get(dia)?.[k]??"").trim(),manual=folha.editaveis?.includes(dia+"/"+k);
+       if(!data.acoes.editar || (valor&&!/^\d{2}:\d{2}(:\d{2})?$/.test(valor))){cell.textContent=valor||"—";continue;}
+       const button=document.createElement("button");
+       button.type="button";button.className=valor?"rh-slot":"rh-slot livre";button.textContent=valor||"+";
+       button.title=(valor?(manual?"Editar ou remanejar":"Remanejar horário protegido"):"Incluir horário")+" · "+titulo(k)+" · "+date(dia);
+       button.setAttribute("aria-label",button.title+(valor?" · "+valor:""));
+       button.onclick=()=>abrirCelula(dia,k,valor,manual);cell.append(button);
+     }
+   }
+   msg(data.acoes.editar?"Selecione + para incluir um horário ou clique em uma marcação para conferir as ações disponíveis.":"Consulta das marcações do período.");
+   return;
+ }
  if(data.acoes.editar)add("Incluir / ajustar marcação manual",()=>{
  const dialog=document.createElement("dialog");
  dialog.innerHTML='<form method="dialog"><h3>Ajuste manual de ponto</h3><p>'+escape(folha.nome)+'</p><label>Data <input name="dia" type="date" required min="'+escape(params.get("inicio"))+'" max="'+escape(params.get("fim"))+'"></label><label>Marcação <select name="coluna">'+keys.slice(1).map(k=>'<option>'+escape(k)+'</option>').join("")+'</select></label><label>Horário <input name="hora" type="time" required></label><label>Motivo <textarea name="motivo" maxlength="150" required></textarea></label><p>Marcações originais não podem ser sobrescritas por esta operação.</p><p role="status"></p><button type="button" data-cancel>Cancelar</button><button class="rh-primary" type="submit">Salvar na Secullum</button></form>';
@@ -643,11 +703,6 @@
  const form=dialog.querySelector("form"), chave=crypto.randomUUID();
  form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('[type="submit"]');b.disabled=true;try{const v=new FormData(form);const result=await api("/ponto/manual",{funcionario:Number(params.get("funcionario")),data:v.get("dia"),coluna:v.get("coluna"),hora:v.get("hora"),motivo:v.get("motivo"),chave});dialog.close();await el("read").onclick();msg(result.ok?"Ajuste confirmado na Secullum.":"Ajuste enviado; confira a marcação antes de repetir.");}catch(err){form.querySelector('[role="status"]').textContent=err.message+" Feche e consulte a folha antes de tentar novamente.";}};dialog.showModal();
  });
- if(ajusteManual){
-   el("result").prepend(tools);
-   msg(data.acoes.editar?"Marcações consultadas.":"Seu perfil permite apenas consultar as marcações.");
-   return;
- }
  const hasTime=v=>/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(String(v??"").trim());
  const incomplete=folha.batidas.map((b,i)=>({b,i})).filter(({b})=>keys.slice(1).filter(k=>hasTime(b[k])).length%2===1);
  const rows=Array.from(el("result").querySelectorAll(".rh-table-wrap:first-of-type tbody tr"));
@@ -981,7 +1036,7 @@
         root.querySelector("[data-ponto-inicio]").value=inicio;
         root.querySelector("[data-ponto-fim]").value=fim;
         await root.querySelector("[data-ponto-read]").onclick();
-        if(acao!=="Folha de ponto") [...root.querySelectorAll("[data-ponto-result] button")].find(b=>b.textContent===acao)?.click();
+        if(acao!=="Folha de ponto" && acao!=="Incluir / ajustar marcação manual") [...root.querySelectorAll("[data-ponto-result] button")].find(b=>b.textContent===acao)?.click();
       };
       window.addEventListener("message",navigate);
       frame.addEventListener("load",()=>frame.contentWindow?.postMessage({tipo:"rh-pronto"},location.origin));
