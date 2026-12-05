@@ -260,3 +260,6 @@
 .rh-dialog-grade [hidden] {display:none!important}
 .rh-dialog-grade :is(textarea,select,input) {width:100%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #45657f;background:#0b2135;color:white}
 .rh-dialog-grade footer {display:flex;justify-content:flex-end;gap:10px}
+.rh-grade-ajuste .rh-slot:not(.livre) {cursor:grab;touch-action:none;user-select:none}
+.rh-grade-ajuste .rh-slot.rh-arrastando {cursor:grabbing;opacity:.65}
+.rh-grade-ajuste .rh-slot.rh-destino-ativo {background:#195886;outline:2px solid #7ad3ff;color:white}

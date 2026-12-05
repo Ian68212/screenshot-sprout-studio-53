@@ -648,7 +648,7 @@
    const grade=campo.querySelector("table");
    grade.tBodies[0].replaceChildren();
    [...grade.tHead.rows[0].cells].forEach((cell,i)=>cell.textContent=i?titulo(keys[i]):"Data");
-   function abrirCelula(dia,k,valor,manual){
+   function abrirCelula(dia,k,valor,manual,destinoArrastado){
      const d=document.createElement("dialog");
      d.className="rh-dialog-grade";
      const horario=/^\d{2}:\d{2}(:\d{2})?$/.test(valor);
@@ -665,6 +665,11 @@
        }
        if(dest.length)a.add(new Option("Remanejar mantendo "+valor,"mover"));
      }
+     if(destinoArrastado){
+       dest.value=destinoArrastado;
+       if(!dest.value)return;
+       a.value="mover";
+     }
      const update=()=>{const editar=a.value==="editar";d.querySelector("[data-hour]").hidden=!editar;d.querySelector("[data-target]").hidden=editar;h.required=editar;form.querySelector("[type=submit]").disabled=!a.value;};
      h.value=manual?valor.slice(0,5):"";a.onchange=update;update();
      area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-close]").onclick=()=>d.close();
@@ -679,6 +684,46 @@
        }catch(err){form.querySelector("[role=status]").textContent=err.message+" Feche e consulte a grade antes de repetir.";}
      };
      d.showModal();
+     if(destinoArrastado)form.elements.motivo.focus();
+   }
+   function ativarArraste(button,dia,coluna,valor,manual){
+     let inicio=null, alvo=null, movendo=false, suprimirClique=false;
+     function destinoNoPonteiro(e){
+       const cell=document.elementFromPoint(e.clientX,e.clientY)?.closest("td");
+       if(!cell || !grade.contains(cell))return null;
+       const livre=cell.querySelector("button[data-destino]");
+       if(!livre)return null;
+       const [dataDestino,colunaDestino]=livre.dataset.destino.split("/");
+       return dataDestino===dia || (colunaDestino===coluna && Math.abs(Date.parse(dataDestino)-Date.parse(dia))===86400000)?livre:null;
+     }
+     function limpar(){
+       alvo?.classList.remove("rh-destino-ativo");
+       button.classList.remove("rh-arrastando");
+       inicio=null;alvo=null;movendo=false;
+     }
+     button.onpointerdown=e=>{
+       if(!e.isPrimary || e.button!==0)return;
+       suprimirClique=false;inicio={id:e.pointerId,x:e.clientX,y:e.clientY};
+       button.setPointerCapture(e.pointerId);
+     };
+     button.onpointermove=e=>{
+       if(inicio?.id!==e.pointerId)return;
+       if(!movendo && Math.hypot(e.clientX-inicio.x,e.clientY-inicio.y)<6)return;
+       movendo=true;suprimirClique=true;button.classList.add("rh-arrastando");
+       alvo?.classList.remove("rh-destino-ativo");
+       alvo=destinoNoPonteiro(e);alvo?.classList.add("rh-destino-ativo");
+     };
+     button.onpointerup=e=>{
+       if(inicio?.id!==e.pointerId)return;
+       const destino=movendo && destinoNoPonteiro(e)?.dataset.destino;
+       limpar();
+       if(destino)abrirCelula(dia,coluna,valor,manual,destino);
+     };
+     button.onlostpointercapture=button.onpointercancel=limpar;
+     button.addEventListener("click",e=>{
+       if(suprimirClique && e.detail){e.stopImmediatePropagation();e.preventDefault();}
+       suprimirClique=false;
+     },true);
    }
    for(let n=Date.parse(params.get("inicio"));n<=Date.parse(params.get("fim"));n+=86400000){
      const dia=new Date(n).toISOString().slice(0,10),row=grade.tBodies[0].insertRow();
@@ -690,10 +735,12 @@
        button.type="button";button.className=valor?"rh-slot":"rh-slot livre";button.textContent=valor||"+";
        button.title=(valor?(manual?"Editar ou remanejar":"Remanejar horário protegido"):"Incluir horário")+" · "+titulo(k)+" · "+date(dia);
        button.setAttribute("aria-label",button.title+(valor?" · "+valor:""));
+       if(valor)ativarArraste(button,dia,k,valor,manual);
+       else button.dataset.destino=dia+"/"+k;
        button.onclick=()=>abrirCelula(dia,k,valor,manual);cell.append(button);
      }
    }
-   msg(data.acoes.editar?"Selecione + para incluir um horário ou clique em uma marcação para conferir as ações disponíveis.":"Consulta das marcações do período.");
+   msg(data.acoes.editar?"Arraste um horário até uma célula livre para remanejar. Clique no horário para ver as opções ou em + para incluir.":"Consulta das marcações do período.");
    return;
  }
  if(data.acoes.editar)add("Incluir / ajustar marcação manual",()=>{
