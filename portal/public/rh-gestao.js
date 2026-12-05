@@ -186,3 +186,11 @@ const quick=document.querySelectorAll(".quick button");quick[0].onclick=()=>esco
 $("search").oninput=renderRows;for(const id of ["sector","status","mode"])$(id).onchange=renderRows;
 document.querySelector(".filters button").onclick=renderRows;
 abrir("Início");carregar();
+
+
+function relatorioContabilidade(){
+ const d=info("Relatório Contabilidade",'<form><p>Extrato do período em PDF, com os cálculos oficiais da Secullum de toda a equipe.</p><label>Início<input name="inicio" type="date" required value="'+inicio+'"></label><label>Fim<input name="fim" type="date" required value="'+fim+'"></label><button class="primary" type="submit">Baixar PDF</button><p role="status"></p></form>');
+ const f=d.querySelector("form"),btn=f.querySelector("button"),status=f.querySelector('[role="status"]');
+ f.onsubmit=async e=>{e.preventDefault();const q=new URLSearchParams(new FormData(f));if(q.get("fim")<q.get("inicio")||Date.parse(q.get("fim"))-Date.parse(q.get("inicio"))>31*86400000){status.textContent="Selecione até 32 dias consecutivos.";return;}btn.disabled=true;status.textContent="Consultando a Secullum e gerando PDF…";try{const r=await fetch("/colaborador/api/rh/ponto/relatorio-contabilidade?"+q,{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error((await r.json()).erro||"Consulta indisponível.");if(!r.headers.get("content-type")?.includes("application/pdf"))throw Error("Resposta inválida.");const url=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=url;a.download="extrato-contabilidade-"+q.get("inicio")+"-"+q.get("fim")+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);status.textContent="PDF gerado. Confira os valores antes de enviar.";}catch(err){status.textContent=err.message;}finally{btn.disabled=false;}};
+}
+const contabil=document.createElement("button");contabil.type="button";contabil.className="blue";contabil.textContent="📑 Relatório Contabilidade";contabil.onclick=relatorioContabilidade;document.querySelector(".quick .content").append(contabil);
