@@ -139,6 +139,7 @@
     }
     if (!root.isConnected) return;
 
+    const pontoLiberado = painelRh || (await api("/ponto/status").catch(()=>({liberado:false}))).liberado;
     const { assuntos } = config;
     const estados = { ...config.estados, recebido: statusEnviado };
     if (painelRh ? !config.equipe : config.pessoal === false) {
@@ -182,6 +183,7 @@
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
           <div class="rh-heading-actions">
+            ${pontoLiberado ? '<button type="button" class="rh-primary" data-rh-do="folha">Folha de ponto</button>' : ""}
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
             </button>` : ""}
@@ -522,6 +524,30 @@
       assumir || Object.hasOwn(camposAcao, acao) ? titulo : "Enviar", salvar);
     }
 
+
+    async function abrirFolha(){
+      const panel=document.createElement("section");
+      panel.className="rh-workspace";
+      panel.innerHTML='<div class="rh-list"><h3>Folha de ponto</h3><p>Carregando…</p></div>';
+      root.querySelector(".rh-workspace")?.replaceWith(panel);
+      const area=panel.querySelector(".rh-list");
+      try{
+        const data=painelRh?await api("/ponto/equipe"):null;
+        if(!panel.isConnected)return;
+        const today=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+        area.innerHTML='<h3>Folha de ponto</h3><p>Consulta oficial Secullum. Ajustes diretos ainda não habilitados.</p>'+
+          (painelRh?'<label>Funcionário Secullum <select data-ponto-f>'+options(data.funcionarios.map(f=>[f.id,f.nome]))+'</select></label><label>Cadastro Rodrinox <select data-ponto-u><option value="">Selecione</option>'+options(data.usuarios.map(u=>[u.id,u.nome]))+'</select></label><label><input type="checkbox" data-ponto-l> Liberar folha individual</label><button type="button" class="rh-primary" data-ponto-save>Salvar vínculo</button>':'')+
+          '<label>Início <input type="date" data-ponto-inicio value="'+today.slice(0,7)+'-01"></label><label>Fim <input type="date" data-ponto-fim value="'+today+'"></label><button type="button" class="rh-primary" data-ponto-read>Consultar</button><p role="status" data-ponto-msg></p><div data-ponto-result></div>';
+        const el=k=>area.querySelector("[data-ponto-"+k+"]");
+        const msg=t=>el("msg").textContent=t;
+        if(painelRh){
+          const sync=()=>{const v=data.vinculos.find(v=>Number(v.secullum_id)===Number(el("f").value));el("u").value=v?String(v.usuario_id):"";el("l").checked=!!Number(v?.liberado);};
+          el("f").onchange=sync;sync();
+          el("save").onclick=async()=>{el("save").disabled=true;try{if(!el("u").value)throw Error("Selecione o cadastro correto.");const uid=Number(el("u").value),sid=Number(el("f").value),liberado=el("l").checked;await api("/ponto/vinculo",{usuario_id:uid,secullum_id:sid,liberado});data.vinculos=data.vinculos.filter(v=>Number(v.usuario_id)!==uid);data.vinculos.push({usuario_id:uid,secullum_id:sid,liberado:liberado?1:0});msg("Vínculo salvo.");}catch(e){msg(e.message);}finally{el("save").disabled=false;}};
+        }
+        el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>';msg("Consulta concluída.");}catch(e){msg(e.message);}finally{el("read").disabled=false;}};
+      }catch(e){area.textContent=e.message;}
+    }
     function trocarVisao(next, pendentes = false) {
       view = next;
       somentePendentes = pendentes;
@@ -539,6 +565,7 @@
       if (!target) return;
       const { rhView, rhDo, rhSubject, rhId, rhAction, rhStatus, rhPage } = target.dataset;
       if (rhView && rhView !== view) trocarVisao(rhView);
+      if (rhDo === "folha") abrirFolha();
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
