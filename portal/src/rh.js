@@ -1,3 +1,4 @@
+import { listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum } from "./secullum-client.js";
 import {requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -527,5 +528,49 @@ router.use((error, req, res, _next) => {
   console.error("[rh] falha na operação", { method: req.method, code: error?.code || "INTERNO" });
   res.status(500).json({ erro: "Não foi possível concluir a operação do RH. Tente novamente." });
 });
+
+
+// Secullum: explicit links, deny by default, authenticated RH routes.
+let pontoSchema;
+function initPonto(){
+ return pontoSchema??=q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_vinculos (usuario_id INT PRIMARY KEY, secullum_id INT NOT NULL UNIQUE, liberado TINYINT NOT NULL DEFAULT 0)").catch(e=>{pontoSchema=null;throw e;});
+}
+router.get("/ponto/equipe", exigirEquipe, wrap(async(req,res)=>{
+ await initPonto();
+ const [funcionarios,usuarios,vinculos]=await Promise.all([listarFuncionariosSecullum(),q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),q("SELECT * FROM rp_rh_ponto_vinculos")]);
+ res.json({funcionarios:funcionarios.map(f=>({id:f.Id,nome:f.Nome})),usuarios,vinculos});
+}));
+router.post("/ponto/vinculo", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
+ await initPonto();
+ const uid=identificador(req.body.usuario_id), sid=identificador(req.body.secullum_id);
+ if(typeof req.body.liberado!=="boolean") throw new ErroRh(400,"Liberação inválida.");
+ const [u]=await q("SELECT id FROM usuarios WHERE id=? AND ativo=1",[uid]);
+ if(!u || !(await listarFuncionariosSecullum()).some(f=>Number(f.Id)===sid)) throw new ErroRh(404,"Cadastro não localizado.");
+ await transaction(async execute=>{
+ const links=await execute("SELECT usuario_id FROM rp_rh_ponto_vinculos WHERE secullum_id=? FOR UPDATE",[sid]);
+ if(links.some(l=>Number(l.usuario_id)!==uid)) throw new ErroRh(409,"Funcionário já vinculado.");
+ await execute("DELETE FROM rp_rh_ponto_vinculos WHERE usuario_id=?",[uid]);
+ await execute("INSERT INTO rp_rh_ponto_vinculos (usuario_id,secullum_id,liberado) VALUES (?,?,?)",[uid,sid,req.body.liberado?1:0]);
+ await auditar(req.usuario.id,"rh_ponto_vinculo",String(uid)+":"+sid+":"+req.body.liberado,req.ip,execute);
+ });
+ res.json({ok:true});
+}));
+router.get("/ponto/status",wrap(async(req,res)=>{
+ await initPonto();
+ const [v]=await q("SELECT liberado FROM rp_rh_ponto_vinculos WHERE usuario_id=?",[req.usuario.id]);
+ res.json({liberado:!!(req.acessoRh.pessoal&&v?.liberado)});
+}));
+router.get("/ponto/folha",wrap(async(req,res)=>{
+ await initPonto();
+ let sid;
+ if(req.query.visao==="equipe"){equipe(req,"equipe");sid=identificador(req.query.funcionario);}
+ else {equipe(req,"colaborador");const [v]=await q("SELECT secullum_id FROM rp_rh_ponto_vinculos WHERE usuario_id=? AND liberado=1",[req.usuario.id]);if(!v)throw new ErroRh(403,"Folha de ponto não liberada.");sid=Number(v.secullum_id);}
+ const inicio=req.query.inicio,fim=req.query.fim;
+ if(typeof inicio!=="string"||typeof fim!=="string"||!dataRhValida(inicio)||!dataRhValida(fim)||fim<inicio||(Date.parse(fim)-Date.parse(inicio))/86400000>31)throw new ErroRh(400,"Período inválido.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ const [batidas,calculos]=await Promise.all([listarBatidasSecullum(inicio,fim),calcularSecullum(f,inicio,fim)]);
+ res.json({nome:f.Nome,batidas:batidas.filter(b=>Number(b.FuncionarioId)===sid).map(b=>Object.fromEntries(["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()].map(k=>[k,b[k]??null]))),totais:(calculos.Colunas||[]).map((nome,i)=>({nome,valor:calculos.Totais?.[i]}))});
+}));
 
 export default router;
