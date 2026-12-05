@@ -561,7 +561,7 @@
       const imprimir=()=>{if(!folha)return;const w=window.open("","_blank");if(!w){$("msg").textContent="Permita a abertura da janela de impressão.";return;}w.opener=null;w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Folha de ponto</title><style>body{font:12px Arial}td,th{border:1px solid #aaa;padding:5px}table{border-collapse:collapse}@page{size:landscape}</style><h1>Folha de ponto — '+escape(folha.nome)+'</h1><p>'+escape(periodo)+'</p><table><thead><tr>'+["Data",...keys,"Status"].map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+filtered().map(r=>'<tr>'+[r.b.Data,...keys.map(k=>r.b[k]),r.status].map(v=>'<td>'+escape(v||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table>'+summary()+'</html>');w.document.close();w.print();};$("pdf").onclick=imprimir;$("print").onclick=imprimir;
       await $("consultar").onclick();
     }
-    async function abrirFolha(){
+    async function abrirFolha(gestaoVinculos = false){
       if(!painelRh)return abrirFolhaIndividual();
       const panel=document.createElement("section");
       panel.className="rh-workspace";
@@ -575,12 +575,63 @@
         area.innerHTML='<h3>Folha de ponto</h3><p>Consulta oficial Secullum. Ajustes manuais disponíveis para o RH autorizado.</p>'+
           (painelRh?'<label>Funcionário Secullum <select data-ponto-f>'+options(data.funcionarios.map(f=>[f.id,f.nome]))+'</select></label><label>Cadastro Rodrinox <select data-ponto-u><option value="">Selecione</option>'+options(data.usuarios.map(u=>[u.id,u.nome]))+'</select></label><label><input type="checkbox" data-ponto-l> Liberar folha individual</label><button type="button" class="rh-primary" data-ponto-save>Salvar vínculo</button>':'')+
           '<label>Início <input type="date" data-ponto-inicio value="'+today.slice(0,7)+'-01"></label><label>Fim <input type="date" data-ponto-fim value="'+today+'"></label><button type="button" class="rh-primary" data-ponto-read>Consultar</button><p role="status" data-ponto-msg></p><div data-ponto-result></div>';
+        if (gestaoVinculos) {
+          panel.classList.add("rh-vinculos");
+          area.innerHTML = `
+            <header class="rv-heading"><div><h2>Vínculos e liberação individual</h2>
+              <p>Associe o cadastro da Secullum à conta usada pelo colaborador no portal.</p></div>
+              <span class="rv-state" data-ponto-state></span></header>
+            <div class="rv-grid"><section class="rv-card"><h3>Identificação do colaborador</h3>
+              <label>Funcionário Secullum<select data-ponto-f>${options(data.funcionarios.map(f=>[f.id,f.nome]))}</select></label>
+              <label>Conta Rodrinox<select data-ponto-u><option value="">Selecione a conta</option>${options(data.usuarios.map(u=>[u.id,u.nome]))}</select></label>
+              <div class="rv-access"><label><input type="checkbox" role="switch" data-ponto-l> Liberar folha individual</label>
+                <small>Permite consultar a própria folha em Meu RH.</small></div>
+              <footer><span data-ponto-draft aria-live="polite"></span><button type="button" class="rh-primary" data-ponto-save>Salvar vínculo</button></footer>
+            </section><section class="rv-card"><h3>Consultar folha de ponto</h3>
+              <p data-ponto-person></p><div class="rv-dates">
+              <label>Início<input type="date" data-ponto-inicio value="${today.slice(0,7)}-01"></label>
+              <label>Fim<input type="date" data-ponto-fim value="${today}"></label></div>
+              <button type="button" class="rh-primary" data-ponto-read>Consultar folha</button>
+            </section></div><p class="rv-msg" role="status" data-ponto-msg></p><div data-ponto-result></div>`;
+        }
         const el=k=>area.querySelector("[data-ponto-"+k+"]");
         const msg=t=>el("msg").textContent=t;
         if(painelRh){
-          const sync=()=>{const v=data.vinculos.find(v=>Number(v.secullum_id)===Number(el("f").value));el("u").value=v?String(v.usuario_id):"";el("l").checked=!!Number(v?.liberado);};
-          el("f").onchange=()=>{sync();el("result").replaceChildren();};sync();el("save").hidden=!data.acoes.editar;
-          el("save").onclick=async()=>{el("save").disabled=true;try{if(!el("u").value)throw Error("Selecione o cadastro correto.");const uid=Number(el("u").value),sid=Number(el("f").value),liberado=el("l").checked;await api("/ponto/vinculo",{usuario_id:uid,secullum_id:sid,liberado});data.vinculos=data.vinculos.filter(v=>Number(v.usuario_id)!==uid);data.vinculos.push({usuario_id:uid,secullum_id:sid,liberado:liberado?1:0});msg("Vínculo salvo.");}catch(e){msg(e.message);}finally{el("save").disabled=false;}};
+          let salvando=false;
+          const vinculoAtual=()=>data.vinculos.find(v=>Number(v.secullum_id)===Number(el("f").value));
+          const atualizar=()=>{
+            const v=vinculoAtual(), usuario=el("u").value;
+            const alterado=usuario!==String(v?.usuario_id??"") || el("l").checked!==Boolean(Number(v?.liberado));
+            el("save").hidden=!data.acoes.editar;
+            el("save").disabled=salvando || !usuario || !alterado;
+            el("u").disabled=salvando || !data.acoes.editar;
+            el("l").disabled=salvando || !data.acoes.editar || !usuario;
+            el("f").disabled=salvando;
+            if(gestaoVinculos){
+              const estado=!v?"Sem vínculo":Number(v.liberado)?"Folha liberada":"Folha bloqueada";
+              el("state").textContent=estado;
+              el("state").dataset.liberado=String(Boolean(Number(v?.liberado)));
+              el("person").textContent=el("f").selectedOptions[0]?.textContent||"Selecione um colaborador.";
+              el("draft").textContent=salvando?"Salvando…":alterado?"Alterações por salvar":"";
+            }
+          };
+          const sync=()=>{const v=vinculoAtual();el("u").value=String(v?.usuario_id??"");el("l").checked=Boolean(Number(v?.liberado));atualizar();};
+          el("f").onchange=()=>{sync();msg("");el("result").replaceChildren();};
+          el("u").onchange=()=>{if(!el("u").value)el("l").checked=false;atualizar();};
+          el("l").onchange=atualizar;
+          sync();
+          el("save").onclick=async()=>{
+            if(el("save").disabled)return;
+            const uid=Number(el("u").value),sid=Number(el("f").value),liberado=el("l").checked;
+            salvando=true;atualizar();
+            try{
+              await api("/ponto/vinculo",{usuario_id:uid,secullum_id:sid,liberado});
+              data.vinculos=data.vinculos.filter(v=>Number(v.usuario_id)!==uid);
+              data.vinculos.push({usuario_id:uid,secullum_id:sid,liberado:liberado?1:0});
+              msg("Vínculo salvo.");
+            }catch(error){msg(error.message);}
+            finally{salvando=false;atualizar();}
+          };
         }
         el("read").onclick=async()=>{el("read").disabled=true;el("result").replaceChildren();try{const params=new URLSearchParams({inicio:el("inicio").value,fim:el("fim").value,...(painelRh?{visao:"equipe",funcionario:el("f").value}:{})});const folha=await api("/ponto/folha?"+params);const keys=["Data",...Array.from({length:5},(_,i)=>["Entrada"+(i+1),"Saida"+(i+1)]).flat()];el("result").innerHTML='<h4>'+escape(folha.nome)+'</h4><div class="rh-table-wrap"><table class="rh-table"><thead><tr>'+keys.map(k=>'<th>'+escape(k)+'</th>').join("")+'</tr></thead><tbody>'+folha.batidas.map(b=>'<tr>'+keys.map(k=>'<td>'+escape(k==="Data"?date(b[k]):b[k]||"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><h4>Totais oficiais</h4><div class="rh-table-wrap"><table class="rh-table">'+folha.totais.filter(t=>t.valor!==""&&t.valor!=null).map(t=>'<tr><th>'+escape(t.nome)+'</th><td>'+escape(t.valor)+'</td></tr>').join("")+'</table></div>';if(painelRh){
  const tools=document.createElement("div");tools.style.cssText="display:flex;gap:10px;flex-wrap:wrap;padding:12px 0";
@@ -912,7 +963,7 @@
         voltar.type="button";voltar.className="rh-primary";voltar.textContent="← Visão geral da folha de ponto";
         root.before(voltar);voltar.onclick=()=>{voltar.remove();window.renderRh(target,true,"folha");};
         if(acao==="Solicitações"){montarFiltros();carregarLista();return;}
-        await abrirFolha();
+        await abrirFolha(acao === "Equipe");
         const seletor=root.querySelector("[data-ponto-f]");
         if(!seletor)return;
         if(id && [...seletor.options].some(o=>o.value===String(id)))seletor.value=String(id);
