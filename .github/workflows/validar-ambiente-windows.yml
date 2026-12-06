@@ -1,7 +1,7 @@
 name: Validar Ambiente virtual no Windows
 on:
   push:
-    branches: [feature/ambiente-virtual-windows]
+    branches: [feature/ambiente-virtual-windows, fix/ambiente-cloud-integracao]
   pull_request:
     paths: ['windows/ambiente-virtual/**', 'portal/public/ambiente-virtual-windows.zip']
 permissions:
@@ -15,7 +15,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive portal/public/ambiente-virtual-windows.zip pacote
-          foreach ($file in 'Ambiente.cs','Instalar.cmd') {
+          foreach ($file in 'Ambiente.cs','Instalar.cmd','CloudBridge.cs','com.rodrinox.cloud.json','extensao/manifest.json','extensao/background.js','extensao/popup.html','extensao/popup.js') {
             if ((Get-Content "pacote/$file" -Raw).Replace("`r`n","`n") -cne (Get-Content "windows/ambiente-virtual/$file" -Raw).Replace("`r`n","`n")) { throw "Pacote divergente" }
           }
           & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs

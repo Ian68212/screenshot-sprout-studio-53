@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rodrinox Cloud - Captura de páginas",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "permissions": [
     "tabs",
     "storage",
@@ -13,5 +13,6 @@
   },
   "background": {
     "service_worker": "background.js"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw7BMCkz0t2DW9JGpAkkr16PlWuOTE3nNtQwjGsbwVT1htVQPFQOwmZrEhh4Q7fnOG1g3orIfx8pDsfRMcxErBhxYZpPguoDRU1unPMB/9sr9vbMm6I/HFYRDuDtfO4Tvt9PaP9ElqYNxP4t8kHPEQ0M+3wAU8TVWaozmu2WUn7JjJl0EB0jKOXK1yM5qwDnyqOQ5SoYNZO4G8shuUwtm3dLRyWY378ARFjOPoxYhdXQETNzur0pRXj77BzKBAGs7IY1b9GToq7x6ccqPSF4VarQY6/O3h9HyYVkg7Xj389X0lVdigyBGIQ1lAIt6lVRPNZ01HYNk0Zn6hNaZpOX6VQIDAQAB"
 }

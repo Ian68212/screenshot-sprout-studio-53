@@ -207,16 +207,21 @@ internal sealed class Board : Form {
         var serialized=cloudJson.Serialize(data);if(serialized==cloudLast)return;
         int revision=cloudRevision;cloudBusy=true;
         System.Threading.ThreadPool.QueueUserWorkItem(_=>{
-            int next=-1;string error=null;
+            int next=-1;string error=null;bool retry=false;
             try{var payload=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{revisao=revision,dados=data});
                 var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+"ambiente-cloud");
                 req.Method="PUT";req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";req.ContentType="application/json";
                 var bytes=System.Text.Encoding.UTF8.GetBytes(payload);req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);
                 using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))next=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CloudSnapshot>(reader.ReadToEnd()).revisao;
+            }catch(System.Net.WebException ex){
+                var response=ex.Response as System.Net.HttpWebResponse;
+                retry=response==null||(int)response.StatusCode>=500||(int)response.StatusCode==429;
+                if(response!=null)response.Dispose();
+                error=ex.Message;
             }catch(Exception ex){error=ex.Message;}
             try{BeginInvoke((Action)(()=>{
                 cloudBusy=false;if(next>revision){cloudRevision=next;cloudLast=serialized;}
-                else{StopCloudAuto();MessageBox.Show("Backup automático pausado. Seus dados locais foram preservados. Abra Rodrinox Cloud para conferir a versão remota. "+error);}
+                else if(!retry){StopCloudAuto();MessageBox.Show("Backup automático pausado. Seus dados locais foram preservados. Abra Rodrinox Cloud para conferir a versão remota. "+error);}
             }));}catch(InvalidOperationException){}
         });
     }
@@ -247,6 +252,7 @@ internal sealed class Board : Form {
                     Arrange();Save();StartCloudAuto();return;
                 }
             }
+            if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0))return;
             using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,240),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
                 var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\nBackup de perfis e páginas cadastradas.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
