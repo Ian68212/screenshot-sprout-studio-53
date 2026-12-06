@@ -64,6 +64,7 @@ jobs:
           '@ | Set-Content -Encoding utf8 MenuTest.cs
           & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:MenuTest /out:MenuTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs MenuTest.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content "$env:LOCALAPPDATA/Rodrinox/AmbienteVirtual/ordem.txt" -Value 1
           ./MenuTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Reabrir a última página de um perfil Chrome existente
