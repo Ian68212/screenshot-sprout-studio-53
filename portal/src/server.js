@@ -191,14 +191,14 @@ function exigirModuloMenu(key){
   });
 }
 const paginasControladas={
- "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip"],
+ "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip","/Rodrinox-Ambiente-Virtual.exe"],
  marketing:["/marketing.html"],
  "projetos-patentes":["/projetos-patentes.html"],
  propostas:["/propostas-comerciais.html"]
 };
 for(const [key,pages] of Object.entries(paginasControladas))r.get(pages,wrap(carregarUsuario),exigirModuloMenu(key));
 // A revogação total inclui atalhos avulsos e páginas legadas fora da matriz.
-r.get(["/oficial", "/painel/oficial", "/homologacao", "/painel/homologacao", /\.html$/i, "/ambiente-virtual-windows.zip"], wrap(async (req,res,next)=>{
+r.get(["/oficial", "/painel/oficial", "/homologacao", "/painel/homologacao", /\.html$/i, "/ambiente-virtual-windows.zip","/Rodrinox-Ambiente-Virtual.exe"], wrap(async (req,res,next)=>{
   if (!req.cookies?.[COOKIE] || ["/sem-modulos.html","/index.html"].includes(req.path)) return next();
   await carregarUsuario(req,res,()=>{});
   if (await todosModulosBloqueados(req.usuario)) return res.set("Cache-Control","no-store").redirect(302, BASE+"/sem-modulos.html");
