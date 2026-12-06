@@ -237,8 +237,18 @@ internal sealed class Board : Form {
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
             cloudRevision=snapshot.revisao;
+            // Uma instalação sem perfis deve oferecer recuperação antes de qualquer envio.
+            if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0)){
+                if(MessageBox.Show("Encontramos seu ambiente salvo na nuvem. Recuperar agora?","Rodrinox Cloud",MessageBoxButtons.YesNo)==DialogResult.Yes){
+                    File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));
+                    ApplyCloudPending();
+                    if(File.Exists(Path.Combine(root,"cloud-pendente.json")))return;
+                    foreach(var p in snapshot.dados.perfis)if(!tiles.Any(t=>t.Profile==p.id))Open(p.id);
+                    Arrange();Save();StartCloudAuto();return;
+                }
+            }
             using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,240),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
-                var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\\nSincronização manual de nomes, cores e ordem.",Left=12,Top=12,Width=415,Height=48};
+                var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\nBackup de perfis e páginas cadastradas.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
                 var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
                 var auto=new Button{Text="Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
@@ -342,6 +352,7 @@ internal sealed class Board : Form {
                 int id;if(int.TryParse(line,out id)&&id>=1&&id<=30&&!tiles.Any(t=>t.Profile==id))Open(id);
             }
             Arrange();timer.Start();
+            if(!tiles.Any(t=>t.Profile>0))BeginInvoke((Action)(()=>CloudPanel()));
         };
         FormClosing+=(s,e)=>{StopCloudAuto();timer.Stop();Save();foreach(var t in tiles)t.Stop();};
     }
