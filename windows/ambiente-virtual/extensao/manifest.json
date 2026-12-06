@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Rodrinox Cloud - Captura de páginas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "permissions": [
     "tabs",
     "storage",
-    "alarms"
+    "alarms",
+    "nativeMessaging"
   ],
   "action": {
     "default_popup": "popup.html"
