@@ -8,7 +8,7 @@ for /f %%G in ('powershell.exe -NoProfile -NonInteractive -Command "[Guid]::NewG
 if not defined buildid goto erro
 set "bin=%app%\versoes\%buildid%"
 mkdir "%bin%" || goto erro
-"%compiler%" /nologo /target:winexe /out:"%bin%\Ambiente.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "%~dp0Ambiente.cs" || goto erro
+"%compiler%" /nologo /target:winexe /out:"%bin%\Ambiente.exe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "%~dp0Ambiente.cs" || goto erro
 reg add "HKCU\Software\Classes\rodrinox-ambiente" /ve /d "URL:Rodrinox Ambiente Virtual" /f >nul || goto erro
 reg add "HKCU\Software\Classes\rodrinox-ambiente" /v "URL Protocol" /d "" /f >nul || goto erro
 reg add "HKCU\Software\Classes\rodrinox-ambiente\shell\open\command" /ve /d "\"%bin%\Ambiente.exe\"" /f >nul || goto erro
