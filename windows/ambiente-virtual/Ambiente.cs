@@ -229,6 +229,17 @@ internal sealed class Board : Form {
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
     }
 
+    // Importa a lista revisada da extensão pelo clipboard, sem abrir portas locais.
+    void ImportCapturedUrls(BrowserTile t){
+        if(t.Profile<=0)return;
+        try{
+            if(!Clipboard.ContainsText()){MessageBox.Show("Copie as páginas na extensão Rodrinox Cloud primeiro.");return;}
+            var urls=Clipboard.GetText().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).ToArray();
+            if(urls.Length==0||urls.Length>50||urls.Any(x=>!ValidCloudUrl(x))){MessageBox.Show("A lista deve conter até 50 endereços HTTP ou HTTPS válidos.");return;}
+            if(MessageBox.Show("Importar "+urls.Length+" páginas para "+t.Title.Text+"?","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            File.WriteAllText(UrlFile(t.Profile),cloudJson.Serialize(urls));MessageBox.Show("Páginas importadas. Salve a configuração na nuvem.");
+        }catch(Exception ex){MessageBox.Show("Falha ao importar: "+ex.Message);}
+    }
     string UrlFile(int id){return Path.Combine(root,"urls-"+id+".json");}
     string[] SavedUrls(int id){
         try{return File.Exists(UrlFile(id))?cloudJson.Deserialize<string[]>(File.ReadAllText(UrlFile(id))):new string[0];}
@@ -402,7 +413,7 @@ internal sealed class Board : Form {
         if(id==0){close.AccessibleName="Retirar janela do mosaico";}
         rename.Click+=(sender,args)=>Rename(t);
         var style=new ConsoleButton(Color.FromArgb(168,85,247)){Text="⋯",Dock=DockStyle.Right,Width=34,AccessibleName="Cores e símbolos"};
-        style.Click+=(s,e)=>{var menu=new ContextMenuStrip();menu.Items.Add("Cores e símbolos",null,(a,b)=>StyleTile(t));if(t.Profile>0)menu.Items.Add("Páginas para recuperar",null,(a,b)=>EditUrls(t));menu.Closed+=(a,b)=>menu.Dispose();menu.Show(style,new Point(0,style.Height));};
+        style.Click+=(s,e)=>{var menu=new ContextMenuStrip();menu.Items.Add("Cores e símbolos",null,(a,b)=>StyleTile(t));if(t.Profile>0){menu.Items.Add("Páginas para recuperar",null,(a,b)=>EditUrls(t));menu.Items.Add("Importar páginas copiadas",null,(a,b)=>ImportCapturedUrls(t));}menu.Closed+=(a,b)=>menu.Dispose();menu.Show(style,new Point(0,style.Height));};
         head.Controls.Add(style);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.MaximizeBrowser();
