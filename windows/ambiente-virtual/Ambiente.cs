@@ -623,7 +623,15 @@ internal sealed class Board : Form {
         if(id==0){close.AccessibleName="Retirar janela do mosaico";}
         rename.Click+=(sender,args)=>Rename(t);
         var style=new ConsoleButton(Color.FromArgb(168,85,247)){Text="⋯",Dock=DockStyle.Right,Width=34,AccessibleName="Cores e símbolos"};
-        style.Click+=(s,e)=>{var menu=new ContextMenuStrip();menu.Items.Add("Cores e símbolos",null,(a,b)=>StyleTile(t));if(t.Profile>0){menu.Items.Add("Páginas para recuperar",null,(a,b)=>EditUrls(t));menu.Items.Add("Importar páginas copiadas",null,(a,b)=>ImportCapturedUrls(t));}menu.Closed+=(a,b)=>menu.Dispose();menu.Show(style,new Point(0,style.Height));};
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Cores e símbolos",null,(sender,args)=>StyleTile(t));
+        if(t.Profile>0){
+            menu.Items.Add("Páginas para recuperar",null,(sender,args)=>EditUrls(t));
+            menu.Items.Add("Importar páginas copiadas",null,(sender,args)=>ImportCapturedUrls(t));
+        }
+        style.ContextMenuStrip=menu;
+        style.Click+=(sender,args)=>menu.Show(style,new Point(0,style.Height));
+        style.Disposed+=(sender,args)=>menu.Dispose();
         head.Controls.Add(style);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.MaximizeBrowser();
