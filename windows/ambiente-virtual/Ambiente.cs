@@ -175,13 +175,77 @@ internal sealed class Board : Form {
     readonly Button include=new ConsoleButton(Color.FromArgb(77,207,220));
     readonly Button add=new ConsoleButton(Color.FromArgb(255,157,62),true);
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
+
+    System.Net.CookieContainer cloudCookies=new System.Net.CookieContainer();
+    readonly System.Web.Script.Serialization.JavaScriptSerializer cloudJson=new System.Web.Script.Serialization.JavaScriptSerializer();
+    int cloudRevision=-1;
+    const string CloudBase="https://rodrinoxpro.com.br/colaborador/api/";
+    string CloudRequest(string path,string method,object data){
+        var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+path);
+        req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
+        req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";
+        if(data!=null){var bytes=System.Text.Encoding.UTF8.GetBytes(cloudJson.Serialize(data));req.ContentType="application/json";req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);}
+        using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))return reader.ReadToEnd();
+    }
+    class CloudProfile {public int id{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
+    class CloudData {public CloudProfile[] perfis{get;set;}}
+    class CloudSnapshot {public int revisao{get;set;} public CloudData dados{get;set;}}
+    void CloudPanel(){
+        try{
+            System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
+            if(cloudRevision<0){
+                using(var d=new Form{Text="Rodrinox Cloud - Entrar",ClientSize=new Size(380,170),StartPosition=FormStartPosition.CenterParent}){
+                    var user=new TextBox{Left=12,Top=30,Width=350};
+                    var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true};
+                    var ok=new Button{Text="Entrar",Left=260,Top=125,Width=100,DialogResult=DialogResult.OK};
+                    d.Controls.AddRange(new Control[]{new Label{Text="E-mail ou usuário",Left=12,Top=8,AutoSize=true},user,new Label{Text="Senha",Left=12,Top=60,AutoSize=true},pass,ok});d.AcceptButton=ok;
+                    if(d.ShowDialog(this)!=DialogResult.OK)return;
+                    try{CloudRequest("login","POST",new{identificador=user.Text,senha=pass.Text});}finally{pass.Clear();}
+                }
+            }
+            var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
+            cloudRevision=snapshot.revisao;
+            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,200),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
+                var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\\nSincronização manual de nomes, cores e ordem.",Left=12,Top=12,Width=415,Height=48};
+                var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
+                var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
+                var logout=new Button{Text="Sair da conta",Left=12,Top=146,Width=410,Height=32};
+                upload.Click+=(a,b)=>{
+                    try{
+                        if(MessageBox.Show("Criar nova versão com a configuração local? As páginas abertas ainda não são capturadas.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                        var old=snapshot.dados==null?new CloudProfile[0]:snapshot.dados.perfis;
+                        var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0]}).ToArray();
+                        var saved=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","PUT",new{revisao=cloudRevision,dados=new CloudData{perfis=profiles}}));
+                        cloudRevision=saved.revisao;MessageBox.Show("Configuração salva.");d.Close();
+                    }catch(Exception ex){MessageBox.Show("Não foi possível salvar: "+ex.Message);}
+                };
+                download.Click+=(a,b)=>{
+                    if(MessageBox.Show("Recuperar a organização da nuvem na próxima abertura? Os perfis locais do Chrome serão preservados.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                    File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
+                };
+                logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
+                d.Controls.AddRange(new Control[]{info,upload,download,logout});d.ShowDialog(this);
+            }
+        }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
+    }
+    void ApplyCloudPending(){
+        var file=Path.Combine(root,"cloud-pendente.json");if(!File.Exists(file))return;
+        try{
+            var data=cloudJson.Deserialize<CloudData>(File.ReadAllText(file));
+            if(data==null||data.perfis==null||data.perfis.Length==0||data.perfis.Any(p=>p.id<1||p.id>30))return;
+            if(File.Exists(LayoutFile))File.Copy(LayoutFile,LayoutFile+".cloud-backup",true);
+            foreach(var p in data.perfis){File.WriteAllText(NameFile(p.id),p.nome);File.WriteAllLines(Path.Combine(root,"estilo-"+p.id+".txt"),new[]{p.cor.ToString(),p.simbolo});}
+            File.WriteAllLines(LayoutFile,data.perfis.Select(p=>p.id.ToString()).ToArray());File.Delete(file);
+        }catch(Exception ex){MessageBox.Show("Falha na recuperação: "+ex.Message);}
+    }
+
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
         Text="Ambiente Virtual | Rodrinoxpro - Game Pro";Width=1200;Height=800;MinimumSize=new Size(740,400);
         BackColor=Color.FromArgb(10,20,32);Font=new Font("Segoe UI",10);
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
-        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(root);ApplyCloudPending();
         viewport.Dock=DockStyle.Fill;viewport.AutoScroll=false;Controls.Add(viewport);
         var dockHost=new Panel{Dock=DockStyle.Bottom,Height=58,BackColor=Color.FromArgb(14,30,46)};
         var dockLabel=new Label{Text="Janelas",Dock=DockStyle.Left,Width=72,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White};
@@ -196,7 +260,7 @@ internal sealed class Board : Form {
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
         var brand=new Label{Text="AMBIENTE VIRTUAL",AutoSize=true,ForeColor=Color.FromArgb(98,229,235),Margin=new Padding(6,10,14,0)};
         include.Text="Adicionar janela aberta";include.Size=new Size(178,34);include.Click+=(s,e)=>ChooseWindow();
-        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);Controls.Add(bar);
+        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);var cloud=new ConsoleButton(Color.FromArgb(80,160,255)){Text="Rodrinox Cloud",Size=new Size(145,34)};cloud.Click+=(a,b)=>CloudPanel();bar.Controls.Add(cloud);Controls.Add(bar);
         viewport.Resize+=(s,e)=>Arrange();
         timer.Interval=400;timer.Tick+=(s,e)=>Poll();
         Shown+=(s,e)=>{
