@@ -4,7 +4,7 @@ on:
     branches: [fix/ambiente-cloud-integracao]
     paths: ['windows/**','.github/workflows/empacotar-ambiente.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   instalador:
     runs-on: windows-latest
@@ -25,3 +25,12 @@ jobs:
         with:
           name: Rodrinox-Ambiente-Virtual
           path: Rodrinox-Ambiente-Virtual.exe
+      - name: Disponibilizar executável testado na branch do instalador
+        shell: pwsh
+        run: |
+          Copy-Item Rodrinox-Ambiente-Virtual.exe portal/public/Rodrinox-Ambiente-Virtual.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f portal/public/Rodrinox-Ambiente-Virtual.exe
+          git commit -m "Disponibilizar instalador Windows compilado e testado"
+          git push origin HEAD:refs/heads/fix/ambiente-cloud-integracao
