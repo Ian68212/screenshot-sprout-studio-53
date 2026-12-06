@@ -41,7 +41,7 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { q, auditar, pool, transaction } from "./db.js";
-import { chaveDispositivo, criarDesafio, renovarDispositivo } from "./auth-dispositivo.js";
+import { chaveDispositivo, criarDesafio, renovarDispositivo, garantirDispositivos } from "./auth-dispositivo.js";
 import { COOKIE, login, logout, criarSessaoDispositivo, carregarUsuario, exigir, gerarHash, alterarSenha, usernameValido, senhaValida, mensagemSenha } from "./auth.js";
 import { PERFIS, podeVerFerramenta } from "./permissions.js";
 import { siteRouter } from "./site-cms.js";
@@ -446,6 +446,24 @@ r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfil
    return ambienteCloudSchema;
  }
  const cloudGuard=[exigir("painel"),exigirModuloMenu("ambiente-virtual")];
+ r.get("/api/ambiente-cloud/dispositivos", ...cloudGuard, wrap(async(req,res)=>{
+   await garantirDispositivos();
+   const rows=await q("SELECT id,expira_em FROM sessoes_dispositivo WHERE usuario_id=? AND expira_em>NOW() ORDER BY expira_em DESC",[req.usuario.id]);
+   res.set("Cache-Control","no-store").json(rows);
+ }));
+ r.delete("/api/ambiente-cloud/dispositivos/:id", ...cloudGuard, wrap(async(req,res)=>{
+   if(!/^[a-f0-9]{64}$/.test(req.params.id))return res.sendStatus(400);
+   await garantirDispositivos();
+   const found=await transaction(async execute=>{
+     await execute("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[req.usuario.id]);
+     const [device]=await execute("SELECT sessao_hash FROM sessoes_dispositivo WHERE usuario_id=? AND id=? FOR UPDATE",[req.usuario.id,req.params.id]);
+     if(!device)return false;
+     await execute("DELETE FROM sessoes_dispositivo WHERE usuario_id=? AND id=?",[req.usuario.id,req.params.id]);
+     await execute("DELETE FROM sessoes WHERE token_hash=?",[device.sessao_hash]);
+     return true;
+   });
+   res.sendStatus(found?204:404);
+ }));
  r.get("/api/ambiente-cloud", ...cloudGuard, wrap(async(req,res)=>{
    await garantirAmbienteCloud();
    const [row]=await q("SELECT revisao,dados FROM ambiente_cloud WHERE usuario_id=? ORDER BY revisao DESC LIMIT 1",[req.usuario.id]);

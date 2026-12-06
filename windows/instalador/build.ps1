@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Output)
 $ErrorActionPreference = 'Stop'
-$src = Join-Path $PSScriptRoot '../ambiente-virtual'
+$src = (Resolve-Path (Join-Path $PSScriptRoot '../ambiente-virtual')).Path
 $csc = "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 $work = Join-Path $env:TEMP ([guid]::NewGuid())
 $payload = New-Item -Type Directory "$work/payload" -Force

@@ -225,6 +225,27 @@ internal sealed class Board : Form {
             }
         }
     }
+    class CloudDevice{
+        public string id{get;set;}
+        public string expira_em{get;set;}
+        public override string ToString(){return id.Substring(0,12)+"   ·   validade "+expira_em;}
+    }
+    void ShowDevices(){
+        try{
+            var devices=cloudJson.Deserialize<CloudDevice[]>(CloudRequest("ambiente-cloud/dispositivos","GET",null));
+            using(var form=new Form{Text="Dispositivos da minha conta",ClientSize=new Size(450,280),StartPosition=FormStartPosition.CenterParent}){
+                var list=new ListBox{Dock=DockStyle.Fill};list.Items.AddRange(devices);
+                var remove=new Button{Dock=DockStyle.Bottom,Height=40,Text="Revogar dispositivo selecionado"};
+                remove.Click+=(sender,args)=>{
+                    var item=list.SelectedItem as CloudDevice;
+                    if(item==null||MessageBox.Show("Encerrar a sessão do dispositivo "+item.id.Substring(0,12)+"?","Revogar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                    try{CloudRequest("ambiente-cloud/dispositivos/"+item.id,"DELETE",null);list.Items.Remove(item);}
+                    catch(Exception error){MessageBox.Show(error.Message);}
+                };
+                form.Controls.Add(list);form.Controls.Add(remove);form.ShowDialog(this);
+            }
+        }catch(Exception error){MessageBox.Show(error.Message);}
+    }
     class CloudProfile {public int id{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
     class CloudData {public CloudProfile[] perfis{get;set;}}
     class CloudSnapshot {public int revisao{get;set;} public CloudData dados{get;set;}}
@@ -291,7 +312,7 @@ internal sealed class Board : Form {
                 }
             }
             if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0))return;
-            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,240),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
+            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,275),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
                 var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\nBackup de perfis e páginas cadastradas.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
                 var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
@@ -312,7 +333,8 @@ internal sealed class Board : Form {
                     File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
                 };
                 logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});File.Delete(DeviceMarker);}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
-                d.Controls.AddRange(new Control[]{info,upload,download,auto,logout});d.ShowDialog(this);
+                var devices=new Button{Text="Dispositivos da minha conta",Left=12,Top=223,Width=410,Height=32};devices.Click+=(a,b)=>ShowDevices();
+                d.Controls.AddRange(new Control[]{info,upload,download,auto,logout,devices});d.ShowDialog(this);
             }
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
     }
