@@ -18,7 +18,7 @@ jobs:
           foreach ($file in 'Ambiente.cs','Instalar.cmd') {
             if ((Get-Content "pacote/$file" -Raw).Replace("`r`n","`n") -cne (Get-Content "windows/ambiente-virtual/$file" -Raw).Replace("`r`n","`n")) { throw "Pacote divergente" }
           }
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Instalar com o executável anterior bloqueado
         shell: pwsh
@@ -62,7 +62,7 @@ jobs:
             }
           }
           '@ | Set-Content -Encoding utf8 MenuTest.cs
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:MenuTest /out:MenuTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs MenuTest.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:MenuTest /out:MenuTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs MenuTest.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./MenuTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -147,7 +147,7 @@ jobs:
             }
           }
           '@ | Set-Content -Encoding utf8 PreviewTest.cs
-          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:PreviewTest /out:PreviewTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll pacote\Ambiente.cs PreviewTest.cs
+          & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:PreviewTest /out:PreviewTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs PreviewTest.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./PreviewTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
