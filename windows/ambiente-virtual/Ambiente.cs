@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 
 internal static class Native {
@@ -173,7 +174,7 @@ internal sealed class Board : Form {
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
     readonly string chrome;
     readonly Button include=new ConsoleButton(Color.FromArgb(77,207,220));
-    readonly Button add=new ConsoleButton(Color.FromArgb(255,157,62),true);
+    readonly Button add=new ConsoleButton(Color.FromArgb(30,170,245),true);
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
 
     System.Net.CookieContainer cloudCookies=new System.Net.CookieContainer();
@@ -182,10 +183,47 @@ internal sealed class Board : Form {
     const string CloudBase="https://rodrinoxpro.com.br/colaborador/api/";
     string CloudRequest(string path,string method,object data){
         var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+path);
-        req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
+        req.UserAgent="RodrinoxDevice/1";req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
         req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";
         if(data!=null){var bytes=System.Text.Encoding.UTF8.GetBytes(cloudJson.Serialize(data));req.ContentType="application/json";req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);}
         using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))return reader.ReadToEnd();
+    }
+    // CNG keeps the private device key under the current Windows account.
+    const string DeviceKeyName="Rodrinox.AmbienteVirtual.v1";
+    string DeviceMarker {get{return Path.Combine(root,"dispositivo-vinculado");}}
+    CngKey DeviceKey(){
+        if(CngKey.Exists(DeviceKeyName))return CngKey.Open(DeviceKeyName);
+        return CngKey.Create(CngAlgorithm.ECDsaP256,DeviceKeyName,new CngKeyCreationParameters{ExportPolicy=CngExportPolicies.None});
+    }
+    byte[] PublicDeviceKey(CngKey key){
+        byte[] point=key.Export(CngKeyBlobFormat.EccPublicBlob);
+        byte[] prefix=Convert.FromBase64String("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE");
+        return prefix.Concat(point.Skip(8)).ToArray();
+    }
+    static byte[] DerInteger(byte[] data){
+        int i=0;while(i<data.Length-1&&data[i]==0)i++;
+        var number=data.Skip(i).ToList();if(number[0]>=128)number.Insert(0,0);
+        return new byte[]{2,(byte)number.Count}.Concat(number).ToArray();
+    }
+    class DeviceChallenge{public string desafio{get;set;}}
+    bool ResumeDevice(){
+        if(!File.Exists(DeviceMarker)||!CngKey.Exists(DeviceKeyName))return false;
+        using(var key=DeviceKey())using(var hash=SHA256.Create())using(var signer=new ECDsaCng(key)){
+            string id=BitConverter.ToString(hash.ComputeHash(PublicDeviceKey(key))).Replace("-","").ToLowerInvariant();
+            try{
+                var challenge=cloudJson.Deserialize<DeviceChallenge>(CloudRequest("sessao-app/desafio","POST",new{id=id})).desafio;
+                byte[] signed=signer.SignHash(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes("rodrinoxpro:sessao-app:v1:"+id+":"+challenge)));
+                byte[] pair=DerInteger(signed.Take(32).ToArray()).Concat(DerInteger(signed.Skip(32).ToArray())).ToArray();
+                string signature=Convert.ToBase64String(new byte[]{48,(byte)pair.Length}.Concat(pair).ToArray());
+                CloudRequest("sessao-app/renovar","POST",new{id=id,desafio=challenge,assinatura=signature});
+                return true;
+            }catch(System.Net.WebException error){
+                using(var response=error.Response as System.Net.HttpWebResponse){
+                    if(response==null||response.StatusCode!=System.Net.HttpStatusCode.Unauthorized)throw;
+                }
+                File.Delete(DeviceMarker);return false;
+            }
+        }
     }
     class CloudProfile {public int id{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
     class CloudData {public CloudProfile[] perfis{get;set;}}
@@ -230,14 +268,14 @@ internal sealed class Board : Form {
         StopCloudAuto();
         try{
             System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
-            if(cloudRevision<0){
+            if(cloudRevision<0&&!ResumeDevice()){
                 using(var d=new Form{Text="Rodrinox Cloud - Entrar",ClientSize=new Size(380,170),StartPosition=FormStartPosition.CenterParent}){
                     var user=new TextBox{Left=12,Top=30,Width=350};
                     var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true};
                     var ok=new Button{Text="Entrar",Left=260,Top=125,Width=100,DialogResult=DialogResult.OK};
                     d.Controls.AddRange(new Control[]{new Label{Text="E-mail ou usuário",Left=12,Top=8,AutoSize=true},user,new Label{Text="Senha",Left=12,Top=60,AutoSize=true},pass,ok});d.AcceptButton=ok;
                     if(d.ShowDialog(this)!=DialogResult.OK)return;
-                    try{CloudRequest("login","POST",new{identificador=user.Text,senha=pass.Text});}finally{pass.Clear();}
+                    try{using(var key=DeviceKey()){CloudRequest("login","POST",new{identificador=user.Text,senha=pass.Text,chaveDispositivo=Convert.ToBase64String(PublicDeviceKey(key))});File.WriteAllText(DeviceMarker,"1");}}finally{pass.Clear();}
                 }
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
@@ -273,7 +311,7 @@ internal sealed class Board : Form {
                     if(MessageBox.Show("Recuperar a organização da nuvem na próxima abertura? Os perfis locais do Chrome serão preservados.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                     File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
                 };
-                logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
+                logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});File.Delete(DeviceMarker);}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
                 d.Controls.AddRange(new Control[]{info,upload,download,auto,logout});d.ShowDialog(this);
             }
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
@@ -349,7 +387,27 @@ internal sealed class Board : Form {
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
         var brand=new Label{Text="AMBIENTE VIRTUAL",AutoSize=true,ForeColor=Color.FromArgb(98,229,235),Margin=new Padding(6,10,14,0)};
         include.Text="Adicionar janela aberta";include.Size=new Size(178,34);include.Click+=(s,e)=>ChooseWindow();
-        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);var cloud=new ConsoleButton(Color.FromArgb(80,160,255)){Text="Rodrinox Cloud",Size=new Size(145,34)};cloud.Click+=(a,b)=>CloudPanel();bar.Controls.Add(cloud);Controls.Add(bar);
+        bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);var cloud=new ConsoleButton(Color.FromArgb(80,160,255)){Text="Rodrinox Cloud",Size=new Size(145,34)};cloud.Click+=(a,b)=>CloudPanel();bar.Controls.Add(cloud);Controls.Add(bar);
+        var header=new Panel{Dock=DockStyle.Top,Height=70,BackColor=Color.FromArgb(12,25,43)};
+        var logo=new PictureBox{Left=22,Top=10,Size=new Size(150,50),SizeMode=PictureBoxSizeMode.Zoom};
+        string mark=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"marca.png");
+        if(File.Exists(mark))logo.Image=Image.FromFile(mark);
+        header.Controls.Add(logo);
+        header.Controls.Add(new Label{Text="│   Ambiente Virtual",ForeColor=Color.White,Font=new Font("Segoe UI",17),AutoSize=true,Location=new Point(190,18)});
+        var nav=new FlowLayoutPanel{Dock=DockStyle.Left,Width=162,Padding=new Padding(8,46,8,0),FlowDirection=FlowDirection.TopDown,WrapContents=false,BackColor=Color.FromArgb(13,26,43)};
+        foreach(string label in new[]{"Painel","Navegadores","Perfis","Rodrinox Cloud"}){
+            var button=new Button{Text=label,Size=new Size(143,42),FlatStyle=FlatStyle.Flat,TextAlign=ContentAlignment.MiddleLeft,BackColor=Color.FromArgb(20,43,69),ForeColor=Color.White};
+            button.FlatAppearance.BorderSize=0;
+            button.Click+=(sender,args)=>{
+                string page=((Button)sender).Text;
+                if(page=="Rodrinox Cloud")CloudPanel();
+                else if(page=="Perfis")Choose();
+                else if(page=="Navegadores")ChooseWindow();
+                else {Arrange();viewport.Focus();}
+            };
+            nav.Controls.Add(button);
+        }
+        Controls.Add(nav);Controls.Add(header);
         viewport.Resize+=(s,e)=>Arrange();
         timer.Interval=400;timer.Tick+=(s,e)=>Poll();
         Shown+=(s,e)=>{

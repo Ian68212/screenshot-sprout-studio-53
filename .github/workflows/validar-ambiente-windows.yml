@@ -45,7 +45,7 @@ jobs:
               Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
               using(var board=new Board()){
                 board.Show(); Application.DoEvents();
-                var add=board.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Single(x=>x.Text.Contains("Abrir navegador"));
+                var add=board.Controls.OfType<FlowLayoutPanel>().SelectMany(p=>p.Controls.OfType<Button>()).Single(x=>x.Text.Contains("Abrir navegador"));
                 for(int i=0;i<3;i++){
                   add.PerformClick(); Application.DoEvents();
                   var menu=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $app = Join-Path $env:LOCALAPPDATA 'Rodrinox/AmbienteVirtual'
-          Set-Content "$app/ordem.txt" -Value '1','2'
+          Set-Content "$app/ordem.txt" -Value '28','29'
           @'
           using System;
           using System.Drawing;
