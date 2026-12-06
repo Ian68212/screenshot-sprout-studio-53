@@ -212,9 +212,9 @@ internal sealed class Board : Form {
                 var logout=new Button{Text="Sair da conta",Left=12,Top=146,Width=410,Height=32};
                 upload.Click+=(a,b)=>{
                     try{
-                        if(MessageBox.Show("Criar nova versão com a configuração local? As páginas abertas ainda não são capturadas.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                        if(MessageBox.Show("Criar nova versão com a configuração local? As páginas cadastradas manualmente serão incluídas.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                         var old=snapshot.dados==null?new CloudProfile[0]:snapshot.dados.perfis;
-                        var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0]}).ToArray();
+                        var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=File.Exists(UrlFile(t.Profile))?SavedUrls(t.Profile):(old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0])}).ToArray();
                         var saved=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","PUT",new{revisao=cloudRevision,dados=new CloudData{perfis=profiles}}));
                         cloudRevision=saved.revisao;MessageBox.Show("Configuração salva.");d.Close();
                     }catch(Exception ex){MessageBox.Show("Não foi possível salvar: "+ex.Message);}
@@ -228,13 +228,41 @@ internal sealed class Board : Form {
             }
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
     }
+
+    string UrlFile(int id){return Path.Combine(root,"urls-"+id+".json");}
+    string[] SavedUrls(int id){
+        try{return File.Exists(UrlFile(id))?cloudJson.Deserialize<string[]>(File.ReadAllText(UrlFile(id))):new string[0];}
+        catch{return new string[0];}
+    }
+    static bool ValidCloudUrl(string value){
+        Uri u;return value!=null&&value.Length<=2048&&Uri.TryCreate(value,UriKind.Absolute,out u)&&(u.Scheme=="https"||u.Scheme=="http")&&String.IsNullOrEmpty(u.UserInfo);
+    }
+    void EditUrls(BrowserTile t){
+        if(t.Profile==0)return;
+        using(var d=new Form{Text="Páginas para recuperar - "+t.Title.Text,ClientSize=new Size(540,320),StartPosition=FormStartPosition.CenterParent}){
+            var box=new TextBox{Multiline=true,ScrollBars=ScrollBars.Vertical,Left=12,Top=40,Width=516,Height=220,Text=String.Join(Environment.NewLine,SavedUrls(t.Profile))};
+            var ok=new Button{Text="Salvar páginas",Left=390,Top=275,Width=138,DialogResult=DialogResult.OK};
+            d.Controls.AddRange(new Control[]{new Label{Text="Informe um endereço HTTP ou HTTPS por linha (até 50).",Left=12,Top=12,AutoSize=true},box,ok});d.AcceptButton=ok;
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            var urls=box.Lines.Select(x=>x.Trim()).Where(x=>x.Length>0).ToArray();
+            if(urls.Length>50||urls.Any(x=>!ValidCloudUrl(x))){MessageBox.Show("Confira os endereços informados.");return;}
+            try{File.WriteAllText(UrlFile(t.Profile),cloudJson.Serialize(urls));}catch(IOException ex){MessageBox.Show(ex.Message);}
+        }
+    }
+    string RestoreArguments(int id,string folder){
+        var pending=Path.Combine(root,"restaurar-urls-"+id+".json");
+        if(!File.Exists(pending))return ChromeArguments(folder);
+        var urls=SavedUrls(id).Where(ValidCloudUrl).ToArray();
+        if(urls.Length==0)return ChromeArguments(folder);
+        return "--user-data-dir=\\\""+folder+"\\\" --no-first-run --no-default-browser-check --disable-background-mode --new-window "+String.Join(" ",urls.Select(x=>"\\\""+new Uri(x).AbsoluteUri.Replace("\\\"","%22")+"\\\"").ToArray());
+    }
     void ApplyCloudPending(){
         var file=Path.Combine(root,"cloud-pendente.json");if(!File.Exists(file))return;
         try{
             var data=cloudJson.Deserialize<CloudData>(File.ReadAllText(file));
             if(data==null||data.perfis==null||data.perfis.Length==0||data.perfis.Any(p=>p.id<1||p.id>30))return;
             if(File.Exists(LayoutFile))File.Copy(LayoutFile,LayoutFile+".cloud-backup",true);
-            foreach(var p in data.perfis){File.WriteAllText(NameFile(p.id),p.nome);File.WriteAllLines(Path.Combine(root,"estilo-"+p.id+".txt"),new[]{p.cor.ToString(),p.simbolo});}
+            foreach(var p in data.perfis){File.WriteAllText(NameFile(p.id),p.nome);File.WriteAllLines(Path.Combine(root,"estilo-"+p.id+".txt"),new[]{p.cor.ToString(),p.simbolo});File.WriteAllText(UrlFile(p.id),cloudJson.Serialize(p.urls??new string[0]));if(p.urls!=null&&p.urls.Length>0)File.WriteAllText(Path.Combine(root,"restaurar-urls-"+p.id+".json"),"1");}
             File.WriteAllLines(LayoutFile,data.perfis.Select(p=>p.id.ToString()).ToArray());File.Delete(file);
         }catch(Exception ex){MessageBox.Show("Falha na recuperação: "+ex.Message);}
     }
@@ -332,7 +360,7 @@ internal sealed class Board : Form {
         string folder=Path.Combine(root,"Perfis",id.ToString());
         try{
             t.Started=DateTime.UtcNow;
-            t.Chrome=Process.Start(new ProcessStartInfo(chrome,ChromeArguments(folder)){UseShellExecute=false});
+            t.Chrome=Process.Start(new ProcessStartInfo(chrome,RestoreArguments(id,folder)){UseShellExecute=false});
         }catch(Exception e){Remove(t);MessageBox.Show(e.Message,"Falha ao abrir o Chrome");}
     }
     internal bool IncludeWindow(IntPtr window,string title){
@@ -374,7 +402,7 @@ internal sealed class Board : Form {
         if(id==0){close.AccessibleName="Retirar janela do mosaico";}
         rename.Click+=(sender,args)=>Rename(t);
         var style=new ConsoleButton(Color.FromArgb(168,85,247)){Text="⋯",Dock=DockStyle.Right,Width=34,AccessibleName="Cores e símbolos"};
-        style.Click+=(s,e)=>StyleTile(t);
+        style.Click+=(s,e)=>{var menu=new ContextMenuStrip();menu.Items.Add("Cores e símbolos",null,(a,b)=>StyleTile(t));if(t.Profile>0)menu.Items.Add("Páginas para recuperar",null,(a,b)=>EditUrls(t));menu.Closed+=(a,b)=>menu.Dispose();menu.Show(style,new Point(0,style.Height));};
         head.Controls.Add(style);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.MaximizeBrowser();
@@ -405,7 +433,7 @@ internal sealed class Board : Form {
             t.Chrome.Refresh();
             if(t.Window!=IntPtr.Zero){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}
             var h=t.Chrome.HasExited?IntPtr.Zero:t.Chrome.MainWindowHandle;
-            if(h!=IntPtr.Zero && t.Attach(h)){Activate();continue;}
+            if(h!=IntPtr.Zero && t.Attach(h)){var pending=Path.Combine(root,"restaurar-urls-"+t.Profile+".json");try{if(File.Exists(pending))File.Delete(pending);}catch(IOException){}Activate();continue;}
             if(t.Chrome.HasExited || (DateTime.UtcNow-t.Started).TotalSeconds>45){
                 Remove(t);MessageBox.Show("Não foi possível encaixar o Chrome do perfil "+t.Profile+". Feche a janela separada desse perfil e tente novamente.");}
         }
