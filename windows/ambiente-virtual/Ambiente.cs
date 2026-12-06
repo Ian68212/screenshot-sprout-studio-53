@@ -181,7 +181,9 @@ internal sealed class Board : Form {
     readonly System.Web.Script.Serialization.JavaScriptSerializer cloudJson=new System.Web.Script.Serialization.JavaScriptSerializer();
     int cloudRevision=-1;
     const string CloudBase="https://rodrinoxpro.com.br/colaborador/api/";
+    string cloudStage="";
     string CloudRequest(string path,string method,object data){
+        cloudStage=path=="login"?"Entrar no portal":path.StartsWith("sessao-app/")?"Reconectar dispositivo":"Consultar Rodrinox Cloud";
         var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+path);
         req.UserAgent="RodrinoxDevice/1";req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
         req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";
@@ -291,12 +293,15 @@ internal sealed class Board : Form {
             System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
             if(cloudRevision<0&&!ResumeDevice()){
                 using(var d=new Form{Text="Rodrinox Cloud - Entrar",ClientSize=new Size(380,170),StartPosition=FormStartPosition.CenterParent}){
-                    var user=new TextBox{Left=12,Top=30,Width=350};
-                    var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true};
+                    var user=new TextBox{Left=12,Top=30,Width=350,MaxLength=190};
+                    var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true,MaxLength=1024};
                     var ok=new Button{Text="Entrar",Left=260,Top=125,Width=100,DialogResult=DialogResult.OK};
                     d.Controls.AddRange(new Control[]{new Label{Text="E-mail ou usuário",Left=12,Top=8,AutoSize=true},user,new Label{Text="Senha",Left=12,Top=60,AutoSize=true},pass,ok});d.AcceptButton=ok;
+                    ok.Enabled=false;
+                    EventHandler validate=(sender,args)=>{ok.Enabled=!String.IsNullOrWhiteSpace(user.Text)&&pass.Text.Length>0;};
+                    user.TextChanged+=validate;pass.TextChanged+=validate;
                     if(d.ShowDialog(this)!=DialogResult.OK)return;
-                    try{using(var key=DeviceKey()){CloudRequest("login","POST",new{identificador=user.Text,senha=pass.Text,chaveDispositivo=Convert.ToBase64String(PublicDeviceKey(key))});File.WriteAllText(DeviceMarker,"1");}}finally{pass.Clear();}
+                    try{using(var key=DeviceKey()){CloudRequest("login","POST",new{identificador=user.Text.Trim(),email=user.Text.Trim(),senha=pass.Text,chaveDispositivo=Convert.ToBase64String(PublicDeviceKey(key))});File.WriteAllText(DeviceMarker,"1");}}finally{pass.Clear();}
                 }
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
@@ -336,7 +341,23 @@ internal sealed class Board : Form {
                 var devices=new Button{Text="Dispositivos da minha conta",Left=12,Top=223,Width=410,Height=32};devices.Click+=(a,b)=>ShowDevices();
                 d.Controls.AddRange(new Control[]{info,upload,download,auto,logout,devices});d.ShowDialog(this);
             }
-        }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
+        }catch(System.Net.WebException error){
+            cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();
+            using(var response=error.Response as System.Net.HttpWebResponse){
+                string message=error.Message;
+                if(response!=null){
+                    string detail=response.StatusDescription;
+                    if(response.ContentType.StartsWith("application/json",StringComparison.OrdinalIgnoreCase)){
+                        try{using(var reader=new StreamReader(response.GetResponseStream())){
+                            var result=cloudJson.Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
+                            object value;if(result!=null&&result.TryGetValue("erro",out value)&&value is string)detail=(string)value;
+                        }}catch(ArgumentException){}
+                    }
+                    message="HTTP "+(int)response.StatusCode+" · "+detail;
+                }
+                MessageBox.Show(message,cloudStage);
+            }
+        }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show(ex.Message,"Rodrinox Cloud");}
     }
 
     // Importa a lista revisada da extensão pelo clipboard, sem abrir portas locais.
