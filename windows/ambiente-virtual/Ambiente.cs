@@ -190,7 +190,39 @@ internal sealed class Board : Form {
     class CloudProfile {public int id{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
     class CloudData {public CloudProfile[] perfis{get;set;}}
     class CloudSnapshot {public int revisao{get;set;} public CloudData dados{get;set;}}
+    readonly System.Windows.Forms.Timer cloudTimer=new System.Windows.Forms.Timer();
+    bool cloudAuto=false,cloudBusy=false;
+    string cloudLast="";
+    CloudData LocalCloudData(){
+        return new CloudData{perfis=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol??"",cor=t.BackColor.ToArgb(),urls=SavedUrls(t.Profile)}).ToArray()};
+    }
+    void StopCloudAuto(){cloudAuto=false;cloudTimer.Stop();}
+    void StartCloudAuto(){
+        cloudLast=cloudJson.Serialize(LocalCloudData());cloudAuto=true;
+        cloudTimer.Interval=60000;cloudTimer.Tick-=CloudTick;cloudTimer.Tick+=CloudTick;cloudTimer.Start();
+    }
+    void CloudTick(object sender,EventArgs args){
+        if(!cloudAuto||cloudBusy||cloudRevision<0)return;
+        var data=LocalCloudData();if(data.perfis.Length==0)return;
+        var serialized=cloudJson.Serialize(data);if(serialized==cloudLast)return;
+        int revision=cloudRevision;cloudBusy=true;
+        System.Threading.ThreadPool.QueueUserWorkItem(_=>{
+            int next=-1;string error=null;
+            try{var payload=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{revisao=revision,dados=data});
+                var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+"ambiente-cloud");
+                req.Method="PUT";req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";req.ContentType="application/json";
+                var bytes=System.Text.Encoding.UTF8.GetBytes(payload);req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);
+                using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))next=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CloudSnapshot>(reader.ReadToEnd()).revisao;
+            }catch(Exception ex){error=ex.Message;}
+            try{BeginInvoke((Action)(()=>{
+                cloudBusy=false;if(next>revision){cloudRevision=next;cloudLast=serialized;}
+                else{StopCloudAuto();MessageBox.Show("Backup automático pausado. Seus dados locais foram preservados. Abra Rodrinox Cloud para conferir a versão remota. "+error);}
+            }));}catch(InvalidOperationException){}
+        });
+    }
     void CloudPanel(){
+        if(cloudBusy){MessageBox.Show("Aguarde o backup em andamento.");return;}
+        StopCloudAuto();
         try{
             System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
             if(cloudRevision<0){
@@ -205,11 +237,13 @@ internal sealed class Board : Form {
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
             cloudRevision=snapshot.revisao;
-            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,200),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
+            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,240),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
                 var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\\nSincronização manual de nomes, cores e ordem.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
                 var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
-                var logout=new Button{Text="Sair da conta",Left=12,Top=146,Width=410,Height=32};
+                var auto=new Button{Text="Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
+                auto.Click+=(a,b)=>{if(MessageBox.Show("Ativar backup das próximas alterações locais? Confira primeiro se a configuração remota é a desejada.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;StartCloudAuto();d.Close();};
+                var logout=new Button{Text="Sair da conta",Left=12,Top=184,Width=410,Height=32};
                 upload.Click+=(a,b)=>{
                     try{
                         if(MessageBox.Show("Criar nova versão com a configuração local? As páginas cadastradas manualmente serão incluídas.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
@@ -224,7 +258,7 @@ internal sealed class Board : Form {
                     File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
                 };
                 logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
-                d.Controls.AddRange(new Control[]{info,upload,download,logout});d.ShowDialog(this);
+                d.Controls.AddRange(new Control[]{info,upload,download,auto,logout});d.ShowDialog(this);
             }
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
     }
@@ -309,7 +343,7 @@ internal sealed class Board : Form {
             }
             Arrange();timer.Start();
         };
-        FormClosing+=(s,e)=>{timer.Stop();Save();foreach(var t in tiles)t.Stop();};
+        FormClosing+=(s,e)=>{StopCloudAuto();timer.Stop();Save();foreach(var t in tiles)t.Stop();};
     }
     protected override void Dispose(bool disposing){
         if(disposing)profileMenu.Dispose();
