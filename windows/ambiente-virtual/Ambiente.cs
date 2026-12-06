@@ -254,7 +254,7 @@ internal sealed class Board : Form {
         if(!File.Exists(pending))return ChromeArguments(folder);
         var urls=SavedUrls(id).Where(ValidCloudUrl).ToArray();
         if(urls.Length==0)return ChromeArguments(folder);
-        return "--user-data-dir=\\\""+folder+"\\\" --no-first-run --no-default-browser-check --disable-background-mode --new-window "+String.Join(" ",urls.Select(x=>"\\\""+new Uri(x).AbsoluteUri.Replace("\\\"","%22")+"\\\"").ToArray());
+        return "--user-data-dir=\""+folder+"\" --no-first-run --no-default-browser-check --disable-background-mode --new-window "+String.Join(" ",urls.Select(x=>"\""+new Uri(x).AbsoluteUri.Replace("\"","%22")+"\"").ToArray());
     }
     void ApplyCloudPending(){
         var file=Path.Combine(root,"cloud-pendente.json");if(!File.Exists(file))return;
