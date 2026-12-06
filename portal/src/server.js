@@ -434,6 +434,63 @@ r.post("/api/senha", limiteLogin, exigir("painel"), wrap(async (req, res) => {
 }));
 
 r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfilePhotoSchema(); const [u]=await q("SELECT foto_url FROM usuarios WHERE id=?",[req.usuario.id]); res.set("Cache-Control","no-store").json({...req.usuario,semModulos:req.semModulos===true,foto_url:u?.foto_url||null}); }));
+
+ // Ambiente Virtual: snapshots individuais com controle otimista de revisão.
+ let ambienteCloudSchema;
+ function garantirAmbienteCloud(){
+   if(!ambienteCloudSchema) ambienteCloudSchema=q(`CREATE TABLE IF NOT EXISTS ambiente_cloud (
+     usuario_id BIGINT UNSIGNED NOT NULL, revisao INT UNSIGNED NOT NULL,
+     dados JSON NOT NULL, criado_em DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),
+     PRIMARY KEY(usuario_id,revisao)
+   ) ENGINE=InnoDB`).catch(e=>{ambienteCloudSchema=null;throw e;});
+   return ambienteCloudSchema;
+ }
+ const cloudGuard=[exigir("painel"),exigirModuloMenu("ambiente-virtual")];
+ r.get("/api/ambiente-cloud", ...cloudGuard, wrap(async(req,res)=>{
+   await garantirAmbienteCloud();
+   const [row]=await q("SELECT revisao,dados FROM ambiente_cloud WHERE usuario_id=? ORDER BY revisao DESC LIMIT 1",[req.usuario.id]);
+   res.set("Cache-Control","no-store").json(row?{revisao:row.revisao,dados:typeof row.dados==="string"?JSON.parse(row.dados):row.dados}:{revisao:0,dados:null});
+ }));
+ r.get("/api/ambiente-cloud/historico", ...cloudGuard, wrap(async(req,res)=>{
+   await garantirAmbienteCloud();
+   const rows=await q("SELECT revisao,criado_em FROM ambiente_cloud WHERE usuario_id=? ORDER BY revisao DESC LIMIT 30",[req.usuario.id]);
+   res.set("Cache-Control","no-store").json(rows);
+ }));
+ r.get("/api/ambiente-cloud/historico/:rev", ...cloudGuard, wrap(async(req,res)=>{
+   if(!/^[1-9][0-9]{0,9}$/.test(req.params.rev))return res.sendStatus(400);
+   await garantirAmbienteCloud();
+   const [row]=await q("SELECT revisao,dados FROM ambiente_cloud WHERE usuario_id=? AND revisao=?",[req.usuario.id,req.params.rev]);
+   if(!row)return res.sendStatus(404);
+   res.set("Cache-Control","no-store").json({revisao:row.revisao,dados:typeof row.dados==="string"?JSON.parse(row.dados):row.dados});
+ }));
+ r.put("/api/ambiente-cloud", ...cloudGuard, wrap(async(req,res)=>{
+   const {revisao,dados}=req.body||{};
+   if(!Number.isSafeInteger(revisao)||revisao<0||!dados||!Array.isArray(dados.perfis)||dados.perfis.length<1||dados.perfis.length>30)return res.sendStatus(400);
+   const ids=new Set();
+   const perfis=[];
+   for(const p of dados.perfis){
+     if(!p||!Number.isInteger(p.id)||p.id<1||p.id>30||ids.has(p.id)||typeof p.nome!=="string"||p.nome.length>80||typeof p.simbolo!=="string"||p.simbolo.length>24||!Number.isInteger(p.cor)||p.cor< -2147483648||p.cor>2147483647||!Array.isArray(p.urls)||p.urls.length>50)return res.sendStatus(400);
+     ids.add(p.id);
+     for(const url of p.urls){
+       if(typeof url!=="string"||url.length>2048)return res.sendStatus(400);
+       try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol)||u.username||u.password)return res.sendStatus(400);}catch{return res.sendStatus(400);}
+     }
+     perfis.push({id:p.id,nome:p.nome,simbolo:p.simbolo,cor:p.cor,urls:p.urls});
+   }
+   await garantirAmbienteCloud();
+   const result=await transaction(async execute=>{
+     await execute("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[req.usuario.id]);
+     const [last]=await execute("SELECT revisao FROM ambiente_cloud WHERE usuario_id=? ORDER BY revisao DESC LIMIT 1",[req.usuario.id]);
+     const current=last?.revisao||0;
+     if(current!==revisao)return {conflito:true,revisao:current};
+     const next=current+1;
+     await execute("INSERT INTO ambiente_cloud(usuario_id,revisao,dados) VALUES(?,?,?)",[req.usuario.id,next,JSON.stringify({perfis})]);
+     if(next>30)await execute("DELETE FROM ambiente_cloud WHERE usuario_id=? AND revisao<=?",[req.usuario.id,next-30]);
+     return {revisao:next};
+   });
+   res.set("Cache-Control","no-store").status(result.conflito?409:200).json(result);
+ }));
+
 r.use("/api/perfil", profilePhotoRouter);
 r.use("/api/chat-interno", chatInternoRouter);
 r.use("/api/propostas-comerciais", exigirModuloMenu("propostas"), propostasComerciaisRouter);
