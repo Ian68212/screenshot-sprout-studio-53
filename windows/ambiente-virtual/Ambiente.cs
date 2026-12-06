@@ -288,7 +288,7 @@ internal sealed class Board : Form {
     }
     void CloudPanel(){
         if(cloudBusy){MessageBox.Show("Aguarde o backup em andamento.");return;}
-        StopCloudAuto();
+        cloudTimer.Stop();
         try{
             System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
             if(cloudRevision<0&&!ResumeDevice()){
@@ -305,6 +305,7 @@ internal sealed class Board : Form {
                 }
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
+            if(snapshot.revisao!=cloudRevision)StopCloudAuto();
             cloudRevision=snapshot.revisao;
             // Uma instalação sem perfis deve oferecer recuperação antes de qualquer envio.
             if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0)){
@@ -321,8 +322,8 @@ internal sealed class Board : Form {
                 var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\nBackup de perfis e páginas cadastradas.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
                 var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
-                var auto=new Button{Text="Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
-                auto.Click+=(a,b)=>{if(MessageBox.Show("Ativar backup das próximas alterações locais? Confira primeiro se a configuração remota é a desejada.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;StartCloudAuto();d.Close();};
+                var auto=new Button{Text=cloudAuto?"Pausar backup automático":"Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
+                auto.Click+=(a,b)=>{if(cloudAuto){StopCloudAuto();d.Close();return;}if(MessageBox.Show("Ativar backup das próximas alterações locais? Confira primeiro se a configuração remota é a desejada.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;StartCloudAuto();d.Close();};
                 var logout=new Button{Text="Sair da conta",Left=12,Top=184,Width=410,Height=32};
                 upload.Click+=(a,b)=>{
                     try{
@@ -330,12 +331,12 @@ internal sealed class Board : Form {
                         var old=snapshot.dados==null?new CloudProfile[0]:snapshot.dados.perfis;
                         var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,grupo=GroupOf(t.Profile),nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=File.Exists(UrlFile(t.Profile))?SavedUrls(t.Profile):(old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0])}).ToArray();
                         var saved=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","PUT",new{revisao=cloudRevision,dados=new CloudData{perfis=profiles}}));
-                        cloudRevision=saved.revisao;MessageBox.Show("Configuração salva.");d.Close();
+                        cloudRevision=saved.revisao;cloudLast=cloudJson.Serialize(LocalCloudData());MessageBox.Show("Configuração salva.");d.Close();
                     }catch(Exception ex){MessageBox.Show("Não foi possível salvar: "+ex.Message);}
                 };
                 download.Click+=(a,b)=>{
                     if(MessageBox.Show("Recuperar a organização da nuvem na próxima abertura? Os perfis locais do Chrome serão preservados.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-                    File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
+                    StopCloudAuto();File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
                 };
                 logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});File.Delete(DeviceMarker);}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
                 var devices=new Button{Text="Dispositivos da minha conta",Left=12,Top=223,Width=410,Height=32};devices.Click+=(a,b)=>ShowDevices();
@@ -358,6 +359,7 @@ internal sealed class Board : Form {
                 MessageBox.Show(message,cloudStage);
             }
         }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show(ex.Message,"Rodrinox Cloud");}
+        finally{if(cloudRevision<0)StopCloudAuto();else if(cloudAuto)cloudTimer.Start();}
     }
 
     // Importa a lista revisada da extensão pelo clipboard, sem abrir portas locais.
