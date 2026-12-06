@@ -493,7 +493,8 @@ r.get("/api/eu", exigir("painel"), wrap(async (req, res) => { await ensureProfil
        if(typeof url!=="string"||url.length>2048)return res.sendStatus(400);
        try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol)||u.username||u.password)return res.sendStatus(400);}catch{return res.sendStatus(400);}
      }
-     perfis.push({id:p.id,nome:p.nome,simbolo:p.simbolo,cor:p.cor,urls:p.urls});
+     if(p.grupo!=null&&(typeof p.grupo!=="string"||p.grupo.length>48))return res.sendStatus(400);
+     perfis.push({...(p.grupo==null?{}:{grupo:p.grupo}),id:p.id,nome:p.nome,simbolo:p.simbolo,cor:p.cor,urls:p.urls});
    }
    await garantirAmbienteCloud();
    const result=await transaction(async execute=>{
