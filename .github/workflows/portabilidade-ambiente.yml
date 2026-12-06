@@ -31,5 +31,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: mysql --protocol=TCP --host=127.0.0.1 --ssl-mode=REQUIRED --user=root -e "SELECT 1"
+        env:
+          MYSQL_PWD: teste-local
       - run: npm run db:init
       - run: node scripts/testar-portabilidade.mjs
