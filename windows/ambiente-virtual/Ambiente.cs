@@ -234,17 +234,24 @@ internal sealed class Board : Form {
     }
     void ShowDevices(){
         try{
-            var devices=cloudJson.Deserialize<CloudDevice[]>(CloudRequest("ambiente-cloud/dispositivos","GET",null));
+            string body=CloudRequest("ambiente-cloud/dispositivos","GET",null).Trim();
+            if(!body.StartsWith("["))throw new InvalidDataException("O portal não forneceu a lista de dispositivos.");
+            var devices=cloudJson.Deserialize<CloudDevice[]>(body);
+            if(devices==null||devices.Any(x=>x==null||x.id==null||!System.Text.RegularExpressions.Regex.IsMatch(x.id,@"\A[a-f0-9]{64}\z")))
+                throw new InvalidDataException("O portal enviou uma lista de dispositivos inválida.");
             using(var form=new Form{Text="Dispositivos da minha conta",ClientSize=new Size(450,280),StartPosition=FormStartPosition.CenterParent}){
                 var list=new ListBox{Dock=DockStyle.Fill};list.Items.AddRange(devices);
                 var remove=new Button{Dock=DockStyle.Bottom,Height=40,Text="Revogar dispositivo selecionado"};
+                var empty=new Label{Dock=DockStyle.Fill,Text="Nenhum dispositivo vinculado à conta.",TextAlign=ContentAlignment.MiddleCenter};
+                remove.Enabled=false;
+                list.SelectedIndexChanged+=(sender,args)=>{remove.Enabled=list.SelectedItem is CloudDevice;};
                 remove.Click+=(sender,args)=>{
                     var item=list.SelectedItem as CloudDevice;
                     if(item==null||MessageBox.Show("Encerrar a sessão do dispositivo "+item.id.Substring(0,12)+"?","Revogar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-                    try{CloudRequest("ambiente-cloud/dispositivos/"+item.id,"DELETE",null);list.Items.Remove(item);}
+                    try{CloudRequest("ambiente-cloud/dispositivos/"+item.id,"DELETE",null);list.Items.Remove(item);empty.Visible=list.Items.Count==0;}
                     catch(Exception error){MessageBox.Show(error.Message);}
                 };
-                form.Controls.Add(list);form.Controls.Add(remove);form.ShowDialog(this);
+                form.Controls.Add(list);form.Controls.Add(empty);empty.BringToFront();empty.Visible=devices.Length==0;form.Controls.Add(remove);form.ShowDialog(this);
             }
         }catch(Exception error){MessageBox.Show(error.Message);}
     }
