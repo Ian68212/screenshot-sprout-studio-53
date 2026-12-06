@@ -25,9 +25,9 @@ async function device(email) {
 }
 try {
   const passHash=await gerarHash(password);
-  for (const email of ['a@example.invalid','b@example.invalid'])
-    await q("INSERT INTO usuarios(nome,email,senha_hash,perfil) VALUES(?,?,?,'admin')",[email,email,passHash]);
-  const a1=await device('a@example.invalid'), a2=await device('a@example.invalid'), b=await device('b@example.invalid');
+  for (const email of ['conta_a','conta_b'])
+    await q("INSERT INTO usuarios(nome,username,senha_hash,perfil) VALUES(?,?,?,'admin')",[email,email,passHash]);
+  const a1=await device('conta_a'), a2=await device('conta_a'), b=await device('conta_b');
   const dados={perfis:[{id:17,nome:'Compras',cor:-1,simbolo:'★',urls:['https://example.org/pedidos']}]};
   const save=await a1.request('ambiente-cloud','PUT',{revisao:0,dados});assert.equal(save.status,200,await save.text());
   const restored=await a2.request('ambiente-cloud');assert.deepEqual(await restored.json(),{revisao:1,dados});
