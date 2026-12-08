@@ -92,6 +92,46 @@ const purposes = [["1", "Normal"], ["2", "Complementar"], ["3", "Ajuste"], ["4",
 const freightModes = [["9", "Sem frete"], ["0", "Por conta do remetente"], ["1", "Por conta do destinatário"],
   ["2", "Por conta de terceiros"], ["3", "Transporte próprio do remetente"], ["4", "Transporte próprio do destinatário"]];
 
+const issuerStates = "11 RO 12 AC 13 AM 14 RR 15 PA 16 AP 17 TO 21 MA 22 PI 23 CE 24 RN 25 PB 26 PE 27 AL 28 SE 29 BA 31 MG 32 ES 33 RJ 35 SP 41 PR 42 SC 43 RS 50 MS 51 MT 52 GO 53 DF".split(" ");
+const validStates = new Set(issuerStates.filter((_, index) => index % 2));
+
+function interstateWarning(origin, destination, cfop, description, index) {
+  if (!validStates.has(origin) || !validStates.has(destination) || origin === destination) return "";
+  const code = String(cfop ?? "").replace(".", "");
+  if (!/^5\d{3}$/.test(code)) return "";
+  return "Item " + index + " · " + description + ": confira o CFOP " + code + " da origem para a saída de " + origin + " para " + destination + ".";
+}
+
+function showSourceSections(form, source) {
+  const sections = [
+    ["Documento referenciado", source.documentosReferenciados], ["Compra governamental", source.compraGovernamental],
+    ["Cálculo de imposto", source.totais ?? source.impostos], ["Retenções", source.retencoes],
+    ["Transportador e volumes", source.transporte], ["Pagamento", source.parcelas],
+    ["Pessoas autorizadas a acessar o XML", source.pessoasAutorizadas ?? source.autorizadosXML],
+    ["Intermediador", source.intermediador], ["Informações adicionais", source.informacoesComplementares ?? source.observacoes]
+  ];
+  const panel = node("section");
+  panel.append(node("h3", "Conferência da nota de origem"));
+  function render(value) {
+    if (value == null || value === "") return node("span", "Não informado");
+    if (typeof value !== "object") return node("span", String(value));
+    const list = node("dl");
+    for (const [key, child] of Object.entries(value)) {
+      list.append(node("dt", Array.isArray(value) ? "Registro " + (Number(key) + 1) : key.replace(/([a-z])([A-Z])/g, "$1 $2")));
+      const content = node("dd");
+      content.append(render(child));
+      list.append(content);
+    }
+    return list.childElementCount ? list : node("span", "Sem registros");
+  }
+  for (const [title, value] of sections) {
+    const details = node("details");
+    details.append(node("summary", title), value == null ? node("p", "Informação não retornada pelo ERP.") : render(value));
+    panel.append(details);
+  }
+  form.append(panel);
+}
+
 export function createManualInvoice(modal, { request, open, refresh, fromOrder, source, purpose, entrada = false }) {
   modal.dialog.classList.add("ge-nfe-editor");
   modal.close.textContent = "Cancelar";
@@ -169,6 +209,21 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
 
   const items = group(form, "Itens da nota", "ge-nfe-form-stack");
   const itemRows = new Map();
+  const originCodes = new WeakMap();
+  const fiscalReview = node("aside");
+  fiscalReview.setAttribute("role", "status");
+  form.insertBefore(fiscalReview, intro);
+  function reviewCodes() {
+    if (!source || entrada || purpose) return;
+    const key = String(source.chaveAcesso ?? "");
+    const ufIndex = /^\d{44}$/.test(key) ? issuerStates.indexOf(key.slice(0, 2)) : -1;
+    const origin = source.emitente?.endereco?.uf ?? (ufIndex >= 0 ? issuerStates[ufIndex + 1] : "");
+    const destination = addressFields.uf.value.trim().toUpperCase();
+    const notes = Array.from(itemRows.values(), (item, index) => interstateWarning(origin, destination, originCodes.get(item), item.descricao.value, index + 1)).filter(Boolean);
+    fiscalReview.replaceChildren();
+    if (notes.length) fiscalReview.append(node("strong", "Atenção · Confira a natureza de operação"), ...notes.map(message => node("p", message)));
+    fiscalReview.hidden = !notes.length;
+  }
   const installments = new Map();
   const itemTotal = node("strong");
   const charges = group(form, "Frete, valores e pagamento");
@@ -226,12 +281,14 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   function updateTotal() {
     let cents = 0;
     for (const item of itemRows.values()) cents += Math.round(displayDecimal(item.quantidade) * displayDecimal(item.valor) * 100);
+    reviewCodes();
     itemTotal.textContent = "Subtotal dos itens · " + currency.format(cents / 100);
   }
   function addItem() {
     if (itemRows.size >= 100) return;
     const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item ge-nfe-product-row" });
     picker(row, "Localizar produto no ERP", "produtos", request, item => {
+      originCodes.delete(itemFields);
       fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "" });
       fill(itemFields, item);
       updateTotal();
@@ -277,8 +334,11 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     }
     for (const item of source.itens ?? []) {
       addItem();
-      fill(Array.from(itemRows.values()).at(-1), item);
+      const clonedItem = Array.from(itemRows.values()).at(-1);
+      originCodes.set(clonedItem, item.cfop ?? item.tributacao?.cfop);
+      fill(clonedItem, item);
     }
+    showSourceSections(form, source);
     hasEdits = true;
   }
   if (!itemRows.size) addItem();
