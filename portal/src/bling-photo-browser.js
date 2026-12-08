@@ -1,0 +1,131 @@
+import { constants } from "node:fs";
+import { access, lstat, readFile, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+export const photoDirectory = path.join(os.homedir(), ".rodrinox-bling-fotos");
+export const readyFile = path.join(photoDirectory, "conexao.json");
+const profile = path.join(photoDirectory, "perfil");
+const origin = "https://www.bling.com.br";
+const company = "RODRINOXPRO";
+const idPattern = /^[1-9]\d{0,17}$/;
+
+export function orderURL(id) {
+  if (!idPattern.test(String(id))) throw new Error("Ordem inválida.");
+  return origin + "/ordem.servicos.php#edit/" + id;
+}
+
+export class PhotoError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const expired = () => new PhotoError(503, "A conexão de fotos da empresa com o Bling precisa ser renovada pela administração.");
+
+async function browserExecutable() {
+  const paths = process.env.BLING_FOTOS_CHROME ? [process.env.BLING_FOTOS_CHROME] :
+    ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", chromium.executablePath()];
+  for (const candidate of paths) {
+    if (path.isAbsolute(candidate) && await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate;
+  }
+  return null;
+}
+
+export async function photoSetupStatus() {
+  const browser = Boolean(await browserExecutable());
+  let authorized = false;
+  try {
+    const dir = await lstat(photoDirectory);
+    if (dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o077)) {
+      const marker = JSON.parse(await readFile(readyFile, "utf8"));
+      authorized = marker.empresa === company;
+    }
+  } catch { /* A fresh installation has no authorized profile. */ }
+  return { navegador: browser, perfil: authorized, disponivel: browser && authorized };
+}
+
+export async function openPhotoBrowser(headless) {
+  const executablePath = await browserExecutable();
+  if (!executablePath) throw new PhotoError(503, "O navegador de fotos da empresa está indisponível no servidor.");
+  return chromium.launchPersistentContext(profile, {
+    executablePath,
+    headless, chromiumSandbox: true, acceptDownloads: false, timeout: 12000,
+  });
+}
+
+export async function verifyOrderPage(page, id, number) {
+  if (!idPattern.test(String(number))) throw new PhotoError(400, "Número da OS inválido.");
+  const title = page.getByRole("heading", { level: 1, name: new RegExp("^Ordem de serviço\\s*[-–#]\\s*" + number + "$", "i") });
+  const login = page.getByRole("heading", { name: /Acesse sua conta|Entrar na sua conta/i });
+  await title.or(login).first().waitFor({ timeout: 12000 }).catch(() => {});
+  if (new URL(page.url()).origin !== origin || /\/login(?:[./?#]|$)/i.test(page.url()) || await login.isVisible()) throw expired();
+  if (page.url() !== orderURL(id) || !await title.isVisible() ||
+      !await page.getByText(company, { exact: true }).filter({ visible: true }).count()) {
+    throw new PhotoError(409, "O Bling não confirmou a empresa e a OS selecionadas.");
+  }
+}
+
+async function attachments(page, order) {
+  await page.goto(orderURL(order.id), { waitUntil: "domcontentloaded" });
+  await verifyOrderPage(page, order.id, order.numero);
+  await page.getByRole("link", { name: "Anexos", exact: true }).click();
+  const panel = page.locator("#attachments");
+  await panel.getByRole("button", { name: "Anexar arquivo", exact: true }).waitFor();
+  await panel.locator("tbody tr td").first().waitFor();
+  return panel;
+}
+
+export async function sendPhotoThroughEditor(page, { order, file, attempted, markAttempt, checkRevision }) {
+  const cell = area => area.getByRole("cell", { name: file.name, exact: true });
+  const panel = await attachments(page, order);
+  if (await cell(panel).count() === 1) return;
+  await panel.getByRole("button", { name: "Anexar arquivo", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Anexar", exact: true });
+  await dialog.waitFor();
+  if (attempted) {
+    // A previous response may have been lost after the upload. Reuse the file already in Bling.
+    const search = dialog.getByRole("textbox");
+    if (await search.count() === 1) { await search.fill(file.name); await search.press("Enter"); }
+    const stored = cell(dialog);
+    try { await stored.waitFor({ timeout: 6500 }); } catch {
+      throw new PhotoError(409, "O envio anterior ainda não foi confirmado no Bling. Confira a OS antes de repetir.");
+    }
+    await stored.click();
+  } else {
+    await markAttempt();
+    await dialog.locator('input[type="file"]').setInputFiles(file);
+  }
+  // The native upload links the file while its picker can still be open.
+  await panel.getByText(file.name, { exact: true }).waitFor({ state: "attached", timeout: 25000 });
+  if (await dialog.isVisible()) await dialog.locator(".ui-dialog-titlebar-close").click();
+  await cell(panel).waitFor();
+  await verifyOrderPage(page, order.id, order.numero);
+  await checkRevision();
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await page.getByRole("button", { name: /Incluir ordem/i }).waitFor({ timeout: 12000 });
+  await page.goto("about:blank");
+  const saved = await attachments(page, order);
+  await cell(saved).waitFor({ timeout: 8000 });
+}
+
+export async function withPhotoBrowser(action) {
+  if (!(await photoSetupStatus()).disponivel) throw expired();
+  let context;
+  let deadline;
+  try {
+    context = await openPhotoBrowser(true);
+    deadline = setTimeout(() => { context.close().catch(() => {}); }, 83000);
+    const page = await context.newPage();
+    page.setDefaultTimeout(7000);
+    page.setDefaultNavigationTimeout(10000);
+    return await action(page);
+  } catch (error) {
+    if (error instanceof PhotoError) {
+      if (context && error.status === 503) await unlink(readyFile).catch(() => {});
+      throw error;
+    }
+    throw new PhotoError(502, "O Bling não confirmou a foto. Você pode conferir o envio novamente com a mesma imagem.");
+  } finally {
+    clearTimeout(deadline);
+    if (context) await context.close().catch(() => {});
+  }
+}

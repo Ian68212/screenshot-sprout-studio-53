@@ -1499,3 +1499,6 @@ dialog.ge-nfe-editor {
 #ge-live .ge-os-photo-dialog { box-sizing: border-box; width: min(25rem, 90vw); padding: 20px; border: 1px solid var(--os-line); border-radius: 10px; color: var(--os-ink); }
 #ge-live .ge-os-photo-dialog[open] { display: grid; gap: 12px; }
 #ge-live .ge-os-photo-dialog::backdrop { background: rgb(9 25 41 / 60%); }
+
+#ge-live .ge-os-photo-status:not(:empty) { flex-basis: 100%; font-size: .9rem; }
+#ge-live .ge-os-photo-actions [hidden] { display: none; }

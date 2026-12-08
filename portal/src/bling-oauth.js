@@ -12,6 +12,7 @@ import { mountBlingFinance } from "./bling-finance-routes.js";
 import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-routes.js";
 import { mountServiceOperations } from "./service-order-operations.js";
+import { mountBlingPhotos } from "./bling-photo-routes.js";
 import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { parseContactForm, mountContactExtras, saveExtra } from "./bling-contact-extra.js";
@@ -894,6 +895,11 @@ mountServiceOperations(blingRouter, {
   guard: (permissions, handler) => [guardBling(...permissions), wrap(handler)],
   request: blingRequest, lock: lockBlingRecord, audit: auditBlingWrite,
   invalidate: invalidateBlingCache, configured, q,
+});
+
+mountBlingPhotos(blingRouter, {
+  guard: (permission, handler) => [guardBling(permission), wrap(handler)],
+  request: blingRequest, lock: lockBlingRecord, q, audit: auditBlingWrite,
 });
 
 mountServiceOrderDocuments(blingRouter, {

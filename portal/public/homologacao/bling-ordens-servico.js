@@ -1,3 +1,4 @@
+import { orderPhotoControls } from "./ordem-servico-fotos.js?v=1";
 export { openOrderContact } from "./ordem-servico-contato.js?v=1";
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";
@@ -191,6 +192,7 @@ function drawEdit(panels, data, copying = false) {
 const ui = { element, button, input, section, money, date, name };
 
 export function mountServiceOrders(view, { request, can, openId, openRecord, createContact, compact = false }) {
+  const addPhotoButtons = orderPhotoControls({ element, button, request });
   let sequence = 0;
   let page = 1;
   let currentId;
@@ -720,28 +722,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
 
   function photoActions(parent, row) {
     if (!can("vendas.editar_os") || !validId(row.id) || !validId(row.numero)) return;
-    const actions = element("div", undefined, parent, "ge-os-photo-actions");
-    if (/\bRodrinoxOSFoto\/1\b/.test(navigator.userAgent)) {
-      for (const [source, label] of [["camera", "Anexar foto"], ["galeria", "Escolher da galeria"]]) {
-        const link = element("a", label, actions, source === "camera" ? "ge-os-link ge-os-primary" : "ge-os-link");
-        link.href = "rodrinox-os://foto?" + new URLSearchParams({ id: row.id, numero: row.numero, origem: source });
-        link.setAttribute("aria-label", label + " na OS " + row.numero);
-      }
-    } else {
-      const attach = button(actions, "Anexar foto", () => showPhotoOptions(row), true);
-      attach.setAttribute("aria-label", "Anexar foto na OS " + row.numero);
-    }
-    return actions;
-  }
-
-  function showPhotoOptions(row) {
-    const dialog = element("dialog", undefined, view, "ge-os-photo-dialog");
-    dialog.setAttribute("aria-label", "Anexar foto na OS " + row.numero);
-    element("h3", "Anexar foto · OS " + row.numero, dialog);
-    element("p", "O envio para a aba Anexos do Bling usando apenas o login da Rodrinox ainda está indisponível.", dialog);
-    button(dialog, "Fechar", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    dialog.showModal();
+    return addPhotoButtons(parent, row);
   }
 
   async function compactList(seq, force) {
