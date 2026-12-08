@@ -45,25 +45,28 @@ function resumir(x){
  const falta=total(x,/^Faltas$/i);
  const pares=x.marcacoes.flatMap(d=>d.pares);
  const hora=v=>/^\d{2}:\d{2}/.test(v||"");
- const pendente=pares.some(([a,b])=>hora(a)!==hora(b));
- const status=x.calculoDisponivel===false?"Dados pendentes":pendente?"Ajuste pendente":falta>0?"Ausência":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
- return {...x,normais,extra,saldo,status,carga:total(x,/^Carga$/i)};
+ const pendente=x.marcacoes.some(d=>d.dia<hoje&&d.pares.some(([a,b])=>hora(a)!==hora(b))); 
+ const ausencia=x.calculoDisponivel!==false&&falta>0;
+ const jornada=x.marcacoes.some(d=>d.dia===hoje&&d.pares.some(([a,b])=>hora(a)!==hora(b)));
+ const status=x.calculoDisponivel===false?"Dados pendentes":ausencia?"Ausência":pendente?"Ajuste pendente":jornada?"Jornada em andamento":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
+ return {...x,normais,extra,saldo,status,pendente,ausencia,carga:total(x,/^Carga$/i)};
 }
 function soma(chave){const v=lista.map(x=>x[chave]).filter(x=>x!=null);return v.length===lista.length&&v.length?v.reduce((a,b)=>a+b,0):null;}
 let controleOk=false;
-const situacoes=["Regular","Ajuste pendente","Ausência","Horas negativas","Sem marcações","Dados pendentes"];
-const cor=["green","amber","red","purple","blue","amber"];
+const situacoes=["Regular","Ajuste pendente","Ausência","Horas negativas","Sem marcações","Dados pendentes","Jornada em andamento"];
+const cor=["green","amber","red","purple","blue","amber","blue"];
 function render(){
  $("periodLabel").textContent=dataBR(inicio)+" a "+dataBR(fim);
  const cont=situacoes.map(s=>lista.filter(x=>x.status===s).length);
  const completo=carregado && lista.every(x=>x.calculoDisponivel!==false);
- const contagem=i=>completo?cont[i]:carregado&&lista.some(x=>x.calculoDisponivel!==false)?cont[i]+" confirmados":"—";
+ const indicadores=cont.slice(); indicadores[1]=lista.filter(x=>x.calculoDisponivel!==false&&x.pendente).length; indicadores[2]=lista.filter(x=>x.ausencia).length;
+ const contagem=i=>completo?indicadores[i]:carregado&&lista.some(x=>x.calculoDisponivel!==false)?indicadores[i]+" confirmados":"—";
  const k=[["Colaboradores",lista.length,"","Todas"],["Pontos Regulares",contagem(0),"green",situacoes[0]],["Com Pendências",contagem(1),"amber",situacoes[1]],["Ausências",contagem(2),"red",situacoes[2]],["Horas Extras",fmt(soma("extra")),"purple","extras"],["Banco de Horas",fmt(soma("saldo")),"blue","banco"]];
  $("kpis").innerHTML=k.map(([l,v,c,f])=>'<button class="tile '+c+'" data-filtro="'+f+'">'+l+'<strong>'+(carregado?esc(v):"—")+'</strong></button>').join("");
  const pc=lista.length?100*cont[0]/lista.length:0;
  $("percent").textContent=completo&&lista.length?pc.toFixed(1).replace(".",",")+"%":"—";
  $("donut").title="Percentual de colaboradores com marcações regulares no período";
- let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699","#969da5"];
+ let acum=0;const cores=["#28ce59","#f4c53d","#e95360","#8e64da","#497699","#969da5","#38a8df"];
  $("donut").style.background=lista.length?"conic-gradient("+cont.map((v,i)=>{const a=acum;acum+=100*v/lista.length;return cores[i]+" "+a+"% "+acum+"%";}).join(",")+")":"#34516e";
  $("legend").innerHTML=situacoes.map((s,i)=>'<div><span style="color:'+cores[i]+'">●</span> '+s+': '+(carregado?cont[i]:"—")+'</div>').join("");
  const series=[["Normais",soma("normais")],["Extras",soma("extra")],["Carga",soma("carga")],["Banco",soma("saldo")]];
@@ -73,7 +76,7 @@ function render(){
  $("alerts").innerHTML='<div class="line">Marcações incompletas <b>'+(contagem(1))+'</b></div><div class="line">Faltas no período <b>'+(contagem(2))+'</b></div><div class="line">Registros aguardando validação <b>'+(controleOk?registros.filter(r=>r.estado==="Aguardando validação").length:"—")+'</b></div><button data-nav="Fechamento mensal">Conferir fechamento</button>';
  renderRows();document.querySelector(".quick button").hidden=!acoes.editar;document.querySelectorAll(".quick button")[1].hidden=!acoes.criar;
 }
-function filtrada(){return lista.filter(x=>x.nome.toLocaleLowerCase("pt-BR").includes($("search").value.toLocaleLowerCase("pt-BR"))&&($("sector").value==="Todos"||x.setor===$("sector").value)&&($("status").value==="Todas"||x.status===$("status").value));}
+function filtrada(){return lista.filter(x=>x.nome.toLocaleLowerCase("pt-BR").includes($("search").value.toLocaleLowerCase("pt-BR"))&&($("sector").value==="Todos"||x.setor===$("sector").value)&&($("status").value==="Todas"||x.status===$("status").value||($("status").value==="Ajuste pendente"&&x.pendente&&x.calculoDisponivel!==false)||($("status").value==="Ausência"&&x.ausencia)));}
 function renderRows(){
  const marcas=$("mode").selectedIndex===1;
  const cols=["Colaborador","Setor",...(marcas?["Data","Entrada 1","Saída 1","Entrada 2","Saída 2"]:["Carga","Normais","Extras","Banco de horas"]),"Situação","Ações"];
