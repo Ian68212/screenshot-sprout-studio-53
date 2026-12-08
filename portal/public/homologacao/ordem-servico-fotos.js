@@ -26,6 +26,8 @@ async function prepareImage(file) {
 }
 
 export function orderPhotoControls({ element, button, request }) {
+  const android = /\bRodrinoxAndroid\//.test(navigator.userAgent);
+  const direct = /\bRodrinoxOSFoto\/3\b/.test(navigator.userAgent);
   const notices = new Set();
   let refreshTimer;
   function schedule(delay) {
@@ -44,11 +46,17 @@ export function orderPhotoControls({ element, button, request }) {
           if (+row.pendentes) parts.push(+row.pendentes === 1 ? "1 foto pendente de envio" : row.pendentes + " fotos pendentes de envio");
           if (+row.anexadas) parts.push(+row.anexadas === 1 ? "1 foto anexada no Bling" : row.anexadas + " fotos anexadas no Bling");
           if (+row.conferir) parts.push("Aguardando conferência no Chrome");
-          for (const item of notices) if (item.id === String(row.ordem_id)) item.node.textContent = parts.join(" · ");
+          for (const item of notices) if (item.id === String(row.ordem_id)) item.node.textContent = (android && parts.length ? "Fila do Chrome · " : "") + parts.join(" · ");
         }
       }
     } catch { /* A pending photo remains stored when the status cannot be refreshed. */ }
     schedule(20000);
+  }
+  function addSummary(actions, id) {
+    const node = element("small", undefined, actions, "ge-os-photo-status");
+    notices.add({ id, node });
+    schedule(100);
+    return node;
   }
   return function addPhotoButtons(parent, row) {
     const actions = element("div", undefined, parent, "ge-os-photo-actions");
@@ -59,7 +67,25 @@ export function orderPhotoControls({ element, button, request }) {
     const inputs = [];
     const controls = [];
     const number = String(row.numero), id = String(row.id);
-    const obsolete = /RodrinoxAndroid/i.test(navigator.userAgent) && !/\bRodrinoxOSFoto\/2\b/.test(navigator.userAgent);
+    if (android) {
+      for (const [source, label] of [["camera", "Anexar foto"], ["galeria", "Escolher da galeria"]]) {
+        if (direct) {
+          const link = element("a", label, actions, source === "camera" ? "ge-os-link ge-os-primary" : "ge-os-link");
+          link.href = "rodrinox-os://foto?" + new URLSearchParams({ id, numero: number, origem: source });
+          link.setAttribute("aria-label", label + " na OS " + number);
+        } else {
+          const control = button(actions, label, () => {
+            notice.textContent = "Atualize o aplicativo para enviar a foto direto ao Bling. ";
+            const download = element("a", "Baixar Rodrinox Pro 1.0.40", notice, "ge-os-link");
+            download.href = "/colaborador/assets/Rodrinox-Pro-1.0.40-100.apk";
+          }, source === "camera");
+          control.setAttribute("aria-label", label + " na OS " + number);
+        }
+      }
+      actions.append(notice);
+      addSummary(actions, id);
+      return actions;
+    }
     async function send(file) {
       if (busy || !file) return;
       busy = true;
@@ -98,13 +124,6 @@ export function orderPhotoControls({ element, button, request }) {
       inputs.push(picker);
       const control = button(actions, label, async () => {
         if (busy) return;
-        if (useCamera && obsolete) {
-          notice.textContent = "Atualize o aplicativo para tirar a foto. ";
-          const download = element("a", "Baixar Rodrinox Pro 1.0.39", notice, "ge-os-link");
-          download.href = "/colaborador/assets/Rodrinox-Pro-1.0.39-99.apk";
-          download.download = "Rodrinox-Pro-1.0.39-99.apk";
-          return;
-        }
         picker.click();
       }, useCamera);
       control.setAttribute("aria-label", label + " na OS " + number);
@@ -113,9 +132,7 @@ export function orderPhotoControls({ element, button, request }) {
     const retry = button(actions, "Conferir e tentar novamente", () => send(pendingPhoto));
     retry.hidden = true;
     actions.append(notice);
-    const summary = element("small", undefined, actions, "ge-os-photo-status");
-    notices.add({ id, node: summary });
-    schedule(100);
+    const summary = addSummary(actions, id);
     return actions;
   };
 }
