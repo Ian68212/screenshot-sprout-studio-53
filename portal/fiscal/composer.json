@@ -1,0 +1,6 @@
+{
+  "require": {
+    "nfephp-org/sped-nfe": "^5.1",
+    "nfephp-org/sped-da": "^1.0"
+  }
+}
