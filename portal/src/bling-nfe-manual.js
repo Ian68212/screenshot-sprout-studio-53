@@ -285,6 +285,38 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
   }));
 
   let automaticSchema;
+  async function verifyFiscalItems(id, expected, detail) {
+    const fiscalFields = [
+      ["CFOP", item => item.cfop, v => String(v).replace(".", "")],
+      ["GTIN", item => item.gtin, String],
+      ["Tributos aproximados", item => item.impostos?.valorAproximadoTotalTributos, Number],
+      ...[["st", "Situação tributária"], ["origem", "Origem ICMS"], ["modalidade", "Modalidade ICMS"],
+        ["aliquota", "Alíquota ICMS"], ["valor", "Valor ICMS"]].map(([key, label]) => [label, item => item.impostos?.icms?.[key], Number])
+    ];
+    if (!expected.some(item => fiscalFields.some(([, get]) => get(item) != null))) return {};
+    if (!Array.isArray(detail?.itens)) {
+      try { detail = await getJson("nfe/" + id); } catch { detail = null; }
+    }
+    if (String(detail?.id) !== String(id) || !Array.isArray(detail?.itens))
+      return { conferenciaFiscal: ["O ERP ainda não devolveu os itens para conferência."] };
+    const warnings = [];
+    if (detail.itens.length !== expected.length) warnings.push("A quantidade de itens devolvida difere do rascunho.");
+    expected.forEach((item, index) => {
+      const saved = detail.itens[index];
+      const label = "Item " + (index + 1) + " (" + item.codigo + ")";
+      if (!saved || String(saved.codigo) !== item.codigo) {
+        warnings.push(label + " não foi identificado na posição esperada.");
+        return;
+      }
+      for (const [name, get, normal] of fiscalFields) {
+        const before = get(item), after = get(saved);
+        if (before == null || (after != null && after !== "" && normal(before) === normal(after))) continue;
+        warnings.push(label + " · " + name + " solicitado " + before + ", retorno do ERP " + (after == null || after === "" ? "não informado" : after) + ".");
+      }
+    });
+    return warnings.length ? { conferenciaFiscal: warnings } : {};
+  }
+
   async function saveAutomatic(req, res, payload, attemptId) {
     automaticSchema ||= q(createAutomaticNfeTable).catch(error => { automaticSchema = null; throw error; });
     await automaticSchema;
@@ -295,7 +327,7 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
       if (prior && (Number(prior.user_id) !== Number(userId) || prior.payload_hash !== hash))
         return res.status(409).json({ erro: "Esta tentativa já corresponde a outra gravação. Confira a lista de notas." });
       if (prior?.numero && prior.serie != null)
-        return res.json({ id: prior.nfe_id, numero: prior.numero, serie: prior.serie });
+        return res.json({ id: prior.nfe_id, numero: prior.numero, serie: prior.serie, ...await verifyFiscalItems(prior.nfe_id, payload.itens) });
       if (prior && !prior.nfe_id)
         return res.status(409).json({ erro: "A gravação anterior aguarda conferência. Consulte as notas antes de iniciar outra inclusão." });
 
@@ -333,7 +365,7 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
         return res.status(503).json({ erro: "Nota salva no ERP. Tente novamente para consultar o número e a série desta mesma nota." });
       const numero = String(result.numero), serie = String(result.serie);
       await q("UPDATE rp_bling_nfe_auto SET numero=?, serie=? WHERE tentativa=?", [numero, serie, attemptId]);
-      return res.status(prior ? 200 : 201).json({ id, numero, serie });
+      return res.status(prior ? 200 : 201).json({ id, numero, serie, ...await verifyFiscalItems(id, payload.itens, result) });
     }, res);
   }
 

@@ -1,4 +1,4 @@
-import { invoiceItems } from "./bling-nfe-itens.js?v=2";
+import { invoiceItems } from "./bling-nfe-itens.js?v=3";
 const endpoint = "fiscal/saidas/manual";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -453,6 +453,14 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       modal.close.textContent = "Voltar à lista";
       hasEdits = false;
       modal.note.textContent = "NF-e nº " + invoice.numero + " · Série " + invoice.serie + " salva no ERP. Confira os dados antes de transmitir.";
+      if (invoice.conferenciaFiscal?.length) {
+        const alert = node("aside", "", { className: "rx-fiscal-alert" });
+        alert.setAttribute("role", "alert");
+        const list = node("ul");
+        for (const message of invoice.conferenciaFiscal) list.append(node("li", message));
+        alert.append(node("strong", "Nota salva · confira os dados fiscais antes de transmitir"), list);
+        modal.body.append(alert);
+      }
       modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));
       refresh();
     } catch (error) {

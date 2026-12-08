@@ -22,7 +22,7 @@ Use a mesma nota de origem para conferir os dados no editor e na resposta do ERP
 
 ## Editor de item
 
-- O campo de CFOP, os dados comerciais, a unidade tributável, o serviço, o documento referenciado, a exportação, a origem, as opções de ICMS e os tributos aproximados entram na requisição da nova NF-e quando preenchidos. Ao mudar o SKU, quantidade, preço ou CFOP no editor, os valores absolutos de imposto copiados da origem precisam de nova conferência.
+- O campo de CFOP, os dados comerciais, a unidade tributável, o serviço, o documento referenciado, a exportação, a origem, as opções de ICMS e os tributos aproximados entram na requisição da nova NF-e quando preenchidos. O esquema público de inclusão não documenta CFOP, GTIN nem o grupo ICMS do item. Para esses valores, o portal compara o retorno da nota salva com o rascunho e exibe divergências ou ausência de confirmação. Ao mudar o SKU, quantidade, preço ou CFOP no editor, os valores absolutos de imposto copiados da origem precisam de nova conferência.
 - IPI, PIS/COFINS, importação, retenções, IS, IBS e CBS consultam os dados que o ERP devolveu no item ou no XML de origem. A consulta ao XML respeita a permissão de exportação e verifica a chave da nota, a posição e o SKU. A edição desses grupos depende de um contrato de escrita e de validação fiscal.
 - Criar ou atualizar um produto na conciliação utiliza as permissões de cadastro e a confirmação específica da operação. Aplicar ajustes ao item mantém a nota em rascunho. O histórico consulta cinco pedidos por página e permite continuar a busca.
 

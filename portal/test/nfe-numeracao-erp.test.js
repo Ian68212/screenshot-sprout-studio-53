@@ -152,3 +152,24 @@ test("histórico pagina pedidos, filtra o SKU e exige acesso a vendas", async ()
   assert.match(paths[0], /idContato=7&pagina=2&limite=5/);
   assert.equal(paths.length, 2);
 });
+
+test("confere os campos fiscais após salvar sem repetir o POST ao receber divergência", async () => {
+  const item = { ...document.itens[0], cfop: "6.916", icmsValor: "0" };
+  const confirmed = { id: 22, numero: "15", serie: "1" };
+  const session = setup(() => confirmed, () => ({ ...confirmed, itens: [{ codigo: "A", cfop: "5916" }] }));
+  const key = randomUUID();
+  for (let i = 0; i < 2; i++) {
+    const { body } = await session.save(key, { itens: [item] });
+    assert.equal(body.id, "22");
+    assert.match(body.conferenciaFiscal[0], /6916.*5916/);
+    assert.match(body.conferenciaFiscal[1], /ICMS.*0.*não informado/);
+  }
+  assert.equal(session.calls.length, 1);
+});
+
+test("uma conferência fiscal indisponível preserva a identidade da nota já salva", async () => {
+  const session = setup(() => ({ id: 22, numero: "15", serie: "1" }));
+  const { body } = await session.save(randomUUID(), { itens: [{ ...document.itens[0], cfop: "6916" }] });
+  assert.equal(body.numero, "15");
+  assert.match(body.conferenciaFiscal[0], /ainda não devolveu/);
+});

@@ -361,6 +361,7 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
       pane.append(grid);
       Object.assign(controls, fields(grid, groups[key] ?? []));
     }
+    panes.get("icms").append(el("p", "O ERP determina a tributação da nota. Ao salvar, o portal confere os valores de ICMS devolvidos para este item.", "rx-item-help"));
     const first = panes.get("main").firstElementChild;
     const total = fields(first, [["total", "Valor total", { readOnly: true }]]).total;
     controls.valor.parentElement.after(total.parentElement);
