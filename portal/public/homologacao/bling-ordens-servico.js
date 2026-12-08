@@ -232,7 +232,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     const heading = element("div", undefined, header);
     element("h2", title, heading);
     if (description) element("p", description, heading);
-    return element("div", undefined, header, "ge-os-actions");
+    return { heading, actions: element("div", undefined, header, "ge-os-actions") };
   }
 
   function displayStatus(parent, data, id, seq) {
@@ -291,7 +291,9 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     const form = element("form", undefined, view, "ge-os-editor ge-os-form");
     const header = element("header", undefined, form, "ge-os-form-header");
     const heading = element("div", undefined, header);
-    element("h2", copy ? "Clonar ordem de serviço" : creation ? "Nova ordem de serviço" : "Editar ordem de serviço", heading);
+    const title = element("h2", copy ? "Clonar ordem de serviço" : creation ? "Nova ordem de serviço" : "Editar ordem de serviço", heading);
+    const listed = creation ? null : previousRows.find(row => String(row.id) === String(id));
+    const initialPhoto = listed && photoActions(heading, listed);
     const actions = element("div", undefined, header, "ge-os-actions");
     let savedId;
     const cancel = button(actions, "Cancelar", () => savedId ? open(savedId, "Ordem criada.") : creation ? showList() : open(id));
@@ -308,6 +310,14 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
         servicos: (copy.servicos ?? []).map(service => ({ ...service, concluido: false })),
       } : { data: today() } } : await request(editPath + "/" + id + "/edicao");
       if (!alive(seq)) return;
+      if (!creation) {
+        if (String(data?.id) !== String(id)) throw Error("O Bling não confirmou a OS selecionada.");
+        title.textContent = "Editar ordem de serviço #" + (data.numero || id);
+        if (!initialPhoto || String(listed.numero) !== String(data.numero)) {
+          initialPhoto?.remove();
+          photoActions(heading, data);
+        }
+      }
       const body = element("div", undefined, form, "ge-os-form-body");
       const extras = creation && !compact && can("vendas.editar_os") ? newOrderComplements(ui) : null;
       const collect = orderEditor(ui, body, data, request, {
@@ -389,7 +399,9 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     const seq = ++sequence;
     const known = previousRows.find(row => String(row.id) === String(id));
     view.replaceChildren();
-    const actions = top("Ordem de serviço" + (known?.numero ? " #" + known.numero : ""), known?.contato?.nome);
+    view.scrollTop = 0;
+    const { heading, actions } = top("Ordem de serviço" + (known?.numero ? " #" + known.numero : ""), known?.contato?.nome);
+    const initialPhoto = known && photoActions(heading, known);
     button(actions, "Voltar à lista", () => showList(compact));
     const feedback = element("p", "Consultando a ficha completa…", view, "ge-os-feedback");
     feedback.setAttribute("role", "status");
@@ -400,9 +412,12 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
       if (!data || String(data.id) !== String(id)) throw Error("O ERP retornou uma ficha incompleta.");
       const header = view.querySelector("h2");
       header.textContent = "Ordem de serviço #" + (data.numero || id);
+      if (!initialPhoto || String(known.numero) !== String(data.numero)) {
+        initialPhoto?.remove();
+        photoActions(heading, data);
+      }
       if (compact) {
         if (can("vendas.editar_os")) button(actions, "Editar serviço", () => edit(id));
-        photoActions(view, data);
         feedback.textContent = notice || "";
         drawDetail(view, data, id);
         return;
@@ -713,11 +728,32 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
         link.setAttribute("aria-label", label + " na OS " + row.numero);
       }
     } else {
-      const link = element("a", "Abrir OS no Bling", actions, "ge-os-link");
-      link.href = "https://www.bling.com.br/ordem.servicos.php#edit/" + row.id;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+      const attach = button(actions, "Anexar foto", () => showPhotoOptions(row), true);
+      attach.setAttribute("aria-label", "Anexar foto na OS " + row.numero);
     }
+    return actions;
+  }
+
+  function showPhotoOptions(row) {
+    const dialog = element("dialog", undefined, view, "ge-os-photo-dialog");
+    dialog.setAttribute("aria-label", "Anexar foto na OS " + row.numero);
+    element("h3", "Anexar foto · OS " + row.numero, dialog);
+    const android = /Android|RodrinoxAndroid/i.test(navigator.userAgent);
+    if (android) {
+      element("p", "Para tirar a foto aqui e enviá-la ao Bling, instale a versão 1.0.38 do Rodrinox Pro e abra esta ordem pelo aplicativo.", dialog);
+      const update = element("a", "Baixar aplicativo com câmera", dialog, "ge-os-link ge-os-primary");
+      update.href = "/colaborador/assets/Rodrinox-Pro-1.0.38-98.apk";
+      update.download = "Rodrinox-Pro-1.0.38-98.apk";
+    } else {
+      element("p", "Abra esta ordem no Bling e escolha Anexos para selecionar a foto.", dialog);
+    }
+    const bling = element("a", "Abrir OS " + row.numero + " no Bling", dialog, "ge-os-link");
+    bling.href = "https://www.bling.com.br/ordem.servicos.php#edit/" + row.id;
+    bling.target = "_blank";
+    bling.rel = "noopener noreferrer";
+    button(dialog, "Fechar", () => dialog.close());
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
   }
 
   async function compactList(seq, force) {
@@ -758,9 +794,9 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
         const number = row.numero || row.id;
         const heading = element("h3", undefined, card);
         button(heading, "OS " + number, () => open(row.id));
+        photoActions(card, row);
         element("p", name(row.contato), card);
         element("small", [date(row.data), name(row.situacao)].join(" · "), card);
-        photoActions(card, row);
       }
       const paging = element("div", undefined, view, "ge-os-actions");
       button(paging, "Anterior", () => { page--; showList(); }).disabled = page === 1;

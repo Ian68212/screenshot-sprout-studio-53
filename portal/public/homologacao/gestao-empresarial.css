@@ -1493,3 +1493,9 @@ dialog.ge-nfe-editor {
 #ge-live .ge-os-quick-list h3 button { color: #174e78; font-size: 1.08rem; padding-inline: 0; background: transparent; border: 0; }
 #ge-live .ge-os-photo-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 #ge-live .ge-os-photo-actions a { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
+
+#ge-live .ge-os-photo-actions :is(a,button) { min-height: 44px; }
+#ge-live :is(.ge-os-header,.ge-os-form-header) .ge-os-photo-actions { margin-top: 10px; }
+#ge-live .ge-os-photo-dialog { box-sizing: border-box; width: min(25rem, 90vw); padding: 20px; border: 1px solid var(--os-line); border-radius: 10px; color: var(--os-ink); }
+#ge-live .ge-os-photo-dialog[open] { display: grid; gap: 12px; }
+#ge-live .ge-os-photo-dialog::backdrop { background: rgb(9 25 41 / 60%); }
