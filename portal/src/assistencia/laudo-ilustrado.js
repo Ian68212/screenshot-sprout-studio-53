@@ -35,8 +35,18 @@ export async function laudoIlustrado(id,reg,publicDir,linkCliente,carregarFoto=a
  const titulo=previa?"Laudo de recebimento – Prévia":"Laudo técnico final";
  pdf.setTitle(titulo+" | "+c.protocolo);pdf.setAuthor("Rodrinox Pro");
  pdf.setCreationDate(new Date(reg.criado_em));pdf.setModificationDate(new Date(reg.criado_em));
- const arte=await pdf.embedJpg(Uint8Array.from(await readFile(path.join(publicDir,"assistencia","laudo-"+reg.tipo+".jpg"))));
- pagina.drawImage(arte,{x:0,y:margem,width:pagina.getWidth(),height:altura});
+ const pasta=path.join(publicDir,"assistencia");
+ const arte=await pdf.embedJpg(Uint8Array.from(await readFile(path.join(pasta,"laudo-"+reg.tipo+".jpg"))));
+ const logo=await pdf.embedPng(await readFile(path.join(pasta,"logo-oficial-laudos.png")));
+ const topoCorpo=previa?376:400;
+ pagina.drawImage(arte,{x:0,y:Y(topoCorpo+arte.height),width:pagina.getWidth(),height:arte.height*s});
+ function faixa(x,y,w,h,color){
+  pagina.drawRectangle({x:x*s,y:Y(y+h),width:w*s,height:h*s,color});
+ }
+ function marca(x,y,w,h){
+  const tamanho=logo.scaleToFit(w*s,h*s);
+  pagina.drawImage(logo,{x:x*s+(w*s-tamanho.width)/2,y:Y(y+h)+(h*s-tamanho.height)/2,...tamanho});
+ }
  function caixa(rotulo,valor,x,y,w,h,{tam=18,min=13,font=fonte,cor=tinta,centro=false}={}){
   const t=limpar(valor)||"—";let size=tam,ls;
   for(;;){ls=linhas(t,font,size,w);if(ls.length*size*1.16<=h || size<=min)break;size--;}
@@ -57,9 +67,22 @@ export async function laudoIlustrado(id,reg,publicDir,linkCliente,carregarFoto=a
    caixa(r,v,x+nomeLargura,coords[i],w-nomeLargura,22,compacto);
   });
  }
- caixa("Protocolo",c.protocolo,previa?654:575,previa?135:143,previa?192:225,30,{tam:25,min:16,font:negrito,cor:branco,centro:true});
- tabela([["Empresa",c.empresa],["Solicitante",c.solicitante],["Telefone / WhatsApp",c.telefone],["E-mail",c.email],["CNPJ / CPF",c.documento]],previa?[240,265,289,313,337]:[254,280,305,330,355],previa?90:87,previa?398:375);
- tabela([["Nº de série",c.serie],["Modelo",c.modelo],["Data da compra",dataBr(c.compra)],["Garantia",c.garantia],["Local de instalação",c.local]],previa?[240,265,289,313,337]:[254,280,305,330,355],previa?605:568,previa?443:477);
+ faixa(0,0,1086,91,azul);
+ marca(26,7,224,76);
+ caixa("Setor","Assistência Técnica",665,30,395,40,{tam:31,font:negrito,cor:branco});
+ faixa(0,91,1086,4,laranja);
+ caixa("Laudo",titulo,25,111,724,54,{tam:36,font:negrito,cor:azul});
+ caixa("Protocolo","Nº DO PROTOCOLO",772,110,289,22,{tam:14,font:negrito,cor:azul});
+ caixa("Protocolo",c.protocolo,772,136,289,35,{tam:24,font:negrito,cor:azul});
+ function identificacao(x,w,secao,campos){
+  faixa(x,182,w,topoCorpo-193,rgb(.94,.97,.99));
+  faixa(x,182,w,32,azul);
+  caixa("Seção",secao,x+13,188,w-26,24,{tam:18,font:negrito,cor:branco});
+  const espaco=(topoCorpo-230)/campos.length;
+  tabela(campos,campos.map((_,i)=>222+i*espaco),x+13,w-26);
+ }
+ identificacao(22,507,"1. DADOS DO CLIENTE",[["Empresa",c.empresa],["CNPJ / CPF",c.documento],["Telefone / WhatsApp",c.telefone],["E-mail",c.email]]);
+ identificacao(542,522,"2. DADOS DO EQUIPAMENTO",[["Nº de série",c.serie],["Modelo",c.modelo],["Data da compra",dataBr(c.compra)],["Garantia",c.garantia],["Local de instalação",c.local]]);
  caixa("Relato do cliente",c.problema,previa?42:46,previa?425:452,previa?641:690,previa?50:49);
  const dataRegistro=horaBr(reg.criado_em);
  if(previa){
@@ -105,19 +128,15 @@ export async function laudoIlustrado(id,reg,publicDir,linkCliente,carregarFoto=a
   caixa("Etapa na emissão",etapa==="Concluído"?"CONCLUÍDO":"LAUDO FINAL EMITIDO",735,1139,280,33,{tam:24,min:14,cor:branco,font:negrito,centro:true});
   caixa("Emissão",[etapa,"Emissão "+dataRegistro].filter(Boolean).join(" · "),702,1191,343,30,{tam:17,min:13,centro:true});
  }
- function assinatura(x,nome,cargo){
-  pagina.drawLine({start:{x:x*s,y:Y(1289)},end:{x:(x+230)*s,y:Y(1289)},thickness:.7,color:azul});
-  caixa(cargo,nome,x,1296,230,28,{tam:17,min:12,font:negrito,centro:true});
-  caixa("Função",cargo,x,1326,230,24,{tam:15,centro:true});
- }
- assinatura(62,reg.autor,"Responsável técnico");assinatura(389,c.solicitante,"Responsável solicitante");
  const destino=linkCliente||"https://rodrinoxpro.com.br/colaborador/assistencia-tecnica"+(id?"?chamado="+encodeURIComponent(id):"");
  const qr=await pdf.embedPng(await QRCode.toBuffer(destino,{width:300,margin:4,errorCorrectionLevel:"M"}));
- pagina.drawImage(qr,{x:704*s,y:Y(1348),width:94*s,height:94*s});
- caixa("Acesso",linkCliente?"Visualizar e baixar o laudo":"Consultar no portal da equipe",813,1256,245,46,{tam:17,font:negrito});
- caixa("Documento",[c.protocolo,reg.numero,"Revisão "+(d.revisao||1)].filter(Boolean).join(" · "),813,1305,246,42,{tam:15,min:12});
- pagina.node.set(PDFName.of("Annots"),pdf.context.obj([pdf.context.register(pdf.context.obj({Type:"Annot",Subtype:"Link",Rect:[704*s,Y(1348),1060*s,Y(1251)],Border:[0,0,0],A:{Type:"Action",S:"URI",URI:PDFString.of(destino)}}))]));
- caixa("Rodapé","Rodrinox Pro    |    rodrinoxpro.com.br",555,1406,510,24,{tam:16,cor:branco,centro:true});
+ pagina.drawImage(qr,{x:965*s,y:Y(1341),width:96*s,height:96*s});
+ caixa("Acesso",linkCliente?"Visualizar e baixar o laudo":"Consultar no portal da equipe",27,1264,907,34,{tam:20,font:negrito,cor:azul});
+ caixa("Documento",[c.protocolo,reg.numero,"Revisão "+(d.revisao||1)].filter(Boolean).join(" · "),27,1300,907,35,compacto);
+ pagina.node.set(PDFName.of("Annots"),pdf.context.obj([pdf.context.register(pdf.context.obj({Type:"Annot",Subtype:"Link",Rect:[24*s,Y(1342),1062*s,Y(1245)],Border:[0,0,0],A:{Type:"Action",S:"URI",URI:PDFString.of(destino)}}))]));
+ faixa(0,1347,1086,101,azul);
+ marca(370,1351,346,62);
+ caixa("Contato","contato@rodrinoxpro.com.br",25,1419,1036,24,{tam:17,cor:branco,centro:true});
  if(extras.length){
   let p,y;
   function nova(){p=pdf.addPage([595.28,841.89]);p.drawText(titulo+" · Complementos",{x:36,y:795,size:16,font:negrito,color:azul});p.drawText(c.protocolo+" · "+reg.numero,{x:36,y:775,size:10,font:fonte});y=744;}
