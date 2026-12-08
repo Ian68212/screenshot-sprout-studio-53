@@ -79,7 +79,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   const caracteres = new Set(normal.getCharacterSet());
   const limpar = v => Array.from(String(v ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, " "))
     .map(ch => ch === "\n" || caracteres.has(ch.codePointAt(0)) ? ch : " ").join("").trim();
-  const logo = await pdf.embedPng(await readFile(path.join(publicDir, "assistencia", "logo-oficial-laudos.png")));
+  const logo = await pdf.embedPng(await readFile(path.join(publicDir, "assistencia", previa ? "previa/logo.png" : "logo-oficial-laudos.png")));
   const qr = await pdf.embedPng(await QRCode.toBuffer(destino, { width: 360, margin: 4, errorCorrectionLevel: "M" }));
   pdf.setTitle((previa ? titulo + " – Prévia" : titulo) + " | " + c.protocolo);
   pdf.setAuthor("Rodrinox Pro");
@@ -168,7 +168,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   let referenciaComplemento;
   if (previa) {
     referenciaComplemento = await desenharRecebimento({ pdf, pagina, publicDir, reg, id, normal, negrito, limpar, bloco,
-      complementos, emissao, compra: dataCompra(c.compra), destino, qr, carregarFoto });
+      complementos, emissao, compra: dataCompra(c.compra), destino, logo, qr, carregarFoto });
   } else {
     cabecalho();
     escrever(titulo, margem, 98, 27, negrito, azul);
@@ -247,11 +247,11 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
     let posicao = novaPaginaComplementar();
     for (const [i, [campo, conteudo]] of complementos.entries()) {
       if (posicao > topoRodape - 48) posicao = novaPaginaComplementar();
-      if (i + 1 === referenciaComplemento) {
+      if (i + 1 === referenciaComplemento?.indice) {
         const primeira = pdf.getPages()[0];
         primeira.node.addAnnot(pdf.context.register(pdf.context.obj({
           Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
-          Rect: [A4[0]*.625, A4[1]*.145, A4[0]*.976, A4[1]*.167],
+          Rect: referenciaComplemento.area,
           Dest: [pagina.ref, PDFName.of("XYZ"), null, A4[1] - posicao + 8, null]
         })));
       }
@@ -275,7 +275,7 @@ export function modeloLaudo(tipo,publicDir){
    const reg = { tipo, numero: "LT-MODELO", criado_em: "2026-12-08T20:35:00Z", dados: {
      cabecalho: { protocolo: "AT-MODELO", empresa: "Teste 01", problema: "Vazamento" },
      estado: "OK", embalagem: "OK", avarias: "Sim", acessorios: "Não", check: "Conforme",
-     transportadora: "Sim", entregador: "Mateus", observacoes: "Vazamento", revisao: 1,
+     transportadora: "Sim", revisao: 1,
      fotos: [1,2,3], fotoCategorias: { 1: "Documento", 2: "Documento", 3: "Documento" }
    } };
    return laudoIlustrado(null, reg, publicDir, null, async (_id, f) => ({ mime: "image/png",
