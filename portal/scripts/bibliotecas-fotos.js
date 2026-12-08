@@ -4,6 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const packages = [
+  { name: "libatk1.0-0", file: "libatk-1.0.so.0.24609.1", soname: "libatk-1.0.so.0",
+    sha256: "909dd661e03760a9ba1529bfc772f259cec8431999ee38b7c5521186237cdd98" },
   { name: "libatk-bridge2.0-0", file: "libatk-bridge-2.0.so.0.0.0", soname: "libatk-bridge-2.0.so.0",
     sha256: "fbb07714fdd3fdee7b63fd8595053f4fa8021d8e350a5de6281c6ce7cd4f158f" },
   { name: "libatspi2.0-0", file: "libatspi.so.0.0.1", soname: "libatspi.so.0",
