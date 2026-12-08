@@ -738,19 +738,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     const dialog = element("dialog", undefined, view, "ge-os-photo-dialog");
     dialog.setAttribute("aria-label", "Anexar foto na OS " + row.numero);
     element("h3", "Anexar foto · OS " + row.numero, dialog);
-    const android = /Android|RodrinoxAndroid/i.test(navigator.userAgent);
-    if (android) {
-      element("p", "Para tirar a foto aqui e enviá-la ao Bling, instale a versão 1.0.38 do Rodrinox Pro e abra esta ordem pelo aplicativo.", dialog);
-      const update = element("a", "Baixar aplicativo com câmera", dialog, "ge-os-link ge-os-primary");
-      update.href = "/colaborador/assets/Rodrinox-Pro-1.0.38-98.apk";
-      update.download = "Rodrinox-Pro-1.0.38-98.apk";
-    } else {
-      element("p", "Abra esta ordem no Bling e escolha Anexos para selecionar a foto.", dialog);
-    }
-    const bling = element("a", "Abrir OS " + row.numero + " no Bling", dialog, "ge-os-link");
-    bling.href = "https://www.bling.com.br/ordem.servicos.php#edit/" + row.id;
-    bling.target = "_blank";
-    bling.rel = "noopener noreferrer";
+    element("p", "O envio para a aba Anexos do Bling usando apenas o login da Rodrinox ainda está indisponível.", dialog);
     button(dialog, "Fechar", () => dialog.close());
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.showModal();
