@@ -228,25 +228,94 @@ export function mountOutgoingNfe(root, options) {
     refresh.disabled = busy;
   }
 
-  function noteActions(note) {
-    const modal = options.dialog("NF-e " + note.numero);
-    const buttons = create("div", null, { className: "ge-dialog-actions" });
-    modal.body.append(buttons);
-    const add = (title, action) => buttons.append(button(title, action));
-    const run = action => { modal.dialog.close(); action(); };
-    add("Abrir nota fiscal", () => run(() => open(note.id)));
+  function shareNote(note, channel) {
+    const modal = options.dialog("Compartilhar NF-e " + note.numero);
+    modal.note.textContent = "Consultando o documento…";
+    request("consulta/notas/" + note.id).then(({ data }) => {
+      if (!modal.dialog.open) return;
+      const link = [data?.linkPDF, data?.linkDanfe].find(value => {
+        try { return new URL(value).protocol === "https:"; } catch { return false; }
+      });
+      const subject = "NF-e " + note.numero;
+      const message = subject + (link ? "\n" + link : "");
+      const target = channel === "WhatsApp" ? "https://wa.me/?text=" + encodeURIComponent(message) :
+        "mailto:?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(message);
+      modal.note.textContent = link ? "O rascunho inclui o link do DANFE. Confira o destinatário antes do envio." :
+        "O ERP não retornou um link. Baixe o DANFE e anexe o arquivo ao rascunho.";
+      if (!link) modal.body.append(button("Baixar DANFE", () => documents("pdf", false, [note.id])));
+      modal.body.append(create("a", "Abrir " + channel, { href: target, target: "_blank", rel: "noopener noreferrer" }));
+    }).catch(error => { modal.note.textContent = error.message; });
+  }
+
+  function noteActions(note, trigger) {
+    const panel = create("dialog");
+    panel.setAttribute("aria-label", "Ações da NF-e " + note.numero);
+    panel.className = "rp-invoice-actions";
+    const style = create("style", `
+      dialog.rp-invoice-actions { position:fixed; inset:auto; margin:0; padding:0; width:min(300px,calc(100vw - 16px)); max-height:calc(100dvh - 16px); box-sizing:border-box; border:1px solid #b8c7d2; border-radius:12px; box-shadow:0 12px 38px #182d4340; background:white; color:#233f55; overflow:auto; }
+      .rp-invoice-actions::backdrop {background:transparent}
+      .rp-invoice-actions header {position:sticky;top:0;background:#193d56;color:white;padding:12px 16px;font-weight:600;z-index:1}
+      .rp-invoice-actions h4 {font:600 12px Arial;margin:0;padding:10px 15px 4px;color:#557084}
+      .rp-invoice-actions button {display:block;width:100%;border:0;background:white;color:inherit;text-align:left;padding:8px 16px;font:14px Arial;cursor:pointer}
+      .rp-invoice-actions button:hover,.rp-invoice-actions button:focus-visible {background:#edf4f8}
+      .rp-invoice-actions small {float:right;color:#5b7180}
+    `);
+    panel.append(style, create("header", "NF-e " + note.numero));
+    const group = title => panel.append(create("h4", title));
+    const add = (title, action, external = false) => {
+      const item = button(title, () => { panel.close(); action(); });
+      if (external) item.append(create("small", "No Bling ↗"));
+      panel.append(item);
+    };
+    function erp(title) {
+      add(title, () => {
+        const modal = options.dialog(title + " · NF-e " + note.numero);
+        modal.body.append(create("p", "Abra a lista de notas de saída e selecione a NF-e " + note.numero + " para concluir esta operação no Bling."),
+          create("a", "Abrir notas fiscais de saída", { href:"https://www.bling.com.br/notas.fiscais.php#list", target:"_blank", rel:"noopener noreferrer" }));
+      }, true);
+    }
+    group("Compartilhar");
     if (note.temChave && can("fiscal.exportar")) {
-      add("Imprimir DANFE", () => run(() => documents("pdf", true, [note.id])));
-      add("Gerar PDF DANFE", () => run(() => documents("pdf", false, [note.id])));
-      add("Exportar XML", () => run(() => documents("xml", false, [note.id])));
+      add("Enviar por e-mail", () => shareNote(note, "e-mail"));
+      add("Enviar por WhatsApp", () => shareNote(note, "WhatsApp"));
     }
-    if (note.situacao === 1 && can("fiscal.enviar")) add("Enviar Nota Fiscal", () => run(() => writeSelection("enviar", [note])));
-    if (note.situacao === 1 && can("fiscal.excluir")) add("Excluir pendente", () => run(() => writeSelection("excluir", [note])));
-    for (const [group, groupName] of [["contas", "contas"], ["estoque", "estoque"]]) {
-      if (!can("fiscal." + group)) continue;
-      if ([1, 4, 5, 6].includes(note.situacao)) add("Lançar " + groupName, () => run(() => noteMovement(note, group, "lancar")));
-      if ([1, 2, 4, 5, 6, 9].includes(note.situacao)) add("Estornar " + groupName, () => run(() => noteMovement(note, group, "estornar")));
+    erp("Enviar espelho NF");
+    group("Operações fiscais");
+    erp("Cancelar NF-e");
+    add("Outras opções de NF-e", () => open(note.id));
+    erp("Carta de correção");
+    erp("NF-e complementar");
+    if (note.temChave && can("fiscal.exportar")) add("Gerar PDF DANFE", () => documents("pdf", false, [note.id]));
+    for (const key of ["contas", "estoque"]) {
+      if (!can("fiscal." + key)) continue;
+      if ([1,4,5,6].includes(note.situacao)) add("Lançar " + key, () => noteMovement(note,key,"lancar"));
+      if ([1,2,4,5,6,9].includes(note.situacao)) add("Estornar " + key, () => noteMovement(note,key,"estornar"));
     }
+    erp("Gerar devolução");
+    erp("Clonar nota");
+    erp("Clonar para entrada");
+    group("Documentos");
+    if (note.temChave && can("fiscal.exportar")) {
+      add("Imprimir DANFE", () => documents("pdf", true, [note.id]));
+      erp("Imprimir DANFE paisagem");
+      erp("Imprimir DANFE simplificado");
+      add("Exportar XML", () => documents("xml", false, [note.id]));
+    }
+    erp("Imprimir etiquetas");
+    add("Abrir nota fiscal", () => open(note.id));
+    if (note.situacao === 1 && can("fiscal.enviar")) add("Enviar Nota Fiscal", () => writeSelection("enviar",[note]));
+    if (note.situacao === 1 && can("fiscal.excluir")) add("Excluir pendente", () => writeSelection("excluir",[note]));
+    document.body.append(panel);
+    panel.showModal();
+    const rect = trigger.getBoundingClientRect();
+    panel.style.left = Math.max(8, Math.min(innerWidth-panel.offsetWidth-8,rect.right-panel.offsetWidth))+"px";
+    panel.style.top = Math.max(8, Math.min(innerHeight-panel.offsetHeight-8,rect.bottom+3))+"px";
+    trigger.setAttribute("aria-expanded","true");
+    panel.addEventListener("click", event => {
+      const bounds = panel.getBoundingClientRect();
+      if (event.target === panel && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) panel.close();
+    });
+    panel.addEventListener("close", () => { trigger.setAttribute("aria-expanded","false"); panel.remove(); }, { once:true });
   }
 
   async function noteMovement(note, group, operation) {
@@ -307,7 +376,9 @@ export function mountOutgoingNfe(root, options) {
       tr.insertCell().append(create("span", describeNfeStatus(note.situacao), { className: "ge-nfe-badge " + category }));
       const amount = values.get(note.id);
       tr.insertCell().textContent = Number.isSafeInteger(amount) ? currency.format(amount / 100) : "—";
-      const rowActions = button("⋮", () => { if (!busy) noteActions(note); });
+      const rowActions = button("⋮", () => { if (!busy) noteActions(note,rowActions); });
+      rowActions.setAttribute("aria-haspopup","dialog");
+      rowActions.setAttribute("aria-expanded","false");
       rowActions.setAttribute("aria-label", "Ações da NF-e " + note.numero);
       tr.insertCell().append(rowActions);
     }
