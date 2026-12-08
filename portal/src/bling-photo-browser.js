@@ -61,7 +61,9 @@ async function canStart(executablePath) {
         const message = String(error.message);
         const library = message.match(/error while loading shared libraries:\s*(lib[\w.+-]+\.so(?:\.\d+)*)/i)?.[1];
         let reason = "Não foi possível iniciar o navegador de fotos no servidor.";
-        if (library) reason = "O servidor precisa da biblioteca " + library + " para iniciar o navegador de fotos.";
+        const symbol = message.match(/undefined symbol:\s*([\w.]+)/i)?.[1];
+        if (symbol) reason = "As bibliotecas da hospedagem não fornecem a função " + symbol + " necessária ao navegador.";
+        else if (library) reason = "O servidor precisa da biblioteca " + library + " para iniciar o navegador de fotos.";
         else if (/no usable sandbox|failed to move to new namespace|namespace sandbox|without --no-sandbox|zygote_host_impl_linux|operation not permitted/i.test(message))
           reason = "A hospedagem impede a inicialização do navegador de fotos com o isolamento do sistema.";
         else if (/GLIBC[\w.]+.{0,16}not found/.test(message))

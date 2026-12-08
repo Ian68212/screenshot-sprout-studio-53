@@ -2,8 +2,9 @@
 import { spawnSync } from "node:child_process";
 import { preparePhotoLibraries } from "./bibliotecas-fotos.js";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { copyFileSync, cpSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 
 const server = ".output/server";
 if (existsSync(server)) {
@@ -52,6 +53,20 @@ if (process.platform === "linux" && process.env.BLING_FOTOS_INSTALAR_CHROMIUM ==
         const links = spawnSync("ldd", [executable], { encoding: "utf8", timeout: 4000, env: photoBrowserEnv(executable) });
         const missing = [...(links.stdout || "").matchAll(/(lib[\w.+-]+\.so(?:\.\d+)*)\s*=>\s*not found/g)].map(m => m[1]);
         if (missing.length) console.log("[fotos-os] Bibliotecas ausentes:", [...new Set(missing)].join(", "));
+        else {
+          // Blank page with an empty, temporary home. Never log output from an authorized profile.
+          const temp = mkdtempSync(join(tmpdir(), "rp-chromium-build-"));
+          try {
+            const run = spawnSync(executable, ["--headless", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+              "--user-data-dir=" + join(temp, "perfil"), "--dump-dom", "about:blank"], {
+              encoding: "utf8", timeout: 9000, maxBuffer: 64 * 1024,
+              env: { ...photoBrowserEnv(executable), HOME: temp, XDG_CONFIG_HOME: join(temp, "config"), XDG_CACHE_HOME: join(temp, "cache") },
+            });
+            const lines = (run.stderr || "").split("\n").filter(line => /error|fatal|sandbox|symbol|denied|required|failed|namespace|trap|assert|cannot|not found/i.test(line));
+            console.log("[fotos-os] Teste em perfil vazio:", run.status, run.signal || "", lines.slice(0, 4).map(line =>
+              line.replace(/\/home\/[^\s:]+/g, "<aplicação>").slice(0, 320)).join(" | "));
+          } finally { rmSync(temp, { recursive: true, force: true }); }
+        }
       }
     }
   } catch { console.warn("[fotos-os] Consulte o diagnóstico do navegador no portal."); }
