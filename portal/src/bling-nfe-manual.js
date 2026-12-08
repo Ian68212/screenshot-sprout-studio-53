@@ -88,7 +88,7 @@ export function manualNfePayload(body) {
   });
   if (parcelas.some(row => !row)) return { erro: "Confira data, valor e forma de pagamento de cada parcela." };
   return { payload: {
-    tipo: 1, numero, dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
+    tipo: body.entrada === true ? 0 : 1, numero, dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
     ...(body.loja ? { loja: { id: Number(body.loja) } } : {}), contato, itens, ...values,
     transporte: { fretePorConta, frete },
     ...(parcelas.length ? { parcelas } : {}),
@@ -170,7 +170,7 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
       }
       if (saved) return res.status(409).json({ erro: "Já existe uma tentativa para este número. Confira a nota no Bling." });
       try {
-        const search = new URLSearchParams({ tipo: "1", numero, limite: "100" });
+        const search = new URLSearchParams({ tipo: String(payload.tipo), numero, limite: "100" });
         for (const situacao of ["", "2"]) {
           if (situacao) search.set("situacao", situacao);
           const rows = await getJson("nfe?" + search);
