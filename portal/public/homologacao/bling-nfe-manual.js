@@ -1,4 +1,4 @@
-import { invoiceItems } from "./bling-nfe-itens.js?v=1";
+import { invoiceItems } from "./bling-nfe-itens.js?v=2";
 const endpoint = "fiscal/saidas/manual";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -150,7 +150,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     }));
   const warning = node("section");
   warning.setAttribute("role", "alert");
-  const styles = node("link", "", { rel: "stylesheet", href: new URL("./bling-nfe-editor.css?v=itens-3", import.meta.url).href });
+  const styles = node("link", "", { rel: "stylesheet", href: new URL("./bling-nfe-editor.css?v=itens-4", import.meta.url).href });
   modal.dialog.append(styles);
   warning.hidden = true;
   warning.style.cssText = "border-left:4px solid #b57912;background:#fff4d4;color:#563e16;padding:14px 18px;white-space:pre-line";

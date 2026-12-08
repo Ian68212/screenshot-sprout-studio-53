@@ -1,7 +1,11 @@
 const endpoint = "fiscal/saidas/manual";
 const amount = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const money = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const number = value => Number(String(value ?? "").replace(",", "."));
+const plainDecimal = value => {
+  const raw = String(value ?? "").trim();
+  return /^\d{1,3}(?:\.\d{3})+,\d+$/.test(raw) ? raw.replaceAll(".", "").replace(",", ".") : raw.replace(",", ".");
+};
+const number = value => Number(plainDecimal(value));
 const formatted = (value, format = amount) => value === "" || value == null || !Number.isFinite(number(value)) ? "—" : format.format(number(value));
 const lineValue = item => Math.round(number(item.quantidade) * number(item.valor) * 100) / 100;
 const glyphs = {
@@ -270,17 +274,20 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
     const line = lines?.find(n => Number(n.getAttribute("nItem")) === entry.sourceLine);
     return line?.getElementsByTagNameNS("*", "cProd")[0]?.textContent === entry.original.codigo ? line : null;
   }
-  async function itemReference(panel, entry) {
-    const grid = el("div", null, "rx-item-fields");
-    const controls = fields(grid, sourceFields.map(([key,,label]) => [key, label, { readOnly: true, placeholder: "Não informado" }]));
-    panel.append(grid);
+  async function itemReference(entry) {
+    const values = {};
+    if (!entry?.original) return { values };
+    let warning;
     let line;
     try { line = await xmlLine(entry); }
-    catch (error) { panel.append(el("p", error.message)); }
+    catch (error) { warning = error.message; }
     for (const [key, tag] of sourceFields) {
       const v = entry.original?.[key] ?? (tag && line?.getElementsByTagNameNS("*", tag)[0]?.textContent);
-      if (v != null && typeof v !== "object") controls[key].value = typeof v === "boolean" ? (v ? "Sim" : "Não") : v;
+      if (v == null || v === "" || typeof v === "object") continue;
+      if (key === "faturado") values[key] = v === true || v === 1 ? "Sim" : v === false || v === 0 ? "Não" : String(v);
+      else values[key] = ["frete", "desconto"].includes(key) ? formatted(v, money) : String(v);
     }
+    return { values, warning };
   }
   async function taxSource(panel, key, entry) {
     const native = entry?.original;
@@ -320,16 +327,6 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
     main.append(bar);
     const panes = new Map(), buttons = new Map(), sources = new Map();
     let sourceEntry = entry;
-    const reference = el("details");
-    reference.append(el("summary", "Frete, códigos e informações da nota de origem"));
-    reference.hidden = !entry?.original;
-    let referenceLoaded = false;
-    reference.ontoggle = () => {
-      if (reference.open && !referenceLoaded && sourceEntry?.original) {
-        referenceLoaded = true;
-        itemReference(reference, sourceEntry);
-      }
-    };
     function activate(key) {
       for (const [k, p] of panes) {
         p.hidden = k !== key;
@@ -370,18 +367,42 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
     const natureField = fields(first, [["nature", "Natureza da operação", { readOnly: true }]]).nature;
     natureField.value = nature() || "";
     controls.cfop.parentElement.before(natureField.parentElement);
+    const extra = fields(first, sourceFields.map(([key,,label]) => [key, label, { readOnly: true, placeholder: "—", title: "Valor informado pela nota de origem" }]));
+    const referenceNote = el("div", null, "rx-item-help");
+    panes.get("main").append(referenceNote);
+    const primary = { ...controls, ...extra, total, nature: natureField };
+    const order = ["quantidade", "unidade", "valor", "total", "frete", "desconto", "tipoDesconto", "nature", "cfop", "classificacaoFiscal", "cest", "gtin", "gtinEmbalagem",
+      "codigoBarras", "codigoBarrasTributario", "volumes", "faturado", "informacoesAdicionais", "informacoesComplementares", "informacoesFisco"];
+    first.classList.add("rx-item-main-fields");
+    for (const key of order) {
+      const label = primary[key].parentElement;
+      label.dataset.itemField = key;
+      first.append(label);
+    }
+    itemReference(entry).then(({ values, warning }) => {
+      if (!d.open || sourceEntry !== entry) return;
+      for (const [key, value] of Object.entries(values)) extra[key].value = value;
+      if (warning) referenceNote.textContent = warning;
+    });
+    for (const key of ["quantidade", "valor"]) {
+      const c = controls[key];
+      c.removeAttribute("pattern");
+      c.onfocus = () => { if (c.value && Number.isFinite(number(c.value))) c.value = plainDecimal(c.value).replace(".", ","); };
+      c.onblur = () => { if (/^\d{1,9}(\.\d{1,4})?$/.test(plainDecimal(c.value))) c.value = formatted(c.value); };
+    }
     const choose = el("details");
     choose.append(el("summary", "Localizar produto no ERP"));
-    panes.get("main").append(choose, reference);
+    panes.get("main").append(choose);
     function load(data) {
       for (const [key, control] of Object.entries(controls)) control.value = data[key] ?? "";
+      for (const key of ["quantidade", "valor"]) if (controls[key].value !== "") controls[key].value = formatted(controls[key].value);
       refreshItem();
     }
     picker(choose, "Pesquisar produto", "produtos", request, detail => {
       const current = Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value]));
       if (detail.codigo !== current.codigo) {
         sourceEntry = null;
-        reference.hidden = true;
+        for (const c of Object.values(extra)) c.value = "";
         for (const block of sources.values()) block.remove();
         sources.clear();
       }
@@ -391,7 +412,7 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
     function refreshItem() {
       total.value = formatted(lineValue({ quantidade: controls.quantidade.value, valor: controls.valor.value }), money);
       buttons.get("service").hidden = controls.tipo.value !== "S";
-      buttons.get("exports").hidden = !source?.operacaoComExterior && !entry?.original?.exportacao && !/^7/.test(controls.cfop.value);
+      buttons.get("exports").hidden = !/^7/.test(controls.cfop.value) && !controls.drawback.value && !controls.registroExportacao.value && !controls.chaveExportacao.value && source?.operacaoComExterior !== true;
       for (const key of ["service", "exports"]) if (buttons.get(key).hidden && !panes.get(key).hidden) activate("main");
     }
     const recalculation = el("p", "", "rx-item-help");
@@ -414,8 +435,12 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
     foot.append(message, action("Cancelar", () => d.close()), action("Aplicar ao rascunho", () => {
       const data = {};
       for (const [key, c] of Object.entries(controls)) data[key] = c.value.trim();
+      for (const key of ["quantidade", "valor"]) data[key] = plainDecimal(data[key]);
       const invalid = Object.values(controls).find(c => !c.checkValidity());
       let bad = invalid;
+      for (const key of ["quantidade", "valor"]) {
+        if (!bad && !/^\d{1,9}(\.\d{1,4})?$/.test(data[key])) bad = controls[key];
+      }
       if (!bad && number(data.quantidade) <= 0) bad = controls.quantidade;
       if (!bad && data.tipo === "P" && !/^\d{8}$/.test(data.classificacaoFiscal.replaceAll(".", ""))) bad = controls.classificacaoFiscal;
       if (!bad && data.tipo === "P" && !data.origem) bad = controls.origem;
