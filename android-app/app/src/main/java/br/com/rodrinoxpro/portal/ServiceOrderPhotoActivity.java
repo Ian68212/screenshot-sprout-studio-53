@@ -39,7 +39,7 @@ public final class ServiceOrderPhotoActivity extends Activity {
     private long lastProgress;
     private File cameraFile;
     private String order, number, token, stepScript, image, editor;
-    private boolean sent, saving, verifying, closed;
+    private boolean sent, saving, verifying, closed, reopening;
     private final Runnable poll = this::step;
 
     @Override protected void onCreate(Bundle state) {
@@ -78,8 +78,7 @@ public final class ServiceOrderPhotoActivity extends Activity {
             lastProgress = SystemClock.elapsedRealtime();
             verifyButton.setVisibility(android.view.View.GONE);
             status.setText("Reabrindo a OS " + number + " para conferir a foto…");
-            if (editor.equals(page.getUrl())) page.reload();
-            else page.loadUrl(editor);
+            reopenSavedOrder();
         });
         layout.addView(verifyButton);
         page = new WebView(this);
@@ -98,6 +97,11 @@ public final class ServiceOrderPhotoActivity extends Activity {
                 return !"https".equals(req.getUrl().getScheme());
             }
             @Override public void onPageFinished(WebView w, String url) {
+                if (reopening && "about:blank".equals(url)) {
+                    reopening = false;
+                    w.loadUrl(editor);
+                    return;
+                }
                 lastProgress = SystemClock.elapsedRealtime();
                 schedule(0);
             }
@@ -188,18 +192,26 @@ public final class ServiceOrderPhotoActivity extends Activity {
         }).start();
     }
 
+    private void reopenSavedOrder() {
+        // A fragment change within Bling can retain the unsaved form. Verify in a fresh document.
+        verifying = true;
+        reopening = true;
+        handler.removeCallbacks(poll);
+        page.loadUrl("about:blank");
+    }
+
     private void schedule(long delay) {
         handler.removeCallbacks(poll);
         if (!closed && !isFinishing() && !isDestroyed()) handler.postDelayed(poll, delay);
     }
 
     private void step() {
-        if (closed || isFinishing()) return;
+        if (closed || reopening || isFinishing()) return;
         String url = page.getUrl();
         if (!editor.equals(url)) {
             if (saving && (ORIGIN + "/ordem.servicos.php#list").equals(url)) {
-                verifying = true;
-                page.loadUrl(editor);
+                reopenSavedOrder();
+                return;
             } else if (!sent && ((ORIGIN + "/index.php").equals(url) || (ORIGIN + "/ordem.servicos.php#list").equals(url))) {
                 page.loadUrl(editor);
             } else if (url != null && !url.equals("about:blank")) {
@@ -224,7 +236,6 @@ public final class ServiceOrderPhotoActivity extends Activity {
                 saving = true;
                 lastProgress = SystemClock.elapsedRealtime();
                 status.setText("Salvando o anexo no Bling…");
-
             } else if ("\"confirmed\"".equals(value)) {
                 closed = true;
                 status.setText("Foto anexada e conferida no Bling · OS " + number);
