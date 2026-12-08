@@ -133,7 +133,7 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
     if (!officialOrigin(req)) return res.sendStatus(403);
     const { formato } = req.body ?? {};
     const ids = nfeSelection(req.body?.ids, 15);
-    if (!ids || !["pdf", "xml"].includes(formato)) return res.sendStatus(400);
+    if (!ids || !["pdf", "xml", "paisagem", "espelho", "etiqueta"].includes(formato)) return res.sendStatus(400);
     if (!configured()) return res.sendStatus(503);
     const files = [];
     let size = 0;
@@ -142,12 +142,32 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
         const note = await getJson("nfe/" + id);
         if (String(note?.id) !== id || Number(note.tipo) !== 1 || !fiscalKey(note.chaveAcesso)) throw new BlingFailure(404);
         const key = note.chaveAcesso;
-        const document = await request("nfe/documento/" + key + "?formato=" + formato);
+        if (["espelho","etiqueta"].includes(formato)) {
+          const pdf = await PDFDocument.create();
+          const label = formato === "etiqueta";
+          const size = label ? [284,142] : [595,842];
+          let page = pdf.addPage(size), y = size[1]-22;
+          const line = (value, fontSize=10) => {
+            const safe = String(value ?? "").replace(/[^\x20-\x7e\xa0-\xff]/g," ");
+            const width = Math.floor((size[0]-32)/(fontSize*0.65));
+            for(let i=0;i<safe.length;i+=width){
+              if(y<22){page=pdf.addPage(size);y=size[1]-22;}
+              page.drawText(safe.slice(i,i+width),{x:16,y,size:fontSize});y-=fontSize+4;
+            }
+          };
+          const contact=note.contato??{}, addr=contact.endereco??{};
+          line((label?"Destinatário":"Espelho da NF-e")+" "+note.numero,14);
+          line(contact.nome);line([addr.endereco,addr.numero,addr.complemento].filter(Boolean).join(", "));
+          line([addr.bairro,addr.municipio,addr.uf,addr.cep].filter(Boolean).join(" - "));
+          if(!label){line("Chave: "+key);line("Emissão: "+(note.dataEmissao??""));line("Valor: "+Number(note.valorNota??note.valorTotal??0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}));for(const item of note.itens??[])line([item.codigo,item.descricao,item.quantidade,item.unidade,item.valor].filter(v=>v!=null).join(" | "));line(note.observacoes);}
+          files.push([key,await pdf.save()]);continue;
+        }
+        const document = await request("nfe/documento/" + key + "?formato=" + (formato === "paisagem" ? "pdf" : formato));
         if (!document.ok) {
           await document.body?.cancel().catch(() => {});
           throw new BlingFailure(document.status);
         }
-        const bytes = await readBlingFiscalDocument(document, formato);
+        const bytes = await readBlingFiscalDocument(document, formato === "paisagem" ? "pdf" : formato);
         size += bytes.byteLength;
         if (size > 24 * 1024 * 1024) return res.status(413).json({ erro: "Selecione menos notas. Os arquivos ultrapassam 24 MB." });
         files.push([key, bytes]);
@@ -155,6 +175,13 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
       let output;
       if (formato === "xml") {
         output = zipSync(Object.fromEntries(files.map(([key, bytes]) => ["nfe-" + key + ".xml", bytes])));
+      } else if(formato === "paisagem"){
+        const pdf=await PDFDocument.create();
+        for(const [,bytes] of files){const input=await PDFDocument.load(bytes);for(const original of input.getPages()){
+          const page=pdf.addPage([842,595]),embedded=await pdf.embedPage(original);
+          const scale=Math.min(822/embedded.width,575/embedded.height);
+          page.drawPage(embedded,{x:(842-embedded.width*scale)/2,y:(595-embedded.height*scale)/2,xScale:scale,yScale:scale});
+        }}output=await pdf.save();
       } else if (files.length === 1) output = files[0][1];
       else {
         const merged = await PDFDocument.create();
@@ -169,7 +196,7 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
         output = await merged.save();
       }
       await audit(req.usuario.id, "notas", "lote", "NFE_EXPORTADA", [formato, "quantidade:" + ids.length]).catch(() => {});
-      res.attachment(formato === "pdf" ? "danfe-saida.pdf" : "nfe-saida-xml.zip").send(Buffer.from(output));
+      res.attachment(formato === "xml" ? "nfe-saida-xml.zip" : formato+"-saida.pdf").send(Buffer.from(output));
     } catch (error) {
       requestFailed(res, error, "Há nota selecionada sem documento disponível. Confira a situação ou baixe a nota separadamente.");
     }
