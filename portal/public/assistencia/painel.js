@@ -43,6 +43,9 @@ async function indice(grupo,pagina=1,termo=""){
  const r=await api((caixa?"/caixa?":"/documentos?")+args);
  if(view!==grupo)return;
  area.replaceChildren();
+ if(grupo==="laudos"){
+  const modelos=el("div",null,"documento-cliente");modelos.append(el("strong","Modelos de laudo"),link("Ver prévia de recebimento",base+"/modelos-laudo/recebimento"),link("Ver laudo técnico final",base+"/modelos-laudo/final"));area.append(modelos);
+ }
  if(!caixa){
   const f=el("form",null,"buttons"),q=field(f,"q","Pesquisar por empresa, série ou protocolo",{val:termo});
   f.append(el("button","Pesquisar"));f.onsubmit=handle(()=>indice(grupo,1,q.value.trim()));area.append(f);
@@ -52,7 +55,7 @@ async function indice(grupo,pagina=1,termo=""){
   const item=el("div",null,"record");
   item.append(btn(row.protocolo,()=>abrir(row.id),"entry"),el("strong"," · "+row.empresa));
   if(caixa)item.append(el("p",row.status+" · "+row.mensagens+" mensagens"),el("small","Última mensagem · "+date(row.ultima)));
-  else item.append(el("p",[cat.operacoes[row.tipo].nome,row.numero,row.resultado,row.serie].filter(Boolean).join(" · ")),link("Abrir PDF",base+"/chamados/"+row.id+"/documentos/"+row.registro));
+  else item.append(el("p",[cat.operacoes[row.tipo].nome,row.numero,row.resultado,row.serie].filter(Boolean).join(" · ")),link("Visualizar PDF",base+"/chamados/"+row.id+"/documentos/"+row.registro),link("Baixar PDF",base+"/chamados/"+row.id+"/documentos/"+row.registro+"?baixar=1"));
   area.append(item);
  }
  if(pagina>1)area.append(btn("Página anterior",()=>indice(grupo,pagina-1,termo)));
@@ -148,6 +151,18 @@ function detalhar(){
  if(cat.acoes.integrar)acts.append(btn("Acesso do cliente",()=>acessoCliente(c)));
  if(c.dados.pedido)acts.append(btn("Consultar pedido original",()=>pedido(c)));
  if(ticket&&cat.acoes.atenderConversa)acts.append(btn("Vincular conversa selecionada",async()=>{await api("/chamados/"+c.id+"/conversas","POST",{ticket});ticket=null;exibirNovoChamado();await abrir(c.id);}));
+ const laudos=el("section",null,"laudos-chamado");area.append(laudos);laudos.append(el("h3","Laudos do equipamento"));
+ if(cat.acoes.laudos && !["Cancelado","Concluído"].includes(c.status)){
+  const comandos=el("div",null,"actions");laudos.append(comandos);
+  comandos.append(btn("Emitir prévia de recebimento",()=>registro("recebimento",c)),btn("Emitir laudo técnico final",()=>registro("final",c)));
+ }
+ const emitidos=c.registros.filter(r=>["recebimento","final"].includes(r.tipo));
+ for(const r of emitidos){
+  const linha=el("div",null,"documento-cliente"),url=base+"/chamados/"+c.id+"/documentos/"+r.id;
+  linha.append(el("strong",[cat.operacoes[r.tipo].nome,r.numero].filter(Boolean).join(" · ")),link("Visualizar PDF",url),link("Baixar PDF",url+"?baixar=1"));laudos.append(linha);
+ }
+ if(emitidos.length && cat.acoes.integrar)laudos.append(btn("Gerar link dos laudos para o cliente",()=>acessoCliente(c,["recebimento","final"].map(t=>emitidos.find(r=>r.tipo===t)?.id).filter(Boolean))));
+ if(!emitidos.length)laudos.append(el("small","Os laudos emitidos ficam disponíveis aqui para visualizar, baixar e liberar ao cliente."));
  const disponiveis=Object.entries(cat.operacoes).filter(([k,def])=>cat.acoes[def.acao||"editar"]&&k!=="satisfacao");
  if(disponiveis.length){const select=el("select");select.setAttribute("aria-label","Operação técnica");options(select,disponiveis.map(([k,d])=>[k,d.nome]));acts.append(select,btn("Registrar",()=>registro(select.value,c),"primary"));}
  if(c.anexos.length){area.append(el("h3","Arquivos e fotografias"));if(c.anexos.some(a=>a.mime.startsWith("image/")))area.append(btn("Galeria e comparação",()=>abrirGaleria(c,{api,base,modal,el,btn,field,opcoes:cat.categoriasFoto,editar:cat.acoes.editar,refresh:()=>abrir(c.id)})));const photos=el("div",null,"photos");for(const f of c.anexos){const fig=el("figure"),url=base+"/chamados/"+c.id+"/anexos/"+f.id;const a=link(f.nome,url);if(f.mime.startsWith("image/")){a.className="";const im=el("img");im.src=url;im.alt=f.legenda||f.nome;a.replaceChildren(im);}fig.append(a,el("figcaption",f.legenda||f.categoria));if(cat.acoes.integrar)fig.append(btn("Copiar ao Drive",async()=>{await api("/chamados/"+c.id+"/anexos/"+f.id+"/drive","POST",{});aviso("Cópia salva no Google Drive.");}));photos.append(fig);}area.append(photos);}
@@ -203,11 +218,11 @@ function anexarModal(c){
  const camera=field(f,"camera","Fotografar com o celular",{type:"file"});camera.accept="image/*";camera.setAttribute("capture","environment");
  formSubmit(f,"Salvar arquivos",async d=>{const list=[...files.files,...camera.files];if(!list.length)throw Error("Selecione pelo menos um arquivo.");for(const x of list)await uploadFile(c.id,x,d.categoria,d.legenda);$("modal").close();await abrir(c.id);});
 }
-async function acessoCliente(c){const body=modal("Acesso privativo do cliente");body.append(el("p","Gerar um link concede acesso a este protocolo por sete dias e substitui o link anterior."));
+async function acessoCliente(c,selecionados=[]){const body=modal("Acesso privativo do cliente");body.append(el("p","Gerar um link concede acesso a este protocolo por sete dias e substitui o link anterior."));
  body.append(el("h3","Documentos liberados para este acesso"));for(const doc of c.registros.filter(x=>["recebimento","final","orcamento","garantia"].includes(x.tipo))){
-  const lab=el("label",null,"check"),check=el("input");check.type="checkbox";check.value=doc.id;lab.append(check,el("span",(doc.numero||"")+" · "+cat.operacoes[doc.tipo].nome));body.append(lab);
+  const lab=el("label",null,"check"),check=el("input");check.type="checkbox";check.value=doc.id;check.checked=selecionados.includes(doc.id);lab.append(check,el("span",(doc.numero||"")+" · "+cat.operacoes[doc.tipo].nome));body.append(lab);
  }
- body.append(btn("Gerar link",async()=>{const documentos=[...body.querySelectorAll("input:checked")].map(x=>Number(x.value));const result=await api("/chamados/"+c.id+"/acesso-cliente","POST",{documentos});const input=field(body,"url","Link para enviar ao cliente",{val:new URL(result.url,location.origin).href});input.readOnly=true;input.select();}));}
+ body.append(btn("Gerar link",async()=>{const documentos=[...body.querySelectorAll("input:checked")].map(x=>Number(x.value));const result=await api("/chamados/"+c.id+"/acesso-cliente","POST",{documentos});const input=field(body,"url","Link para enviar ao cliente",{val:new URL(result.url,location.origin).href});input.readOnly=true;input.select();body.append(btn("Copiar link",async()=>{await navigator.clipboard.writeText(input.value);$("modalAviso").textContent="Link copiado.";}));}));}
 async function pedido(c){const body=modal("Pedido "+c.dados.pedido);const result=await http("/colaborador/api/central-pedidos/oficial/pedidos?numero="+encodeURIComponent(c.dados.pedido));const rows=result.itens||result.pedidos||result.rows||[];const match=rows.filter(x=>String(x.numero)===c.dados.pedido);if(!match.length)empty(body,"Pedido não localizado na Central de Pedidos.");for(const x of match)body.append(el("p",[x.numero,x.restaurante,x.status].filter(Boolean).join(" · ")));}
 async function mensagens(c){
  const body=modal("Comunicações · "+c.protocolo),rows=await api("/chamados/"+c.id+"/mensagens");

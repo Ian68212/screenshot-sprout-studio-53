@@ -121,9 +121,10 @@ export async function registrar(id,input,autor,ip){
    }
    if(operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
    dados={...dados,fotos};
-   if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
+   if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoCategorias=Object.fromEntries(meta.map(x=>[x.id,x.categoria]));dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
-    dados.cabecalho={...row.dados,protocolo:row.protocolo};dados.revisao=["recebimento","final"].includes(tipo)?events.filter(e=>e.tipo===tipo).length+1:1;
+    const garantia=events.find(e=>e.tipo==="garantia")?.dados;
+    dados.cabecalho={...row.dados,protocolo:row.protocolo,abertura:row.criado_em,etapaEmissao:row.status,garantia:garantia?[garantia.resultado,garantia.cobertura,garantia.validade].filter(Boolean).join(" · "):""};dados.revisao=["recebimento","final"].includes(tipo)?events.filter(e=>e.tipo===tipo).length+1:1;
    }
    const posterior={recebimento:"Equipamento recebido",diagnostico:"Em diagnóstico",garantia:"Em análise de garantia",orcamento:"Aguardando aprovação",expedicao:"Equipamento expedido"};
    if(tipo==="qualidade")status=dados.resultado==="Reprovado"?"Em manutenção":"Aguardando expedição";

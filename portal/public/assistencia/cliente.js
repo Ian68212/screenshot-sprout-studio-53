@@ -11,7 +11,13 @@ async function carregar(){
  chamado=await req("/");$("aviso").textContent="";$("chamado").hidden=false;
  $("protocolo").textContent=chamado.protocolo;$("equipamento").textContent=[chamado.modelo,chamado.serie].filter(Boolean).join(" · ");$("situacao").textContent="Etapa atual · "+chamado.status;
  $("documentos").replaceChildren();
- for(const doc of chamado.documentos){const b=document.createElement("button");b.textContent=doc.nome+" "+(doc.numero||"");b.onclick=agir(async()=>{const data=await req("/documentos/"+doc.id,null,true),url=URL.createObjectURL(data),a=document.createElement("a");a.href=url;a.download=(doc.numero||doc.nome)+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);});$("documentos").append(b);
+ for(const doc of chamado.documentos){
+  const linha=document.createElement("div"),titulo=document.createElement("strong");
+  linha.className="documento-cliente";titulo.textContent=[doc.nome,doc.numero].filter(Boolean).join(" · ");linha.append(titulo);
+  for(const [label,sufixo] of [["Visualizar PDF",""],["Baixar PDF","?baixar=1"]]){
+   const a=document.createElement("a");a.className="link";a.href=doc.url+sufixo;a.textContent=label;a.target="_blank";a.rel="noopener noreferrer";linha.append(a);
+  }
+  $("documentos").append(linha);
   if(doc.tipo==="orcamento"&&doc.id===chamado.documentos.find(d=>d.tipo==="orcamento")?.id){for(const resultado of ["Aprovado","Recusado"]){const d=document.createElement("button");d.textContent=(resultado==="Aprovado"?"Aprovar ":"Recusar ")+doc.numero;d.onclick=agir(async()=>{if(!confirm(d.textContent+"?"))return;await req("/respostas",{tipo:"aprovacao",dados:{orcamento:doc.numero,resultado},versao:chamado.versao,chave:crypto.randomUUID()});await carregar();$("aviso").textContent="Decisão registrada.";});$("documentos").append(d);}}
  }
  $("avaliacao").hidden=chamado.status!=="Concluído"||chamado.avaliado;

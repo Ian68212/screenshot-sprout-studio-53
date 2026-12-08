@@ -89,6 +89,11 @@ test("MariaDB: concorrência, anexos, laudos, revisão imutável, OS, qualidade,
  const snapshot=(await historico(a.id)).find(e=>e.id===receb.id);assert.equal(snapshot.dados.cabecalho.empresa,input.empresa);
  const dir=new URL("../public/",import.meta.url).pathname;
  assert.equal((await PDFDocument.load(await documento(a.id,snapshot,dir))).getPageCount(),1);
+ assert.deepEqual(snapshot.dados.fotoCategorias,Object.fromEntries(fotos.map(id=>[id,props.categoria])));
+ const extenso={...snapshot,dados:{...snapshot.dados,observacoes:"Informação complementar ".repeat(62)}};
+ const comComplemento=await PDFDocument.load(await documento(a.id,extenso,dir));
+ assert.ok(comComplemento.getPageCount()>1);
+
  await reg("diagnostico",{defeito:"Perda de vedação",testes:"Inspeção",causa:"Desgaste",parecer:"Reparar",solucao:"Trocar vedação"});
  const os=await reg("os",{tecnico:"Controle",manutencao:"Corretiva",servicos:"Reparo",autorizacao:"Exige orçamento aprovado"});
  const or=await reg("orcamento",{os:os.numero,servicos:"Troca de vedação",total:"50,00",validade:"2027-01-05",condicoes:"À vista"});

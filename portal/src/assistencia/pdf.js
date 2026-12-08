@@ -1,3 +1,4 @@
+import {laudoIlustrado} from "./laudo-ilustrado.js";
 import QRCode from "qrcode";
 import {PDFDocument,StandardFonts,rgb,PDFName,PDFString} from "pdf-lib";
 import path from "node:path";
@@ -6,7 +7,8 @@ import {operacoes} from "./modelo.js";
 import {arquivo} from "./repositorio.js";
 
 const azul=rgb(.035,.19,.36),cinza=rgb(.28,.34,.40),branco=rgb(1,1,1);
-export async function documento(id,reg,publicDir){
+export async function documento(id,reg,publicDir,linkCliente){
+ if(["recebimento","final"].includes(reg.tipo))return laudoIlustrado(id,reg,publicDir,linkCliente);
  const pdf=await PDFDocument.create(),regular=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
  const logo=await pdf.embedPng(await readFile(path.join(publicDir,"assets/logo-horizontal-oficial-colorida.png")));
  const d=reg.dados,c=d.cabecalho,def=operacoes[reg.tipo],titulo=def.nome;
