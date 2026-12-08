@@ -1,7 +1,7 @@
 import {ACTION_CATALOG,validActionKey,moduleActions} from "./module-actions.js";
 import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
-import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel, requireModule } from "./module-access.js";
+import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel, requireModule, resolveModuleLevel } from "./module-access.js";
 import { Router } from "express";
 import { q, auditar, transaction } from "./db.js";
 import { exigir } from "./auth.js";
@@ -38,7 +38,7 @@ function target(u, scope) {
   if (scope === "cargo") return u.cargo_id == null ? null : String(u.cargo_id);
   return String(u.id);
 }
-export function resolve(u, rows) {
+export function resolve(u, rows, { vincularFila = true } = {}) {
   const visible = Object.fromEntries(MENU_KEYS.map(k => [k, (k === "monitoramento" || k === "atendimento" || k === "atendimento.fila") ? u.perfil === "admin" : (!ADMIN_KEYS.has(k) || u.perfil === "admin")]));
   for(const key of NEW_MENU_MODULES)visible[key]=u.perfil==="admin";
   visible[RH_MANAGER_KEY] = u.perfil === "admin" || setorRh(u.setor);
@@ -56,10 +56,37 @@ export function resolve(u, rows) {
   }
   if (!u.email) visible["link.email"] = false;
   visible.seguranca = true; // SST disponível a todos os usuários autenticados.
-  visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
+  if (vincularFila) visible["atendimento.fila"] = visible.atendimento && visible["atendimento.fila"];
   return visible;
 }
+const central = "atendimento";
+const assistencia = "assistencia-tecnica";
+const fila = "atendimento.fila";
+const chavesAtendimento = [central, fila, assistencia];
+
+export function resolverAtendimentoDoPortal(usuario, regras, niveis, menu = resolve(usuario, regras, { vincularFila: false })) {
+  const habilitado = (modulo, herdado) => resolveModuleLevel(usuario, modulo, niveis, herdado ? "colaborador" : "none") !== "none";
+  const recebe = habilitado(central, menu.atendimento);
+  const regraPropria = regras.some(regra => regra.botao === assistencia &&
+    SCOPES.has(regra.escopo) && String(regra.alvo) === target(usuario, regra.escopo));
+  const herdaAssistencia = regraPropria ? menu[assistencia] : recebe;
+  return { atendimento: recebe, [fila]: recebe && habilitado(fila,menu[fila]), [assistencia]: habilitado(assistencia, herdaAssistencia), herdaAssistencia };
+}
+
+async function carregarAtendimentoDoPortal(usuario) {
+  await Promise.all([schema(), ensureModuleAccess()]);
+  const [regras, niveis] = await Promise.all([
+    q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao IN (?,?,?)", chavesAtendimento),
+    q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN (?,?,?)", [usuario.id, ...chavesAtendimento])
+  ]);
+  return resolverAtendimentoDoPortal(usuario, regras, niveis);
+}
+
 export async function podeAcessarMenu(usuario, botao) {
+  if (chavesAtendimento.includes(botao)) {
+    if (!usuario?.ativo) return false;
+    return (await carregarAtendimentoDoPortal(usuario))[botao];
+  }
   await schema();
   const rules = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao=?", [botao]);
   const legacy = resolve(usuario, rules)[botao] === true;
@@ -96,17 +123,17 @@ export async function podeAcessarEmail(usuario) {
 }
 export async function podeAcessarAtendimento(usuario) {
   if (!usuario?.ativo) return false;
-  await schema();
-  const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='atendimento'");
-  return resolve(usuario, rows).atendimento === true;
+  return (await carregarAtendimentoDoPortal(usuario)).atendimento;
 }
 export async function atendentesDoPortal() {
-  await schema();
-  const [usuarios, regras] = await Promise.all([
-    q("SELECT u.id,u.nome,u.perfil,u.setor_id,u.cargo_id,u.foto_url,s.nome AS setor,c.nome AS cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.ativo=1 ORDER BY u.nome"),
-    q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao='atendimento'"),
+  await Promise.all([schema(), ensureModuleAccess()]);
+  const [usuarios, regras, niveis] = await Promise.all([
+    q("SELECT u.id,u.nome,u.ativo,u.perfil,u.setor_id,u.cargo_id,u.foto_url,s.nome AS setor,c.nome AS cargo FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.ativo=1 ORDER BY u.nome"),
+    q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao=?", [central]),
+    q("SELECT usuario_id,modulo,nivel FROM usuario_acesso_modulo WHERE modulo=?", [central])
   ]);
-  return usuarios.filter(usuario => resolve(usuario, regras).atendimento === true);
+  const porUsuario = new Map(niveis.map(nivel => [String(nivel.usuario_id), [nivel]]));
+  return usuarios.filter(u => resolverAtendimentoDoPortal(u, regras, porUsuario.get(String(u.id)) || []).atendimento);
 }
 export async function exigirAtendimento(req,res,next) {
   try { if (!await podeAcessarAtendimento(req.usuario)) return res.status(403).json({erro:"Central de Atendimento não autorizada para este colaborador."}); next(); }
@@ -114,7 +141,8 @@ export async function exigirAtendimento(req,res,next) {
 }
 router.get("/minhas", exigir("painel"), async (req,res,next) => {
   try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;await ensureModuleAccess();
- const niveis = Object.fromEntries((await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[req.usuario.id])).map(r=>[r.modulo,r.nivel]));
+ const linhasNiveis = await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[req.usuario.id]);
+ const niveis = Object.fromEntries(linhasNiveis.map(r=>[r.modulo,r.nivel]));
  // During rollout only explicit denials affect existing navigation.
  // Grants must wait for each module's server-side authorization integration.
  if(req.usuario.perfil!=="admin"){
@@ -123,8 +151,11 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
   }
   for(const key of CONTROLLED_MENU_MODULES)if(Object.hasOwn(niveis,key))botoes[key]=niveis[key]!=="none";
   if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
-  botoes["atendimento.fila"] = botoes.atendimento && botoes["atendimento.fila"];
  }
+ const acessoAtendimento = resolverAtendimentoDoPortal(req.usuario,rows,linhasNiveis);
+ botoes.atendimento=acessoAtendimento.atendimento;
+ botoes[assistencia]=acessoAtendimento[assistencia];
+ botoes[fila]=acessoAtendimento[fila];
  botoes["ordem-servico"] &&= blingAccess(req.usuario,rows).resources.includes("ordensServico");
  if(!req.usuario.email)botoes["link.email"]=false;
  botoes["admin.permissoes"]=(await moduleLevel(req.usuario,"admin.permissoes"))!=="none";
@@ -196,6 +227,7 @@ router.get("/niveis/:id", exigir("painel"), consultarMatriz, async(req,res,next)
   await schema();
   const rules=await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes");
   const herdados=resolve(u,rules);
+  herdados[assistencia]=resolverAtendimentoDoPortal(u,rules,rows,herdados).herdaAssistencia;
   herdados.inicio=true;
   herdados["ordem-servico"] &&= blingAccess(u,rules).resources.includes("ordensServico");
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;

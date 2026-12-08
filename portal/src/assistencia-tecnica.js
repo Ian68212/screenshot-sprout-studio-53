@@ -7,7 +7,7 @@ import multer from "multer";
 import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
 import {moduleActions,requireAction} from "./module-actions.js";
-import {podeAcessarMenu} from "./menu-permissoes.js";
+import {podeAcessarMenu,podeAcessarAtendimento} from "./menu-permissoes.js";
 import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento} from "./assistencia/repositorio.js";
 import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
 import {documento} from "./assistencia/pdf.js";
@@ -16,6 +16,21 @@ import {montarOperacional} from "./assistencia/operacional.js";
 import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
 const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+async function acoesAssistencia(usuario) {
+ const acoes = await moduleActions(usuario, modulo);
+ const participa = await podeAcessarAtendimento(usuario);
+ const central = participa ? await moduleActions(usuario, "atendimento") : {};
+ return {
+  ...acoes,
+  atenderConversa: participa && (acoes.integrar || central.editar === true),
+  protocolarConversa: participa && ((acoes.criar && acoes.integrar) || (central.criar && central.editar))
+ };
+}
+const exigirConversa = direito => wrap(async (req, res, next) => {
+ const acoes = await acoesAssistencia(req.usuario);
+ if (!acoes[direito]) return res.status(403).json({erro:"Atendimento não autorizado pelas permissões do portal."});
+ next();
+});
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1,fields:3,fieldSize:2048}}).single("arquivo");
 function prepararApi(router){
  router.use(wrap(async(_req,res,next)=>{res.set("Cache-Control","private, no-store");await preparar();next();}));
@@ -38,7 +53,7 @@ async function emitir(id,regId,res){
 const digest=token=>createHash("sha256").update(token).digest("hex");
 export function criarAssistencia({chamarDigiSac}){
  const r=Router();prepararApi(r);
- r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await moduleActions(req.usuario,modulo)})));
+ r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await acoesAssistencia(req.usuario)})));
  r.get("/chamados",wrap(async(req,res)=>{
   const {where,params}=filtros(req.query);
   const pagina=Number(req.query.pagina||1);if(!Number.isInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
@@ -77,7 +92,7 @@ export function criarAssistencia({chamarDigiSac}){
    last=rows.at(-1).id;
   }res.end();
  }));
- r.post("/chamados",acao("criar"),(req,res,next)=>req.body.ticket?acao("integrar")(req,res,next):next(),wrap(async(req,res)=>{
+ r.post("/chamados",(req,res,next)=>(req.body.ticket?exigirConversa("protocolarConversa"):acao("criar"))(req,res,next),wrap(async(req,res)=>{
   const ticket=req.body.ticket;
   const vinculo=ticket?{ticket,contato:await verificarAtendimento(req,ticket,chamarDigiSac)}:null;
   res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo));
@@ -135,7 +150,7 @@ export function criarAssistencia({chamarDigiSac}){
  r.get("/integracoes",wrap(async(req,res)=>res.json({digisac:!!(process.env.DIGISAC_API_TOKEN&&process.env.DIGISAC_API_BASE_URL),atendimento:await podeAcessarMenu(req.usuario,"atendimento"),vinculos:(await q("SELECT COUNT(*) total,MAX(sincronizado_em) ultima FROM at_conversas"))[0]})));
  montarOperacional(r,{wrap,acao});
  montarNotificacoes(r,{wrap,acao});
- montarDigiSac(r,{chamarDigiSac,wrap,acao});
+ montarDigiSac(r,{chamarDigiSac,wrap,acao,atenderConversa:exigirConversa("atenderConversa")});
  return terminar(r);
 }
 export const clienteAssistencia=Router();

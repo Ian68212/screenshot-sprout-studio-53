@@ -538,8 +538,7 @@ r.use("/api/atendimento", exigir("painel"), exigirAtendimento, (req, res, next) 
 // Estado da integração de atendimento: nunca expõe token, URL interna ou credenciais.
 // Disponível somente a usuários autenticados do portal.
 async function podeVerFila(req) {
-  const regras = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes WHERE botao IN ('atendimento','atendimento.fila')");
-  return resolverMenu(req.usuario,regras)["atendimento.fila"] === true;
+  return podeAcessarMenu(req.usuario,"atendimento.fila");
 }
 r.get("/api/atendimento/status", exigir("painel"), wrap(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");

@@ -9,7 +9,7 @@ test("somente Início, incluindo conta configurada antes da ampliação do catá
  const levels={inicio:"colaborador",seguranca:"none",propostas:"none"};
  t.mock.method(pool,"execute",async(sql,params)=>{
    if(sql.startsWith("CREATE")||sql.includes("FROM menu_permissoes"))return [[]];
-   const modulo=params[1];return [levels[modulo]?[{modulo,nivel:levels[modulo]}]:[]];
+   return [params.slice(1).filter(modulo=>levels[modulo]).map(modulo=>({modulo,nivel:levels[modulo]}))];
  });
  assert.equal(await podeAcessarMenu(user,"inicio"),true);
  for(const key of ["seguranca","propostas",...NEW_MENU_MODULES]){

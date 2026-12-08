@@ -57,7 +57,13 @@ async function indice(grupo,pagina=1,termo=""){
  if(pagina>1)area.append(btn("Página anterior",()=>indice(grupo,pagina-1,termo)));
  if(r.mais)area.append(btn("Próxima página",()=>indice(grupo,pagina+1,termo)));
 }
+function exibirNovoChamado() {
+ const podeAbrir = ticket ? cat.acoes.protocolarConversa : cat.acoes.criar;
+ $("abas").querySelector('[data-view="novo"]').hidden = !podeAbrir;
+ return podeAbrir;
+}
 function renderCadastro(c={}){
+ exibirNovoChamado();
  const form=$("formChamado");form.replaceChildren();$("formTitle").textContent=editing?"Editar "+editing.protocolo:"Abrir chamado de assistência técnica";
  const groups=[["Origem e prioridade",["origem","motivo","prioridade"]],["Solicitante e empresa",["empresa","documento","solicitante","telefone","email","cargo","fantasia","local","bling"]],["Equipamento",["serie","modelo","produto","nota","pedido","compra","instalacao"]],["Ocorrência",["problema","codigo","sintomas","risco","departamento","responsavel","prazo"]]];
  for(const [title,keys] of groups){const fs=el("fieldset"),grid=el("div",null,"fields");fs.append(el("legend",title),grid);form.append(fs);
@@ -142,11 +148,11 @@ function detalhar(){
  if(c.serie)acts.append(btn("Prontuário da máquina",()=>filtrar({serie:c.serie})),link("QR do equipamento",base+"/chamados/"+c.id+"/etiqueta.png"));
  if(cat.acoes.integrar)acts.append(btn("Acesso do cliente",()=>acessoCliente(c)));
  if(c.dados.pedido)acts.append(btn("Consultar pedido original",()=>pedido(c)));
- if(ticket&&cat.acoes.integrar)acts.append(btn("Vincular conversa selecionada",async()=>{await api("/chamados/"+c.id+"/conversas","POST",{ticket});ticket=null;await abrir(c.id);}));
+ if(ticket&&cat.acoes.atenderConversa)acts.append(btn("Vincular conversa selecionada",async()=>{await api("/chamados/"+c.id+"/conversas","POST",{ticket});ticket=null;exibirNovoChamado();await abrir(c.id);}));
  const disponiveis=Object.entries(cat.operacoes).filter(([k,def])=>cat.acoes[def.acao||"editar"]&&k!=="satisfacao");
  if(disponiveis.length){const select=el("select");select.setAttribute("aria-label","Operação técnica");options(select,disponiveis.map(([k,d])=>[k,d.nome]));acts.append(select,btn("Registrar",()=>registro(select.value,c),"primary"));}
  if(c.anexos.length){area.append(el("h3","Arquivos e fotografias"));if(c.anexos.some(a=>a.mime.startsWith("image/")))area.append(btn("Galeria e comparação",()=>abrirGaleria(c,{api,base,modal,el,btn,field,opcoes:cat.categoriasFoto,editar:cat.acoes.editar,refresh:()=>abrir(c.id)})));const photos=el("div",null,"photos");for(const f of c.anexos){const fig=el("figure"),url=base+"/chamados/"+c.id+"/anexos/"+f.id;const a=link(f.nome,url);if(f.mime.startsWith("image/")){a.className="";const im=el("img");im.src=url;im.alt=f.legenda||f.nome;a.replaceChildren(im);}fig.append(a,el("figcaption",f.legenda||f.categoria));if(cat.acoes.integrar)fig.append(btn("Copiar ao Drive",async()=>{await api("/chamados/"+c.id+"/anexos/"+f.id+"/drive","POST",{});aviso("Cópia salva no Google Drive.");}));photos.append(fig);}area.append(photos);}
- if(c.conversas.length){area.append(el("h3","Comunicações"),btn("Consultar conversa e mensagens",()=>mensagens(c)));if(cat.acoes.integrar)area.append(btn("Sincronizar agora",async()=>{await api("/chamados/"+c.id+"/sincronizar","POST",{});await mensagens(c);}));}
+ if(c.conversas.length){area.append(el("h3","Comunicações"),btn("Consultar conversa e mensagens",()=>mensagens(c)));if(cat.acoes.atenderConversa)area.append(btn("Sincronizar agora",async()=>{await api("/chamados/"+c.id+"/sincronizar","POST",{});await mensagens(c);}));}
  area.append(el("h3","Histórico e documentos"));
  for(const r of c.registros){const d=el("details",null,"record"),nome=cat.operacoes[r.tipo]?.nome||({abertura:"Chamado aberto",etapa:"Mudança de etapa",anexo:"Anexo incluído",edicao:"Cadastro atualizado",resposta:"Resposta do cliente"})[r.tipo]||r.tipo;
   d.append(el("summary",[r.numero,nome,date(r.criado_em)].filter(Boolean).join(" · ")),el("small",r.autor));
@@ -208,7 +214,7 @@ async function mensagens(c){
  const body=modal("Comunicações · "+c.protocolo),rows=await api("/chamados/"+c.id+"/mensagens");
  if(!rows.length)empty(body,"Nenhuma mensagem importada deste atendimento.");
  for(const m of rows){const d=el("div",null,"record");d.append(el("small",[date(m.ocorrido),m.dados.autor].filter(Boolean).join(" · ")),el("p",[m.dados.assunto,m.dados.texto].filter(Boolean).join("\n")));if(m.dados.arquivo)d.append(link(m.dados.nomeArquivo||"Arquivo da conversa","/colaborador/api/atendimento/arquivo/"+encodeURIComponent(m.dados.arquivo)));body.append(d);}
- if(cat.acoes.integrar){const f=el("form");body.append(f);field(f,"contato","Responder na conversa",{items:c.conversas.map(v=>[v.contato,v.ticket])});field(f,"mensagem","Mensagem ao cliente",{required:true,max:2000,type:"area"});
+ if(cat.acoes.atenderConversa){const f=el("form");body.append(f);field(f,"contato","Responder na conversa",{items:c.conversas.map(v=>[v.contato,v.ticket])});field(f,"mensagem","Mensagem ao cliente",{required:true,max:2000,type:"area"});
  formSubmit(f,"Enviar ao cliente",async d=>{if(!confirm("Enviar esta mensagem ao cliente pelo DigiSAC?"))return;const autor=await api("/integracoes/atendente");await http("/colaborador/api/atendimento/enviar","POST",{contactId:d.contato,text:d.mensagem,userId:autor.id});f.reset();$("modalAviso").textContent="Envio confirmado pelo DigiSAC.";});}
 }
 async function quadro(){
@@ -246,7 +252,7 @@ async function inicio(){
  cat=await api("/catalogo");
  options($("filtros").elements.status,[["","Todas as etapas"],...cat.etapas]);options($("filtros").elements.prioridade,[["","Todas as prioridades"],...cat.prioridades]);$("mes").value=new Date().toLocaleDateString("sv-SE").slice(0,7);
  $("exportar").hidden=!cat.acoes.exportar;$("novoArtigo").hidden=!cat.acoes.configurar;
- for(const b of $("abas").children){if(b.dataset.view==="novo")b.hidden=!cat.acoes.criar;b.onclick=handle(()=>show(b.dataset.view));}
+ for(const b of $("abas").children){b.onclick=handle(()=>show(b.dataset.view));}
  renderCadastro({solicitante:entrada.get("solicitante")||""});
  $("fechar").onclick=()=>$("modal").close();
  $("pesquisa").onsubmit=handle(()=>filtrar({q:$("pesquisa").elements.q.value.trim()}));
@@ -255,10 +261,10 @@ async function inicio(){
  $("exportar").onclick=()=>{const a=modal("Exportar chamados filtrados");for(const [ext,label] of [["csv","CSV"],["xlsx","Excel"],["pdf","PDF"]])a.append(link(label,base+"/exportar?"+new URLSearchParams({...filtro,formato:ext})));};
  $("mes").onchange=handle(agenda);$("procArtigo").onsubmit=handle(artigos);
  $("novoArtigo").onclick=()=>{const f=el("form");modal("Publicar artigo técnico").append(f);field(f,"titulo","Título",{required:true,max:180});field(f,"modelo","Modelo",{max:160});field(f,"texto","Conteúdo",{required:true,max:12000,type:"area"});formSubmit(f,"Publicar",async d=>{await api("/artigos","POST",d);$("modal").close();await artigos();});};
- await indicadores();await show(cat.acoes.criar?"novo":"chamados");
+ await indicadores();await show(exibirNovoChamado()?"novo":"chamados");
  if(entrada.get("serie"))await filtrar({serie:entrada.get("serie")});
  if(entrada.get("chamado"))await abrir(entrada.get("chamado"));
- if(ticket){const found=await api("/digisac/"+encodeURIComponent(ticket));if(found){ticket=null;await abrir(found.id);}else aviso("Conversa selecionada. Abra um chamado ou consulte um protocolo existente para vincular.");}
+ if(ticket){const found=await api("/digisac/"+encodeURIComponent(ticket));if(found){ticket=null;exibirNovoChamado();await abrir(found.id);}else aviso("Conversa selecionada. Abra um chamado ou consulte um protocolo existente para vincular.");}
  setInterval(()=>{if(!document.hidden&&!$("modal").open){indicadores().catch(()=>{});if(view==="chamados")listar().catch(()=>{});}},60000);
 }
 inicio().catch(e=>aviso(e.message));

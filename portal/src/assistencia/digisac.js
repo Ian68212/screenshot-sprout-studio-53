@@ -106,8 +106,8 @@ async function abrirDepartamento(api){
   await abrir({chave,empresa:pessoa.companyName||nome,solicitante:nome,telefone:String(pessoa.number||""),problema:t.description||"Atendimento encaminhado ao departamento técnico no DigiSAC.",origem:/mail/i.test(channel)?"E-mail":/whatsapp/i.test(channel)?"WhatsApp":"Outros",motivo:"Outros",prioridade:"Normal"},{id:0,nome:"Integração DigiSAC"},null,{ticket:t.id,contato});
  }
 }
-export function montarDigiSac(r,{chamarDigiSac,wrap,acao}){
- r.get("/integracoes/atendente",acao("integrar"),wrap(async(req,res)=>{
+export function montarDigiSac(r,{chamarDigiSac,wrap,acao,atenderConversa}){
+ r.get("/integracoes/atendente",atenderConversa,wrap(async(req,res)=>{
   await acesso(req);const autor=await atendente(req,chamarDigiSac);res.json({id:autor.id});
  }));
  r.get("/caixa",wrap(async(req,res)=>{
@@ -139,7 +139,7 @@ export function montarDigiSac(r,{chamarDigiSac,wrap,acao}){
   const [row]=await q("SELECT c.id,c.protocolo FROM at_conversas v JOIN at_chamados c ON c.id=v.chamado_id WHERE v.ticket=?",[req.params.ticket]);
   res.json(row||null);
  }));
- r.post("/chamados/:id/conversas",acao("integrar"),wrap(async(req,res)=>{
+ r.post("/chamados/:id/conversas",atenderConversa,wrap(async(req,res)=>{
   const ticket=req.body.ticket,contato=await verificarAtendimento(req,ticket,chamarDigiSac);
   await transaction(async db=>{
    const c=await buscar(req.params.id,db,true);
@@ -153,7 +153,7 @@ export function montarDigiSac(r,{chamarDigiSac,wrap,acao}){
  r.get("/chamados/:id/mensagens",wrap(async(req,res)=>{
   await acesso(req);const rows=await q("SELECT m.ticket,m.externo,m.ocorrido,m.dados FROM at_mensagens m JOIN at_conversas v ON m.ticket=v.ticket WHERE v.chamado_id=? ORDER BY m.ocorrido,m.externo",[req.params.id]);res.json(rows.map(x=>({...x,dados:json(x.dados)})));
  }));
- r.post("/chamados/:id/sincronizar",acao("integrar"),wrap(async(req,res)=>{
+ r.post("/chamados/:id/sincronizar",atenderConversa,wrap(async(req,res)=>{
   await acesso(req);const links=await q("SELECT ticket,contato FROM at_conversas WHERE chamado_id=?",[req.params.id]);
   let novas=0;for(const link of links)novas+=await sincronizar(link,chamarDigiSac);res.json({novas});
  }));

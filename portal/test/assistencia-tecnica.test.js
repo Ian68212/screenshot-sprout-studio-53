@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
-import {normalizeOrder} from "../src/menu-permissoes.js";
+import {normalizeOrder,resolverAtendimentoDoPortal} from "../src/menu-permissoes.js";
 import {camposRegistro,validarFluxo} from "../src/assistencia/modelo.js";
 import {abrir,buscar,editar,registrar,historico,anexar,arquivo,preparar,filtros} from "../src/assistencia/repositorio.js";
 import {enviarNotificacoes} from "../src/assistencia/notificacoes.js";
@@ -11,6 +11,25 @@ import {validarSla,limiteUtil,padraoSla} from "../src/assistencia/sla.js";
 import {documento} from "../src/assistencia/pdf.js";
 import {PDFDocument} from "pdf-lib";
 import {q,pool} from "../src/db.js";
+
+test("a fila e a assistência acompanham a autorização efetiva da conta do portal",()=>{
+ const user={id:42,ativo:true,perfil:"colaborador",setor_id:3};
+ const setor={botao:"atendimento",escopo:"setor",alvo:"3",permitido:1};
+ const fila={...setor,botao:"atendimento.fila"};
+ const regraTecnica={...setor,botao:"assistencia-tecnica",escopo:"usuario",alvo:"42",permitido:0};
+ const nivel=(modulo,nivel)=>({modulo,nivel});
+ const resolver=(regras,niveis,u=user)=>resolverAtendimentoDoPortal(u,regras,niveis);
+ assert.equal(resolver([setor],[])["assistencia-tecnica"],true);
+ assert.equal(resolver([],[])["assistencia-tecnica"],false);
+ assert.equal(resolver([setor,fila],[nivel("atendimento","none")]).atendimento,false);
+ assert.equal(resolver([setor,fila],[nivel("atendimento","none")])["assistencia-tecnica"],false);
+ assert.equal(resolver([fila],[nivel("atendimento","colaborador")])["atendimento.fila"],true);
+ assert.equal(resolver([setor,fila],[nivel("atendimento.fila","none")])["atendimento.fila"],false);
+ assert.equal(resolver([setor,regraTecnica],[])["assistencia-tecnica"],false);
+ assert.equal(resolver([setor],[nivel("assistencia-tecnica","none")])["assistencia-tecnica"],false);
+ assert.equal(resolver([],[nivel("assistencia-tecnica","colaborador")]).atendimento,false);
+ assert.equal(resolver([setor],[],{...user,ativo:false})["assistencia-tecnica"],false);
+});
 
 test("menu personalizado anterior recebe assistência abaixo de pedidos; configurações posteriores prevalecem",()=>{
  const old={ordem:["contratos","central-pedidos","pcp"],ocultos:["pcp"],nomes:{contratos:"Minutas"}};

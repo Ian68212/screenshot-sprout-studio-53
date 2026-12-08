@@ -2,6 +2,8 @@
 
 A equipe abre o módulo pelo menu lateral do Portal do Colaborador, entre Central de Pedidos e Contratos na ordem padrão. O acesso direto é `/colaborador/assistencia-tecnica`. O painel de permissões e a organização de menu do portal controlam as ações, a visibilidade e a posição. Quem já tinha uma ordem personalizada recebe o novo item abaixo de Central de Pedidos, podendo movê-lo depois.
 
+A equipe que recebe as conversas é a da Central de Atendimento no portal Rodrinox Pro. A lista considera usuários ativos, regras de perfil, setor, cargo e usuário e o nível individual salvo na matriz. Quem tem acesso à Central herda a visualização da Assistência quando ela não possui regra própria. Atendentes com ações de criação e edição na Central podem protocolar a conversa que assumiram. Laudos, garantias, orçamentos, exportações e configurações continuam sujeitos às permissões específicas. Em modo corporativo o canal WhatsApp usa a identidade da empresa e a atribuição é registrada pelo ID do usuário do portal.
+
 ## Operação
 
 - **Atendimento.** Na Central de Atendimento, abra a conversa, selecione **Protocolar na Assistência Técnica** e consulte o protocolo existente ou registre a ocorrência. Ao abrir manualmente, informe empresa, solicitante, canal, problema e, se disponível, o número de série. O preenchimento pela série usa o último atendimento do equipamento. O sistema aceita cadastro provisório e atribui número AT por ano.
