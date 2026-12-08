@@ -25,6 +25,7 @@ function dataArchive(deb) {
 }
 
 export async function preparePhotoLibraries(destination) {
+  const { default: xz } = await import("xz-decompress");
   mkdirSync(destination, { recursive: true });
   for (const pkg of packages) {
     const url = "https://deb.debian.org/debian/pool/main/a/at-spi2-core/" + pkg.name + "_2.46.0-5_amd64.deb";
@@ -32,8 +33,9 @@ export async function preparePhotoLibraries(destination) {
     if (!res.ok) throw Error("Pacote indisponível: " + pkg.name);
     const deb = Buffer.from(await res.arrayBuffer());
     if (createHash("sha256").update(deb).digest("hex") !== pkg.sha256) throw Error("Assinatura inválida: " + pkg.name);
-    const input = dataArchive(deb);
-    const extract = member => execFileSync("tar", ["-xOJf", "-", member], { input, timeout: 5000, maxBuffer: 1024 * 1024 });
+    const decompressed = new Response(new xz.XzReadableStream(new Blob([dataArchive(deb)]).stream()));
+    const input = Buffer.from(await decompressed.arrayBuffer());
+    const extract = member => execFileSync("tar", ["-xOf", "-", member], { input, timeout: 5000, maxBuffer: 1024 * 1024 });
     writeFileSync(join(destination, pkg.soname), extract("./usr/lib/x86_64-linux-gnu/" + pkg.file));
     writeFileSync(join(destination, pkg.name + ".copyright"), extract("./usr/share/doc/" + pkg.name + "/copyright"));
   }
