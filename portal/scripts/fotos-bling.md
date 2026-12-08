@@ -1,9 +1,6 @@
-# Conexão corporativa de fotos da OS
+# Fotos das ordens de serviço
+O celular usa a sessão Rodrinox e a permissão de editar a OS. A foto aguarda em MySQL na hospedagem atual. A extensão recebe uma ordem por vez usando a sessão de um administrador da Rodrinox e o formulário da conta RODRINOXPRO já aberta naquele perfil do Chrome. As instruções e a versão empacotada ficam em `/colaborador/fotos-os/instalar.html`.
 
-O portal recebe a foto por HTTPS com a sessão do colaborador e exige a permissão de edição da OS. O servidor usa o formulário de anexos do Bling e confere a imagem na ordem reaberta. O arquivo permanece em memória durante o envio. O banco registra a ordem, a assinatura do arquivo, o autor e a confirmação.
+A fila identifica repetições pelo conteúdo e pela OS. Uma reserva expira se o Chrome fechar. A extensão compara a revisão da ordem antes de salvar, verifica o arquivo em outra aba recém-aberta e confirma o número, o ID e o nome no portal. Após a confirmação, o portal libera os bytes da fila e mantém os dados de acompanhamento. O painel mostra o total pendente e o total confirmado de cada ordem.
 
-No servidor que executa o Node, use o mesmo usuário do serviço e um diretório pessoal persistente. É necessário Chromium com sandbox e um ambiente gráfico para a autorização inicial. Se o Chromium já estiver instalado em um caminho diferente do padrão, defina `BLING_FOTOS_CHROME` com o caminho absoluto tanto no portal quanto no comando de conexão. Na implantação da aplicação principal, definir `BLING_FOTOS_INSTALAR_CHROMIUM=1` solicita a instalação do navegador oficial no pacote privado da aplicação. Também é possível instalar o Chromium compatível usando `npx playwright-core install chromium` nesse usuário.
-
-No diretório `portal` do projeto ou em `.output/server/portal` do pacote implantado, execute `node scripts/conectar-fotos-bling.js ID_DA_OS NUMERO_DA_OS` em uma sessão gráfica de administração do servidor. Entre no site oficial do Bling usando a conta técnica da Rodrinox com acesso às ordens e aos anexos. Volte ao terminal e pressione Enter. O comando valida o número da ordem e a empresa. O perfil exclusivo fica em `~/.rodrinox-bling-fotos/`, fora da área pública. Repita essa conexão se o Bling encerrar a sessão.
-
-O Android 1.0.39 abre a câmera pelo formulário do portal. A galeria e o navegador também enviam pela mesma rota autenticada. A seção de anexos locais de Gestão Empresarial continua identificando seus arquivos como salvos na Rodrinox.
+Para atualizar o ZIP, compacte os arquivos de `portal/chrome-fotos-os/` com `manifest.json` na raiz. A extensão usa somente o formulário de OS do Bling e a página de conexão da Rodrinox. A versão Android 1.0.39 ou posterior abre a câmera desse formulário.

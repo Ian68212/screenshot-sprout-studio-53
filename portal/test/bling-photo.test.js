@@ -1,40 +1,66 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
+import mysql from "mysql2/promise";
 import { mountBlingPhotos } from "../src/bling-photo-routes.js";
 
-test("envio de foto exige a conexão corporativa, a origem do portal e a OS correta", async () => {
-  const app = express();
-  let connected = false, ran = false, role = "operador";
-  const requested = [];
+const origin = "https://rodrinoxpro.com.br";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/T1sAAAAASUVORK5CYII=", "base64");
+async function fixture(t, q) {
+  let role = "operador", revision = 1;
+  const app = express(); app.use(express.json());
   mountBlingPhotos(app, {
     guard: (permission, handler) => [(req, res, next) => {
       assert.equal(permission, "bling.vendas.editar_os"); req.usuario = { id: 7, perfil: role }; next();
     }, handler],
-    ready: async () => ({ disponivel: connected, perfil: connected, navegador: false }),
-    lock: async (_, action) => action(),
-    request: async path => { requested.push(path); return Response.json({ data: { id: 23, numero: 131 } }); },
-    run: () => { ran = true; throw Error(); }, q: async () => [], audit: async () => {},
+    request: async () => Response.json({ data: { id: 23, numero: 131, observacoes: String(revision) } }),
+    lock: async (_, action) => action(), q, audit: async () => {},
   });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise(resolve => server.once("listening", resolve));
+  const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
+  t.after(() => { server.closeAllConnections(); return new Promise(r => server.close(r)); });
   const base = "http://127.0.0.1:" + server.address().port + "/ordens-servico/";
-  const upload = async (numero, origin) => {
-    const body = new FormData();
-    // A valid PNG, used only in the isolated test.
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/T1sAAAAASUVORK5CYII=", "base64");
-    body.append("arquivo", new Blob([png], { type: "image/png" }), "teste.png");
-    return fetch(base + "23/fotos-bling?numero=" + numero, { method: "POST", headers: { Origin: origin }, body });
+  return {
+    base, admin: () => { role = "admin"; }, change: () => { revision++; },
+    post: (op, data = {}) => fetch(base + "fotos-chrome/" + op, { method:"POST", headers: { Origin: origin, "Content-Type":"application/json" }, body:JSON.stringify(data) }),
+    upload: (number, source = origin, bytes = png) => {
+      const body = new FormData(); body.append("arquivo", new Blob([bytes],{type:"image/png"}), "teste.png");
+      return fetch(base + "23/fotos-bling?numero=" + number,{method:"POST",headers:{Origin:source},body});
+    },
   };
-  try {
-    assert.deepEqual(await (await fetch(base + "conexao-fotos")).json(), { disponivel: false });
-    role = "admin";
-    assert.equal((await (await fetch(base + "conexao-fotos")).json()).perfil, false);
-    assert.equal((await upload("131", "https://rodrinoxpro.com.br")).status, 503);
-    connected = true;
-    assert.equal((await upload("131", "https://example.org")).status, 403);
-    assert.equal((await upload("132", "https://rodrinoxpro.com.br")).status, 409);
-    assert.deepEqual(requested, ["ordens/servico/23"]); assert.equal(ran, false);
-    assert.equal((await upload("131", "https://rodrinoxpro.com.br")).status, 502);
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+}
+test("apenas o administrador acessa a fila, o celular valida origem, ordem e conteúdo",async t => {
+  const f = await fixture(t, async () => []);
+  assert.equal((await (await fetch(f.base+"conexao-fotos")).json()).modo,"fila-chrome");
+  assert.equal((await f.post("proxima")).status,403);
+  assert.equal((await f.upload("131","https://example.org")).status,403);
+  assert.equal((await f.upload("132")).status,409);
+  assert.equal((await f.upload("131",origin,Buffer.from("abc"))).status,400);
+});
+test("fila do Chrome persiste, deduplica, recupera a reserva e confirma após a releitura", {
+  skip: !process.env.FOTOS_TEST_PORT && "Requer MariaDB local descartável",
+}, async t => {
+  const db = await mysql.createConnection({host:"127.0.0.1",port:Number(process.env.FOTOS_TEST_PORT),user:"root",database:"rodrinox_fotos_test"});
+  t.after(() => db.end());
+  const q = async (sql,args) => (await db.execute(sql,args))[0];
+  await q("DROP TABLE IF EXISTS rp_os_fotos_fila");
+  const f = await fixture(t,q);
+  const first = await f.upload("131"); assert.equal(first.status,202);
+  const queued = await first.json(); assert.equal(queued.pendente,true);
+  assert.equal((await (await f.upload("131")).json()).foto,queued.foto);
+  f.admin(); const claim = async () => (await (await f.post("proxima")).json()).foto;
+  let job = await claim(); assert.equal(job.id,"23"); assert.equal(job.imagem,png.toString("base64")); assert.equal(await claim(),null);
+  const action = (a,extra={}) => f.post(job.tarefa+"/"+a,{reserva:job.reserva,...extra});
+  assert.equal((await action("registrar")).status,200);
+  assert.equal((await action("revisar")).status,200); f.change(); assert.equal((await action("revisar")).status,409);
+  const previous = job.reserva;
+  await q("UPDATE rp_os_fotos_fila SET validade=DATE_SUB(NOW(),INTERVAL 1 MINUTE)");
+  job = await claim(); assert.equal(job.tentou,true); assert.notEqual(job.reserva,previous);
+  assert.equal((await action("confirmar",{reserva:previous})).status,409);
+  assert.equal((await action("confirmar",{nome:job.nome,ordem:"24",numero:"131"})).status,409);
+  assert.equal((await action("revisar")).status,200);
+  assert.equal((await action("confirmar",{nome:job.nome,ordem:job.id,numero:job.numero})).status,200);
+  assert.equal(await claim(),null); assert.equal((await (await f.upload("131")).json()).confirmado,true);
+  const [row] = await q("SELECT arquivo,confirmado_em FROM rp_os_fotos_fila"); assert.equal(row.arquivo,null); assert.ok(row.confirmado_em);
+  const stats = (await (await fetch(f.base+"fotos-resumo?ids=23")).json()).ordens[0];
+  assert.equal(+stats.anexadas,1); assert.equal(+stats.pendentes,0);
 });

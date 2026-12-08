@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "postbuild": "node portal/scripts/preparar-navegador-fotos.js",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
@@ -84,8 +83,6 @@
     "fflate": "0.8.2",
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4",
-    "playwright-core": "1.65.2",
-    "xz-decompress": "0.2.3",
     "nodemailer": "^6.10.1",
     "mailparser": "^3.7.2",
     "google-auth-library": "^9.15.1"

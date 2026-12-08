@@ -26,22 +26,31 @@ async function prepareImage(file) {
 }
 
 export function orderPhotoControls({ element, button, request }) {
-  let pendingCheck;
-  let active = false;
-  let inactiveMessage = "O envio ao Bling aguarda a ativação da conexão de fotos da Rodrinox.";
-  function check() {
-    return pendingCheck ??= request("ordens-servico/conexao-fotos")
-      .then(data => {
-        if (data?.navegador === false) inactiveMessage = "A administração precisa configurar o navegador da integração de fotos no servidor.";
-        else if (data?.execucao === false) inactiveMessage = data.motivo || "O navegador de fotos está instalado, mas a hospedagem ainda não conseguiu iniciá-lo.";
-        else if (data?.perfil === false) inactiveMessage = "A administração precisa conectar o perfil de fotos da empresa ao Bling.";
-        return active = data?.disponivel === true;
-      }, () => { inactiveMessage = "Não foi possível consultar a conexão de fotos. Tente novamente."; return active = false; })
-      .finally(() => { pendingCheck = undefined; });
+  const notices = new Set();
+  let refreshTimer;
+  function schedule(delay) {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refresh, delay);
   }
-  let checked = false;
+  async function refresh() {
+    for (const item of notices) if (!item.node.isConnected) notices.delete(item);
+    if (!notices.size) return;
+    const ids = [...new Set([...notices].map(item => item.id))];
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const data = await request("ordens-servico/fotos-resumo?ids=" + ids.slice(i, i + 100).join(","));
+        for (const row of data.ordens || []) {
+          const parts = [];
+          if (+row.pendentes) parts.push(+row.pendentes === 1 ? "1 foto pendente de envio" : row.pendentes + " fotos pendentes de envio");
+          if (+row.anexadas) parts.push(+row.anexadas === 1 ? "1 foto anexada no Bling" : row.anexadas + " fotos anexadas no Bling");
+          if (+row.conferir) parts.push("Aguardando conferência no Chrome");
+          for (const item of notices) if (item.id === String(row.ordem_id)) item.node.textContent = parts.join(" · ");
+        }
+      }
+    } catch { /* A pending photo remains stored when the status cannot be refreshed. */ }
+    schedule(20000);
+  }
   return function addPhotoButtons(parent, row) {
-    if (!checked) { checked = true; void check(); }
     const actions = element("div", undefined, parent, "ge-os-photo-actions");
     const notice = element("span", undefined, actions, "ge-os-photo-status");
     notice.setAttribute("role", "status");
@@ -56,17 +65,20 @@ export function orderPhotoControls({ element, button, request }) {
       busy = true;
       controls.forEach(b => b.disabled = true);
       retry.hidden = true;
-      notice.textContent = "Enviando foto para a OS " + number + "…";
+      notice.textContent = "Salvando foto na OS " + number + "…";
       try {
         pendingPhoto = await prepareImage(file);
         const body = new FormData();
         body.append("arquivo", pendingPhoto, pendingPhoto.name);
         const result = await request("ordens-servico/" + id + "/fotos-bling?numero=" + number, { method: "POST", body });
-        if (result.confirmado !== true || String(result.id) !== id || String(result.numero) !== number) {
-          throw Error("O Bling ainda não confirmou a foto nesta ordem.");
+        if (String(result.id) !== id || String(result.numero) !== number || (!result.confirmado && !result.pendente)) {
+          throw Error("O portal ainda não confirmou o recebimento. Tente novamente com a mesma foto.");
         }
         pendingPhoto = undefined;
-        notice.textContent = "Foto anexada e conferida no Bling · OS " + number + ".";
+        notice.textContent = result.confirmado ? "Foto anexada no Bling · OS " + number + "."
+          : "Foto recebida na OS " + number + ".";
+        if (result.pendente) summary.textContent = "Pendente de envio ao Bling.";
+        schedule(350);
       } catch (error) {
         notice.textContent = error.message || "Envio sem confirmação.";
         retry.hidden = !pendingPhoto;
@@ -86,13 +98,6 @@ export function orderPhotoControls({ element, button, request }) {
       inputs.push(picker);
       const control = button(actions, label, async () => {
         if (busy) return;
-        if (!active) {
-          notice.textContent = "Conferindo conexão da empresa…";
-          const ready = await check();
-          notice.textContent = ready ? "Conexão disponível. Toque novamente para selecionar a foto."
-            : inactiveMessage;
-          return;
-        }
         if (useCamera && obsolete) {
           notice.textContent = "Atualize o aplicativo para tirar a foto. ";
           const download = element("a", "Baixar Rodrinox Pro 1.0.39", notice, "ge-os-link");
@@ -108,6 +113,9 @@ export function orderPhotoControls({ element, button, request }) {
     const retry = button(actions, "Conferir e tentar novamente", () => send(pendingPhoto));
     retry.hidden = true;
     actions.append(notice);
+    const summary = element("small", undefined, actions, "ge-os-photo-status");
+    notices.add({ id, node: summary });
+    schedule(100);
     return actions;
   };
 }

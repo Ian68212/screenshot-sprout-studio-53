@@ -262,6 +262,9 @@ export function mountServiceOrders(router, { guard, request, lock, audit, invali
       if (linked.length || String(order.observacoesInternas ?? "").split(/\r?\n/).some(line => marker.test(line))) {
         return res.status(409).json({ erro: "Esta OS tem vínculo ativo com a Central de Pedidos e precisa ser desvinculada antes da exclusão." });
       }
+      const pendingPhotos = await q("SELECT id FROM rp_os_fotos_fila WHERE ordem_id=? AND confirmado_em IS NULL LIMIT 1", [req.params.id])
+        .catch(error => { if (error.code !== "ER_NO_SUCH_TABLE") throw error; return []; });
+      if (pendingPhotos.length) return res.status(409).json({ erro: "Esta OS tem fotos pendentes de envio ao Bling." });
       const attachment = await q("SELECT id FROM rp_os_anexos WHERE ordem_id=? LIMIT 1", [req.params.id])
         .catch(error => { if (error.code !== "ER_NO_SUCH_TABLE") throw error; return []; });
       if (attachment.length) return res.status(409).json({ erro: "Esta OS possui anexos arquivados no portal. A exclusão ficaria com documentos sem vínculo." });

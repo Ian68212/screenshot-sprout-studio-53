@@ -1,71 +1,117 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import multer from "multer";
 import { fileTypeFromBuffer } from "file-type";
 import { isBlingId } from "./bling-finance.js";
-import { photoSetupStatus, PhotoError, sendPhotoThroughEditor, withPhotoBrowser } from "./bling-photo-browser.js";
 
-const receive = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 0, fileSize: 5 * 1024 * 1024 } }).single("arquivo");
+const upload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 0, fileSize: 5 * 1024 * 1024 } }).single("arquivo");
 const hash = data => createHash("sha256").update(data).digest("hex");
 const edit = "bling.vendas.editar_os";
+const origin = "https://rodrinoxpro.com.br";
+const fileName = row => "OS-" + row.numero + "-" + row.hash.slice(0, 32) + (row.mime === "image/png" ? ".png" : ".jpg");
 
-export function mountBlingPhotos(router, { guard, request, lock, q, audit, ready = photoSetupStatus, run = withPhotoBrowser }) {
+export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
   let schema;
-  function ensureAttempts() {
-    return schema ??= q(`CREATE TABLE IF NOT EXISTS rp_os_fotos_bling (
-      ordem_id VARCHAR(18) NOT NULL, hash CHAR(64) CHARACTER SET ascii NOT NULL,
-      autor_id BIGINT UNSIGNED NOT NULL, confirmado_em DATETIME NULL,
-      PRIMARY KEY (ordem_id, hash)
-    ) ENGINE=InnoDB`).catch(error => { schema = undefined; throw error; });
+  const ensure = () => schema ??= q(`CREATE TABLE IF NOT EXISTS rp_os_fotos_fila (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, ordem_id VARCHAR(18) NOT NULL, numero VARCHAR(18) NOT NULL,
+    hash CHAR(64) CHARACTER SET ascii NOT NULL, mime VARCHAR(32) NOT NULL, arquivo MEDIUMBLOB NULL,
+    autor_id BIGINT UNSIGNED NOT NULL, criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, confirmado_em DATETIME NULL,
+    proxima DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, reserva CHAR(64) CHARACTER SET ascii NULL,
+    operador_id BIGINT UNSIGNED NULL, validade DATETIME NULL, revisao CHAR(64) CHARACTER SET ascii NULL,
+    tentou TINYINT NOT NULL DEFAULT 0, detalhe VARCHAR(30) NULL,
+    UNIQUE KEY foto_unica (ordem_id,hash), KEY fila (confirmado_em,proxima)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(error => { schema = undefined; throw error; });
+
+  async function readOrder(id, number) {
+    const response = await request("ordens/servico/" + id);
+    if (!response.ok) { await response.body?.cancel().catch(() => {}); return null; }
+    const { data } = await response.json();
+    return String(data?.id) === id && String(data?.numero) === number ? data : null;
   }
-  router.get("/ordens-servico/conexao-fotos", ...guard(edit, async (req, res) => {
-    const status = await ready({ testar: req.usuario.perfil === "admin" });
-    res.set("Cache-Control", "private, no-store").json(req.usuario.perfil === "admin" ? status : { disponivel: status.disponivel });
-  }));
+  function desktop(req, res, next) {
+    if (req.usuario?.perfil !== "admin" || req.get("Origin") !== origin || !req.is("application/json")) return res.sendStatus(403);
+    return next();
+  }
+  // Existing cached clients also use this resource before opening their camera.
+  router.get("/ordens-servico/conexao-fotos", ...guard(edit, async (_req, res) =>
+    res.set("Cache-Control", "private, no-store").json({ disponivel: true, modo: "fila-chrome" })));
+
   router.post("/ordens-servico/:id/fotos-bling", ...guard(edit, async (req, res) => {
-    res.set("Cache-Control", "private, no-store");
-    if (req.get("Origin") !== "https://rodrinoxpro.com.br" || !req.is("multipart/form-data")) return res.sendStatus(403);
     const id = req.params.id, numero = req.query.numero;
-    if (!isBlingId(id) || typeof numero !== "string" || !isBlingId(numero)) return res.sendStatus(400);
-    if (!(await ready()).disponivel) return res.status(503).json({ erro: "A administração precisa conectar o serviço de fotos da Rodrinox ao Bling." });
-    async function readOrder() {
-      const response = await request("ordens/servico/" + id);
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        throw new PhotoError(response.status === 429 ? 429 : 409, "Não foi possível confirmar a OS no Bling.");
+    if (req.get("Origin") !== origin || !req.is("multipart/form-data")) return res.sendStatus(403);
+    if (!isBlingId(id) || !isBlingId(numero) || typeof numero !== "string") return res.sendStatus(400);
+    const err = await new Promise(resolve => upload(req, res, resolve));
+    const bytes = req.file?.buffer;
+    if (err || !bytes?.length) return res.status(400).json({ erro: "Selecione uma foto JPEG ou PNG de até 5 MB." });
+    const type = await fileTypeFromBuffer(bytes).catch(() => null);
+    if (!["image/jpeg","image/png"].includes(type?.mime)) return res.status(400).json({ erro: "A foto precisa ser JPEG ou PNG." });
+    await ensure();
+    await lock("ordem-servico/" + id, async () => {
+      if (!await readOrder(id, numero)) return res.status(409).json({ erro: "Não foi possível conferir o número da ordem no Bling. Tente novamente." });
+      const digest = hash(bytes);
+      await q(`INSERT INTO rp_os_fotos_fila (ordem_id,numero,hash,mime,arquivo,autor_id)
+        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`, [id, numero, digest, type.mime, bytes, req.usuario.id]);
+      const [item] = await q("SELECT id,confirmado_em FROM rp_os_fotos_fila WHERE ordem_id=? AND hash=?", [id, digest]);
+      const confirmado = Boolean(item.confirmado_em);
+      res.status(confirmado ? 200 : 202).json({ id, numero, foto: String(item.id), confirmado, pendente: !confirmado });
+    }, res);
+  }));
+
+  router.get("/ordens-servico/fotos-resumo", ...guard(edit, async (req, res) => {
+    const ids = [...new Set(String(req.query.ids || "").split(","))];
+    if (ids.length > 100 || !ids.every(isBlingId)) return res.sendStatus(400);
+    await ensure();
+    const rows = await q(`SELECT ordem_id, SUM(confirmado_em IS NULL) pendentes, COUNT(confirmado_em) anexadas,
+      SUM(confirmado_em IS NULL AND detalhe='conferir') conferir FROM rp_os_fotos_fila
+      WHERE ordem_id IN (${ids.map(() => "?").join(",")}) GROUP BY ordem_id`, ids);
+    res.json({ ordens: rows });
+  }));
+
+  const onlyDesktop = (handler) => [...guard(edit, async (req, res) => desktop(req, res, () => handler(req, res)))];
+  router.post("/ordens-servico/fotos-chrome/proxima", ...onlyDesktop(async (req, res) => {
+    await ensure();
+    await lock("os/fotos-chrome", async () => {
+      const [active] = await q("SELECT id FROM rp_os_fotos_fila WHERE confirmado_em IS NULL AND validade>NOW() LIMIT 1");
+      if (active) return res.json({ foto: null });
+      const [row] = await q(`SELECT id,ordem_id,numero,hash,mime,arquivo,tentou FROM rp_os_fotos_fila
+        WHERE confirmado_em IS NULL AND proxima<=NOW() AND (validade IS NULL OR validade<=NOW()) ORDER BY proxima,id LIMIT 1`);
+      if (!row) return res.json({ foto: null });
+      const order = await readOrder(row.ordem_id, row.numero);
+      if (!order) {
+        await q("UPDATE rp_os_fotos_fila SET proxima=DATE_ADD(NOW(), INTERVAL 5 MINUTE), detalhe='conferir' WHERE id=?", [row.id]);
+        return res.status(409).json({ erro: "O Bling ainda não confirmou o número da OS." });
       }
-      const { data } = await response.json();
-      if (String(data?.id) !== id || String(data?.numero) !== numero) throw new PhotoError(409, "O número da ordem mudou. Reabra a OS.");
-      return data;
-    }
-    await lock(["os/fotos-bling/perfil", "ordem-servico/" + id], async () => {
-      try {
-        const err = await new Promise(resolve => receive(req, res, resolve));
-        if (err || !req.file?.buffer) throw new PhotoError(400, "Selecione uma foto JPEG ou PNG de até 5 MB.");
-        const buffer = req.file.buffer;
-        const type = await fileTypeFromBuffer(buffer).catch(() => null);
-        if (!["image/jpeg", "image/png"].includes(type?.mime)) throw new PhotoError(400, "O arquivo precisa ser uma imagem JPEG ou PNG válida.");
-        const order = await readOrder();
-        const revision = hash(JSON.stringify(order)), digest = hash(buffer);
-        const name = "OS-" + numero + "-" + digest.slice(0, 32) + "." + type.ext;
-        await ensureAttempts();
-        const [previous] = await q("SELECT autor_id FROM rp_os_fotos_bling WHERE ordem_id=? AND hash=?", [id, digest]);
-        await run(page => sendPhotoThroughEditor(page, {
-          order, file: { name, mimeType: type.mime, buffer }, attempted: Boolean(previous),
-          markAttempt: () => q("INSERT INTO rp_os_fotos_bling (ordem_id,hash,autor_id) VALUES (?,?,?)", [id, digest, req.usuario.id]),
-          checkRevision: async () => {
-            if (hash(JSON.stringify(await readOrder())) !== revision) throw new PhotoError(409, "A OS foi alterada durante o envio. Reabra a ordem e confira a foto.");
-          },
-        }));
-        // The saved ERP record is authoritative even if the local audit is temporarily unavailable.
-        await Promise.allSettled([
-          q("UPDATE rp_os_fotos_bling SET confirmado_em=NOW() WHERE ordem_id=? AND hash=?", [id, digest]),
-          audit(req.usuario.id, "ordensServico", id, "FOTO_BLING", [name]),
-        ]);
-        res.json({ confirmado: true, id, numero, nome: name });
-      } catch (error) {
-        if (error instanceof PhotoError) return res.status(error.status).json({ erro: error.message });
-        res.status(502).json({ erro: "O envio da foto não foi confirmado. Confira novamente com a mesma imagem." });
+      const ticket = randomBytes(32).toString("hex");
+      await q(`UPDATE rp_os_fotos_fila SET reserva=?, operador_id=?, validade=DATE_ADD(NOW(), INTERVAL 4 MINUTE),
+        revisao=? WHERE id=?`, [hash(ticket), req.usuario.id, hash(JSON.stringify(order)), row.id]);
+      res.json({ foto: { tarefa: String(row.id), id: row.ordem_id, numero: row.numero, nome: fileName(row), mime: row.mime,
+        imagem: row.arquivo.toString("base64"), tentou: Boolean(row.tentou), reserva: ticket } });
+    }, res);
+  }));
+
+  router.post("/ordens-servico/fotos-chrome/:tarefa/:acao", ...onlyDesktop(async (req, res) => {
+    const { tarefa, acao } = req.params;
+    if (!isBlingId(tarefa) || !["registrar","revisar","confirmar","adiar"].includes(acao) ||
+        !/^[a-f0-9]{64}$/.test(req.body?.reserva || "")) return res.sendStatus(400);
+    await ensure();
+    await lock("os/fotos-chrome", async () => {
+      const [row] = await q(`SELECT id,ordem_id,numero,hash,mime,revisao FROM rp_os_fotos_fila
+        WHERE id=? AND operador_id=? AND reserva=? AND validade>NOW() AND confirmado_em IS NULL`, [tarefa, req.usuario.id, hash(req.body.reserva)]);
+      if (!row) return res.status(409).json({ erro: "A reserva de envio expirou." });
+      if (acao === "adiar") {
+        const reason = req.body.motivo === "conferir" ? "conferir" : "aguardando";
+        await q(`UPDATE rp_os_fotos_fila SET reserva=NULL,validade=NULL,detalhe=?,proxima=DATE_ADD(NOW(), INTERVAL 2 MINUTE) WHERE id=?`, [reason, tarefa]);
+      } else if (acao === "confirmar") {
+        if (req.body.nome !== fileName(row) || req.body.ordem !== row.ordem_id || req.body.numero !== row.numero) return res.sendStatus(409);
+        await q(`UPDATE rp_os_fotos_fila SET confirmado_em=NOW(),arquivo=NULL,reserva=NULL,validade=NULL,detalhe=NULL WHERE id=?`, [tarefa]);
+        await audit(req.usuario.id, "ordensServico", row.ordem_id, "FOTO_BLING", [fileName(row)]).catch(() => {});
+      } else {
+        if (acao === "revisar") {
+          const current = await readOrder(row.ordem_id, row.numero);
+          if (!current || hash(JSON.stringify(current)) !== row.revisao) return res.status(409).json({ erro: "A OS mudou durante o envio. Ela será reaberta." });
+        }
+        await q("UPDATE rp_os_fotos_fila SET tentou=1, validade=DATE_ADD(NOW(), INTERVAL 4 MINUTE) WHERE id=?", [tarefa]);
       }
+      res.json({ ok: true });
     }, res);
   }));
 }

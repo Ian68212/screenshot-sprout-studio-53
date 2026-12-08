@@ -1,4 +1,4 @@
-import { orderPhotoControls } from "./ordem-servico-fotos.js?v=3";
+import { orderPhotoControls } from "./ordem-servico-fotos.js?v=fila-1";
 export { openOrderContact } from "./ordem-servico-contato.js?v=1";
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";
@@ -736,6 +736,10 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     if (filters.has("numero")) button(form, "Limpar", () => { filters.delete("numero"); page = 1; showList(); });
     button(form, "Atualizar", () => showList(true));
     if (can("vendas.criar_os")) button(form, "Nova ordem", () => edit(), true);
+    if (window.rpGlobalAdmin && window.matchMedia("(min-width: 800px)").matches) {
+      const link = element("a", "Conectar Chrome para fotos", form, "ge-os-link");
+      link.href = "/colaborador/fotos-os/instalar.html"; link.target = "_blank"; link.rel = "noopener";
+    }
     form.onsubmit = event => {
       event.preventDefault();
       const term = field.value.trim();
