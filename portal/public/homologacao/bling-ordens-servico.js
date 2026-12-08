@@ -1,4 +1,4 @@
-import { orderPhotoControls } from "./ordem-servico-fotos.js?v=1";
+import { orderPhotoControls } from "./ordem-servico-fotos.js?v=2";
 export { openOrderContact } from "./ordem-servico-contato.js?v=1";
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";

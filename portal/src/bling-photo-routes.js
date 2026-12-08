@@ -18,7 +18,7 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit, ready
     ) ENGINE=InnoDB`).catch(error => { schema = undefined; throw error; });
   }
   router.get("/ordens-servico/conexao-fotos", ...guard(edit, async (req, res) => {
-    const status = await ready();
+    const status = await ready({ testar: req.usuario.perfil === "admin" });
     res.set("Cache-Control", "private, no-store").json(req.usuario.perfil === "admin" ? status : { disponivel: status.disponivel });
   }));
   router.post("/ordens-servico/:id/fotos-bling", ...guard(edit, async (req, res) => {

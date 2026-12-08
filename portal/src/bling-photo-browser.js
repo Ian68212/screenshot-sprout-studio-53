@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { access, lstat, readFile, unlink } from "node:fs/promises";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 export const photoDirectory = path.join(os.homedir(), ".rodrinox-bling-fotos");
@@ -22,16 +23,38 @@ const expired = () => new PhotoError(503, "A conexão de fotos da empresa com o 
 
 async function browserExecutable() {
   const { chromium } = await import("playwright-core");
+  const installed = chromium.executablePath();
+  const suffix = installed.match(/(?:^|[/\\])(chromium-[^/\\]+[/\\].+)$/)?.[1];
+  const pkg = path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json"));
+  const bundled = suffix ? path.join(pkg, ".local-browsers", suffix) : "";
   const paths = process.env.BLING_FOTOS_CHROME ? [process.env.BLING_FOTOS_CHROME] :
-    ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", chromium.executablePath()];
+    ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", bundled, installed];
   for (const candidate of paths) {
     if (path.isAbsolute(candidate) && await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate;
   }
   return null;
 }
 
-export async function photoSetupStatus() {
-  const browser = Boolean(await browserExecutable().catch(() => null));
+let probe;
+let probeTime = 0;
+async function canStart(executablePath) {
+  if (!probe || Date.now() - probeTime > 120000) {
+    probeTime = Date.now();
+    probe = (async () => {
+      let browser;
+      try {
+        const { chromium } = await import("playwright-core");
+        browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: true, timeout: 8000 });
+        return true;
+      } catch { return false; }
+      finally { if (browser) await browser.close().catch(() => {}); }
+    })();
+  }
+  return probe;
+}
+
+export async function photoSetupStatus({ testar = false } = {}) {
+  const executable = await browserExecutable().catch(() => null);
   let authorized = false;
   try {
     const dir = await lstat(photoDirectory);
@@ -40,7 +63,8 @@ export async function photoSetupStatus() {
       authorized = marker.empresa === company;
     }
   } catch { /* A fresh installation has no authorized profile. */ }
-  return { navegador: browser, perfil: authorized, disponivel: browser && authorized };
+  const running = executable && (testar || authorized) ? await canStart(executable) : false;
+  return { navegador: Boolean(executable), execucao: running, perfil: authorized, disponivel: running && authorized };
 }
 
 export async function openPhotoBrowser(headless) {

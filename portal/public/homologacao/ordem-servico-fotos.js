@@ -33,6 +33,7 @@ export function orderPhotoControls({ element, button, request }) {
     return pendingCheck ??= request("ordens-servico/conexao-fotos")
       .then(data => {
         if (data?.navegador === false) inactiveMessage = "A administração precisa configurar o navegador da integração de fotos no servidor.";
+        else if (data?.execucao === false) inactiveMessage = "O navegador de fotos está instalado, mas a hospedagem ainda não conseguiu iniciá-lo.";
         else if (data?.perfil === false) inactiveMessage = "A administração precisa conectar o perfil de fotos da empresa ao Bling.";
         return active = data?.disponivel === true;
       }, () => { inactiveMessage = "Não foi possível consultar a conexão de fotos. Tente novamente."; return active = false; })
