@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 RodrinoxOSFoto/2 " + PortalDeviceSession.USER_AGENT);
+        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 RodrinoxOSFoto/3 " + PortalDeviceSession.USER_AGENT);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -254,6 +254,18 @@ public class MainActivity extends Activity {
                     }
                 } else if (isHttpsHost(uri, WEBPHONE_HOST)) {
                     return false;
+                }
+                if ("rodrinox-os".equals(scheme)) {
+                    String page = view.getUrl();
+                    if (view == portalView && request.isForMainFrame() && request.hasGesture() && page != null
+                        && page.startsWith(PORTAL_URL) && "foto".equals(host) && ("camera".equals(uri.getQueryParameter("origem")) || "galeria".equals(uri.getQueryParameter("origem")))) {
+                        Intent photo = new Intent(MainActivity.this, ServiceOrderPhotoActivity.class);
+                        photo.putExtra("order", uri.getQueryParameter("id"));
+                        photo.putExtra("number", uri.getQueryParameter("numero"));
+                        photo.putExtra("source", uri.getQueryParameter("origem"));
+                        startActivity(photo);
+                    }
+                    return true;
                 }
                 if (scheme.equals("https") && internalHost) return false;
                 if (scheme.equals("http") || scheme.equals("https")
