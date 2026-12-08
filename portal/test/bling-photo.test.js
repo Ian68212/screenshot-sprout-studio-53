@@ -64,3 +64,37 @@ test("fila do Chrome persiste, deduplica, recupera a reserva e confirma após a 
   const stats = (await (await fetch(f.base+"fotos-resumo?ids=23")).json()).ordens[0];
   assert.equal(+stats.anexadas,1); assert.equal(+stats.pendentes,0);
 });
+
+test("recuperação manual exige edição e reserva na OS correta e só confirma a foto conferida", {
+  skip: !process.env.FOTOS_TEST_PORT && "Requer MariaDB local descartável",
+}, async t => {
+  const db = await mysql.createConnection({host:"127.0.0.1",port:Number(process.env.FOTOS_TEST_PORT),user:"root",database:"rodrinox_fotos_test"});
+  t.after(() => db.end());
+  const q = async (sql,args) => (await db.execute(sql,args))[0];
+  await q("DROP TABLE IF EXISTS rp_os_fotos_fila");
+  const f = await fixture(t,q);
+  const reserve = numero => fetch(f.base+"23/fotos-pendentes",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({numero})});
+  for (const bytes of [png,Buffer.concat([png,Buffer.from("2")])]) assert.equal((await f.upload("131",origin,bytes)).status,202);
+  assert.equal((await reserve("131")).status,403);
+  f.admin();
+  assert.equal((await reserve("132")).status,409);
+  const batch = await (await reserve("131")).json();
+  assert.equal(batch.fotos.length,2);
+  assert.equal((await (await f.post("proxima")).json()).foto,null);
+  const [first,second] = batch.fotos;
+  const file = (order,task) => fetch(f.base+order+"/fotos-pendentes/"+task+"/arquivo");
+  assert.equal((await file("24",first.tarefa)).status,404);
+  const download = await file("23",first.tarefa);
+  assert.equal(download.status,200);
+  assert.ok(download.headers.get("content-disposition").includes(first.nome));
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()),png);
+  const meta = {reserva:batch.reserva,ordem:"23",numero:"131",nome:first.nome};
+  assert.equal((await f.post(first.tarefa+"/confirmar",meta)).status,400);
+  assert.equal((await f.post(second.tarefa+"/confirmar",{...meta,conferida:true})).status,409);
+  assert.equal((await f.post(first.tarefa+"/confirmar",{...meta,conferida:true})).status,200);
+  assert.equal((await file("23",first.tarefa)).status,404);
+  assert.equal((await file("23",second.tarefa)).status,200);
+  await q("UPDATE rp_os_fotos_fila SET validade=DATE_SUB(NOW(),INTERVAL 1 MINUTE)");
+  assert.equal((await file("23",second.tarefa)).status,404);
+  assert.equal((await (await f.post("proxima")).json()).foto.tarefa,second.tarefa);
+});

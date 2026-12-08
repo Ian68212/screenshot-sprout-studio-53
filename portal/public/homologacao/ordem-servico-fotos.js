@@ -1,30 +1,3 @@
-const limit = 5 * 1024 * 1024;
-
-async function prepareImage(file) {
-  if (file.size > 0 && file.size <= limit && ["image/jpeg", "image/png"].includes(file.type)) return file;
-  if (!file.size || file.size > 32 * 1024 * 1024 || !file.type.startsWith("image/")) {
-    throw Error("Escolha uma foto JPEG ou PNG. A imagem selecionada excede o limite ou tem formato inválido.");
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob || blob.size > limit) throw Error();
-    return new File([blob], "foto.jpg", { type: "image/jpeg" });
-  } catch { throw Error("Não foi possível preparar esta imagem. Escolha uma foto JPEG ou PNG."); }
-  finally { URL.revokeObjectURL(url); }
-}
-
 export function orderPhotoControls({ element, button, request }) {
   const android = /\bRodrinoxAndroid\//.test(navigator.userAgent);
   const direct = /\bRodrinoxOSFoto\/3\b/.test(navigator.userAgent);
@@ -46,26 +19,69 @@ export function orderPhotoControls({ element, button, request }) {
           if (+row.pendentes) parts.push(+row.pendentes === 1 ? "1 foto pendente de envio" : row.pendentes + " fotos pendentes de envio");
           if (+row.anexadas) parts.push(+row.anexadas === 1 ? "1 foto anexada no Bling" : row.anexadas + " fotos anexadas no Bling");
           if (+row.conferir) parts.push("Aguardando conferência no Chrome");
-          for (const item of notices) if (item.id === String(row.ordem_id)) item.node.textContent = (android && parts.length ? "Fila do Chrome · " : "") + parts.join(" · ");
+          for (const item of notices) if (item.id === String(row.ordem_id)) {
+            item.node.textContent = (android && parts.length ? "Fila anterior · " : "") + parts.join(" · ");
+            if (item.recover) item.recover.hidden = !Number(row.pendentes);
+          }
         }
       }
     } catch { /* A pending photo remains stored when the status cannot be refreshed. */ }
     schedule(20000);
   }
-  function addSummary(actions, id) {
+  function addSummary(actions, id, recover) {
     const node = element("small", undefined, actions, "ge-os-photo-status");
-    notices.add({ id, node });
+    notices.add({ id, node, recover });
     schedule(100);
     return node;
+  }
+  function recoveryPanel(parent, id, numero, notice) {
+    const panel = element("div", undefined, parent, "ge-os-recovery");
+    panel.hidden = true;
+    const control = button(parent, "Recuperar fotos pendentes", async () => {
+      control.disabled = true;
+      panel.hidden = false;
+      panel.textContent = "Buscando as fotos desta ordem…";
+      const path = "ordens-servico/" + id + "/fotos-pendentes";
+      try {
+        const { fotos, reserva } = await request(path, { method: "POST", body: { numero } });
+        panel.replaceChildren();
+        if (!fotos.length) { panel.textContent = "Nenhuma foto pendente."; schedule(100); return; }
+        element("p", "Baixe as fotos que faltam. Use Anexar foto para abrir a OS " + numero + " no Bling. Depois de salvar, reabra a ordem e confira cada nome em Anexos.", panel);
+        for (const foto of fotos) {
+          const line = element("div", undefined, panel, "ge-os-recovery-file");
+          const link = element("a", foto.nome, line);
+          link.href = "/colaborador/api/bling/" + path + "/" + encodeURIComponent(foto.tarefa) + "/arquivo";
+          link.download = foto.nome;
+          const label = element("label", undefined, line);
+          const checked = element("input", undefined, label);
+          checked.type = "checkbox";
+          label.append(" Conferi este arquivo na OS " + numero + " do Bling");
+          const done = button(line, "Registrar conferência", async () => {
+            if (!checked.checked || done.disabled) return;
+            done.disabled = true;
+            try {
+              await request("ordens-servico/fotos-chrome/" + foto.tarefa + "/confirmar", { method: "POST",
+                body: { reserva, ordem: id, numero, nome: foto.nome, conferida: true } });
+              line.remove();
+              if (!panel.querySelector(".ge-os-recovery-file")) panel.textContent = "Conferência concluída.";
+              notice.textContent = "Conferência registrada na OS " + numero + ".";
+              schedule(100);
+            } catch (error) { notice.textContent = error.message; done.disabled = false; }
+          });
+          done.disabled = true;
+          checked.onchange = () => { done.disabled = !checked.checked; };
+        }
+      } catch (error) { panel.textContent = error.message || "Não foi possível recuperar as fotos."; }
+      finally { control.disabled = false; }
+    });
+    control.hidden = true;
+    parent.append(panel);
+    return control;
   }
   return function addPhotoButtons(parent, row) {
     const actions = element("div", undefined, parent, "ge-os-photo-actions");
     const notice = element("span", undefined, actions, "ge-os-photo-status");
     notice.setAttribute("role", "status");
-    let busy = false;
-    let pendingPhoto;
-    const inputs = [];
-    const controls = [];
     const number = String(row.numero), id = String(row.id);
     if (android) {
       for (const [source, label] of [["camera", "Anexar foto"], ["galeria", "Escolher da galeria"]]) {
@@ -86,53 +102,17 @@ export function orderPhotoControls({ element, button, request }) {
       addSummary(actions, id);
       return actions;
     }
-    async function send(file) {
-      if (busy || !file) return;
-      busy = true;
-      controls.forEach(b => b.disabled = true);
-      retry.hidden = true;
-      notice.textContent = "Salvando foto na OS " + number + "…";
-      try {
-        pendingPhoto = await prepareImage(file);
-        const body = new FormData();
-        body.append("arquivo", pendingPhoto, pendingPhoto.name);
-        const result = await request("ordens-servico/" + id + "/fotos-bling?numero=" + number, { method: "POST", body });
-        if (String(result.id) !== id || String(result.numero) !== number || (!result.confirmado && !result.pendente)) {
-          throw Error("O portal ainda não confirmou o recebimento. Tente novamente com a mesma foto.");
-        }
-        pendingPhoto = undefined;
-        notice.textContent = result.confirmado ? "Foto anexada no Bling · OS " + number + "."
-          : "Foto recebida na OS " + number + ".";
-        if (result.pendente) summary.textContent = "Pendente de envio ao Bling.";
-        schedule(350);
-      } catch (error) {
-        notice.textContent = error.message || "Envio sem confirmação.";
-        retry.hidden = !pendingPhoto;
-      } finally {
-        busy = false;
-        controls.forEach(b => b.disabled = false);
-        inputs.forEach(i => i.value = "");
-      }
-    }
-    for (const [useCamera, label] of [[true, "Anexar foto"], [false, "Escolher da galeria"]]) {
-      const picker = element("input", undefined, actions);
-      picker.type = "file";
-      picker.accept = "image/*";
-      if (useCamera) picker.setAttribute("capture", "environment");
-      picker.hidden = true;
-      picker.onchange = () => { if (picker.files[0]) { pendingPhoto = undefined; void send(picker.files[0]); } };
-      inputs.push(picker);
-      const control = button(actions, label, async () => {
-        if (busy) return;
-        picker.click();
-      }, useCamera);
-      control.setAttribute("aria-label", label + " na OS " + number);
-      controls.push(control);
-    }
-    const retry = button(actions, "Conferir e tentar novamente", () => send(pendingPhoto));
-    retry.hidden = true;
+    const link = element("a", "Anexar foto", actions, "ge-os-link ge-os-primary");
+    link.href = "https://www.bling.com.br/ordem.servicos.php#edit/" + id;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.setAttribute("aria-label", "Anexar foto na OS " + number + " no Bling");
+    link.onclick = () => {
+      notice.textContent = "Na OS " + number + ", abra Anexos, selecione o arquivo e salve. Se o login abrir a página inicial do Bling, clique aqui em Anexar foto novamente.";
+    };
     actions.append(notice);
-    const summary = addSummary(actions, id);
+    const recover = window.rpGlobalAdmin ? recoveryPanel(actions, id, number, notice) : null;
+    addSummary(actions, id, recover);
     return actions;
   };
 }

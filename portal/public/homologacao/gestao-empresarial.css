@@ -1502,3 +1502,9 @@ dialog.ge-nfe-editor {
 
 #ge-live .ge-os-photo-status:not(:empty) { flex-basis: 100%; font-size: .9rem; }
 #ge-live .ge-os-photo-actions [hidden] { display: none; }
+
+#ge-live .ge-os-recovery { flex-basis: 100%; min-width: 0; font-size: .9rem; }
+#ge-live .ge-os-recovery-file { display: grid; justify-items: start; gap: .4rem; padding: .6rem 0; border-top: 1px solid #d4dfe6; }
+#ge-live .ge-os-recovery-file a { overflow-wrap: anywhere; }
+#ge-live .ge-os-recovery-file label { display: block; }
+#ge-live .ge-os-recovery-file input { width: auto; }
