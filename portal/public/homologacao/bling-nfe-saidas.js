@@ -1,4 +1,4 @@
-import { createManualInvoice } from "./bling-nfe-manual.js?v=erp-interno-20261202";
+import { createManualInvoice } from "./bling-nfe-manual.js?v=derivadas-19b8cc62";
 
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",
@@ -267,41 +267,78 @@ export function mountOutgoingNfe(root, options) {
       if (external) item.append(create("small", "No Bling ↗"));
       panel.append(item);
     };
-    function erp(title) {
-      add(title, () => {
-        const modal = options.dialog(title + " · NF-e " + note.numero);
-        modal.body.append(create("p", "Abra a lista de notas de saída e selecione a NF-e " + note.numero + " para concluir esta operação no Bling."),
-          create("a", "Abrir notas fiscais de saída", { href:"https://www.bling.com.br/notas.fiscais.php#list", target:"_blank", rel:"noopener noreferrer" }));
-      }, true);
+    function unavailable(title,reason) {
+      const item=button(title+" · Indisponível");
+      item.disabled=true;item.title=reason;panel.append(item);
+    }
+    async function derive(title,purpose,entrada=false){
+      const modal=options.dialog(title+" · Origem "+note.numero);
+      modal.note.textContent="Lendo a nota de origem…";
+      try{
+        const {data}=await request("consulta/notas/"+note.id);
+        if(!modal.dialog.open)return;
+        modal.note.textContent="Confira a natureza da operação, os itens, as parcelas e a nova numeração antes de salvar.";
+        const flow={...options,refresh:()=>load(true)};
+        createManualInvoice(modal,{...flow,source:data,purpose,entrada,fromOrder:()=>includeFromOrder(flow)});
+      }catch(error){modal.note.textContent=error.message}
+    }
+    async function compose(format){
+      const modal=options.dialog((format==="espelho"?"Enviar espelho NF":"Enviar DANFE")+" · "+note.numero);
+      const base="/colaborador/api/email-corporativo";
+      try{
+        const response=await fetch(base+"/minhas");
+        if(!response.ok)throw Error("Caixas corporativas indisponíveis.");
+        const {caixas}=await response.json();
+        if(!modal.dialog.open)return;
+        const select=create("select");
+        for(const box of caixas.filter(box=>Number(box.pode_enviar)&&Number(box.conectado)))select.add(new Option(box.endereco,box.id));
+        if(!select.length)throw Error("É necessária uma caixa corporativa conectada com permissão de envio.");
+        const form=create("form"),to=create("input",null,{type:"email",required:true}),subject=(format==="espelho"?"Espelho NF-e ":"NF-e ")+note.numero;
+        const send=create("button","Enviar",{type:"submit"});
+        form.append(label("Remetente",select),label("Destinatário",to),create("p","Anexo: "+subject+".pdf"),send);modal.body.append(form);
+        form.onsubmit=async event=>{
+          event.preventDefault();if(send.disabled)return;send.disabled=true;
+          let dispatched=false;
+          try{
+            const pdf=await fetch("/colaborador/api/bling/"+endpoint+"/documentos",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({ids:[note.id],formato:format})});
+            if(!pdf.ok)throw Error("Não foi possível preparar o documento.");
+            const message=new FormData();message.append("para",to.value);message.append("assunto",subject);message.append("texto","Segue em anexo "+subject+".");message.append("anexos",await pdf.blob(),subject+".pdf");
+            dispatched=true;
+            const result=await fetch(base+"/"+select.value+"/enviar",{method:"POST",headers:{"X-Portal":"1"},body:message});
+            if(!result.ok)throw Error((await result.json()).erro||"Envio não confirmado.");
+            form.remove();modal.note.textContent="Mensagem enviada pela caixa corporativa.";
+          }catch(error){modal.note.textContent=dispatched?"Envio não confirmado. Confira a pasta Enviados antes de repetir. "+error.message:error.message;if(!dispatched)send.disabled=false}
+        };
+      }catch(error){modal.note.textContent=error.message}
     }
     group("Compartilhar");
     if (note.temChave && can("fiscal.exportar")) {
-      add("Enviar por e-mail", () => shareNote(note, "e-mail"));
+      add("Enviar por e-mail", () => compose("pdf"));
       add("Enviar por WhatsApp", () => shareNote(note, "WhatsApp"));
     }
-    erp("Enviar espelho NF");
+    if(note.temChave && can("fiscal.exportar")) add("Enviar espelho NF",()=>compose("espelho"));
     group("Operações fiscais");
-    erp("Cancelar NF-e");
+    unavailable("Cancelar NF-e","Transmissão de eventos fiscais ainda não integrada.");
     add("Outras opções de NF-e", () => open(note.id));
-    erp("Carta de correção");
-    erp("NF-e complementar");
+    unavailable("Carta de correção","Transmissão de eventos fiscais ainda não integrada.");
+    if(can("fiscal.incluir")) add("NF-e complementar",()=>derive("NF-e complementar",2));
     if (note.temChave && can("fiscal.exportar")) add("Gerar PDF DANFE", () => documents("pdf", false, [note.id]));
     for (const key of ["contas", "estoque"]) {
       if (!can("fiscal." + key)) continue;
       if ([1,4,5,6].includes(note.situacao)) add("Lançar " + key, () => noteMovement(note,key,"lancar"));
       if ([1,2,4,5,6,9].includes(note.situacao)) add("Estornar " + key, () => noteMovement(note,key,"estornar"));
     }
-    erp("Gerar devolução");
-    erp("Clonar nota");
-    erp("Clonar para entrada");
+    if(can("fiscal.incluir")) add("Gerar devolução de venda",()=>derive("Devolução de venda",4,true));
+    if(can("fiscal.incluir")) add("Clonar nota",()=>derive("Clonar nota"));
+    if(can("fiscal.incluir")) add("Clonar para entrada",()=>derive("Clonar para entrada",undefined,true));
     group("Documentos");
     if (note.temChave && can("fiscal.exportar")) {
       add("Imprimir DANFE", () => documents("pdf", true, [note.id]));
-      erp("Imprimir DANFE paisagem");
-      erp("Imprimir DANFE simplificado");
+      add("Imprimir DANFE paisagem",()=>documents("paisagem",true,[note.id]));
+      unavailable("Imprimir DANFE simplificado","O gerador de DANFE simplificado ainda não está integrado.");
       add("Exportar XML", () => documents("xml", false, [note.id]));
     }
-    erp("Imprimir etiquetas");
+    if(note.temChave && can("fiscal.exportar")) add("Imprimir etiqueta de destinatário",()=>documents("etiqueta",true,[note.id]));
     add("Abrir nota fiscal", () => open(note.id));
     if (note.situacao === 1 && can("fiscal.enviar")) add("Enviar Nota Fiscal", () => writeSelection("enviar",[note]));
     if (note.situacao === 1 && can("fiscal.excluir")) add("Excluir pendente", () => writeSelection("excluir",[note]));
