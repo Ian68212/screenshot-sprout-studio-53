@@ -92,7 +92,7 @@ const purposes = [["1", "Normal"], ["2", "Complementar"], ["3", "Ajuste"], ["4",
 const freightModes = [["9", "Sem frete"], ["0", "Por conta do remetente"], ["1", "Por conta do destinatário"],
   ["2", "Por conta de terceiros"], ["3", "Transporte próprio do remetente"], ["4", "Transporte próprio do destinatário"]];
 
-export function createManualInvoice(modal, { request, open, refresh, fromOrder }) {
+export function createManualInvoice(modal, { request, open, refresh, fromOrder, source, purpose, entrada = false }) {
   modal.dialog.classList.add("ge-nfe-editor");
   modal.close.textContent = "Cancelar";
   const title = modal.dialog.querySelector("h3");
@@ -110,7 +110,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   form.append(intro);
   const header = group(form, "Dados da operação");
   const headerFields = fields(header, [
-    ["tipoSaida", "Tipo de saída", { readOnly: true, value: "Emissão própria" }],
+    ["tipoSaida", "Tipo de saída", { readOnly: true, value: entrada ? "Entrada própria" : "Emissão própria" }],
     ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
     ["loja", "Canal de venda", [["", "Padrão do ERP"]]],
     ["finalidade", "Finalidade", purposes],
@@ -247,7 +247,26 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
   }
   const addItemButton = button("Adicionar item", () => { addItem(); updateTotal(); hasEdits = true; });
   items.append(addItemButton);
-  addItem();
+  if (source) {
+    headerFields.finalidade.value = String(purpose ?? source.finalidade ?? 1);
+    const recipient = source.contato ?? {};
+    contactId = recipient.id;
+    fill(contactFields, recipient);
+    fill(addressFields, recipient.endereco ?? {});
+    syncRecipient();
+    fill(chargeFields, {...source, ...source.transporte});
+    fill(otherFields, {observacoes:source.observacoes, chaves:purpose ? source.chaveAcesso : ""});
+    if (!purpose && !entrada && source.naturezaOperacao?.id) {
+      natureId = source.naturezaOperacao.id;
+      nature.value = source.naturezaOperacao.descricao || source.naturezaOperacao.nome || String(natureId);
+    }
+    for (const item of source.itens ?? []) {
+      addItem();
+      fill(Array.from(itemRows.values()).at(-1), item);
+    }
+    hasEdits = true;
+  }
+  if (!itemRows.size) addItem();
   updateTotal();
   form.oninput = () => { hasEdits = true; updateTotal(); };
   const checkClose = () => !busy && (!hasEdits || confirm("Descartar os dados preenchidos nesta nota?"));
@@ -267,11 +286,11 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder }
       return;
     }
     const body = {
-      ...values(headerFields), ...values(chargeFields), ...values(otherFields), natureza: natureId,
+      entrada, ...values(headerFields), ...values(chargeFields), ...values(otherFields), natureza: natureId,
       contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
       itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,
     };
-    if (!confirm("Salvar a NF-e de saída nº " + body.numero + " no ERP para revisão?")) return;
+    if (!confirm("Salvar a NF-e nº " + body.numero + " no ERP para revisão?")) return;
     busy = save.disabled = modal.close.disabled = form.inert = true;
     modal.note.textContent = "Salvando nota…";
     try {
