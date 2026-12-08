@@ -228,25 +228,60 @@ export function mountOutgoingNfe(root, options) {
     refresh.disabled = busy;
   }
 
-  function shareNote(note, channel) {
-    const modal = options.dialog("Compartilhar NF-e " + note.numero);
-    modal.note.textContent = "Consultando o documento…";
-    request("consulta/notas/" + note.id).then(({ data }) => {
-      if (!modal.dialog.open) return;
-      const link = [data?.linkPDF, data?.linkDanfe].find(value => {
-        try { return new URL(value).protocol === "https:"; } catch { return false; }
-      });
-      const subject = "NF-e " + note.numero;
-      const message = subject + (link ? "\n" + link : "");
-      const target = channel === "WhatsApp" ? "https://wa.me/?text=" + encodeURIComponent(message) :
-        "mailto:?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(message);
-      modal.note.textContent = link ? "O rascunho inclui o link do DANFE. Confira o destinatário antes do envio." :
-        "O ERP não retornou um link. Baixe o DANFE e anexe o arquivo ao rascunho.";
-      if (!link) modal.body.append(button("Baixar DANFE", () => documents("pdf", false, [note.id])));
-      modal.body.append(create("a", "Abrir " + channel, { href: target, target: "_blank", rel: "noopener noreferrer" }));
-    }).catch(error => { modal.note.textContent = error.message; });
+  async function sendWhatsapp(note) {
+    const modal=options.dialog("Enviar DANFE por WhatsApp · "+note.numero);
+    const base="/colaborador/api/atendimento";
+    try {
+      const response=await fetch(base+"/consultar/contacts");
+      if(!response.ok)throw Error("A central não disponibilizou os contatos.");
+      const payload=await response.json();
+      const contacts=(Array.isArray(payload)?payload:payload.rows??payload.data??payload.items??[]).filter(c=>c.id&&(c.serviceId||c.service?.id));
+      if(!contacts.length)throw Error("Nenhum contato com conexão WhatsApp disponível.");
+      const form=create("form"),recipient=create("select",null,{required:true});
+      recipient.add(new Option("Selecione o destinatário",""));
+      contacts.forEach((c,index)=>recipient.add(new Option([c.name,c.number??c.data?.number].filter(Boolean).join(" · "),String(index))));
+      const send=create("button","Enviar PDF",{type:"submit"});
+      form.append(label("Contato na central",recipient),send);modal.body.append(form);
+      form.onsubmit=async event=>{
+        event.preventDefault();if(send.disabled||!recipient.value)return;
+        const c=contacts[Number(recipient.value)];send.disabled=true;
+        let dispatched=false;
+        try {
+          const pdf=await fetch("/colaborador/api/bling/"+endpoint+"/documentos",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({ids:[note.id],formato:"pdf"})});
+          if(!pdf.ok)throw Error("Falha ao preparar o DANFE.");
+          const data=new FormData();data.append("arquivo",await pdf.blob(),"DANFE-"+note.numero+".pdf");data.append("contactId",c.id);data.append("serviceId",c.serviceId||c.service.id);data.append("text","NF-e "+note.numero);
+          dispatched=true;const result=await fetch(base+"/enviar-anexo",{method:"POST",headers:{"X-Portal":"1"},body:data});
+          if(!result.ok)throw Error((await result.json()).erro||"Envio não confirmado.");
+          form.remove();modal.note.textContent="DANFE enviado pela central de WhatsApp.";
+        }catch(error){modal.note.textContent=error.message+(dispatched?" Confira a conversa antes de repetir.":"");send.disabled=dispatched}
+      };
+    }catch(error){modal.note.textContent=error.message}
   }
 
+  function fiscalEvent(note,op,title) {
+    const modal=options.dialog(title+" · "+note.numero);
+    const form=create("form"),text=create("textarea",null,{required:true,minLength:15,maxLength:op==="cancelar"?255:1000,rows:5});
+    const send=create("button","Transmitir à SEFAZ",{type:"submit"});
+    form.append(label(op==="cancelar"?"Justificativa do cancelamento":"Texto completo da correção",text),send);
+    modal.body.append(form);
+    form.onsubmit=async event=>{
+      event.preventDefault();if(send.disabled||!confirm(title+" da NF-e "+note.numero+"? Confirme a transmissão à SEFAZ."))return;
+      send.disabled=true;
+      try{const result=await request(endpoint+"/processar/"+op+"/"+note.id,{method:"POST",body:{texto:text.value.trim(),confirmar:true}});
+        modal.note.textContent="Evento registrado. Protocolo "+result.protocolo;form.remove();load(true);
+      }catch(error){modal.note.textContent=error.message;send.disabled=false}
+    };
+  }
+  async function printSimple(note) {
+    const preview=window.open("","_blank");
+    if(!preview){actionMessage.textContent="Permita a abertura da prévia para imprimir.";return}
+    preview.opener=null;preview.document.body.textContent="Preparando DANFE simplificado…";
+    try {
+      const result=await fetch("/colaborador/api/bling/"+endpoint+"/processar/simplificado/"+note.id,{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:"{}"});
+      if(!result.ok)throw Error((await result.json()).erro||"Documento indisponível.");
+      const url=URL.createObjectURL(await result.blob());preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),300000);
+    }catch(error){preview.close();actionMessage.textContent=error.message}
+  }
   function noteActions(note, trigger) {
     const panel = create("dialog");
     panel.setAttribute("aria-label", "Ações da NF-e " + note.numero);
@@ -314,13 +349,13 @@ export function mountOutgoingNfe(root, options) {
     group("Compartilhar");
     if (note.temChave && can("fiscal.exportar")) {
       add("Enviar por e-mail", () => compose("pdf"));
-      add("Enviar por WhatsApp", () => shareNote(note, "WhatsApp"));
+      add("Enviar por WhatsApp", () => sendWhatsapp(note));
     }
     if(note.temChave && can("fiscal.exportar")) add("Enviar espelho NF",()=>compose("espelho"));
     group("Operações fiscais");
-    unavailable("Cancelar NF-e","Transmissão de eventos fiscais ainda não integrada.");
+    if(note.temChave&&can("fiscal.cancelar")&&[5,6].includes(note.situacao)) add("Cancelar NF-e",()=>fiscalEvent(note,"cancelar","Cancelar NF-e"));
     add("Outras opções de NF-e", () => open(note.id));
-    unavailable("Carta de correção","Transmissão de eventos fiscais ainda não integrada.");
+    if(note.temChave&&can("fiscal.corrigir")&&[5,6].includes(note.situacao)) add("Carta de correção",()=>fiscalEvent(note,"correcao","Carta de correção"));
     if(can("fiscal.incluir")) add("NF-e complementar",()=>derive("NF-e complementar",2));
     if (note.temChave && can("fiscal.exportar")) add("Gerar PDF DANFE", () => documents("pdf", false, [note.id]));
     for (const key of ["contas", "estoque"]) {
@@ -335,7 +370,7 @@ export function mountOutgoingNfe(root, options) {
     if (note.temChave && can("fiscal.exportar")) {
       add("Imprimir DANFE", () => documents("pdf", true, [note.id]));
       add("Imprimir DANFE paisagem",()=>documents("paisagem",true,[note.id]));
-      unavailable("Imprimir DANFE simplificado","O gerador de DANFE simplificado ainda não está integrado.");
+      add("Imprimir DANFE simplificado",()=>printSimple(note));
       add("Exportar XML", () => documents("xml", false, [note.id]));
     }
     if(note.temChave && can("fiscal.exportar")) add("Imprimir etiqueta de destinatário",()=>documents("etiqueta",true,[note.id]));
