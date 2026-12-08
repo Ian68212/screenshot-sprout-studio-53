@@ -21,7 +21,7 @@ export class PhotoError extends Error {
 }
 const expired = () => new PhotoError(503, "A conexão de fotos da empresa com o Bling precisa ser renovada pela administração.");
 
-async function browserExecutable() {
+export async function browserExecutable() {
   const { chromium } = await import("playwright-core");
   const installed = chromium.executablePath();
   const suffix = installed.match(/(?:^|[/\\])(chromium-[^/\\]+[/\\].+)$/)?.[1];
@@ -45,8 +45,21 @@ async function canStart(executablePath) {
       try {
         const { chromium } = await import("playwright-core");
         browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: true, timeout: 8000 });
-        return true;
-      } catch { return false; }
+        return { ok: true };
+      } catch (error) {
+        // Derive a bounded diagnostic from a launch of an empty, temporary profile.
+        const message = String(error.message);
+        const library = message.match(/error while loading shared libraries:\s*(lib[\w.+-]+\.so(?:\.\d+)*)/i)?.[1];
+        let reason = "Não foi possível iniciar o navegador de fotos no servidor.";
+        if (library) reason = "O servidor precisa da biblioteca " + library + " para iniciar o navegador de fotos.";
+        else if (/no usable sandbox|failed to move to new namespace|namespace sandbox|without --no-sandbox|zygote_host_impl_linux|operation not permitted/i.test(message))
+          reason = "A hospedagem impede a inicialização do navegador de fotos com o isolamento do sistema.";
+        else if (/GLIBC[\w.]+.{0,16}not found/.test(message))
+          reason = "A versão das bibliotecas do sistema da hospedagem é incompatível com o navegador de fotos.";
+        else if (/spawn.*EACCES|spawn.*EPERM|permission denied/i.test(message))
+          reason = "O serviço do portal está sem permissão de execução para o navegador de fotos.";
+        return { ok: false, reason };
+      }
       finally { if (browser) await browser.close().catch(() => {}); }
     })();
   }
@@ -63,8 +76,9 @@ export async function photoSetupStatus({ testar = false } = {}) {
       authorized = marker.empresa === company;
     }
   } catch { /* A fresh installation has no authorized profile. */ }
-  const running = executable && (testar || authorized) ? await canStart(executable) : false;
-  return { navegador: Boolean(executable), execucao: running, perfil: authorized, disponivel: running && authorized };
+  const result = executable && (testar || authorized) ? await canStart(executable) : { ok: false };
+  return { navegador: Boolean(executable), execucao: result.ok, motivo: result.reason,
+    perfil: authorized, disponivel: result.ok && authorized };
 }
 
 export async function openPhotoBrowser(headless) {

@@ -528,7 +528,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
      Object.assign(entry, geProduction(view));
      return;
    }
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-foto-servidor-2") : products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-foto-servidor-3") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-tags-20261203")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=editor-itens-7");
    if (geCustomView !== entry || !view.isConnected) return;

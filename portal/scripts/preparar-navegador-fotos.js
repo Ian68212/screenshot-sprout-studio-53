@@ -30,3 +30,18 @@ if (process.platform === "linux" && process.env.BLING_FOTOS_INSTALAR_CHROMIUM ==
     console.warn("[fotos-os] O navegador precisa ser disponibilizado no ambiente de execução.");
   }
 }
+if (process.platform === "linux" && process.env.BLING_FOTOS_INSTALAR_CHROMIUM === "1") {
+  try {
+    const { browserExecutable, photoSetupStatus } = await import("../src/bling-photo-browser.js");
+    const executable = await browserExecutable();
+    if (executable) {
+      const status = await photoSetupStatus({ testar: true });
+      console.log("[fotos-os]", status.execucao ? "Navegador iniciado com isolamento." : status.motivo);
+      if (!status.execucao) {
+        const links = spawnSync("ldd", [executable], { encoding: "utf8", timeout: 4000 });
+        const missing = [...(links.stdout || "").matchAll(/(lib[\w.+-]+\.so(?:\.\d+)*)\s*=>\s*not found/g)].map(m => m[1]);
+        if (missing.length) console.log("[fotos-os] Bibliotecas ausentes:", [...new Set(missing)].join(", "));
+      }
+    }
+  } catch { console.warn("[fotos-os] Consulte o diagnóstico do navegador no portal."); }
+}
