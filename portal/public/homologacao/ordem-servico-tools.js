@@ -239,7 +239,7 @@ export async function orderComplements(ui, parent, data, request, editable) {
       return;
     }
     if (!mount.isConnected) return;
-    note.textContent = "";
+    note.textContent = "Os arquivos desta seção ficam armazenados no portal da Rodrinox.";
     if (messages.length) {
       const feedback = element("ul", undefined, mount);
       feedback.setAttribute("role", "status");
@@ -284,7 +284,7 @@ export async function orderComplements(ui, parent, data, request, editable) {
           body.append("arquivo", file);
           try {
             const result = await request(paths + "/anexos", { method: "POST", body });
-            messages.push(file.name + (result.repetido ? " · já anexado" : " · anexado"));
+            messages.push(file.name + (result.repetido ? " · já salvo na Rodrinox" : " · salvo na Rodrinox"));
           } catch (error) { messages.push(file.name + " · " + error.message); }
         }
         await load(messages);

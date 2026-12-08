@@ -1,7 +1,7 @@
 export { openOrderContact } from "./ordem-servico-contato.js?v=1";
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";
-import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=3";
+import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=anexos-rodrinox-1";
 import { importOrderHistory } from "./ordem-servico-historico.js?v=1";
 import { applyOrderAction, showOrderActions } from "./ordem-servico-acoes.js?v=1";
 import { detailFilters, hasLocalFilters, listAllServiceOrders, matchServiceOrders, serviceListParams, serviceListTotals } from "./ordem-servico-lista.js?v=1";
