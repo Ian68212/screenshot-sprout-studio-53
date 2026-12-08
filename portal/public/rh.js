@@ -804,7 +804,7 @@
      else if(temJust){situacao="Justificado";}
      else if(!temHora&&(falta>0||carga>0)){situacao="Ausência";cor="#ffb0b7";fundo="#70232e";}
      else if(dia===agora&&temHora){situacao="Em andamento";cor="#a1d3ff";fundo="#164b83";}
-     else if(temHora&&!incompleto&&falta===0){situacao="Regular";cor="#8ce9ac";fundo="#145b38";}
+     else if(temHora&&!incompleto){situacao="Regular";cor="#8ce9ac";fundo="#145b38";}
      else if(temHora){situacao="Ajuste pendente";cor="#ffd16b";fundo="#614a16";}
      else if(carga===0&&falta===0){situacao="Sem jornada";}
      row.style.backgroundColor=fundo?fundo+"35":"";
