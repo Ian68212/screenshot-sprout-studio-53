@@ -782,9 +782,33 @@
        suprimirClique=false;
      },true);
    }
+   // Use official daily workload and absence calculations; never infer a workday from weekday alone.
+   const detalhesDia=await api("/ponto/folha?"+new URLSearchParams({visao:"equipe",funcionario:params.get("funcionario"),inicio:params.get("inicio"),fim:params.get("fim")})).catch(()=>null);
+   if(!grade.isConnected)return;
+   const agora=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+   const diarios=new Map((detalhesDia?.calculosDiarios||[]).map(d=>[d.data,d.valores]));
+   const duracao=v=>{const m=/^(\d+):([0-5]\d)$/.exec(String(v??"").trim());return m?Number(m[1])*60+Number(m[2]):null;};
+   const ehHora=v=>/^\d{2}:\d{2}(:\d{2})?$/.test(String(v??"").trim());
+   grade.tHead.rows[0].insertCell().textContent="Situação";
    for(let n=Date.parse(params.get("inicio"));n<=Date.parse(params.get("fim"));n+=86400000){
      const dia=new Date(n).toISOString().slice(0,10),row=grade.tBodies[0].insertRow();
      row.insertCell().textContent=date(dia);
+     const valores=keys.slice(1).map(k=>String(linhas.get(dia)?.[k]??"").trim());
+     const temHora=valores.some(ehHora),temJust=valores.some(v=>v&&!ehHora(v));
+     const incompleto=Array.from({length:5},(_,i)=>ehHora(valores[i*2])!==ehHora(valores[i*2+1])).some(Boolean);
+     const diaCalc=diarios.get(dia)||[];
+     const carga=duracao(diaCalc.find(t=>String(t.nome).trim().toLowerCase()==="carga")?.valor);
+     const falta=duracao(diaCalc.find(t=>String(t.nome).trim().toLowerCase()==="faltas")?.valor);
+     let situacao="Dados pendentes",cor="#a9bacb",fundo="";
+     if(dia>agora){situacao="Futuro";}
+     else if(temJust){situacao="Justificado";}
+     else if(!temHora&&(falta>0||carga>0)){situacao="Ausência";cor="#ffb0b7";fundo="#70232e";}
+     else if(dia===agora&&temHora){situacao="Em andamento";cor="#a1d3ff";fundo="#164b83";}
+     else if(temHora&&!incompleto&&falta===0){situacao="Regular";cor="#8ce9ac";fundo="#145b38";}
+     else if(temHora){situacao="Ajuste pendente";cor="#ffd16b";fundo="#614a16";}
+     else if(carga===0&&falta===0){situacao="Sem jornada";}
+     row.style.backgroundColor=fundo?fundo+"35":"";
+     row.style.color=cor;
      for(const k of keys.slice(1)){
        const cell=row.insertCell(),valor=String(linhas.get(dia)?.[k]??"").trim(),manual=folha.editaveis?.includes(dia+"/"+k);
        if(valor && !/^\d{2}:\d{2}(:\d{2})?$/.test(valor)){
@@ -812,6 +836,8 @@
        else button.dataset.destino=dia+"/"+k;
        button.onclick=()=>abrirCelula(dia,k,valor,manual);cell.append(button);
      }
+     const statusCell=row.insertCell();const statusTag=document.createElement("span");statusTag.textContent=situacao;statusTag.style.cssText="display:inline-block;padding:5px 8px;border-radius:5px;white-space:nowrap;font-weight:600;color:"+cor+";background:"+(fundo||"#24394e");statusCell.append(statusTag);
+     if(fundo)for(const btn of row.querySelectorAll(".rh-slot")){btn.style.backgroundColor=fundo;btn.style.color=cor;}
    }
    msg(data.acoes.editar?"Arraste um horário até uma célula livre para remanejar. Clique no horário para ver as opções ou em + para incluir.":"Consulta das marcações do período.");
    return;
