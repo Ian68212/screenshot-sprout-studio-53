@@ -658,6 +658,7 @@
      const form=d.querySelector("form"),a=form.elements.acao,dest=form.elements.destino,h=form.elements.hora;
      d.querySelector("[data-atual]").textContent=valor?(manual?"Marcação manual · ":"Horário protegido · ")+valor:"Marcação em branco";
      if(podeEditar)a.add(new Option(valor?"Alterar horário manual":"Incluir horário","editar"));
+     if(manual&&horario)a.add(new Option("Excluir horário manual","excluir"));
      if(horario){
        for(const col of keys.slice(1))if(col!==k&&!String(linhas.get(dia)?.[col]??"").trim())dest.add(new Option(titulo(col)+" · "+date(dia),dia+"/"+col));
        for(const offset of [-1,1]){
@@ -693,14 +694,15 @@
        }catch{form.querySelector("[role=status]").textContent="Não foi possível consultar os protocolos.";}
      };
      const update=()=>{
-       const editar=a.value==="editar", justificar=justificando();
+       const editar=a.value==="editar", justificar=justificando(), excluir=a.value==="excluir";
+       campoPedido.hidden=excluir;
        d.querySelector("[data-hour]").hidden=!editar;
        d.querySelector("[data-target]").hidden=a.value!=="mover";
-       pedido.required=existente;
+       pedido.required=existente&&!excluir;
        if(!pedido.options.length)opcoesPedido();
        form.elements.motivo.closest("label").hidden=existente;form.elements.motivo.required=!existente;
        h.required=editar;confirmar.hidden=!justificar;aceite.required=justificar;aceite.checked=false;
-       form.querySelector("[type=submit]").textContent=existente?"Vincular protocolo":justificar?"Aplicar justificativa":"Confirmar ajuste";
+       form.querySelector("[type=submit]").textContent=excluir?"Confirmar exclusão":existente?"Vincular protocolo":justificar?"Aplicar justificativa":"Confirmar ajuste";
      };
      h.value=manual?valor.slice(0,5):"";a.onchange=update;update();
      area.append(d);d.addEventListener("close",()=>d.remove());d.querySelector("[data-close]").onclick=()=>d.close();
@@ -718,6 +720,10 @@
            await api("/ponto/justificativa",{funcionario:payload.funcionario,data:dia,grupo,justificativa:a.value.slice(5),pedido:!campoPedido.hidden && pedido.value?Number(pedido.value):null,motivo:payload.motivo,confirmado:aceite.checked,chave});
            d.close();await el("read").onclick();msg("Justificativa enviada à Secullum. Confira o par na grade atualizada.");
            return;
+         }
+         if(a.value==="excluir"){
+           const r=await api("/ponto/manual/excluir",{funcionario:payload.funcionario,data:dia,coluna:k,anterior:valor,motivo:payload.motivo,chave,confirmado:true});
+           d.close();await el("read").onclick();msg(r.ok?"Horário manual excluído na Secullum.":"Exclusão não confirmada. Confira a grade.");return;
          }
          const r=await api(mover?"/ponto/remanejar":"/ponto/manual",mover?{...payload,dia,diaDestino,destino}:{...payload,data:dia,hora:h.value});
          d.close();await el("read").onclick();msg(r.ok?"Alteração confirmada na Secullum.":"Confira a sincronização antes de repetir.");
