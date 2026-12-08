@@ -1,4 +1,4 @@
-import { fontesMarcacoes, moverMarcacao, excluirAfastamentoSecullum, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
+import { excluirBatidaManualSecullum, fontesMarcacoes, moverMarcacao, excluirAfastamentoSecullum, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, incluirBatidaManualSecullum, incluirJustificativaSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, salvarAfastamentoSecullum } from "./secullum-client.js";
 import { moduleLevel } from "./module-access.js";
 import { relatorioOficial, somarDuracoes } from "./rh-ponto-relatorio.js";
 import {moduleActions,requireAction} from "./module-actions.js";
@@ -598,7 +598,7 @@ async function protocolosHorarios(sid,inicio,fim){
  const recentes=new Map();
  registros.sort((a,b)=>new Date(a.criado_em)-new Date(b.criado_em)||a.chave.localeCompare(b.chave));
  for(const r of registros)recentes.set(r.dia+"/"+r.coluna,r);
- return [...recentes.values()].filter(r=>r.id).map(({dia,coluna,codigo,id})=>({dia,coluna,codigo,id}));
+ return [...recentes.values()].filter(r=>r.id && r.codigo).map(({dia,coluna,codigo,id})=>({dia,coluna,codigo,id}));
 }
 router.get("/ponto/justificativas", exigirEquipe, wrap(async(req,res)=>res.json({justificativas:await listarJustificativasSecullum()})));
 router.post("/ponto/justificativa", exigirEquipe, requireAction("rh.gerenciar","editar"), limiteEscrita, wrap(async(req,res)=>{
@@ -736,6 +736,31 @@ router.post("/ponto/manual", exigirEquipe, requireAction("rh.gerenciar","editar"
  res.json({ok:confirmado,estado:confirmado?"confirmado":"verificar"});
 }));
 
+
+
+router.post("/ponto/manual/excluir",exigirEquipe,requireAction("rh.gerenciar","excluir"),limiteEscrita,wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario),chave=chaveOperacao(req.body.chave);
+ const {data,coluna,anterior}=req.body,motivo=limpar(req.body.motivo);
+ if(!dataRhValida(data)||!colunasPonto.includes(coluna)||!motivo||motivo.length>150||req.body.confirmado!==true)throw new ErroRh(400,"Confira os dados e confirme a exclusão.");
+ const f=(await listarFuncionariosSecullum()).find(f=>Number(f.Id)===sid);
+ if(!f)throw new ErroRh(404,"Funcionário não localizado.");
+ const ler=async()=>(await listarBatidasSecullum(data,data)).filter(b=>Number(b.FuncionarioId)===sid);
+ const rows=await ler(),row=rows[0],hora=horarioPonto(row?.[coluna]);
+ if(rows.length!==1||!/^\d{2}:\d{2}(:\d{2})?$/.test(hora)||hora!==horarioPonto(anterior)||!(await manuaisConfirmadas(f,data,data,rows)).includes(data+"/"+coluna))throw new ErroRh(409,"Marcação protegida ou alterada. Consulte novamente.");
+ await q("CREATE TABLE IF NOT EXISTS rp_rh_ponto_ajustes (chave CHAR(36) PRIMARY KEY, autor_id INT NOT NULL, secullum_id INT NOT NULL, dia DATE NOT NULL, coluna VARCHAR(15) NOT NULL, anterior VARCHAR(40), hora CHAR(5) NOT NULL, motivo VARCHAR(150) NOT NULL, estado VARCHAR(24) NOT NULL, criado_em DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ try{await q("INSERT INTO rp_rh_ponto_ajustes (chave,autor_id,secullum_id,dia,coluna,anterior,hora,motivo,estado) VALUES (?,?,?,?,?,?,?,?,'pendente')",[chave,req.usuario.id,sid,data,coluna,hora,"","Exclusão: "+motivo.slice(0,141)]);}catch(e){if(e.code==="ER_DUP_ENTRY")throw new ErroRh(409,"Operação já registrada.");throw e;}
+ let ok=false;
+ try{
+ await excluirBatidaManualSecullum(f,data,coluna,motivo);
+ const depois=await ler();
+ ok=depois.length<=1&&!horarioPonto(depois[0]?.[coluna]);
+ if(ok)await transaction(async exec=>{
+ await exec("UPDATE rp_rh_ponto_ajustes SET estado='confirmado' WHERE chave=?",[chave]);
+ await auditar(req.usuario.id,"rh_excluiu_horario_manual",sid+":"+data+":"+coluna+":"+hora,req.ip,exec);
+ });
+ }finally{if(!ok)await q("UPDATE rp_rh_ponto_ajustes SET estado='verificar' WHERE chave=?",[chave]);}
+ res.json({ok});
+}));
 
 router.post("/ponto/remanejar",exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
  const sid=identificador(req.body.funcionario),chave=chaveOperacao(req.body.chave);
