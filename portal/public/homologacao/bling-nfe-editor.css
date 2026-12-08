@@ -1,0 +1,34 @@
+.ge-nfe-editor .rx-invoice-item {
+  border: 1px solid #cad6df;
+  border-radius: .45rem;
+  background: white;
+  min-width: 0;
+}
+.ge-nfe-editor .rx-invoice-item > summary {
+  display: grid;
+  grid-template-columns: minmax(12rem, 2fr) minmax(8rem, 1fr) repeat(2, minmax(7rem, auto)) auto;
+  gap: .8rem;
+  align-items: center;
+  padding: .8rem 1rem;
+  color: #183851;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ge-nfe-editor .rx-invoice-item > summary > :last-child {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.ge-nfe-editor .rx-invoice-item[open] > summary {
+  border-bottom: 1px solid #cad6df;
+  background: #eef4f7;
+}
+.ge-nfe-editor .rx-fiscal-alert:not([hidden]) {
+  padding: .75rem 1rem;
+  background: #fff5df;
+  border-inline-start: .25rem solid #b57717;
+  color: #653e0a;
+}
+@media (max-width: 850px) {
+  .ge-nfe-editor .rx-invoice-item > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .ge-nfe-editor .rx-invoice-item > summary > :first-child { grid-column: 1 / -1; }
+}

@@ -104,8 +104,8 @@ function interstateWarning(origin, destination, cfop, description, index) {
 
 function showSourceSections(form, source) {
   const sections = [
-    ["Documento referenciado", source.documentosReferenciados], ["Compra governamental", source.compraGovernamental],
-    ["Cálculo de imposto", source.totais ?? source.impostos], ["Retenções", source.retencoes],
+    ["Documento referenciado", source.documentosReferenciados ?? source.documentoReferenciado], ["Compra governamental", source.compraGovernamental],
+    ["Cálculo de imposto", source.totais ?? source.impostos ?? source.itens?.filter(item => item.impostos).map(item => ({ produto: item.descricao, ...item.impostos }))], ["Retenções", source.retencoes],
     ["Transportador e volumes", source.transporte], ["Pagamento", source.parcelas],
     ["Pessoas autorizadas a acessar o XML", source.pessoasAutorizadas ?? source.autorizadosXML],
     ["Intermediador", source.intermediador], ["Informações adicionais", source.informacoesComplementares ?? source.observacoes]
@@ -149,6 +149,8 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     }));
   const warning = node("section");
   warning.setAttribute("role", "alert");
+  const styles = node("link", "", { rel: "stylesheet", href: new URL("./bling-nfe-editor.css", import.meta.url).href });
+  modal.dialog.append(styles);
   warning.hidden = true;
   warning.style.cssText = "border-left:4px solid #b57912;background:#fff4d4;color:#563e16;padding:14px 18px;white-space:pre-line";
   form.append(warning, intro);
@@ -210,8 +212,10 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
 
   const items = group(form, "Itens da nota", "ge-nfe-form-stack");
   const itemRows = new Map();
-  const originCodes = new WeakMap();
+
   const fiscalReview = node("aside");
+  fiscalReview.className = "rx-fiscal-alert";
+  fiscalReview.hidden = true;
   fiscalReview.setAttribute("role", "status");
   form.insertBefore(fiscalReview, intro);
   function reviewCodes() {
@@ -220,48 +224,111 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     const ufIndex = /^\d{44}$/.test(key) ? issuerStates.indexOf(key.slice(0, 2)) : -1;
     const origin = source.emitente?.endereco?.uf ?? (ufIndex >= 0 ? issuerStates[ufIndex + 1] : "");
     const destination = addressFields.uf.value.trim().toUpperCase();
-    const notes = Array.from(itemRows.values(), (item, index) => interstateWarning(origin, destination, originCodes.get(item), item.descricao.value, index + 1)).filter(Boolean);
+    const notes = Array.from(itemRows.values(), (item, index) => interstateWarning(origin, destination, item.cfop.value, item.descricao.value, index + 1)).filter(Boolean);
     fiscalReview.replaceChildren();
     if (notes.length) fiscalReview.append(node("strong", "Atenção · Confira a natureza de operação"), ...notes.map(message => node("p", message)));
     fiscalReview.hidden = !notes.length;
   }
   const installments = new Map();
   const itemTotal = node("strong");
-  const charges = group(form, "Frete, valores e pagamento");
+  const charges = group(form, "Frete e valores");
   const chargeFields = fields(charges, [
     ["fretePorConta", "Modalidade do frete", freightModes], ["frete", "Frete (R$)", decimal],
     ["seguro", "Seguro (R$)", decimal], ["despesas", "Outras despesas (R$)", decimal], ["desconto", "Desconto (R$)", decimal],
+  ]);
+  const carrier = group(form, "Transportadora e veículo");
+  const carrierFields = fields(carrier, [
+    ["nome", "Nome da transportadora", { maxLength: 120 }], ["numeroDocumento", "CPF ou CNPJ", { maxLength: 18 }],
+    ["ie", "Inscrição estadual", { maxLength: 25 }], ["endereco", "Endereço", { maxLength: 120 }],
+    ["municipio", "Município", { maxLength: 70 }], ["uf", "UF da transportadora", { maxLength: 2 }],
+    ["placa", "Placa do veículo", { maxLength: 8 }], ["ufVeiculo", "UF do veículo", { maxLength: 2 }],
+    ["marcaVeiculo", "Marca do veículo", { maxLength: 60 }]
+  ]);
+  const volumes = group(form, "Dados do volume");
+  const volumeFields = fields(volumes, [
+    ["quantidade", "Quantidade de volumes", { inputMode: "numeric", maxLength: 9 }],
+    ["pesoBruto", "Peso bruto (kg)", decimal], ["pesoLiquido", "Peso líquido (kg)", decimal],
+    ["numero", "Numeração do volume", { maxLength: 60 }], ["especie", "Espécie", [["", "Selecione"], ["1","Outro"], ["2","Volume"], ["3","Unidade"], ["4","Caixa"], ["5","Pacote"], ["6","Envelope"], ["7","Pallet"], ["8","Saco"]]]
   ]);
   const payment = node("div", "", { className: "ge-nfe-span ge-nfe-form-stack" });
   const paymentRows = node("div", "", { className: "ge-nfe-form-stack" });
   const paymentsStatus = node("p");
   paymentsStatus.setAttribute("role", "status");
-  let paymentOptions;
-  const addInstallment = button("Adicionar parcela", async () => {
-    if (installments.size >= 36) return;
-    addInstallment.disabled = true;
-    try {
-      paymentOptions ??= (await request(endpoint + "/referencias/formas")).data;
-      if (!modal.dialog.open) return;
-      if (!paymentOptions.length) { paymentsStatus.textContent = "Nenhuma forma de pagamento disponível."; return; }
-      const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item" });
-      const fieldsForRow = fields(row, [
-        ["data", "Vencimento", { ...req, type: "date" }],
-        ["valor", "Valor (R$)", { ...decimal, ...req }],
-        ["formaPagamento", "Forma de pagamento", [["", "Selecione"], ...paymentOptions.map(item => [item.id, item.nome])]],
-      ]);
-      fieldsForRow.formaPagamento.required = true;
-      row.append(button("Remover parcela", () => { installments.delete(row); row.remove(); }));
-      installments.set(row, fieldsForRow);
-      paymentRows.append(row);
-      hasEdits = true;
-      paymentsStatus.textContent = "";
-    } catch (error) { paymentsStatus.textContent = error.message; }
-    finally { addInstallment.disabled = false; }
+  let paymentOptions = [];
+  function addPaymentRow(initial = {}) {
+    const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item" });
+    const method = initial.formaPagamento ?? {};
+    const choices = [["", "Selecione"], ...paymentOptions.map(item => [String(item.id), item.nome])];
+    if (method.id && !choices.some(([id]) => id === String(method.id))) {
+      choices.push([String(method.id), method.descricao || method.nome || "Forma de pagamento " + method.id]);
+    }
+    const controls = fields(row, [
+      ["data", "Vencimento", { ...req, type: "date" }], ["valor", "Valor (R$)", { ...decimal, ...req }],
+      ["formaPagamento", "Forma de pagamento", choices], ["observacoes", "Observações da parcela", { maxLength: 500 }]
+    ]);
+    controls.formaPagamento.required = true;
+    fill(controls, { ...initial, formaPagamento: method.id });
+    row.append(button("Remover parcela", () => { installments.delete(row); row.remove(); hasEdits = true; }));
+    installments.set(row, controls);
+    paymentRows.append(row);
+    return controls;
+  }
+  const addInstallment = button("Adicionar parcela", () => {
+    if (installments.size < 36) { addPaymentRow().data.focus(); hasEdits = true; }
   });
-  payment.append(paymentRows, addInstallment, paymentsStatus);
-  charges.append(payment);
+  const schedule = node("details");
+  schedule.append(node("summary", "Gerar parcelas"));
+  const plan = node("div", "", { className: "ge-nfe-form-grid" });
+  const terms = fields(plan, [
+    ["dias", "Vencimentos em dias", { placeholder: "30, 60, 90" }],
+    ["montante", "Total a parcelar (R$)", decimal],
+    ["forma", "Forma de pagamento", [["", "Selecione"]]]
+  ]);
+  schedule.append(plan, button("Gerar parcelas", () => {
+    const days = terms.dias.value.split(",").map(day => day.trim());
+    const base = headerFields.data.value;
+    const amount = Math.round(displayDecimal(terms.montante) * 100);
+    if (!base || !terms.forma.value || !/^\d{1,9}([.,]\d{1,2})?$/.test(terms.montante.value.trim()) ||
+        days.length > 36 || days.some(day => !/^\d{1,3}$/.test(day)) || amount < days.length) {
+      paymentsStatus.textContent = "Confira a data de saída, a forma, o total e os prazos em dias separados por vírgula.";
+      return;
+    }
+    if (installments.size && !confirm("Substituir as parcelas atuais?")) return;
+    paymentRows.replaceChildren();
+    installments.clear();
+    days.forEach((day, index) => {
+      const date = new Date(base + "T12:00:00Z");
+      date.setUTCDate(date.getUTCDate() + Number(day));
+      const cents = Math.floor(amount / days.length) + (index < amount % days.length ? 1 : 0);
+      addPaymentRow({ data: date.toISOString().slice(0, 10), valor: (cents / 100).toFixed(2), formaPagamento: { id: terms.forma.value } });
+    });
+    paymentsStatus.textContent = "";
+    hasEdits = true;
+  }));
+  async function loadMethods() {
+    try {
+      paymentOptions = (await request(endpoint + "/referencias/formas")).data;
+      if (!modal.dialog.open) return;
+      for (const select of [terms.forma, ...Array.from(installments.values(), row => row.formaPagamento)]) {
+        for (const method of paymentOptions) {
+          const option = Array.from(select.options).find(entry => entry.value === String(method.id));
+          if (option) option.textContent = method.nome;
+          else select.add(new Option(method.nome, method.id));
+        }
+      }
+      paymentsStatus.textContent = "";
+    } catch (error) {
+      paymentsStatus.replaceChildren(node("span", error.message), button("Recarregar formas", loadMethods));
+    }
+  }
+  payment.append(paymentRows, addInstallment, schedule, paymentsStatus);
+  group(form, "Pagamento", "ge-nfe-form-stack").append(payment);
 
+  const intermediary = group(form, "Intermediador");
+  const intermediaryFields = fields(intermediary, [
+    ["cnpj", "CNPJ do intermediador", { maxLength: 18 }],
+    ["nomeUsuario", "Identificação do usuário no intermediador", { maxLength: 60 }]
+  ]);
   const additional = group(form, "Documentos e observações");
   const otherFields = fields(additional, [
     ["chaves", "Chaves de NF-e referenciadas", { tag: "textarea", rows: 2, maxLength: 3000, placeholder: "Uma chave de 44 dígitos por linha" }],
@@ -281,16 +348,30 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   const displayDecimal = field => Number(field.value.replace(",", ".")) || 0;
   function updateTotal() {
     let cents = 0;
-    for (const item of itemRows.values()) cents += Math.round(displayDecimal(item.quantidade) * displayDecimal(item.valor) * 100);
+    for (const [card, item] of itemRows) {
+      const line = Math.round(displayDecimal(item.quantidade) * displayDecimal(item.valor) * 100);
+      cents += line;
+      const summary = card.querySelector("summary");
+      summary.replaceChildren();
+      const name = node("strong", item.descricao.value || "Novo item");
+      const meta = node("span", [item.codigo.value, item.classificacaoFiscal.value && "NCM " + item.classificacaoFiscal.value].filter(Boolean).join(" · "));
+      const price = node("span", (item.quantidade.value || "0") + " " + item.unidade.value + " × " + currency.format(displayDecimal(item.valor)));
+      summary.append(name, meta, price, node("strong", currency.format(line / 100)), node("span", card.open ? "Recolher" : "Editar"));
+    }
     reviewCodes();
     itemTotal.textContent = "Subtotal dos itens · " + currency.format(cents / 100);
   }
-  function addItem() {
+  function addItem(expanded = true) {
     if (itemRows.size >= 100) return;
+    const card = node("details", "", { className: "rx-invoice-item", open: expanded });
+    const summary = node("summary");
     const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item ge-nfe-product-row" });
+    card.append(summary, row);
+    card.ontoggle = () => { if (summary.lastElementChild) summary.lastElementChild.textContent = card.open ? "Recolher" : "Editar"; };
+    row.addEventListener("invalid", () => { card.open = true; }, true);
     picker(row, "Localizar produto no ERP", "produtos", request, item => {
-      originCodes.delete(itemFields);
-      fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "" });
+      itemFields.cfop.value = "";
+      fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "", gtin: "", cest: "", pesoBruto: "", pesoLiquido: "", numeroPedidoCompra: "", informacoesAdicionais: "" });
       fill(itemFields, item);
       updateTotal();
       hasEdits = true;
@@ -299,18 +380,38 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       ["descricao", "Produto ou serviço", { ...req, maxLength: 120 }],
       ["codigo", "Código", { ...req, maxLength: 60 }], ["unidade", "Unidade", { ...req, maxLength: 10 }],
       ["quantidade", "Quantidade", { ...decimal, ...req, value: "1" }], ["valor", "Valor unitário (R$)", { ...decimal, ...req }],
+      ["cfop", "CFOP", { maxLength: 5, placeholder: "Da natureza", pattern: "[1-7][.]?[0-9]{3}" }],
       ["classificacaoFiscal", "NCM", { maxLength: 10, inputMode: "numeric" }],
+      ["gtin", "GTIN", { maxLength: 14 }], ["cest", "CEST", { maxLength: 10 }],
+      ["numeroPedidoCompra", "Pedido de compra do item", { maxLength: 15 }],
+      ["pesoBruto", "Peso bruto do item (kg)", decimal], ["pesoLiquido", "Peso líquido do item (kg)", decimal],
       ["tipo", "Tipo do item", [["P", "Produto"], ["S", "Serviço"]]],
       ["origem", "Código de origem", [["", "Selecione"], ...Array.from({ length: 9 }, (_, number) => [String(number), number === 0 ? "0 · Nacional" : String(number)])]],
       ["informacoesAdicionais", "Informações do item", { tag: "textarea", rows: 1, maxLength: 500 }],
     ]);
-    row.append(button("Remover item", () => { itemRows.delete(row); row.remove(); updateTotal(); hasEdits = true; }));
-    itemRows.set(row, itemFields);
-    items.insertBefore(row, addItemButton);
+    row.append(button("Remover item", () => { itemRows.delete(card); card.remove(); updateTotal(); hasEdits = true; }));
+    itemRows.set(card, itemFields);
+    items.insertBefore(card, addItemButton);
+    return card;
   }
-  const addItemButton = button("Adicionar item", () => { addItem(); updateTotal(); hasEdits = true; });
+  const addItemButton = button("Adicionar item (Alt+Z)", () => {
+    const card = addItem();
+    if (card) { updateTotal(); hasEdits = true; card.querySelector("input").focus(); }
+  });
+  modal.dialog.addEventListener("keydown", event => {
+    if (!busy && event.altKey && !event.ctrlKey && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      addItemButton.click();
+    }
+  });
   items.append(addItemButton);
   if (source) {
+    if ((source.itens?.length ?? 0) > 100 || (!purpose && !entrada && (source.parcelas?.length ?? 0) > 36)) {
+      form.remove();
+      save.remove();
+      modal.note.textContent = "Esta nota excede o limite de 100 itens ou 36 parcelas do editor.";
+      return;
+    }
     headerFields.finalidade.value = String(purpose ?? source.finalidade ?? 1);
     const recipient = source.contato ?? {};
     contactId = recipient.id;
@@ -322,26 +423,46 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
         for (const [key, field] of Object.entries(contactFields)) {
           if (!field.value && detail[key] != null) field.value = String(detail[key]);
         }
+        for (const [key, field] of Object.entries(addressFields)) {
+          if (!field.value && detail.endereco?.[key] != null) field.value = String(detail.endereco[key]);
+        }
         syncRecipient();
+        reviewCodes();
       }).catch(() => {});
     }
-    fill(addressFields, recipient.endereco ?? {});
+    fill(addressFields, recipient.endereco?.geral ?? recipient.endereco ?? {});
     syncRecipient();
-    fill(chargeFields, {...source, ...source.transporte});
-    fill(otherFields, {observacoes:source.observacoes, chaves:purpose ? source.chaveAcesso : ""});
+    fill(chargeFields, { ...source, frete: source.valorFrete ?? source.frete, ...source.transporte });
+    const transport = source.transporte ?? {};
+    const shipper = transport.transportador ?? {};
+    fill(carrierFields, { ...shipper, ...shipper.endereco, placa: transport.veiculo?.placa,
+      ufVeiculo: transport.veiculo?.uf, marcaVeiculo: transport.veiculo?.marca });
+    fill(volumeFields, transport.volume ?? {});
+    fill(intermediaryFields, source.intermediador ?? {});
+    const references = source.documentosReferenciados ?? (source.documentoReferenciado ? [source.documentoReferenciado] : []);
+    fill(otherFields, { observacoes: source.observacoes, chaves: purpose ? source.chaveAcesso : references.map(doc => doc.chaveAcesso).filter(Boolean).join("\n") });
     if (!purpose && !entrada && source.naturezaOperacao?.id) {
       natureId = source.naturezaOperacao.id;
       nature.value = source.naturezaOperacao.descricao || source.naturezaOperacao.nome || String(natureId);
+      if (nature.value === String(natureId)) {
+        const original = String(natureId);
+        request(endpoint + "/referencias/naturezas/" + original).then(detail => {
+          if (modal.dialog.open && String(natureId) === original && detail.nome) nature.value = detail.nome;
+        }).catch(() => {});
+      }
     }
     for (const item of source.itens ?? []) {
-      addItem();
+      addItem(false);
       const clonedItem = Array.from(itemRows.values()).at(-1);
-      originCodes.set(clonedItem, item.cfop ?? item.tributacao?.cfop);
-      fill(clonedItem, item);
+      fill(clonedItem, { ...item, cfop: purpose || entrada ? "" : item.cfop ?? item.tributacao?.cfop });
     }
     showSourceSections(form, source);
     hasEdits = true;
   }
+  if (source && !purpose && !entrada) {
+    for (const installment of source.parcelas ?? []) addPaymentRow(installment);
+  }
+  loadMethods();
   if (!itemRows.size) addItem();
   updateTotal();
   form.oninput = () => { hasEdits = true; updateTotal(); };
@@ -352,7 +473,13 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   request("fiscal/saidas/canais").then(({ data }) => {
     if (!modal.dialog.open) return;
     for (const item of data) headerFields.loja.add(new Option(item.descricao, item.id));
-    if (source?.loja?.id && !headerFields.loja.value) headerFields.loja.value = String(source.loja.id);
+    if (source?.loja?.id && !headerFields.loja.value) {
+      const id = String(source.loja.id);
+      if (!Array.from(headerFields.loja.options).some(option => option.value === id)) {
+        headerFields.loja.add(new Option(source.loja.nome || "Loja " + id, id));
+      }
+      headerFields.loja.value = id;
+    }
   }).catch(error => { if (modal.dialog.open) modal.note.textContent = error.message; });
 
   form.onsubmit = async event => {
@@ -363,6 +490,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       return;
     }
     const body = {
+      transportadora: values(carrierFields), volume: values(volumeFields), intermediador: values(intermediaryFields),
       entrada, ...values(headerFields), ...values(chargeFields), ...values(otherFields), natureza: natureId,
       contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
       itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,

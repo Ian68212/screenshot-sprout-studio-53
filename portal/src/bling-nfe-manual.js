@@ -50,10 +50,61 @@ function normalizeItem(input) {
   const origem = options(Number(input?.origem === "" ? NaN : input?.origem ?? NaN), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
   if (!codigo || !descricao || !unidade || !tipo || quantidade === null || valor === null ||
     (tipo === "P" && (!/^\d{8}$/.test(classificacaoFiscal) || origem === null))) return null;
-  return { codigo, descricao, unidade, quantidade, valor, tipo,
+  const cfop = String(input.cfop ?? "").trim().replace(".", "");
+  if (cfop && !/^[1-7]\d{3}$/.test(cfop)) return null;
+  const gtin = value(input.gtin, 14), cest = digits(input.cest);
+  if ((input.gtin && gtin !== "SEM GTIN" && !/^(?:\d{8}|\d{12,14})$/.test(gtin)) || (input.cest && !/^\d{7}$/.test(cest))) return null;
+  const extras = {};
+  if (gtin) extras.gtin = gtin;
+  if (cest) extras.cest = cest;
+  if (input.numeroPedidoCompra) {
+    extras.numeroPedidoCompra = value(input.numeroPedidoCompra, 15);
+    if (!extras.numeroPedidoCompra) return null;
+  }
+  for (const key of ["pesoBruto", "pesoLiquido"]) {
+    if (!input[key]) continue;
+    extras[key] = numeric(input[key], 3);
+    if (extras[key] === null) return null;
+  }
+  return { codigo, descricao, unidade, quantidade, valor, tipo, ...extras, ...(cfop ? { cfop } : {}),
     ...(classificacaoFiscal ? { classificacaoFiscal } : {}), ...(origem !== null ? { origem } : {}),
     informacoesAdicionais: value(input.informacoesAdicionais, 500),
   };
+}
+
+function deliveryDetails(body) {
+  const carrier = body.transportadora ?? {}, volume = body.volume ?? {}, intermediary = body.intermediador ?? {};
+  const transport = {};
+  const uf = value(carrier.uf, 2).toUpperCase(), ufVeiculo = value(carrier.ufVeiculo, 2).toUpperCase();
+  if ((carrier.uf && !states.has(uf)) || (carrier.ufVeiculo && !states.has(ufVeiculo))) return { erro: "Confira a UF do transporte." };
+  if ([carrier.nome, carrier.numeroDocumento, carrier.ie, carrier.endereco, carrier.municipio, uf].some(Boolean)) {
+    const nome = value(carrier.nome), numeroDocumento = digits(carrier.numeroDocumento).toUpperCase();
+    if (!nome || (carrier.numeroDocumento && !/^(?:\d{11}|[A-Z0-9]{12}\d{2})$/.test(numeroDocumento))) return { erro: "Confira nome e documento da transportadora." };
+    transport.transportador = { nome, numeroDocumento, ie: value(carrier.ie, 25), endereco: { endereco: value(carrier.endereco), municipio: value(carrier.municipio, 70), uf } };
+  }
+  if (carrier.placa || ufVeiculo || carrier.marcaVeiculo) transport.veiculo = { placa: value(carrier.placa, 8), uf: ufVeiculo, marca: value(carrier.marcaVeiculo, 60) };
+  if (Object.values(volume).some(Boolean)) {
+    const data = {};
+    for (const key of ["quantidade", "pesoBruto", "pesoLiquido"]) {
+      if (!volume[key]) continue;
+      if (key === "quantidade" && !/^\d{1,9}$/.test(volume[key])) return { erro: "Confira a quantidade de volumes." };
+      data[key] = numeric(volume[key], 3);
+      if (data[key] === null) return { erro: "Confira os pesos do volume." };
+    }
+    if (volume.especie) {
+      if (!/^[1-8]$/.test(volume.especie)) return { erro: "Espécie de volume inválida." };
+      data.especie = Number(volume.especie);
+    }
+    if (volume.numero) data.numero = value(volume.numero, 60);
+    transport.volume = data;
+  }
+  let intermediador;
+  if (intermediary.cnpj || intermediary.nomeUsuario) {
+    const cnpj = digits(intermediary.cnpj).toUpperCase(), nomeUsuario = value(intermediary.nomeUsuario, 60);
+    if (!/^[A-Z0-9]{12}\d{2}$/.test(cnpj) || !nomeUsuario) return { erro: "Confira o CNPJ e o usuário do intermediador." };
+    intermediador = { cnpj, nomeUsuario };
+  }
+  return { transport, intermediador };
 }
 
 export function manualNfePayload(body, { automatic = false } = {}) {
@@ -69,7 +120,7 @@ export function manualNfePayload(body, { automatic = false } = {}) {
   const contato = normalizeContact(body.contato);
   if (!contato) return { erro: "Confira os dados do destinatário, o documento, a inscrição estadual e o endereço." };
   const itens = Array.isArray(body.itens) && body.itens.length <= 100 ? body.itens.map(normalizeItem) : [];
-  if (!itens.length || itens.some(item => !item)) return { erro: "Confira código, descrição, quantidade, valor, unidade, NCM e origem dos itens." };
+  if (!itens.length || itens.some(item => !item)) return { erro: "Confira código, descrição, quantidade, valor, unidade, NCM, CFOP e origem dos itens." };
   const documents = value(body.chaves, 3000).split(/[\s,;]+/).filter(Boolean);
   if ((body.chaves && !value(body.chaves, 3000)) || documents.length > 50 || documents.some(key => !/^\d{44}$/.test(key)) ||
       ([2, 4].includes(finalidade) && !documents.length)) return { erro: "Informe as chaves de 44 dígitos das notas referenciadas." };
@@ -84,13 +135,16 @@ export function manualNfePayload(body, { automatic = false } = {}) {
     const due = value(row?.data, 10);
     const amount = numeric(row?.valor, 2, 0.01);
     return isBlingDate(due) && amount !== null && isBlingId(row.formaPagamento)
-      ? { data: due, valor: amount, formaPagamento: { id: Number(row.formaPagamento) } } : null;
+      ? { data: due, valor: amount, ...(row.observacoes ? { observacoes: value(row.observacoes, 500) } : {}), formaPagamento: { id: Number(row.formaPagamento) } } : null;
   });
   if (parcelas.some(row => !row)) return { erro: "Confira data, valor e forma de pagamento de cada parcela." };
+  const delivery = deliveryDetails(body);
+  if (delivery.erro) return delivery;
   return { payload: {
     tipo: body.entrada === true ? 0 : 1, ...(automatic ? {} : { numero }), dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
     ...(body.loja ? { loja: { id: Number(body.loja) } } : {}), contato, itens, ...values,
-    transporte: { fretePorConta, frete },
+    transporte: { fretePorConta, frete, ...delivery.transport },
+    ...(delivery.intermediador ? { intermediador: delivery.intermediador } : {}),
     ...(parcelas.length ? { parcelas } : {}),
     ...(documents.length ? { documentosReferenciados: [...new Set(documents)].map(chaveAcesso => ({ modelo: "55", chaveAcesso })) } : {}),
     observacoes: value(body.observacoes, 2000),
@@ -138,14 +192,24 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
   router.get(endpoint + "/referencias/:kind/:id", permit(async (req, res) => {
     const { kind, id } = req.params;
     if (!configured()) return res.sendStatus(503);
-    if (!["contatos", "produtos"].includes(kind) || !isBlingId(id)) return res.sendStatus(400);
+    if (!["contatos", "produtos", "naturezas"].includes(kind) || !isBlingId(id)) return res.sendStatus(400);
     try {
+      if (kind === "naturezas") {
+        for (let page = 1; page <= 10; page++) {
+          const rows = await getJson("naturezas-operacoes?limite=100&pagina=" + page);
+          const nature = rows.find(entry => String(entry.id) === id);
+          if (nature) return res.json({ id, nome: nature.descricao ?? nature.nome });
+          if (rows.length < 100) break;
+        }
+        return res.sendStatus(404);
+      }
       const row = await getJson(kind + "/" + id);
       if (String(row?.id) !== id) return res.sendStatus(404);
       if (kind === "contatos") return res.json(contactDetails(row));
       return res.json({
         codigo: row.codigo, descricao: row.nome, unidade: row.unidade, valor: row.preco, tipo: row.tipo,
-        classificacaoFiscal: row.tributacao?.ncm, origem: row.tributacao?.origem,
+        classificacaoFiscal: row.tributacao?.ncm, origem: row.tributacao?.origem, gtin: row.gtin, cest: row.tributacao?.cest,
+        pesoBruto: row.pesoBruto, pesoLiquido: row.pesoLiquido,
       });
     } catch (error) { failed(res, error); }
   }));

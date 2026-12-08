@@ -80,3 +80,26 @@ test("requisição automática rejeita número imposto pelo cliente", async () =
   assert.equal((await save(randomUUID(), { numero: "461" })).code, 400);
   assert.equal(calls.length, 0);
 });
+
+test("a gravação leva CFOP corrigido, dados do frete, volumes e intermediador ao ERP", async () => {
+  const { save, calls } = setup(() => ({ id: 22, numero: "650", serie: "1" }));
+  const data = {
+    itens: [{ ...document.itens[0], cfop: "6.916", numeroPedidoCompra: "P123", pesoBruto: "1,25" }],
+    transportadora: { nome: "Transportadora", municipio: "Jundiaí", uf: "sp", placa: "ABC1D23", ufVeiculo: "sp" },
+    volume: { quantidade: "1", especie: "4", pesoBruto: "3,450", numero: "cx1" },
+    intermediador: { cnpj: "12.345.678/0001-01", nomeUsuario: "loja" },
+    parcelas: [{ data: "2026-12-20", valor: "1,00", formaPagamento: "8", observacoes: "Parcela única" }]
+  };
+  assert.equal((await save(randomUUID(), data)).code, 201);
+  const payload = calls[0];
+  assert.equal(payload.itens[0].cfop, "6916");
+  assert.equal(payload.itens[0].numeroPedidoCompra, "P123");
+  assert.equal(payload.itens[0].pesoBruto, 1.25);
+  assert.equal(payload.transporte.transportador.endereco.uf, "SP");
+  assert.equal(payload.transporte.veiculo.placa, "ABC1D23");
+  assert.deepEqual(payload.transporte.volume, { quantidade: 1, pesoBruto: 3.45, numero: "cx1", especie: 4 });
+  assert.deepEqual(payload.intermediador, { cnpj: "12345678000101", nomeUsuario: "loja" });
+  assert.equal(payload.parcelas[0].observacoes, "Parcela única");
+  assert.equal((await save(randomUUID(), { ...data, volume: { quantidade: "1,4" } })).code, 400);
+  assert.equal(calls.length, 1);
+});
