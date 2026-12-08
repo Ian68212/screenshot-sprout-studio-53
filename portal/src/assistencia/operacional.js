@@ -12,6 +12,23 @@ import {buscar,evento,arquivo,filtros} from "./repositorio.js";
 import {erro,json,texto,camposChamado} from "./modelo.js";
 
 export function montarOperacional(r,{wrap,acao}){
+ r.get("/equipamentos/:serie",wrap(async(req,res)=>{
+  const serie=texto(req.params.serie,120,true).toUpperCase();
+  const [item]=await q("SELECT c.dados,c.protocolo FROM at_chamados c WHERE c.serie=? ORDER BY id DESC LIMIT 1",[serie]);
+  if(!item)throw erro(404,"Número de série ainda sem prontuário na assistência.");
+  const dados=json(item.dados);
+  const campos=["empresa","fantasia","documento","local","bling","modelo","produto","nota","pedido","compra","instalacao"];
+  res.json({protocolo:item.protocolo,dados:Object.fromEntries(campos.map(k=>[k,dados[k]||""]))});
+ }));
+ r.get("/documentos",wrap(async(req,res)=>{
+  const grupos={laudos:["recebimento","final","os","orcamento"],garantias:["garantia"]};
+  if(!Object.hasOwn(grupos,req.query.grupo))throw erro(400,"Selecione o grupo de documentos.");
+  const {where,params}=filtros({q:req.query.q});
+  const tipos=grupos[req.query.grupo],limite=50,pagina=Number(req.query.pagina||1);
+  if(!Number.isSafeInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
+  const rows=await q("SELECT c.id,c.empresa,c.protocolo,c.serie,r.id registro,r.tipo,r.numero,r.criado_em,JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.resultado')) resultado FROM at_chamados c JOIN at_registros r ON r.chamado_id=c.id"+where+(where?" AND ":" WHERE ")+"r.tipo IN ("+tipos.map(()=>"?").join(",")+") ORDER BY r.id DESC LIMIT 51 OFFSET "+(pagina-1)*limite,[...params,...tipos]);
+  res.json({lista:rows.slice(0,limite),mais:rows.length>limite});
+ }));
  r.get("/configuracoes/sla",acao("configurar"),wrap(async(req,res)=>{const [row]=await q("SELECT dados FROM at_config WHERE chave='sla'");res.json(row?json(row.dados):padraoSla);}));
  r.put("/configuracoes/sla",acao("configurar"),wrap(async(req,res)=>{const cfg=validarSla(req.body);await transaction(async db=>{await db("INSERT INTO at_config(chave,dados) VALUES('sla',?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[JSON.stringify(cfg)]);await auditar(req.usuario.id,"at_configurou_sla",cfg.regras.length+" regras",req.ip,db);});res.json(cfg);}));
  r.get("/chamados/:id/etiqueta.png",wrap(async(req,res)=>{const c=await buscar(req.params.id);if(!c.serie)throw erro(409,"Cadastre o número de série para emitir a etiqueta.");const url="https://rodrinoxpro.com.br/colaborador/assistencia-tecnica?serie="+encodeURIComponent(c.serie);res.type("png").send(await QRCode.toBuffer(url,{width:350,margin:4}));}));

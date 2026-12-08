@@ -217,7 +217,7 @@ r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   next();
 }));
 if (publicDir) {
-  r.get(["/assistencia-tecnica","/assistencia/painel.html"],wrap(carregarUsuario),exigir("painel"),exigirModuloMenu("assistencia-tecnica"),(_req,res)=>res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/painel.html")));
+  r.get(["/assistencia-tecnica","/assistencia/painel.html"],wrap(carregarUsuario),exigir("painel"),exigirModuloMenu("assistencia-tecnica"),(req,res)=>req.usuario.senha_provisoria?res.redirect(302,BASE+"/"):res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/painel.html")));
   r.get("/suporte",(_req,res)=>res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/cliente.html")));
   const employeeSource = path.join(publicDir, "homologacao");
   const adminSource = path.join(publicDir, "painel", "homologacao");

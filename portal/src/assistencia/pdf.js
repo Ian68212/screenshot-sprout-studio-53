@@ -54,6 +54,10 @@ export async function documento(id,reg,publicDir){
  secao(titulo.toUpperCase());
  if(reg.tipo==="recebimento")bloco("Situação na chegada","Equipamento recebido para avaliação. O diagnóstico e os serviços executados serão registrados após a análise técnica.");
  for(const [k,label] of Object.entries(def.campos))bloco(label.replace(/\*$/,""),d[k]);
+ if(d.checklist?.length){
+  const preenchidos=d.checklist.filter(i=>i.resultado!=="Não verificado"||i.obs||i.foto);
+  if(preenchidos.length)bloco("Checklist do recebimento",preenchidos.map(i=>i.item+" · "+i.resultado+(i.obs?" · "+i.obs:"")+(i.foto?" · Foto #"+i.foto:"")).join("\n"));
+ }
  if(d.itens?.length){const reais=v=>(v/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
   for(const i of d.itens)bloco(i.nome,i.quantidade+" × "+reais(i.unitario)+" = "+reais(i.quantidade*i.unitario));
   bloco("Composição do total","Deslocamento "+reais(d.deslocamento)+"   |   Tributos "+reais(d.tributos)+"   |   Desconto "+reais(d.desconto));
@@ -64,9 +68,9 @@ export async function documento(id,reg,publicDir){
    const a=await arquivo(id,f),img=a.mime==="image/png"?await pdf.embedPng(a.buffer):await pdf.embedJpg(Uint8Array.from(a.buffer));
    const w=(535-8*(d.fotos.length-1))/d.fotos.length,x=30+i*(w+8),size=img.scaleToFit(w,95);
    page.drawImage(img,{x:x+(w-size.width)/2,y:top-100,width:size.width,height:size.height});
-   const cap=lines(a.legenda||a.categoria,regular,8,w);for(const [j,l] of cap.slice(0,3).entries())page.drawText(l,{x,y:top-114-j*10,font:regular,size:8,color:cinza});
+   const cap=lines(d.fotoLegendas?.[f]||a.legenda||a.categoria,regular,8,w);for(const [j,l] of cap.slice(0,3).entries())page.drawText(l,{x,y:top-114-j*10,font:regular,size:8,color:cinza});
   }y=top-150;
-  for(const [i,f] of d.fotos.entries()){const a=await arquivo(id,f);if((a.legenda||"").length>36)bloco("Foto "+(i+1),a.legenda);}
+  for(const [i,f] of d.fotos.entries()){const a=await arquivo(id,f);const caption=d.fotoLegendas?.[f]||a.legenda||a.categoria;if(caption.length>36)bloco("Foto "+(i+1),caption);}
  }
  if(y<135)folha();secao("EMISSÃO DO DOCUMENTO");bloco("Responsável pelo registro",reg.autor+"   |   "+new Date(reg.criado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}));
  const qrY=Math.max(38,y-52);

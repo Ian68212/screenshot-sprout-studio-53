@@ -1,3 +1,4 @@
+import {montarNotificacoes} from "./assistencia/notificacoes.js";
 import {workbook} from "./planilha.js";
 import {PDFDocument,StandardFonts} from "pdf-lib";
 import {Router} from "express";
@@ -8,14 +9,14 @@ import {q,transaction,auditar} from "./db.js";
 import {moduleActions,requireAction} from "./module-actions.js";
 import {podeAcessarMenu} from "./menu-permissoes.js";
 import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento} from "./assistencia/repositorio.js";
-import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,json,texto,erro} from "./assistencia/modelo.js";
+import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
 import {documento} from "./assistencia/pdf.js";
 import {prazosChamado,padraoSla} from "./assistencia/sla.js";
 import {montarOperacional} from "./assistencia/operacional.js";
-import {montarDigiSac} from "./assistencia/digisac.js";
+import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
 const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1,fields:2,fieldSize:2048}}).single("arquivo");
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1,fields:3,fieldSize:2048}}).single("arquivo");
 function prepararApi(router){
  router.use(wrap(async(_req,res,next)=>{res.set("Cache-Control","private, no-store");await preparar();next();}));
 }
@@ -37,7 +38,7 @@ async function emitir(id,regId,res){
 const digest=token=>createHash("sha256").update(token).digest("hex");
 export function criarAssistencia({chamarDigiSac}){
  const r=Router();prepararApi(r);
- r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,acoes:await moduleActions(req.usuario,modulo)})));
+ r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await moduleActions(req.usuario,modulo)})));
  r.get("/chamados",wrap(async(req,res)=>{
   const {where,params}=filtros(req.query);
   const pagina=Number(req.query.pagina||1);if(!Number.isInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
@@ -76,7 +77,11 @@ export function criarAssistencia({chamarDigiSac}){
    last=rows.at(-1).id;
   }res.end();
  }));
- r.post("/chamados",acao("criar"),wrap(async(req,res)=>res.status(201).json(await abrir(req.body,req.usuario,req.ip))));
+ r.post("/chamados",acao("criar"),(req,res,next)=>req.body.ticket?acao("integrar")(req,res,next):next(),wrap(async(req,res)=>{
+  const ticket=req.body.ticket;
+  const vinculo=ticket?{ticket,contato:await verificarAtendimento(req,ticket,chamarDigiSac)}:null;
+  res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo));
+ }));
  r.get("/chamados/:id",wrap(async(req,res)=>{
   const c=await buscar(req.params.id);
   const [registros,files,conversas]=await Promise.all([historico(c.id),anexos(c.id),q("SELECT ticket,contato,sincronizado_em FROM at_conversas WHERE chamado_id=?",[c.id])]);
@@ -88,6 +93,17 @@ export function criarAssistencia({chamarDigiSac}){
   acao(operacoes[t]?.acao||"editar")(req,res,next);
  },wrap(async(req,res)=>res.status(201).json(await registrar(req.params.id,req.body,req.usuario,req.ip))));
  r.post("/chamados/:id/anexos",acao("editar"),upload,wrap(async(req,res)=>res.status(201).json(await anexar(req.params.id,req.file,req.body,req.usuario))));
+ r.put("/chamados/:id/galeria",acao("editar"),wrap(async(req,res)=>{
+  const {fotos,versao}=req.body;if(!Array.isArray(fotos)||fotos.length>250||new Set(fotos.map(f=>f.id)).size!==fotos.length||fotos.filter(f=>f.principal).length>1)throw erro(400,"Seleção inválida.");
+  await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   if(c.versao!==versao)throw erro(409,"O protocolo foi atualizado. Reabra a galeria.");
+   const ids=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime LIKE 'image/%'",[c.id]);
+   if(fotos.length!==ids.length||!fotos.every(f=>ids.some(i=>i.id===f.id)&&categoriasFoto.includes(f.categoria)))throw erro(400,"As fotos devem pertencer a este protocolo.");
+   for(const [ordem,f] of fotos.entries())await db("INSERT INTO at_fotos(anexo_id,ordem,principal,categoria,legenda) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem),principal=VALUES(principal),categoria=VALUES(categoria),legenda=VALUES(legenda)",[f.id,ordem,f.principal?1:0,f.categoria,texto(f.legenda,400)]);
+   await evento(db,c.id,"galeria",{ordem:fotos.map(f=>f.id)},req.usuario);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[c.id]);
+  });res.json({ok:true});
+ }));
  r.get("/chamados/:id/anexos/:anexo",wrap(async(req,res)=>{
   const f=await arquivo(req.params.id,req.params.anexo);
   if(!f.mime.startsWith("image/"))res.attachment(f.nome);
@@ -118,6 +134,7 @@ export function criarAssistencia({chamarDigiSac}){
  }));
  r.get("/integracoes",wrap(async(req,res)=>res.json({digisac:!!(process.env.DIGISAC_API_TOKEN&&process.env.DIGISAC_API_BASE_URL),atendimento:await podeAcessarMenu(req.usuario,"atendimento"),vinculos:(await q("SELECT COUNT(*) total,MAX(sincronizado_em) ultima FROM at_conversas"))[0]})));
  montarOperacional(r,{wrap,acao});
+ montarNotificacoes(r,{wrap,acao});
  montarDigiSac(r,{chamarDigiSac,wrap,acao});
  return terminar(r);
 }
@@ -143,7 +160,8 @@ clienteAssistencia.get("/documentos/:reg",wrap(async(req,res)=>{
 clienteAssistencia.post("/chamados",wrap(async(req,res)=>{
  const origem=await buscar(req.chamadoCliente);
  const c=origem.dados;
- const payload={chave:req.body.chave,empresa:c.empresa,documento:c.documento,solicitante:c.solicitante,telefone:c.telefone,email:c.email,local:c.local,serie:req.body.serie,modelo:req.body.modelo,problema:req.body.problema,origem:"Portal",motivo:"Defeito técnico",prioridade:"Normal"};
+ const h=digest(req.chaveCliente+":"+uuid(req.body.chave));const chave=[h.slice(0,8),h.slice(8,12),"4"+h.slice(13,16),"8"+h.slice(17,20),h.slice(20,32)].join("-");
+ const payload={chave,empresa:c.empresa,documento:c.documento,solicitante:c.solicitante,telefone:c.telefone,email:c.email,local:c.local,serie:req.body.serie,modelo:req.body.modelo,problema:req.body.problema,origem:"Portal",motivo:"Defeito técnico",prioridade:"Normal"};
  const novo=await abrir(payload,{id:0,nome:"Portal do cliente"},req.ip);
  const copia=await buscar(novo.id);
  if(copia.dados.empresa!==c.empresa||copia.dados.documento!==c.documento||copia.dados.solicitante!==c.solicitante)throw erro(409,"Operação já utilizada. Reinicie o formulário.");

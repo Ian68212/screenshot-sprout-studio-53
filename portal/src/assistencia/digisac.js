@@ -1,3 +1,5 @@
+import {enviarNotificacoes} from "./notificacoes.js";
+import {identidadeDigiSac} from "../digisac-identidade.js";
 import {createHash} from "node:crypto";
 import {q,transaction,auditar} from "../db.js";
 import {podeAcessarAtendimento} from "../menu-permissoes.js";
@@ -14,15 +16,29 @@ async function externa(api,url){
 async function acesso(req){
  if(!await podeAcessarAtendimento(req.usuario))throw erro(403,"Acesso à Central de Atendimento necessário.");
 }
-async function verificar(req,id,api){
+async function atendente(req,api) {
+ const identidade=identidadeDigiSac();
+ if(!identidade.valida)throw erro(503,"Identidade de atendimento não configurada corretamente.");
+ if(identidade.corporativa)return {corporativa:true,id:identidade.id};
+ const email=String(req.usuario.email||"").trim().toLowerCase();
+ if(!email)throw erro(403,"Cadastre o e-mail do atendente.");
+ const users=linhas(await externa(api,consulta("users",{email})));
+ const matches=users.filter(u=>String(u.email||"").trim().toLowerCase()===email);
+ if(matches.length!==1||!idValido(matches[0].id))throw erro(403,"Confira o vínculo entre o e-mail do colaborador e seu usuário DigiSAC.");
+ return {corporativa:false,id:matches[0].id};
+}
+export async function verificarAtendimento(req,id,api){
  await acesso(req);if(!idValido(id))throw erro(400,"Atendimento inválido.");
  const rows=linhas(await externa(api,consulta("tickets",{id})));
  const ticket=rows.find(t=>String(t.id)===id);
  const contato=ticket?.contactId||ticket?.contact?.id;
  if(!idValido(contato))throw erro(404,"A API não confirmou este atendimento.");
  if(req.usuario.perfil!=="admin"){
-  await classificarChamadosCorporativos([ticket],req.usuario.id);
-  if(ticket.rodrinoxFila!=="meus")throw erro(403,"Assuma o atendimento na Central antes de vincular.");
+  const usuario=await atendente(req,api);
+  if(usuario.corporativa){
+   await classificarChamadosCorporativos([ticket],req.usuario.id);
+   if(ticket.rodrinoxFila!=="meus")throw erro(403,"Assuma o atendimento na Central antes de vincular.");
+  }else if(String(ticket.userId||ticket.user?.id||ticket.currentTicketTransfer?.userId)!==usuario.id)throw erro(403,"Assuma a conversa na Central antes de vincular.");
  }
  return contato;
 }
@@ -39,8 +55,12 @@ export async function sincronizar(link,api){
   await transaction(async db=>{
    for(const m of validas){
     const original={texto:m.text||m.body||m.email?.body||"",origem:m.origin||"",direcao:m.isFromMe??m.fromMe??null,remetente:m.email?.from||m.from||null,destino:m.email?.to||m.to||null,copia:m.email?.cc||null,assunto:m.email?.subject||m.subject||null,arquivo:m.fileId||m.file?.id||null,nomeArquivo:m.file?.name||null,thread:m.email?.threadId||null,autor:m.user?.name||m.contact?.name||null};
-    const result=await db("INSERT INTO at_mensagens(ticket,externo,ocorrido,dados) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE externo=VALUES(externo)",[link.ticket,m.id,String(m.createdAt||"").slice(0,40),JSON.stringify(original)]);
-    if(result.affectedRows===1)novas++;
+    try {
+     await db("INSERT INTO at_mensagens(ticket,externo,ocorrido,dados) VALUES(?,?,?,?)",[link.ticket,m.id,String(m.createdAt||"").slice(0,40),JSON.stringify(original)]);
+     novas++;
+    } catch (e) {
+     if(e.code!=="ER_DUP_ENTRY")throw e;
+    }
     if(idValido(original.arquivo))await db("INSERT INTO at_importacoes_anexos(ticket,externo,arquivo) VALUES(?,?,?) ON DUPLICATE KEY UPDATE arquivo=VALUES(arquivo)",[link.ticket,m.id,original.arquivo]);
    }
   });
@@ -87,6 +107,19 @@ async function abrirDepartamento(api){
  }
 }
 export function montarDigiSac(r,{chamarDigiSac,wrap,acao}){
+ r.get("/integracoes/atendente",acao("integrar"),wrap(async(req,res)=>{
+  await acesso(req);const autor=await atendente(req,chamarDigiSac);res.json({id:autor.id});
+ }));
+ r.get("/caixa",wrap(async(req,res)=>{
+  await acesso(req);const pagina=Number(req.query.pagina||1);
+  if(!Number.isInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
+  const rows=await q(`SELECT v.ticket,v.sincronizado_em,c.id,c.protocolo,c.empresa,c.status,
+   (SELECT MAX(m.ocorrido) FROM at_mensagens m WHERE m.ticket=v.ticket) ultima,
+   (SELECT COUNT(*) FROM at_mensagens m WHERE m.ticket=v.ticket) mensagens
+   FROM at_conversas v JOIN at_chamados c ON c.id=v.chamado_id
+   ORDER BY ultima DESC,c.id DESC,v.ticket LIMIT 51 OFFSET `+(pagina-1)*50);
+  res.json({lista:rows.slice(0,50),mais:rows.length>50});
+ }));
  r.get("/integracoes/digisac",acao("configurar"),wrap(async(req,res)=>{
   const cfg=await configuracao(),[pendentes]=await q("SELECT COUNT(*) total FROM at_importacoes_anexos WHERE anexo_id IS NULL");
   res.json({...cfg,pendentes:pendentes.total});
@@ -102,12 +135,12 @@ export function montarDigiSac(r,{chamarDigiSac,wrap,acao}){
   await transaction(async db=>{await db("INSERT INTO at_config(chave,dados) VALUES('digisac',?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[JSON.stringify(cfg)]);await auditar(req.usuario.id,"at_configurou_digisac",JSON.stringify(cfg),req.ip,db);});res.json(cfg);
  }));
  r.get("/digisac/:ticket",wrap(async(req,res)=>{
-  await verificar(req,req.params.ticket,chamarDigiSac);
+  await verificarAtendimento(req,req.params.ticket,chamarDigiSac);
   const [row]=await q("SELECT c.id,c.protocolo FROM at_conversas v JOIN at_chamados c ON c.id=v.chamado_id WHERE v.ticket=?",[req.params.ticket]);
   res.json(row||null);
  }));
  r.post("/chamados/:id/conversas",acao("integrar"),wrap(async(req,res)=>{
-  const ticket=req.body.ticket,contato=await verificar(req,ticket,chamarDigiSac);
+  const ticket=req.body.ticket,contato=await verificarAtendimento(req,ticket,chamarDigiSac);
   await transaction(async db=>{
    const c=await buscar(req.params.id,db,true);
    await db("INSERT INTO at_conversas(ticket,contato,chamado_id) VALUES(?,?,?) ON DUPLICATE KEY UPDATE ticket=VALUES(ticket)",[ticket,contato,c.id]);
@@ -131,6 +164,7 @@ export function iniciarSincronizacao(api){
  const timer=setInterval(async()=>{
   if(ativo)return;ativo=true;
   try{
+   await enviarNotificacoes(api);
    await abrirDepartamento(api);
    const links=await q("SELECT v.ticket,v.contato FROM at_conversas v JOIN at_chamados c ON c.id=v.chamado_id WHERE c.status NOT IN ('Concluído','Cancelado') ORDER BY v.sincronizado_em LIMIT 12");
    for(const link of links){try{await sincronizar(link,api);}catch(e){console.warn("[assistencia] sincronização pendente",e.status||e.code||"erro");}}

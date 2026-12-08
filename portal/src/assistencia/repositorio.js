@@ -1,8 +1,9 @@
+import {enfileirar} from "./notificacoes.js";
 import { assistenciaSchema } from "../../migrations/20261208-assistencia.js";
 import { createHash,randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { q,transaction,auditar } from "../db.js";
-import { chamado,erro,json,uuid,escolha,categoriasFoto,texto,operacoes,camposRegistro,validarFluxo,etapas } from "./modelo.js";
+import { chamado,erro,json,uuid,escolha,categoriasFoto,itensRecebimento,texto,operacoes,camposRegistro,validarFluxo,etapas } from "./modelo.js";
 
 let preparando;
 export function preparar(){
@@ -24,7 +25,13 @@ async function equipamento(db,c){
 export async function abrir(input,autor,ip,vinculo=null){
  const c=chamado(input),chave=uuid(input.chave);
  async function existente(){
-  const [item]=await q("SELECT id,protocolo FROM at_chamados WHERE chave=? AND autor=?",[chave,autor.id]);return item;
+  if(vinculo){
+   const [link]=await q("SELECT c.id,c.protocolo FROM at_chamados c JOIN at_conversas v ON v.chamado_id=c.id WHERE v.ticket=? AND v.contato=?",[vinculo.ticket,vinculo.contato]);
+   if(link)return link;
+  }
+  const [item]=await q("SELECT id,protocolo FROM at_chamados WHERE chave=? AND autor=?",[chave,autor.id]);
+  if(item&&vinculo)throw erro(409,"A operação já foi usada. Abra um novo formulário para vincular esta conversa.");
+  return item;
  }
  const prev=await existente();if(prev)return prev;
  try{return await transaction(async db=>{
@@ -32,7 +39,8 @@ export async function abrir(input,autor,ip,vinculo=null){
   const result=await db(`INSERT INTO at_chamados(protocolo,chave,autor,equipamento_id,empresa,documento,serie,modelo,status,prioridade,responsavel,prazo,dados)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[protocolo,chave,autor.id,eq,c.empresa,c.documento,c.serie,c.modelo,c.serie?"Chamado recebido":"Identificação pendente",c.prioridade,c.responsavel,c.prazo,JSON.stringify(c)]);
   if(vinculo)await db("INSERT INTO at_conversas(ticket,contato,chamado_id) VALUES(?,?,?)",[vinculo.ticket,vinculo.contato,result.insertId]);
-  await evento(db,result.insertId,"abertura",{origem:c.origem},autor);
+  const registro=await evento(db,result.insertId,"abertura",{origem:c.origem},autor);
+  await enfileirar(db,result.insertId,registro.insertId,"abertura",{});
   await auditar(autor.id||null,"at_abertura",protocolo,ip,db);return {id:result.insertId,protocolo};
  });}catch(e){if(e.code==="ER_DUP_ENTRY"){const item=await existente();if(item)return item;}throw e;}
 }
@@ -84,6 +92,16 @@ export async function registrar(id,input,autor,ip){
   }else{
    if(fechado&&tipo!=="satisfacao")throw erro(422,"Reabra o protocolo antes de registrar esta operação.");
    dados=camposRegistro(tipo,input.dados||{});validarFluxo(tipo,dados,events);
+   if(tipo==="recebimento"&&input.checklist!=null){
+    if(!Array.isArray(input.checklist)||input.checklist.length>itensRecebimento.length)throw erro(400,"Checklist inválido.");
+    const keys=new Set();dados.checklist=[];
+    for(const v of input.checklist){
+     const item=escolha(v.item,itensRecebimento);if(keys.has(item))throw erro(400,"Item repetido.");keys.add(item);
+     const resultado=escolha(v.resultado,["Conforme","Não conforme","Não aplicável","Não verificado"]),obs=texto(v.obs,400),foto=v.foto?Number(v.foto):null;
+     if(foto){const [f]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[foto,id]);if(!f)throw erro(400,"Foto do checklist inválida.");}
+     dados.checklist.push({item,resultado,obs,foto});
+    }
+   }
    if(tipo==="orcamento"&&input.itens!=null){
     if(!Array.isArray(input.itens)||!input.itens.length||input.itens.length>80)throw erro(400,"Informe entre 1 e 80 itens.");
     let total=0;const inteiro=(v,max)=>{if(!Number.isSafeInteger(v)||v<0||v>max)throw erro(400,"Quantidade ou valor inválido.");return v;};
@@ -103,6 +121,7 @@ export async function registrar(id,input,autor,ip){
    }
    if(operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
    dados={...dados,fotos};
+   if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
     dados.cabecalho={...row.dados,protocolo:row.protocolo};dados.revisao=["recebimento","final"].includes(tipo)?events.filter(e=>e.tipo===tipo).length+1:1;
    }
@@ -113,11 +132,12 @@ export async function registrar(id,input,autor,ip){
   }
   if(status!==row.status)dados.transicao={anterior:row.status,status};
   const result=await evento(db,id,tipo,dados,autor,chave,numeroDoc);
+  await enfileirar(db,id,result.insertId,tipo,dados);
   await db("UPDATE at_chamados SET status=?,versao=versao+1 WHERE id=?",[status,id]);
   await auditar(autor.id||null,"at_"+tipo,row.protocolo,ip,db);return {id:result.insertId,numero:numeroDoc};
  });
 }
-export async function anexos(id){return q("SELECT id,nome,mime,categoria,legenda,tamanho,autor,criado_em FROM at_anexos WHERE chamado_id=? ORDER BY id",[id]);}
+export async function anexos(id){return q("SELECT a.id,a.nome,a.mime,COALESCE(f.categoria,a.categoria) categoria,COALESCE(f.legenda,a.legenda) legenda,a.tamanho,a.autor,a.criado_em,f.original_id,f.principal FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? ORDER BY COALESCE(f.ordem,2147483647),a.id",[id]);}
 const mimes=["image/jpeg","image/png","image/webp","application/pdf","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav"];
 export async function anexar(id,file,input,autor){
  if(!file?.size)throw erro(400,"Selecione um arquivo.");
@@ -129,8 +149,11 @@ export async function anexar(id,file,input,autor){
   const row=await buscar(id,db,true);
   const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);if(old)return old;
   if(["Concluído","Cancelado"].includes(row.status))throw erro(422,"Reabra o chamado para incluir anexos.");
+  let original=null;
+  if(input.original){const [src]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[input.original,id]);if(!src)throw erro(400,"Fotografia original indisponível.");original=src.id;}
   const nome=file.originalname.replace(/[\r\n/\\]/g,"_").slice(0,180);
   const r=await db("INSERT INTO at_anexos(chamado_id,nome,mime,categoria,legenda,tamanho,hash,autor) VALUES(?,?,?,?,?,?,?,?)",[id,nome,type.mime,categoria,legenda,file.size,hash,autor.nome]);
+  if(original)await db("INSERT INTO at_fotos(anexo_id,original_id) VALUES(?,?)",[r.insertId,original]);
   const chunk=512*1024;
   for(let n=0;n*chunk<file.size;n++)await db("INSERT INTO at_anexo_blocos(anexo_id,posicao,conteudo) VALUES(?,?,?)",[r.insertId,n,file.buffer.subarray(n*chunk,(n+1)*chunk)]);
   await evento(db,id,"anexo",{id:r.insertId,nome,categoria},autor);

@@ -76,4 +76,15 @@ CREATE TABLE IF NOT EXISTS at_acesso_documentos (
  FOREIGN KEY(token) REFERENCES at_acessos_cliente(token) ON DELETE CASCADE,
  FOREIGN KEY(registro_id) REFERENCES at_registros(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS at_fotos (
+ anexo_id BIGINT UNSIGNED PRIMARY KEY, original_id BIGINT UNSIGNED, ordem INT UNSIGNED, principal TINYINT DEFAULT 0,
+ legenda VARCHAR(400), categoria VARCHAR(80),
+ FOREIGN KEY(anexo_id) REFERENCES at_anexos(id), FOREIGN KEY(original_id) REFERENCES at_anexos(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS at_notificacoes (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, registro_id BIGINT UNSIGNED NOT NULL, modelo VARCHAR(40) NOT NULL,
+ ticket VARCHAR(80) NOT NULL, contato VARCHAR(80) NOT NULL, mensagem TEXT NOT NULL, estado VARCHAR(45) NOT NULL DEFAULT 'Pendente',
+ externo VARCHAR(100), criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(registro_id,modelo), INDEX(estado,id), FOREIGN KEY(registro_id) REFERENCES at_registros(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;
