@@ -1,3 +1,4 @@
+import { invoiceItems } from "./bling-nfe-itens.js?v=1";
 const endpoint = "fiscal/saidas/manual";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -50,7 +51,7 @@ function picker(target, name, kind, request, select, alternate) {
   let latest = 0;
   async function search(resource) {
     const revision = ++latest;
-    if (kind !== "naturezas" && query.value.trim().length < 2) {
+    if (kind !== "naturezas" && query.value.trim().length < (resource === "codigos" ? 1 : 2)) {
       status.textContent = "Digite pelo menos dois caracteres.";
       return;
     }
@@ -132,7 +133,7 @@ function showSourceSections(form, source) {
   form.append(panel);
 }
 
-export function createManualInvoice(modal, { request, open, refresh, fromOrder, source, purpose, entrada = false }) {
+export function createManualInvoice(modal, { request, open, refresh, fromOrder, can = () => false, source, purpose, entrada = false }) {
   modal.dialog.classList.add("ge-nfe-editor");
   modal.close.textContent = "Cancelar";
   const title = modal.dialog.querySelector("h3");
@@ -149,7 +150,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     }));
   const warning = node("section");
   warning.setAttribute("role", "alert");
-  const styles = node("link", "", { rel: "stylesheet", href: new URL("./bling-nfe-editor.css", import.meta.url).href });
+  const styles = node("link", "", { rel: "stylesheet", href: new URL("./bling-nfe-editor.css?v=itens-3", import.meta.url).href });
   modal.dialog.append(styles);
   warning.hidden = true;
   warning.style.cssText = "border-left:4px solid #b57912;background:#fff4d4;color:#563e16;padding:14px 18px;white-space:pre-line";
@@ -203,15 +204,16 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     ["endereco", "Logradouro", { ...req, maxLength: 120 }], ["numero", "Número / S/N", { ...req, maxLength: 20 }],
     ["complemento", "Complemento", { maxLength: 70 }],
   ]);
-  for (const key of ["nome", "tipoPessoa", "numeroDocumento"]) contactFields[key].addEventListener("change", () => { contactId = undefined; });
+  for (const key of ["nome", "tipoPessoa", "numeroDocumento"]) contactFields[key].addEventListener("change", () => { contactId = undefined; itemEditor?.render(); });
   function syncRecipient() {
     contactFields.ie.required = contactFields.contribuinte.value === "1";
+    itemEditor?.render();
   }
   contactFields.tipoPessoa.required = contactFields.contribuinte.required = true;
   contactFields.contribuinte.onchange = syncRecipient;
 
-  const items = group(form, "Itens da nota", "ge-nfe-form-stack");
-  const itemRows = new Map();
+  const items = group(form, "Itens da nota fiscal", "rx-invoice-items");
+  let itemEditor;
 
   const fiscalReview = node("aside");
   fiscalReview.className = "rx-fiscal-alert";
@@ -224,7 +226,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     const ufIndex = /^\d{44}$/.test(key) ? issuerStates.indexOf(key.slice(0, 2)) : -1;
     const origin = source.emitente?.endereco?.uf ?? (ufIndex >= 0 ? issuerStates[ufIndex + 1] : "");
     const destination = addressFields.uf.value.trim().toUpperCase();
-    const notes = Array.from(itemRows.values(), (item, index) => interstateWarning(origin, destination, item.cfop.value, item.descricao.value, index + 1)).filter(Boolean);
+    const notes = itemEditor.values().map((item, index) => interstateWarning(origin, destination, item.cfop, item.descricao, index + 1)).filter(Boolean);
     fiscalReview.replaceChildren();
     if (notes.length) fiscalReview.append(node("strong", "Atenção · Confira a natureza de operação"), ...notes.map(message => node("p", message)));
     fiscalReview.hidden = !notes.length;
@@ -347,71 +349,21 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   let hasEdits = false;
   const displayDecimal = field => Number(field.value.replace(",", ".")) || 0;
   function updateTotal() {
-    let cents = 0;
-    for (const [card, item] of itemRows) {
-      const line = Math.round(displayDecimal(item.quantidade) * displayDecimal(item.valor) * 100);
-      cents += line;
-      const summary = card.querySelector("summary");
-      summary.replaceChildren();
-      const name = node("strong", item.descricao.value || "Novo item");
-      const meta = node("span", [item.codigo.value, item.classificacaoFiscal.value && "NCM " + item.classificacaoFiscal.value].filter(Boolean).join(" · "));
-      const price = node("span", (item.quantidade.value || "0") + " " + item.unidade.value + " × " + currency.format(displayDecimal(item.valor)));
-      summary.append(name, meta, price, node("strong", currency.format(line / 100)), node("span", card.open ? "Recolher" : "Editar"));
-    }
+    const cents = itemEditor.values().reduce((sum, item) => sum + Math.round(Number(item.quantidade.replace(",", ".")) * Number(item.valor.replace(",", ".")) * 100), 0);
     reviewCodes();
     itemTotal.textContent = "Subtotal dos itens · " + currency.format(cents / 100);
   }
-  function addItem(expanded = true) {
-    if (itemRows.size >= 100) return;
-    const card = node("details", "", { className: "rx-invoice-item", open: expanded });
-    const summary = node("summary");
-    const row = node("div", "", { className: "ge-nfe-form-grid ge-nfe-item ge-nfe-product-row" });
-    card.append(summary, row);
-    card.ontoggle = () => { if (summary.lastElementChild) summary.lastElementChild.textContent = card.open ? "Recolher" : "Editar"; };
-    row.addEventListener("invalid", () => { card.open = true; }, true);
-    picker(row, "Localizar produto no ERP", "produtos", request, item => {
-      itemFields.cfop.value = "";
-      fill(itemFields, { codigo: "", descricao: "", unidade: "", valor: "", classificacaoFiscal: "", origem: "", gtin: "", cest: "", pesoBruto: "", pesoLiquido: "", numeroPedidoCompra: "", informacoesAdicionais: "" });
-      fill(itemFields, item);
-      updateTotal();
-      hasEdits = true;
-    }, "codigos");
-    const itemFields = fields(row, [
-      ["descricao", "Produto ou serviço", { ...req, maxLength: 120 }],
-      ["codigo", "Código", { ...req, maxLength: 60 }], ["unidade", "Unidade", { ...req, maxLength: 10 }],
-      ["quantidade", "Quantidade", { ...decimal, ...req, value: "1" }], ["valor", "Valor unitário (R$)", { ...decimal, ...req }],
-      ["cfop", "CFOP", { maxLength: 5, placeholder: "Da natureza", pattern: "[1-7][.]?[0-9]{3}" }],
-      ["classificacaoFiscal", "NCM", { maxLength: 10, inputMode: "numeric" }],
-      ["gtin", "GTIN", { maxLength: 14 }], ["cest", "CEST", { maxLength: 10 }],
-      ["numeroPedidoCompra", "Pedido de compra do item", { maxLength: 15 }],
-      ["pesoBruto", "Peso bruto do item (kg)", decimal], ["pesoLiquido", "Peso líquido do item (kg)", decimal],
-      ["tipo", "Tipo do item", [["P", "Produto"], ["S", "Serviço"]]],
-      ["origem", "Código de origem", [["", "Selecione"], ...Array.from({ length: 9 }, (_, number) => [String(number), number === 0 ? "0 · Nacional" : String(number)])]],
-      ["informacoesAdicionais", "Informações do item", { tag: "textarea", rows: 1, maxLength: 500 }],
-    ]);
-    row.append(button("Remover item", () => { itemRows.delete(card); card.remove(); updateTotal(); hasEdits = true; }));
-    itemRows.set(card, itemFields);
-    items.insertBefore(card, addItemButton);
-    return card;
+  if ((source?.itens?.length ?? 0) > 100 || (!purpose && !entrada && (source?.parcelas?.length ?? 0) > 36)) {
+    form.remove();
+    save.remove();
+    modal.note.textContent = "Esta nota excede o limite de 100 itens ou 36 parcelas do editor.";
+    return;
   }
-  const addItemButton = button("Adicionar item (Alt+Z)", () => {
-    const card = addItem();
-    if (card) { updateTotal(); hasEdits = true; card.querySelector("input").focus(); }
+  itemEditor = invoiceItems({
+    target: items, host: modal.dialog, request, can, fields, picker, source, entrada, resetFiscal: Boolean(purpose || entrada),
+    nature: () => nature.value, contact: () => contactId, onChange: () => { hasEdits = true; updateTotal(); }
   });
-  modal.dialog.addEventListener("keydown", event => {
-    if (!busy && event.altKey && !event.ctrlKey && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      addItemButton.click();
-    }
-  });
-  items.append(addItemButton);
   if (source) {
-    if ((source.itens?.length ?? 0) > 100 || (!purpose && !entrada && (source.parcelas?.length ?? 0) > 36)) {
-      form.remove();
-      save.remove();
-      modal.note.textContent = "Esta nota excede o limite de 100 itens ou 36 parcelas do editor.";
-      return;
-    }
     headerFields.finalidade.value = String(purpose ?? source.finalidade ?? 1);
     const recipient = source.contato ?? {};
     contactId = recipient.id;
@@ -451,11 +403,6 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
         }).catch(() => {});
       }
     }
-    for (const item of source.itens ?? []) {
-      addItem(false);
-      const clonedItem = Array.from(itemRows.values()).at(-1);
-      fill(clonedItem, { ...item, cfop: purpose || entrada ? "" : item.cfop ?? item.tributacao?.cfop });
-    }
     showSourceSections(form, source);
     hasEdits = true;
   }
@@ -463,7 +410,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     for (const installment of source.parcelas ?? []) addPaymentRow(installment);
   }
   loadMethods();
-  if (!itemRows.size) addItem();
+  itemEditor.render();
   updateTotal();
   form.oninput = () => { hasEdits = true; updateTotal(); };
   const checkClose = () => !busy && (!hasEdits || confirm("Descartar os dados preenchidos nesta nota?"));
@@ -485,7 +432,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   form.onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
-    if (!natureId || !itemRows.size) {
+    if (!natureId || !itemEditor.values().length) {
       modal.note.textContent = "Selecione uma natureza de operação e inclua ao menos um item.";
       return;
     }
@@ -493,7 +440,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       transportadora: values(carrierFields), volume: values(volumeFields), intermediador: values(intermediaryFields),
       entrada, ...values(headerFields), ...values(chargeFields), ...values(otherFields), natureza: natureId,
       contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
-      itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,
+      itens: itemEditor.values(), parcelas: Array.from(installments.values(), values), confirmar: true,
     };
     body.tentativa = attemptId;
     if (!confirm("Salvar a nova NF-e com numeração automática no ERP para revisão?")) return;

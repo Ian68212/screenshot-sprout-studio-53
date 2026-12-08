@@ -66,6 +66,52 @@ function normalizeItem(input) {
     extras[key] = numeric(input[key], 3);
     if (extras[key] === null) return null;
   }
+  if (input.codigoServico) {
+    extras.codigoServico = value(input.codigoServico, 30);
+    if (!extras.codigoServico) return null;
+  }
+  if (input.unidadeTributaria || input.quantidadeTributaria) {
+    const unidade = value(input.unidadeTributaria, 10);
+    const quantidade = numeric(input.quantidadeTributaria, 4, 0.0001);
+    if (!unidade || quantidade === null) return null;
+    extras.unidadeTributavel = { unidade, quantidade };
+  }
+  if (input.chaveItem || input.numeroItemOrigem) {
+    if (!/^\d{44}$/.test(input.chaveItem) || !/^[1-9]\d{0,2}$/.test(input.numeroItemOrigem)) return null;
+    extras.documentoReferenciado = { chaveAcesso: input.chaveItem, numeroItem: input.numeroItemOrigem };
+  }
+  if (input.drawback || input.registroExportacao || input.chaveExportacao) {
+    const exportacao = {};
+    for (const key of ["drawback", "registroExportacao"]) {
+      if (!input[key]) continue;
+      exportacao[key] = value(input[key], 20);
+      if (!exportacao[key]) return null;
+    }
+    if (input.chaveExportacao) {
+      if (!/^\d{44}$/.test(input.chaveExportacao)) return null;
+      exportacao.chaveAcessoNFe = input.chaveExportacao;
+    }
+    extras.exportacao = exportacao;
+  }
+  const impostos = {}, icms = {};
+  if (input.tributosAproximados) {
+    impostos.valorAproximadoTotalTributos = numeric(input.tributosAproximados);
+    if (impostos.valorAproximadoTotalTributos === null) return null;
+  }
+  for (const [key, field, pattern] of [
+    ["st", "icmsSt", /^\d{1,3}$/], ["origem", "icmsOrigem", /^[0-8]$/], ["modalidade", "icmsModalidade", /^[0-3]$/]
+  ]) {
+    if (!input[field]) continue;
+    if (!pattern.test(input[field])) return null;
+    icms[key] = Number(input[field]);
+  }
+  for (const [key, field, precision] of [["aliquota", "icmsAliquota", 4], ["valor", "icmsValor", 2]]) {
+    if (!input[field]) continue;
+    icms[key] = numeric(input[field], precision);
+    if (icms[key] === null || (key === "aliquota" && icms[key] > 100)) return null;
+  }
+  if (Object.keys(icms).length) impostos.icms = icms;
+  if (Object.keys(impostos).length) extras.impostos = impostos;
   return { codigo, descricao, unidade, quantidade, valor, tipo, ...extras, ...(cfop ? { cfop } : {}),
     ...(classificacaoFiscal ? { classificacaoFiscal } : {}), ...(origem !== null ? { origem } : {}),
     informacoesAdicionais: value(input.informacoesAdicionais, 500),
@@ -120,7 +166,7 @@ export function manualNfePayload(body, { automatic = false } = {}) {
   const contato = normalizeContact(body.contato);
   if (!contato) return { erro: "Confira os dados do destinatário, o documento, a inscrição estadual e o endereço." };
   const itens = Array.isArray(body.itens) && body.itens.length <= 100 ? body.itens.map(normalizeItem) : [];
-  if (!itens.length || itens.some(item => !item)) return { erro: "Confira código, descrição, quantidade, valor, unidade, NCM, CFOP e origem dos itens." };
+  if (!itens.length || itens.some(item => !item)) return { erro: "Confira os dados dos itens, inclusive NCM, CFOP, ICMS, unidade tributária e documento de origem." };
   const documents = value(body.chaves, 3000).split(/[\s,;]+/).filter(Boolean);
   if ((body.chaves && !value(body.chaves, 3000)) || documents.length > 50 || documents.some(key => !/^\d{44}$/.test(key)) ||
       ([2, 4].includes(finalidade) && !documents.length)) return { erro: "Informe as chaves de 44 dígitos das notas referenciadas." };
@@ -179,13 +225,37 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
     const kind = req.params.kind;
     if (!configured()) return res.sendStatus(503);
     const search = value(req.query.q, 100);
-    if (!Object.hasOwn(searchable, kind) || (kind !== "formas" && kind !== "naturezas" && search.length < 2)) return res.sendStatus(400);
+    if (!Object.hasOwn(searchable, kind) || (kind !== "formas" && kind !== "naturezas" && search.length < (kind === "codigos" ? 1 : 2))) return res.sendStatus(400);
     try {
       const data = await getJson(searchable[kind](search));
       if (!Array.isArray(data)) throw new Error("Unexpected Bling response");
       res.json({ data: data.filter(row => isBlingId(row?.id)).map(row => ({
         id: String(row.id), nome: row.nome ?? row.descricao ?? "", codigo: row.codigo ?? "",
       })) });
+    } catch (error) { failed(res, error); }
+  }));
+
+  router.get(endpoint + "/historico-item", permit(async (req, res) => {
+    if (!req.blingAccess?.permissions["bling.vendas.ver"]) return res.sendStatus(403);
+    if (!configured()) return res.sendStatus(503);
+    const { contato, pagina = "1" } = req.query;
+    const codigo = value(req.query.codigo, 60);
+    if (!isBlingId(contato) || !codigo || !/^[1-9]\d{0,5}$/.test(pagina)) return res.sendStatus(400);
+    try {
+      const limit = 5;
+      const orders = await getJson("pedidos/vendas?" + new URLSearchParams({ idContato: contato, pagina, limite: String(limit) }));
+      if (!Array.isArray(orders)) throw new Error("Resposta inválida");
+      const data = [];
+      for (const order of orders) {
+        if (!isBlingId(order.id) || String(order.contato?.id) !== contato) continue;
+        const detail = await getJson("pedidos/vendas/" + order.id);
+        if (String(detail?.contato?.id) !== contato || !Array.isArray(detail.itens)) throw new Error("Pedido não confirmado");
+        for (const item of detail.itens) {
+          if (String(item.codigo ?? item.produto?.codigo) !== codigo) continue;
+          data.push({ pedido: detail.numero, data: detail.data, unidade: item.unidade, quantidade: item.quantidade, valor: item.valor });
+        }
+      }
+      return res.json({ data, consultados: orders.length, mais: orders.length === limit });
     } catch (error) { failed(res, error); }
   }));
 

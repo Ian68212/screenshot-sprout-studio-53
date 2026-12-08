@@ -103,3 +103,52 @@ test("a gravação leva CFOP corrigido, dados do frete, volumes e intermediador 
   assert.equal((await save(randomUUID(), { ...data, volume: { quantidade: "1,4" } })).code, 400);
   assert.equal(calls.length, 1);
 });
+
+test("os campos do editor de item chegam ao contrato fiscal, inclusive valores zero", async () => {
+  const { save, calls } = setup(() => ({ id: 20, numero: "10", serie: "1" }));
+  const key = "1".repeat(44);
+  const item = { ...document.itens[0], cfop: "6.916", icmsSt: "00", icmsOrigem: "0", icmsModalidade: "3",
+    icmsAliquota: "17,5", icmsValor: "0,00", tributosAproximados: "0", unidadeTributaria: "KG", quantidadeTributaria: "0,125",
+    chaveItem: key, numeroItemOrigem: "2", registroExportacao: "A01", chaveExportacao: key };
+  assert.equal((await save(randomUUID(), { itens: [item] })).code, 201);
+  const [actual] = calls[0].itens;
+  assert.deepEqual(actual.impostos, { valorAproximadoTotalTributos: 0, icms: { st: 0, origem: 0, modalidade: 3, aliquota: 17.5, valor: 0 } });
+  assert.deepEqual(actual.unidadeTributavel, { unidade: "KG", quantidade: 0.125 });
+  assert.deepEqual(actual.documentoReferenciado, { chaveAcesso: key, numeroItem: "2" });
+  assert.deepEqual(actual.exportacao, { registroExportacao: "A01", chaveAcessoNFe: key });
+  assert.equal(actual.cfop, "6916");
+});
+
+test("campos fiscais inválidos são recusados antes da gravação", async () => {
+  const { save, calls } = setup(() => { throw Error("POST inesperado"); });
+  for (const bad of [{ icmsAliquota: "101" }, { icmsModalidade: "9" }, { icmsValor: "-1" }, { unidadeTributaria: "KG" },
+    { numeroItemOrigem: "1" }, { chaveExportacao: "abc" }]) {
+    const result = await save(randomUUID(), { itens: [{ ...document.itens[0], ...bad }] });
+    assert.equal(result.code, 400);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("histórico pagina pedidos, filtra o SKU e exige acesso a vendas", async () => {
+  let handler;
+  const paths = [];
+  const getJson = async path => {
+    paths.push(path);
+    if (path.startsWith("pedidos/vendas?")) return [{ id: 4, contato: { id: 7 } }, { id: 5, contato: { id: 9 } }];
+    assert.equal(path, "pedidos/vendas/4");
+    return { numero: "42", data: "2026-12-08", contato: { id: 7 }, itens: [
+      { codigo: "A", quantidade: 2, valor: 10, unidade: "UN" }, { codigo: "B", quantidade: 3, valor: 20 }] };
+  };
+  mountManualNfe({ post() {}, get(path, run) { if (path.endsWith("/historico-item")) handler = run; } },
+    { guard: (_, fn) => fn, getJson, configured: () => true });
+  const req = { query: { contato: "7", codigo: "A", pagina: "2" }, blingAccess: { permissions: {} } };
+  const res = { sendStatus: n => n, json: data => data };
+  assert.equal(await handler(req, res), 403);
+  assert.equal(paths.length, 0);
+  req.blingAccess.permissions["bling.vendas.ver"] = true;
+  const result = await handler(req, res);
+  assert.deepEqual(result.data, [{ pedido: "42", data: "2026-12-08", unidade: "UN", quantidade: 2, valor: 10 }]);
+  assert.equal(result.mais, false);
+  assert.match(paths[0], /idContato=7&pagina=2&limite=5/);
+  assert.equal(paths.length, 2);
+});
