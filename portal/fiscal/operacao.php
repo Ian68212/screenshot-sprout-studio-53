@@ -15,6 +15,11 @@ function field(DOMXPath $x,string $root,string $name):string {
 }
 try {
     $req=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
+    if($req['op']==='preflight'){
+        if(!class_exists(Tools::class) || !extension_loaded('soap') || !extension_loaded('dom')) throw new RuntimeException();
+        Certificate::readPfx(base64_decode(getenv('SEFAZ_PFX_BASE64'),true),getenv('SEFAZ_PFX_PASSWORD'));
+        echo 'ready';exit;
+    }
     $key=$req['key'];
     $xml=base64_decode($req['xml'],true);
     $x=xmlDocument($xml);
