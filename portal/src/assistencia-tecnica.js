@@ -1,0 +1,187 @@
+import {montarNotificacoes} from "./assistencia/notificacoes.js";
+import {workbook} from "./planilha.js";
+import {PDFDocument,StandardFonts} from "pdf-lib";
+import {Router} from "express";
+import {createHash,randomBytes} from "node:crypto";
+import multer from "multer";
+import rateLimit from "express-rate-limit";
+import {q,transaction,auditar} from "./db.js";
+import {moduleActions,requireAction} from "./module-actions.js";
+import {podeAcessarMenu} from "./menu-permissoes.js";
+import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento} from "./assistencia/repositorio.js";
+import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
+import {documento} from "./assistencia/pdf.js";
+import {prazosChamado,padraoSla} from "./assistencia/sla.js";
+import {montarOperacional} from "./assistencia/operacional.js";
+import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
+const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:1,fields:3,fieldSize:2048}}).single("arquivo");
+function prepararApi(router){
+ router.use(wrap(async(_req,res,next)=>{res.set("Cache-Control","private, no-store");await preparar();next();}));
+}
+function terminar(router){
+ router.use((e,_req,res,next)=>{
+  if(e.operacional)return res.status(e.status).json({erro:e.message});
+  if(e instanceof multer.MulterError)return res.status(400).json({erro:"Envie um arquivo por vez, com até 15 MB."});
+  next(e);
+ });
+ return router;
+}
+const cols="c.id,c.protocolo,c.empresa,c.serie,c.modelo,c.status,c.prioridade,c.responsavel,c.prazo,c.criado_em,c.atualizado_em,c.versao,JSON_UNQUOTE(JSON_EXTRACT(c.dados,'$.problema')) problema";
+async function emitir(id,regId,res){
+ const [row]=await q("SELECT id,tipo,numero,dados,autor,criado_em FROM at_registros WHERE id=? AND chamado_id=?",[regId,id]);
+ if(!row||!["recebimento","final","os","orcamento","garantia"].includes(row.tipo))throw erro(404,"Documento não encontrado.");
+ row.dados=json(row.dados);const bytes=await documento(id,row,res.app.locals.portalPublicDir);
+ res.set("Content-Disposition",'inline; filename="'+(row.numero||"garantia-"+row.id)+'.pdf"').type("application/pdf").send(bytes);
+}
+const digest=token=>createHash("sha256").update(token).digest("hex");
+export function criarAssistencia({chamarDigiSac}){
+ const r=Router();prepararApi(r);
+ r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await moduleActions(req.usuario,modulo)})));
+ r.get("/chamados",wrap(async(req,res)=>{
+  const {where,params}=filtros(req.query);
+  const pagina=Number(req.query.pagina||1);if(!Number.isInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
+  const [list,[count]]=await Promise.all([q("SELECT "+cols+" FROM at_chamados c"+where+" ORDER BY c.id DESC LIMIT 50 OFFSET "+((pagina-1)*50),params),q("SELECT COUNT(*) total FROM at_chamados c"+where,params)]);
+  res.json({lista:list,total:Number(count.total),pagina});
+ }));
+ r.get("/indicadores",wrap(async(_req,res)=>{
+  const [counts]=await q("SELECT COUNT(*) total,COALESCE(SUM(status NOT IN ('Concluído','Cancelado')),0) abertos,COALESCE(SUM(DATE(criado_em)=CURRENT_DATE),0) hoje,COALESCE(SUM(prazo<CURRENT_DATE AND status NOT IN ('Concluído','Cancelado')),0) atraso FROM at_chamados");
+  res.json({...counts,etapas:await q("SELECT status,COUNT(*) total FROM at_chamados GROUP BY status")});
+ }));
+ r.get("/exportar",acao("exportar"),wrap(async(req,res)=>{
+  const {where,params}=filtros(req.query);
+  const headers=["Protocolo","Empresa","Série","Modelo","Status","Prioridade","Responsável"];
+  if(["xlsx","pdf"].includes(req.query.formato)){
+   const rows=await q("SELECT c.protocolo,c.empresa,c.serie,c.modelo,c.status,c.prioridade,c.responsavel FROM at_chamados c"+where+" ORDER BY c.id DESC LIMIT 5001",params);
+   if(rows.length>5000)throw erro(422,"Restrinja os filtros para exportar até 5.000 chamados por arquivo.");
+   if(req.query.formato==="xlsx")return res.attachment("assistencia-tecnica.xlsx").type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(workbook([headers,...rows.map(x=>Object.values(x))],"Assistência Técnica"));
+   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+   const chars=new Set(font.getCharacterSet());const safe=s=>Array.from(String(s)).map(c=>chars.has(c.codePointAt(0))?c:" ").join("");
+   let page,y=0;
+   function folha(){page=pdf.addPage([842,595]);page.drawText("Rodrinox Pro  |  Assistência Técnica",{x:28,y:560,size:19,font:bold});page.drawText("Relação de chamados  ·  "+rows.length+" registros",{x:28,y:539,size:11,font});y=509;}
+   folha();for(const row of rows){
+    const vals=[row.protocolo+"  ·  "+row.empresa,[row.modelo,row.serie,row.status,row.prioridade,row.responsavel].filter(Boolean).join("  |  ")];
+    for(const [n,value] of vals.entries()){
+     let line="";const f=n?font:bold;for(const ch of safe(value)){if(f.widthOfTextAtSize(line+ch,10)>783){if(y<40)folha();page.drawText(line,{x:28,y,font:f,size:10});y-=13;line="";}line+=ch;}
+     if(y<40)folha();page.drawText(line,{x:28,y,font:f,size:10});y-=14;
+    }y-=5;
+   }return res.attachment("chamados-assistencia.pdf").type("pdf").send(Buffer.from(await pdf.save()));
+  }
+  const format=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+  res.attachment("assistencia-tecnica.csv").type("text/csv; charset=utf-8");res.write("\uFEFFProtocolo;Empresa;Série;Modelo;Status;Prioridade;Responsável\r\n");
+  let last=0;for(;;){
+   const rows=await q("SELECT "+cols+" FROM at_chamados c"+where+(where?" AND ":" WHERE ")+"c.id>? ORDER BY c.id LIMIT 250",[...params,last]);
+   if(!rows.length)break;
+   for(const c of rows)res.write([c.protocolo,c.empresa,c.serie,c.modelo,c.status,c.prioridade,c.responsavel].map(format).join(";")+"\r\n");
+   last=rows.at(-1).id;
+  }res.end();
+ }));
+ r.post("/chamados",acao("criar"),(req,res,next)=>req.body.ticket?acao("integrar")(req,res,next):next(),wrap(async(req,res)=>{
+  const ticket=req.body.ticket;
+  const vinculo=ticket?{ticket,contato:await verificarAtendimento(req,ticket,chamarDigiSac)}:null;
+  res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo));
+ }));
+ r.get("/chamados/:id",wrap(async(req,res)=>{
+  const c=await buscar(req.params.id);
+  const [registros,files,conversas]=await Promise.all([historico(c.id),anexos(c.id),q("SELECT ticket,contato,sincronizado_em FROM at_conversas WHERE chamado_id=?",[c.id])]);
+  const [cfg]=await q("SELECT dados FROM at_config WHERE chave='sla'");res.json({...c,prazos:prazosChamado({...c,entrada_etapa:registros.find(x=>x.dados.transicao?.status===c.status)?.criado_em||c.criado_em},cfg?json(cfg.dados):padraoSla),registros,anexos:files,conversas});
+ }));
+ r.put("/chamados/:id",acao("editar"),wrap(async(req,res)=>{await editar(req.params.id,req.body,req.usuario,req.ip);res.json({ok:true});}));
+ r.post("/chamados/:id/registros",(req,res,next)=>{
+  const t=req.body?.tipo;if(t!=="etapa"&&!Object.hasOwn(operacoes,t))return res.status(400).json({erro:"Tipo de registro inválido."});
+  acao(operacoes[t]?.acao||"editar")(req,res,next);
+ },wrap(async(req,res)=>res.status(201).json(await registrar(req.params.id,req.body,req.usuario,req.ip))));
+ r.post("/chamados/:id/anexos",acao("editar"),upload,wrap(async(req,res)=>res.status(201).json(await anexar(req.params.id,req.file,req.body,req.usuario))));
+ r.put("/chamados/:id/galeria",acao("editar"),wrap(async(req,res)=>{
+  const {fotos,versao}=req.body;if(!Array.isArray(fotos)||fotos.length>250||new Set(fotos.map(f=>f.id)).size!==fotos.length||fotos.filter(f=>f.principal).length>1)throw erro(400,"Seleção inválida.");
+  await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   if(c.versao!==versao)throw erro(409,"O protocolo foi atualizado. Reabra a galeria.");
+   const ids=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime LIKE 'image/%'",[c.id]);
+   if(fotos.length!==ids.length||!fotos.every(f=>ids.some(i=>i.id===f.id)&&categoriasFoto.includes(f.categoria)))throw erro(400,"As fotos devem pertencer a este protocolo.");
+   for(const [ordem,f] of fotos.entries())await db("INSERT INTO at_fotos(anexo_id,ordem,principal,categoria,legenda) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem),principal=VALUES(principal),categoria=VALUES(categoria),legenda=VALUES(legenda)",[f.id,ordem,f.principal?1:0,f.categoria,texto(f.legenda,400)]);
+   await evento(db,c.id,"galeria",{ordem:fotos.map(f=>f.id)},req.usuario);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[c.id]);
+  });res.json({ok:true});
+ }));
+ r.get("/chamados/:id/anexos/:anexo",wrap(async(req,res)=>{
+  const f=await arquivo(req.params.id,req.params.anexo);
+  if(!f.mime.startsWith("image/"))res.attachment(f.nome);
+  res.type(f.mime).set("X-Content-Type-Options","nosniff").send(f.buffer);
+ }));
+ r.get("/chamados/:id/documentos/:reg",wrap((req,res)=>emitir(req.params.id,req.params.reg,res)));
+ r.get("/agenda",wrap(async(req,res)=>{
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.mes||""))throw erro(400,"Selecione um mês.");
+  const rows=await q("SELECT c.id chamado_id,c.empresa,c.protocolo,r.autor,r.dados FROM at_registros r JOIN at_chamados c ON c.id=r.chamado_id WHERE r.tipo='visita' AND JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')) LIKE ? ORDER BY JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')),JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.hora'))",[req.query.mes+"%"]);res.json(rows.map(x=>({...x,dados:json(x.dados)})));
+ }));
+ r.get("/artigos",wrap(async(req,res)=>{const termo="%"+texto(req.query.q,160)+"%";res.json(await q("SELECT * FROM at_artigos WHERE titulo LIKE ? OR modelo LIKE ? OR texto LIKE ? ORDER BY criado_em DESC LIMIT 100",[termo,termo,termo]));}));
+ r.post("/artigos",acao("configurar"),wrap(async(req,res)=>{
+  const {titulo,modelo,texto:conteudo}=req.body;
+  await transaction(async db=>{await db("INSERT INTO at_artigos(titulo,modelo,texto,autor) VALUES(?,?,?,?)",[texto(titulo,180,true),texto(modelo,160),texto(conteudo,12000,true),req.usuario.nome]);await auditar(req.usuario.id,"at_publicou_artigo",titulo,req.ip,db);});
+  res.status(201).json({ok:true});
+ }));
+ r.post("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
+  const token=randomBytes(32).toString("hex");
+  await transaction(async db=>{const c=await buscar(req.params.id,db,true);await db("DELETE FROM at_acessos_cliente WHERE chamado_id=?",[c.id]);await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),c.id]);const docs=req.body.documentos||[];
+   if(!Array.isArray(docs)||docs.length>100||docs.some(x=>!Number.isSafeInteger(x)))throw erro(400,"Seleção de documentos inválida.");
+   for(const id of new Set(docs)){
+    const [doc]=await db("SELECT id FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('recebimento','final','orcamento','garantia')",[id,c.id]);
+    if(!doc)throw erro(400,"Selecione documentos deste protocolo.");
+    await db("INSERT INTO at_acesso_documentos(token,registro_id) VALUES(?,?)",[digest(token),id]);
+   }
+   await auditar(req.usuario.id,"at_acesso_cliente",c.protocolo,req.ip,db);});
+  res.json({url:"/colaborador/suporte#"+token});
+ }));
+ r.get("/integracoes",wrap(async(req,res)=>res.json({digisac:!!(process.env.DIGISAC_API_TOKEN&&process.env.DIGISAC_API_BASE_URL),atendimento:await podeAcessarMenu(req.usuario,"atendimento"),vinculos:(await q("SELECT COUNT(*) total,MAX(sincronizado_em) ultima FROM at_conversas"))[0]})));
+ montarOperacional(r,{wrap,acao});
+ montarNotificacoes(r,{wrap,acao});
+ montarDigiSac(r,{chamarDigiSac,wrap,acao});
+ return terminar(r);
+}
+export const clienteAssistencia=Router();
+clienteAssistencia.use(rateLimit({windowMs:60000,limit:40,standardHeaders:true,legacyHeaders:false,message:{erro:"Aguarde um minuto e tente novamente."}}));
+clienteAssistencia.use(wrap(async(req,res,next)=>{
+ res.set("Cache-Control","private, no-store");
+ const token=(req.get("Authorization")||"").replace(/^Bearer /,"");
+ if(!/^[a-f0-9]{64}$/.test(token))throw erro(401,"Use o link de acesso enviado pela assistência.");
+ await preparar();const [row]=await q("SELECT chamado_id FROM at_acessos_cliente WHERE token=? AND validade>NOW()",[digest(token)]);
+ if(!row)throw erro(401,"O link de acesso expirou ou foi substituído.");req.chamadoCliente=row.chamado_id;req.chaveCliente=digest(token);next();
+}));
+clienteAssistencia.get("/",wrap(async(req,res)=>{
+ const c=await buscar(req.chamadoCliente),events=await historico(c.id);
+ const autorizados=new Set((await q("SELECT registro_id FROM at_acesso_documentos WHERE token=?",[req.chaveCliente])).map(x=>Number(x.registro_id)));
+ res.json({protocolo:c.protocolo,modelo:c.modelo,serie:c.serie,status:c.status,versao:c.versao,documentos:events.filter(e=>autorizados.has(Number(e.id))).map(e=>({id:e.id,tipo:e.tipo,nome:operacoes[e.tipo].nome,numero:e.numero})),avaliado:events.some(e=>e.tipo==="satisfacao")});
+}));
+clienteAssistencia.get("/documentos/:reg",wrap(async(req,res)=>{
+ const [doc]=await q("SELECT r.tipo FROM at_registros r JOIN at_acesso_documentos a ON a.registro_id=r.id WHERE r.id=? AND r.chamado_id=? AND a.token=?",[req.params.reg,req.chamadoCliente,req.chaveCliente]);
+ if(!["recebimento","final","orcamento","garantia"].includes(doc?.tipo))throw erro(404,"Documento indisponível.");
+ await emitir(req.chamadoCliente,req.params.reg,res);
+}));
+clienteAssistencia.post("/chamados",wrap(async(req,res)=>{
+ const origem=await buscar(req.chamadoCliente);
+ const c=origem.dados;
+ const h=digest(req.chaveCliente+":"+uuid(req.body.chave));const chave=[h.slice(0,8),h.slice(8,12),"4"+h.slice(13,16),"8"+h.slice(17,20),h.slice(20,32)].join("-");
+ const payload={chave,empresa:c.empresa,documento:c.documento,solicitante:c.solicitante,telefone:c.telefone,email:c.email,local:c.local,serie:req.body.serie,modelo:req.body.modelo,problema:req.body.problema,origem:"Portal",motivo:"Defeito técnico",prioridade:"Normal"};
+ const novo=await abrir(payload,{id:0,nome:"Portal do cliente"},req.ip);
+ const copia=await buscar(novo.id);
+ if(copia.dados.empresa!==c.empresa||copia.dados.documento!==c.documento||copia.dados.solicitante!==c.solicitante)throw erro(409,"Operação já utilizada. Reinicie o formulário.");
+ const token=randomBytes(32).toString("hex");await q("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),novo.id]);res.status(201).json({protocolo:novo.protocolo,url:"/colaborador/suporte#"+token});
+}));
+clienteAssistencia.post("/respostas",wrap(async(req,res)=>{
+ const c=await buscar(req.chamadoCliente),autor={id:null,nome:"Cliente • "+c.dados.solicitante};
+ if(req.body.tipo==="satisfacao"&&c.status!=="Concluído")throw erro(422,"O atendimento deve estar concluído para avaliação.");
+ if(!["aprovacao","satisfacao","resposta"].includes(req.body.tipo))throw erro(400,"Operação inválida.");
+ if(req.body.tipo==="resposta"){
+  await transaction(async db=>{await buscar(c.id,db,true);await evento(db,c.id,"resposta",{texto:texto(req.body.texto,1800,true)},autor);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[c.id]);});
+ }else{
+  if(req.body.tipo==="aprovacao"){
+   const [doc]=await q("SELECT r.id FROM at_registros r JOIN at_acesso_documentos a ON a.registro_id=r.id WHERE a.token=? AND r.chamado_id=? AND r.numero=? AND r.tipo='orcamento'",[req.chaveCliente,c.id,req.body.dados?.orcamento||""]);
+   if(!doc)throw erro(403,"Orçamento não liberado para este acesso.");
+  }
+  if(req.body.tipo==="aprovacao")req.body.dados={...req.body.dados,evidencia:"Decisão registrada pelo link privativo do protocolo."};
+  await registrar(c.id,req.body,autor,req.ip);
+ }
+ res.json({ok:true});
+}));
+clienteAssistencia.post("/anexos",upload,wrap(async(req,res)=>{const c=await buscar(req.chamadoCliente);res.status(201).json(await anexar(c.id,req.file,{categoria:"Documento",legenda:req.body.legenda||""},{nome:"Cliente • "+c.dados.solicitante}));}));
+terminar(clienteAssistencia);

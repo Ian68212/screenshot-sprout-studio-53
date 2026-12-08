@@ -1,0 +1,184 @@
+import {enfileirar} from "./notificacoes.js";
+import { assistenciaSchema } from "../../migrations/20261208-assistencia.js";
+import { createHash,randomUUID } from "node:crypto";
+import { fileTypeFromBuffer } from "file-type";
+import { q,transaction,auditar } from "../db.js";
+import { chamado,erro,json,uuid,escolha,categoriasFoto,itensRecebimento,texto,operacoes,camposRegistro,validarFluxo,etapas } from "./modelo.js";
+
+let preparando;
+export function preparar(){
+ return preparando??=(async()=>{
+  for(const statement of assistenciaSchema.split(";").map(s=>s.trim()).filter(Boolean))await q(statement);
+ })().catch(e=>{preparando=null;throw e;});
+}
+export async function numero(db,tipo){
+ const ano=new Intl.DateTimeFormat("en",{year:"numeric",timeZone:"America/Sao_Paulo"}).format(Date.now());
+ await db("INSERT INTO at_sequencias(tipo,ano,ultimo) VALUES(?,?,1) ON DUPLICATE KEY UPDATE ultimo=ultimo+1",[tipo,ano]);
+ const [row]=await db("SELECT ultimo FROM at_sequencias WHERE tipo=? AND ano=?",[tipo,ano]);
+ return tipo+"-"+ano+"-"+String(row.ultimo).padStart(6,"0");
+}
+async function equipamento(db,c){
+ if(!c.serie)return null;
+ await db("INSERT INTO at_equipamentos(serie,modelo) VALUES(?,?) ON DUPLICATE KEY UPDATE modelo=IF(VALUES(modelo)='',modelo,VALUES(modelo))",[c.serie,c.modelo]);
+ const [item]=await db("SELECT id FROM at_equipamentos WHERE serie=?",[c.serie]);return item.id;
+}
+export async function abrir(input,autor,ip,vinculo=null){
+ const c=chamado(input),chave=uuid(input.chave);
+ async function existente(){
+  if(vinculo){
+   const [link]=await q("SELECT c.id,c.protocolo FROM at_chamados c JOIN at_conversas v ON v.chamado_id=c.id WHERE v.ticket=? AND v.contato=?",[vinculo.ticket,vinculo.contato]);
+   if(link)return link;
+  }
+  const [item]=await q("SELECT id,protocolo FROM at_chamados WHERE chave=? AND autor=?",[chave,autor.id]);
+  if(item&&vinculo)throw erro(409,"A operação já foi usada. Abra um novo formulário para vincular esta conversa.");
+  return item;
+ }
+ const prev=await existente();if(prev)return prev;
+ try{return await transaction(async db=>{
+  const protocolo=await numero(db,"AT"),eq=await equipamento(db,c);
+  const result=await db(`INSERT INTO at_chamados(protocolo,chave,autor,equipamento_id,empresa,documento,serie,modelo,status,prioridade,responsavel,prazo,dados)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[protocolo,chave,autor.id,eq,c.empresa,c.documento,c.serie,c.modelo,c.serie?"Chamado recebido":"Identificação pendente",c.prioridade,c.responsavel,c.prazo,JSON.stringify(c)]);
+  if(vinculo)await db("INSERT INTO at_conversas(ticket,contato,chamado_id) VALUES(?,?,?)",[vinculo.ticket,vinculo.contato,result.insertId]);
+  const registro=await evento(db,result.insertId,"abertura",{origem:c.origem},autor);
+  await enfileirar(db,result.insertId,registro.insertId,"abertura",{});
+  await auditar(autor.id||null,"at_abertura",protocolo,ip,db);return {id:result.insertId,protocolo};
+ });}catch(e){if(e.code==="ER_DUP_ENTRY"){const item=await existente();if(item)return item;}throw e;}
+}
+export async function buscar(id,db=q,lock=false){
+ if(!/^\d{1,16}$/.test(String(id)))throw erro(404,"Chamado não encontrado.");
+ const [row]=await db("SELECT * FROM at_chamados WHERE id=?"+(lock?" FOR UPDATE":""),[id]);
+ if(!row)throw erro(404,"Chamado não encontrado.");
+ delete row.chave;row.dados=json(row.dados);return row;
+}
+export async function historico(id,db=q){
+ const rows=await db("SELECT id,tipo,numero,dados,autor,criado_em FROM at_registros WHERE chamado_id=? ORDER BY id DESC",[id]);
+ return rows.map(r=>({...r,dados:json(r.dados)}));
+}
+export async function evento(db,id,tipo,dados,autor,chave=randomUUID(),numero=null){
+ return db("INSERT INTO at_registros(chamado_id,tipo,numero,chave,dados,autor,usuario_id) VALUES(?,?,?,?,?,?,?)",[id,tipo,numero,chave,JSON.stringify(dados),autor.nome,autor.id||null]);
+}
+function conferir(row,versao){
+ if(!Number.isInteger(versao)||versao!==row.versao)throw erro(409,"O chamado mudou. Atualize e confira os dados antes de salvar.");
+}
+export async function editar(id,input,autor,ip){
+ const c=chamado(input);
+ return transaction(async db=>{
+  const row=await buscar(id,db,true);conferir(row,input.versao);
+  const eq=await equipamento(db,c);
+  await db("UPDATE at_chamados SET equipamento_id=?,empresa=?,documento=?,serie=?,modelo=?,prioridade=?,responsavel=?,prazo=?,dados=?,versao=versao+1 WHERE id=?",[eq,c.empresa,c.documento,c.serie,c.modelo,c.prioridade,c.responsavel,c.prazo,JSON.stringify(c),id]);
+  await evento(db,id,"edicao",{anterior:row.dados,atual:c},autor);
+  await auditar(autor.id,"at_edicao",row.protocolo,ip,db);
+ });
+}
+export async function registrar(id,input,autor,ip){
+ const {tipo}=input,chave=uuid(input.chave);
+ return transaction(async db=>{
+  const row=await buscar(id,db,true);
+  const [old]=await db("SELECT id,numero FROM at_registros WHERE chave=? AND chamado_id=? AND tipo=? AND autor=?",[chave,id,tipo,autor.nome]);if(old)return old;
+  conferir(row,input.versao);
+  const events=await historico(id,db);
+  const fechado=["Cancelado","Concluído"].includes(row.status);
+  let status=row.status,dados,numeroDoc=null;
+  if(tipo==="etapa"){
+   status=escolha(input.dados?.status,etapas);
+   if(fechado&&status!=="Reaberto"||!fechado&&status==="Reaberto"||status===row.status)throw erro(422,"Mudança de etapa inválida.");
+   dados={anterior:row.status,status,justificativa:texto(input.dados?.justificativa,1500,true)};
+   if(status==="Concluído"&&events.some(e=>["os","recebimento"].includes(e.tipo))){
+    if(!events.some(e=>e.tipo==="final"))throw erro(422,"Emita o laudo final antes de encerrar.");
+    validarFluxo("final",{},events);
+   }
+   const requisitos={"Equipamento recebido":"recebimento","Equipamento expedido":"expedicao"};
+   if(requisitos[status]&&!events.some(e=>e.tipo===requisitos[status]))throw erro(422,"Registre o documento da etapa primeiro.");
+  }else{
+   if(fechado&&tipo!=="satisfacao")throw erro(422,"Reabra o protocolo antes de registrar esta operação.");
+   dados=camposRegistro(tipo,input.dados||{});validarFluxo(tipo,dados,events);
+   if(tipo==="recebimento"&&input.checklist!=null){
+    if(!Array.isArray(input.checklist)||input.checklist.length>itensRecebimento.length)throw erro(400,"Checklist inválido.");
+    const keys=new Set();dados.checklist=[];
+    for(const v of input.checklist){
+     const item=escolha(v.item,itensRecebimento);if(keys.has(item))throw erro(400,"Item repetido.");keys.add(item);
+     const resultado=escolha(v.resultado,["Conforme","Não conforme","Não aplicável","Não verificado"]),obs=texto(v.obs,400),foto=v.foto?Number(v.foto):null;
+     if(foto){const [f]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[foto,id]);if(!f)throw erro(400,"Foto do checklist inválida.");}
+     dados.checklist.push({item,resultado,obs,foto});
+    }
+   }
+   if(tipo==="orcamento"&&input.itens!=null){
+    if(!Array.isArray(input.itens)||!input.itens.length||input.itens.length>80)throw erro(400,"Informe entre 1 e 80 itens.");
+    let total=0;const inteiro=(v,max)=>{if(!Number.isSafeInteger(v)||v<0||v>max)throw erro(400,"Quantidade ou valor inválido.");return v;};
+    dados.itens=input.itens.map(item=>{
+     const nome=texto(item.nome,180,true),quantidade=inteiro(item.quantidade,100000),unitario=inteiro(item.unitario,999999999);
+     if(!quantidade)throw erro(400,"A quantidade deve ser positiva.");total+=quantidade*unitario;return {nome,quantidade,unitario};
+    });
+    dados.deslocamento=inteiro(input.deslocamento||0,999999999);dados.desconto=inteiro(input.desconto||0,999999999);dados.tributos=inteiro(input.tributos||0,999999999);
+    total+=dados.deslocamento+dados.tributos-dados.desconto;if(total<0||total>99999999999)throw erro(400,"Total do orçamento fora do limite.");
+    dados.total=(total/100).toFixed(2).replace(".",",");
+   }
+   const fotos=input.fotos??[];
+   if(!Array.isArray(fotos)||fotos.length>4||new Set(fotos).size!==fotos.length||fotos.some(x=>!Number.isSafeInteger(x)||x<=0))throw erro(400,"Selecione até quatro fotos diferentes.");
+   if(fotos.length){
+    const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
+    if(rows.length!==fotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
+   }
+   if(operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
+   dados={...dados,fotos};
+   if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
+   if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
+    dados.cabecalho={...row.dados,protocolo:row.protocolo};dados.revisao=["recebimento","final"].includes(tipo)?events.filter(e=>e.tipo===tipo).length+1:1;
+   }
+   const posterior={recebimento:"Equipamento recebido",diagnostico:"Em diagnóstico",garantia:"Em análise de garantia",orcamento:"Aguardando aprovação",expedicao:"Equipamento expedido"};
+   if(tipo==="qualidade")status=dados.resultado==="Reprovado"?"Em manutenção":"Aguardando expedição";
+   else if(tipo==="atividade"&&["Iniciar","Retomar"].includes(dados.estado))status="Em manutenção";
+   else if(posterior[tipo])status=posterior[tipo];
+  }
+  if(status!==row.status)dados.transicao={anterior:row.status,status};
+  const result=await evento(db,id,tipo,dados,autor,chave,numeroDoc);
+  await enfileirar(db,id,result.insertId,tipo,dados);
+  await db("UPDATE at_chamados SET status=?,versao=versao+1 WHERE id=?",[status,id]);
+  await auditar(autor.id||null,"at_"+tipo,row.protocolo,ip,db);return {id:result.insertId,numero:numeroDoc};
+ });
+}
+export async function anexos(id){return q("SELECT a.id,a.nome,a.mime,COALESCE(f.categoria,a.categoria) categoria,COALESCE(f.legenda,a.legenda) legenda,a.tamanho,a.autor,a.criado_em,f.original_id,f.principal FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? ORDER BY COALESCE(f.ordem,2147483647),a.id",[id]);}
+const mimes=["image/jpeg","image/png","image/webp","application/pdf","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav"];
+export async function anexar(id,file,input,autor){
+ if(!file?.size)throw erro(400,"Selecione um arquivo.");
+ const type=await fileTypeFromBuffer(file.buffer).catch(()=>null);
+ if(!type||!mimes.includes(type.mime))throw erro(415,"Formato de arquivo não aceito.");
+ const categoria=escolha(input.categoria,categoriasFoto),legenda=texto(input.legenda,400);
+ const hash=createHash("sha256").update(file.buffer).digest("hex");
+ return transaction(async db=>{
+  const row=await buscar(id,db,true);
+  const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);if(old)return old;
+  if(["Concluído","Cancelado"].includes(row.status))throw erro(422,"Reabra o chamado para incluir anexos.");
+  let original=null;
+  if(input.original){const [src]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[input.original,id]);if(!src)throw erro(400,"Fotografia original indisponível.");original=src.id;}
+  const nome=file.originalname.replace(/[\r\n/\\]/g,"_").slice(0,180);
+  const r=await db("INSERT INTO at_anexos(chamado_id,nome,mime,categoria,legenda,tamanho,hash,autor) VALUES(?,?,?,?,?,?,?,?)",[id,nome,type.mime,categoria,legenda,file.size,hash,autor.nome]);
+  if(original)await db("INSERT INTO at_fotos(anexo_id,original_id) VALUES(?,?)",[r.insertId,original]);
+  const chunk=512*1024;
+  for(let n=0;n*chunk<file.size;n++)await db("INSERT INTO at_anexo_blocos(anexo_id,posicao,conteudo) VALUES(?,?,?)",[r.insertId,n,file.buffer.subarray(n*chunk,(n+1)*chunk)]);
+  await evento(db,id,"anexo",{id:r.insertId,nome,categoria},autor);
+  await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);return {id:r.insertId};
+ });
+}
+export async function arquivo(id,anexo){
+ const [meta]=await q("SELECT id,nome,mime,legenda,categoria FROM at_anexos WHERE id=? AND chamado_id=?",[anexo,id]);if(!meta)throw erro(404,"Anexo não encontrado.");
+ const partes=await q("SELECT conteudo FROM at_anexo_blocos WHERE anexo_id=? ORDER BY posicao",[meta.id]);
+ return {...meta,buffer:Buffer.concat(partes.map(p=>p.conteudo))};
+}
+export function filtros(query){
+ const cond=[],params=[];
+ const termo=texto(query.q,180);
+ if(termo){
+  const pattern="%"+termo.replace(/[!%_]/g,"!$&")+"%";
+  const campos=["c.empresa","c.serie","c.modelo","c.protocolo","c.dados","c.responsavel"];
+  const parts=campos.map(k=>k+" LIKE ? ESCAPE '!'");params.push(...campos.map(()=>pattern));
+  parts.push("EXISTS(SELECT 1 FROM at_registros r WHERE r.chamado_id=c.id AND r.numero LIKE ? ESCAPE '!')");params.push(pattern);
+  const digits=termo.replace(/\D/g,"");if(digits){parts.push("c.documento LIKE ?");params.push("%"+digits+"%");}
+  cond.push("("+parts.join(" OR ")+")");
+ }
+ for(const col of ["status","prioridade","serie","responsavel"])if(query[col]){cond.push("c."+col+"=?");params.push(texto(query[col],160));}
+ if(query.atraso==="1")cond.push("c.prazo<CURRENT_DATE AND c.status NOT IN ('Cancelado','Concluído')");
+ if(query.hoje==="1")cond.push("DATE(c.criado_em)=CURRENT_DATE");
+ if(query.abertos==="1")cond.push("c.status NOT IN ('Cancelado','Concluído')");
+ return {where:cond.length?" WHERE "+cond.join(" AND "):"",params};
+}

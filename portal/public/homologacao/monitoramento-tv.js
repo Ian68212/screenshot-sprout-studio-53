@@ -13,7 +13,11 @@ whatsappKpi.classList.add("whatsapp-kpi");
 function rows(id,labels,bars=false){$(id).innerHTML=labels.map(x=>'<div class="row"><span>'+x+'</span><b>—</b></div>'+(bars?'<div class="track"></div>':'')).join("")}
 rows("production",["Corte a laser","Dobra","Soldagem TIG / laser","Montagem"],true);rows("stock",["Chapas inox 304","Chapas inox 430","Consumíveis de solda","Peças acabadas"]);rows("projects",["Cuba + cilindro do evaporador","Engenharia e documentação","Projetos especiais"],true);rows("orders",["Produção","Separação","Expedição"]);$("chart").innerHTML=["S","T","Q","Q","S","S","Hoje"].map(x=>"<div>—<i></i>"+x+"</div>").join("");
 const ticker=["Rodrinoxpro · Soluções, inovação e resultados","Projeto internacional · cuba e cilindro do evaporador","Indicadores operacionais · aguardando integração"];for(const x of [...ticker,...ticker]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
-let headlines=[],headlineIndex=0;
+let headlines=[],headlineIndex=0,assistenciaTv="";
+async function atualizarAssistenciaTv(){
+ try{const resp=await fetch("/colaborador/api/assistencia-tecnica/indicadores",{credentials:"same-origin",cache:"no-store"});
+  if(!resp.ok){assistenciaTv="";return;}const d=await resp.json();assistenciaTv="Assistência técnica · "+d.abertos+" abertos · "+d.atraso+" em atraso";}catch{assistenciaTv="";}
+}
 const news=document.querySelector(".bottom .news:last-child strong");
 function showHeadline(){if(headlines.length)news.textContent=headlines[headlineIndex++%headlines.length];}
 async function refreshExternal(){try{
@@ -22,10 +26,11 @@ async function refreshExternal(){try{
  $("fx").textContent=d.fx.value==null?"Cotação indisponível":"US$ 1 = "+Number(d.fx.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:4})+" BRL"+(d.fx.stale?" · anterior":"");
  headlines=[...(d.economia.value||[]).map(x=>"G1 Economia"+(d.economia.stale?" (anterior)":"")+" · "+x.title),...(d.regional.value||[]).map(x=>"G1 Região"+(d.regional.stale?" (anterior)":"")+" · "+x.title)];headlineIndex=0;
  if(headlines.length)showHeadline();else news.textContent="G1 · notícias indisponíveis";
- $("strip").replaceChildren();const items=[...ticker,...headlines];for(const x of [...items,...items]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
+ $("strip").replaceChildren();const items=[...ticker,...(assistenciaTv?[assistenciaTv]:[]),...headlines];for(const x of [...items,...items]){const e=document.createElement("span");e.textContent="• "+x;$("strip").append(e)}
  $("strip").style.animationDuration=Math.max(90,$("strip").scrollWidth/2/35)+"s";
 }catch{$("weather").textContent="Clima indisponível";$("fx").textContent="Cotação indisponível";news.textContent="G1 · conexão indisponível";headlines=[]}}
-refreshExternal();setInterval(refreshExternal,300000);setInterval(showHeadline,14000);
+function refreshMonitor(){atualizarAssistenciaTv().finally(refreshExternal);}
+refreshMonitor();setInterval(refreshMonitor,300000);setInterval(showHeadline,14000);
 /* Galeria institucional: somente imagens publicadas no site. */
 (()=>{const layers=[...document.querySelectorAll(".hero-photo")];if(layers.length!==2)return;
 const fallback="/colaborador/assets/hero-laser-homologacao.jpg";let photos=[fallback],current=-1,active=0,busy=false;

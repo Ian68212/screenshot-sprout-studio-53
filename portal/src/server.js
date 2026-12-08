@@ -11,6 +11,8 @@ import { ensureAuthSchema } from "./auth-schema.js";
 import sstRouter from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import prontuariosRouter from "./prontuarios.js";
+import { iniciarSincronizacao } from "./assistencia/digisac.js";
+import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
 import marketingRouter from "./marketing.js";
 import empresaDocsRouter from "./documentos-empresa.js";
@@ -101,6 +103,7 @@ function localizarPastaPublica() {
   return null;
 }
 const publicDir = localizarPastaPublica();
+app.locals.portalPublicDir=publicDir;
 const uploadDir = path.join(dir, "..", "private", "curriculos");
 fs.mkdirSync(uploadDir, { recursive: true });
 const upload = multer({
@@ -214,6 +217,8 @@ r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   next();
 }));
 if (publicDir) {
+  r.get(["/assistencia-tecnica","/assistencia/painel.html"],wrap(carregarUsuario),exigir("painel"),exigirModuloMenu("assistencia-tecnica"),(req,res)=>req.usuario.senha_provisoria?res.redirect(302,BASE+"/"):res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/painel.html")));
+  r.get("/suporte",(_req,res)=>res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/cliente.html")));
   const employeeSource = path.join(publicDir, "homologacao");
   const adminSource = path.join(publicDir, "painel", "homologacao");
   r.use("/oficial", express.static(employeeSource, { index: false, fallthrough: true, setHeaders(res) { res.setHeader("Cache-Control", "no-store, max-age=0"); } }));
@@ -514,6 +519,8 @@ r.get("/api/telefonia/discador", (req, res, next) => {
 }, exigir("painel"), wrap(abrirMeuWebphone));
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
 r.use("/api/sst", exigirModuloMenu("seguranca"), sstRouter);
+r.use("/api/suporte-cliente", clienteAssistencia);
+r.use("/api/assistencia-tecnica", exigir("painel"), exigirModuloMenu("assistencia-tecnica"), criarAssistencia({chamarDigiSac}));
 r.use("/api/contratos", contratosRouter);
 r.use("/api/marketing", marketingRouter);
 r.use("/api/documentos-empresa", empresaDocsRouter);
@@ -1400,4 +1407,5 @@ app.get(`${BASE}/health`, (_req, res) => {
 
 app.use(BASE, r);
 iniciarPedidosWorker();
+iniciarSincronizacao(chamarDigiSac);
 export default app;
