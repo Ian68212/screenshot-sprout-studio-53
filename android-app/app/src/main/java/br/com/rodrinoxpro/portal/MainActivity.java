@@ -7,6 +7,10 @@ import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ClipData;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
+import java.io.File;
 import android.content.MutableContextWrapper;
 import java.lang.ref.WeakReference;
 import android.database.Cursor;
@@ -91,6 +95,10 @@ public class MainActivity extends Activity {
     private View messageView;
     private ProgressBar progress;
     private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraOutput;
+    private File cameraCapture;
+    private WebView cameraView;
+    private Uri cameraPage;
     private boolean openingWebphone;
     private String webphonePanel;
     private String portalMenu;
@@ -200,7 +208,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 RodrinoxOSFoto/1 " + PortalDeviceSession.USER_AGENT);
+        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 RodrinoxOSFoto/2 " + PortalDeviceSession.USER_AGENT);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
@@ -246,18 +254,6 @@ public class MainActivity extends Activity {
                     }
                 } else if (isHttpsHost(uri, WEBPHONE_HOST)) {
                     return false;
-                }
-                if ("rodrinox-os".equals(scheme)) {
-                    String page = view.getUrl();
-                    if (view == portalView && request.isForMainFrame() && request.hasGesture() && page != null
-                        && page.startsWith(PORTAL_URL) && "foto".equals(host)) {
-                        Intent photo = new Intent(MainActivity.this, ServiceOrderPhotoActivity.class);
-                        photo.putExtra("order", uri.getQueryParameter("id"));
-                        photo.putExtra("number", uri.getQueryParameter("numero"));
-                        photo.putExtra("source", uri.getQueryParameter("origem"));
-                        startActivity(photo);
-                    }
-                    return true;
                 }
                 if (scheme.equals("https") && internalHost) return false;
                 if (scheme.equals("http") || scheme.equals("https")
@@ -420,16 +416,28 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                if (filePathCallback != null) {
+                    callback.onReceiveValue(null);
+                    return true;
+                }
                 filePathCallback = callback;
                 try {
-                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
-                    return true;
+                    Uri origin = pageUri(view);
+                    if (view == portalView && isHttpsHost(origin, "rodrinoxpro.com.br")
+                            && origin.getPath() != null && origin.getPath().startsWith("/colaborador/")
+                            && params.isCaptureEnabled()
+                            && java.util.Arrays.asList(params.getAcceptTypes()).contains("image/*")) {
+                        openCameraForPortal(view, origin);
+                    } else {
+                        startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                    }
                 } catch (Exception ex) {
+                    clearCamera(false);
                     filePathCallback = null;
-                    Toast.makeText(MainActivity.this, "Não foi possível abrir os arquivos.", Toast.LENGTH_SHORT).show();
-                    return false;
+                    callback.onReceiveValue(null);
+                    Toast.makeText(MainActivity.this, "Não foi possível abrir a câmera ou os arquivos.", Toast.LENGTH_SHORT).show();
                 }
+                return true;
             }
         });
 
@@ -440,6 +448,34 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Não há aplicativo disponível para abrir este arquivo.", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private void openCameraForPortal(WebView view, Uri page) throws IOException {
+        File dir = new File(getCacheDir(), "os-camera");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+        File[] old = dir.listFiles();
+        if (old != null) for (File file : old) {
+            if (file.lastModified() < System.currentTimeMillis() - 86400000L) file.delete();
+        }
+        cameraCapture = File.createTempFile("ordem-", ".jpg", dir);
+        cameraOutput = FileProvider.getUriForFile(this, getPackageName() + ".os.fotos", cameraCapture);
+        cameraView = view;
+        cameraPage = page;
+        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        intent.putExtra(MediaStore.EXTRA_OUTPUT, cameraOutput);
+        intent.setClipData(ClipData.newRawUri("Foto da ordem", cameraOutput));
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, FILE_CHOOSER_REQUEST);
+    }
+
+    private void clearCamera(boolean keepFile) {
+        if (cameraOutput != null) revokeUriPermission(cameraOutput,
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!keepFile && cameraCapture != null) cameraCapture.delete();
+        cameraOutput = null;
+        cameraCapture = null;
+        cameraView = null;
+        cameraPage = null;
     }
 
     static Uri pageUri(WebView view) {
@@ -1158,7 +1194,15 @@ public class MainActivity extends Activity {
         if (requestCode == CONTACT_PHONE_REQUEST) {
             readChosenContact(resultCode, data);
         } else if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
-            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            Uri[] results;
+            if (cameraOutput != null) {
+                boolean ready = resultCode == RESULT_OK && cameraView == webView && cameraView == portalView
+                    && cameraPage.equals(pageUri(cameraView)) && cameraCapture.length() > 0;
+                results = ready ? new Uri[]{cameraOutput} : null;
+                clearCamera(ready);
+            } else {
+                results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
         }
@@ -1224,6 +1268,7 @@ public class MainActivity extends Activity {
         resetWebphoneDiagnostics();
         stopWebphoneAudio();
         if (pendingMicrophoneRequest != null) { pendingMicrophoneRequest.deny(); pendingMicrophoneRequest = null; }
+        clearCamera(false);
         if (filePathCallback != null) filePathCallback.onReceiveValue(null);
         if (portalView != null) {
             portalView.destroy();
