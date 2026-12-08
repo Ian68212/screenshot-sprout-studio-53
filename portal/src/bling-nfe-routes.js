@@ -1,3 +1,6 @@
+import {execFile} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {createHash} from "node:crypto";
 import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { createNfeMovementsTable } from "../migrations/20261201-bling-nfe-movimentos.js";
@@ -40,6 +43,46 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
       throw new BlingFailure(response.status);
     }
     return (await response.json())?.data;
+  }
+
+  async function fiscalWorker(op,key,xml,text="") {
+    return new Promise((resolve,reject)=>{
+      const child=execFile("php",[fileURLToPath(new URL("../fiscal/operacao.php",import.meta.url))],{timeout:45000,maxBuffer:12*1024*1024,encoding:"buffer"},(error,output)=>error?reject(new Error("Processador fiscal indisponível ou retorno não confirmado.")):resolve(output));
+      child.stdin.on("error",()=>{});
+      child.stdin.end(JSON.stringify({op,key,xml:Buffer.from(xml).toString("base64"),texto:text}));
+    });
+  }
+  for(const [op,permission] of [["cancelar","cancelar"],["correcao","corrigir"],["simplificado","exportar"]]){
+    router.post(prefix+"/processar/"+op+"/:id",guard("bling.fiscal."+permission,async(req,res)=>{
+      if(!officialOrigin(req)||!isBlingId(req.params.id))return res.sendStatus(403);
+      const id=req.params.id,text=String(req.body?.texto||"").trim();
+      if(op!=="simplificado" && (req.body?.confirmar!==true||text.length<15||text.length>(op==="cancelar"?255:1000)))return res.status(400).json({erro:"Confira o texto do evento e confirme a operação."});
+      if(op!=="simplificado" && (!process.env.SEFAZ_PFX_BASE64||!process.env.SEFAZ_CNPJ||!["1","2"].includes(process.env.SEFAZ_TPAMB)))return res.status(503).json({erro:"Certificado, CNPJ e ambiente da SEFAZ precisam estar configurados no servidor."});
+      try{
+        const note=await getJson("nfe/"+id),key=note?.chaveAcesso;
+        if(String(note?.id)!==id||Number(note.tipo)!==1||!fiscalKey(key))return res.status(422).json({erro:"A nota selecionada precisa de uma chave de saída válida."});
+        const source=await request("nfe/documento/"+key+"?formato=xml");
+        if(!source.ok){await source.body?.cancel();return res.status(502).json({erro:"XML autorizado indisponível."})}
+        const xml=await readBlingFiscalDocument(source,"xml");
+        if(op==="simplificado"){
+          const pdf=await fiscalWorker(op,key,xml);
+          if(pdf.subarray(0,5).toString()!=="%PDF-")throw Error();
+          return res.type("application/pdf").send(pdf);
+        }
+        return await lock("nfe/nota/"+id,async()=>{
+          await q("CREATE TABLE IF NOT EXISTS rp_eventos_sefaz (chave CHAR(44), operacao VARCHAR(12), hash CHAR(64), usuario BIGINT, protocolo VARCHAR(20), resposta MEDIUMTEXT, PRIMARY KEY(chave,operacao,hash))");
+          const hash=createHash("sha256").update(op==="cancelar"?op:text).digest("hex");
+          const [existing]=await q("SELECT protocolo FROM rp_eventos_sefaz WHERE chave=? AND operacao=? AND hash=?",[key,op,hash]);
+          if(existing?.protocolo)return res.json({protocolo:existing.protocolo});
+          if(existing)return res.status(409).json({erro:"Evento com resultado pendente. Confira o protocolo antes de repetir."});
+          await q("INSERT INTO rp_eventos_sefaz(chave,operacao,hash,usuario) VALUES(?,?,?,?)",[key,op,hash,req.usuario.id]);
+          const result=JSON.parse((await fiscalWorker(op,key,xml,text)).toString());
+          if(!/^\d{15}$/.test(result.protocolo))throw Error();
+          await q("UPDATE rp_eventos_sefaz SET protocolo=?,resposta=? WHERE chave=? AND operacao=? AND hash=?",[result.protocolo,result.xml,key,op,hash]);
+          return res.json({protocolo:result.protocolo});
+        },res);
+      }catch{return res.status(503).json({erro:op==="simplificado"?"Falha ao gerar o DANFE. Confira o XML e a instalação do processador fiscal.":"Resultado fiscal não confirmado. Confira o protocolo na SEFAZ."})}
+    }));
   }
 
   mountManualNfe(router, { guard, request, getJson, q, lock, audit, configured, officialOrigin,
