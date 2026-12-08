@@ -28,11 +28,21 @@ export async function browserExecutable() {
   const pkg = path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json"));
   const bundled = suffix ? path.join(pkg, ".local-browsers", suffix) : "";
   const paths = process.env.BLING_FOTOS_CHROME ? [process.env.BLING_FOTOS_CHROME] :
-    ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", bundled, installed];
+    [bundled, "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", installed];
   for (const candidate of paths) {
     if (path.isAbsolute(candidate) && await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate;
   }
   return null;
+}
+
+export function photoBrowserEnv(executablePath) {
+  const env = {};
+  for (const name of ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS", "SSL_CERT_FILE", "SSL_CERT_DIR", "TZ"]) {
+    if (process.env[name]) env[name] = process.env[name];
+  }
+  env.LD_LIBRARY_PATH = path.join(path.dirname(executablePath), "rodrinox-libs");
+  return env;
 }
 
 let probe;
@@ -44,7 +54,7 @@ async function canStart(executablePath) {
       let browser;
       try {
         const { chromium } = await import("playwright-core");
-        browser = await chromium.launch({ executablePath, headless: true, chromiumSandbox: true, timeout: 8000 });
+        browser = await chromium.launch({ executablePath, env: photoBrowserEnv(executablePath), headless: true, chromiumSandbox: true, timeout: 8000 });
         return { ok: true };
       } catch (error) {
         // Derive a bounded diagnostic from a launch of an empty, temporary profile.
@@ -86,7 +96,7 @@ export async function openPhotoBrowser(headless) {
   if (!executablePath) throw new PhotoError(503, "O navegador de fotos da empresa está indisponível no servidor.");
   const { chromium } = await import("playwright-core");
   return chromium.launchPersistentContext(profile, {
-    executablePath,
+    executablePath, env: photoBrowserEnv(executablePath),
     headless, chromiumSandbox: true, acceptDownloads: false, timeout: 12000,
   });
 }
