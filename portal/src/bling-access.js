@@ -17,6 +17,8 @@ export const BLING_PERMISSIONS = Object.freeze({
   "bling.fiscal.ver": "ERP · Consultar notas fiscais",
   "bling.fiscal.incluir": "ERP · Incluir NF-e de saída",
   "bling.fiscal.incluir_nfce": "ERP · Gerar NFC-e a partir de ordens de serviço",
+  "bling.fiscal.cancelar": "ERP · Cancelar NF-e na SEFAZ",
+  "bling.fiscal.corrigir": "ERP · Registrar carta de correção na SEFAZ",
   "bling.fiscal.enviar": "ERP · Transmitir NF-e de saída à SEFAZ",
   "bling.fiscal.excluir": "ERP · Excluir NF-e de saída pendente",
   "bling.fiscal.contas": "ERP · Lançar ou estornar contas pela nota fiscal",
