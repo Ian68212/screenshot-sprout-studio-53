@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { rotulosRecebimento } from "./rotulos-recebimento.js";
 import {
   PDFString, rgb, pushGraphicsState, popGraphicsState, moveTo, lineTo, appendBezierCurve, closePath, clip, endPath
 } from "pdf-lib";
@@ -33,6 +34,7 @@ export async function desenharRecebimento({
   const formulario = await pdf.embedPng(await readFile(path.join(local, "formulario.png")));
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });
 
+  await rotulosRecebimento(pdf, pagina, normal, negrito, quadros, fotos, email, whatsapp);
   const marca = logo.scaleToFit(x(343), 119 * sy);
   pagina.drawImage(logo, { x: x(214) - marca.width / 2, y: y(60) - marca.height / 2, ...marca });
 
@@ -150,13 +152,5 @@ export async function desenharRecebimento({
   vinculo(39, 1317, 570, 1379, destino);
   vinculo(114, 1418, 459, 1464, "mailto:" + email);
   vinculo(563, 1418, 807, 1464, linkWhatsApp);
-  // A camada de texto permite localizar os títulos e contatos impressos na arte.
-  for (const [s, l, t] of [["Laudo de Recebimento – Prévia",78,146],["Assistência Técnica",535,32],
-    ["Dados do cliente",89,365],["Dados do equipamento",602,365],["Registro fotográfico",104,649],
-    ["Condição do equipamento no recebimento",95,903],["Próximos passos",622,903],
-    ["Informativo – Prévia de recebimento",114,1100],["Em análise",795,292],
-    [email,176,1430],[whatsapp,626,1430]]) {
-    pagina.drawText(s, {x:x(l),y:y(t+17),font:normal,size:x(17),opacity:0});
-  }
   return ref ? { indice: ref, area: [x(582), y(1379), x(1017), y(1348)] } : null;
 }
