@@ -192,12 +192,15 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
         // A nota pode ter sido gravada antes da interrupção da conexão.
       }
       if (upstream && deniedStatuses.has(upstream.status)) {
-        await upstream.body?.cancel().catch(() => {});
+        const rejection = await upstream.json().catch(() => ({}));
+        const details = Array.isArray(rejection?.error?.fields)
+          ? rejection.error.fields.map(field => field?.msg ?? field?.message).filter(message => typeof message === "string").slice(0, 20)
+          : [];
         await q("DELETE FROM rp_bling_nfe_manual WHERE numero=?", [numero]);
         await audit(req.usuario.id, "notas", numero, "NFE_RECUSADA", ["manual", "status:" + upstream.status]).catch(() => {});
         return res.status([403, 429].includes(upstream.status) ? upstream.status : 422).json({
           erro: upstream.status === 403 ? "O aplicativo precisa de permissão para incluir notas no Bling."
-            : "O Bling recusou a gravação. Confira os campos, a série e a natureza de operação.",
+            : details.length ? details.join("\n").slice(0, 4000) : "O Bling recusou a gravação. Confira os campos, a série e a natureza de operação.",
         });
       }
       const confirmed = isBlingId(id);
