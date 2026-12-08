@@ -15,3 +15,16 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   }).catch(err => respond({ ok: false, erro: err.message }));
   return true;
 });
+
+// A wake-up contains no file or order data. The worker still claims every photo through the authenticated queue.
+let avisos;
+function acompanhar(ativa) {
+  if (!ativa) { avisos?.close(); avisos = undefined; return; }
+  if (avisos && avisos.readyState !== EventSource.CLOSED) return;
+  avisos = new EventSource("/colaborador/api/bling/ordens-servico/fotos-chrome/avisos");
+  avisos.addEventListener("fila", () => chrome.runtime.sendMessage({ acao: "fila" }).catch(() => {}));
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.ativa) acompanhar(changes.ativa.newValue);
+});
+chrome.storage.local.get("ativa").then(({ ativa }) => acompanhar(ativa));

@@ -27,7 +27,7 @@ export function orderExtras(body) {
   return { comissoes: commissions, campos: fields };
 }
 
-export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, runLocked, audit }) {
+export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, runLocked, audit, queuePhoto }) {
   const view = "bling.vendas.ver";
   const edit = "bling.vendas.editar_os";
   const base = "/ordens-servico/:id";
@@ -52,7 +52,7 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
       return false;
     }
     await ensure();
-    return true;
+    return result.data;
   }
 
   async function loadComplements(id) {
@@ -130,24 +130,30 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
 
   router.post(base + "/anexos", ...guard(edit, async (req, res) => {
     if (!validOrigin(req) || !req.is("multipart/form-data")) return res.sendStatus(403);
-    if (!await validOrder(req, res)) return;
+    const order = await validOrder(req, res);
+    if (!order) return;
     const error = await new Promise(resolve => upload(req, res, resolve));
     if (error || !req.file?.buffer) return res.status(400).json({ erro: "Selecione um PDF, PNG ou JPEG de até 5 MB." });
     const { buffer, originalname } = req.file;
     const fileType = await fileTypeFromBuffer(buffer).catch(() => null);
     if (!types.has(fileType?.mime)) return res.status(400).json({ erro: "O arquivo precisa ser um PDF, PNG ou JPEG válido." });
+    const image = fileType.mime.startsWith("image/");
+    if (image && !isBlingId(order.numero)) return res.status(409).json({ erro: "Aguarde a confirmação do número da OS no Bling." });
     const name = (originalname.replace(/[\\/\r\n\x00-\x1f]/g, "_").trim() || "Anexo").slice(0, 200);
     await lock("os/anexos/" + req.params.id, async () => {
       const hash = createHash("sha256").update(buffer).digest();
       const [existing] = await q("SELECT id FROM rp_os_anexos WHERE ordem_id=? AND hash=?", [req.params.id, hash]);
-      if (existing) return res.json({ id: existing.id, repetido: true });
-      const [count] = await q("SELECT COUNT(*) total FROM rp_os_anexos WHERE ordem_id=?", [req.params.id]);
-      if (Number(count.total) >= 20) return res.status(409).json({ erro: "Limite de vinte anexos por ordem." });
-      const result = await q(`INSERT INTO rp_os_anexos (ordem_id,nome,mime,arquivo,hash,autor_id) VALUES (?,?,?,?,?,?)
-        ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
-        [req.params.id, name, fileType.mime, buffer, hash, req.usuario.id]);
-      await audit(req.usuario.id, "ordensServico", req.params.id, "ANEXO_INCLUIDO", [String(result.insertId)]).catch(() => {});
-      res.status(201).json({ id: result.insertId });
+      let attachmentId = existing?.id;
+      if (!existing) {
+        const [count] = await q("SELECT COUNT(*) total FROM rp_os_anexos WHERE ordem_id=?", [req.params.id]);
+        if (Number(count.total) >= 20) return res.status(409).json({ erro: "Limite de vinte anexos por ordem." });
+        const result = await q(`INSERT INTO rp_os_anexos (ordem_id,nome,mime,arquivo,hash,autor_id) VALUES (?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`, [req.params.id, name, fileType.mime, buffer, hash, req.usuario.id]);
+        attachmentId = result.insertId;
+        await audit(req.usuario.id, "ordensServico", req.params.id, "ANEXO_INCLUIDO", [String(attachmentId)]).catch(() => {});
+      }
+      const foto = image ? await queuePhoto(req.params.id, String(order.numero), buffer, fileType.mime, req.usuario.id) : undefined;
+      res.status(existing ? 200 : 201).json({ id: attachmentId, repetido: Boolean(existing), foto });
     }, res);
   }));
 

@@ -1,8 +1,8 @@
-import { orderPhotoControls } from "./ordem-servico-fotos.js?v=web-direto-101";
+import { orderPhotoControls } from "./ordem-servico-fotos.js?v=foto-interna-102";
 export { openOrderContact } from "./ordem-servico-contato.js?v=1";
 import { openServiceOperation } from "./ordem-servico-operacoes.js?v=1";
 import { newOrderComplements, orderEditor, saveNewOrderComplements } from "./ordem-servico-editor.js?v=formulario-1";
-import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=anexos-rodrinox-1";
+import { mailOrder, mailOrders, orderComplements, orderSummary, printOrder, printOrders } from "./ordem-servico-tools.js?v=foto-interna-102";
 import { importOrderHistory } from "./ordem-servico-historico.js?v=1";
 import { applyOrderAction, showOrderActions } from "./ordem-servico-acoes.js?v=1";
 import { detailFilters, hasLocalFilters, listAllServiceOrders, matchServiceOrders, serviceListParams, serviceListTotals } from "./ordem-servico-lista.js?v=1";

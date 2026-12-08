@@ -4,18 +4,22 @@ import express from "express";
 import mysql from "mysql2/promise";
 import { mountBlingPhotos } from "../src/bling-photo-routes.js";
 
+import { mountServiceOrderDocuments } from "../src/service-order-documents.js";
+
 const origin = "https://rodrinoxpro.com.br";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/T1sAAAAASUVORK5CYII=", "base64");
 async function fixture(t, q) {
   let role = "operador", revision = 1;
   const app = express(); app.use(express.json());
-  mountBlingPhotos(app, {
+  const options = {
     guard: (permission, handler) => [(req, res, next) => {
-      assert.equal(permission, "bling.vendas.editar_os"); req.usuario = { id: 7, perfil: role }; next();
+      assert.ok(["bling.vendas.editar_os","bling.vendas.ver"].includes(permission)); req.usuario = { id: 7, perfil: role }; next();
     }, handler],
     request: async () => Response.json({ data: { id: 23, numero: 131, observacoes: String(revision) } }),
     lock: async (_, action) => action(), q, audit: async () => {},
-  });
+  };
+  const queuePhoto = mountBlingPhotos(app, options);
+  mountServiceOrderDocuments(app, { ...options, queuePhoto, cachedDetail: async () => ({ data: {id:23,numero:131} }) });
   const server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   t.after(() => { server.closeAllConnections(); return new Promise(r => server.close(r)); });
   const base = "http://127.0.0.1:" + server.address().port + "/ordens-servico/";
@@ -44,6 +48,9 @@ test("fila do Chrome persiste, deduplica, recupera a reserva e confirma após a 
   const q = async (sql,args) => (await db.execute(sql,args))[0];
   await q("DROP TABLE IF EXISTS rp_os_fotos_fila");
   const f = await fixture(t,q);
+  await (await fetch(f.base+"conexao-fotos")).json();
+  await q("DELETE FROM rp_os_fotos_estacao");
+  assert.equal((await (await fetch(f.base+"conexao-fotos")).json()).estacaoRecente,false);
   const first = await f.upload("131"); assert.equal(first.status,202);
   const queued = await first.json(); assert.equal(queued.pendente,true);
   assert.equal((await (await f.upload("131")).json()).foto,queued.foto);
@@ -61,7 +68,13 @@ test("fila do Chrome persiste, deduplica, recupera a reserva e confirma após a 
   assert.equal((await action("confirmar",{nome:job.nome,ordem:job.id,numero:job.numero})).status,200);
   assert.equal(await claim(),null); assert.equal((await (await f.upload("131")).json()).confirmado,true);
   const [row] = await q("SELECT arquivo,confirmado_em FROM rp_os_fotos_fila"); assert.equal(row.arquivo,null); assert.ok(row.confirmado_em);
-  const stats = (await (await fetch(f.base+"fotos-resumo?ids=23")).json()).ordens[0];
+  const summary = await (await fetch(f.base+"fotos-resumo?ids=23&fotos="+queued.foto)).json();
+  assert.equal(summary.estacaoRecente,true);
+  assert.equal(+summary.recibos[0].confirmado,1);
+  assert.deepEqual((await (await fetch(f.base+"fotos-resumo?ids=24&fotos="+queued.foto)).json()).recibos,[]);
+  await q("UPDATE rp_os_fotos_estacao SET consulta=DATE_SUB(NOW(), INTERVAL 10 MINUTE)");
+  assert.equal((await (await fetch(f.base+"conexao-fotos")).json()).estacaoRecente,false);
+  const stats = summary.ordens[0];
   assert.equal(+stats.anexadas,1); assert.equal(+stats.pendentes,0);
 });
 
@@ -97,4 +110,30 @@ test("recuperação manual exige edição e reserva na OS correta e só confirma
   await q("UPDATE rp_os_fotos_fila SET validade=DATE_SUB(NOW(),INTERVAL 1 MINUTE)");
   assert.equal((await file("23",second.tarefa)).status,404);
   assert.equal((await (await f.post("proxima")).json()).foto.tarefa,second.tarefa);
+});
+
+test("imagens nos complementos entram uma vez na fila e o PDF continua disponível no portal", {
+  skip: !process.env.FOTOS_TEST_PORT && "Requer MariaDB local descartável",
+}, async t => {
+  const db = await mysql.createConnection({host:"127.0.0.1",port:Number(process.env.FOTOS_TEST_PORT),user:"root",database:"rodrinox_fotos_test"});
+  t.after(() => db.end());
+  const q = async (sql,args) => (await db.execute(sql,args))[0];
+  await q("DROP TABLE IF EXISTS rp_os_fotos_fila, rp_os_anexos");
+  const f = await fixture(t,q);
+  async function attach(bytes,mime,name) {
+    const body = new FormData();
+    body.append("arquivo",new Blob([bytes],{type:mime}),name);
+    const res = await fetch(f.base+"23/anexos",{method:"POST",headers:{Origin:origin},body});
+    assert.ok(res.ok);
+    return res.json();
+  }
+  const image = await attach(png,"image/png","maquina.png");
+  assert.equal(image.foto.pendente,true);
+  assert.equal((await attach(png,"image/png","maquina.png")).foto.foto,image.foto.foto);
+  assert.equal((await (await f.upload("131")).json()).foto,image.foto.foto);
+  const pdf = await attach(Buffer.from("%PDF-1.4\nregistro"),"application/pdf","recebimento.pdf");
+  assert.equal(pdf.foto,undefined);
+  const local = await (await fetch(f.base+"23/complementos")).json();
+  assert.equal(local.anexos.length,2);
+  assert.equal((await q("SELECT COUNT(*) AS total FROM rp_os_fotos_fila"))[0].total,1);
 });

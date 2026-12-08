@@ -21,6 +21,29 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
     UNIQUE KEY foto_unica (ordem_id,hash), KEY fila (confirmado_em,proxima)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(error => { schema = undefined; throw error; });
 
+  const stations = new Set();
+  let stationSchema;
+  const ensureStation = () => stationSchema ??= q(`CREATE TABLE IF NOT EXISTS rp_os_fotos_estacao (
+    id TINYINT UNSIGNED PRIMARY KEY, consulta DATETIME NOT NULL
+  ) ENGINE=InnoDB`).catch(error => { stationSchema = undefined; throw error; });
+
+  async function stationPolledRecently() {
+    await ensureStation();
+    const [row] = await q("SELECT id FROM rp_os_fotos_estacao WHERE id=1 AND consulta>=DATE_SUB(NOW(), INTERVAL 150 SECOND)");
+    return Boolean(row);
+  }
+
+  async function queuePhoto(id, numero, bytes, mime, author) {
+    await ensure();
+    const digest = hash(bytes);
+    await q(`INSERT INTO rp_os_fotos_fila (ordem_id,numero,hash,mime,arquivo,autor_id)
+      VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`, [id, numero, digest, mime, bytes, author]);
+    const [item] = await q("SELECT id,confirmado_em FROM rp_os_fotos_fila WHERE ordem_id=? AND hash=?", [id, digest]);
+    const confirmado = Boolean(item.confirmado_em);
+    if (!confirmado) for (const station of stations) station.write("event: fila\ndata: consultar\n\n");
+    return { id, numero, foto: String(item.id), confirmado, pendente: !confirmado };
+  }
+
   async function readOrder(id, number) {
     const response = await request("ordens/servico/" + id);
     if (!response.ok) { await response.body?.cancel().catch(() => {}); return null; }
@@ -33,7 +56,7 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
   }
   // Existing cached clients also use this resource before opening their camera.
   router.get("/ordens-servico/conexao-fotos", ...guard(edit, async (_req, res) =>
-    res.set("Cache-Control", "private, no-store").json({ disponivel: true, modo: "fila-chrome" })));
+    res.set("Cache-Control", "private, no-store").json({ disponivel: true, modo: "fila-chrome", estacaoRecente: await stationPolledRecently() })));
 
   router.post("/ordens-servico/:id/fotos-bling", ...guard(edit, async (req, res) => {
     const id = req.params.id, numero = req.query.numero;
@@ -47,23 +70,24 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
     await ensure();
     await lock("ordem-servico/" + id, async () => {
       if (!await readOrder(id, numero)) return res.status(409).json({ erro: "Não foi possível conferir o número da ordem no Bling. Tente novamente." });
-      const digest = hash(bytes);
-      await q(`INSERT INTO rp_os_fotos_fila (ordem_id,numero,hash,mime,arquivo,autor_id)
-        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`, [id, numero, digest, type.mime, bytes, req.usuario.id]);
-      const [item] = await q("SELECT id,confirmado_em FROM rp_os_fotos_fila WHERE ordem_id=? AND hash=?", [id, digest]);
-      const confirmado = Boolean(item.confirmado_em);
-      res.status(confirmado ? 200 : 202).json({ id, numero, foto: String(item.id), confirmado, pendente: !confirmado });
+      const receipt = await queuePhoto(id, numero, bytes, type.mime, req.usuario.id);
+      res.status(receipt.confirmado ? 200 : 202).json(receipt);
     }, res);
   }));
 
   router.get("/ordens-servico/fotos-resumo", ...guard(edit, async (req, res) => {
     const ids = [...new Set(String(req.query.ids || "").split(","))];
     if (ids.length > 100 || !ids.every(isBlingId)) return res.sendStatus(400);
+    const fotos = req.query.fotos ? [...new Set(String(req.query.fotos).split(","))] : [];
+    if (fotos.length > 100 || !fotos.every(isBlingId)) return res.sendStatus(400);
     await ensure();
     const rows = await q(`SELECT ordem_id, SUM(confirmado_em IS NULL) pendentes, COUNT(confirmado_em) anexadas,
-      SUM(confirmado_em IS NULL AND detalhe='conferir') conferir FROM rp_os_fotos_fila
+      SUM(confirmado_em IS NULL AND detalhe='conferir') conferir,
+      SUM(confirmado_em IS NULL AND detalhe='aguardando') aguardando FROM rp_os_fotos_fila
       WHERE ordem_id IN (${ids.map(() => "?").join(",")}) GROUP BY ordem_id`, ids);
-    res.json({ ordens: rows });
+    const recibos = fotos.length ? await q(`SELECT id,ordem_id,confirmado_em IS NOT NULL AS confirmado FROM rp_os_fotos_fila
+      WHERE ordem_id IN (${ids.map(() => "?").join(",")}) AND id IN (${fotos.map(() => "?").join(",")})`, [...ids, ...fotos]) : [];
+    res.set("Cache-Control", "private, no-store").json({ ordens: rows, recibos, estacaoRecente: await stationPolledRecently() });
   }));
 
   const onlyDesktop = (handler) => [...guard(edit, async (req, res) => desktop(req, res, () => handler(req, res)))];
@@ -100,7 +124,19 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
       "X-Content-Type-Options": "nosniff", "Content-Disposition": 'attachment; filename="' + fileName(row) + '"' }).type(row.mime).send(row.arquivo);
   }));
 
+  router.get("/ordens-servico/fotos-chrome/avisos", ...guard(edit, async (req, res) => {
+    if (req.usuario?.perfil !== "admin") return res.sendStatus(403);
+    if (stations.size >= 32) return res.sendStatus(503);
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" });
+    res.write(": conectado\n\n");
+    stations.add(res);
+    const keepAlive = setInterval(() => res.write(": conectado\n\n"), 25000);
+    res.on("close", () => { clearInterval(keepAlive); stations.delete(res); });
+  }));
+
   router.post("/ordens-servico/fotos-chrome/proxima", ...onlyDesktop(async (req, res) => {
+    await ensureStation();
+    await q("INSERT INTO rp_os_fotos_estacao (id,consulta) VALUES (1,NOW()) ON DUPLICATE KEY UPDATE consulta=NOW()");
     await ensure();
     await lock("os/fotos-chrome", async () => {
       const [active] = await q("SELECT id FROM rp_os_fotos_fila WHERE confirmado_em IS NULL AND validade>NOW() AND COALESCE(detalhe,'')<>'manual' LIMIT 1");
@@ -150,4 +186,5 @@ export function mountBlingPhotos(router, { guard, request, lock, q, audit }) {
       res.json({ ok: true });
     }, res);
   }));
+  return queuePhoto;
 }

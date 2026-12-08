@@ -69,13 +69,22 @@ async function sync() {
     if (!(await bling(reopened, "conferir")).presente) throw Error("Conferir o anexo na ordem reaberta.");
     await step("confirmar", { ordem: ordem.id, numero: ordem.numero, nome: ordem.nome });
     await notice("Foto anexada e conferida na OS " + ordem.numero + ".");
+    return true;
   } catch (err) {
     await step("adiar", { motivo: /conferir/i.test(err.message) ? "conferir" : "aguardando" }).catch(() => {});
     throw err;
   } finally { clearInterval(keepAlive); await closeOwned(); }
 }
+let requested = false;
 function tick() {
-  return running ||= sync().catch(err => notice(err.message || "Aguardando a conexão com o portal.")).finally(() => { running = undefined; });
+  requested = true;
+  if (!running) running = (async () => {
+    do {
+      requested = false;
+      if (await sync()) requested = true;
+    } while (requested);
+  })().catch(err => notice(err.message || "Aguardando a conexão com o portal.")).finally(() => { running = undefined; });
+  return running;
 }
 async function schedule() {
   if ((await chrome.storage.local.get("ativa")).ativa) {
@@ -91,6 +100,9 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 });
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "fotos-os") return tick(); });
 chrome.runtime.onMessage.addListener((msg,sender,respond) => {
+  if (sender.id === chrome.runtime.id && sender.url === portalUrl && msg?.acao === "fila") {
+    void tick(); respond({ ok:true }); return;
+  }
   if (sender.url !== chrome.runtime.getURL("painel.html") || !["ativar","pausar","agora"].includes(msg?.acao)) return;
   (async () => {
     if (msg.acao === "agora") await tick();

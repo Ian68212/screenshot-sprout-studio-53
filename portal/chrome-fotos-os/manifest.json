@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Rodrinox Pro · Fotos das ordens de serviço",
   "description": "Envia as fotos pendentes do portal à OS correspondente no Bling e confere o anexo.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "permissions": ["alarms", "storage"],
   "host_permissions": ["https://rodrinoxpro.com.br/*", "https://www.bling.com.br/*"],
   "action": { "default_popup": "painel.html", "default_title": "Fotos das ordens de serviço" },

@@ -897,14 +897,14 @@ mountServiceOperations(blingRouter, {
   invalidate: invalidateBlingCache, configured, q,
 });
 
-mountBlingPhotos(blingRouter, {
+const queueServiceOrderPhoto = mountBlingPhotos(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
   request: blingRequest, lock: lockBlingRecord, q, audit: auditBlingWrite,
 });
 
 mountServiceOrderDocuments(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
-  q, cachedDetail, lock: lockBlingRecord, runLocked: withBlingRecordLock, audit: auditBlingWrite
+  queuePhoto: queueServiceOrderPhoto, q, cachedDetail, lock: lockBlingRecord, runLocked: withBlingRecordLock, audit: auditBlingWrite
 });
 
 mountBlingFinance(blingRouter, {

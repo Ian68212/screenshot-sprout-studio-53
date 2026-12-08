@@ -41,6 +41,9 @@ botaoSalvar.onclick = () => { localStorage.saved = row.textContent; location.has
 def validate(browser, profile, extension):
     actions = []
     order_pages = []
+    stream_ready = threading.Event()
+    received_photo = threading.Event()
+    finished = threading.Event()
 
     # Tabs created by chrome.tabs.create can navigate before Playwright attaches.
     # A private HTTPS fixture also covers their very first navigation.
@@ -57,6 +60,18 @@ def validate(browser, profile, extension):
             if host == 'www.bling.com.br' and self.path == '/ordem.servicos.php':
                 order_pages.append(self.path)
                 return self.reply(200, 'text/html; charset=utf-8', ORDER.encode())
+            if host == 'rodrinoxpro.com.br' and self.path.endswith('/fotos-chrome/avisos'):
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+                self.wfile.write(b": conectado\n\n")
+                self.wfile.flush()
+                stream_ready.set()
+                if received_photo.wait(45):
+                    self.wfile.write(b"event: fila\ndata: consultar\n\n")
+                    self.wfile.flush()
+                    finished.wait(50)
+                return
             if host == 'rodrinoxpro.com.br' and self.path == '/colaborador/fotos-os/conexao.html':
                 return self.reply(200, 'text/html', (PUBLIC / 'conexao.html').read_bytes())
             self.reply(404, 'text/plain', b'')
@@ -70,7 +85,7 @@ def validate(browser, profile, extension):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             result = {'ok': True}
             if action == 'proxima':
-                result = {'foto': JOB}
+                result = {'foto': JOB if received_photo.is_set() and '1/confirmar' not in actions else None}
             elif body.get('reserva') != JOB['reserva']:
                 return self.reply(409, 'text/plain', b'')
             elif action == '1/confirmar' and (body.get('nome'), body.get('ordem'), body.get('numero')) != (FILENAME, '23', '101'):
@@ -115,15 +130,21 @@ def validate(browser, profile, extension):
         popup = next(page for page in context.pages if page.url == activation_url)
         assert not popup.locator('#instalacao').is_visible()
         popup.get_by_role('button', name='Ativar sincronização').click()
-        deadline = monotonic() + 50
+        deadline = monotonic() + 12
+        while not (stream_ready.is_set() and 'proxima' in actions) and monotonic() < deadline:
+            popup.wait_for_timeout(100)
+        assert stream_ready.is_set() and actions == ['proxima']
+        received_photo.set()
+        deadline = monotonic() + 40
         while '1/confirmar' not in actions and monotonic() < deadline:
             popup.wait_for_timeout(200)
         print('Operações:', actions, 'Abas da OS:', len(order_pages), 'Painel:', popup.locator('#estado').inner_text())
-        assert actions == ['proxima', '1/registrar', '1/revisar', '1/confirmar']
+        assert actions[:5] == ['proxima', 'proxima', '1/registrar', '1/revisar', '1/confirmar']
         assert len(order_pages) == 2
         popup.get_by_role('button', name='Pausar').click()
         popup.get_by_role('button', name='Ativar sincronização').wait_for()
     finally:
+        finished.set()
         context.close()
         server.shutdown()
         server.server_close()
