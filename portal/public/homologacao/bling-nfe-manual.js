@@ -107,10 +107,15 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       modal.dialog.close();
       fromOrder();
     }));
-  form.append(intro);
+  const warning = node("section");
+  warning.setAttribute("role", "alert");
+  warning.hidden = true;
+  warning.style.cssText = "border-left:4px solid #b57912;background:#fff4d4;color:#563e16;padding:14px 18px;white-space:pre-line";
+  form.append(warning, intro);
   const header = group(form, "Dados da operação");
   const headerFields = fields(header, [
     ["tipoSaida", "Tipo de saída", { readOnly: true, value: entrada ? "Entrada própria" : "Emissão própria" }],
+    ...(source ? [["serieOrigem", "Série da nota de origem", { readOnly: true, value: source.serie ?? "Não informada" }]] : []),
     ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
     ["loja", "Canal de venda", [["", "Padrão do ERP"]]],
     ["finalidade", "Finalidade", purposes],
@@ -251,7 +256,17 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
     headerFields.finalidade.value = String(purpose ?? source.finalidade ?? 1);
     const recipient = source.contato ?? {};
     contactId = recipient.id;
-    fill(contactFields, recipient);
+    fill(contactFields, { ...recipient, tipoPessoa: recipient.tipoPessoa ?? recipient.tipo, contribuinte: recipient.contribuinte ?? recipient.indicadorIe });
+    if (contactId) {
+      const originalContact = contactId;
+      request(endpoint + "/referencias/contatos/" + encodeURIComponent(originalContact)).then(detail => {
+        if (!modal.dialog.open || contactId !== originalContact) return;
+        for (const [key, field] of Object.entries(contactFields)) {
+          if (!field.value && detail[key] != null) field.value = String(detail[key]);
+        }
+        syncRecipient();
+      }).catch(() => {});
+    }
     fill(addressFields, recipient.endereco ?? {});
     syncRecipient();
     fill(chargeFields, {...source, ...source.transporte});
@@ -276,6 +291,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   request("fiscal/saidas/canais").then(({ data }) => {
     if (!modal.dialog.open) return;
     for (const item of data) headerFields.loja.add(new Option(item.descricao, item.id));
+    if (source?.loja?.id && !headerFields.loja.value) headerFields.loja.value = String(source.loja.id);
   }).catch(error => { if (modal.dialog.open) modal.note.textContent = error.message; });
 
   form.onsubmit = async event => {
@@ -302,7 +318,12 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       modal.note.textContent = "Nota nº " + invoice.numero + " salva no ERP. Confira os dados antes de transmitir.";
       modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));
       refresh();
-    } catch (error) { modal.note.textContent = error.message; }
+    } catch (error) {
+      modal.note.textContent = "";
+      warning.replaceChildren(node("strong", "Atenção"), node("p", "Não foi possível confirmar a gravação da nota fiscal."), node("p", error.message));
+      warning.hidden = false;
+      warning.scrollIntoView({ block: "center" });
+    }
     finally { busy = save.disabled = modal.close.disabled = form.inert = false; }
   };
 }
