@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pool } from "../src/db.js";
-import { MODULE_KEYS, todosModulosBloqueados } from "../src/module-access.js";
+import { MODULE_KEYS, NEW_MENU_MODULES, todosModulosBloqueados } from "../src/module-access.js";
 
 test("bloqueio total exige negativa explícita nos módulos editáveis e respeita a liberação posterior", async t => {
   const user = {id:12,perfil:"colaborador"};
   let denied = [];
   t.mock.method(pool, "execute", async (sql, params) => {
     if (sql.startsWith("CREATE TABLE")) return [{}];
-    if(sql.includes("modulo IN (?,?,?)"))return [[]];
+    if(sql.includes("modulo IN (")){assert.deepEqual(params,[user.id,...NEW_MENU_MODULES]);return [[]];}
     assert.match(sql, /nivel='none'/);
     assert.deepEqual(params,[user.id]);
     return [denied.map(modulo=>({modulo}))];

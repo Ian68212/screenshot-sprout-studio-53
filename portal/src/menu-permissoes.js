@@ -9,10 +9,10 @@ import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
-export const MENU_KEYS = Object.freeze(["inicio","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
+export const MENU_KEYS = Object.freeze(["inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
-const comunicacao = {"link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
+const comunicacao = {"assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
 const ROTULOS = { ...comunicacao, marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
 const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
@@ -238,7 +238,13 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
  }catch(e){next(e)}
 });
 
-function normalizeOrder(value){return Array.isArray(value)?{ordem:value,ocultos:[],nomes:{}}:{ordem:value.ordem||[],ocultos:value.ocultos||[],nomes:value.nomes||{}};}
+export function normalizeOrder(value){
+ const config=Array.isArray(value)?{ordem:value}:value;
+ const ordem=[...(config.ordem||[])];
+ const pedidos=ordem.indexOf("central-pedidos");
+ if(pedidos>=0 && !ordem.includes("assistencia-tecnica"))ordem.splice(pedidos+1,0,"assistencia-tecnica");
+ return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{}};
+}
 let orderSchema;
 function ensureOrder(){return orderSchema??=q("CREATE TABLE IF NOT EXISTS portal_menu_ordem (escopo VARCHAR(80) PRIMARY KEY, ordem TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{orderSchema=null;throw e});}
 async function readOrder(scope){const [row]=await q("SELECT ordem FROM portal_menu_ordem WHERE escopo=?",[scope]);return row?JSON.parse(row.ordem):null;}

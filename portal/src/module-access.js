@@ -2,7 +2,7 @@ import { pedidoModuleKeys } from "./central-pedidos-config.js";
 import { q } from "./db.js";
 
 export const MODULE_LEVELS = Object.freeze(["none","colaborador","admin"]);
-export const NEW_MENU_MODULES = ["ambiente-virtual","marketing","projetos-patentes"];
+export const NEW_MENU_MODULES = ["assistencia-tecnica","ambiente-virtual","marketing","projetos-patentes"];
 export const CONTROLLED_MENU_MODULES = ["inicio","seguranca","propostas","rh","rh.gerenciar","link.email","ligacao-telefonica",...NEW_MENU_MODULES];
 export const MODULE_KEYS = Object.freeze(["inicio",...NEW_MENU_MODULES,...pedidoModuleKeys,"monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","ligacao-telefonica","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
 let ready;
@@ -49,6 +49,6 @@ export async function todosModulosBloqueados(usuario) {
   const rows = await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND nivel='none'", [usuario.id]);
   const denied = new Set(rows.map(row => row.modulo));
   if (!editableModules.filter(key=>!NEW_MENU_MODULES.includes(key)).every(key=>denied.has(key))) return false;
-  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN (?,?,?) AND nivel IN ('colaborador','admin')",[usuario.id,...NEW_MENU_MODULES]);
+  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+NEW_MENU_MODULES.map(()=>"?").join(",")+") AND nivel IN ('colaborador','admin')",[usuario.id,...NEW_MENU_MODULES]);
   return grants.length===0 && (await moduleLevel(usuario,"admin.permissoes"))==="none";
 }
