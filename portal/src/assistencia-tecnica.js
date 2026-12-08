@@ -12,6 +12,7 @@ import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,f
 import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
 import {documento} from "./assistencia/pdf.js";
 import {prazosChamado,padraoSla} from "./assistencia/sla.js";
+import {montarCadastrosBling} from "./assistencia/cadastros-bling.js";
 import {montarOperacional} from "./assistencia/operacional.js";
 import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
 const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
@@ -53,6 +54,7 @@ async function emitir(id,regId,res){
 const digest=token=>createHash("sha256").update(token).digest("hex");
 export function criarAssistencia({chamarDigiSac}){
  const r=Router();prepararApi(r);
+ montarCadastrosBling(r,wrap);
  r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await acoesAssistencia(req.usuario)})));
  r.get("/chamados",wrap(async(req,res)=>{
   const {where,params}=filtros(req.query);

@@ -25,7 +25,7 @@ export function data(value){
 export const camposChamado={
  empresa:["Razão social",180,true],fantasia:["Nome fantasia",180],documento:["CNPJ ou CPF",22],solicitante:["Solicitante",160,true],
  cargo:["Cargo / função",120],departamento:["Departamento de atendimento",100],telefone:["Telefone / WhatsApp",40],email:["E-mail",180],local:["Unidade / local de instalação",220],
- serie:["Número de série",120],modelo:["Modelo",160],produto:["Código do produto",80],nota:["Nota fiscal",100],pedido:["Número do pedido",100],
+ serie:["Número de série",120],fabricante:["Fabricante registrado",160],modelo:["Modelo",160],produto:["Código do produto",80],nota:["Nota fiscal",100],pedido:["Número do pedido",100],
  compra:["Data de compra",10],instalacao:["Data de instalação",10],bling:["Código do cliente no Bling",50],
  problema:["Relato do cliente",4000,true],codigo:["Código de erro",120],sintomas:["Sintomas e condições de operação",2000],
  responsavel:["Técnico responsável",140],prazo:["Prazo interno",10],risco:["Risco / orientação registrada",800]
@@ -33,8 +33,8 @@ export const camposChamado={
 export function chamado(input){
  const c={};
  for(const [key,[,max,required]] of Object.entries(camposChamado))c[key]=texto(input[key],max,required);
- c.documento=c.documento.replace(/[.\s/-]/g,"");
- if(c.documento&&!/^(\d{11}|\d{14})$/.test(c.documento))throw erro(400,"Informe um CPF ou CNPJ com a quantidade correta de dígitos.");
+ c.documento=c.documento.replace(/[.\s/-]/g,"").toUpperCase();
+ if(c.documento&&!/^(\d{11}|[A-Z0-9]{12}\d{2})$/.test(c.documento))throw erro(400,"Informe um CPF ou CNPJ com o formato correto.");
  if(c.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email))throw erro(400,"E-mail inválido.");
  for(const k of ["compra","instalacao","prazo"])c[k]=data(c[k]);
  c.serie=c.serie.toUpperCase();

@@ -87,4 +87,8 @@ CREATE TABLE IF NOT EXISTS at_notificacoes (
  externo VARCHAR(100), criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(registro_id,modelo), INDEX(estado,id), FOREIGN KEY(registro_id) REFERENCES at_registros(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS at_equipamento_os_bling (
+ os_id BIGINT UNSIGNED PRIMARY KEY, serie VARCHAR(120) COLLATE utf8mb4_bin NOT NULL, dados JSON NOT NULL,
+ verificado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX (serie)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;

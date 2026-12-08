@@ -1,3 +1,4 @@
+import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes"];
@@ -65,26 +66,14 @@ function exibirNovoChamado() {
 function renderCadastro(c={}){
  exibirNovoChamado();
  const form=$("formChamado");form.replaceChildren();$("formTitle").textContent=editing?"Editar "+editing.protocolo:"Abrir chamado de assistência técnica";
- const groups=[["Origem e prioridade",["origem","motivo","prioridade"]],["Solicitante e empresa",["empresa","documento","solicitante","telefone","email","cargo","fantasia","local","bling"]],["Equipamento",["serie","modelo","produto","nota","pedido","compra","instalacao"]],["Ocorrência",["problema","codigo","sintomas","risco","departamento","responsavel","prazo"]]];
+ const groups=[["Origem e prioridade",["origem","motivo","prioridade"]],["Solicitante e empresa",["empresa","documento","solicitante","telefone","email","cargo","fantasia","local","bling"]],["Equipamento",["serie","modelo","fabricante","produto","nota","pedido","compra","instalacao"]],["Ocorrência",["problema","codigo","sintomas","risco","departamento","responsavel","prazo"]]];
  for(const [title,keys] of groups){const fs=el("fieldset"),grid=el("div",null,"fields");fs.append(el("legend",title),grid);form.append(fs);
   for(const key of keys){
    const [label,max,required]=cat.camposChamado[key]||[{origem:"Canal de origem",motivo:"Tipo de solicitação",prioridade:"Prioridade"}[key]];
    field(grid,key,label,{items:({origem:cat.canais,motivo:cat.motivos,prioridade:cat.prioridades})[key],val:c[key]??(key==="prioridade"?"Normal":""),max,required,wide:max>500,type:max>500?"area":["compra","instalacao","prazo"].includes(key)?"date":key==="email"?"email":"text"});
   }
-  if(keys.includes("serie"))grid.append(btn("Preencher pelo número de série",async()=>{
-   const serie=form.elements.serie.value.trim();if(!serie)throw Error("Informe o número de série.");
-   const item=await api("/equipamentos/"+encodeURIComponent(serie));
-   for(const [k,v] of Object.entries(item.dados))if(v&&!form.elements[k].value)form.elements[k].value=v;
-   aviso("Dados disponíveis no prontuário "+item.protocolo+" preenchidos. Confira antes de salvar.");
-  }));
-  if(keys.includes("bling"))grid.append(btn("Consultar cadastro no Bling",async()=>{
-   const term=form.elements.documento.value.replace(/\D/g,"");if(![11,14].includes(term.length))throw Error("Informe um CPF ou CNPJ completo.");
-   const result=await http("/colaborador/api/bling/consulta/contatos?limite=50&pesquisa="+encodeURIComponent(term));
-   const match=result.data?.find(r=>String(r.numeroDocumento||"").replace(/\D/g,"")===term);
-   if(!match)throw Error("Nenhum cadastro correspondente retornado pelo Bling.");
-   form.elements.bling.value=match.id;form.elements.empresa.value=match.nome;
-  }));
  }
+ const aguardarCadastro=conectarCadastros(form,{api,cadastro:c});
  const upload=el("fieldset");upload.append(el("legend","Arquivos do atendimento"));
  const files=field(upload,"arquivos","Fotos, vídeos, áudios ou PDF (até 15 MB por arquivo)",{type:"file"});files.multiple=true;files.accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/*,application/pdf";
  if(cat.acoes.editar)form.append(upload);
@@ -96,6 +85,7 @@ function renderCadastro(c={}){
  }if(editing)rodape.append(btn("Cancelar edição",async()=>{editing=null;renderCadastro();await show("chamados");}));form.append(rodape);
  form.onsubmit=handle(async()=>{
   save.disabled=true;try{
+   await aguardarCadastro();
    const values=Object.fromEntries(new FormData(form));delete values.arquivos;
    if([...files.files].some(f=>f.size>15*1024*1024))throw Error("O limite por arquivo é 15 MB.");
    let saved;
@@ -145,7 +135,16 @@ function detalhar(){
  const acts=el("div",null,"actions");area.append(acts);
  if(cat.acoes.editar)acts.append(btn("Editar cadastro",async()=>{editing=c;renderCadastro(c.dados);await show("novo");}),btn("Alterar etapa",()=>registro("etapa",c)),btn("Anexar arquivos",()=>anexarModal(c)));
  if(cat.acoes.integrar)acts.append(btn("Criar tarefa",async()=>{const a=modal("Criar tarefa vinculada");const projetos=await api("/projetos");if(!projetos.length){empty(a,"Nenhum projeto disponível.");return;}const f=el("form");a.append(f);field(f,"projeto","Projeto",{items:projetos.map(p=>[p.id,p.nome])});field(f,"titulo","Título",{val:c.protocolo+" · "+c.modelo,required:true,max:160});formSubmit(f,"Criar tarefa",async d=>{await api("/chamados/"+c.id+"/tarefa","POST",d);$("modal").close();await abrir(c.id);});}));
- if(c.serie)acts.append(btn("Prontuário da máquina",()=>filtrar({serie:c.serie})),link("QR do equipamento",base+"/chamados/"+c.id+"/etiqueta.png"));
+ if(c.serie){
+  const hist=el("section",null,"historico-serie");area.append(hist);
+  historicoEquipamento(hist,c.serie,{api,abrir:id=>handle(()=>abrir(id))(),atual:c.id,anotar:cat.acoes.integrar?os=>{
+   const corpo=modal("Adicionar informação à OS "+os.numero+" do Bling"),f=el("form");corpo.append(f);
+   f.append(el("p","O texto será acrescentado às observações internas da OS com o protocolo "+c.protocolo+"."));
+   field(f,"nota","Informação para o Bling",{required:true,max:1400,val:"Atendimento vinculado ao protocolo de assistência.",type:"text"});
+   formSubmit(f,"Registrar no Bling",async d=>{const msg=await registrarNaOs(http,os,c,d.nota);$("modal").close();aviso(msg);});
+  }:null});
+  acts.append(link("QR do equipamento",base+"/chamados/"+c.id+"/etiqueta.png"));
+ }
  if(cat.acoes.integrar)acts.append(btn("Acesso do cliente",()=>acessoCliente(c)));
  if(c.dados.pedido)acts.append(btn("Consultar pedido original",()=>pedido(c)));
  if(ticket&&cat.acoes.atenderConversa)acts.append(btn("Vincular conversa selecionada",async()=>{await api("/chamados/"+c.id+"/conversas","POST",{ticket});ticket=null;exibirNovoChamado();await abrir(c.id);}));
