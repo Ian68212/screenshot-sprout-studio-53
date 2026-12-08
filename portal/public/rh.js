@@ -1165,4 +1165,43 @@
     verificarAvisos();
     if (atalho === "nova") novoPedido();
   };
+
+  // Global RH badge: reuse the dashboard's shared server cache.
+  let rhBadgeCount=null, rhBadgeBusy=false;
+  function renderRhBadge(){
+    const nav=document.querySelector('.side button[data-tab="rh.gerenciar"]');
+    if(!nav)return;
+    let badge=nav.querySelector("[data-rh-pendencias]");
+    if(!rhBadgeCount){badge?.remove();return;}
+    if(!badge){
+      badge=document.createElement("span");badge.dataset.rhPendencias="1";
+      badge.style.cssText="display:inline-flex;align-items:center;gap:4px;margin-left:auto;padding-left:6px;color:#ffc547;white-space:nowrap";
+      badge.innerHTML=icon("sino")+'<b style="background:#d93036;color:white;border-radius:12px;padding:2px 6px;font-size:11px"></b>';
+      badge.querySelector("svg").style.cssText="width:15px;height:15px;flex:none";
+      badge.setAttribute("aria-live","polite");nav.append(badge);
+    }
+    badge.querySelector("b").textContent=String(rhBadgeCount);
+    badge.title=rhBadgeCount+" colaborador(es) com ajustes de ponto pendentes no mês atual";
+    badge.setAttribute("aria-label",badge.title);
+  }
+  async function consultarRhBadge(){
+    const nav=document.querySelector('.side button[data-tab="rh.gerenciar"]');
+    if(rhBadgeBusy||document.hidden||!nav||!nav.getClientRects().length)return;
+    rhBadgeBusy=true;
+    try{
+      const fim=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}),inicio=fim.slice(0,7)+"-01";
+      const res=await fetch(base+"/ponto/consolidado?"+new URLSearchParams({inicio,fim,painel:"1"}),{credentials:"same-origin",cache:"no-store"});
+      if(res.status===401||res.status===403){rhBadgeCount=null;renderRhBadge();return;}
+      if(!res.ok)return;
+      const data=await res.json();
+      if(!Array.isArray(data.individuais)||data.consultaAnterior)return;
+      const hora=v=>/^\d{2}:\d{2}/.test(v||"");
+      rhBadgeCount=data.individuais.filter(x=>x.calculoDisponivel!==false&&x.marcacoes?.some(d=>d.pares?.some(([a,b])=>hora(a)!==hora(b)))).length;
+      renderRhBadge();
+    }catch{}finally{rhBadgeBusy=false;}
+  }
+  setInterval(consultarRhBadge,60000);
+  setInterval(renderRhBadge,3000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)consultarRhBadge();});
+  setTimeout(consultarRhBadge,5000);
 })();
