@@ -102,8 +102,18 @@ def validate(browser, profile, extension):
     )
     try:
         worker = next(iter(context.service_workers), None) or context.wait_for_event('serviceworker')
-        popup = context.new_page()
-        popup.goto(worker.url.rsplit('/', 1)[0] + '/painel.html')
+        local = context.new_page()
+        local.goto((Path(extension) / 'painel.html').as_uri())
+        assert local.get_by_text('Você abriu um arquivo da pasta.', exact=False).is_visible()
+        assert not local.get_by_role('button', name='Ativar sincronização').count()
+        assert not actions
+
+        activation_url = worker.url.rsplit('/', 1)[0] + '/painel.html'
+        deadline = monotonic() + 10
+        while all(page.url != activation_url for page in context.pages) and monotonic() < deadline:
+            local.wait_for_timeout(100)
+        popup = next(page for page in context.pages if page.url == activation_url)
+        assert not popup.locator('#instalacao').is_visible()
         popup.get_by_role('button', name='Ativar sincronização').click()
         deadline = monotonic() + 50
         while '1/confirmar' not in actions and monotonic() < deadline:

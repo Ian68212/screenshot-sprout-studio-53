@@ -83,7 +83,12 @@ async function schedule() {
   } else await chrome.alarms.clear("fotos-os");
 }
 chrome.runtime.onStartup.addListener(schedule);
-chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === "install") {
+    await chrome.tabs.create({ url: chrome.runtime.getURL("painel.html") });
+  }
+  await schedule();
+});
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "fotos-os") return tick(); });
 chrome.runtime.onMessage.addListener((msg,sender,respond) => {
   if (sender.url !== chrome.runtime.getURL("painel.html") || !["ativar","pausar","agora"].includes(msg?.acao)) return;

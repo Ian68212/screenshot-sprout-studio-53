@@ -1,3 +1,28 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Fotos das ordens de serviço</title>
-<style>body{width:285px;font:14px system-ui;color:#17354b;margin:18px}h1{font-size:18px}p{line-height:1.45}button{border:0;border-radius:5px;background:#185478;color:white;padding:9px;cursor:pointer}button+button{background:#e6edf1;color:#17354b}</style>
-<h1>Fotos das ordens de serviço</h1><p id="estado" role="status">Consultando…</p><button id="ativar">Ativar sincronização</button> <button id="agora" hidden>Conferir agora</button><script src="painel.js"></script></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fotos das ordens de serviço · Rodrinox</title>
+  <style>
+    body{font:15px/1.5 system-ui;color:#17354b;margin:20px;min-width:270px;max-width:38rem}
+    h1{font-size:1.25rem}a{color:#185478}
+    button{border:0;border-radius:5px;background:#185478;color:white;padding:9px;cursor:pointer}
+    button+button{background:#e6edf1;color:#17354b}
+  </style>
+</head>
+<body>
+  <h1>Fotos das ordens de serviço</h1>
+  <section id="instalacao">
+    <p>Você abriu um arquivo da pasta. Para enviar as fotos, abra a extensão pelo ícone de quebra-cabeça do Chrome.</p>
+    <p>Se a Rodrinox ainda não aparecer no menu de extensões, digite <code>chrome://extensions</code> na barra de endereço, ative <strong>Modo do desenvolvedor</strong> e clique em <strong>Carregar sem compactação</strong>. Selecione a pasta que contém o arquivo <code>manifest.json</code> da Rodrinox.</p>
+    <a href="https://rodrinoxpro.com.br/colaborador/fotos-os/instalar.html">Ver instruções da Rodrinox</a>
+  </section>
+  <section id="sincronizacao" hidden>
+    <p id="estado" role="status">Carregando a extensão…</p>
+    <button id="ativar" hidden>Ativar sincronização</button>
+    <button id="agora" hidden>Conferir agora</button>
+  </section>
+  <script src="painel.js"></script>
+</body>
+</html>
