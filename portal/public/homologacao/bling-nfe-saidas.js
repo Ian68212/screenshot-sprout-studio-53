@@ -1,4 +1,4 @@
-import { createManualInvoice } from "./bling-nfe-manual.js?v=derivadas-19b8cc62";
+import { createManualInvoice } from "./bling-nfe-manual.js?v=numeracao-erp-1";
 
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",

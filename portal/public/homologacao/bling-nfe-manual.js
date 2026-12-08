@@ -153,10 +153,11 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   warning.style.cssText = "border-left:4px solid #b57912;background:#fff4d4;color:#563e16;padding:14px 18px;white-space:pre-line";
   form.append(warning, intro);
   const header = group(form, "Dados da operação");
+  const attemptId = crypto.randomUUID();
+  fields(header, [["numeroAutomatico", "Número da nova nota", { readOnly: true, value: "Automático ao salvar" }]]);
   const headerFields = fields(header, [
     ["tipoSaida", "Tipo de saída", { readOnly: true, value: entrada ? "Entrada própria" : "Emissão própria" }],
     ...(source ? [["serieOrigem", "Série da nota de origem", { readOnly: true, value: source.serie ?? "Não informada" }]] : []),
-    ["numero", "Número da nota", { ...req, inputMode: "numeric", maxLength: 9, pattern: "[0-9]{1,9}" }],
     ["loja", "Canal de venda", [["", "Padrão do ERP"]]],
     ["finalidade", "Finalidade", purposes],
     ["data", "Data de saída", { ...req, type: "date" }],
@@ -165,7 +166,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   const now = new Date();
   headerFields.data.value = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   headerFields.hora.value = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(now);
-  const hint = node("p", "Use o número da série configurada para a natureza no ERP. A data de emissão é definida pelo ERP.");
+  const hint = node("p", "O ERP atribui o número na série da natureza de operação selecionada ao salvar.");
   hint.className = "ge-nfe-span ge-nfe-hint";
   header.append(hint);
   const nature = node("input", "", { readOnly: true, placeholder: "Selecione uma natureza cadastrada" });
@@ -366,7 +367,8 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       contato: { ...values(contactFields), id: contactId, endereco: values(addressFields) },
       itens: Array.from(itemRows.values(), values), parcelas: Array.from(installments.values(), values), confirmar: true,
     };
-    if (!confirm("Salvar a NF-e nº " + body.numero + " no ERP para revisão?")) return;
+    body.tentativa = attemptId;
+    if (!confirm("Salvar a nova NF-e com numeração automática no ERP para revisão?")) return;
     busy = save.disabled = modal.close.disabled = form.inert = true;
     modal.note.textContent = "Salvando nota…";
     try {
@@ -375,7 +377,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
       save.remove();
       modal.close.textContent = "Voltar à lista";
       hasEdits = false;
-      modal.note.textContent = "Nota nº " + invoice.numero + " salva no ERP. Confira os dados antes de transmitir.";
+      modal.note.textContent = "NF-e nº " + invoice.numero + " · Série " + invoice.serie + " salva no ERP. Confira os dados antes de transmitir.";
       modal.body.append(button("Abrir nota salva", () => { modal.dialog.close(); open(invoice.id); }));
       refresh();
     } catch (error) {

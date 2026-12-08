@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createNfeManualTable } from "../migrations/20261201-bling-nfe-manual.js";
+import { createNfeManualTable, createAutomaticNfeTable } from "../migrations/20261201-bling-nfe-manual.js";
 import { isBlingId, isBlingDate } from "./bling-finance.js";
 
 const endpoint = "/fiscal/saidas/manual";
@@ -56,13 +56,13 @@ function normalizeItem(input) {
   };
 }
 
-export function manualNfePayload(body) {
+export function manualNfePayload(body, { automatic = false } = {}) {
   const numero = value(body?.numero, 9).replace(/^0+/, "");
   const date = value(body?.data, 10);
   const time = value(body?.hora, 5);
   const natureza = body?.natureza;
   const finalidade = options(Number(body?.finalidade), [1, 2, 3, 4]);
-  if (!/^[1-9]\d{0,8}$/.test(numero) || !isBlingDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+  if ((!automatic && !/^[1-9]\d{0,8}$/.test(numero)) || !isBlingDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
       !isBlingId(natureza) || !finalidade || (body.loja && !isBlingId(body.loja))) {
     return { erro: "Confira número, natureza de operação, finalidade e data de saída." };
   }
@@ -88,7 +88,7 @@ export function manualNfePayload(body) {
   });
   if (parcelas.some(row => !row)) return { erro: "Confira data, valor e forma de pagamento de cada parcela." };
   return { payload: {
-    tipo: body.entrada === true ? 0 : 1, numero, dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
+    tipo: body.entrada === true ? 0 : 1, ...(automatic ? {} : { numero }), dataOperacao: date + " " + time + ":00", naturezaOperacao: { id: Number(natureza) }, finalidade,
     ...(body.loja ? { loja: { id: Number(body.loja) } } : {}), contato, itens, ...values,
     transporte: { fretePorConta, frete },
     ...(parcelas.length ? { parcelas } : {}),
@@ -150,12 +150,70 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
     } catch (error) { failed(res, error); }
   }));
 
+  let automaticSchema;
+  async function saveAutomatic(req, res, payload, attemptId) {
+    automaticSchema ||= q(createAutomaticNfeTable).catch(error => { automaticSchema = null; throw error; });
+    await automaticSchema;
+    const userId = req.usuario.id;
+    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    return lock("nfe/auto/" + attemptId, async () => {
+      const [prior] = await q("SELECT * FROM rp_bling_nfe_auto WHERE tentativa=?", [attemptId]);
+      if (prior && (Number(prior.user_id) !== Number(userId) || prior.payload_hash !== hash))
+        return res.status(409).json({ erro: "Esta tentativa já corresponde a outra gravação. Confira a lista de notas." });
+      if (prior?.numero && prior.serie != null)
+        return res.json({ id: prior.nfe_id, numero: prior.numero, serie: prior.serie });
+      if (prior && !prior.nfe_id)
+        return res.status(409).json({ erro: "A gravação anterior aguarda conferência. Consulte as notas antes de iniciar outra inclusão." });
+
+      let id = prior?.nfe_id;
+      let result;
+      if (!prior) {
+        await q("INSERT INTO rp_bling_nfe_auto (tentativa,user_id,payload_hash) VALUES (?,?,?)", [attemptId, userId, hash]);
+        try {
+          const response = await request("nfe", { method: "POST", body: payload });
+          if (deniedStatuses.has(response.status)) {
+            const refusal = await response.json().catch(() => ({}));
+            const fields = Array.isArray(refusal?.error?.fields) ? refusal.error.fields : [];
+            const reason = fields.map(field => field?.msg || field?.message).filter(message => typeof message === "string").join("\n").slice(0, 4000);
+            await q("DELETE FROM rp_bling_nfe_auto WHERE tentativa=?", [attemptId]);
+            await audit(userId, "notas", attemptId, "NFE_RECUSADA", ["automatica", "status:" + response.status]).catch(() => {});
+            return res.status([403, 429].includes(response.status) ? response.status : 422).json({ erro: reason || "O ERP recusou a gravação da NF-e." });
+          }
+          if (response.ok) result = (await response.json())?.data;
+        } catch {
+          // O pedido pode ter chegado ao ERP antes da interrupção.
+        }
+        if (!isBlingId(result?.id))
+          return res.status(502).json({ erro: "O ERP não confirmou a gravação. Confira a lista de notas antes de iniciar outra inclusão." });
+        id = String(result.id);
+        await q("UPDATE rp_bling_nfe_auto SET nfe_id=? WHERE tentativa=?", [id, attemptId]);
+        await audit(userId, "notas", id, "NFE_CONFIRMADA", ["automatica"]).catch(() => {});
+      }
+
+      const hasNumber = note => String(note?.id) === id && /^\d{1,9}$/.test(note?.numero) &&
+        Number(note.numero) > 0 && /^\d{1,3}$/.test(note.serie);
+      if (!hasNumber(result)) {
+        try { result = await getJson("nfe/" + id); } catch { result = null; }
+      }
+      if (!hasNumber(result))
+        return res.status(503).json({ erro: "Nota salva no ERP. Tente novamente para consultar o número e a série desta mesma nota." });
+      const numero = String(result.numero), serie = String(result.serie);
+      await q("UPDATE rp_bling_nfe_auto SET numero=?, serie=? WHERE tentativa=?", [numero, serie, attemptId]);
+      return res.status(prior ? 200 : 201).json({ id, numero, serie });
+    }, res);
+  }
+
   router.post(endpoint, permit(async (req, res) => {
     if (!officialOrigin(req)) return res.sendStatus(403);
     if (!configured()) return res.sendStatus(503);
     if (req.body?.confirmar !== true) return res.sendStatus(400);
-    const { payload, erro } = manualNfePayload(req.body);
+    const attemptId = req.body.tentativa;
+    const automatic = attemptId !== undefined;
+    if (automatic && (typeof attemptId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(attemptId) || req.body.numero !== undefined))
+      return res.status(400).json({ erro: "Pedido de numeração automática inválido." });
+    const { payload, erro } = manualNfePayload(req.body, { automatic });
     if (!payload) return res.status(400).json({ erro });
+    if (automatic) return saveAutomatic(req, res, payload, attemptId);
     const { numero } = payload;
     const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
     schema ||= q(createNfeManualTable).catch(error => { schema = null; throw error; });
