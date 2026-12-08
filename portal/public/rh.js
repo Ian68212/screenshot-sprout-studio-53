@@ -1193,13 +1193,13 @@
   };
 
   // Global RH badge: reuse the dashboard's shared server cache.
-  let rhBadgeCount=null, rhBadgeBusy=false;
+  let rhBadgeCount=null, rhBadgeBusy=false, rhAusencias=0,rhAjustes=0;
   function renderRhBadge(){
     for(const btn of document.querySelectorAll('.rh-ponto-destaque')){
       const status=btn.querySelector('[data-rh-ponto-status]'),indicator=btn.querySelector('[data-rh-ponto-indicador]');
       if(!status||!indicator)continue;
       const n=rhBadgeCount;
-      const label=n===null?'Consultando pendências…':n===0?'Nenhuma pendência de ajuste':n+' '+(n===1?'pendência de ajuste':'pendências de ajuste');
+      const label=n===null?'Consultando pendências…':n===0?'Nenhuma ocorrência pendente':rhAusencias+' ausência(s) · '+rhAjustes+' ajuste(s)';
       if(status.textContent!==label){status.textContent=label;status.style.color=n===null?'#b4c9dc':n?'#ffd16b':'#75d9a3';indicator.innerHTML=n?icon('sino')+'<b style="background:#d93036;color:white;border-radius:12px;padding:3px 7px">'+contagem(n)+'</b>':n===0?icon('check'):'';indicator.style.color=n?'#ffc547':'#75d9a3';indicator.querySelector('svg')?.setAttribute('style','width:18px;height:18px');}
     }
     const nav=document.querySelector('.side button[data-tab="rh.gerenciar"]');
@@ -1214,7 +1214,7 @@
       badge.setAttribute("aria-live","polite");nav.append(badge);
     }
     badge.querySelector("b").textContent=String(rhBadgeCount);
-    badge.title=rhBadgeCount+" colaborador(es) com ajustes de ponto pendentes no mês atual";
+    badge.title=rhBadgeCount+" ocorrências aguardando tratativa, inclusive meses anteriores";
     badge.setAttribute("aria-label",badge.title);
   }
   async function consultarRhBadge(){
@@ -1223,15 +1223,12 @@
     rhBadgeBusy=true;
     try{
       const fim=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}),inicio=fim.slice(0,7)+"-01";
-      const res=await fetch(base+"/ponto/consolidado?"+new URLSearchParams({inicio,fim,painel:"1"}),{credentials:"same-origin",cache:"no-store"});
-      if(res.status===401||res.status===403){rhBadgeCount=null;renderRhBadge();return;}
-      if(!res.ok)return;
-      const data=await res.json();
-      if(!Array.isArray(data.individuais)||data.consultaAnterior)return;
-      const hora=v=>/^\d{2}:\d{2}/.test(v||"");
-      rhBadgeCount=data.individuais.filter(x=>x.calculoDisponivel!==false&&x.marcacoes?.some(d=>d.dia<fim&&d.pares?.some(([a,b])=>hora(a)!==hora(b)))).length;
+      await api("/ponto/consolidado?"+new URLSearchParams({inicio,fim,painel:"1"})).catch(()=>null);
+      const data=await api("/ponto/pendencias");
+      rhAusencias=Number(data.ausencias)||0;rhAjustes=Number(data.ajustes)||0;
+      rhBadgeCount=rhAusencias+rhAjustes;
       renderRhBadge();
-    }catch{}finally{rhBadgeBusy=false;}
+    }catch(e){if(e.status===401||e.status===403){rhBadgeCount=null;renderRhBadge();}}finally{rhBadgeBusy=false;}
   }
   setInterval(consultarRhBadge,60000);
   setInterval(renderRhBadge,3000);
