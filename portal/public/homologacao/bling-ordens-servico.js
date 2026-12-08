@@ -190,7 +190,7 @@ function drawEdit(panels, data, copying = false) {
 
 const ui = { element, button, input, section, money, date, name };
 
-export function mountServiceOrders(view, { request, can, openId, openRecord, createContact }) {
+export function mountServiceOrders(view, { request, can, openId, openRecord, createContact, compact = false }) {
   let sequence = 0;
   let page = 1;
   let currentId;
@@ -309,7 +309,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
       } : { data: today() } } : await request(editPath + "/" + id + "/edicao");
       if (!alive(seq)) return;
       const body = element("div", undefined, form, "ge-os-form-body");
-      const extras = creation && can("vendas.editar_os") ? newOrderComplements(ui) : null;
+      const extras = creation && !compact && can("vendas.editar_os") ? newOrderComplements(ui) : null;
       const collect = orderEditor(ui, body, data, request, {
         creation, copying: !!copy, complements: extras,
         createContact: createContact && can("cadastros.criar") ? assign => createContact(item => { if (alive(seq)) assign(item); }) : null,
@@ -346,6 +346,10 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
             if (!creation) { await open(id, result.aviso || "Ordem atualizada."); return; }
             if (!validId(result.id)) throw Error("A resposta ainda não confirmou o identificador da ordem.");
             savedId = result.id;
+            if (compact) {
+              filters = new URLSearchParams();
+              page = 1;
+            }
           }
           if (pendingExtras?.data || pendingExtras?.files.length) {
             status.textContent = "Ordem criada. Salvando complementos…";
@@ -386,7 +390,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     const known = previousRows.find(row => String(row.id) === String(id));
     view.replaceChildren();
     const actions = top("Ordem de serviço" + (known?.numero ? " #" + known.numero : ""), known?.contato?.nome);
-    button(actions, "Voltar à lista", () => showList());
+    button(actions, "Voltar à lista", () => showList(compact));
     const feedback = element("p", "Consultando a ficha completa…", view, "ge-os-feedback");
     feedback.setAttribute("role", "status");
     try {
@@ -396,6 +400,13 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
       if (!data || String(data.id) !== String(id)) throw Error("O ERP retornou uma ficha incompleta.");
       const header = view.querySelector("h2");
       header.textContent = "Ordem de serviço #" + (data.numero || id);
+      if (compact) {
+        if (can("vendas.editar_os")) button(actions, "Editar serviço", () => edit(id));
+        photoActions(view, data);
+        feedback.textContent = notice || "";
+        drawDetail(view, data, id);
+        return;
+      }
       button(actions, "Imprimir", () => printOrder(ui, data));
       button(actions, "Enviar por e-mail", () => mailOrder(ui, data, request));
       button(actions, "Mais ações", () => rowActions(data, feedback, seq));
@@ -692,12 +703,80 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     return filtered;
   }
 
+  function photoActions(parent, row) {
+    if (!can("vendas.editar_os") || !validId(row.id) || !validId(row.numero)) return;
+    const actions = element("div", undefined, parent, "ge-os-photo-actions");
+    if (/\bRodrinoxOSFoto\/1\b/.test(navigator.userAgent)) {
+      for (const [source, label] of [["camera", "Anexar foto"], ["galeria", "Escolher da galeria"]]) {
+        const link = element("a", label, actions, source === "camera" ? "ge-os-link ge-os-primary" : "ge-os-link");
+        link.href = "rodrinox-os://foto?" + new URLSearchParams({ id: row.id, numero: row.numero, origem: source });
+        link.setAttribute("aria-label", label + " na OS " + row.numero);
+      }
+    } else {
+      const link = element("a", "Abrir OS no Bling", actions, "ge-os-link");
+      link.href = "https://www.bling.com.br/ordem.servicos.php#edit/" + row.id;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+    }
+  }
+
+  async function compactList(seq, force) {
+    const form = element("form", undefined, view, "ge-os-quick-search");
+    const field = input(form, "Número da OS", "search", "numero", filters.get("numero") || "");
+    field.inputMode = "numeric";
+    field.placeholder = "Buscar por número";
+    field.maxLength = 18;
+    const search = element("button", "Buscar", form);
+    search.type = "submit";
+    if (filters.has("numero")) button(form, "Limpar", () => { filters.delete("numero"); page = 1; showList(); });
+    button(form, "Atualizar", () => showList(true));
+    if (can("vendas.criar_os")) button(form, "Nova ordem", () => edit(), true);
+    form.onsubmit = event => {
+      event.preventDefault();
+      const term = field.value.trim();
+      if (term) filters.set("numero", term);
+      else filters.delete("numero");
+      page = 1;
+      showList();
+    };
+    const feedback = element("p", "Consultando o Bling…", view, "ge-os-feedback");
+    feedback.setAttribute("role", "status");
+    const params = new URLSearchParams(filters);
+    params.set("pagina", page);
+    params.set("limite", 20);
+    if (force) params.set("atualizar", "1");
+    try {
+      const result = await readWithRetry(servicePath + "?" + params, feedback, seq);
+      if (!alive(seq)) return;
+      if (!Array.isArray(result?.data)) throw Error("O Bling não retornou a lista de ordens.");
+      previousRows = result.data;
+      feedback.textContent = previousRows.length ? "Página " + page : "Nenhuma ordem encontrada.";
+      const list = element("div", undefined, view, "ge-os-quick-list");
+      for (const row of previousRows) {
+        if (!validId(row.id)) continue;
+        const card = element("article", undefined, list, "ge-os-card");
+        const number = row.numero || row.id;
+        const heading = element("h3", undefined, card);
+        button(heading, "OS " + number, () => open(row.id));
+        element("p", name(row.contato), card);
+        element("small", [date(row.data), name(row.situacao)].join(" · "), card);
+        photoActions(card, row);
+      }
+      const paging = element("div", undefined, view, "ge-os-actions");
+      button(paging, "Anterior", () => { page--; showList(); }).disabled = page === 1;
+      button(paging, "Próxima", () => { page++; showList(); }).disabled = !result.hasMore;
+    } catch (error) {
+      if (alive(seq)) feedback.textContent = error.message;
+    }
+  }
+
   async function showList(force = false) {
     currentId = undefined;
     const seq = ++sequence;
     if (force) snapshot = undefined;
     view.replaceChildren();
     view.scrollTop = 0;
+    if (compact) return compactList(seq, force);
     const style = window.getComputedStyle(view);
     const contentWidth = view.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
     const wide = contentWidth >= 1050;
