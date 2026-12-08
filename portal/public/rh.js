@@ -1203,7 +1203,7 @@
       const data=await res.json();
       if(!Array.isArray(data.individuais)||data.consultaAnterior)return;
       const hora=v=>/^\d{2}:\d{2}/.test(v||"");
-      rhBadgeCount=data.individuais.filter(x=>x.calculoDisponivel!==false&&x.marcacoes?.some(d=>d.pares?.some(([a,b])=>hora(a)!==hora(b)))).length;
+      rhBadgeCount=data.individuais.filter(x=>x.calculoDisponivel!==false&&x.marcacoes?.some(d=>d.dia<fim&&d.pares?.some(([a,b])=>hora(a)!==hora(b)))).length;
       renderRhBadge();
     }catch{}finally{rhBadgeBusy=false;}
   }
