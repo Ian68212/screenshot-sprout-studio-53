@@ -1,11 +1,16 @@
 """Exercise the packaged extension with isolated Bling and portal fixtures."""
 import hashlib
+import base64
+import json
+import ssl
+import subprocess
 import tempfile
+import threading
 import zipfile
 from base64 import b64decode
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -37,38 +42,65 @@ def validate(browser, profile, extension):
     actions = []
     order_pages = []
 
-    def serve(route):
-        url = urlparse(route.request.url)
-        if url.hostname == 'www.bling.com.br' and url.path == '/ordem.servicos.php':
-            order_pages.append(url.path)
-            return route.fulfill(content_type='text/html', body=ORDER)
-        if url.hostname == 'rodrinoxpro.com.br' and url.path == '/colaborador/fotos-os/conexao.html':
-            return route.fulfill(path=PUBLIC / 'conexao.html', content_type='text/html')
-        prefix = '/colaborador/api/bling/ordens-servico/fotos-chrome/'
-        if url.hostname == 'rodrinoxpro.com.br' and url.path.startswith(prefix):
-            action = url.path.removeprefix(prefix)
-            assert route.request.method == 'POST'
-            assert route.request.headers.get('origin') == 'https://rodrinoxpro.com.br'
-            actions.append(action)
-            if action == 'proxima':
-                return route.fulfill(json={'foto': JOB})
-            body = route.request.post_data_json
-            assert body['reserva'] == JOB['reserva']
-            if action == '1/confirmar':
-                assert (body['nome'], body['ordem'], body['numero']) == (FILENAME, '23', '101')
-            return route.fulfill(json={'ok': True})
-        if url.scheme == 'chrome-extension':
-            return route.continue_()
-        return route.abort()
+    # Tabs created by chrome.tabs.create can navigate before Playwright attaches.
+    # A private HTTPS fixture also covers their very first navigation.
+    class Fixture(BaseHTTPRequestHandler):
+        def reply(self, status, mime, payload):
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
 
+        def do_GET(self):
+            host = self.headers.get('Host')
+            if host == 'www.bling.com.br' and self.path == '/ordem.servicos.php':
+                order_pages.append(self.path)
+                return self.reply(200, 'text/html; charset=utf-8', ORDER.encode())
+            if host == 'rodrinoxpro.com.br' and self.path == '/colaborador/fotos-os/conexao.html':
+                return self.reply(200, 'text/html', (PUBLIC / 'conexao.html').read_bytes())
+            self.reply(404, 'text/plain', b'')
+
+        def do_POST(self):
+            prefix = '/colaborador/api/bling/ordens-servico/fotos-chrome/'
+            if (self.headers.get('Host') != 'rodrinoxpro.com.br' or not self.path.startswith(prefix)
+                    or self.headers.get('Origin') != 'https://rodrinoxpro.com.br'):
+                return self.reply(403, 'text/plain', b'')
+            action = self.path.removeprefix(prefix)
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            result = {'ok': True}
+            if action == 'proxima':
+                result = {'foto': JOB}
+            elif body.get('reserva') != JOB['reserva']:
+                return self.reply(409, 'text/plain', b'')
+            elif action == '1/confirmar' and (body.get('nome'), body.get('ordem'), body.get('numero')) != (FILENAME, '23', '101'):
+                return self.reply(409, 'text/plain', b'')
+            actions.append(action)
+            self.reply(200, 'application/json', json.dumps(result).encode())
+
+    key = Path(profile) / 'fixture.key'
+    cert = Path(profile) / 'fixture.pem'
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                    '-keyout', str(key), '-out', str(cert), '-subj', '/CN=Rodrinox fixture',
+                    '-addext', 'subjectAltName=DNS:rodrinoxpro.com.br,DNS:www.bling.com.br'],
+                   check=True, capture_output=True)
+    public_key = subprocess.check_output(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'])
+    pin = base64.b64encode(hashlib.sha256(public_key).digest()).decode()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Fixture)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    port = server.server_port
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    mapping = f'MAP rodrinoxpro.com.br 127.0.0.1:{port},MAP www.bling.com.br 127.0.0.1:{port},MAP * ~NOTFOUND'
     context = browser.launch_persistent_context(
         profile, channel='chromium', headless=True,
         args=[f'--disable-extensions-except={extension}', f'--load-extension={extension}',
-              '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'],
+              '--disable-background-networking', '--no-proxy-server', f'--host-resolver-rules={mapping}',
+              f'--ignore-certificate-errors-spki-list={pin}'],
         ignore_default_args=['--disable-extensions'],
     )
     try:
-        context.route('**/*', serve)
         worker = next(iter(context.service_workers), None) or context.wait_for_event('serviceworker')
         popup = context.new_page()
         popup.goto(worker.url.rsplit('/', 1)[0] + '/painel.html')
@@ -83,6 +115,8 @@ def validate(browser, profile, extension):
         popup.get_by_role('button', name='Ativar sincronização').wait_for()
     finally:
         context.close()
+        server.shutdown()
+        server.server_close()
 
 
 if __name__ == '__main__':
