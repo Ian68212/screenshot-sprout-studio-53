@@ -39,16 +39,18 @@ function total(x,pattern){
  const valores=x.colunas.flatMap((c,i)=>pattern.test(String(c).trim())?[minutos(x.totais[i])]:[]).filter(v=>v!==null);
  return valores.length?valores.reduce((a,b)=>a+b,0):null;
 }
+let filaPonto=null;
 function resumir(x){
  const normais=total(x,/^Normais$/i),extra=total(x,/^(Ex|Extra[s]?\s*)\s*\d+%$/i);
  const saldo=total(x,/^(saldo( do)? banco( de horas)?|BSaldo|saldo banco horas)$/i);
  const falta=total(x,/^Faltas$/i);
  const pares=x.marcacoes.flatMap(d=>d.pares);
  const hora=v=>/^\d{2}:\d{2}/.test(v||"");
- const pendente=x.marcacoes.some(d=>d.dia<hoje&&d.pares.some(([a,b])=>hora(a)!==hora(b))); 
- const ausencia=x.calculoDisponivel!==false&&falta>0;
+ const pendente=(filaPonto?.itens||[]).some(o=>Number(o.secullum_id)===Number(x.id)&&o.dia>=inicio&&o.dia<=fim&&o.tipo==="ajuste"); 
+ const ocorrencias=(filaPonto?.itens||[]).filter(o=>Number(o.secullum_id)===Number(x.id)&&o.dia>=inicio&&o.dia<=fim);
+ const ausencia=ocorrencias.some(o=>o.tipo==="ausencia");
  const jornada=x.marcacoes.some(d=>d.dia===hoje&&d.pares.some(([a,b])=>hora(a)!==hora(b)));
- const status=x.calculoDisponivel===false?"Dados pendentes":ausencia?"Ausência":pendente?"Ajuste pendente":jornada?"Jornada em andamento":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
+ const status=ausencia?"Ausência":pendente?"Ajuste pendente":x.calculoDisponivel===false||!filaPonto?"Dados pendentes":jornada?"Jornada em andamento":saldo<0?"Horas negativas":pares.some(p=>p.some(hora))?"Regular":"Sem marcações";
  return {...x,normais,extra,saldo,status,pendente,ausencia,carga:total(x,/^Carga$/i)};
 }
 function soma(chave){const v=lista.map(x=>x[chave]).filter(x=>x!=null);return v.length===lista.length&&v.length?v.reduce((a,b)=>a+b,0):null;}
@@ -59,8 +61,8 @@ function render(){
  $("periodLabel").textContent=dataBR(inicio)+" a "+dataBR(fim);
  const cont=situacoes.map(s=>lista.filter(x=>x.status===s).length);
  const completo=carregado && lista.every(x=>x.calculoDisponivel!==false);
- const indicadores=cont.slice(); indicadores[1]=lista.filter(x=>x.calculoDisponivel!==false&&x.pendente).length; indicadores[2]=lista.filter(x=>x.ausencia).length;
- const contagem=i=>completo?indicadores[i]:carregado&&lista.some(x=>x.calculoDisponivel!==false)?indicadores[i]+" confirmados":"—";
+ const indicadores=cont.slice(); indicadores[1]=filaPonto?.ajustes??0; indicadores[2]=filaPonto?.ausencias??0;
+ const contagem=i=>(i===1||i===2)?(filaPonto?indicadores[i]:"—"):completo?indicadores[i]:carregado&&lista.some(x=>x.calculoDisponivel!==false)?indicadores[i]+" confirmados":"—";
  const k=[["Colaboradores",lista.length,"","Todas"],["Pontos Regulares",contagem(0),"green",situacoes[0]],["Com Pendências",contagem(1),"amber",situacoes[1]],["Ausências",contagem(2),"red",situacoes[2]],["Horas Extras",fmt(soma("extra")),"purple","extras"],["Banco de Horas",fmt(soma("saldo")),"blue","banco"]];
  $("kpis").innerHTML=k.map(([l,v,c,f])=>'<button class="tile '+c+'" data-filtro="'+f+'">'+l+'<strong>'+(carregado?esc(v):"—")+'</strong></button>').join("");
  const pc=lista.length?100*cont[0]/lista.length:0;
@@ -121,6 +123,8 @@ async function carregar(){
  const [equipe,controle,consulta]=await Promise.allSettled([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
  if(periodo!==inicio+"/"+fim)return;
  const avisos=[];
+ try{filaPonto=await api("/ponto/pendencias");}catch{filaPonto=null;avisos.push("Fila de tratativas indisponível.");}
+ if(periodo!==inicio+"/"+fim)return;
  if(controle.status==="fulfilled"){registros=controle.value.registros;ajustes=controle.value.ajustes;controleOk=true;}
  else avisos.push("Solicitações do RH indisponíveis.");
  if(equipe.status==="fulfilled")acoes=equipe.value.acoes;
@@ -181,6 +185,8 @@ function abrir(nome){
    html=(acoes.criar?'<button data-new class="primary">＋ Novo registro</button>':'')+(nome==="13º Salário"?'<p>Controle administrativo de solicitações do 13º salário.</p>':"")+
      '<div style="overflow:auto"><table><thead><tr><th>Colaborador</th><th>Data</th><th>Descrição</th><th>Situação</th><th>Ação</th></tr></thead><tbody>'+
      rows.map(r=>'<tr><td>'+esc(r.nome)+'</td><td>'+dataBR(r.dia)+'</td><td>'+esc(r.descricao)+'</td><td>'+esc(r.estado)+'</td><td>'+(acoes.editar&&r.estado!=="Validado"?'<button data-validar="'+Number(r.id)+'">Validar</button>':"—")+'</td></tr>').join("")+'</tbody></table></div>'+(!rows.length?'<p>Nenhum registro neste período.</p>':'');
+ }else if(nome==="Ajustes Pendentes"){
+   html=(!filaPonto?"<p>Fila indisponível.</p>":'<p>Ocorrências acumuladas de todos os meses, aguardando análise.</p><div style="overflow:auto"><table><thead><tr><th>Colaborador</th><th>Data</th><th>Tipo</th><th>Ação</th></tr></thead><tbody>'+filaPonto.itens.map(o=>'<tr><td>'+esc(o.nome)+'</td><td>'+esc(dataBR(o.dia))+'</td><td>'+(o.tipo==="ausencia"?"Ausência":"Ajuste pendente")+'</td><td><button data-ocorrencia="'+Number(o.secullum_id)+'" data-dia="'+esc(o.dia)+'">Consultar marcações</button></td></tr>').join("")+'</tbody></table></div>');
  }else if(nome==="Relatórios"){
    html='<button data-csv class="primary">Exportar CSV da equipe</button> '+botao("Folha individual","Folha de ponto")+' '+botao("Auditoria do ponto")+' '+botao("Fechamento mensal")+tabela(["Colaborador","Normais","Extras","Saldo"],filtrada().map(x=>[x.nome,fmt(x.normais),fmt(x.extra),fmt(x.saldo)]));
  }else if(nome==="Integração Secullum"){
@@ -204,6 +210,7 @@ function abrir(nome){
 }
 document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.ocorrencia){parent.postMessage({tipo:"rh-navegar",acao:"Incluir / ajustar marcação manual",id:b.dataset.ocorrencia,inicio:b.dataset.dia,fim:b.dataset.dia},location.origin);return;}
  if(b.dataset.nav)return abrir(b.dataset.nav);
  if(b.dataset.acao)return navegar(b.dataset.acao,b.dataset.id);
  if(b.dataset.oc)return registrar("Ocorrências",b.dataset.oc);
