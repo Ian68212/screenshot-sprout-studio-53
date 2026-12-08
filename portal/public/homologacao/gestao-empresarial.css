@@ -1480,3 +1480,16 @@ dialog.ge-nfe-editor {
   #ge-live .ge-os-list-search { flex-wrap: wrap; }
   #ge-live .ge-os-list-search label { flex: 1 1 100%; }
 }
+
+#ge-live.ge-os-shortcut { display: flex; min-height: 0; height: 100%; }
+#ge-live.ge-os-shortcut [hidden] { display: none; }
+#ge-live .ge-os-quick-search { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+#ge-live .ge-os-quick-search label { flex: 1 1 12rem; }
+#ge-live .ge-os-quick-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill,minmax(min(100%, 16rem), 1fr)); }
+#ge-live .ge-os-quick-list article { display: grid; align-content: start; gap: 4px; overflow-wrap: anywhere; }
+#ge-live .ge-os-quick-list small { color: var(--os-muted); }
+#ge-live.ge-os-shortcut .ge-os button { min-height: 44px; }
+#ge-live .ge-os-quick-list h3 { margin: 0; }
+#ge-live .ge-os-quick-list h3 button { color: #174e78; font-size: 1.08rem; padding-inline: 0; background: transparent; border: 0; }
+#ge-live .ge-os-photo-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#ge-live .ge-os-photo-actions a { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }

@@ -16,7 +16,13 @@ async function geLoadAccess(shell) {
      return;
    }
    geAccess = access;
-   shell.outerHTML = geRenderModule();
+   if (shell.hasAttribute("data-service-orders")) {
+     if (!geCanView("ordensServico")) {
+       shell.textContent = "Seu perfil precisa de acesso à consulta de ordens de serviço.";
+       return;
+     }
+     shell.outerHTML = '<section id="ge-live" class="ge-os-shortcut"><div class="ge-panel" hidden></div></section>';
+   } else shell.outerHTML = geRenderModule();
  } catch (error) {
    if (shell.isConnected) shell.textContent = error.message;
  }
@@ -522,7 +528,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
      Object.assign(entry, geProduction(view));
      return;
    }
-   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-diagramacao-1") : products
+   const module = serviceOrders ? await import("/colaborador/homologacao/bling-ordens-servico.js?v=os-mobile-1") : products
      ? await import("/colaborador/homologacao/bling-produtos.js?v=catalogo-tags-20261203")
      : await import("/colaborador/homologacao/bling-nfe-saidas.js?v=editor-itens-7");
    if (geCustomView !== entry || !view.isConnected) return;
@@ -530,7 +536,7 @@ async function geShowCustomView(root, resource, forceRefresh, openId) {
      request: geBlingJson, can: geCan, open: id => geDetail(resource, id), dialog: geWorkDialog,
    };
    if (serviceOrders) {
-     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, openRecord: geDetail, createContact: select => module.openOrderContact(geBlingJson, select) }));
+     Object.assign(entry, module.mountServiceOrders(view, { request: geBlingJson, can: geCan, openId: entry.openId, compact: root.classList.contains("ge-os-shortcut"), openRecord: geDetail, createContact: select => module.openOrderContact(geBlingJson, select) }));
    } else if (products) {
      Object.assign(entry, module.mountProducts(view, { ...options, createSale: (items, onConfirmed) => geCreateOrder("vendas", items, onConfirmed) }));
    } else {
@@ -1204,6 +1210,10 @@ function geFitWorkspace() {
  geFitRoot = root;
  requestAnimationFrame(() => {
    if (!root.isConnected || !root.getClientRects().length || geFitRoot !== root) return;
+   if (root.classList.contains("ge-os-shortcut")) {
+     geShowCustomView(root, "ordensServico");
+     return;
+   }
    if (!root.contains(document.activeElement)) root.querySelector(".ge-menu > summary")?.focus();
    const serviceOrder = geRequestedServiceOrder;
    geRequestedServiceOrder = null;
