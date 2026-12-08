@@ -151,3 +151,13 @@ export async function moverMarcacao(funcionario,dia,coluna,diaDestino,destino) {
   const resposta=await fetch(apiBase+"/CartaoPonto/"+(mesmoDia?"Troca":"TrocaDia"),{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...id,...campos})});
   if(!resposta.ok)throw new Error("Troca não confirmada");
 }
+
+export async function excluirBatidaManualSecullum(funcionario,data,coluna,motivo){
+ period(data,data);
+ if(!/^(Entrada|Saida)[1-5]$/.test(coluna)||typeof motivo!=="string"||!motivo.trim()||motivo.length>150)throw new Error("Exclusão inválida");
+ const id=funcionario?.Cpf?{Cpf:funcionario.Cpf}:funcionario?.NumeroPis?{Pis:funcionario.NumeroPis}:null;
+ if(!id)throw new Error("Identificação Secullum ausente");
+ const c=config(),value=await token();
+ const response=await fetch(apiBase+"/CartaoPonto/",{method:"DELETE",redirect:"error",signal:AbortSignal.timeout(20000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+value,secullumidbancoselecionado:c.database},body:JSON.stringify({...id,Data:data,Coluna:coluna,Motivo:motivo.trim()})});
+ if(!response.ok)throw new Error("Secullum: HTTP "+response.status);
+}
