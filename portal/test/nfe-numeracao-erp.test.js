@@ -173,3 +173,25 @@ test("uma conferência fiscal indisponível preserva a identidade da nota já sa
   assert.equal(body.numero, "15");
   assert.match(body.conferenciaFiscal[0], /ainda não devolveu/);
 });
+
+test("a UF de conferência pertence ao CNPJ emitente da conexão e só usa NF-e de saída emitida", async () => {
+  let route;
+  const cnpj = "12345678000101";
+  const key = (uf, issuer) => uf + "2612" + issuer + "55" + "0".repeat(22);
+  const data = {
+    "empresas/me/dados-basicos": { cnpj },
+    "nfe?tipo=1&pagina=1&limite=100": [
+      { situacao: 1, chaveAcesso: key("12", cnpj) },
+      { situacao: 6, chaveAcesso: key("50", "99999999000100") },
+      { situacao: 6, id: 41 },
+    ],
+    "nfe/41": { chaveAcesso: key("35", cnpj) },
+  };
+  mountManualNfe({ post() {}, get(path, fn) { if (path.endsWith("/emitente")) route = fn; } }, {
+    configured: () => true, guard: (_, fn) => fn, getJson: async path => data[path],
+  });
+  const res = { json: body => body };
+  assert.deepEqual(await route({}, res), { codigoUf: "35" });
+  data["empresas/me/dados-basicos"] = { cnpj: "66666666000100" };
+  assert.deepEqual(await route({}, res), { codigoUf: null });
+});

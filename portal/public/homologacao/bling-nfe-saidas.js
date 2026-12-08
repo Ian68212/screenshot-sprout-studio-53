@@ -1,4 +1,4 @@
-import { createManualInvoice } from "./bling-nfe-manual.js?v=editor-itens-5";
+import { createManualInvoice } from "./bling-nfe-manual.js?v=editor-itens-6";
 
 const statusNames = {
   1: "Pendente", 2: "Cancelada", 3: "Aguardando recibo", 4: "Rejeitada",

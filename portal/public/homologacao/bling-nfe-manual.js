@@ -97,10 +97,12 @@ const issuerStates = "11 RO 12 AC 13 AM 14 RR 15 PA 16 AP 17 TO 21 MA 22 PI 23 C
 const validStates = new Set(issuerStates.filter((_, index) => index % 2));
 
 function interstateWarning(origin, destination, cfop, description, index) {
-  if (!validStates.has(origin) || !validStates.has(destination) || origin === destination) return "";
+  if (!validStates.has(destination) || origin === destination) return "";
   const code = String(cfop ?? "").replace(".", "");
   if (!/^5\d{3}$/.test(code)) return "";
-  return "Item " + index + " · " + description + ": confira o CFOP " + code + " da origem para a saída de " + origin + " para " + destination + ".";
+  const item = "Item " + index + " · " + description + " · CFOP " + code + ". ";
+  if (!validStates.has(origin)) return item + "O código indica uma saída interna. Confirme a UF do emitente para verificar a operação com destino a " + destination + ".";
+  return item + "O código indica uma saída interna. Confira a natureza da operação para a saída de " + origin + " para " + destination + ".";
 }
 
 function showSourceSections(form, source) {
@@ -208,6 +210,7 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   function syncRecipient() {
     contactFields.ie.required = contactFields.contribuinte.value === "1";
     itemEditor?.render();
+    if (itemEditor) reviewCodes();
   }
   contactFields.tipoPessoa.required = contactFields.contribuinte.required = true;
   contactFields.contribuinte.onchange = syncRecipient;
@@ -220,11 +223,15 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   fiscalReview.hidden = true;
   fiscalReview.setAttribute("role", "status");
   form.insertBefore(fiscalReview, intro);
+  const sourceKey = String(source?.chaveAcesso ?? "");
+  function stateFromCode(code) {
+    const index = issuerStates.indexOf(code);
+    return index >= 0 && index % 2 === 0 ? issuerStates[index + 1] : "";
+  }
+  let origin = String(source?.emitente?.endereco?.uf ?? "").trim().toUpperCase();
+  if (!validStates.has(origin) && /^\d{44}$/.test(sourceKey)) origin = stateFromCode(sourceKey.slice(0, 2));
   function reviewCodes() {
-    if (!source || entrada || purpose) return;
-    const key = String(source.chaveAcesso ?? "");
-    const ufIndex = /^\d{44}$/.test(key) ? issuerStates.indexOf(key.slice(0, 2)) : -1;
-    const origin = source.emitente?.endereco?.uf ?? (ufIndex >= 0 ? issuerStates[ufIndex + 1] : "");
+    if (entrada || purpose || !itemEditor) return;
     const destination = addressFields.uf.value.trim().toUpperCase();
     const notes = itemEditor.values().map((item, index) => interstateWarning(origin, destination, item.cfop, item.descricao, index + 1)).filter(Boolean);
     fiscalReview.replaceChildren();
@@ -408,6 +415,13 @@ export function createManualInvoice(modal, { request, open, refresh, fromOrder, 
   }
   if (source && !purpose && !entrada) {
     for (const installment of source.parcelas ?? []) addPaymentRow(installment);
+  }
+  if (!entrada && !purpose && !validStates.has(origin)) {
+    request(endpoint + "/emitente").then(data => {
+      if (!modal.dialog.open) return;
+      origin = stateFromCode(data?.codigoUf);
+      reviewCodes();
+    }).catch(() => { if (modal.dialog.open) reviewCodes(); });
   }
   loadMethods();
   itemEditor.render();

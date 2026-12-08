@@ -221,6 +221,35 @@ export function mountManualNfe(router, { guard, request, getJson, q, lock, audit
     return res.status(status).json({ erro: message });
   }
 
+  let lastIssuer;
+  router.get(endpoint + "/emitente", permit(async (_req, res) => {
+    if (!configured()) return res.sendStatus(503);
+    try {
+      const company = await getJson("empresas/me/dados-basicos");
+      const cnpj = digits(company?.cnpj);
+      if (!/^\d{14}$/.test(cnpj)) return res.json({ codigoUf: null });
+      if (lastIssuer?.cnpj === cnpj && lastIssuer.until > Date.now()) return res.json({ codigoUf: lastIssuer.code });
+      const notes = await getJson("nfe?tipo=1&pagina=1&limite=100");
+      if (!Array.isArray(notes)) throw Error("Lista fiscal indisponível");
+      const issued = notes.filter(note => [5, 6].includes(Number(note?.situacao?.id ?? note?.situacao)));
+      const statesFromKeys = new Set();
+      function inspect(note) {
+        const key = String(note?.chaveAcesso ?? "").trim();
+        if (/^\d{44}$/.test(key) && key.slice(6, 20) === cnpj && key.slice(20, 22) === "55") statesFromKeys.add(key.slice(0, 2));
+      }
+      issued.forEach(inspect);
+      if (!statesFromKeys.size) {
+        for (const note of issued.filter(row => isBlingId(row.id) && !row.chaveAcesso).slice(0, 3)) {
+          inspect(await getJson("nfe/" + note.id));
+          if (statesFromKeys.size) break;
+        }
+      }
+      const code = statesFromKeys.size === 1 ? [...statesFromKeys][0] : null;
+      lastIssuer = { cnpj, code, until: Date.now() + (code ? 300000 : 30000) };
+      return res.json({ codigoUf: code });
+    } catch (error) { return failed(res, error); }
+  }));
+
   router.get(endpoint + "/referencias/:kind", permit(async (req, res) => {
     const kind = req.params.kind;
     if (!configured()) return res.sendStatus(503);
