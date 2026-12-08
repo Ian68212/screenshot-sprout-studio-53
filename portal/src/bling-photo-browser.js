@@ -2,7 +2,6 @@ import { constants } from "node:fs";
 import { access, lstat, readFile, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { chromium } from "playwright-core";
 
 export const photoDirectory = path.join(os.homedir(), ".rodrinox-bling-fotos");
 export const readyFile = path.join(photoDirectory, "conexao.json");
@@ -22,6 +21,7 @@ export class PhotoError extends Error {
 const expired = () => new PhotoError(503, "A conexão de fotos da empresa com o Bling precisa ser renovada pela administração.");
 
 async function browserExecutable() {
+  const { chromium } = await import("playwright-core");
   const paths = process.env.BLING_FOTOS_CHROME ? [process.env.BLING_FOTOS_CHROME] :
     ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome-stable", chromium.executablePath()];
   for (const candidate of paths) {
@@ -31,7 +31,7 @@ async function browserExecutable() {
 }
 
 export async function photoSetupStatus() {
-  const browser = Boolean(await browserExecutable());
+  const browser = Boolean(await browserExecutable().catch(() => null));
   let authorized = false;
   try {
     const dir = await lstat(photoDirectory);
@@ -46,6 +46,7 @@ export async function photoSetupStatus() {
 export async function openPhotoBrowser(headless) {
   const executablePath = await browserExecutable();
   if (!executablePath) throw new PhotoError(503, "O navegador de fotos da empresa está indisponível no servidor.");
+  const { chromium } = await import("playwright-core");
   return chromium.launchPersistentContext(profile, {
     executablePath,
     headless, chromiumSandbox: true, acceptDownloads: false, timeout: 12000,
