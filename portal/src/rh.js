@@ -885,6 +885,47 @@ async function lerCalculosConfirmados(inicio,fim){
     return [Number(row.funcionario_id),{...dados,em:Number(row.consultado_ms)}];
   }));
 }
+
+const tabelaPendenciasPonto = `CREATE TABLE IF NOT EXISTS rp_rh_ponto_pendencias (
+ secullum_id INT NOT NULL,dia DATE NOT NULL,tipo ENUM('ausencia','ajuste') NOT NULL,nome VARCHAR(200) NOT NULL,
+ estado ENUM('pendente','concluido') NOT NULL DEFAULT 'pendente',motivo VARCHAR(500),autor_id INT,
+ criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,tratado_em DATETIME NULL,
+ PRIMARY KEY(secullum_id,dia,tipo),INDEX(estado,dia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+async function registrarPendenciasDiarias(f,marcacoes,calculo){
+ await q(tabelaPendenciasPonto);
+ const hoje=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const hora=v=>/^\d{2}:\d{2}(:\d{2})?$/.test(String(v??"").trim());
+ const dur=v=>{const m=/^(\d+):([0-5]\d)$/.exec(String(v??"").trim());return m?Number(m[1])*60+Number(m[2]):0;};
+ const mapa=new Map(marcacoes.map(d=>[d.dia,d.pares]));
+ const colunas=calculo?.Colunas||[];
+ const idx=colunas.findIndex(c=>String(c).trim().toLowerCase()==="faltas");
+ const incluir=async(dia,tipo)=>q("INSERT IGNORE INTO rp_rh_ponto_pendencias(secullum_id,dia,tipo,nome) VALUES(?,?,?,?)",[f.Id,dia,tipo,f.Nome]);
+ for(const [dia,pares] of mapa)if(dia<hoje&&pares.some(([a,b])=>hora(a)!==hora(b)))await incluir(dia,"ajuste");
+ if(idx>=0)for(const l of calculo?.Linhas||[]){
+ const dia=String(l.Key??"").slice(0,10);
+ if(!dataRhValida(dia)||dia>=hoje||!Array.isArray(l.Value)||dur(l.Value[idx])<=0)continue;
+ const pares=mapa.get(dia)||[];
+ if(!pares.flat().some(v=>String(v??"").trim()))await incluir(dia,"ausencia");
+ }
+}
+router.get("/ponto/pendencias",exigirEquipe,wrap(async(req,res)=>{
+ await q(tabelaPendenciasPonto);
+ const itens=await q("SELECT secullum_id,nome,DATE_FORMAT(dia,'%Y-%m-%d') dia,tipo,estado,motivo,tratado_em FROM rp_rh_ponto_pendencias WHERE estado='pendente' ORDER BY dia,nome");
+ res.json({itens,ausencias:itens.filter(x=>x.tipo==="ausencia").length,ajustes:itens.filter(x=>x.tipo==="ajuste").length});
+}));
+router.post("/ponto/pendencias/tratar",exigirEquipe,requireAction("rh.gerenciar","editar"),limiteEscrita,wrap(async(req,res)=>{
+ const sid=identificador(req.body.funcionario),{dia,tipo,estado}=req.body,motivo=limpar(req.body.motivo);
+ if(!dataRhValida(dia)||!["ausencia","ajuste"].includes(tipo)||!["pendente","concluido"].includes(estado)||!motivo||motivo.length>500)throw new ErroRh(400,"Informe a tratativa e o motivo.");
+ await q(tabelaPendenciasPonto);
+ await transaction(async exec=>{
+ const [item]=await exec("SELECT estado FROM rp_rh_ponto_pendencias WHERE secullum_id=? AND dia=? AND tipo=? FOR UPDATE",[sid,dia,tipo]);
+ if(!item)throw new ErroRh(404,"Pendência não localizada.");
+ await exec("UPDATE rp_rh_ponto_pendencias SET estado=?,motivo=?,autor_id=?,tratado_em=NOW() WHERE secullum_id=? AND dia=? AND tipo=?",[estado,motivo,req.usuario.id,sid,dia,tipo]);
+ await auditar(req.usuario.id,"rh_ponto_tratativa",sid+":"+dia+":"+tipo+":"+estado+":"+motivo,req.ip,exec);
+ });
+ res.json({ok:true});
+}));
+
 async function atualizarPainel(inicio,fim){
   const salvos=await lerCalculosConfirmados(inicio,fim);
   try{
@@ -905,13 +946,14 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico,selecionados
   const ordem = historico ? [...funcionarios].sort((a,b)=>
     (historico.get(Number(a.Id))?.em || 0) - (historico.get(Number(b.Id))?.em || 0)) : funcionarios;
   for(const f of ordem){
-    let colunas=[],totais=[],calculoDisponivel=false;
+    let colunas=[],totais=[],calculoDisponivel=false,calculoDiario=null;
     const anterior=historico?.get(Number(f.Id));
     let calculoAnterior=false;
     const consultadoEm=Date.now();
     if(!limiteAtingido){
       try{
-        const resposta=await calcularSecullum(f,inicio,fim,true);
+        const resposta=await calcularSecullum(f,inicio,fim,!mostrarMarcacoes);
+        if(mostrarMarcacoes)calculoDiario=resposta;
         const relatorio=relatorioOficial({...resposta,Linhas:[]});
         colunas=relatorio.colunas;totais=relatorio.totais;calculoDisponivel=true;
 
@@ -927,6 +969,7 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico,selecionados
     const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
       dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
     })).sort((a,b)=>a.dia.localeCompare(b.dia));
+    if(mostrarMarcacoes&&historico)await registrarPendenciasDiarias(f,marcacoes,calculoDiario);
     const linha={...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel,calculoAnterior,calculadoEm:calculoDisponivel?consultadoEm:anterior?.em}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais};
     if(historico && calculoDisponivel){
       await q(`INSERT INTO rp_rh_calculos_confirmados (inicio,fim,funcionario_id,consultado_ms,resultado)
