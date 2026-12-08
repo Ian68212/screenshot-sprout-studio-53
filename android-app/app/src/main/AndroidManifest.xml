@@ -17,6 +17,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
+        <activity android:name=".ServiceOrderPhotoActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.os.fotos" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/os_photo_paths" />
+        </provider>
         <service android:name=".RodrinoxMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
