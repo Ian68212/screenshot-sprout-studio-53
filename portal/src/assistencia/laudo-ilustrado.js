@@ -63,6 +63,7 @@ function quebrarLinhas(valor, fonte, tamanho, limite) {
 export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFoto = arquivo) {
   const d = reg.dados;
   const c = d.cabecalho;
+  const fotos = (d.fotos || []).filter(Boolean);
   const previa = reg.tipo === "recebimento";
   const titulo = previa ? "Laudo de recebimento" : "Laudo técnico final";
   const emissao = dataHora(reg.criado_em);
@@ -192,11 +193,18 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
       segunda + 13, y + 50, coluna - 26, 4, 9.2);
     y = Math.max(fimCondicao, y + 101) + 12;
     const itens = (d.checklist || []).filter(i => i.resultado !== "Não verificado" || i.obs || i.foto);
-    const notas = [d.observacoes, ...itens.map(i => [i.item, i.resultado, i.obs, i.foto ? "Foto #" + i.foto : ""]
-      .filter(Boolean).join(" · "))].filter(Boolean);
+    const notas = [d.observacoes, ...itens.map(item => {
+      const indiceFoto = fotos.findIndex(idFoto => String(idFoto) === String(item.foto));
+      const referencia = indiceFoto >= 0 ? "Foto " + String(indiceFoto + 1).padStart(2, "0") : "Anexo #" + item.foto;
+      return [item.item, item.resultado, item.obs, item.foto ? referencia : ""].filter(Boolean).join(" · ");
+    })].filter(Boolean);
     if (notas.length) {
       escrever("Observações da conferência", margem, y, 10, negrito, azul);
-      y = bloco("Observações da conferência", notas.join("\n"), margem, y + 16, largura, 3, 9.5) + 11;
+      const inicioNotas = y + 16;
+      // Reserva espaço para o título da galeria, as legendas e ao menos 92 pontos de imagem.
+      const reservaGaleria = fotos.length ? 181 : 73;
+      const linhasDisponiveis = Math.max(3, Math.floor((topoRodape - inicioNotas - reservaGaleria) / (9.5 * 1.30)));
+      y = bloco("Observações da conferência", notas.join("\n"), margem, inicioNotas, largura, linhasDisponiveis, 9.5) + 11;
     }
   } else {
     escrever("Diagnóstico", margem, y, 13, negrito, azul);
@@ -216,7 +224,6 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
     if (origem.length) y = bloco("Abertura do chamado", origem.join("     /     "), margem, y + 6, largura, 1, 9, normal, cinza) + 5;
   }
 
-  const fotos = (d.fotos || []).filter(Boolean);
   filete(margem, direita, y);
   escrever("Registro fotográfico", margem, y + 13, 13, negrito, azul);
   if (fotos.length) {
