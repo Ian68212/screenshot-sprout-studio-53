@@ -75,6 +75,7 @@ export function mountBlingOutgoingNfe(router, { guard, request, cachedDetail, re
           const [existing]=await q("SELECT protocolo FROM rp_eventos_sefaz WHERE chave=? AND operacao=? AND hash=?",[key,op,hash]);
           if(existing?.protocolo)return res.json({protocolo:existing.protocolo});
           if(existing)return res.status(409).json({erro:"Evento com resultado pendente. Confira o protocolo antes de repetir."});
+          try{await fiscalWorker("preflight",key,Buffer.alloc(0))}catch{return res.status(503).json({erro:"Processador fiscal ou certificado indisponível. Nenhum evento transmitido."})}
           await q("INSERT INTO rp_eventos_sefaz(chave,operacao,hash,usuario) VALUES(?,?,?,?)",[key,op,hash,req.usuario.id]);
           const result=JSON.parse((await fiscalWorker(op,key,xml,text)).toString());
           if(!/^\d{15}$/.test(result.protocolo))throw Error();
