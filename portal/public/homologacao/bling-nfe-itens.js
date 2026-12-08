@@ -100,13 +100,16 @@ function flatten(value, prefix = "") {
     return entry != null && typeof entry === "object" ? flatten(entry, name) : entry == null ? [] : [[name, String(entry)]];
   });
 }
-function readSourceItem(initial, resetFiscal) {
+export function readSourceItem(initial, resetFiscal) {
   const icms = initial.impostos?.icms ?? {};
   const data = { ...initial, cfop: initial.cfop ?? initial.tributacao?.cfop, codigoServico: initial.codigoServico,
     unidadeTributaria: initial.unidadeTributavel?.unidade, quantidadeTributaria: initial.unidadeTributavel?.quantidade,
     chaveItem: initial.documentoReferenciado?.chaveAcesso, numeroItemOrigem: initial.documentoReferenciado?.numeroItem,
     tributosAproximados: initial.impostos?.valorAproximadoTotalTributos, icmsSt: icms.st, icmsOrigem: icms.origem,
     icmsModalidade: icms.modalidade, icmsAliquota: icms.aliquota, icmsValor: icms.valor };
+  // O ERP devolve grupos opcionais vazios com quantidade ou número de item igual a zero.
+  if (!data.unidadeTributaria && number(data.quantidadeTributaria) === 0) delete data.quantidadeTributaria;
+  if (!data.chaveItem && number(data.numeroItemOrigem) === 0) delete data.numeroItemOrigem;
   if (resetFiscal) for (const key of ["cfop", "tributosAproximados", ...groups.icms.map(([key]) => key).filter(key => key !== "origem")]) delete data[key];
   if (!resetFiscal) Object.assign(data, { drawback: initial.exportacao?.drawback, registroExportacao: initial.exportacao?.registroExportacao, chaveExportacao: initial.exportacao?.chaveAcessoNFe });
   const result = {};
@@ -449,6 +452,7 @@ export function invoiceItems({ target, host, request, can, fields, picker, natur
       if (!bad && data.cest && !/^\d{7}$/.test(data.cest.replaceAll(".", ""))) bad = controls.cest;
       if (!bad && data.icmsAliquota && number(data.icmsAliquota) > 100) bad = controls.icmsAliquota;
       if (!bad && Boolean(data.unidadeTributaria) !== Boolean(data.quantidadeTributaria)) bad = data.unidadeTributaria ? controls.quantidadeTributaria : controls.unidadeTributaria;
+      if (!bad && data.unidadeTributaria && number(data.quantidadeTributaria) <= 0) bad = controls.quantidadeTributaria;
       if (!bad && Boolean(data.chaveItem) !== Boolean(data.numeroItemOrigem)) bad = data.chaveItem ? controls.numeroItemOrigem : controls.chaveItem;
       if (bad) {
         const pane = [...panes].find(([, panel]) => panel.contains(bad));

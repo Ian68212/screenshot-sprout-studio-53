@@ -3,6 +3,8 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { mountManualNfe } from "../src/bling-nfe-manual.js";
 
+import { readSourceItem } from "../public/homologacao/bling-nfe-itens.js";
+
 const document = {
   confirmar: true, natureza: "7", finalidade: "1", data: "2026-12-08", hora: "09:35", fretePorConta: "9",
   contato: { nome: "Exemplo", tipoPessoa: "J", numeroDocumento: "12345678000101", contribuinte: "9",
@@ -194,4 +196,19 @@ test("a UF de conferência pertence ao CNPJ emitente da conexão e só usa NF-e 
   assert.deepEqual(await route({}, res), { codigoUf: "35" });
   data["empresas/me/dados-basicos"] = { cnpj: "66666666000100" };
   assert.deepEqual(await route({}, res), { codigoUf: null });
+});
+
+test("o lápis aceita estrutura tributável vazia do ERP e preserva pares realmente informados", () => {
+  const origem = { cfop: "6916", unidadeTributavel: { unidade: "", quantidade: 0 },
+    documentoReferenciado: { chaveAcesso: "", numeroItem: "0" }, impostos: { icms: { valor: 0 } } };
+  const draft = readSourceItem(origem, false);
+  assert.equal(draft.cfop, "6916");
+  assert.equal(draft.quantidadeTributaria, "");
+  assert.equal(draft.numeroItemOrigem, "");
+  assert.equal(draft.icmsValor, "0");
+  const annotated = readSourceItem({ unidadeTributavel: { unidade: "KG", quantidade: "0.25" },
+    documentoReferenciado: { chaveAcesso: "1".repeat(44), numeroItem: 2 } }, false);
+  assert.equal(annotated.unidadeTributaria, "KG");
+  assert.equal(annotated.quantidadeTributaria, "0.25");
+  assert.equal(annotated.numeroItemOrigem, "2");
 });

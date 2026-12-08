@@ -1,4 +1,4 @@
-import { invoiceItems } from "./bling-nfe-itens.js?v=3";
+import { invoiceItems } from "./bling-nfe-itens.js?v=4";
 const endpoint = "fiscal/saidas/manual";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
