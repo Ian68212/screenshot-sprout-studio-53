@@ -18,7 +18,7 @@ import {
   chave,
   hash,
 } from "./base.js";
-import { abrir, ficha, transicao, item, foto } from "./ordens.js";
+import { abrir, ficha, transicao, item, foto, listarOrdens } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import { publicar, publicado, fotoPublica, pdfOS } from "./relatorio.js";
@@ -260,18 +260,7 @@ export function rotasOficina(dir) {
         .send(await pdfOS(q, { ...JSON.parse(v.dados), os: v.os }, dir));
     }),
   );
-  get("/ordens", modulos, async (req) => {
-    const s = texto(req.query.busca, 100),
-      fase = texto(req.query.fase, 70),
-      resp = texto(req.query.responsavel, 120),
-      pagina = natural(req.query.pagina || 1);
-    if (pagina > 100000) falhar(422, "Página inválida.");
-    return q(
-      "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.modelo')) modelo,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.unidade')) unidade FROM of_os WHERE (?='' OR id=? OR CONCAT('RX-',LPAD(maquina,7,'0'))=? OR sigla LIKE CONCAT(?,'%') OR INSTR(LOWER(dados),LOWER(?))>0) AND (?='' OR fase=?) AND (?='' OR INSTR(LOWER(responsavel),LOWER(?))>0) ORDER BY id DESC LIMIT 50 OFFSET " +
-        (pagina - 1) * 50,
-      [s, s.replace(/^RX-/i, ""), s, s, s, fase, fase, resp, resp],
-    );
-  });
+  get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
     const b = req.body;
     if (b.chamado && !(await podeAcessarMenu(req.usuario, "assistencia-tecnica")))

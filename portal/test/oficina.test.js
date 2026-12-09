@@ -9,7 +9,7 @@ import { baseLocal } from "../src/erp-local.js";
 import { workbook } from "../src/planilha.js";
 import { lerPlanilha, mapear, importar } from "../src/oficina/unidades.js";
 import { alterar, obter, prepararOficina, decimal } from "../src/oficina/base.js";
-import { abrir, ficha, transicao, foto, item } from "../src/oficina/ordens.js";
+import { abrir, ficha, transicao, foto, item, listarOrdens } from "../src/oficina/ordens.js";
 import { movimentar, ferramenta, orcar } from "../src/oficina/materiais.js";
 import {
   parcelar,
@@ -139,6 +139,13 @@ test(
     assert.equal((await obter(q, vinculo.id)).dados.itensPedido.length, 1);
     assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=1"))[0].status, "enviado_os");
     assert.equal((await q("SELECT * FROM cp_eventos")).length, 1);
+    assert.ok((await listarOrdens(q, {})).some((o) => o.id === vinculo.id));
+    assert.ok(
+      (
+        await listarOrdens(q, { busca: "Equipamento", fase: "Rascunho", responsavel: "Técnico" })
+      ).some((o) => o.id === vinculo.id),
+    );
+    assert.deepEqual(await listarOrdens(q, { pagina: "200" }), []);
     let original = await obter(q, os.id);
     assert.notEqual(original.maquina, (await obter(q, os2.id)).maquina);
     const v2 = await create({ plaqueta: original.plaqueta });

@@ -14,6 +14,45 @@ import {
 import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
+export async function listarOrdens(db, filtros) {
+  const busca = texto(filtros.busca, 100),
+    fase = texto(filtros.fase, 70),
+    responsavel = texto(filtros.responsavel, 120),
+    pagina = natural(filtros.pagina || 1);
+  if (pagina > 100000) falhar(422, "Página inválida.");
+  const condicoes = [],
+    valores = [];
+  if (busca) {
+    const ids = /^(?:RX-)?(\d{1,15})$/i.exec(busca);
+    const achar = ["LOCATE(?, sigla)>0", "LOCATE(?, dados)>0"];
+    valores.push(busca, busca);
+    if (ids) {
+      achar.push("id=?", "maquina=?");
+      valores.push(Number(ids[1]), Number(ids[1]));
+    }
+    condicoes.push("(" + achar.join(" OR ") + ")");
+  }
+  if (fase) {
+    condicoes.push("fase=?");
+    valores.push(fase);
+  }
+  if (responsavel) {
+    condicoes.push("LOCATE(?, responsavel)>0");
+    valores.push(responsavel);
+  }
+  const filtro = condicoes.length ? " WHERE " + condicoes.join(" AND ") : "";
+  const rows = await db(
+    "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,dados FROM of_os" +
+      filtro +
+      " ORDER BY id DESC LIMIT 50 OFFSET " +
+      (pagina - 1) * 50,
+    valores,
+  );
+  return rows.map(({ dados, ...ordem }) => {
+    const { modelo = "", unidade = "" } = JSON.parse(dados);
+    return { ...ordem, modelo, unidade };
+  });
+}
 export async function abrir(db, b, u) {
   const op = chave(b.chave);
   // Serializa a primeira abertura e as repetições do mesmo colaborador.
