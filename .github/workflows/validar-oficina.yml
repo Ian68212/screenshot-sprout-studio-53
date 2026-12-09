@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   conferir:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mariadb:
         image: mariadb:10.11
