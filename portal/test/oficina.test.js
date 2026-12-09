@@ -9,7 +9,15 @@ import { baseLocal } from "../src/erp-local.js";
 import { workbook } from "../src/planilha.js";
 import { lerPlanilha, mapear, importar } from "../src/oficina/unidades.js";
 import { alterar, obter, prepararOficina, decimal } from "../src/oficina/base.js";
-import { abrir, ficha, transicao, foto, item, listarOrdens } from "../src/oficina/ordens.js";
+import {
+  abrir,
+  ficha,
+  transicao,
+  foto,
+  item,
+  listarOrdens,
+  moverLixeira,
+} from "../src/oficina/ordens.js";
 import { movimentar, ferramenta, orcar } from "../src/oficina/materiais.js";
 import {
   parcelar,
@@ -384,5 +392,43 @@ test(
     );
     const serv = await mut(os, "doc", documento, { ...info, tipo: "NFS-e" });
     await assert.rejects(mut(os, "conciliar", conciliar, { doc: serv.id, chaveFiscal: "teste" }));
+    const relatorio = await transaction(async (db) =>
+      publicar(db, await obter(db, os.id, true), { fotos: [ph[0].id], etapa: "Teste" }),
+    );
+    const ordemPublicada = await obter(q, os.id);
+    await transaction((db) =>
+      moverLixeira(db, os.id, { versao: ordemPublicada.versao, chave: randomUUID() }, u, true),
+    );
+    await assert.rejects(publicado(q, relatorio.token), /indisponível/);
+    await transaction((db) =>
+      moverLixeira(db, os.id, { versao: ordemPublicada.versao + 1, chave: randomUUID() }, u, false),
+    );
+    await assert.rejects(publicado(q, relatorio.token), /indisponível/);
+    assert.equal(
+      (await q("SELECT id FROM of_foto WHERE os=? AND id=?", [os.id, ph[0].id])).length,
+      1,
+    );
+    const antes = await obter(q, vinculo.id);
+    const listaAntes = await listarOrdens(q, {}, true);
+    const excl = { versao: antes.versao, chave: randomUUID() };
+    const mover = (b, excluir) => transaction((db) => moverLixeira(db, vinculo.id, b, u, excluir));
+    await assert.rejects(mover({ ...excl, versao: antes.versao + 1 }, true), /ordem mudou/);
+    assert.deepEqual(
+      await Promise.all([mover(excl, true), mover(excl, true)]),
+      Array(2).fill({ id: vinculo.id, excluida: true }),
+    );
+    await assert.rejects(obter(q, vinculo.id), /não encontrada/);
+    await assert.rejects(create({ pedido: 1 }), /lixeira/);
+    const removida = await listarOrdens(q, {}, true);
+    assert.equal(removida.total, listaAntes.total - 1);
+    assert.equal(Number(removida.indicadores.abertas), Number(listaAntes.indicadores.abertas) - 1);
+    await assert.rejects(
+      transaction((db) => alterar(db, vinculo.id, { chave: randomUUID() }, u, "ficha", () => ({}))),
+      /não encontrada/,
+    );
+    await mover({ versao: antes.versao + 1, chave: randomUUID() }, false);
+    assert.equal((await obter(q, vinculo.id)).versao, antes.versao + 2);
+    assert.equal((await create({ pedido: 1 })).id, vinculo.id);
+    assert.equal((await listarOrdens(q, {}, true)).total, listaAntes.total);
   },
 );

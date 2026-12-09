@@ -64,7 +64,7 @@ export const schema = {
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sigla VARCHAR(80) NOT NULL, identidade VARCHAR(120) NOT NULL, unidade VARCHAR(180) NOT NULL, cliente VARCHAR(200) NOT NULL, cnpj VARCHAR(14) NOT NULL, UNIQUE KEY unidade_origem(sigla,identidade)",
   maquina:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
-  os: "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, operacao CHAR(36) NOT NULL UNIQUE, maquina BIGINT UNSIGNED NOT NULL, unidade_id BIGINT UNSIGNED, sigla VARCHAR(80) NOT NULL DEFAULT '', fase VARCHAR(65) NOT NULL, espera VARCHAR(90) NOT NULL DEFAULT '', dados LONGTEXT NOT NULL, entrada LONGTEXT, pedido BIGINT UNSIGNED UNIQUE, chamado BIGINT UNSIGNED UNIQUE, origem_id VARCHAR(18) UNIQUE, responsavel VARCHAR(180) NOT NULL, autor BIGINT UNSIGNED NOT NULL, versao INT NOT NULL DEFAULT 1, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY busca(maquina,sigla), FOREIGN KEY(maquina) REFERENCES of_maquina(id)",
+  os: "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, operacao CHAR(36) NOT NULL UNIQUE, maquina BIGINT UNSIGNED NOT NULL, unidade_id BIGINT UNSIGNED, sigla VARCHAR(80) NOT NULL DEFAULT '', fase VARCHAR(65) NOT NULL, espera VARCHAR(90) NOT NULL DEFAULT '', dados LONGTEXT NOT NULL, entrada LONGTEXT, pedido BIGINT UNSIGNED UNIQUE, chamado BIGINT UNSIGNED UNIQUE, origem_id VARCHAR(18) UNIQUE, responsavel VARCHAR(180) NOT NULL, autor BIGINT UNSIGNED NOT NULL, versao INT NOT NULL DEFAULT 1, excluida_em DATETIME NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY busca(maquina,sigla), FOREIGN KEY(maquina) REFERENCES of_maquina(id)",
   evento:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, chave CHAR(36) NOT NULL, tipo VARCHAR(60) NOT NULL, dados LONGTEXT NOT NULL, autor BIGINT UNSIGNED NOT NULL, nome VARCHAR(180) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY operacao(os,chave), FOREIGN KEY(os) REFERENCES of_os(id)",
   foto: "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, chave CHAR(36) NOT NULL, mime VARCHAR(30) NOT NULL, arquivo MEDIUMBLOB NOT NULL, legenda VARCHAR(250) NOT NULL, categoria VARCHAR(80) NOT NULL, item BIGINT UNSIGNED, hash CHAR(64) NOT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY captura(os,chave), KEY fotos(os), FOREIGN KEY(os) REFERENCES of_os(id)",
@@ -104,6 +104,16 @@ export function prepararOficina() {
           sql +
           ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       );
+    const colunas = await q(
+      "SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='of_os' AND column_name='excluida_em'",
+    );
+    if (!colunas.length) {
+      try {
+        await q("ALTER TABLE of_os ADD COLUMN excluida_em DATETIME NULL");
+      } catch (e) {
+        if (e.code !== "ER_DUP_FIELDNAME") throw e;
+      }
+    }
   })().catch((e) => {
     preparando = null;
     throw e;
@@ -113,9 +123,10 @@ export function rotuloMaquina(id) {
   return "RX-" + String(id).padStart(7, "0");
 }
 export async function obter(db, id, bloquear = false) {
-  const [os] = await db("SELECT * FROM of_os WHERE id=?" + (bloquear ? " FOR UPDATE" : ""), [
-    natural(id),
-  ]);
+  const [os] = await db(
+    "SELECT * FROM of_os WHERE id=? AND excluida_em IS NULL" + (bloquear ? " FOR UPDATE" : ""),
+    [natural(id)],
+  );
   if (!os) falhar(404, "OS não encontrada.");
   return {
     ...os,

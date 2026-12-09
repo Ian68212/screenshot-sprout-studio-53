@@ -3,7 +3,7 @@ import {ensureModuleAccess} from "./module-access.js";
 
 const all=["criar","editar","excluir"];
 export const ACTION_CATALOG=Object.freeze({
-  "ordem-servico":["receber","executar","orcamento","aprovar","publicar","configurar"],"emissao-notas":["emitir"],"contas-pagar":["criar","baixar"],"contas-receber":["baixar"],"estoque-local":["movimentar"],almoxarifado:["emprestar"],
+  "ordem-servico":["receber","executar","orcamento","aprovar","publicar","configurar","excluir"],"emissao-notas":["emitir"],"contas-pagar":["criar","baixar"],"contas-receber":["baixar"],"estoque-local":["movimentar"],almoxarifado:["emprestar"],
   "admin.site":all,"gestao-empresarial":all,"chat-interno":all,atendimento:["criar","editar"],"link.email":all,
   "admin.email":["criar","editar"],rh:["criar"],"rh.gerenciar":["criar","editar","excluir"],
   "assistencia-tecnica":["criar","editar","excluir","laudos","garantia","orcamentos","integrar","configurar","exportar"], marketing:all, documentos:all, contratos:all, propostas:all, "projetos-patentes":all,

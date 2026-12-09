@@ -34,7 +34,7 @@ function consulta(filtros) {
     responsavel = texto(filtros.responsavel, 120),
     pagina = natural(filtros.pagina || 1);
   if (pagina > 100000) falhar(422, "Página inválida.");
-  const condicoes = [],
+  const condicoes = ["excluida_em IS NULL"],
     valores = [];
   if (busca) {
     const ids = /^(?:OS\s*)?(?:RX-)?(\d{1,15})$/i.exec(busca);
@@ -67,7 +67,7 @@ function consulta(filtros) {
     condicoes.push("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.prioridade')),'Normal')=?");
     valores.push(filtros.prioridade);
   }
-  return { filtro: condicoes.length ? " WHERE " + condicoes.join(" AND ") : "", valores, pagina };
+  return { filtro: " WHERE " + condicoes.join(" AND "), valores, pagina };
 }
 export async function listarOrdens(db, filtros = {}, painel = false) {
   const { filtro, valores, pagina } = consulta(filtros);
@@ -103,7 +103,7 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
         Object.entries(grupos)
           .map(([k, v]) => "COUNT(CASE WHEN " + v + " THEN 1 END) AS " + k)
           .join(",") +
-        " FROM of_os",
+        " FROM of_os WHERE excluida_em IS NULL",
     ),
   ]);
   return {
@@ -113,14 +113,49 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
     indicadores: indicadores[0],
   };
 }
+function vinculada(os) {
+  if (os.excluida_em) falhar(409, "A OS vinculada está na lixeira. Restaure-a em Histórico.");
+  return { id: os.id };
+}
+
+export async function moverLixeira(db, id, b, u, excluir) {
+  const key = chave(b.chave);
+  const [os] = await db("SELECT id,versao,excluida_em FROM of_os WHERE id=? FOR UPDATE", [
+    natural(id),
+  ]);
+  if (!os) falhar(404, "OS não encontrada.");
+  const tipo = excluir ? "excluir" : "restaurar";
+  const [anterior] = await db("SELECT tipo,autor,dados FROM of_evento WHERE os=? AND chave=?", [
+    os.id,
+    key,
+  ]);
+  if (anterior) {
+    if (anterior.tipo !== tipo || anterior.autor != u.id)
+      falhar(409, "Identificador já utilizado.");
+    return JSON.parse(anterior.dados);
+  }
+  if (Number(b.versao) !== os.versao || Boolean(os.excluida_em) === excluir)
+    falhar(409, "A ordem mudou. Atualize a lista e confira sua situação.");
+  await db(
+    "UPDATE of_os SET excluida_em=" +
+      (excluir ? "CURRENT_TIMESTAMP" : "NULL") +
+      ",versao=versao+1 WHERE id=?",
+    [os.id],
+  );
+  if (excluir) await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
+  const resultado = { id: os.id, excluida: excluir };
+  await evento(db, os.id, tipo, key, resultado, u);
+  return resultado;
+}
+
 export async function abrir(db, b, u) {
   const op = chave(b.chave);
   // Serializa a primeira abertura e as repetições do mesmo colaborador.
   await db("SELECT id FROM usuarios WHERE id=? FOR UPDATE", [u.id]);
-  const [repetida] = await db("SELECT id,autor FROM of_os WHERE operacao=?", [op]);
+  const [repetida] = await db("SELECT id,autor,excluida_em FROM of_os WHERE operacao=?", [op]);
   if (repetida) {
     if (repetida.autor != u.id) falhar(409, "Identificador em uso.");
-    return { id: repetida.id };
+    return vinculada(repetida);
   }
   let dados = {},
     pedido = null,
@@ -150,8 +185,8 @@ export async function abrir(db, b, u) {
       [pedido],
     );
     if (!p) falhar(404, "Pedido não localizado.");
-    const [anterior] = await db("SELECT id FROM of_os WHERE pedido=?", [pedido]);
-    if (anterior) return anterior;
+    const [anterior] = await db("SELECT id,excluida_em FROM of_os WHERE pedido=?", [pedido]);
+    if (anterior) return vinculada(anterior);
     if (p.arquivado || p.status === "cancelado") falhar(409, "Pedido cancelado ou arquivado.");
     const [externa] = await db("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [
       pedido,
@@ -178,8 +213,8 @@ export async function abrir(db, b, u) {
       [chamado],
     );
     if (!c) falhar(404, "Chamado não localizado.");
-    const [anterior] = await db("SELECT id FROM of_os WHERE chamado=?", [chamado]);
-    if (anterior) return anterior;
+    const [anterior] = await db("SELECT id,excluida_em FROM of_os WHERE chamado=?", [chamado]);
+    if (anterior) return vinculada(anterior);
     dados = {
       ...dados,
       cliente: c.empresa,
@@ -193,8 +228,8 @@ export async function abrir(db, b, u) {
     origem = texto(b.origem, 18);
     const [o] = await db("SELECT id,numero,ficha FROM rp_hist_os WHERE id=? FOR UPDATE", [origem]);
     if (!o) falhar(404, "OS histórica não encontrada.");
-    const [existente] = await db("SELECT id FROM of_os WHERE origem_id=?", [origem]);
-    if (existente) return existente;
+    const [existente] = await db("SELECT id,excluida_em FROM of_os WHERE origem_id=?", [origem]);
+    if (existente) return vinculada(existente);
     const ficha = JSON.parse(o.ficha || "{}");
     dados = {
       ...dados,
@@ -212,7 +247,7 @@ export async function abrir(db, b, u) {
     if (!eq) falhar(404, "Plaqueta não encontrada.");
     maquina = eq.id;
     const [ultima] = await db(
-      "SELECT dados,sigla FROM of_os WHERE maquina=? ORDER BY id DESC LIMIT 1",
+      "SELECT dados,sigla FROM of_os WHERE maquina=? AND excluida_em IS NULL ORDER BY id DESC LIMIT 1",
       [maquina],
     );
     if (ultima) {

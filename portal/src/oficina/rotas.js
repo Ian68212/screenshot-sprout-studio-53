@@ -18,7 +18,7 @@ import {
   chave,
   hash,
 } from "./base.js";
-import { abrir, ficha, transicao, item, foto, listarOrdens } from "./ordens.js";
+import { abrir, ficha, transicao, item, foto, listarOrdens, moverLixeira } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import { publicar, publicado, fotoPublica, pdfOS } from "./relatorio.js";
@@ -33,6 +33,7 @@ const upload = multer({
 }).single("arquivo");
 const gates = {
   receber: ["ordem-servico", "receber"],
+  excluir: ["ordem-servico", "excluir"],
   executar: ["ordem-servico", "executar"],
   orcamento: ["ordem-servico", "orcamento"],
   aprovar: ["ordem-servico", "aprovar"],
@@ -226,7 +227,9 @@ export function rotasOficina(dir) {
         : !(await pedidoPermissions(req.usuario)).visualizar
     )
       falhar(403, "Origem não autorizada.");
-    const [v] = await q("SELECT id FROM of_os WHERE " + tipo + "=?", [natural(id)]);
+    const [v] = await q("SELECT id FROM of_os WHERE excluida_em IS NULL AND " + tipo + "=?", [
+      natural(id),
+    ]);
     return v || {};
   });
   get("/historico/:id", ["ordem-servico"], async (req) => {
@@ -259,15 +262,32 @@ export function rotasOficina(dir) {
     "/ordens/:id/pdf",
     exigir("publicar"),
     wrap(async (req, res) => {
-      const [v] = await q("SELECT os,dados FROM of_publicacao WHERE os=?", [
-        natural(req.params.id),
-      ]);
+      const [v] = await q(
+        "SELECT p.os,p.dados FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
+        [natural(req.params.id)],
+      );
       if (!v) falhar(404, "Publique a versão do relatório antes de baixar.");
       res
         .attachment("OS-RX-" + v.os + ".pdf")
         .send(await pdfOS(q, { ...JSON.parse(v.dados), os: v.os }, dir));
     }),
   );
+  get("/lixeira", ["excluir"], async (req) => {
+    const pagina = natural(req.query.pagina || 1);
+    if (pagina > 100000) falhar(422, "Página inválida.");
+    const rows = await q(
+      "SELECT id,versao,excluida_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.cliente')) AS cliente FROM of_os WHERE excluida_em IS NOT NULL ORDER BY excluida_em DESC,id DESC LIMIT 21 OFFSET " +
+        (pagina - 1) * 20,
+    );
+    return { ordens: rows.slice(0, 20), proxima: rows.length > 20 };
+  });
+  for (const tipo of ["excluir", "restaurar"]) {
+    post("/ordens/:id/" + tipo, ["excluir"], (req) =>
+      transaction((db) =>
+        moverLixeira(db, req.params.id, req.body, req.usuario, tipo === "excluir"),
+      ),
+    );
+  }
   get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
@@ -347,7 +367,10 @@ export function rotasOficina(dir) {
         ? run("SELECT id,tipo,nome,criado_em FROM of_evento WHERE os=? ORDER BY id DESC LIMIT 200")
         : [],
       oficina
-        ? q("SELECT id,fase,criado_em FROM of_os WHERE maquina=? ORDER BY id DESC", [os.maquina])
+        ? q(
+            "SELECT id,fase,criado_em FROM of_os WHERE maquina=? AND excluida_em IS NULL ORDER BY id DESC",
+            [os.maquina],
+          )
         : [],
     ]);
     const [pub] = of.publicar
@@ -484,10 +507,10 @@ export function rotasOficina(dir) {
     "/ordens/:id/fotos/:foto",
     exigir("ordem-servico"),
     wrap(async (req, res) => {
-      const [f] = await q("SELECT arquivo,mime FROM of_foto WHERE id=? AND os=?", [
-        natural(req.params.foto),
-        natural(req.params.id),
-      ]);
+      const [f] = await q(
+        "SELECT f.arquivo,f.mime FROM of_foto f JOIN of_os o ON o.id=f.os WHERE f.id=? AND f.os=? AND o.excluida_em IS NULL",
+        [natural(req.params.foto), natural(req.params.id)],
+      );
       if (!f) falhar(404, "Foto não encontrada.");
       readFile(res, f);
     }),
@@ -512,6 +535,7 @@ export function rotasOficina(dir) {
         }
       }
       await transaction(async (db) => {
+        await obter(db, os, true);
         const [r] = await db(
           "SELECT id FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' FOR UPDATE",
           [doc, os],
@@ -538,7 +562,7 @@ export function rotasOficina(dir) {
     exigir("emissao-notas"),
     wrap(async (req, res) => {
       const [f] = await q(
-        "SELECT nome,mime,conteudo AS arquivo FROM of_documento_arquivo WHERE doc=? AND os=?",
+        "SELECT a.nome,a.mime,a.conteudo AS arquivo FROM of_documento_arquivo a JOIN of_os o ON o.id=a.os WHERE a.doc=? AND a.os=? AND o.excluida_em IS NULL",
         [natural(req.params.doc), natural(req.params.id)],
       );
       if (!f) falhar(404, "Arquivo não encontrado.");
@@ -562,7 +586,10 @@ export function rotasOficina(dir) {
     }),
   );
   get("/ordens/:id/previa", ["publicar"], async (req) => {
-    const [p] = await q("SELECT dados FROM of_publicacao WHERE os=?", [natural(req.params.id)]);
+    const [p] = await q(
+      "SELECT p.dados FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
+      [natural(req.params.id)],
+    );
     return p ? JSON.parse(p.dados) : null;
   });
   r.use(erro);

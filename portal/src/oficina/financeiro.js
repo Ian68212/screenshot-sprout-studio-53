@@ -137,7 +137,10 @@ export async function documento(db, os, b) {
     )
       falhar(422, "Confira as ordens e distribua o valor total da compra, incluindo a OS atual.");
     for (const parte of rateio.sort((a, b) => a.os - b.os)) {
-      const [dest] = await db("SELECT id FROM of_os WHERE id=?", [parte.os]);
+      const [dest] = await db(
+        "SELECT id FROM of_os WHERE id=? AND excluida_em IS NULL FOR UPDATE",
+        [parte.os],
+      );
       if (!dest) falhar(404, "Uma das ordens do rateio não foi encontrada.");
       await db("INSERT INTO of_compra_os(doc,os,valor) VALUES(?,?,?)", [
         r.insertId,
