@@ -158,7 +158,7 @@ function confirmarExclusao(os) {
   m.append(
     el(
       "p",
-      "A ordem será movida para a lixeira. Você pode restaurá-la em Histórico. Se houver um link de acompanhamento, ele será desativado.",
+      "A ordem será movida para a Lixeira. Para restaurá-la, abra a Lixeira ao lado de Histórico. Se houver um link de acompanhamento, ele será desativado.",
     ),
   );
   const acoes = el("div", null, "confirmacao-os");
@@ -246,6 +246,15 @@ function ferramentas() {
     }),
     btn("◷ Histórico", historico),
   );
+  if (g.excluir) {
+    const atalho = btn("Lixeira", () => lixeira());
+    atalho.setAttribute("aria-haspopup", "dialog");
+    atalho.insertAdjacentHTML(
+      "afterbegin",
+      '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V4h6v2M6 6l1 14h10l1-14M10 10v6m4-6v6"/></svg>',
+    );
+    ferramentas.append(atalho);
+  }
 }
 function metricas(d) {
   $("metrics").replaceChildren(
