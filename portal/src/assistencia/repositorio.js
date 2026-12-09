@@ -9,6 +9,13 @@ let preparando;
 export function preparar(){
  return preparando??=(async()=>{
   for(const statement of assistenciaSchema.split(";").map(s=>s.trim()).filter(Boolean))await q(statement);
+  await transaction(async db=>{
+   const marker=await db("INSERT IGNORE INTO at_config(chave,dados) VALUES('v2_links_recebimento', '{}')");
+   if(!marker.affectedRows)return;
+   const rows=await db(`SELECT primeiros.id FROM (SELECT MIN(id) id FROM at_registros WHERE tipo='recebimento' GROUP BY chamado_id) primeiros
+     LEFT JOIN at_links_laudo l ON l.registro_id=primeiros.id WHERE l.registro_id IS NULL`);
+   for(const row of rows)await db("INSERT IGNORE INTO at_links_laudo(registro_id,token,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[row.id,randomBytes(32).toString("hex")]);
+  });
  })().catch(e=>{preparando=null;throw e;});
 }
 export async function numero(db,tipo){
@@ -152,7 +159,12 @@ export async function anexar(id,file,input,autor){
  const hash=createHash("sha256").update(file.buffer).digest("hex");
  return transaction(async db=>{
   const row=await buscar(id,db,true);
-  const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);if(old&&!previa)return old;
+  const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);
+  if(old){
+   const result=await db("DELETE FROM at_fotos_retiradas WHERE anexo_id=?",[old.id]);
+   if(result.affectedRows){await evento(db,id,"foto_reincluida",{nome:file.originalname},autor);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);}
+   return old;
+  }
   if(["Concluído","Cancelado"].includes(row.status))throw erro(422,"Reabra o chamado para incluir anexos.");
   let original=null;
   if(input.original){const [src]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[input.original,id]);if(!src)throw erro(400,"Fotografia original indisponível.");original=src.id;}

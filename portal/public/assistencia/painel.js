@@ -117,8 +117,8 @@ async function indicadores(){
 }
 async function filtrar(v){filtro=v;pagina=1;selecionado=null;fechado=false;pedidoDetalhe++;detalhe=null;$("detalhes").hidden=true;$("chamados").classList.remove("com-detalhe");$("filtros").elements.status.value=v.status||"";$("filtros").elements.prioridade.value=v.prioridade||"";$("pesquisa").elements.q.value=v.q||"";await show("chamados");}
 async function listar(){
- const seq=++geracao,resp=await api("/chamados?"+new URLSearchParams({...filtro,pagina}));if(seq!==geracao)return;
- const area=$("lista");area.replaceChildren();$("paginas").replaceChildren();
+ const seq=++geracao,resp=await api("/chamados?"+new URLSearchParams({...filtro,pagina}));if(seq!==geracao||view!=="chamados")return;
+ const area=$("lista");const rolagem=area.scrollTop;area.replaceChildren();$("paginas").replaceChildren();
  $("listTitle").textContent="Chamados ("+resp.total+")";
  const tamanho=resp.tamanhoPagina||5;
  if(!resp.lista.length){empty(area,"Nenhum chamado encontrado.");if(!selecionado)$("detalhes").hidden=true;return;}
@@ -135,7 +135,7 @@ async function listar(){
  if(pagina>1)$("paginas").append(btn("Anterior",()=>mudar(pagina-1)));
  $("paginas").append(el("small","Página "+pagina+" de "+Math.ceil(resp.total/tamanho)));
  if(pagina*tamanho<resp.total)$("paginas").append(btn("Próxima",()=>mudar(pagina+1)));
- marcarSelecao();if(!selecionado&&!fechado)await abrir(resp.lista[0].id);
+ area.scrollTop=rolagem;marcarSelecao();if(!selecionado&&!fechado)await abrir(resp.lista[0].id);
 }
 async function abrir(id,focar=false){
  if(view!=="chamados"){selecionado=id;await show("chamados");}
