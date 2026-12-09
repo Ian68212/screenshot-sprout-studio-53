@@ -156,6 +156,68 @@ export async function documento(db, os, b) {
 }
 import { hash } from "./base.js";
 const hashCompra = (s, n) => hash(s.trim().toUpperCase() + "|" + n);
+async function conferirXml(db, os, r, dados, source, key, protocolado) {
+  const xml = parseXml(source),
+    ns = "http://www.portalfiscal.inf.br/nfe";
+  const no = (el, k) => el?.getElementsByTagNameNS(ns, k)[0],
+    val = (el, k) => no(el, k)?.textContent;
+  const dest = no(xml, "dest"),
+    ide = no(xml, "ide"),
+    prot = no(xml, "infProt"),
+    total = no(xml, "ICMSTot");
+  if (
+    !os.dados.conferido ||
+    val(dest, "CNPJ") !== String(os.dados.cnpj).replace(/\D/g, "") ||
+    (protocolado
+      ? val(prot, "chNFe") !== key
+      : no(xml, "infNFe")?.getAttribute("Id") !== "NFe" + key) ||
+    val(ide, "tpAmb") !== "1"
+  )
+    falhar(409, "Confira cliente, ambiente e chave da nota.");
+  if (r.tipo === "Retorno") {
+    const [rem] = await db("SELECT dados FROM of_documento WHERE id=? AND os=?", [
+      dados.origem,
+      os.id,
+    ]);
+    const ref = JSON.parse(rem.dados).chaveEntrada;
+    if (
+      !ref ||
+      !Array.from(xml.getElementsByTagNameNS(ns, "refNFe")).some((e) => e.textContent === ref)
+    )
+      falhar(409, "A NF-e deve referenciar a remessa original.");
+    const qtds = new Map();
+    for (const el of xml.getElementsByTagNameNS(ns, "prod")) {
+      const cod = val(el, "cProd");
+      qtds.set(cod, (qtds.get(cod) || 0) + numero(val(el, "qCom"), 4));
+    }
+    if (qtds.size !== dados.itens.length || dados.itens.some((i) => qtds.get(i.codigo) !== i.qtd))
+      falhar(409, "Itens ou quantidades diferentes do retorno preparado.");
+  } else {
+    if (
+      numero(val(no(xml, "total"), "vNFTot") || val(total, "vNF")) !== dados.total ||
+      val(ide, "tpNF") !== "1"
+    )
+      falhar(409, "Valor ou direção incompatível com o faturamento.");
+  }
+}
+export async function revisarDocumento(db, os, b) {
+  const [r] = await db("SELECT id,tipo,dados,chave_oficial FROM of_documento WHERE id=? AND os=?", [
+    natural(b.doc),
+    os.id,
+  ]);
+  const key = texto(b.chaveFiscal, 44);
+  if (
+    !r ||
+    !["NF-e", "Retorno"].includes(r.tipo) ||
+    !/^\d{44}$/.test(key) ||
+    (r.chave_oficial && r.chave_oficial !== key)
+  )
+    falhar(422, "Documento ou chave incompatível com a OS.");
+  const [f] = await db("SELECT xml FROM rp_nfe_producao WHERE chave=?", [key]);
+  if (!f) falhar(404, "Rascunho fiscal não localizado.");
+  await conferirXml(db, os, r, JSON.parse(r.dados), f.xml, key, false);
+  return { id: r.id, tipo: r.tipo };
+}
 export async function conciliar(db, os, b) {
   const id = natural(b.doc);
   const [r] = await db("SELECT * FROM of_documento WHERE os=? AND id=? FOR UPDATE", [os.id, id]);
@@ -201,42 +263,8 @@ export async function conciliar(db, os, b) {
     await db("UPDATE of_documento SET estado=? WHERE id=?", [estado, id]);
     return { id, estado, codigo: f.codigo };
   }
-  const xml = parseXml(f.autorizada),
-    ns = "http://www.portalfiscal.inf.br/nfe";
-  const no = (el, k) => el?.getElementsByTagNameNS(ns, k)[0],
-    val = (el, k) => no(el, k)?.textContent;
-  const dest = no(xml, "dest"),
-    ide = no(xml, "ide"),
-    prot = no(xml, "infProt"),
-    total = no(xml, "ICMSTot");
-  if (
-    !os.dados.conferido ||
-    val(dest, "CNPJ") !== String(os.dados.cnpj).replace(/\D/g, "") ||
-    val(prot, "chNFe") !== key ||
-    val(ide, "tpAmb") !== "1"
-  )
-    falhar(409, "Confira cliente, ambiente e chave da nota.");
-  if (r.tipo === "Retorno") {
-    const [rem] = await db("SELECT dados FROM of_documento WHERE id=? AND os=?", [
-      dados.origem,
-      os.id,
-    ]);
-    const ref = JSON.parse(rem.dados).chaveEntrada;
-    if (
-      !ref ||
-      !Array.from(xml.getElementsByTagNameNS(ns, "refNFe")).some((e) => e.textContent === ref)
-    )
-      falhar(409, "A NF-e deve referenciar a remessa original.");
-    const qtds = new Map();
-    for (const el of xml.getElementsByTagNameNS(ns, "prod")) {
-      const cod = val(el, "cProd");
-      qtds.set(cod, (qtds.get(cod) || 0) + numero(val(el, "qCom"), 4));
-    }
-    if (qtds.size !== dados.itens.length || dados.itens.some((i) => qtds.get(i.codigo) !== i.qtd))
-      falhar(409, "Itens ou quantidades diferentes do retorno preparado.");
-  } else {
-    if (numero(val(total, "vNF")) !== dados.total || val(ide, "tpNF") !== "1")
-      falhar(409, "Valor ou direção incompatível com o faturamento.");
+  await conferirXml(db, os, r, dados, f.autorizada, key, true);
+  if (r.tipo !== "Retorno") {
     for (const [j, p] of dados.parcelas.entries())
       await criarTitulo(db, os, id, "contas_receber", p, j + 1, {
         ...dados,

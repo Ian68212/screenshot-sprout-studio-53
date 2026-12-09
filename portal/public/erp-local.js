@@ -107,6 +107,24 @@ async function iniciarLocal(){
   $("localCat").replaceChildren(...categorias.map(c=>new Option(c.nome,c.id)));
   await listar();
 }
+const contextoOS=new URLSearchParams(location.search);
+const osDoc=contextoOS.has("os") || contextoOS.has("documento") ? {os:contextoOS.get("os"),doc:contextoOS.get("documento")} : null;
+async function oficinaFiscal(etapa,n) {
+  if (!osDoc) return;
+  if (![osDoc.os,osDoc.doc].every(v=>/^[1-9][0-9]{0,15}$/.test(v))) throw Error("Referência da oficina inválida.");
+  const r=await fetch("/colaborador/api/oficina/ordens/"+osDoc.os+"/"+etapa,{
+    method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Portal":"1"},
+    body:JSON.stringify({chave:crypto.randomUUID(),doc:osDoc.doc,chaveFiscal:n.chave})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.erro||"Verifique a vinculação com a oficina.");
+  return d;
+}
+if(osDoc && [osDoc.os,osDoc.doc].every(v=>/^[1-9][0-9]{0,15}$/.test(v))){
+  const box=document.createElement("p"),a=document.createElement("a");
+  a.href="/colaborador/oficina/index.html?modulo=emissao-notas&os="+osDoc.os;
+  a.textContent="Voltar à OS RX-"+osDoc.os+" · Documento "+osDoc.doc;
+  box.append(a);$("nfe-producao").querySelector("h2").after(box);
+}
 let selecionada,ocupado=false,selecionando=0,substituir;
 const brl=valor=>Number(valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 function controles(){
@@ -157,6 +175,7 @@ async function operar(op){
   const n=selecionada,file=$("prodA1").files[0],senha=$("prodSenha");
   if(!file||!senha.value)throw Error("Selecione o certificado A1 e digite a senha no portal.");
   if(op!=="status"&&!n)throw Error("Abra uma nota.");
+  if(osDoc && op!=="status")await oficinaFiscal("revisar-fiscal",n);
   if(op==="autorizar"&&!confirm("Autorizar uma NF-e real na SEFAZ-SP?\nNº "+n.numero+" · Série "+n.serie+"\n"+n.destinatario+" · "+n.documento+"\n"+brl(n.valor)))return;
   const body=new FormData();body.append("certificado",file);body.append("senha",senha.value);
   if(n&&op!=="status"){body.append("chave",n.chave);body.append("hash",n.hash);}
@@ -164,6 +183,10 @@ async function operar(op){
   try{
     const r=await request(fiscal+"/operar/"+op,body);
     $("prodRetorno").textContent="Produção · "+r.codigo+" · "+r.mensagem+(r.protocolo?" · Protocolo "+r.protocolo:"");
+    if(osDoc && op!=="status"){
+      try {const d=await oficinaFiscal("conciliar",n); $("prodRetorno").textContent+=" · OS RX-"+osDoc.os+" · "+d.estado;}
+      catch(e){$("prodRetorno").textContent+=" · Conciliação pendente na OS: "+e.message;}
+    }
   }finally{
     senha.value="";
     if(n&&op!=="status"){await listarNotas().then(()=>abrirNota(n.chave)).catch(()=>{});}

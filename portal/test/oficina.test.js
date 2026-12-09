@@ -11,7 +11,14 @@ import { lerPlanilha, mapear, importar } from "../src/oficina/unidades.js";
 import { alterar, obter, prepararOficina, decimal } from "../src/oficina/base.js";
 import { abrir, ficha, transicao, foto, item } from "../src/oficina/ordens.js";
 import { movimentar, ferramenta, orcar } from "../src/oficina/materiais.js";
-import { parcelar, documento, baixar, titulos, conciliar } from "../src/oficina/financeiro.js";
+import {
+  parcelar,
+  documento,
+  baixar,
+  titulos,
+  conciliar,
+  revisarDocumento,
+} from "../src/oficina/financeiro.js";
 import { publicar, publicado, pdfOS, fotoPublica } from "../src/oficina/relatorio.js";
 import { PDFDocument } from "pdf-lib";
 
@@ -289,6 +296,17 @@ test(
     assert.equal(
       (await titulos(q, os.id, "contas_receber")).reduce((a, t) => a + t.saldo, 0),
       250000,
+    );
+    await q("ALTER TABLE rp_nfe_producao ADD COLUMN xml TEXT");
+    const rascunho = xml.replace("<infNFe>", '<infNFe Id="NFe' + fiscal + '">');
+    await q("UPDATE rp_nfe_producao SET xml=?", [rascunho]);
+    assert.equal(
+      (await revisarDocumento(q, await obter(q, os.id), { doc: nf.id, chaveFiscal: fiscal })).id,
+      nf.id,
+    );
+    await q("UPDATE rp_nfe_producao SET xml=?", [rascunho.replace("3000.00", "2000.00")]);
+    await assert.rejects(
+      revisarDocumento(q, await obter(q, os.id), { doc: nf.id, chaveFiscal: fiscal }),
     );
     const rem = await mut(os, "doc", documento, {
       tipo: "Remessa",

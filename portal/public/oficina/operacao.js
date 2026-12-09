@@ -357,6 +357,23 @@ export async function operacao(p, o, g, reabrir) {
             }),
           );
       }
+      if (
+        g.emissorAdministrativo &&
+        g.emitir &&
+        ["NF-e", "Retorno"].includes(d.tipo) &&
+        d.estado !== "Cancelado"
+      ) {
+        f.append(
+          link(
+            "Abrir documento " + d.id + " no emissor da Rodrinox",
+            "/colaborador/historico-empresarial.html?os=" +
+              o.id +
+              "&documento=" +
+              d.id +
+              "#nfe-producao",
+          ),
+        );
+      }
       if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Cancelado")
         f.append(
           btn("Conciliar documento " + d.id, () => {
@@ -490,12 +507,8 @@ export async function operacao(p, o, g, reabrir) {
           );
         }),
       );
-    if (g.emitir)
+    if (g.emitir && g.emissorAdministrativo)
       f.append(
-        link(
-          "Abrir emissor de NF-e de produção",
-          "/colaborador/historico-empresarial.html#nfe-producao",
-        ),
         link(
           "Abrir emissor de NF-e em homologação",
           "/colaborador/historico-empresarial.html#homologacao",

@@ -20,7 +20,7 @@ import {
 } from "./base.js";
 import { abrir, ficha, transicao, item, foto } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
-import { documento, conciliar, titulos, baixar } from "./financeiro.js";
+import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import { publicar, publicado, fotoPublica, pdfOS } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
 const wrap = (fn) => (req, res, next) =>
@@ -121,6 +121,7 @@ export function rotasOficina(dir) {
           }),
       );
       req.of = {
+        emissorAdministrativo: u.perfil === "admin",
         ...vis,
         ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
       };
@@ -406,6 +407,9 @@ export function rotasOficina(dir) {
       falhar(403, "Documento não autorizado.");
     return documento(db, o, b);
   });
+  post("/ordens/:id/revisar-fiscal", ["emitir"], async (req) =>
+    revisarDocumento(q, await obter(q, req.params.id), req.body),
+  );
   mut("conciliar", ["emitir"], conciliar);
   mut("recebimento", ["receberValor"], (db, o, b, u) => baixar(db, o, b, u, "contas_receber"));
   mut("pagamento", ["pagar"], (db, o, b, u) => baixar(db, o, b, u, "contas_pagar"));
