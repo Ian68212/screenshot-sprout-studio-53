@@ -1,0 +1,18 @@
+name: Conferir certificado público da SEFAZ-SP
+on:
+  push:
+    branches: [validacao-tls-sefaz-sp-homologacao]
+permissions: {}
+jobs:
+  cadeia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Identificar a cadeia pública oferecida na homologação
+        run: |
+          set -euo pipefail
+          host=homologacao.nfe.fazenda.sp.gov.br
+          timeout 25 openssl s_client -connect "$host:443" -servername "$host" -showcerts </dev/null > cadeia.txt 2> verificacao.txt || true
+          sed -n '/^Certificate chain$/,/^Server certificate$/p' cadeia.txt | sed '/BEGIN CERTIFICATE/,/END CERTIFICATE/d'
+          awk '/BEGIN CERTIFICATE/ {n++; splitfile="publico-" n ".pem"} splitfile {print > splitfile} /END CERTIFICATE/ {close(splitfile); splitfile=""}' cadeia.txt
+          for certificado in publico-*.pem; do openssl x509 -in "$certificado" -noout -subject -issuer -fingerprint -sha256; done
