@@ -111,6 +111,27 @@ test(
       create = (b = {}, who = u) =>
         transaction((db) => abrir(db, { chave: randomUUID(), ...b }, who));
     const [os, os2] = await Promise.all([create(), create({}, v)]);
+    await q(
+      "CREATE TABLE cp_pedidos(id BIGINT PRIMARY KEY,numero VARCHAR(15),cliente VARCHAR(80),versao_id BIGINT,status VARCHAR(40),arquivado INT)",
+    );
+    await q(
+      "CREATE TABLE cp_versoes(id BIGINT PRIMARY KEY,restaurante VARCHAR(80),cnpj_formatado VARCHAR(25))",
+    );
+    await q(
+      "CREATE TABLE cp_itens(versao_id BIGINT,ordem INT,codigo VARCHAR(20),descricao VARCHAR(80),quantidade INT)",
+    );
+    await q("CREATE TABLE cp_ordens_servico(pedido_id BIGINT,bling_id VARCHAR(30))");
+    await q(
+      "CREATE TABLE cp_eventos(pedido_id BIGINT,usuario_id BIGINT,acao VARCHAR(40),detalhe TEXT,criado_em DATETIME)",
+    );
+    await q("INSERT INTO cp_pedidos VALUES(1,'50','Teste',1,'recebido',0)");
+    await q("INSERT INTO cp_versoes VALUES(1,'Unidade de teste','00000000000191')");
+    await q("INSERT INTO cp_itens VALUES(1,1,'EQ','Equipamento',1)");
+    const vinculo = await create({ pedido: 1 });
+    assert.equal((await create({ pedido: 1 })).id, vinculo.id);
+    assert.equal((await obter(q, vinculo.id)).dados.itensPedido.length, 1);
+    assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=1"))[0].status, "enviado_os");
+    assert.equal((await q("SELECT * FROM cp_eventos")).length, 1);
     let original = await obter(q, os.id);
     assert.notEqual(original.maquina, (await obter(q, os2.id)).maquina);
     const v2 = await create({ plaqueta: original.plaqueta });
@@ -289,8 +310,36 @@ test(
         itens: [{ codigo: "MAQ", quantidade: "2" }],
       }),
     );
-    await mut(os, "doc", documento, { ...info, tipo: "Compra", pessoa: "Fornecedor de teste" });
+    const compra = await mut(os, "doc", documento, {
+      ...info,
+      tipo: "Compra",
+      pessoa: "Fornecedor de teste",
+      rateio: [
+        { os: os.id, valor: "2000" },
+        { os: os2.id, valor: "1000" },
+      ],
+    });
+    assert.deepEqual(
+      (await q("SELECT valor FROM of_compra_os WHERE doc=? ORDER BY valor", [compra.id])).map((r) =>
+        Number(r.valor),
+      ),
+      [100000, 200000],
+    );
+    assert.equal((await titulos(q, os2.id, "contas_pagar")).length, 0);
     assert.equal((await titulos(q, os.id, "contas_pagar")).length, 2);
+    await q("CREATE TABLE rp_nfe_cancelamento(chave CHAR(44) PRIMARY KEY, protocolo VARCHAR(20))");
+    await q("INSERT INTO rp_nfe_cancelamento VALUES(?,?)", [fiscal, "100000000000001"]);
+    await q("UPDATE rp_nfe_producao SET estado='cancelada',codigo='101' WHERE chave=?", [fiscal]);
+    await mut(os, "conciliar", conciliar, { doc: nf.id });
+    const cancelados = await titulos(q, os.id, "contas_receber");
+    assert.equal(
+      cancelados.reduce((n, t) => n + t.saldo, 0),
+      0,
+    );
+    assert.equal(
+      cancelados.filter((t) => t.situacao === "cancelado com recebimento a tratar")[0].pago,
+      50000,
+    );
     const serv = await mut(os, "doc", documento, { ...info, tipo: "NFS-e" });
     await assert.rejects(mut(os, "conciliar", conciliar, { doc: serv.id, chaveFiscal: "teste" }));
   },

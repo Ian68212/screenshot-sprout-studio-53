@@ -3,7 +3,7 @@ import multer from "multer";
 import { q, pool, transaction, auditar } from "./db.js";
 import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
 import { signInvoice, processProduction, exchangeProduction, statusResult, transportError } from "./nfe-homologacao.js";
-import { notaProducao, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
+import { notaProducao, cancelamentoConsultado, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
 
 const base="/fiscal/producao";
 const arquivo=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:3,fieldSize:256,parts:5}});
@@ -20,6 +20,9 @@ async function tabela(){
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).then(()=>q(`CREATE TABLE IF NOT EXISTS rp_nfe_producao_revisao (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL,
     codigo VARCHAR(3), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).then(()=>q(`CREATE TABLE IF NOT EXISTS rp_nfe_cancelamento (
+    chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, protocolo VARCHAR(20) NOT NULL, evento MEDIUMTEXT NOT NULL,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).catch(e=>{schema=undefined;throw e;});
 }
 async function emitente(){
@@ -140,6 +143,21 @@ export function mountProducao(router,wrap){
       const [r]=await run("SELECT * FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[cnpj,chave]);
       if(!r)return res.sendStatus(404);
       if(r.hash!==hash)return res.status(409).json({erro:"O rascunho mudou. Confira a versão atual."});
+      if (r.protocolo && r.estado!=="cancelada" && op==="consultar") {
+        const resposta = await call("consulta",'<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>1</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+chave+'</chNFe></consSitNFe>');
+        const cancelamento = cancelamentoConsultado(resposta, chave);
+        if (cancelamento) {
+          await connection.beginTransaction();
+          try {
+            await run("INSERT INTO rp_nfe_cancelamento(chave,protocolo,evento) VALUES(?,?,?) ON DUPLICATE KEY UPDATE protocolo=VALUES(protocolo),evento=VALUES(evento)",[chave,cancelamento.protocolo,cancelamento.xml]);
+            await run("UPDATE rp_nfe_producao SET estado='cancelada',codigo=?,motivo=? WHERE chave=?", [cancelamento.codigo,cancelamento.mensagem,chave]);
+            await connection.commit();
+          } catch(e) {await connection.rollback(); throw e;}
+          return res.json({codigo:cancelamento.codigo,mensagem:cancelamento.mensagem,protocolo:cancelamento.protocolo});
+        }
+        const atual=statusResult(resposta);
+        return res.json({...atual,protocolo:["100","150"].includes(atual.codigo) ? r.protocolo : null});
+      }
       if(r.protocolo)return res.json({codigo:r.codigo,mensagem:r.motivo,protocolo:r.protocolo});
       if(op==="autorizar" && hist.usadas.has(r.serie+"/"+r.numero))return res.status(409).json({erro:"Esta numeração consta no histórico fiscal importado."});
       if(!r.assinada && op==="consultar")return res.status(409).json({erro:"Este rascunho ainda não foi enviado."});

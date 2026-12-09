@@ -95,3 +95,19 @@ export function concluirModelo(source, cnpj, frete, pagamento, complemento){
   if(complemento)criar(criar(info,"infAdic"),"infCpl",complemento);
   return new XMLSerializer().serializeToString(doc.documentElement);
 }
+
+// A consulta é feita no web service autenticado. Vincula o evento à chave e ao ambiente vistos na resposta.
+export function cancelamentoConsultado(resposta, chave) {
+  if (resposta?.localName !== "retConsSitNFe" || campo(resposta,"tpAmb") !== "1" ||
+      campo(resposta,"chNFe") !== chave || !["101","151"].includes(campo(resposta,"cStat"))) return null;
+  for (const proc of filhos(resposta,"procEventoNFe")) {
+    const info = unico(unico(proc,"retEvento"),"infEvento");
+    if (campo(info,"chNFe") === chave && campo(info,"tpAmb") === "1" &&
+        campo(info,"tpEvento") === "110111" && ["135","155"].includes(campo(info,"cStat")) &&
+        /^\d{15}$/.test(campo(info,"nProt") || "")) {
+      return {codigo:campo(resposta,"cStat"), protocolo:campo(info,"nProt"), mensagem:campo(resposta,"xMotivo"),
+        xml:new XMLSerializer().serializeToString(proc)};
+    }
+  }
+  return null;
+}

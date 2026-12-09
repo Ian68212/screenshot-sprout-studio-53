@@ -1,5 +1,6 @@
 import {
-  api, raiz,
+  api,
+  raiz,
   el,
   btn,
   campo,
@@ -61,7 +62,12 @@ export async function operacao(p, o, g, reabrir) {
         el(
           "p",
           "Faturado · " +
-            moeda(o.receber.reduce((a, t) => a + t.total, 0)) +
+            moeda(
+              o.receber.reduce(
+                (a, t) => a + (String(t.situacao).startsWith("cancelado") ? 0 : t.total),
+                0,
+              ),
+            ) +
             "   |   Recebido · " +
             moeda(o.receber.reduce((a, t) => a + t.pago, 0)) +
             "   |   A receber · " +
@@ -70,7 +76,21 @@ export async function operacao(p, o, g, reabrir) {
       );
     if (g["contas-pagar"])
       custos.append(
-        el("p", "Compras associadas · " + moeda(o.pagar.reduce((a, t) => a + Number(t.rateio), 0))),
+        el(
+          "p",
+          "Compras associadas · " +
+            moeda((o.comprasVinculadas || []).reduce((a, t) => a + Number(t.valor), 0)),
+        ),
+      );
+  }
+  if (g["contas-pagar"] && o.comprasVinculadas?.length) {
+    const c = bloco(p, "Compras vinculadas à OS");
+    for (const v of o.comprasVinculadas)
+      c.append(
+        link(
+          "Compra " + v.numero + " · " + moeda(v.valor) + " · OS RX-" + v.principal,
+          "?modulo=contas-pagar&os=" + v.principal,
+        ),
       );
   }
   if (g.orcamento || g.aprovar || o.orcamentos.length) {
@@ -149,6 +169,16 @@ export async function operacao(p, o, g, reabrir) {
         ),
       );
     };
+    if (g["contas-pagar"] && o.comprasVinculadas?.length) {
+      const c = bloco(p, "Compras vinculadas à OS");
+      for (const v of o.comprasVinculadas)
+        c.append(
+          link(
+            "Compra " + v.numero + " · " + moeda(v.valor) + " · OS RX-" + v.principal,
+            "?modulo=contas-pagar&os=" + v.principal,
+          ),
+        );
+    }
     if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editor()));
     if (g.configurar) or.append(btn("Cadastrar serviço padrão", () => editor(true)));
   }
@@ -303,23 +333,36 @@ export async function operacao(p, o, g, reabrir) {
       if (d.tipo === "Remessa" && g["emissao-notas"]) {
         const path = "/ordens/" + o.id + "/remessas/" + d.id + "/arquivo";
         if (d.arquivo) f.append(link("Baixar arquivo da remessa " + d.id, raiz + path));
-        else if (g.emitir) f.append(btn("Anexar arquivo da remessa " + d.id, () => {
-          const m = modal("Documento de entrada");
-          const input = campo(m, "XML ou PDF da remessa", "file");
-          input.accept = ".xml,.pdf";
-          m.append(btn("Salvar arquivo", async () => {
-            if (!input.files[0]) throw Error("Escolha o documento.");
-            const fd = new FormData();
-            fd.append("arquivo", input.files[0]); fd.append("chave", crypto.randomUUID());
-            await api(path, fd); fecha(); await reabrir();
-          }, true));
-        }));
+        else if (g.emitir)
+          f.append(
+            btn("Anexar arquivo da remessa " + d.id, () => {
+              const m = modal("Documento de entrada");
+              const input = campo(m, "XML ou PDF da remessa", "file");
+              input.accept = ".xml,.pdf";
+              m.append(
+                btn(
+                  "Salvar arquivo",
+                  async () => {
+                    if (!input.files[0]) throw Error("Escolha o documento.");
+                    const fd = new FormData();
+                    fd.append("arquivo", input.files[0]);
+                    fd.append("chave", crypto.randomUUID());
+                    await api(path, fd);
+                    fecha();
+                    await reabrir();
+                  },
+                  true,
+                ),
+              );
+            }),
+          );
       }
-      if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Autorizado")
+      if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Cancelado")
         f.append(
           btn("Conciliar documento " + d.id, () => {
             const m = modal("Conciliar documento do emissor"),
               key = campo(m, "Chave oficial");
+            key.parentElement.hidden = d.estado === "Autorizado";
             m.append(
               btn(
                 "Consultar confirmação",
@@ -332,7 +375,7 @@ export async function operacao(p, o, g, reabrir) {
     }
     if (g.emitir || g.comprar)
       f.append(
-        btn("Preparar documento", () => {
+        btn(g.emitir ? "Emitir notas ou registrar remessa" : "Registrar compra", () => {
           const m = modal("Documento da OS"),
             tipo = sel(m, "Finalidade", [
               ...(g.emitir ? ["NF-e", "NFS-e", "Remessa", "Retorno"] : []),
@@ -342,6 +385,11 @@ export async function operacao(p, o, g, reabrir) {
             pessoa = campo(m, "Cliente ou fornecedor", "text", o.dados.cliente),
             data = campo(m, "Data", "date"),
             valor = campo(m, "Valor cobrado ou da compra (R$)"),
+            rateio = campo(
+              m,
+              "Rateio da compra entre ordens (opcional, OS;valor por linha)",
+              "area",
+            ),
             forma = campo(m, "Forma de pagamento"),
             datas = campo(m, "Vencimentos (um por linha, AAAA-MM-DD)", "area"),
             origem = sel(m, "Remessa de origem", [
@@ -356,6 +404,50 @@ export async function operacao(p, o, g, reabrir) {
               "Itens de remessa ou retorno (código e quantidade separados por ponto e vírgula, um por linha)",
               "area",
             );
+          m.prepend(
+            el(
+              "p",
+              [o.plaqueta, o.dados.modelo, o.dados.pedidoNumero && "Pedido " + o.dados.pedidoNumero]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+          );
+          const aprovados = new Map();
+          for (const v of [...o.orcamentos].reverse())
+            if (v.situacao === "Aprovado") aprovados.set(v.nome, v);
+          const receita = [...aprovados.values()].reduce((n, v) => n + Number(v.preco), 0);
+          function campos() {
+            const fiscal = ["Remessa", "Retorno"].includes(tipo.value),
+              compra = tipo.value === "Compra";
+            for (const e of [forma, valor, datas]) e.parentElement.hidden = fiscal;
+            rateio.parentElement.hidden = !compra;
+            itens.parentElement.hidden = !fiscal;
+            origem.parentElement.hidden = tipo.value !== "Retorno";
+            chaveEntrada.parentElement.hidden = tipo.value !== "Remessa";
+            pessoa.value = compra ? "" : o.dados.cliente || "";
+            valor.value =
+              fiscal || compra || !receita ? "" : (receita / 100).toFixed(2).replace(".", ",");
+          }
+          tipo.onchange = campos;
+          campos();
+          data.value = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
+            new Date(),
+          );
+          origem.onchange = () => {
+            const remessa = o.documentos.find((d) => d.id == origem.value);
+            if (!remessa) return;
+            const saldo = new Map(remessa.dados.itens.map((i) => [i.codigo, i.qtd]));
+            for (const d of o.documentos.filter(
+              (v) =>
+                v.tipo === "Retorno" && v.estado !== "Cancelado" && v.dados.origem == remessa.id,
+            ))
+              for (const item of d.dados.itens)
+                saldo.set(item.codigo, (saldo.get(item.codigo) || 0) - item.qtd);
+            itens.value = [...saldo]
+              .filter(([, q]) => q > 0)
+              .map(([cod, q]) => cod + ";" + (q / 10000).toString().replace(".", ","))
+              .join("\n");
+          };
           m.append(
             btn(
               "Gravar documento",
@@ -374,6 +466,16 @@ export async function operacao(p, o, g, reabrir) {
                     .map((data) => ({ data })),
                   origem: origem.value,
                   chaveEntrada: chaveEntrada.value,
+                  rateio:
+                    tipo.value === "Compra"
+                      ? rateio.value
+                          .split(/\n/)
+                          .filter((v) => v.trim())
+                          .map((v) => {
+                            const [os, valor] = v.split(";");
+                            return { os: os.trim(), valor: valor?.trim() };
+                          })
+                      : [],
                   itens: itens.value
                     .split(/\n/)
                     .map((s) => s.trim())
@@ -391,6 +493,10 @@ export async function operacao(p, o, g, reabrir) {
     if (g.emitir)
       f.append(
         link(
+          "Abrir emissor de NF-e de produção",
+          "/colaborador/historico-empresarial.html#nfe-producao",
+        ),
+        link(
           "Abrir emissor de NF-e em homologação",
           "/colaborador/historico-empresarial.html#homologacao",
         ),
@@ -400,7 +506,20 @@ export async function operacao(p, o, g, reabrir) {
       ["pagamento", o.pagar, g.pagar],
     ])
       for (const t of lista) {
-        f.append(el("p", t.pessoa + " · " + t.numero + " · " + t.data + " · " + moeda(t.saldo)));
+        f.append(
+          el(
+            "p",
+            t.pessoa +
+              " · " +
+              t.numero +
+              " · " +
+              t.data +
+              " · " +
+              moeda(t.saldo) +
+              " · " +
+              t.situacao,
+          ),
+        );
         if (aut && t.saldo)
           f.append(
             btn("Registrar " + tipo, () => {

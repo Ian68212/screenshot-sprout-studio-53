@@ -37,9 +37,13 @@ export async function abrir(db, b, u) {
     const [anterior] = await db("SELECT id FROM of_os WHERE pedido=?", [pedido]);
     if (anterior) return anterior;
     if (p.arquivado || p.status === "cancelado") falhar(409, "Pedido cancelado ou arquivado.");
-    const [externa] = await db("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [pedido]);
-    if (externa || p.status === "enviado_os") falhar(409, "Este pedido já tem um encaminhamento. Consulte o histórico do pedido.");
-    if (p.status === "novo") falhar(409, "Receba o pedido na Central antes de encaminhar à oficina.");
+    const [externa] = await db("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [
+      pedido,
+    ]);
+    if (externa || p.status === "enviado_os")
+      falhar(409, "Este pedido já tem um encaminhamento. Consulte o histórico do pedido.");
+    if (p.status === "novo")
+      falhar(409, "Receba o pedido na Central antes de encaminhar à oficina.");
     dados = {
       cliente: p.cliente,
       unidade: p.restaurante,

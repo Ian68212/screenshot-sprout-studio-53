@@ -140,7 +140,11 @@ async function lista() {
   rota(null);
   root.replaceChildren();
   nav.replaceChildren();
-  if (g.receber) nav.append(btn("Receber equipamento", () => novo({}), true), btn("Receber máquina com plaqueta existente", receber));
+  if (g.receber)
+    nav.append(
+      btn("Receber equipamento", () => novo({}), true),
+      btn("Receber máquina com plaqueta existente", receber),
+    );
   if (g.configurar) nav.append(btn("Importar siglas", mapear));
   if (mod === "contas-pagar" || mod === "contas-receber") {
     const s = sec(root, nomes[mod] + " por OS"),
@@ -448,7 +452,8 @@ function publicacao(o) {
     f,
     campo(p, "Publicar foto · " + (f.legenda || f.categoria) + " #" + f.id, "checkbox"),
   ]);
-  for (const [f, controle] of fotos) controle.checked = anterior.fotos?.some(v => v.id === f.id) || false;
+  for (const [f, controle] of fotos)
+    controle.checked = anterior.fotos?.some((v) => v.id === f.id) || false;
   const dados = () => ({
     equipamento: equip.value,
     chegada: chegada.value,

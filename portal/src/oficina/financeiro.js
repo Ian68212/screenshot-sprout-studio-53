@@ -124,6 +124,28 @@ export async function documento(db, os, b) {
       tipo === "Compra" ? "COMPRA:" + hashCompra(pessoa, numeroDoc) : null,
     ],
   );
+  if (tipo === "Compra") {
+    const rateio = b.rateio?.length
+      ? b.rateio.map((l) => ({ os: natural(l.os), valor: numero(l.valor) }))
+      : [{ os: os.id, valor: total }];
+    if (
+      rateio.length > 100 ||
+      !rateio.some((l) => l.os === os.id) ||
+      rateio.some((l) => !l.valor) ||
+      new Set(rateio.map((l) => l.os)).size !== rateio.length ||
+      rateio.reduce((a, l) => a + l.valor, 0) !== total
+    )
+      falhar(422, "Confira as ordens e distribua o valor total da compra, incluindo a OS atual.");
+    for (const parte of rateio.sort((a, b) => a.os - b.os)) {
+      const [dest] = await db("SELECT id FROM of_os WHERE id=?", [parte.os]);
+      if (!dest) falhar(404, "Uma das ordens do rateio não foi encontrada.");
+      await db("INSERT INTO of_compra_os(doc,os,valor) VALUES(?,?,?)", [
+        r.insertId,
+        parte.os,
+        parte.valor,
+      ]);
+    }
+  }
   if (tipo === "Compra")
     for (const [j, p] of parcelas.entries())
       await criarTitulo(db, os, r.insertId, "contas_pagar", p, j + 1, {
@@ -139,19 +161,46 @@ export async function conciliar(db, os, b) {
   const [r] = await db("SELECT * FROM of_documento WHERE os=? AND id=? FOR UPDATE", [os.id, id]);
   if (!r || !["NF-e", "Retorno", "NFS-e"].includes(r.tipo))
     falhar(422, "Documento não conciliável.");
-  if (r.estado === "Autorizado") return { id, estado: r.estado };
+  if (r.estado === "Cancelado") return { id, estado: r.estado };
   if (r.tipo === "NFS-e")
     falhar(409, "Aguardando configuração e validação do emissor de serviços.");
-  const key = texto(b.chaveFiscal, 44);
+  const key = texto(r.chave_oficial || b.chaveFiscal, 44);
   if (!/^\d{44}$/.test(key)) falhar(422, "Informe a chave da NF-e desta operação.");
   const [f] = await db(
     "SELECT chave,estado,valor,autorizada,protocolo,codigo FROM rp_nfe_producao WHERE chave=?",
     [key],
   );
   if (!f) falhar(409, "Documento ausente do emissor local.");
+  if (f.estado === "cancelada") {
+    if (r.chave_oficial !== key)
+      falhar(409, "A nota cancelada não está vinculada a este documento.");
+    const [ev] = await db("SELECT protocolo FROM rp_nfe_cancelamento WHERE chave=?", [key]);
+    if (!ev) falhar(409, "Aguardando o evento oficial de cancelamento.");
+    const cols = (await baseLocal()).resumo.contas_receber.colunas;
+    for (const t of await db(
+      "SELECT r.id,r.dados FROM of_titulo t JOIN rp_erp_registro r ON r.id=t.registro WHERE t.doc=? AND t.tipo='contas_receber' FOR UPDATE",
+      [id],
+    )) {
+      const d = JSON.parse(t.dados);
+      const pago = centavos(d[cols.indexOf("Valor recebido")] || "0") || 0;
+      d[cols.indexOf("Situação")] = pago ? "cancelado com recebimento a tratar" : "cancelado";
+      await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [
+        JSON.stringify(d),
+        t.id,
+      ]);
+    }
+    await db("UPDATE of_documento SET estado='Cancelado' WHERE id=?", [id]);
+    return { id, estado: "Cancelado", protocolo: ev.protocolo };
+  }
+  if (r.estado === "Autorizado") return { id, estado: r.estado };
   const dados = JSON.parse(r.dados);
-  if (!f.protocolo || !f.autorizada || !["100", "150"].includes(f.codigo))
-    return { id, estado: "Aguardando autorização" };
+  if (!f.protocolo || !f.autorizada || !["100", "150"].includes(f.codigo)) {
+    const estado =
+      { rejeitada: "Rejeitado", rascunho: "Rascunho", em_consulta: "Em processamento" }[f.estado] ||
+      "Aguardando autorização";
+    await db("UPDATE of_documento SET estado=? WHERE id=?", [estado, id]);
+    return { id, estado, codigo: f.codigo };
+  }
   const xml = parseXml(f.autorizada),
     ns = "http://www.portalfiscal.inf.br/nfe";
   const no = (el, k) => el?.getElementsByTagNameNS(ns, k)[0],
@@ -225,7 +274,7 @@ export async function titulos(db, os, tipo) {
       forma: d["Forma pagamento"],
       total,
       pago,
-      saldo: total - pago,
+      saldo: String(d["Situação"]).startsWith("cancelado") ? 0 : total - pago,
       situacao: d["Situação"],
       versao: r.versao,
       rateio: r.rateio,

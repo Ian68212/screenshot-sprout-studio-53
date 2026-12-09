@@ -22,20 +22,33 @@ export async function importarBasePrivada() {
     let bytes;
     try {
       const st = await fd.stat();
-      if (!st.isFile() || st.size > 8*1024*1024) throw Error("Arquivo inicial inválido");
+      if (!st.isFile() || st.size > 8 * 1024 * 1024) throw Error("Arquivo inicial inválido");
       bytes = await fd.readFile();
-    } finally { await fd.close(); }
+    } finally {
+      await fd.close();
+    }
     if (hash(bytes) !== esperado) throw Error("O arquivo inicial foi alterado");
-    return transaction(async db => {
-      const novo = await db("INSERT IGNORE INTO of_importacao(origem,hash) VALUES(?,?)", [arquivo, esperado]);
+    return transaction(async (db) => {
+      const novo = await db("INSERT IGNORE INTO of_importacao(origem,hash) VALUES(?,?)", [
+        arquivo,
+        esperado,
+      ]);
       if (!novo.affectedRows) {
         const [r] = await db("SELECT resumo FROM of_importacao WHERE origem=?", [arquivo]);
         return { ...JSON.parse(r.resumo), jaImportado: true };
       }
       const { registros, pendencias, ambiguas } = mapear(lerPlanilha(bytes));
       const total = await importar(db, registros);
-      const resumo = { unidades: registros.length, ...total, pendencias: pendencias.length, ambiguas: ambiguas.length };
-      await db("UPDATE of_importacao SET resumo=? WHERE origem=?", [JSON.stringify(resumo), arquivo]);
+      const resumo = {
+        unidades: registros.length,
+        ...total,
+        pendencias: pendencias.length,
+        ambiguas: ambiguas.length,
+      };
+      await db("UPDATE of_importacao SET resumo=? WHERE origem=?", [
+        JSON.stringify(resumo),
+        arquivo,
+      ]);
       return resumo;
     });
   }

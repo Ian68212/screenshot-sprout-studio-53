@@ -35,3 +35,16 @@ test("baixa parcial e total usam centavos e registram D/C sem exceder o saldo",(
   assert.equal(prepararBaixa("contas_pagar",c,p.dados,"100,02","2026-12-09","Banco",b),null);
   assert.equal(prepararBaixa("contas_pagar",c,p.dados,"100,01","2026-12-09","Banco",b).dados[0],"pago");
 });
+
+
+test("cancelamento consultado exige evento oficial da mesma chave e ambiente", async () => {
+  const {cancelamentoConsultado} = await import("../src/nfe-producao.js");
+  const {parseXml} = await import("../src/nfe-homologacao.js");
+  const key = "1".repeat(44);
+  const xml = `<retConsSitNFe xmlns="http://www.portalfiscal.inf.br/nfe"><tpAmb>1</tpAmb><cStat>101</cStat><chNFe>${key}</chNFe><xMotivo>Cancelada</xMotivo><procEventoNFe><retEvento><infEvento><chNFe>${key}</chNFe><tpAmb>1</tpAmb><tpEvento>110111</tpEvento><cStat>135</cStat><nProt>100000000000001</nProt></infEvento></retEvento></procEventoNFe></retConsSitNFe>`;
+  const verifica = (x, k=key) => cancelamentoConsultado(parseXml(x).documentElement,k);
+  assert.equal(verifica(xml).protocolo,"100000000000001");
+  assert.equal(verifica(xml,"2".repeat(44)),null);
+  assert.equal(verifica(xml.replace("110111","110110")),null);
+  assert.equal(verifica(xml.replace("<tpAmb>1","<tpAmb>2")),null);
+});
