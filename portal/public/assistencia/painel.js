@@ -384,7 +384,9 @@ function detalhar(){
   if(!items.length)empty(box,"Nenhum documento disponível.");
   for(const d of items.slice(0,limite)){
    const card=el("div",null,"doc"),visual=d.url+(d.a?"?visual=1":"");
-   if(d.pdf){const preview=link("Visualizar "+d.nome,visual);preview.className="paper";preview.title=d.nome;miniaturaPdf(preview,visual);card.append(preview);}
+   if(d.pdf){const preview=link("Visualizar "+d.nome,visual);preview.className="paper";preview.title=d.nome;
+    if(d.r&&relatorioTecnico(d.r)){const img=el("img");img.loading="lazy";img.src=d.url+"/capa.webp";img.alt="Primeira página · "+d.nome;img.onerror=()=>miniaturaPdf(preview,visual);preview.replaceChildren(img);}
+    else miniaturaPdf(preview,visual);card.append(preview);}
    card.append(el("strong",d.nome),el("small",(d.pdf?"PDF":d.tipo)+" · "+date(d.data)),link("Visualizar",visual),link("Baixar",d.url+"?baixar=1"));
    if(d.r&&relatorioTecnico(d.r))card.append(link("Abrir HTML",d.url+"?html=1"));
    if(d.a&&cat.acoes.integrar)card.append(btn("Copiar ao Drive",()=>copiarDrive(c,d.a)));

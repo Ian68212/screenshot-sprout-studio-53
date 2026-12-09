@@ -74,7 +74,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   if (!id) destino = api + "/modelos-laudo/" + reg.tipo;
   else if (reg.id) destino = api + "/chamados/" + encodeURIComponent(id) + "/documentos/" + encodeURIComponent(reg.id);
   if (linkCliente) destino = linkCliente;
-  const pdf = html ? await criarLaudoHtml(destino,reg.numero) : await PDFDocument.create();
+  const pdf = html ? await criarLaudoHtml(destino,reg.numero,html==="miniatura") : await PDFDocument.create();
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
   const negrito = await pdf.embedFont(StandardFonts.HelveticaBold);
   const caracteres = new Set(normal.getCharacterSet());

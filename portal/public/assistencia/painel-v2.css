@@ -878,3 +878,10 @@ main {
 .comparar:fullscreen a {
   max-height: 100vh;
 }
+
+.paper img {
+  display: block;
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}

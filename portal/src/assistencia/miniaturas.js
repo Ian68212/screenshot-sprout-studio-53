@@ -1,6 +1,13 @@
 import { arquivo } from "./repositorio.js";
 
+import { laudoIlustrado } from "./laudo-ilustrado.js";
+
 const cache = new Map();
+function guardar(chave, bytes) {
+  cache.set(chave, bytes);
+  if (cache.size > 180) cache.delete(cache.keys().next().value);
+  return bytes;
+}
 export async function miniatura(chamado, id) {
   const chave = chamado + "/" + id;
   if (cache.has(chave)) return cache.get(chave);
@@ -12,7 +19,21 @@ export async function miniatura(chamado, id) {
     .resize(360, 240, { fit: "inside", withoutEnlargement: true })
     .webp({ quality: 76 })
     .toBuffer();
-  cache.set(chave, bytes);
-  if (cache.size > 180) cache.delete(cache.keys().next().value);
-  return bytes;
+  return guardar(chave, bytes);
+}
+
+export async function miniaturaLaudo(id, reg, publicDir) {
+  const chave = "laudo/" + id + "/" + reg.id;
+  if (cache.has(chave)) return cache.get(chave);
+  const { default: sharp } = await import("sharp");
+  async function fotoPequena(chamado, foto) {
+    const original = await arquivo(chamado, foto);
+    const buffer = await sharp(original.buffer, { limitInputPixels: 64000000 })
+      .resize(400, 300, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 78 })
+      .toBuffer();
+    return { ...original, mime: "image/jpeg", buffer };
+  }
+  const svg = await laudoIlustrado(id, reg, publicDir, null, fotoPequena, "miniatura");
+  return guardar(chave, await sharp(svg).resize({ height: 300 }).webp({ quality: 82 }).toBuffer());
 }

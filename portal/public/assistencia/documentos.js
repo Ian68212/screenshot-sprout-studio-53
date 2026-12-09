@@ -1,5 +1,5 @@
 // Apenas cartões visíveis solicitam a primeira página. O link do PDF continua disponível durante a leitura.
-const base = "/colaborador/api/assistencia-tecnica/leitor/";
+const base = "/colaborador/assistencia/leitor/";
 let biblioteca;
 let ativos = 0;
 const fila = [];
