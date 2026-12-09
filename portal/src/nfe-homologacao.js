@@ -1,4 +1,5 @@
 import https from "node:https";
+import { hostHomologacaoSP, tlsHomologacaoSP } from "./nfe-sefaz-sp-tls.js";
 import { createHash, X509Certificate } from "node:crypto";
 import { ErroHomologacao } from "./nfe-a1.js";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
@@ -71,8 +72,8 @@ export async function exchange(op,xml,identity) {
   const ns=nfe+"/wsdl/"+service;
   const soap='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDadosMsg xmlns="'+ns+'">'+xml+'</nfeDadosMsg></soap:Body></soap:Envelope>';
   const received=await new Promise((resolve,reject)=>{
-    const url="https://homologacao.nfe.fazenda.sp.gov.br/ws/"+service.toLowerCase()+".asmx";
-    const req=https.request(url,{method:"POST",key:identity.key,cert:identity.cert,agent:false,signal:AbortSignal.timeout(20000),
+    const url=`https://${hostHomologacaoSP}/ws/${service.toLowerCase()}.asmx`;
+    const req=https.request(url,{...tlsHomologacaoSP,method:"POST",key:identity.key,cert:identity.cert,agent:false,signal:AbortSignal.timeout(20000),
       headers:{"Content-Type":'application/soap+xml; charset=utf-8; action="'+ns+'/'+method+'"'}},res=>{
       if(res.statusCode!==200){
         res.resume();
