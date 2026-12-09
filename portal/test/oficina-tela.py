@@ -101,7 +101,7 @@ with sync_playwright() as pw:
     for largura in [390, 1366]:
         ctx = browser.new_context(viewport={"width": largura, "height": 850}, has_touch=largura==390)
         page = ctx.new_page()
-        os = dict(id=22, maquina=3, plaqueta="RX-0000003", dados={}, fase="Rascunho", versao=1,
+        os = dict(id=22, maquina=3, plaqueta="RX-0000003", dados={"tipo":"Máquina de sorvete","modelo":"A3"}, fase="Rascunho", versao=1,
                   fotos=[], itens=[], orcamentos=[], materiais=[], ferramentas=[], documentos=[],
                   receber=[], pagar=[], historico=[], visitas=[])
         tentativas = []
@@ -128,7 +128,7 @@ with sync_playwright() as pw:
                 cadastro.append(excluidas.pop())
                 result = {"id":22,"excluida":False}
             elif endpoint == "/ordens":
-                cadastro[:] = [dict(id=22, fase="Rascunho",modelo="Prensa de teste",cliente="Oficina")]
+                cadastro[:] = [dict(id=22, fase="Rascunho",cliente="Oficina",**os["dados"])]
                 result = [] if route.request.method == "GET" else {"id":22}
             elif re.fullmatch(r"/ordens/\d+",endpoint):
                 result = dict(os,id=int(endpoint.rsplit("/",1)[1]))
@@ -149,6 +149,12 @@ with sync_playwright() as pw:
         page.goto(url)
         page.get_by_role("button",name="Receber equipamento",exact=True).click()
         expect(page.get_by_label("Sigla da unidade")).to_be_visible()
+        expect(page.get_by_label("Tipo de equipamento",exact=True)).to_have_value("Máquina de sorvete")
+        expect(page.get_by_label("Marca e modelo",exact=True)).to_have_value("A3")
+        expect(page.locator(".identity h2")).to_have_text("Tipo de equipamento: Máquina de sorvete")
+        modelo = page.locator(".identity .meta span").filter(has=page.get_by_text("Marca e modelo",exact=True))
+        expect(modelo.locator("b")).to_have_text("A3")
+        expect(page.locator(".ticket.selected p")).to_have_text("Tipo de equipamento: Máquina de sorvete · Marca e modelo: A3")
         for n in range(4):
             camera = page.get_by_role("button", name="Tirar foto" if n==0 else "Tirar próxima", exact=True)
             with page.expect_file_chooser() as event:
@@ -200,8 +206,11 @@ with sync_playwright() as pw:
         expect(dialog).to_contain_text("Nenhuma ordem na lixeira.")
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         pode_excluir=False
+        os["dados"].pop("tipo")
         page.reload()
         expect(page.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
+        expect(page.locator(".identity h2")).to_have_text("Tipo de equipamento: Não informado")
+        expect(modelo.locator("b")).to_have_text("A3")
         expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
         expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True

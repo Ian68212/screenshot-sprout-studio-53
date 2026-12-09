@@ -56,7 +56,12 @@ let g,
   sequenciaDetalhe = 0,
   pausaBusca;
 const url = new URL(location.href);
-const equip = (d) => [d.tipo, d.modelo].filter(Boolean).join(" ") || "Equipamento não identificado";
+function identificacaoNaLista({ tipo, modelo }) {
+  const campos = [];
+  if (tipo) campos.push("Tipo de equipamento: " + tipo);
+  if (modelo) campos.push("Marca e modelo: " + modelo);
+  return campos.join(" · ") || "Equipamento não identificado";
+}
 function etiqueta(v) {
   const t = el("span", v, "tag");
   if (/Conclu|Entregue/.test(v)) t.classList.add("concluida");
@@ -326,7 +331,7 @@ async function listar(automatico = false) {
       b.append(ic);
     }
     const desc = el("div");
-    const equipamento = el("p", equip(x));
+    const equipamento = el("p", identificacaoNaLista(x));
     const origem = el("small", x.cliente || x.unidade || "Origem ainda não identificada");
     equipamento.title = equipamento.textContent;
     origem.title = origem.textContent;
@@ -416,8 +421,8 @@ function resumo(p, o) {
     ["Protocolo", siglaOS(o.id)],
     ["Plaqueta", o.plaqueta],
     ["Cliente", o.dados.cliente],
-    ["Equipamento", o.dados.tipo],
-    ["Modelo", o.dados.modelo],
+    ["Tipo de equipamento", o.dados.tipo],
+    ["Marca e modelo", o.dados.modelo],
     ["Responsável", o.responsavel],
   ])
     linha(info, n, v);
@@ -554,11 +559,11 @@ async function exibir() {
     meta = el("section", null, "meta"),
     wrap = el("div");
   wrap.append(meta);
-  ident.append(el("h2", equip(o.dados)), wrap);
+  ident.append(el("h2", "Tipo de equipamento: " + (o.dados.tipo || "Não informado")), wrap);
   for (const [n, v] of [
     ["Cliente", o.dados.cliente],
     ["CNPJ", o.dados.cnpj],
-    ["Equipamento", o.dados.modelo || o.dados.tipo],
+    ["Marca e modelo", o.dados.modelo],
     ["Nº de série", o.dados.serieFabricante],
     ["Prioridade", o.dados.prioridade || "Normal"],
   ]) {
