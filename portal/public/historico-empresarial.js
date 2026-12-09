@@ -120,3 +120,18 @@ action("browse","totals",()=>records());action("orderSearch","detail",()=>orders
 el("batch").onchange=()=>{categories();records().catch(e=>el("totals").textContent=e.message);};
 el("section").onchange=()=>records().catch(e=>el("totals").textContent=e.message);
 refresh().then(()=>Promise.all([records(),protocols(),drafts()])).catch(e=>el("notice").textContent=e.message);
+
+action("gissConexao","gissStatus",async()=>{
+  const form=el("gissConexao"), campoSenha=form.elements.senha, arquivo=form.elements.certificado.files[0];
+  if(!arquivo && !state?.certificado)throw Error("Selecione o arquivo A1 da empresa.");
+  if(arquivo && !campoSenha.value){campoSenha.focus();throw Error("Digite a senha do A1 para esta consulta.");}
+  const body=new FormData();
+  if(arquivo){body.append("certificado",arquivo);body.append("senha",campoSenha.value);}
+  el("gissStatus").textContent="Consultando os serviços do GissOnline em homologação…";
+  try {
+    const r=await fetch(root+"/fiscal/testar/nfse-conexao",{method:"POST",headers:{"X-Portal":"1"},body});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw Error(d.erro||"A consulta municipal falhou (HTTP "+r.status+").");
+    el("gissStatus").textContent=d.ambiente+" · Conexão confirmada. Serviços disponíveis: "+d.operacoes.join(", ")+".";
+  } finally {campoSenha.value="";}
+});

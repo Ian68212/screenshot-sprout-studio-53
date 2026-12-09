@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { testarGiss } from "./nfse-giss-homologacao.js";
 import multer from "multer";
 import { exampleDraft } from "./nfe-teste-rascunho.js";
 import { q, transaction } from "./db.js";
@@ -55,7 +56,7 @@ export function mountFiscalTests(router,wrap){
   }));
   router.post("/fiscal/testar/:op",wrap(async(req,res)=>{
     const op=req.params.op;
-    if(!["status","autorizar"].includes(op)||!req.is("multipart/form-data"))return res.sendStatus(400);
+    if(!["status","autorizar","nfse-conexao"].includes(op)||!req.is("multipart/form-data"))return res.sendStatus(400);
     const err=await new Promise(resolve=>upload(req,res,resolve));
     if(err)return res.status(400).json({erro:"Confira os arquivos selecionados. O limite por arquivo é 900 KB."});
     const provided=req.files?.certificado?.[0]?.buffer;
@@ -73,6 +74,10 @@ export function mountFiscalTests(router,wrap){
     try{
       if(!pfx.length || typeof pass!=="string" || !pass.length)return res.status(409).json({erro:"Selecione o A1 da empresa e informe a senha no portal."});
       identity=abrirA1(pfx,pass);
+      if(op==="nfse-conexao"){
+        stage="Consulta ao GissOnline em homologação";
+        return res.json(await testarGiss(identity));
+      }
       if(op==="status"){
         const status=statusResult(await serviceCall("status",statusXml));
         if(status.uf!=="35")throw new ErroHomologacao("UF_DIVERGENTE","A resposta de homologação não identifica São Paulo.",502);

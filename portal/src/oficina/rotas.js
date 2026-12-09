@@ -203,12 +203,12 @@ export function rotasOficina(dir) {
       res.json(result);
     }),
   );
-  get("/historico", ["ordem-servico"], (req) =>
-    q(
-      "SELECT id,numero FROM rp_hist_os WHERE CAST(numero AS CHAR) LIKE CONCAT(?,'%') ORDER BY numero DESC LIMIT 80",
-      [texto(req.query.busca, 40)],
-    ),
-  );
+  get("/historico", ["ordem-servico"], (req) => {
+    const busca = texto(req.query.busca, 40);
+    if (busca && !/^\d{1,18}$/.test(busca)) return [];
+    return q("SELECT id,numero FROM rp_hist_os" + (busca ? " WHERE numero=?" : "") +
+      " ORDER BY numero DESC LIMIT 80", busca ? [busca] : []);
+  });
   get("/vinculo/:tipo/:id", ["ordem-servico"], async (req) => {
     const { tipo, id } = req.params;
     if (!["chamado", "pedido"].includes(tipo)) falhar(404, "Origem não localizada.");

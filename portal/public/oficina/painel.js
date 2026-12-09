@@ -146,6 +146,8 @@ async function lista() {
       btn("Receber máquina com plaqueta existente", receber),
     );
   if (g.configurar) nav.append(btn("Importar siglas", mapear));
+  if (mod === "emissao-notas" && g.emitir && g.emissorAdministrativo)
+    nav.append(link("Testar NFS-e de Jundiaí", "/colaborador/historico-empresarial.html#nfse-homologacao"));
   if (mod === "contas-pagar" || mod === "contas-receber") {
     const s = sec(root, nomes[mod] + " por OS"),
       ts = await api("/titulos/" + mod);

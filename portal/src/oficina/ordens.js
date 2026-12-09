@@ -14,7 +14,7 @@ import {
 import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
-export async function listarOrdens(db, filtros) {
+export async function listarOrdens(db, filtros = {}) {
   const busca = texto(filtros.busca, 100),
     fase = texto(filtros.fase, 70),
     responsavel = texto(filtros.responsavel, 120),
@@ -24,7 +24,7 @@ export async function listarOrdens(db, filtros) {
     valores = [];
   if (busca) {
     const ids = /^(?:RX-)?(\d{1,15})$/i.exec(busca);
-    const achar = ["LOCATE(?, sigla)>0", "LOCATE(?, dados)>0"];
+    const achar = ["LOCATE(?, sigla COLLATE utf8mb4_unicode_ci)>0", "LOCATE(?, dados COLLATE utf8mb4_unicode_ci)>0"];
     valores.push(busca, busca);
     if (ids) {
       achar.push("id=?", "maquina=?");
@@ -37,7 +37,7 @@ export async function listarOrdens(db, filtros) {
     valores.push(fase);
   }
   if (responsavel) {
-    condicoes.push("LOCATE(?, responsavel)>0");
+    condicoes.push("LOCATE(?, responsavel COLLATE utf8mb4_unicode_ci)>0");
     valores.push(responsavel);
   }
   const filtro = condicoes.length ? " WHERE " + condicoes.join(" AND ") : "";
