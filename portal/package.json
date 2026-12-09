@@ -29,6 +29,8 @@
     "multer": "^2.0.2",
     "mysql2": "^3.11.5",
     "nodemailer": "^6.10.1",
+    "pdfjs-dist": "5.6.205",
+    "sharp": "0.34.5",
     "pdf-lib": "1.17.1",
     "qrcode": "1.5.4"
   }

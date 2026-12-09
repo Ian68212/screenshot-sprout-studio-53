@@ -10,6 +10,9 @@ import {sincronizar} from "../src/assistencia/digisac.js";
 import {validarSla,limiteUtil,padraoSla} from "../src/assistencia/sla.js";
 import {documento} from "../src/assistencia/pdf.js";
 import {PDFDocument} from "pdf-lib";
+import express from "express";
+import {once} from "node:events";
+import {criarAssistencia,clienteAssistencia} from "../src/assistencia-tecnica.js";
 import {q,pool} from "../src/db.js";
 
 test("a fila e a assistência acompanham a autorização efetiva da conta do portal",()=>{
@@ -84,7 +87,34 @@ test("MariaDB: concorrência, anexos, laudos, revisão imutável, OS, qualidade,
  assert.deepEqual((await arquivo(a.id,f.id)).buffer,file);
  await assert.rejects(arquivo(outras[0].id,f.id),/não encontrado/);
  const fotos=[f.id];for(let n=2;n<=4;n++){const buf=await readFile(new URL("../public/assistencia/guia-"+n+".jpg",import.meta.url));fotos.push((await anexar(a.id,{buffer:buf,size:buf.length,originalname:n+".jpg"},props,autor)).id);}
+ const app=express();app.use(express.json());app.locals.portalPublicDir=new URL("../public/",import.meta.url).pathname;
+ app.use("/colaborador/api/suporte-cliente",clienteAssistencia);
+ app.use((req,res,next)=>{req.usuario={...autor,ativo:!req.headers["x-teste-leitura"],perfil:"admin"};next();});
+ app.use("/assistencia",criarAssistencia({chamarDigiSac:fakeApi}));
+ const srv=app.listen(0,"127.0.0.1");await once(srv,"listening");t.after(()=>new Promise(ok=>srv.close(ok)));
+ const host="http://127.0.0.1:"+srv.address().port, endpoint=host+"/assistencia/chamados/"+a.id;
+ const thumb=await fetch(endpoint+"/anexos/"+f.id+"?miniatura=1");assert.equal(thumb.headers.get("content-type"),"image/webp");assert.equal((await thumb.arrayBuffer()).byteLength>0,true);
+ const original=await buscar(a.id);
+ const previa=await fetch(endpoint+"/previa",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tipo:"recebimento",dados:{embalagem:"Teste",estado:"Em análise",check:"Conforme"},fotos,chave:randomUUID(),versao:original.versao})});
+ assert.equal(previa.status,200);assert.ok((await PDFDocument.load(await previa.arrayBuffer())).getPageCount()>=1);
+ assert.equal((await buscar(a.id)).versao,original.versao);
  const receb=await reg("recebimento",{embalagem:"Íntegra",estado:"Recebido para análise",check:"Conforme"},fotos);
+ const endpointDoc=endpoint+"/documentos/"+receb.id,lerDetalhe=()=>fetch(endpoint).then(r=>r.json());
+ const detalhe=await lerDetalhe(),publico=detalhe.registros.find(r=>r.id===receb.id).linkLaudo;
+ assert.ok(publico.startsWith("https://rodrinoxpro.com.br/"));
+ const publicado=host+new URL(publico).pathname;
+ const html=await fetch(publicado);assert.match(await html.text(),/Baixar PDF completo/);
+ assert.equal((await fetch(publicado+"?baixar=1")).headers.get("content-type"),"application/pdf");
+ assert.equal((await fetch(publicado+"?foto="+f.id)).status,200);
+ assert.equal((await fetch(publicado+"?foto=999999")).status,404);
+ const token=publicado.split("/").pop();
+ assert.equal((await fetch(host+"/colaborador/api/suporte-cliente",{headers:{Authorization:"Bearer "+token}})).status,401);
+ assert.equal((await fetch(endpointDoc+"/email",{method:"POST",headers:{"x-teste-leitura":"1"}})).status,403);
+ assert.equal((await fetch(endpointDoc+"/link",{method:"DELETE",headers:{"x-teste-leitura":"1"}})).status,403);
+ const novoLink=await fetch(endpointDoc+"/link",{method:"POST"}).then(r=>r.json());assert.ok(novoLink.url);
+ assert.equal((await fetch(publicado)).status,404);assert.equal((await fetch(host+novoLink.url)).status,200);
+ assert.equal((await fetch(endpointDoc+"/link",{method:"DELETE"})).status,204);
+ assert.equal((await fetch(host+novoLink.url)).status,404);
  await editar(a.id,{...input,empresa:"Empresa atualizada",versao:(await buscar(a.id)).versao},autor,"127.0.0.1");
  const snapshot=(await historico(a.id)).find(e=>e.id===receb.id);assert.equal(snapshot.dados.cabecalho.empresa,input.empresa);
  const dir=new URL("../public/",import.meta.url).pathname;

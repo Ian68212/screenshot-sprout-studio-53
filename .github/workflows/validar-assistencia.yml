@@ -1,0 +1,43 @@
+name: Validar Assistência Técnica
+on:
+  push:
+    branches: [main, assistencia-painel-v2]
+    paths:
+      - 'portal/src/assistencia/**'
+      - 'portal/src/assistencia-tecnica.js'
+      - 'portal/migrations/*assistencia*'
+      - 'portal/public/assistencia/**'
+      - 'portal/test/assistencia*.test.js'
+      - '.github/workflows/validar-assistencia.yml'
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: assistencia_test
+          MARIADB_USER: executor
+          MARIADB_PASSWORD: descartavel
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        working-directory: portal
+      - run: node --test portal/test/assistencia*.test.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_NAME: assistencia_test
+          DB_USER: executor
+          DB_PASSWORD: descartavel
+          AT_TEST_DB: assistencia_test
