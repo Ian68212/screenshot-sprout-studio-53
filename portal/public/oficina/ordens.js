@@ -188,6 +188,7 @@ function metricas(d) {
       const b = botao(
         "",
         async () => {
+          expandirLista(true);
           grupo = grupo === k ? "" : k;
           pagina = 1;
           $("filter").value = "";
@@ -273,7 +274,13 @@ async function listar(automatico = false) {
     else fechar();
   }
 }
+function expandirLista(aberta) {
+  const botao = $("alternarLista");
+  botao.setAttribute("aria-expanded", String(aberta));
+  botao.textContent = aberta ? "Recolher lista" : "Ver lista";
+}
 function fechar() {
+  expandirLista(true);
   sequenciaDetalhe++;
   ordem = null;
   rota(null);
@@ -290,8 +297,11 @@ async function selecionar(id, aba = "resumo", rolar = false) {
   rota(o.id);
   destacar();
   await exibir();
-  if (rolar && matchMedia("(max-width:850px)").matches)
+  if (rolar && matchMedia("(max-width:850px)").matches) {
+    expandirLista(false);
     $("ordem").scrollIntoView({ block: "start" });
+    $("title").focus({ preventScroll: true });
+  }
 }
 async function atualizar(id = ordem?.id) {
   if (!id) return;
@@ -551,9 +561,12 @@ async function iniciar() {
   fases = a.fases;
   usuario = a.usuario;
   if (!g["ordem-servico"]) throw Error("Acesso a este módulo não autorizado.");
+  $("alternarLista").onclick = () =>
+    expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
   const filtrar = () => {
+    expandirLista(true);
     pagina = 1;
     listar(true).catch((e) => aviso(e.message));
   };

@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Ordem de Serviço · Rodrinox Pro</title>
-    <link rel="stylesheet" href="ordens.css" />
-    <script type="module" src="ordens.js?v=os-painel-3d"></script>
+    <link rel="stylesheet" href="ordens.css?v=encaixe-1" />
+    <script type="module" src="ordens.js?v=encaixe-1"></script>
   </head>
   <body>
     <header>
@@ -34,20 +34,32 @@
       <p id="aviso" role="status" aria-live="polite"></p>
       <div class="layout">
         <aside class="panel">
-          <div class="bar">Ordens de Serviço <span id="count"></span></div>
-          <div class="filters">
-            <select id="filter" aria-label="Etapa"></select
-            ><select id="priority" aria-label="Prioridade">
-              <option value="">Todas as prioridades</option>
-              <option>Alta</option>
-              <option>Normal</option>
-            </select>
+          <div class="bar">
+            Ordens de Serviço <span id="count"></span
+            ><button
+              type="button"
+              id="alternarLista"
+              aria-expanded="false"
+              aria-controls="listaOrdens"
+            >
+              Ver lista
+            </button>
           </div>
-          <div class="inside" id="list"></div>
-          <div class="pager" id="pager"></div>
+          <div id="listaOrdens">
+            <div class="filters">
+              <select id="filter" aria-label="Etapa"></select
+              ><select id="priority" aria-label="Prioridade">
+                <option value="">Todas as prioridades</option>
+                <option>Alta</option>
+                <option>Normal</option>
+              </select>
+            </div>
+            <div class="inside" id="list"></div>
+            <div class="pager" id="pager"></div>
+          </div>
         </aside>
         <section class="panel" id="ordem">
-          <div class="bar" id="title">Ordem de Serviço</div>
+          <div class="bar" id="title" tabindex="-1">Ordem de Serviço</div>
           <div class="inside" id="detail"></div>
         </section>
       </div>
