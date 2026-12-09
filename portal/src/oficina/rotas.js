@@ -1,3 +1,4 @@
+import { parseXml } from "../nfe-homologacao.js";
 import { Router } from "express";
 import multer from "multer";
 import { q, transaction, auditar } from "../db.js";
@@ -331,7 +332,7 @@ export function rotasOficina(dir) {
       ),
       financeiro
         ? q(
-            "SELECT id,tipo,estado,dados,protocolo FROM of_documento WHERE os=? AND ((tipo='Compra' AND ?=1) OR (tipo<>'Compra' AND ?=1)) ORDER BY id DESC",
+            "SELECT id,tipo,estado,dados,protocolo,(SELECT nome FROM of_documento_arquivo a WHERE a.doc=of_documento.id) arquivo FROM of_documento WHERE os=? AND ((tipo='Compra' AND ?=1) OR (tipo<>'Compra' AND ?=1)) ORDER BY id DESC",
             [
               os.id,
               of["contas-pagar"] ? 1 : 0,
@@ -348,8 +349,10 @@ export function rotasOficina(dir) {
         ? q("SELECT id,fase,criado_em FROM of_os WHERE maquina=? ORDER BY id DESC", [os.maquina])
         : [],
     ]);
+    const [pub] = of.publicar ? await run("SELECT dados FROM of_publicacao WHERE os=? AND token IS NOT NULL") : [];
     return {
       ...base,
+      publicacao: pub ? JSON.parse(pub.dados) : null,
       fotos,
       itens,
       orcamentos: orcamentos.map((r) => ({ ...r, materiais: JSON.parse(r.materiais) })),
@@ -471,6 +474,38 @@ export function rotasOficina(dir) {
       readFile(res, f);
     }),
   );
+  r.post("/ordens/:id/remessas/:doc/arquivo", exigir("emitir"), upload, wrap(async (req, res) => {
+    const doc = natural(req.params.doc), os = natural(req.params.id), f = req.file;
+    if (!f || !f.size || f.size > 5 * 1024 * 1024) falhar(422, "Escolha um XML ou PDF de até 5 MB.");
+    const pdf = f.buffer.subarray(0, 5).toString() === "%PDF-";
+    if (!pdf) {
+      try {
+        const xml = parseXml(f.buffer.toString("utf8"));
+        if (!["nfeProc", "NFe"].includes(xml.documentElement.localName)) throw Error();
+      } catch { falhar(422, "Escolha o XML da NF-e de entrada ou um PDF."); }
+    }
+    await transaction(async db => {
+      const [r] = await db("SELECT id FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' FOR UPDATE", [doc, os]);
+      if (!r) falhar(404, "Remessa não encontrada nesta OS.");
+      const [existente] = await db("SELECT sha FROM of_documento_arquivo WHERE doc=?", [doc]);
+      const digest = hash(f.buffer);
+      if (existente) {
+        if (existente.sha !== digest) falhar(409, "Esta remessa já tem outro arquivo vinculado.");
+        return;
+      }
+      const nome = "remessa-" + doc + (pdf ? ".pdf" : ".xml");
+      await db("INSERT INTO of_documento_arquivo(doc,os,nome,mime,conteudo,sha) VALUES(?,?,?,?,?,?)",
+        [doc, os, nome, pdf ? "application/pdf" : "application/xml", f.buffer, digest]);
+      await evento(db, os, "arquivo_remessa", chave(req.body.chave), {doc,nome}, req.usuario);
+    });
+    res.json({doc});
+  }));
+  r.get("/ordens/:id/remessas/:doc/arquivo", exigir("emissao-notas"), wrap(async(req,res) => {
+    const [f] = await q("SELECT nome,mime,conteudo AS arquivo FROM of_documento_arquivo WHERE doc=? AND os=?", [natural(req.params.doc), natural(req.params.id)]);
+    if (!f) falhar(404, "Arquivo não encontrado.");
+    res.attachment(f.nome);
+    readFile(res, f);
+  }));
   post("/ordens/:id/publicacao", ["publicar"], (req) =>
     transaction(async (db) => {
       const os = await obter(db, req.params.id, true),

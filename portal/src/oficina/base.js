@@ -58,6 +58,7 @@ export function dia(v) {
   return v;
 }
 export const schema = {
+  importacao: "origem VARCHAR(100) PRIMARY KEY, hash CHAR(64) NOT NULL, resumo TEXT, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
   unidade:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sigla VARCHAR(80) NOT NULL, identidade VARCHAR(120) NOT NULL, unidade VARCHAR(180) NOT NULL, cliente VARCHAR(200) NOT NULL, cnpj VARCHAR(14) NOT NULL, UNIQUE KEY unidade_origem(sigla,identidade)",
   maquina:
@@ -81,6 +82,7 @@ export const schema = {
     "os BIGINT UNSIGNED PRIMARY KEY, token CHAR(64) UNIQUE, dados MEDIUMTEXT NOT NULL, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, FOREIGN KEY(os) REFERENCES of_os(id)",
   documento:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, tipo VARCHAR(30) NOT NULL, estado VARCHAR(40) NOT NULL, dados MEDIUMTEXT NOT NULL, chave_oficial VARCHAR(100) UNIQUE, protocolo VARCHAR(100), criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY ordem(os), FOREIGN KEY(os) REFERENCES of_os(id)",
+  documento_arquivo: "doc BIGINT UNSIGNED PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, nome VARCHAR(160) NOT NULL, mime VARCHAR(60) NOT NULL, conteudo MEDIUMBLOB NOT NULL, sha CHAR(64) NOT NULL, FOREIGN KEY(doc) REFERENCES of_documento(id), FOREIGN KEY(os) REFERENCES of_os(id)",
   titulo:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, doc BIGINT UNSIGNED, registro BIGINT UNSIGNED NOT NULL, parcela INT NOT NULL, tipo VARCHAR(30) NOT NULL, compra VARCHAR(150), rateio BIGINT, UNIQUE KEY parcela_doc(doc,parcela), UNIQUE KEY vinculo_compra(os,registro), KEY registro(registro), FOREIGN KEY(os) REFERENCES of_os(id)",
   config: "id TINYINT PRIMARY KEY, fases TEXT NOT NULL",

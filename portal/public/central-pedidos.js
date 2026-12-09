@@ -330,7 +330,7 @@
       ${title("Status", show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
       ${title("Responsável interno", personCard(orderPerson(pedido)))}${title("Prazo", day(pedido.prazo))}
     </dl>
-    <p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS · Oficina Rodrinox</a></p><h3>Itens do pedido</h3>${itemsTable(itens)}
+    ${data.oficinaId ? `<p><a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaId)}">Abrir OS RX-${show(data.oficinaId)}</a></p>` : podeEnviar && !ordemServico ? `<p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS</a></p>` : ""}<h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
       <strong>${icon("check")} Ordem de serviço confirmada no ERP</strong>
@@ -338,16 +338,13 @@
       ${geMenu && !geMenu.hidden ? '<button type="button" data-command="open-os">Abrir na Gestão Empresarial</button>' : ""}
     </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no ERP</strong>
       <p>Consulte o envio antes de tentar criar outra ordem de serviço para este pedido.</p>
-      ${p.enviarOS ? '<button type="button" data-command="verify-os">Verificar envio</button>' : ""}</div>` : ""}
-    ${p.status && !ordemServico ? `<form data-operation="status" class="cp-form">
+      ${p.verificarEnvioAnterior ? '<button type="button" data-command="verify-os">Verificar envio</button>' : ""}</div>` : ""}
+    ${p.status && !ordemServico && !data.oficinaId ? `<form data-operation="status" class="cp-form">
       ${select("status", "Status operacional", statusOptions, pedido.status)}
       ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
       <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
       ${podeEnviar ? `<div class="cp-transfer" data-transfer hidden>
-        <strong>${icon("forward")} Envio ao ERP</strong>
-        <p>${op ? `A OS será criada com a referência da OP #${show(op.referencia)} para o CNPJ ${show(pedido.cnpj)}.`
-          : `A OS será solicitada para o CNPJ ${show(pedido.cnpj)}. O encaminhamento ao PCP ficará registrado no histórico.`}</p>
-        <label data-customer-name hidden>Razão social da unidade<input name="razaoSocial" maxlength="250" autocomplete="organization" disabled></label>
+        <strong>${icon("forward")} Receber este pedido na oficina da Rodrinox</strong>
       </div>` : ""}
     </form>` : ""}
     ${p.delegar ? `<form data-operation="delegate" class="cp-form cp-assignee">
@@ -439,8 +436,6 @@
       statusForm.elements.status.addEventListener("change", () => {
         const sending = statusForm.elements.status.value === "enviar_os";
         transferPanel.hidden = !sending;
-        const nameField = statusForm.elements.razaoSocial;
-        nameField.disabled = !sending || nameField.closest("label").hidden;
         const button = statusForm.querySelector('button[type="submit"]');
         button.textContent = sending ? "Enviar para ordem de serviço" : "Salvar andamento";
       });
@@ -449,16 +444,7 @@
     async function updateStatus(button, fields) {
       const changes = { status: fields.status, tipo: fields.tipo || null, prazo: fields.prazo || null };
       if (fields.status !== "enviar_os") return change(button, "", "PATCH", changes);
-      const error = await change(button, "/ordem-servico", "POST", {
-        tipo: changes.tipo, prazo: changes.prazo, razaoSocial: fields.razaoSocial,
-      });
-      if (error?.codigo === "razao_social") {
-        const name = statusForm.elements.razaoSocial;
-        name.closest("label").hidden = false;
-        name.disabled = false;
-        name.required = true;
-        name.focus();
-      }
+      window.location.assign("/colaborador/oficina/index.html?pedido=" + encodeURIComponent(id));
     }
 
     body.onsubmit = event => {

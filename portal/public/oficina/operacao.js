@@ -1,5 +1,5 @@
 import {
-  api,
+  api, raiz,
   el,
   btn,
   campo,
@@ -300,6 +300,21 @@ export async function operacao(p, o, g, reabrir) {
             (d.protocolo || ""),
         ),
       );
+      if (d.tipo === "Remessa" && g["emissao-notas"]) {
+        const path = "/ordens/" + o.id + "/remessas/" + d.id + "/arquivo";
+        if (d.arquivo) f.append(link("Baixar arquivo da remessa " + d.id, raiz + path));
+        else if (g.emitir) f.append(btn("Anexar arquivo da remessa " + d.id, () => {
+          const m = modal("Documento de entrada");
+          const input = campo(m, "XML ou PDF da remessa", "file");
+          input.accept = ".xml,.pdf";
+          m.append(btn("Salvar arquivo", async () => {
+            if (!input.files[0]) throw Error("Escolha o documento.");
+            const fd = new FormData();
+            fd.append("arquivo", input.files[0]); fd.append("chave", crypto.randomUUID());
+            await api(path, fd); fecha(); await reabrir();
+          }, true));
+        }));
+      }
       if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Autorizado")
         f.append(
           btn("Conciliar documento " + d.id, () => {

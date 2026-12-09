@@ -11,6 +11,7 @@ import {
   numero,
   hash,
 } from "./base.js";
+import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
 export async function abrir(db, b, u) {
@@ -36,6 +37,9 @@ export async function abrir(db, b, u) {
     const [anterior] = await db("SELECT id FROM of_os WHERE pedido=?", [pedido]);
     if (anterior) return anterior;
     if (p.arquivado || p.status === "cancelado") falhar(409, "Pedido cancelado ou arquivado.");
+    const [externa] = await db("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [pedido]);
+    if (externa || p.status === "enviado_os") falhar(409, "Este pedido já tem um encaminhamento. Consulte o histórico do pedido.");
+    if (p.status === "novo") falhar(409, "Receba o pedido na Central antes de encaminhar à oficina.");
     dados = {
       cliente: p.cliente,
       unidade: p.restaurante,
@@ -105,6 +109,10 @@ export async function abrir(db, b, u) {
     "INSERT INTO of_os(operacao,maquina,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,'Rascunho',?,?,?,?,?,?)",
     [op, maquina, JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
   );
+  if (pedido) {
+    await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
+    await eventoPedido(db, pedido, u.id, "ordem_servico_local", { os: r.insertId });
+  }
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
 }

@@ -12,6 +12,7 @@ import sstRouter from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import prontuariosRouter from "./prontuarios.js";
 import { iniciarSincronizacao } from "./assistencia/digisac.js";
+import { importarBasePrivada } from "./oficina/cadastro-inicial.js";
 import {rotasOficina,rotasPublicas} from "./oficina/rotas.js";
 import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
@@ -1423,6 +1424,9 @@ app.get(`${BASE}/health`, (_req, res) => {
 
 app.use(BASE, r);
 if (process.env.DB_NAME && process.env.DB_USER) {
+  setImmediate(() => importarBasePrivada().then(r => {
+    if (r) console.info("[oficina] Cadastro de unidades", JSON.stringify(r));
+  }).catch(e => console.warn("[oficina] Cadastro inicial pendente", e.code || e.name)));
   setImmediate(() => testeBaseLocal().then(t => {
     if (t) console.info("[erp-local] Conferência inicial", JSON.stringify({
       ok:t.ok, linhas:t.categorias.reduce((n,m)=>n+m.vinculados,0), documentos:t.documentos,

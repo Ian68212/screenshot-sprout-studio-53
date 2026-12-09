@@ -1,4 +1,5 @@
-import {requireAction} from "./module-actions.js";
+import {prepararOficina} from "./oficina/base.js";
+import {requireAction,moduleActions} from "./module-actions.js";
 import { randomInt } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
@@ -157,7 +158,7 @@ router.get("/resumo", handle(async (req, res) => {
     ${orderJoins} JOIN cp_notificacoes n ON n.pedido_id=p.id AND n.usuario_id=?
     LEFT JOIN cp_visualizacoes m ON m.pedido_id=p.id AND m.usuario_id=n.usuario_id
     WHERE ${archived} AND ${unread} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 10`, [req.usuario.id]) : [];
-  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!await serviceOrderAccess(req) } });
+  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!req.pedidoAccess.status && !!(await moduleActions(req.usuario,"ordem-servico")).receber, verificarEnvioAnterior: !!await serviceOrderAccess(req) } });
 }));
 
 router.get("/pedidos", handle(async (req, res) => {
@@ -267,6 +268,8 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       FROM cp_versoes WHERE pedido_id=? ORDER BY recebido_em DESC,id DESC`, [id]),
   );
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
+  await prepararOficina();
+  const [oficina] = await q("SELECT id FROM of_os WHERE pedido=?", [id]);
   const [ordemServico] = await q("SELECT op_numero,bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=?", [id]);
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
@@ -280,7 +283,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       }
     }
   }
-  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico });
+  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, oficinaId: oficina?.id || null });
 }));
 
 router.post("/pedidos/:id/visualizar", handle(async (req, res) => {

@@ -17,7 +17,7 @@ const filename = /^(?:backup_[a-f0-9]{64}(?: \(\d+\))?|Bling-Rodrinox-\d{4}-\d{2
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const decode = bytes => new TextDecoder("utf-8", { fatal:true }).decode(bytes);
 
-export async function backupFiles() {
+export function diretoriosDeHistorico() {
   const home = homedir();
   const roots = [process.cwd(), fileURLToPath(import.meta.url)].map(p=>p.match(/^(.+?\/domains\/rodrinoxpro\.com\.br)(?:\/|$)/)?.[1]).filter(Boolean);
   const directories = process.env.RODRINOX_HISTORICO_DIR ? [process.env.RODRINOX_HISTORICO_DIR] : [
@@ -25,6 +25,10 @@ export async function backupFiles() {
     path.join(home, "storage/historico-bling"),
     ...roots.map(root=>path.join(root,"storage/historico-bling")),
   ];
+  return [...new Set(directories)];
+}
+export async function backupFiles() {
+  const directories = diretoriosDeHistorico();
   const files = [];
   for (const dir of new Set(directories)) {
     let entries;

@@ -140,7 +140,7 @@ async function lista() {
   rota(null);
   root.replaceChildren();
   nav.replaceChildren();
-  if (g.receber) nav.append(btn("Receber equipamento", receber, true));
+  if (g.receber) nav.append(btn("Receber equipamento", () => novo({}), true), btn("Receber máquina com plaqueta existente", receber));
   if (g.configurar) nav.append(btn("Importar siglas", mapear));
   if (mod === "contas-pagar" || mod === "contas-receber") {
     const s = sec(root, nomes[mod] + " por OS"),
@@ -437,16 +437,18 @@ async function abrir(id) {
   }
 }
 function publicacao(o) {
+  const anterior = o.publicacao || {};
   const p = bloco(root, "Relatório para o cliente"),
-    equip = campo(p, "Equipamento a publicar", "text", o.dados.modelo),
-    chegada = campo(p, "Como chegou", "area", o.dados.estado),
-    etapa = campo(p, "Etapa pública", "text", o.fase),
-    prox = campo(p, "Diagnóstico e próximos serviços", "area"),
-    fim = campo(p, "Conclusão a publicar", "area");
+    equip = campo(p, "Equipamento a publicar", "text", anterior.equipamento ?? o.dados.modelo),
+    chegada = campo(p, "Como chegou", "area", anterior.chegada ?? o.dados.estado),
+    etapa = campo(p, "Etapa pública", "text", anterior.etapa ?? o.fase),
+    prox = campo(p, "Diagnóstico e próximos serviços", "area", anterior.proximos),
+    fim = campo(p, "Conclusão a publicar", "area", anterior.conclusao);
   const fotos = o.fotos.map((f) => [
     f,
     campo(p, "Publicar foto · " + (f.legenda || f.categoria) + " #" + f.id, "checkbox"),
   ]);
+  for (const [f, controle] of fotos) controle.checked = anterior.fotos?.some(v => v.id === f.id) || false;
   const dados = () => ({
     equipamento: equip.value,
     chegada: chegada.value,
