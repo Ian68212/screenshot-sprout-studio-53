@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Histórico da empresa · Rodrinox Pro</title>
-<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=6"></script><script type="module" src="./erp-local.js?v=1"></script></head>
+<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=7"></script><script type="module" src="./erp-local.js?v=1"></script></head>
 <body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Gestão Rodrinox</h1><nav><a href="#erp-local">Base operacional</a> · <a href="#homologacao">NF-e de teste</a> · <a href="#nfse-homologacao">NFS-e de teste</a> · <a href="#nfe-producao">NF-e em produção</a></nav></div></header><main>
 <section id="erp-local"><h2>Base operacional da Rodrinox</h2>
 <form id="localSearch"><label>Categoria <select id="localCat"></select></label><label>Pesquisar <input id="localTerm" type="search"></label><button>Buscar</button></form>
@@ -19,11 +19,14 @@
 <label>Senha do A1 <input id="a1pass" type="password" autocomplete="off"></label>
 <nav><button id="test">Testar certificado na SEFAZ-SP</button><button id="authorize">Autorizar NF-e de teste</button></nav>
 <div id="protocols"></div><p role="status" id="fiscal"></p></section>
-<section id="nfse-homologacao"><h2>Conexão de NFS-e de serviços · Jundiaí</h2>
-<p>Use o A1 da empresa para consultar os serviços de envio de RPS e de consulta de protocolo no ambiente de homologação do GissOnline.</p>
+<section id="nfse-homologacao"><h2>NFS-e de serviços em homologação · Jundiaí</h2>
+<p>O teste envia um RPS de soldagem de R$ 1,00 ao ambiente de homologação do GissOnline. Após o envio, o portal consulta o processamento e guarda o XML quando o município confirmar a nota.</p>
 <form id="gissConexao"><label>Certificado A1 da empresa <input name="certificado" type="file" accept=".pfx,.p12"></label>
 <label>Senha do certificado <input name="senha" type="password" autocomplete="off"></label>
-<button>Testar conexão com o GissOnline</button></form><p id="gissStatus" role="status"></p></section>
+<label>Inscrição municipal do prestador <input name="im" inputmode="numeric" pattern="[0-9]{1,15}" maxlength="15"></label>
+<nav><button name="operacao" value="conexao">Testar conexão com o GissOnline</button>
+<button name="operacao" value="enviar">Enviar RPS de teste</button><button name="operacao" value="consultar">Consultar resultado do lote</button></nav></form>
+<p id="gissStatus" role="status"></p><p id="gissLote"></p></section>
 <section id="nfe-producao"><h2>NF-e de produção · São Paulo</h2>
 <p id="prodSeries"></p><p>Confira a última numeração utilizada em todos os emissores antes de preparar a primeira nota no portal.</p>
 <details><summary>Preparar nova venda a partir de uma NF-e anterior</summary>

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { operarRps, situacaoRps, xmlRps } from "./erp-nfse-teste.js";
 import { testarGiss } from "./nfse-giss-homologacao.js";
 import multer from "multer";
 import { exampleDraft } from "./nfe-teste-rascunho.js";
@@ -7,7 +8,7 @@ import { blingServiceOrders } from "./bling-oauth.js";
 import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
 import { parseXml, testInvoice, signInvoice, exchange, statusResult, statusXml, sendTest, transportError } from "./nfe-homologacao.js";
 
-const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:900000,fields:2,fieldSize:512,parts:5}})
+const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:900000,fields:3,fieldSize:512,parts:6}})
   .fields([{name:"certificado",maxCount:1},{name:"nota",maxCount:1}]);
 let ready;
 function prepareTable(){
@@ -54,9 +55,17 @@ export function mountFiscalTests(router,wrap){
     if(!r?.xml)return res.sendStatus(404);
     res.attachment("rascunho-homologacao-"+req.params.id+".xml").type("application/octet-stream").send(r.xml);
   }));
+  router.get("/fiscal/nfse-teste",wrap(async(_req,res)=>{
+    res.json(await situacaoRps(await issuer()));
+  }));
+  router.get("/fiscal/nfse-teste/xml",wrap(async(_req,res)=>{
+    const xml=await xmlRps(await issuer());
+    if(!xml)return res.sendStatus(404);
+    res.attachment("NFS-e-homologacao.xml").type("application/xml").send(xml);
+  }));
   router.post("/fiscal/testar/:op",wrap(async(req,res)=>{
     const op=req.params.op;
-    if(!["status","autorizar","nfse-conexao"].includes(op)||!req.is("multipart/form-data"))return res.sendStatus(400);
+    if(!["status","autorizar","nfse-conexao","nfse-enviar","nfse-consultar"].includes(op)||!req.is("multipart/form-data"))return res.sendStatus(400);
     const err=await new Promise(resolve=>upload(req,res,resolve));
     if(err)return res.status(400).json({erro:"Confira os arquivos selecionados. O limite por arquivo é 900 KB."});
     const provided=req.files?.certificado?.[0]?.buffer;
@@ -77,6 +86,10 @@ export function mountFiscalTests(router,wrap){
       if(op==="nfse-conexao"){
         stage="Consulta ao GissOnline em homologação";
         return res.json(await testarGiss(identity));
+      }
+      if(op==="nfse-enviar" || op==="nfse-consultar"){
+        stage="Lote de serviços em homologação";
+        return res.json(await operarRps({cnpj:await issuer(),im:req.body.im,anterior:req.body.anterior,op,autor:req.usuario.id,identidade:identity}));
       }
       if(op==="status"){
         const status=statusResult(await serviceCall("status",statusXml));

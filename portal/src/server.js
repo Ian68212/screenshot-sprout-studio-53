@@ -355,7 +355,7 @@ r.use((req, res, next) => {
       && req.is("application/json");
     const sameOriginHistory = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
       (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/rascunho|fiscal\/producao\/modelo|local\/conferir|local\/(?:registros|baixas)\/[a-z_]+)$/.test(req.path) && req.is("application/json")) ||
-      (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar|nfse-conexao)|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar)))$/.test(req.path) && req.is("multipart/form-data")) ||
+      (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar)))$/.test(req.path) && req.is("multipart/form-data")) ||
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
     const mesmaOficina = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && req.path.startsWith("/api/oficina/") && (req.is("application/json") || req.is("multipart/form-data"));

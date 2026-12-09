@@ -14,7 +14,7 @@ router.use((req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
   if (req.usuario.perfil!=="admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
-  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar|nfse-conexao)|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar)))$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
+  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar)))$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
   return next();
 },wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
 

@@ -121,17 +121,49 @@ el("batch").onchange=()=>{categories();records().catch(e=>el("totals").textConte
 el("section").onchange=()=>records().catch(e=>el("totals").textContent=e.message);
 refresh().then(()=>Promise.all([records(),protocols(),drafts()])).catch(e=>el("notice").textContent=e.message);
 
-action("gissConexao","gissStatus",async()=>{
-  const form=el("gissConexao"), campoSenha=form.elements.senha, arquivo=form.elements.certificado.files[0];
-  if(!arquivo && !state?.certificado)throw Error("Selecione o arquivo A1 da empresa.");
-  if(arquivo && !campoSenha.value){campoSenha.focus();throw Error("Digite a senha do A1 para esta consulta.");}
-  const body=new FormData();
-  if(arquivo){body.append("certificado",arquivo);body.append("senha",campoSenha.value);}
-  el("gissStatus").textContent="Consultando os serviços do GissOnline em homologação…";
-  try {
-    const r=await fetch(root+"/fiscal/testar/nfse-conexao",{method:"POST",headers:{"X-Portal":"1"},body});
+const giss=el("gissConexao");
+let loteGiss=null;
+function mostrarLote(lote){
+  loteGiss=lote;
+  const out=el("gissLote");out.replaceChildren();
+  if(!lote)return;
+  giss.elements.im.value=lote.im;
+  giss.elements.im.readOnly=lote.estado!=="Recusado";
+  giss.querySelector('[value="enviar"]').textContent=lote.estado==="Recusado"?"Enviar novo RPS de teste":"Enviar RPS de teste";
+  out.append(["RPS "+lote.numero+" · série HML",lote.estado,lote.protocolo && "Protocolo "+lote.protocolo,
+    lote.nota && "NFS-e "+lote.nota,lote.verificacao && "Verificação "+lote.verificacao,lote.mensagem].filter(Boolean).join(" · "));
+  if(lote.estado==="Autorizado"){
+    out.append(" ");const a=add(out,"a","Baixar XML da NFS-e de homologação");a.href=root+"/fiscal/nfse-teste/xml";
+  }
+}
+const carregarLote=async()=>mostrarLote(await api("/fiscal/nfse-teste"));
+carregarLote().catch(e=>{el("gissStatus").textContent=e.message;});
+giss.addEventListener("submit",async e=>{
+  e.preventDefault();
+  const op=e.submitter?.value || "conexao", msg=el("gissStatus"), arquivo=giss.elements.certificado.files[0];
+  const controles=Array.from(giss.querySelectorAll("button"));
+  if(controles.some(b=>b.disabled))return;
+  if(!arquivo && !state?.certificado){msg.textContent="Selecione o arquivo A1 da empresa.";return;}
+  const senha=giss.elements.senha;
+  if(arquivo && !senha.value){senha.focus();msg.textContent="Digite a senha do A1 para esta operação.";return;}
+  if(op==="enviar" && (!loteGiss || loteGiss.estado==="Recusado") && !/^\d{1,15}$/.test(giss.elements.im.value)){giss.elements.im.focus();msg.textContent="Informe a inscrição municipal da empresa.";return;}
+  const body=new FormData();if(arquivo){body.append("certificado",arquivo);body.append("senha",senha.value);}
+  if(giss.elements.im.value)body.append("im",giss.elements.im.value);
+  if(op==="enviar" && loteGiss?.estado==="Recusado")body.append("anterior",loteGiss.numero);
+  senha.value="";controles.forEach(b=>{b.disabled=true;});
+  async function executar(operacao){
+    const r=await fetch(root+"/fiscal/testar/nfse-"+operacao,{method:"POST",headers:{"X-Portal":"1"},body});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw Error(d.erro||"A consulta municipal falhou (HTTP "+r.status+").");
-    el("gissStatus").textContent=d.ambiente+" · Conexão confirmada. Serviços disponíveis: "+d.operacoes.join(", ")+".";
-  } finally {campoSenha.value="";}
+    if(!r.ok)throw Error(d.erro || (r.status===401?"Entre novamente no portal.":"O GissOnline não confirmou a operação (HTTP "+r.status+")."));
+    return d;
+  }
+  try {
+    msg.textContent="Aguardando o GissOnline em homologação…";
+    const d=await executar(op);
+    if(op==="conexao"){msg.textContent=d.ambiente+" · Conexão confirmada. Serviços disponíveis: "+d.operacoes.join(", ")+".";return;}
+    mostrarLote(d);
+    if(op==="enviar" && d.estado==="Recebido"){msg.textContent="Lote recebido. Consultando o protocolo…";mostrarLote(await executar("consultar"));}
+    msg.textContent="";
+  } catch(err){msg.textContent=err.message;await carregarLote().catch(()=>{});}
+  finally{body.delete("senha");body.delete("certificado");controles.forEach(b=>{b.disabled=false;});}
 });

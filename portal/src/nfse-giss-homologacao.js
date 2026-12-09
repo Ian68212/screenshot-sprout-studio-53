@@ -31,8 +31,8 @@ async function lerContrato(url, identidade) {
   });
 }
 
-export async function testarGiss(identidade, ler = lerContrato) {
-  const fila = [endpoint], visitados = new Set(), operacoes = new Set();
+async function* documentosContrato(identidade, ler) {
+  const fila = [endpoint], visitados = new Set();
   while (fila.length && visitados.size < 4) {
     const url = fila.shift();
     if (visitados.has(url.href)) continue;
@@ -46,12 +46,7 @@ export async function testarGiss(identidade, ler = lerContrato) {
     let doc;
     try { doc = parseXml(xml); } catch { throw contratoInvalido(); }
     if (doc.documentElement.localName !== "definitions" || doc.documentElement.namespaceURI !== wsdl) throw contratoInvalido();
-    for (const op of Array.from(doc.getElementsByTagNameNS(wsdl, "operation"))) {
-      if (op.parentNode?.namespaceURI === wsdl && ["portType", "binding"].includes(op.parentNode.localName))
-        operacoes.add((op.getAttribute("name") || "").toLowerCase());
-    }
-    if (metodos.every(n => operacoes.has(n.toLowerCase())))
-      return { ambiente: "Homologação GissOnline", operacoes: metodos };
+    yield doc;
     for (const imp of Array.from(doc.getElementsByTagNameNS(wsdl, "import"))) {
       const loc = imp.getAttribute("location");
       if (!loc) continue;
@@ -60,6 +55,33 @@ export async function testarGiss(identidade, ler = lerContrato) {
       if (destino.origin === endpoint.origin && destino.pathname === endpoint.pathname &&
           !destino.username && !destino.password && !destino.hash && !visitados.has(destino.href))
         fila.push(destino);
+    }
+  }
+}
+export async function testarGiss(identidade, ler = lerContrato) {
+  const operacoes = new Set();
+  for await (const doc of documentosContrato(identidade,ler)) {
+    for (const op of Array.from(doc.getElementsByTagNameNS(wsdl, "operation"))) {
+      if (op.parentNode?.namespaceURI === wsdl && ["portType", "binding"].includes(op.parentNode.localName))
+        operacoes.add((op.getAttribute("name") || "").toLowerCase());
+    }
+    if (metodos.every(n => operacoes.has(n.toLowerCase())))
+      return { ambiente: "Homologação GissOnline", operacoes: metodos };
+  }
+  throw contratoInvalido();
+}
+
+export async function vinculosSoap(identidade, ler = lerContrato) {
+  const soap11 = "http://schemas.xmlsoap.org/wsdl/soap/";
+  for await (const doc of documentosContrato(identidade, ler)) {
+    for (const binding of Array.from(doc.getElementsByTagNameNS(wsdl,"binding"))) {
+      const metodosSoap = new Map();
+      if (!binding.getElementsByTagNameNS(soap11,"binding").length) continue;
+      for (const op of Array.from(binding.getElementsByTagNameNS(wsdl,"operation"))) {
+        const soapOp = op.getElementsByTagNameNS(soap11,"operation")[0];
+        if (soapOp) metodosSoap.set(op.getAttribute("name"),soapOp.getAttribute("soapAction") || "");
+      }
+      if (metodos.every(m => metodosSoap.has(m))) return metodosSoap;
     }
   }
   throw contratoInvalido();
