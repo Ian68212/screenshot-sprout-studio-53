@@ -1,5 +1,6 @@
 """Exercita a interface em telas de celular e desktop, com respostas fiscais e de OS isoladas."""
 import json
+import re
 from base64 import b64decode
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +15,77 @@ pixel = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(base)))
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
+def conferir_enquadramento(page, largura, altura):
+    page.set_viewport_size({"width": largura, "height": altura})
+    local = f"http://127.0.0.1:{server.server_port}"
+    for pasta in ["homologacao", "painel/homologacao"]:
+        # Carrega o HTML e os estilos reais do portal. O login e os serviços
+        # externos ficam fora deste teste de dimensões.
+        html = (base / pasta / "index.html").read_text()
+        html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S | re.I)
+        alvo = f"{local}/{pasta}/index.html"
+        page.route(alvo, lambda route: route.fulfill(body=html, content_type="text/html"))
+        def recursos(route):
+            arq = urlsplit(route.request.url).path.removeprefix("/colaborador/")
+            if arq.startswith("api/"):
+                route.fallback()
+            else:
+                route.continue_(url=local + "/" + arq)
+        page.route("**/colaborador/**", recursos)
+        page.goto(alvo)
+        page.evaluate("""() => {
+            document.body.style.visibility='visible';
+            for(const id of ['home','hero']) document.getElementById(id).hidden=true;
+            document.getElementById('details').hidden=false;
+            const area=document.getElementById('items'), frame=document.createElement('iframe');
+            frame.title='Ordem de Serviço';
+            frame.src='/colaborador/oficina/ordens.html';
+            frame.style.cssText='width:100%;height:84vh;border:0;grid-column:1/-1';
+            area.replaceChildren(frame);
+            document.getElementById('sectionTitle').textContent='Ordem de Serviço';
+        }""")
+        modulo=page.frame_locator("#items > iframe")
+        expect(modulo.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
+        expect(page.locator("#details > .back")).to_be_hidden()
+        expect(page.locator("#sectionTitle")).to_be_hidden()
+        def limites():
+            return page.evaluate("""() => {
+              const f=document.querySelector('#items > iframe'), r=f.getBoundingClientRect(),
+                d=f.contentDocument, a=d.querySelector('#detail > .actions'),
+                btn=d.querySelector('#body .galeria-compacta .acoes button'),
+                top=document.querySelector('.work > .top').getBoundingClientRect();
+              return {top:r.top,header:top.bottom,base:r.bottom,altura:innerHeight,
+                largura:innerWidth,excesso:document.scrollingElement.scrollHeight-innerHeight,
+                extraX:d.documentElement.scrollWidth-f.clientWidth,
+                rodape:a?.getBoundingClientRect().bottom,foto:btn?.getBoundingClientRect().bottom,
+                interna:f.clientHeight, rolagem:d.scrollingElement.scrollHeight-f.clientHeight};
+            }""")
+        m=limites()
+        if getenv("RODRINOX_CAPTURA"):
+            page.screenshot(path=getenv("RODRINOX_CAPTURA")+pasta.replace("/","-")+str(largura)+".png")
+        assert abs(m["top"]-m["header"])<2 and abs(m["base"]-m["altura"])<2,m
+        assert m["excesso"]<=1 and m["extraX"]<=1,m
+        if largura>850:
+            assert m["rodape"] <= m["interna"]+1 and m["rolagem"] <= 1,m
+        else:
+            seletor=modulo.get_by_role("button",name="Ver lista")
+            seletor.click()
+            expect(modulo.locator(".ticket").first).to_be_visible()
+            modulo.locator(".ticket").first.click()
+            expect(seletor).to_be_visible()
+        modulo.get_by_role("button",name="Recebimento",exact=True).click()
+        expect(modulo.get_by_label("Sigla da unidade")).to_be_visible()
+        modulo.get_by_role("button",name="Salvar alterações",exact=True).scroll_into_view_if_needed()
+        assert page.evaluate("document.scrollingElement.scrollTop===0")
+        page.evaluate("""() => {
+          document.querySelector('#items > iframe').remove();
+          document.getElementById('sectionTitle').textContent='Estoque';
+        }""")
+        expect(page.locator("#sectionTitle")).to_be_visible()
+        expect(page.locator("#details > .back")).to_be_visible()
+        page.unroute("**/colaborador/**", recursos)
+        page.unroute(alvo)
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=getenv("CHROMIUM_EXECUTABLE"))
     for largura in [390, 1366]:
@@ -29,7 +101,7 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"ordem-servico":True,"receber": True}, "fases":["Rascunho","Recebida"]}
+                result = {"acoes":{"ordem-servico":True,"receber": True,"configurar":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
             elif endpoint == "/painel":
                 result = {"ordens":cadastro,"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":1}
             elif endpoint == "/ordens":
@@ -84,6 +156,12 @@ with sync_playwright() as pw:
         assert not erros, erros
         if getenv("RODRINOX_CAPTURA"):
             page.screenshot(path=getenv("RODRINOX_CAPTURA")+str(largura)+".png")
+        # O problema original só aparecia no painel com o menu lateral.
+        cadastro[:] = [dict(id=i, fase="Rascunho", modelo="Prensa", cliente="Oficina") for i in range(22,17,-1)]
+        os["fotos"].clear()
+        if largura > 850:
+            conferir_enquadramento(page, 1911, 919)
+        conferir_enquadramento(page, largura, 660 if largura>850 else 800)
         ctx.close()
     browser.close()
 server.shutdown()
