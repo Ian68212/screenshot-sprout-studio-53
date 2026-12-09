@@ -187,16 +187,23 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Excluir",exact=True).click()
         dialog.get_by_role("button",name="Excluir ordem").click()
         expect(page.locator(".ticket")).to_have_count(0)
-        page.get_by_role("button",name="◷ Histórico").click()
-        dialog.get_by_role("button",name="Lixeira de ordens").click()
+        atalho_lixeira = page.locator("#tools").get_by_role("button",name="Lixeira",exact=True)
+        expect(atalho_lixeira.locator("svg")).to_be_visible()
+        atalho_lixeira.click()
+        expect(dialog).to_contain_text("OS RX-000022")
         dialog.get_by_role("button",name="Restaurar OS RX-000022").click()
         expect(dialog).to_contain_text("Nenhuma ordem na lixeira.")
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         expect(page.locator(".ticket.selected")).to_have_count(1)
+        page.get_by_role("button",name="◷ Histórico").click()
+        dialog.get_by_role("button",name="Lixeira de ordens").click()
+        expect(dialog).to_contain_text("Nenhuma ordem na lixeira.")
+        dialog.get_by_role("button",name="Fechar",exact=True).click()
         pode_excluir=False
         page.reload()
         expect(page.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
+        expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True
         # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
         cadastro[:] = [dict(id=i, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
