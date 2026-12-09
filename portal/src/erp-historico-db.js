@@ -85,12 +85,14 @@ export async function orderProgress() {
   const [counts]=await q("SELECT COUNT(*) listadas,COUNT(ficha) completas FROM rp_hist_os");
   const [state]=await q("SELECT pagina,enumerada FROM rp_hist_os_carga WHERE id=1");
   const [files]=await q("SELECT COUNT(*) anexos FROM rp_os_anexos a JOIN rp_hist_os o ON o.id=a.ordem_id");
-  let missing=0;
+  let missing=0, pendencias=[];
   try {
-    const [row]=await q(`SELECT COUNT(*) n FROM rp_os_fotos_fila f JOIN rp_hist_os o ON o.id=f.ordem_id
-      LEFT JOIN rp_os_anexos a ON a.ordem_id=f.ordem_id AND a.hash=UNHEX(f.hash) WHERE a.id IS NULL`);
-    missing=Number(row.n);
+    const rows=await q(`SELECT o.numero,COUNT(*) quantidade FROM rp_os_fotos_fila f JOIN rp_hist_os o ON BINARY o.id=BINARY f.ordem_id
+      LEFT JOIN rp_os_anexos a ON BINARY a.ordem_id=BINARY f.ordem_id AND a.hash=UNHEX(f.hash)
+      WHERE a.id IS NULL GROUP BY o.numero ORDER BY o.numero DESC`);
+    pendencias=rows.map(r=>({numero:r.numero,quantidade:Number(r.quantidade)}));
+    missing=pendencias.reduce((sum,r)=>sum+r.quantidade,0);
   } catch(error) { if (error.code!=="ER_NO_SUCH_TABLE") throw error; }
-  return {...counts,...files,semArquivo:missing,pagina:state?.pagina||1,enumerada:!!state?.enumerada};
+  return {...counts,...files,semArquivo:missing,pendencias,pagina:state?.pagina||1,enumerada:!!state?.enumerada};
 }
 

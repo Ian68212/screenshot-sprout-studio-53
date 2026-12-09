@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Histórico da empresa · Rodrinox Pro</title>
-<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=3"></script></head>
+<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=4"></script></head>
 <body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Histórico da empresa</h1></div></header><main>
 <section><h2>Backup privado</h2><form id="import"><label>Arquivo disponível <select id="file" required></select></label><button>Importar backup</button></form><p id="notice" role="status"></p></section>
 <section><h2>Consultar registros</h2><form id="browse"><label>Importação <select id="batch"></select></label><label>Categoria <select id="section"></select></label><label>Pesquisar <input id="term" type="search"></label><button>Buscar</button></form><p id="totals"></p><div class="scroll" id="records"></div><nav id="pages"></nav></section>
-<section><h2>Ordens de serviço e fotos</h2><p id="progress"></p><button id="orders">Importar ordens e recuperar fotos</button><form id="orderSearch"><label>Número da OS <input id="number" inputmode="numeric" pattern="[0-9]*"></label><button>Consultar ordens locais</button></form><div id="orderResults"></div><nav id="orderPages"></nav><div id="detail"></div></section>
-<section><h2>Homologação de NF-e em São Paulo</h2><p id="certificate"></p><p>Gere um exemplo de venda interna com a Rodrinox como destinatária de teste, ou escolha seu próprio XML de homologação.</p>
-<button id="draft">Gerar NF-e de teste</button><p id="draftInfo" role="status"></p>
+<section><h2>Ordens de serviço e fotos</h2><p id="progress"></p><p id="missingOrders"></p><button id="orders">Importar ordens e recuperar fotos</button><form id="orderSearch"><label>Número da OS <input id="number" inputmode="numeric" pattern="[0-9]*"></label><button>Consultar ordens locais</button></form><div id="orderResults"></div><nav id="orderPages"></nav><div id="detail"></div></section>
+<section id="homologacao"><h2>Homologação de NF-e em São Paulo</h2><p id="certificate"></p><p>Gere um exemplo de venda interna com a Rodrinox como destinatária de teste, ou escolha seu próprio XML de homologação.</p>
+<button id="draft">Gerar NF-e de teste</button><label>Rascunho para homologação <select id="draftSelect"></select></label><p id="draftInfo" role="status"></p>
 <label>XML de teste próprio (opcional) <input id="invoiceFile" type="file" accept=".xml"></label>
 <p>Se o A1 estiver no seu computador, selecione o arquivo e digite a senha aqui. O portal usa o certificado apenas durante o teste.</p>
 <label>Certificado A1 <input id="a1" type="file" accept=".pfx,.p12"></label>

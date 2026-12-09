@@ -41,6 +41,10 @@ export function mountFiscalTests(router,wrap){
     if(!draft)return res.status(422).json({erro:"O histórico não contém uma venda interna de um item compatível. Selecione um XML próprio de homologação."});
     res.json(draft);
   }));
+  router.get("/fiscal/rascunhos",wrap(async(_req,res)=>{
+    await draftSchema();
+    res.json(await q("SELECT id FROM rp_nfe_teste_rascunho WHERE xml IS NOT NULL ORDER BY id DESC LIMIT 100"));
+  }));
   router.get("/fiscal/rascunhos/:id/xml",wrap(async(req,res)=>{
     if(!/^[1-9]\d{0,8}$/.test(req.params.id))return res.sendStatus(400);
     await draftSchema();

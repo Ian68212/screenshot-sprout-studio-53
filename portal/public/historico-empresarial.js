@@ -16,7 +16,7 @@ function action(id,target,fn) {
     try{await fn();}catch(error){el(target).textContent=error.message;}finally{b.disabled=false;}
   });
 }
-function report(p){el("progress").textContent=p.completas+" fichas completas de "+p.listadas+" ordens listadas · "+p.anexos+" arquivos locais vinculados · "+p.semArquivo+" registros de foto aguardando localização do arquivo.";}
+function report(p){el("progress").textContent=p.completas+" fichas completas de "+p.listadas+" ordens listadas · "+p.anexos+" arquivos locais vinculados · "+p.semArquivo+" registros de foto aguardando localização do arquivo.";el("missingOrders").textContent=p.pendencias?.length?"Arquivos a localizar por ordem · "+p.pendencias.map(r=>"OS "+r.numero+" ("+r.quantidade+")").join(", "):"";}
 function categories(){
   const summary=state.lotes.find(b=>b.hash===el("batch").value)?.resumo||{};
   el("section").replaceChildren(...Object.keys(summary).map(key=>new Option(state.modulos[key],key)));
@@ -69,10 +69,22 @@ action("orders","progress",async()=>{
   }await orders();
 });
 let draftId;
+function showDraft(id,valor){
+  draftId=Number(id)||undefined;
+  el("draftInfo").replaceChildren();
+  if(!draftId)return;
+  el("draftInfo").append("Homologação · Série 888 · Nº "+draftId+(valor?" · "+Number(valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"")+" · ");
+  const link=add(el("draftInfo"),"a","Baixar XML para conferência");link.href=root+"/fiscal/rascunhos/"+draftId+"/xml";
+}
+async function drafts(){
+  const rows=await api("/fiscal/rascunhos");
+  el("draftSelect").replaceChildren(...rows.map(row=>new Option("Nº "+row.id+" · série 888",String(row.id))));
+  showDraft(el("draftSelect").value);
+}
+el("draftSelect").onchange=()=>showDraft(el("draftSelect").value);
 action("draft","draftInfo",async()=>{
   const d=await api("/fiscal/rascunho",{});draftId=d.id;el("invoiceFile").value="";
-  el("draftInfo").replaceChildren("Homologação · Série 888 · Nº "+d.numero+" · "+Number(d.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+" · ");
-  const link=add(el("draftInfo"),"a","Baixar XML para conferência");link.href=root+"/fiscal/rascunhos/"+d.id+"/xml";
+  await drafts();el("draftSelect").value=String(d.id);showDraft(d.id,d.valor);
 });
 async function fiscal(op){
   const cert=el("a1").files[0],note=el("invoiceFile").files[0],body=new FormData();
@@ -97,4 +109,4 @@ action("test","fiscal",()=>fiscal("status"));action("authorize","fiscal",()=>fis
 action("browse","totals",()=>records());action("orderSearch","detail",()=>orders());
 el("batch").onchange=()=>{categories();records().catch(e=>el("totals").textContent=e.message);};
 el("section").onchange=()=>records().catch(e=>el("totals").textContent=e.message);
-refresh().then(()=>Promise.all([records(),protocols()])).catch(e=>el("notice").textContent=e.message);
+refresh().then(()=>Promise.all([records(),protocols(),drafts()])).catch(e=>el("notice").textContent=e.message);
