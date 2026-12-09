@@ -1,0 +1,38 @@
+name: Portabilidade do Ambiente Virtual
+on:
+  pull_request:
+    paths: ['portal/src/server.js','portal/scripts/testar-portabilidade.mjs','.github/workflows/portabilidade-ambiente.yml']
+permissions:
+  contents: read
+jobs:
+  contas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_DATABASE: portabilidade_ci
+          MYSQL_ROOT_PASSWORD: teste-local
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_NAME: portabilidade_ci
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_PASSWORD: teste-local
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: mysql --protocol=TCP --host=127.0.0.1 --ssl-mode=REQUIRED --user=root -e "SELECT 1"
+        env:
+          MYSQL_PWD: teste-local
+      - run: npm run db:init
+      - run: node scripts/testar-portabilidade.mjs

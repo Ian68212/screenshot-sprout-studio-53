@@ -1,0 +1,36 @@
+name: Instalador único do Ambiente Virtual
+on:
+  push:
+    branches: [fix/ambiente-cloud-integracao]
+    paths: ['windows/**','.github/workflows/empacotar-ambiente.yml']
+permissions:
+  contents: write
+jobs:
+  instalador:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar e instalar duas vezes preservando dados
+        shell: pwsh
+        run: |
+          ./windows/instalador/build.ps1 -Output "$pwd/Rodrinox-Ambiente-Virtual.exe"
+          $dir = "$env:LOCALAPPDATA/Rodrinox/AmbienteVirtual"
+          foreach ($n in 1..2) {
+            $p = Start-Process ./Rodrinox-Ambiente-Virtual.exe -ArgumentList /quiet -Wait -PassThru
+            if ($p.ExitCode) { throw 'Instalação falhou' }
+            if ($n -eq 1) { Set-Content "$dir/ordem.txt" '17' }
+            if ((Get-Content "$dir/ordem.txt") -ne '17') { throw 'Perfil perdido' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rodrinox-Ambiente-Virtual
+          path: Rodrinox-Ambiente-Virtual.exe
+      - name: Disponibilizar executável testado na branch do instalador
+        shell: pwsh
+        run: |
+          Copy-Item Rodrinox-Ambiente-Virtual.exe portal/public/Rodrinox-Ambiente-Virtual.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f portal/public/Rodrinox-Ambiente-Virtual.exe
+          git commit -m "Disponibilizar instalador Windows compilado e testado"
+          git push origin HEAD:refs/heads/fix/ambiente-cloud-integracao

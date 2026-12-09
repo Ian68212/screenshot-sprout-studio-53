@@ -1,0 +1,9 @@
+{
+  "name": "com.rodrinox.cloud",
+  "description": "Rodrinox Cloud Bridge",
+  "path": "CloudBridge.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://ghfmlimeblkmkmphklpbdddhoiicceel/"
+  ]
+}

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 
 internal static class Native {
@@ -173,28 +174,95 @@ internal sealed class Board : Form {
     readonly string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Rodrinox","AmbienteVirtual");
     readonly string chrome;
     readonly Button include=new ConsoleButton(Color.FromArgb(77,207,220));
-    readonly Button add=new ConsoleButton(Color.FromArgb(255,157,62),true);
+    readonly Button add=new ConsoleButton(Color.FromArgb(30,170,245),true);
     readonly ContextMenuStrip profileMenu=new ContextMenuStrip();
 
     System.Net.CookieContainer cloudCookies=new System.Net.CookieContainer();
     readonly System.Web.Script.Serialization.JavaScriptSerializer cloudJson=new System.Web.Script.Serialization.JavaScriptSerializer();
     int cloudRevision=-1;
     const string CloudBase="https://rodrinoxpro.com.br/colaborador/api/";
+    string cloudStage="";
     string CloudRequest(string path,string method,object data){
+        cloudStage=path=="login"?"Entrar no portal":path.StartsWith("sessao-app/")?"Reconectar dispositivo":"Consultar Rodrinox Cloud";
         var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+path);
-        req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
+        req.UserAgent="RodrinoxDevice/1";req.Method=method;req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;
         req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";
         if(data!=null){var bytes=System.Text.Encoding.UTF8.GetBytes(cloudJson.Serialize(data));req.ContentType="application/json";req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);}
         using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))return reader.ReadToEnd();
     }
-    class CloudProfile {public int id{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
+    // CNG keeps the private device key under the current Windows account.
+    const string DeviceKeyName="Rodrinox.AmbienteVirtual.v1";
+    string DeviceMarker {get{return Path.Combine(root,"dispositivo-vinculado");}}
+    CngKey DeviceKey(){
+        if(CngKey.Exists(DeviceKeyName))return CngKey.Open(DeviceKeyName);
+        return CngKey.Create(CngAlgorithm.ECDsaP256,DeviceKeyName,new CngKeyCreationParameters{ExportPolicy=CngExportPolicies.None});
+    }
+    byte[] PublicDeviceKey(CngKey key){
+        byte[] point=key.Export(CngKeyBlobFormat.EccPublicBlob);
+        byte[] prefix=Convert.FromBase64String("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE");
+        return prefix.Concat(point.Skip(8)).ToArray();
+    }
+    static byte[] DerInteger(byte[] data){
+        int i=0;while(i<data.Length-1&&data[i]==0)i++;
+        var number=data.Skip(i).ToList();if(number[0]>=128)number.Insert(0,0);
+        return new byte[]{2,(byte)number.Count}.Concat(number).ToArray();
+    }
+    class DeviceChallenge{public string desafio{get;set;}}
+    bool ResumeDevice(){
+        if(!File.Exists(DeviceMarker)||!CngKey.Exists(DeviceKeyName))return false;
+        using(var key=DeviceKey())using(var hash=SHA256.Create())using(var signer=new ECDsaCng(key)){
+            string id=BitConverter.ToString(hash.ComputeHash(PublicDeviceKey(key))).Replace("-","").ToLowerInvariant();
+            try{
+                var challenge=cloudJson.Deserialize<DeviceChallenge>(CloudRequest("sessao-app/desafio","POST",new{id=id})).desafio;
+                byte[] signed=signer.SignHash(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes("rodrinoxpro:sessao-app:v1:"+id+":"+challenge)));
+                byte[] pair=DerInteger(signed.Take(32).ToArray()).Concat(DerInteger(signed.Skip(32).ToArray())).ToArray();
+                string signature=Convert.ToBase64String(new byte[]{48,(byte)pair.Length}.Concat(pair).ToArray());
+                CloudRequest("sessao-app/renovar","POST",new{id=id,desafio=challenge,assinatura=signature});
+                return true;
+            }catch(System.Net.WebException error){
+                using(var response=error.Response as System.Net.HttpWebResponse){
+                    if(response==null||response.StatusCode!=System.Net.HttpStatusCode.Unauthorized)throw;
+                }
+                File.Delete(DeviceMarker);return false;
+            }
+        }
+    }
+    class CloudDevice{
+        public string id{get;set;}
+        public string expira_em{get;set;}
+        public override string ToString(){return id.Substring(0,12)+"   ·   validade "+expira_em;}
+    }
+    void ShowDevices(){
+        try{
+            string body=CloudRequest("ambiente-cloud/dispositivos","GET",null).Trim();
+            if(!body.StartsWith("["))throw new InvalidDataException("O portal não forneceu a lista de dispositivos.");
+            var devices=cloudJson.Deserialize<CloudDevice[]>(body);
+            if(devices==null||devices.Any(x=>x==null||x.id==null||!System.Text.RegularExpressions.Regex.IsMatch(x.id,@"\A[a-f0-9]{64}\z")))
+                throw new InvalidDataException("O portal enviou uma lista de dispositivos inválida.");
+            using(var form=new Form{Text="Dispositivos da minha conta",ClientSize=new Size(450,280),StartPosition=FormStartPosition.CenterParent}){
+                var list=new ListBox{Dock=DockStyle.Fill};list.Items.AddRange(devices);
+                var remove=new Button{Dock=DockStyle.Bottom,Height=40,Text="Revogar dispositivo selecionado"};
+                var empty=new Label{Dock=DockStyle.Fill,Text="Nenhum dispositivo vinculado à conta.",TextAlign=ContentAlignment.MiddleCenter};
+                remove.Enabled=false;
+                list.SelectedIndexChanged+=(sender,args)=>{remove.Enabled=list.SelectedItem is CloudDevice;};
+                remove.Click+=(sender,args)=>{
+                    var item=list.SelectedItem as CloudDevice;
+                    if(item==null||MessageBox.Show("Encerrar a sessão do dispositivo "+item.id.Substring(0,12)+"?","Revogar",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                    try{CloudRequest("ambiente-cloud/dispositivos/"+item.id,"DELETE",null);list.Items.Remove(item);empty.Visible=list.Items.Count==0;}
+                    catch(Exception error){MessageBox.Show(error.Message);}
+                };
+                form.Controls.Add(list);form.Controls.Add(empty);empty.BringToFront();empty.Visible=devices.Length==0;form.Controls.Add(remove);form.ShowDialog(this);
+            }
+        }catch(Exception error){MessageBox.Show(error.Message);}
+    }
+    class CloudProfile {public int id{get;set;} public string grupo{get;set;} public string nome{get;set;} public string simbolo{get;set;} public int cor{get;set;} public string[] urls{get;set;}}
     class CloudData {public CloudProfile[] perfis{get;set;}}
     class CloudSnapshot {public int revisao{get;set;} public CloudData dados{get;set;}}
     readonly System.Windows.Forms.Timer cloudTimer=new System.Windows.Forms.Timer();
     bool cloudAuto=false,cloudBusy=false;
     string cloudLast="";
     CloudData LocalCloudData(){
-        return new CloudData{perfis=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol??"",cor=t.BackColor.ToArgb(),urls=SavedUrls(t.Profile)}).ToArray()};
+        return new CloudData{perfis=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,grupo=GroupOf(t.Profile),nome=t.Title.Text,simbolo=t.Symbol??"",cor=t.BackColor.ToArgb(),urls=SavedUrls(t.Profile)}).ToArray()};
     }
     void StopCloudAuto(){cloudAuto=false;cloudTimer.Stop();}
     void StartCloudAuto(){
@@ -207,35 +275,44 @@ internal sealed class Board : Form {
         var serialized=cloudJson.Serialize(data);if(serialized==cloudLast)return;
         int revision=cloudRevision;cloudBusy=true;
         System.Threading.ThreadPool.QueueUserWorkItem(_=>{
-            int next=-1;string error=null;
+            int next=-1;string error=null;bool retry=false;
             try{var payload=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{revisao=revision,dados=data});
                 var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(CloudBase+"ambiente-cloud");
                 req.Method="PUT";req.CookieContainer=cloudCookies;req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.Headers["X-Portal"]="1";req.ContentType="application/json";
                 var bytes=System.Text.Encoding.UTF8.GetBytes(payload);req.ContentLength=bytes.Length;using(var stream=req.GetRequestStream())stream.Write(bytes,0,bytes.Length);
                 using(var response=req.GetResponse())using(var reader=new StreamReader(response.GetResponseStream()))next=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<CloudSnapshot>(reader.ReadToEnd()).revisao;
+            }catch(System.Net.WebException ex){
+                var response=ex.Response as System.Net.HttpWebResponse;
+                retry=response==null||(int)response.StatusCode>=500||(int)response.StatusCode==429;
+                if(response!=null)response.Dispose();
+                error=ex.Message;
             }catch(Exception ex){error=ex.Message;}
             try{BeginInvoke((Action)(()=>{
                 cloudBusy=false;if(next>revision){cloudRevision=next;cloudLast=serialized;}
-                else{StopCloudAuto();MessageBox.Show("Backup automático pausado. Seus dados locais foram preservados. Abra Rodrinox Cloud para conferir a versão remota. "+error);}
+                else if(!retry){StopCloudAuto();MessageBox.Show("Backup automático pausado. Seus dados locais foram preservados. Abra Rodrinox Cloud para conferir a versão remota. "+error);}
             }));}catch(InvalidOperationException){}
         });
     }
     void CloudPanel(){
         if(cloudBusy){MessageBox.Show("Aguarde o backup em andamento.");return;}
-        StopCloudAuto();
+        cloudTimer.Stop();
         try{
             System.Net.ServicePointManager.SecurityProtocol=(System.Net.SecurityProtocolType)3072;
-            if(cloudRevision<0){
+            if(cloudRevision<0&&!ResumeDevice()){
                 using(var d=new Form{Text="Rodrinox Cloud - Entrar",ClientSize=new Size(380,170),StartPosition=FormStartPosition.CenterParent}){
-                    var user=new TextBox{Left=12,Top=30,Width=350};
-                    var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true};
+                    var user=new TextBox{Left=12,Top=30,Width=350,MaxLength=190};
+                    var pass=new TextBox{Left=12,Top=82,Width=350,UseSystemPasswordChar=true,MaxLength=1024};
                     var ok=new Button{Text="Entrar",Left=260,Top=125,Width=100,DialogResult=DialogResult.OK};
                     d.Controls.AddRange(new Control[]{new Label{Text="E-mail ou usuário",Left=12,Top=8,AutoSize=true},user,new Label{Text="Senha",Left=12,Top=60,AutoSize=true},pass,ok});d.AcceptButton=ok;
+                    ok.Enabled=false;
+                    EventHandler validate=(sender,args)=>{ok.Enabled=!String.IsNullOrWhiteSpace(user.Text)&&pass.Text.Length>0;};
+                    user.TextChanged+=validate;pass.TextChanged+=validate;
                     if(d.ShowDialog(this)!=DialogResult.OK)return;
-                    try{CloudRequest("login","POST",new{identificador=user.Text,senha=pass.Text});}finally{pass.Clear();}
+                    try{using(var key=DeviceKey()){CloudRequest("login","POST",new{identificador=user.Text.Trim(),email=user.Text.Trim(),senha=pass.Text,chaveDispositivo=Convert.ToBase64String(PublicDeviceKey(key))});File.WriteAllText(DeviceMarker,"1");}}finally{pass.Clear();}
                 }
             }
             var snapshot=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","GET",null));
+            if(snapshot.revisao!=cloudRevision)StopCloudAuto();
             cloudRevision=snapshot.revisao;
             // Uma instalação sem perfis deve oferecer recuperação antes de qualquer envio.
             if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0)){
@@ -247,30 +324,49 @@ internal sealed class Board : Form {
                     Arrange();Save();StartCloudAuto();return;
                 }
             }
-            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,240),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
+            if(snapshot.dados!=null&&!tiles.Any(t=>t.Profile>0))return;
+            using(var d=new Form{Text="Rodrinox Cloud",ClientSize=new Size(440,275),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(14,30,46),ForeColor=Color.White}){
                 var info=new Label{Text="Sessão na nuvem: "+cloudRevision+"\nBackup de perfis e páginas cadastradas.",Left=12,Top=12,Width=415,Height=48};
                 var upload=new Button{Text="Salvar configuração local",Left=12,Top=70,Width=410,Height=32,Enabled=tiles.Any(t=>t.Profile>0)};
                 var download=new Button{Text="Recuperar configuração na próxima abertura",Left=12,Top=108,Width=410,Height=32,Enabled=snapshot.dados!=null};
-                var auto=new Button{Text="Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
-                auto.Click+=(a,b)=>{if(MessageBox.Show("Ativar backup das próximas alterações locais? Confira primeiro se a configuração remota é a desejada.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;StartCloudAuto();d.Close();};
+                var auto=new Button{Text=cloudAuto?"Pausar backup automático":"Ativar backup automático (1 minuto)",Left=12,Top=146,Width=410,Height=32};
+                auto.Click+=(a,b)=>{if(cloudAuto){StopCloudAuto();d.Close();return;}if(MessageBox.Show("Ativar backup das próximas alterações locais? Confira primeiro se a configuração remota é a desejada.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;StartCloudAuto();d.Close();};
                 var logout=new Button{Text="Sair da conta",Left=12,Top=184,Width=410,Height=32};
                 upload.Click+=(a,b)=>{
                     try{
                         if(MessageBox.Show("Criar nova versão com a configuração local? As páginas cadastradas manualmente serão incluídas.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                         var old=snapshot.dados==null?new CloudProfile[0]:snapshot.dados.perfis;
-                        var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=File.Exists(UrlFile(t.Profile))?SavedUrls(t.Profile):(old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0])}).ToArray();
+                        var profiles=tiles.Where(t=>t.Profile>0).Select(t=>new CloudProfile{id=t.Profile,grupo=GroupOf(t.Profile),nome=t.Title.Text,simbolo=t.Symbol,cor=t.BackColor.ToArgb(),urls=File.Exists(UrlFile(t.Profile))?SavedUrls(t.Profile):(old.Where(p=>p.id==t.Profile).Select(p=>p.urls).FirstOrDefault()??new string[0])}).ToArray();
                         var saved=cloudJson.Deserialize<CloudSnapshot>(CloudRequest("ambiente-cloud","PUT",new{revisao=cloudRevision,dados=new CloudData{perfis=profiles}}));
-                        cloudRevision=saved.revisao;MessageBox.Show("Configuração salva.");d.Close();
+                        cloudRevision=saved.revisao;cloudLast=cloudJson.Serialize(LocalCloudData());MessageBox.Show("Configuração salva.");d.Close();
                     }catch(Exception ex){MessageBox.Show("Não foi possível salvar: "+ex.Message);}
                 };
                 download.Click+=(a,b)=>{
                     if(MessageBox.Show("Recuperar a organização da nuvem na próxima abertura? Os perfis locais do Chrome serão preservados.","Rodrinox Cloud",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-                    File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
+                    StopCloudAuto();File.WriteAllText(Path.Combine(root,"cloud-pendente.json"),cloudJson.Serialize(snapshot.dados));MessageBox.Show("Feche e reabra o Ambiente Virtual.");d.Close();
                 };
-                logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
-                d.Controls.AddRange(new Control[]{info,upload,download,auto,logout});d.ShowDialog(this);
+                logout.Click+=(a,b)=>{try{CloudRequest("logout","POST",new{});File.Delete(DeviceMarker);}finally{cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();d.Close();}};
+                var devices=new Button{Text="Dispositivos da minha conta",Left=12,Top=223,Width=410,Height=32};devices.Click+=(a,b)=>ShowDevices();
+                d.Controls.AddRange(new Control[]{info,upload,download,auto,logout,devices});d.ShowDialog(this);
             }
-        }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show("Rodrinox Cloud indisponível: "+ex.Message);}
+        }catch(System.Net.WebException error){
+            cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();
+            using(var response=error.Response as System.Net.HttpWebResponse){
+                string message=error.Message;
+                if(response!=null){
+                    string detail=response.StatusDescription;
+                    if(response.ContentType.StartsWith("application/json",StringComparison.OrdinalIgnoreCase)){
+                        try{using(var reader=new StreamReader(response.GetResponseStream())){
+                            var result=cloudJson.Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
+                            object value;if(result!=null&&result.TryGetValue("erro",out value)&&value is string)detail=(string)value;
+                        }}catch(ArgumentException){}
+                    }
+                    message="HTTP "+(int)response.StatusCode+" · "+detail;
+                }
+                MessageBox.Show(message,cloudStage);
+            }
+        }catch(Exception ex){cloudRevision=-1;cloudCookies=new System.Net.CookieContainer();MessageBox.Show(ex.Message,"Rodrinox Cloud");}
+        finally{if(cloudRevision<0)StopCloudAuto();else if(cloudAuto)cloudTimer.Start();}
     }
 
     // Importa a lista revisada da extensão pelo clipboard, sem abrir portas locais.
@@ -317,11 +413,60 @@ internal sealed class Board : Form {
             var data=cloudJson.Deserialize<CloudData>(File.ReadAllText(file));
             if(data==null||data.perfis==null||data.perfis.Length==0||data.perfis.Any(p=>p.id<1||p.id>30))return;
             if(File.Exists(LayoutFile))File.Copy(LayoutFile,LayoutFile+".cloud-backup",true);
-            foreach(var p in data.perfis){File.WriteAllText(NameFile(p.id),p.nome);File.WriteAllLines(Path.Combine(root,"estilo-"+p.id+".txt"),new[]{p.cor.ToString(),p.simbolo});File.WriteAllText(UrlFile(p.id),cloudJson.Serialize(p.urls??new string[0]));if(p.urls!=null&&p.urls.Length>0)File.WriteAllText(Path.Combine(root,"restaurar-urls-"+p.id+".json"),"1");}
+            foreach(var p in data.perfis){if(p.grupo!=null)File.WriteAllText(GroupFile(p.id),p.grupo);File.WriteAllText(NameFile(p.id),p.nome);File.WriteAllLines(Path.Combine(root,"estilo-"+p.id+".txt"),new[]{p.cor.ToString(),p.simbolo});File.WriteAllText(UrlFile(p.id),cloudJson.Serialize(p.urls??new string[0]));if(p.urls!=null&&p.urls.Length>0)File.WriteAllText(Path.Combine(root,"restaurar-urls-"+p.id+".json"),"1");}
             File.WriteAllLines(LayoutFile,data.perfis.Select(p=>p.id.ToString()).ToArray());File.Delete(file);
         }catch(Exception ex){MessageBox.Show("Falha na recuperação: "+ex.Message);}
     }
 
+    string GroupFile(int id){return Path.Combine(root,"grupo-"+id+".txt");}
+    string GroupOf(int id){return File.Exists(GroupFile(id))?File.ReadAllText(GroupFile(id)):"Geral";}
+    readonly List<string> activity=new List<string>();
+    void Record(string item){
+        activity.Insert(0,DateTime.Now.ToShortTimeString()+"   "+item);
+        if(activity.Count>100)activity.RemoveAt(100);
+    }
+    void WorkspacePage(string page){
+        using(var window=new Form{Text=page+" | NITYMAX",ClientSize=new Size(540,370),StartPosition=FormStartPosition.CenterParent,BackColor=Color.FromArgb(13,26,43),ForeColor=Color.White}){
+            var list=new ListBox{Dock=DockStyle.Fill,BackColor=window.BackColor,ForeColor=Color.White,BorderStyle=BorderStyle.None,Font=new Font("Segoe UI",11)};
+            var action=new Button{Dock=DockStyle.Bottom,Height=42,BackColor=Color.FromArgb(23,75,116),FlatStyle=FlatStyle.Flat};
+            window.Controls.Add(list);window.Controls.Add(action);
+            if(page=="Grupos"||page=="Perfis"){
+                Action refresh=()=>{list.Items.Clear();for(int id=1;id<=30;id++)list.Items.Add(ProfileName(id)+"   ·   "+GroupOf(id));};
+                refresh();action.Text=page=="Grupos"?"Definir grupo do perfil selecionado":"Abrir perfil selecionado";
+                action.Click+=(s,e)=>{
+                    int id=list.SelectedIndex+1;if(id<1)return;
+                    if(page=="Perfis"){
+                        var tile=tiles.Find(t=>t.Profile==id);
+                        if(tile!=null)tile.ToggleBrowser();else if(chrome!=null&&tiles.Count<30){Open(id);Save();}
+                        window.Close();return;
+                    }
+                    using(var edit=new Form{Text="Grupo de "+ProfileName(id),ClientSize=new Size(330,90),StartPosition=FormStartPosition.CenterParent}){
+                        var input=new TextBox{Dock=DockStyle.Top,Text=GroupOf(id),MaxLength=48};
+                        var ok=new Button{Text="Salvar grupo",Dock=DockStyle.Bottom,DialogResult=DialogResult.OK};
+                        edit.Controls.Add(input);edit.Controls.Add(ok);edit.AcceptButton=ok;
+                        if(edit.ShowDialog(window)==DialogResult.OK&&input.Text.Trim().Length>0){File.WriteAllText(GroupFile(id),input.Text.Trim());refresh();list.SelectedIndex=id-1;}
+                    }
+                };
+            }else if(page=="Monitoramento"){
+                action.Text="Atualizar";
+                Action refresh=()=>{list.Items.Clear();list.Items.Add("Janelas abertas: "+tiles.Count+" / 30");list.Items.Add("Miniaturas conectadas: "+tiles.Count(t=>t.Preview!=IntPtr.Zero));using(var process=Process.GetCurrentProcess())list.Items.Add("Memória do painel: "+process.WorkingSet64/1048576+" MB");list.Items.Add("Backup automático: "+(cloudAuto?"ativo":"pausado"));};
+                refresh();action.Click+=(s,e)=>refresh();
+            }else if(page=="Alertas"){
+                list.Items.AddRange(activity.ToArray());if(list.Items.Count==0)list.Items.Add("Nenhuma atividade nesta sessão.");
+                action.Text="Fechar";action.Click+=(s,e)=>window.Close();
+            }else if(page=="Configurações"){
+                list.Items.Add("Colunas automáticas");for(int n=2;n<=5;n++)list.Items.Add(n+" colunas");
+                list.SelectedIndex=preferredColumns==0?0:preferredColumns-1;action.Text="Aplicar ao mosaico";
+                action.Click+=(s,e)=>{preferredColumns=list.SelectedIndex==0?0:list.SelectedIndex+1;File.WriteAllText(Path.Combine(root,"colunas.txt"),preferredColumns.ToString());Arrange();window.Close();};
+            }else{
+                var opened=tiles.ToArray();foreach(var tile in opened)list.Items.Add(tile.Title.Text);
+                action.Text="Alternar janela selecionada";
+                action.Click+=(s,e)=>{if(list.SelectedIndex>=0){opened[list.SelectedIndex].ToggleBrowser();window.Close();}};
+            }
+            window.ShowDialog(this);
+        }
+    }
+    int preferredColumns;
     string LayoutFile {get{return Path.Combine(root,"ordem.txt");}}
     internal Board() {
         Text="Ambiente Virtual | Rodrinoxpro - Game Pro";Width=1200;Height=800;MinimumSize=new Size(740,400);
@@ -329,6 +474,7 @@ internal sealed class Board : Form {
         chrome=new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}
             .Select(x=>Path.Combine(Environment.GetFolderPath(x),"Google","Chrome","Application","chrome.exe")).FirstOrDefault(File.Exists);
         Directory.CreateDirectory(root);ApplyCloudPending();
+        string columns=Path.Combine(root,"colunas.txt");if(File.Exists(columns))int.TryParse(File.ReadAllText(columns),out preferredColumns);if(preferredColumns<2||preferredColumns>5)preferredColumns=0;
         viewport.Dock=DockStyle.Fill;viewport.AutoScroll=false;Controls.Add(viewport);
         var dockHost=new Panel{Dock=DockStyle.Bottom,Height=58,BackColor=Color.FromArgb(14,30,46)};
         var dockLabel=new Label{Text="Janelas",Dock=DockStyle.Left,Width=72,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White};
@@ -343,7 +489,26 @@ internal sealed class Board : Form {
         count.ForeColor=Color.White;count.AutoSize=true;count.Margin=new Padding(14,7,0,0);
         var brand=new Label{Text="AMBIENTE VIRTUAL",AutoSize=true,ForeColor=Color.FromArgb(98,229,235),Margin=new Padding(6,10,14,0)};
         include.Text="Adicionar janela aberta";include.Size=new Size(178,34);include.Click+=(s,e)=>ChooseWindow();
-        bar.Controls.Add(brand);bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);var cloud=new ConsoleButton(Color.FromArgb(80,160,255)){Text="Rodrinox Cloud",Size=new Size(145,34)};cloud.Click+=(a,b)=>CloudPanel();bar.Controls.Add(cloud);Controls.Add(bar);
+        bar.Controls.Add(add);bar.Controls.Add(include);bar.Controls.Add(count);var cloud=new ConsoleButton(Color.FromArgb(80,160,255)){Text="Rodrinox Cloud",Size=new Size(145,34)};cloud.Click+=(a,b)=>CloudPanel();bar.Controls.Add(cloud);Controls.Add(bar);
+        var header=new Panel{Dock=DockStyle.Top,Height=70,BackColor=Color.FromArgb(12,25,43)};
+        var logo=new PictureBox{Left=22,Top=10,Size=new Size(150,50),SizeMode=PictureBoxSizeMode.Zoom};
+        string mark=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"marca.png");
+        if(File.Exists(mark))logo.Image=Image.FromFile(mark);
+        header.Controls.Add(logo);
+        header.Controls.Add(new Label{Text="│   Ambiente Virtual",ForeColor=Color.White,Font=new Font("Segoe UI",17),AutoSize=true,Location=new Point(190,18)});
+        var nav=new FlowLayoutPanel{Dock=DockStyle.Left,Width=162,Padding=new Padding(8,46,8,0),FlowDirection=FlowDirection.TopDown,WrapContents=false,BackColor=Color.FromArgb(13,26,43)};
+        foreach(string label in new[]{"Painel","Navegadores","Perfis","Grupos","Monitoramento","Alertas","Configurações","Rodrinox Cloud"}){
+            var button=new Button{Text=label,Size=new Size(143,42),FlatStyle=FlatStyle.Flat,TextAlign=ContentAlignment.MiddleLeft,BackColor=Color.FromArgb(20,43,69),ForeColor=Color.White};
+            button.FlatAppearance.BorderSize=0;
+            button.Click+=(sender,args)=>{
+                string page=((Button)sender).Text;
+                if(page=="Rodrinox Cloud")CloudPanel();
+                else if(page!="Painel")WorkspacePage(page);
+                else {Arrange();viewport.Focus();}
+            };
+            nav.Controls.Add(button);
+        }
+        Controls.Add(nav);Controls.Add(header);
         viewport.Resize+=(s,e)=>Arrange();
         timer.Interval=400;timer.Tick+=(s,e)=>Poll();
         Shown+=(s,e)=>{
@@ -458,7 +623,15 @@ internal sealed class Board : Form {
         if(id==0){close.AccessibleName="Retirar janela do mosaico";}
         rename.Click+=(sender,args)=>Rename(t);
         var style=new ConsoleButton(Color.FromArgb(168,85,247)){Text="⋯",Dock=DockStyle.Right,Width=34,AccessibleName="Cores e símbolos"};
-        style.Click+=(s,e)=>{var menu=new ContextMenuStrip();menu.Items.Add("Cores e símbolos",null,(a,b)=>StyleTile(t));if(t.Profile>0){menu.Items.Add("Páginas para recuperar",null,(a,b)=>EditUrls(t));menu.Items.Add("Importar páginas copiadas",null,(a,b)=>ImportCapturedUrls(t));}menu.Closed+=(a,b)=>menu.Dispose();menu.Show(style,new Point(0,style.Height));};
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Cores e símbolos",null,(sender,args)=>StyleTile(t));
+        if(t.Profile>0){
+            menu.Items.Add("Páginas para recuperar",null,(sender,args)=>EditUrls(t));
+            menu.Items.Add("Importar páginas copiadas",null,(sender,args)=>ImportCapturedUrls(t));
+        }
+        style.ContextMenuStrip=menu;
+        style.Click+=(sender,args)=>menu.Show(style,new Point(0,style.Height));
+        style.Disposed+=(sender,args)=>menu.Dispose();
         head.Controls.Add(style);
         head.Controls.Add(t.Title);head.Controls.Add(rename);head.Controls.Add(minimize);head.Controls.Add(zoom);head.Controls.Add(close);t.Controls.Add(head);
         zoom.Click+=(s,e)=>t.MaximizeBrowser();
@@ -478,10 +651,10 @@ internal sealed class Board : Form {
         if(id>0){try{var f=Path.Combine(root,"estilo-"+id+".txt");if(File.Exists(f)){var a=File.ReadAllLines(f);int rgb;if(a.Length>1&&int.TryParse(a[0],out rgb)){t.BackColor=Color.FromArgb(rgb);t.Title.BackColor=t.BackColor;t.Title.ForeColor=t.BackColor.GetBrightness()>0.55?Color.Black:Color.White;t.Symbol=a[1];t.DockButton.Text=(t.Symbol+" "+title).Trim();}}}catch(IOException){}}t.DockButton.Size=new Size(138,30);
         t.DockButton.Click+=(s,e)=>t.ToggleBrowser();
         dock.Controls.Add(t.DockButton);
-        viewport.Controls.Add(t);tiles.Add(t);Arrange();
+        Record("Janela adicionada: "+title);viewport.Controls.Add(t);tiles.Add(t);Arrange();
         return t;
     }
-    void Remove(BrowserTile t){t.DockButton.Dispose();tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
+    void Remove(BrowserTile t){Record("Janela removida: "+t.Title.Text);t.DockButton.Dispose();tiles.Remove(t);t.Stop();t.Dispose();Arrange();Save();}
     void Poll(){
         foreach(var t in tiles.ToArray()){
             if(t.Profile==0){if(!Native.IsWindow(t.Window))Remove(t);else t.Fit();continue;}
@@ -505,6 +678,7 @@ internal sealed class Board : Form {
             double available=Math.Min((width/c-12)/1.7778,height/rows-44);
             if(available>best){best=available;cols=c;}
         }
+        if(preferredColumns!=0)cols=Math.Min(n,preferredColumns);
         int lines=(n+cols-1)/cols;
         for(int i=0;i<n;i++){
             int row=i/cols,col=i%cols;

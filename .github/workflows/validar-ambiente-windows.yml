@@ -1,7 +1,7 @@
 name: Validar Ambiente virtual no Windows
 on:
   push:
-    branches: [feature/ambiente-virtual-windows]
+    branches: [feature/ambiente-virtual-windows, fix/ambiente-cloud-integracao]
   pull_request:
     paths: ['windows/ambiente-virtual/**', 'portal/public/ambiente-virtual-windows.zip']
 permissions:
@@ -15,7 +15,7 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive portal/public/ambiente-virtual-windows.zip pacote
-          foreach ($file in 'Ambiente.cs','Instalar.cmd') {
+          foreach ($file in 'Ambiente.cs','Instalar.cmd','CloudBridge.cs','com.rodrinox.cloud.json','extensao/manifest.json','extensao/background.js','extensao/popup.html','extensao/popup.js') {
             if ((Get-Content "pacote/$file" -Raw).Replace("`r`n","`n") -cne (Get-Content "windows/ambiente-virtual/$file" -Raw).Replace("`r`n","`n")) { throw "Pacote divergente" }
           }
           & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /out:Ambiente.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs
@@ -45,7 +45,7 @@ jobs:
               Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
               using(var board=new Board()){
                 board.Show(); Application.DoEvents();
-                var add=board.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().Single(x=>x.Text.Contains("Abrir navegador"));
+                var add=board.Controls.OfType<FlowLayoutPanel>().SelectMany(p=>p.Controls.OfType<Button>()).Single(x=>x.Text.Contains("Abrir navegador"));
                 for(int i=0;i<3;i++){
                   add.PerformClick(); Application.DoEvents();
                   var menu=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
@@ -57,6 +57,23 @@ jobs:
                 var next=(ContextMenuStrip)typeof(Board).GetField("profileMenu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(board);
                 if(next==null || next.Items[2].Available || !next.Items[1].Available)throw new Exception("Seleção inválida");
                 next.Close();
+                var tile=board.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<BrowserTile>()).First();
+                var style=tile.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<Button>()).Single(b=>b.AccessibleName=="Cores e símbolos");
+                for(int i=0;i<2;i++){
+                  style.PerformClick(); Application.DoEvents();
+                  var options=style.ContextMenuStrip;
+                  if(options==null || !options.Visible)throw new Exception("Menu de cores ausente");
+                  using(var dismiss=new Timer{Interval=100}){
+                    dismiss.Tick+=(sender,args)=>{
+                      var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text=="Personalizar janela");
+                      if(dialog!=null){dismiss.Stop();dialog.DialogResult=DialogResult.OK;}
+                    };
+                    dismiss.Start();
+                    options.Items[0].PerformClick();
+                  }
+                  options.Close(); Application.DoEvents();
+                  if(options.IsDisposed)throw new Exception("Menu de cores descartado");
+                }
                 board.Close();
               }
             }
@@ -64,6 +81,7 @@ jobs:
           '@ | Set-Content -Encoding utf8 MenuTest.cs
           & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:exe /main:MenuTest /out:MenuTest.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll pacote\Ambiente.cs MenuTest.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content "$env:LOCALAPPDATA/Rodrinox/AmbienteVirtual/ordem.txt" -Value 1
           ./MenuTest.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Reabrir a última página de um perfil Chrome existente
@@ -93,7 +111,7 @@ jobs:
         shell: pwsh
         run: |
           $app = Join-Path $env:LOCALAPPDATA 'Rodrinox/AmbienteVirtual'
-          Set-Content "$app/ordem.txt" -Value '1','2'
+          Set-Content "$app/ordem.txt" -Value '28','29'
           @'
           using System;
           using System.Drawing;
