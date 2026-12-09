@@ -736,7 +736,7 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     search.type = "submit";
     if (filters.has("numero")) button(form, "Limpar", () => { filters.delete("numero"); page = 1; showList(); });
     button(form, "Atualizar", () => showList(true));
-    button(form, localOrders ? "Ver ordens atuais" : "Ver histórico local", () => { localOrders=!localOrders;page=1;showList(); });
+    const sourceButton = button(form, localOrders ? "Ver ordens atuais" : "Ver histórico local", () => { localOrders=!localOrders;page=1;showList(); });
     if (can("vendas.criar_os")) button(form, "Nova ordem", () => edit(), true);
     form.onsubmit = event => {
       event.preventDefault();
@@ -753,11 +753,20 @@ export function mountServiceOrders(view, { request, can, openId, openRecord, cre
     params.set("limite", 20);
     if (force) params.set("atualizar", "1");
     try {
-      const result = await readWithRetry((localOrders ? "arquivo/ordens" : servicePath) + "?" + params, feedback, seq);
+      let result;
+      try {
+        result = await readWithRetry((localOrders ? "arquivo/ordens" : servicePath) + "?" + params, feedback, seq);
+      } catch (error) {
+        if (localOrders || !alive(seq) || [401,403].includes(error.status)) throw error;
+        result = await request("arquivo/ordens?" + params);
+        if (!result.data?.length) throw error;
+        localOrders = true;
+        sourceButton.textContent = "Ver ordens atuais";
+      }
       if (!alive(seq)) return;
       if (!Array.isArray(result?.data)) throw Error("Não foi possível consultar a lista de ordens.");
       previousRows = result.data;
-      feedback.textContent = previousRows.length ? "Página " + page : "Nenhuma ordem encontrada.";
+      feedback.textContent = previousRows.length ? (localOrders ? "Histórico local · Página " : "Página ") + page : "Nenhuma ordem encontrada.";
       const list = element("div", undefined, view, "ge-os-quick-list");
       for (const row of previousRows) {
         if (!validId(row.id)) continue;
