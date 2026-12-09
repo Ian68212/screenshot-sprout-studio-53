@@ -90,6 +90,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
       const parent=level(module);
       const available=parent?parent!=="none":snapshot.herdados?.tarefas===true;
       const actions=groups[action];
+      if (!actions) return "—";
       const enabled=actions.filter(a=>{
         const value=level("tarefa."+a);
         return available && (parent==="admin" || (value?value!=="none":snapshot.taskDefaults?.[a]===true));
@@ -147,7 +148,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
       check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{focus=k;check.checked?selected.add(k):selected.delete(k);draw();};
       const select = node("select"); fill(select,Object.entries(choices)); select.value=level(k); select.disabled=locked(k);
       select.ariaLabel = "Nível de " + title(k); select.onchange=()=>{focus=k;set(k,select.value);draw();};
-      for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,...Object.keys(actionNames).map(action=>actionSwitch(k,action)),switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
+      for(const item of [check,button(title(k),()=>{focus=k;draw();},"module"),select,...["criar", "editar", "excluir"].map(action=>actionSwitch(k,action)),switchFor(k,level(k)==="admin","Administrar "+title(k),()=>{set(k,level(k)==="admin"?"colaborador":"admin");draw();})]){
         const cell=node("td");cell.append(item);row.append(cell);
       }
       return row;
