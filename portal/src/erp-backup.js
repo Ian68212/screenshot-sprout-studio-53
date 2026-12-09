@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { unzipSync } from "fflate";
 import { csvRows } from "./service-order-history.js";
 
@@ -18,9 +19,11 @@ const decode = bytes => new TextDecoder("utf-8", { fatal:true }).decode(bytes);
 
 export async function backupFiles() {
   const home = homedir();
+  const roots = [process.cwd(), fileURLToPath(import.meta.url)].map(p=>p.match(/^(.+?\/domains\/rodrinoxpro\.com\.br)(?:\/|$)/)?.[1]).filter(Boolean);
   const directories = process.env.RODRINOX_HISTORICO_DIR ? [process.env.RODRINOX_HISTORICO_DIR] : [
     path.join(home, "domains/rodrinoxpro.com.br/storage/historico-bling"),
     path.join(home, "storage/historico-bling"),
+    ...roots.map(root=>path.join(root,"storage/historico-bling")),
   ];
   const files = [];
   for (const dir of new Set(directories)) {

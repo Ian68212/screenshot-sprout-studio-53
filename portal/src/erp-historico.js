@@ -7,7 +7,7 @@ import { sections, backupFiles, readBackup } from "./erp-backup.js";
 import { ensureHistory, saveBackup, attachRecoveredPhotos, orderProgress } from "./erp-historico-db.js";
 
 const router = Router();
-const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next);
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 router.use((req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);

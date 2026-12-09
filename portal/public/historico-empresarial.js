@@ -3,7 +3,7 @@ const root="/colaborador/api/erp-historico";
 const add=(parent,tag,value)=>{const node=document.createElement(tag);if(value!=null)node.textContent=value;parent.append(node);return node;};
 let state,recordPage=1,orderPage=1;
 async function api(path,body) {
-  const response=await fetch(root+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const response=await fetch(root+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"X-Portal":"1","Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok){const error=Error(data.erro||(response.status===401?"Entre novamente no portal.":"A consulta falhou ("+response.status+")."));error.status=response.status;error.delay=Number(response.headers.get("Retry-After"))||2;throw error;}
   return data;
