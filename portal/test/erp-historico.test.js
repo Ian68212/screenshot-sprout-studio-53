@@ -19,6 +19,6 @@ test("recusa nota de produção ou XML com DTD antes de assinar",()=>{
 test("um protocolo de outra chave nunca confirma uma emissão ou provoca reenvio",async()=>{
   const raw='<retConsSitNFe xmlns="http://www.portalfiscal.inf.br/nfe"><cStat>100</cStat><protNFe><infProt><tpAmb>2</tpAmb><cStat>100</cStat><chNFe>outra</chNFe></infProt></protNFe></retConsSitNFe>';
   const ops=[];
-  await assert.rejects(sendTest('<NFe/>',"chave",null,null,async op=>{ops.push(op);return parseXml(raw).documentElement;}));
+  await assert.rejects(sendTest('<NFe/>',"chave",null,async op=>{ops.push(op);return parseXml(raw).documentElement;}));
   assert.deepEqual(ops,["consulta"]);
 });

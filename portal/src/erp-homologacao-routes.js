@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import multer from "multer";
 import { exampleDraft } from "./nfe-teste-rascunho.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
-import { parseXml, testInvoice, signInvoice, exchange, statusResult, statusXml, sendTest } from "./nfe-homologacao.js";
+import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
+import { parseXml, testInvoice, signInvoice, exchange, statusResult, statusXml, sendTest, transportError } from "./nfe-homologacao.js";
 
 const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:900000,fields:2,fieldSize:512,parts:5}})
   .fields([{name:"certificado",maxCount:1},{name:"nota",maxCount:1}]);
@@ -60,13 +61,24 @@ export function mountFiscalTests(router,wrap){
     const provided=req.files?.certificado?.[0]?.buffer;
     const pfx=provided||Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");
     const pass=provided?req.body?.senha:process.env.SEFAZ_PFX_PASSWORD;
+    let identity;
+    let stage="Leitura do A1";
+    let pediuAutorizacao=false;
+    const serviceCall=async (operation,xml)=>{
+      stage={status:"Consulta ao serviço",consulta:"Consulta do protocolo",autorizar:"Envio para autorização"}[operation];
+      if(operation==="autorizar") pediuAutorizacao=true;
+      try { return await exchange(operation,xml,identity); }
+      catch(error){ throw transportError(error); }
+    };
     try{
       if(!pfx.length || typeof pass!=="string" || !pass.length)return res.status(409).json({erro:"Selecione o A1 da empresa e informe a senha no portal."});
+      identity=abrirA1(pfx,pass);
       if(op==="status"){
-        const status=statusResult(await exchange("status",statusXml,pfx,pass));
-        if(status.uf!=="35")throw Error();
+        const status=statusResult(await serviceCall("status",statusXml));
+        if(status.uf!=="35")throw new ErroHomologacao("UF_DIVERGENTE","A resposta de homologação não identifica São Paulo.",502);
         return res.json({ambiente:"Homologação SP",...status});
       }
+      stage="Cadastro do emitente";
       const company=await issuer();
       if(!company)return res.status(409).json({erro:"Configure o CNPJ emitente no servidor ou importe o histórico fiscal da empresa."});
       let invoice,signed;
@@ -78,9 +90,11 @@ export function mountFiscalTests(router,wrap){
         }
         invoice=testInvoice(xml,company);
       }
-      catch(e){return res.status(422).json({erro:e.message});}
-      try{signed=signInvoice(invoice,pfx,pass);}
-      catch{return res.status(422).json({erro:"Não foi possível assinar e validar o XML. Confira o A1, a validade e a senha."});}
+      catch(e){if(!e.code)return res.status(422).json({erro:"Confira o XML selecionado. Ele deve pertencer ao emitente e ao ambiente de homologação de SP."});throw e;}
+      stage="Assinatura do XML";
+      try{signed=signInvoice(invoice,identity);}
+      catch{throw new ErroHomologacao("ASSINATURA","O A1 abriu, mas a assinatura do XML não passou na validação local.");}
+      stage="Registro da tentativa no portal";
       await prepareTable();
       const hash=createHash("sha256").update(invoice.xml).digest("hex");
       await blingServiceOrders.archiveFiscalLock(invoice.key,async()=>{
@@ -88,12 +102,24 @@ export function mountFiscalTests(router,wrap){
         if(previous?.origem && previous.origem!==hash)return res.status(409).json({erro:"Esta chave já pertence a outro XML de teste. Use a mesma versão ou uma chave nova."});
         if(previous?.protocolo)return res.json({chave:invoice.key,autorizada:true,protocolo:previous.protocolo,codigo:previous.codigo,mensagem:previous.motivo});
         if(!previous)await q("INSERT INTO rp_nfe_teste (chave,origem,assinada,autor) VALUES (?,?,?,?)",[invoice.key,hash,signed,req.usuario.id]);
-        const result=await sendTest(previous?.assinada||signed,invoice.key,pfx,pass);
+        const result=await sendTest(previous?.assinada||signed,invoice.key,identity,serviceCall);
+        stage="Gravação da resposta no portal";
         await q("UPDATE rp_nfe_teste SET autorizada=?,protocolo=?,codigo=?,motivo=? WHERE chave=?",[result.xml||null,result.protocolo||null,result.codigo,(result.mensagem||"").slice(0,250),invoice.key]);
         const {xml,...summary}=result;res.json({chave:invoice.key,...summary});
       },()=>res.status(409).json({erro:"Esta chave está sendo consultada em outra janela."}));
-    }catch{return res.status(502).json({erro:"O teste não foi confirmado. Confira o A1 e a conexão com a SEFAZ-SP. Uma nova tentativa com a mesma chave consulta o protocolo antes de reenviar."});}
-    finally{pfx.fill(0);if(req.body)delete req.body.senha;}
+    } catch(error) {
+      const ref=randomUUID().slice(0,8);
+      const known=error instanceof ErroHomologacao;
+      const code=known?error.codigo:"PORTAL";
+      console.warn("[fiscal-homologacao]",{ref,op,etapa:stage,codigo:code});
+      const detail=known?error.message:"O portal não conseguiu concluir esta etapa.";
+      const next=pediuAutorizacao || stage==="Gravação da resposta no portal" ? " Use o mesmo rascunho para consultar o protocolo antes de reenviar." : "";
+      return res.status(known?error.status:500).json({erro:stage+" — "+detail+next,codigo:code,referencia:ref});
+    } finally {
+      identity?.key.fill(0);
+      pfx.fill(0);
+      if(req.body)delete req.body.senha;
+    }
   }));
   router.get("/fiscal/testes",wrap(async(_req,res)=>{
     await prepareTable();

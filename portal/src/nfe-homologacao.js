@@ -1,6 +1,6 @@
 import https from "node:https";
 import { createHash, X509Certificate } from "node:crypto";
-import forge from "node-forge";
+import { ErroHomologacao } from "./nfe-a1.js";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { SignedXml } from "xml-crypto";
 
@@ -30,16 +30,9 @@ export function testInvoice(xml,company) {
   }
   return { key,xml:serialize(root) };
 }
-export function signInvoice(invoice,pfx,passphrase) {
-  const pkcs=forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(pfx.toString("binary")),false,passphrase);
-  const bags=type=>pkcs.getBags({bagType:type})[type]||[];
-  const keys=[...bags(forge.pki.oids.pkcs8ShroudedKeyBag),...bags(forge.pki.oids.keyBag)].filter(b=>b.key);
-  if(keys.length!==1)throw Error("Certificado inválido.");
-  const key=keys[0].key;
-  const cert=bags(forge.pki.oids.certBag).map(b=>b.cert).find(c=>c?.publicKey.n?.compareTo(key.n)===0);
-  if(!cert || new Date()<cert.validity.notBefore || new Date()>cert.validity.notAfter)throw Error("Certificado inválido ou fora da validade.");
-  const pem=forge.pki.certificateToPem(cert);
-  const sig=new SignedXml({privateKey:forge.pki.privateKeyToPem(key),publicCert:pem,signatureAlgorithm:ds+"rsa-sha1",canonicalizationAlgorithm:c14n});
+export function signInvoice(invoice, identity) {
+  const pem = identity.leaf;
+  const sig=new SignedXml({privateKey:identity.key,publicCert:pem,signatureAlgorithm:ds+"rsa-sha1",canonicalizationAlgorithm:c14n});
   sig.addReference({xpath:"/*[local-name()='NFe']/*[local-name()='infNFe']",transforms:[ds+"enveloped-signature",c14n],digestAlgorithm:ds+"sha1"});
   sig.computeSignature(invoice.xml,{location:{reference:"/*[local-name()='NFe']/*[local-name()='infNFe']",action:"after"}});
   const result=sig.getSignedXml(), doc=parseXml(result),signature=doc.getElementsByTagNameNS(ds,"Signature")[0];
@@ -53,38 +46,65 @@ const services={
   autorizar:["NFeAutorizacao4","nfeAutorizacaoLote","retEnviNFe"],
   status:["NFeStatusServico4","nfeStatusServicoNF","retConsStatServ"],
 };
-export async function exchange(op,xml,pfx,passphrase) {
+export function transportError(error) {
+  if (error instanceof ErroHomologacao) return error;
+  const code = error?.code;
+  const reasons = {
+    ENOTFOUND: "A hospedagem não conseguiu localizar o endereço da SEFAZ-SP.",
+    EAI_AGAIN: "A consulta DNS ao endereço da SEFAZ-SP falhou temporariamente.",
+    ECONNRESET: "A conexão com a SEFAZ-SP foi interrompida.",
+    ECONNREFUSED: "O serviço da SEFAZ-SP recusou a conexão.",
+    ENETUNREACH: "A hospedagem está sem rota de rede até a SEFAZ-SP.",
+    UNABLE_TO_VERIFY_LEAF_SIGNATURE: "A hospedagem não conseguiu validar a cadeia do certificado do servidor da SEFAZ-SP.",
+    UNABLE_TO_GET_ISSUER_CERT_LOCALLY: "A hospedagem não reconheceu a autoridade do certificado do servidor da SEFAZ-SP.",
+    CERT_HAS_EXPIRED: "A conexão falhou na verificação de validade do certificado apresentado pelo servidor da SEFAZ-SP.",
+    ERR_TLS_CERT_ALTNAME_INVALID: "O certificado do servidor não corresponde ao endereço da SEFAZ-SP.",
+    ERR_SSL_TLSV1_ALERT_UNKNOWN_CA: "O serviço remoto não reconheceu a autoridade certificadora do A1 apresentado.",
+    ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE: "O serviço remoto recusou o certificado apresentado.",
+    ABORT_ERR: "A SEFAZ-SP não respondeu dentro do prazo da consulta.",
+    ETIMEDOUT: "A conexão com a SEFAZ-SP excedeu o tempo de espera.",
+  };
+  return new ErroHomologacao(Object.hasOwn(reasons,code) ? code : "TRANSPORTE", reasons[code] || "A conexão segura entre a hospedagem e a SEFAZ-SP não foi concluída.", 502);
+}
+export async function exchange(op,xml,identity) {
   const [service,method,expected]=services[op];
   const ns=nfe+"/wsdl/"+service;
   const soap='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDadosMsg xmlns="'+ns+'">'+xml+'</nfeDadosMsg></soap:Body></soap:Envelope>';
   const received=await new Promise((resolve,reject)=>{
     const url="https://homologacao.nfe.fazenda.sp.gov.br/ws/"+service.toLowerCase()+".asmx";
-    const req=https.request(url,{method:"POST",pfx,passphrase,signal:AbortSignal.timeout(20000),
+    const req=https.request(url,{method:"POST",key:identity.key,cert:identity.cert,agent:false,signal:AbortSignal.timeout(20000),
       headers:{"Content-Type":'application/soap+xml; charset=utf-8; action="'+ns+'/'+method+'"'}},res=>{
-      if(res.statusCode!==200){res.resume();reject(Error());return;}
+      if(res.statusCode!==200){
+        res.resume();
+        const hint = res.statusCode===403 ? " A autorização de acesso ao web service foi recusada." : "";
+        reject(new ErroHomologacao("HTTP_"+res.statusCode,"O serviço de homologação respondeu HTTP "+res.statusCode+"."+hint,502));
+        return;
+      }
       const chunks=[];let bytes=0;res.on("data",chunk=>{bytes+=chunk.length;if(bytes>900000)res.destroy(Error());else chunks.push(chunk);});
       res.on("error",reject).on("end",()=>resolve(Buffer.concat(chunks).toString("utf8")));
     });req.on("error",reject);req.end(soap);
   });
-  const response=parseXml(received).getElementsByTagNameNS(nfe,expected);
-  if(response.length!==1 || field(response[0],"tpAmb")!=="2" || !/^\d{3}$/.test(field(response[0],"cStat")||""))throw Error("Resposta de homologação inválida.");
+  let response;
+  try { response=parseXml(received).getElementsByTagNameNS(nfe,expected); } catch { /* classified below */ }
+  if(response?.length!==1 || field(response[0],"tpAmb")!=="2" || !/^\d{3}$/.test(field(response[0],"cStat")||""))
+    throw new ErroHomologacao("RESPOSTA_INVALIDA","O retorno recebido não é uma resposta válida de homologação da SEFAZ-SP.",502);
   return response[0];
 }
 export const statusXml='<consStatServ xmlns="'+nfe+'" versao="4.00"><tpAmb>2</tpAmb><cUF>35</cUF><xServ>STATUS</xServ></consStatServ>';
-export async function sendTest(signed,key,pfx,passphrase,call=exchange) {
+export async function sendTest(signed,key,identity,call=exchange) {
   const query='<consSitNFe xmlns="'+nfe+'" versao="4.00"><tpAmb>2</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+key+'</chNFe></consSitNFe>';
-  let received=await call("consulta",query,pfx,passphrase);
+  let received=await call("consulta",query,identity);
   if(field(received,"cStat")==="217") {
     const lot=BigInt("0x"+createHash("sha256").update(signed).digest("hex").slice(0,12)).toString();
     const xml='<enviNFe xmlns="'+nfe+'" versao="4.00"><idLote>'+lot+'</idLote><indSinc>1</indSinc>'+signed+'</enviNFe>';
-    received=await call("autorizar",xml,pfx,passphrase);
+    received=await call("autorizar",xml,identity);
   }
   const protocol=only(received,"protNFe"), info=only(protocol,"infProt");
   const code=field(info||received,"cStat"),motivo=field(info||received,"xMotivo");
   if(!info || !["100","150"].includes(code))return {codigo:code,mensagem:motivo,autorizada:false};
   const digest=parseXml(signed).getElementsByTagNameNS(ds,"DigestValue")[0]?.textContent;
   if(field(info,"tpAmb")!=="2" || field(info,"chNFe")!==key || !/^\d{15}$/.test(field(info,"nProt")||"") || !digest ||
-    field(info,"digVal")!==digest || !["100","150","104"].includes(field(received,"cStat"))) throw Error("Protocolo divergente.");
+    field(info,"digVal")!==digest || !["100","150","104"].includes(field(received,"cStat"))) throw new ErroHomologacao("PROTOCOLO_DIVERGENTE","O protocolo retornado não corresponde à chave e à assinatura deste XML. A autorização não pôde ser confirmada.",502);
   return {codigo:code,mensagem:motivo,autorizada:true,protocolo:field(info,"nProt"),
     xml:'<nfeProc xmlns="'+nfe+'" versao="4.00">'+signed+serialize(protocol)+'</nfeProc>'};
 }

@@ -88,18 +88,28 @@ action("draft","draftInfo",async()=>{
 });
 async function fiscal(op){
   const cert=el("a1").files[0],note=el("invoiceFile").files[0],body=new FormData();
-  if(!state.certificado && (!cert||!el("a1pass").value))throw Error("Selecione o A1 da empresa e digite a senha neste portal.");
+  if(!state)throw Error("Atualize a página e confira se a sessão do portal está ativa.");
+  if(!cert && !state.certificado)throw Error("Selecione o arquivo do certificado A1 da empresa.");
+  if(cert && !el("a1pass").value){el("a1pass").focus();throw Error("Digite a senha do A1 para esta tentativa.");}
   if(cert){body.append("certificado",cert);body.append("senha",el("a1pass").value);}
   if(op==="autorizar"){
     if(note)body.append("nota",note);else if(draftId)body.append("rascunho",String(draftId));else throw Error("Gere a NF-e de teste ou selecione um XML de homologação.");
   }
   el("fiscal").textContent="Consultando a SEFAZ-SP em homologação…";
+  const other=el(op==="status"?"authorize":"test");
+  other.disabled=true;
   let r;
-  try{const response=await fetch(root+"/fiscal/testar/"+op,{method:"POST",headers:{"X-Portal":"1"},body});
-    r=await response.json();if(!response.ok)throw Error(r.erro||"Teste sem confirmação.");
-  }finally{el("a1pass").value="";}
+  try{
+    const response=await fetch(root+"/fiscal/testar/"+op,{method:"POST",headers:{"X-Portal":"1"},body});
+    r=await response.json().catch(()=>({}));
+    if(response.status===401)throw Error("A sessão do portal expirou. Entre novamente para continuar.");
+    if(!response.ok)throw Error((r.erro||"A hospedagem respondeu HTTP "+response.status+".")+(r.referencia?" Referência "+r.referencia+".":""));
+  } finally {el("a1pass").value="";other.disabled=false;}
   el("fiscal").textContent="Homologação · "+r.codigo+" · "+r.mensagem+(r.protocolo?" · Protocolo "+r.protocolo:"");
-  await protocols();
+  if(op==="status" && r.codigo==="107"){
+    el("fiscal").textContent+=cert?" Digite novamente a senha do A1 e clique em Autorizar NF-e de teste.":" Clique em Autorizar NF-e de teste para continuar.";
+  }
+  if(op==="autorizar")await protocols().catch(()=>{el("fiscal").append(" Atualize a página para consultar o histórico.");});
 }
 async function protocols(){
   const rows=await api("/fiscal/testes");const p=el("protocols");p.replaceChildren();

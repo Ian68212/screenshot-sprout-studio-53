@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Histórico da empresa · Rodrinox Pro</title>
-<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=4"></script></head>
+<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=5"></script></head>
 <body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Histórico da empresa</h1></div></header><main>
 <section><h2>Backup privado</h2><form id="import"><label>Arquivo disponível <select id="file" required></select></label><button>Importar backup</button></form><p id="notice" role="status"></p></section>
 <section><h2>Consultar registros</h2><form id="browse"><label>Importação <select id="batch"></select></label><label>Categoria <select id="section"></select></label><label>Pesquisar <input id="term" type="search"></label><button>Buscar</button></form><p id="totals"></p><div class="scroll" id="records"></div><nav id="pages"></nav></section>
@@ -8,7 +8,7 @@
 <section id="homologacao"><h2>Homologação de NF-e em São Paulo</h2><p id="certificate"></p><p>Gere um exemplo de venda interna com a Rodrinox como destinatária de teste, ou escolha seu próprio XML de homologação.</p>
 <button id="draft">Gerar NF-e de teste</button><label>Rascunho para homologação <select id="draftSelect"></select></label><p id="draftInfo" role="status"></p>
 <label>XML de teste próprio (opcional) <input id="invoiceFile" type="file" accept=".xml"></label>
-<p>Se o A1 estiver no seu computador, selecione o arquivo e digite a senha aqui. O portal usa o certificado apenas durante o teste.</p>
+<p>Se o A1 estiver no seu computador, selecione o arquivo e digite a senha aqui. O portal usa o certificado durante o teste e limpa o campo de senha após cada tentativa.</p>
 <label>Certificado A1 <input id="a1" type="file" accept=".pfx,.p12"></label>
 <label>Senha do A1 <input id="a1pass" type="password" autocomplete="off"></label>
 <nav><button id="test">Testar certificado na SEFAZ-SP</button><button id="authorize">Autorizar NF-e de teste</button></nav>
