@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { mountLocal } from "./erp-local.js";
+import { mountProducao } from "./erp-producao-routes.js";
 import { mountFiscalTests } from "./erp-homologacao-routes.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
@@ -12,7 +14,7 @@ router.use((req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
   if (req.usuario.perfil!=="admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
-  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/testar\/(status|autorizar)$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
+  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar)|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar)))$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
   return next();
 },wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
 
@@ -115,5 +117,7 @@ router.get("/ordens/:id",wrap(async(req,res)=>{
   res.json({ficha:JSON.parse(row.ficha||row.lista),anexos,completa:!!row.ficha});
 }));
 
+mountLocal(router,wrap);
+mountProducao(router,wrap);
 mountFiscalTests(router,wrap);
 export default router;

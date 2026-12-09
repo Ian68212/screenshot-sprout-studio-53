@@ -1,0 +1,162 @@
+import { randomUUID } from "node:crypto";
+import { q, transaction, auditar } from "./db.js";
+import { ensureHistory } from "./erp-historico-db.js";
+import { sections } from "./erp-backup.js";
+import { prepararBaixa } from "./erp-baixas.js";
+import { parseXml } from "./nfe-homologacao.js";
+
+const modulos = Object.keys(sections).filter(m => !["nfe", "guiasPagamento"].includes(m));
+const tabelaBase = `CREATE TABLE IF NOT EXISTS rp_erp_base (
+  id TINYINT PRIMARY KEY, lote CHAR(64) CHARACTER SET ascii NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB`;
+const tabelaDados = `CREATE TABLE IF NOT EXISTS rp_erp_registro (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, modulo VARCHAR(32) NOT NULL, linha_origem INT UNSIGNED,
+  dados LONGTEXT NOT NULL, versao INT UNSIGNED NOT NULL DEFAULT 1, operacao CHAR(36) CHARACTER SET ascii,
+  UNIQUE KEY origem(modulo,linha_origem), UNIQUE KEY operacao(operacao), KEY busca(modulo,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
+let preparando;
+export async function baseLocal() {
+  if (!preparando) preparando = iniciar().catch(error => { preparando = undefined; throw error; });
+  const base = await preparando;
+  if (!base) preparando = undefined;
+  return base;
+}
+async function iniciar() {
+  await ensureHistory();
+  await q(tabelaBase);
+  await q(tabelaDados);
+  return transaction(async run => {
+    const lotes = await run("SELECT hash,resumo FROM rp_hist_lote ORDER BY criado_em DESC,hash");
+    const completo = lotes.find(l => modulos.every(m => Array.isArray(JSON.parse(l.resumo)[m]?.colunas)));
+    if (!completo) return null;
+    const novo = await run("INSERT IGNORE INTO rp_erp_base (id,lote) VALUES (1,?)", [completo.hash]);
+    const [base] = await run("SELECT lote FROM rp_erp_base WHERE id=1 FOR UPDATE");
+    const resumo = JSON.parse(lotes.find(l => l.hash === base.lote).resumo);
+    if (novo.affectedRows) {
+      const r = await run("INSERT INTO rp_erp_registro (modulo,linha_origem,dados) SELECT modulo,linha,dados FROM rp_hist_linha WHERE lote=?", [base.lote]);
+      const esperado = modulos.reduce((n,m) => n + resumo[m].quantidade, 0);
+      if (r.affectedRows !== esperado) throw Error("CONTAGEM_DIVERGENTE");
+    }
+    return { lote:base.lote, resumo };
+  });
+}
+export async function testeBaseLocal() {
+  const base = await baseLocal();
+  if (!base) return null;
+  const grupos = await q(`SELECT h.modulo,COUNT(*) origem,COUNT(r.id) vinculados,
+    SUM(CASE WHEN r.versao=1 AND BINARY r.dados<>BINARY h.dados THEN 1 ELSE 0 END) divergentes
+    FROM rp_hist_linha h LEFT JOIN rp_erp_registro r ON r.modulo=h.modulo AND r.linha_origem=h.linha
+    WHERE h.lote=? GROUP BY h.modulo`, [base.lote]);
+  const categorias = modulos.map(modulo => {
+    const g = grupos.find(row => row.modulo === modulo);
+    return { modulo, nome:sections[modulo], esperado:base.resumo[modulo].quantidade,
+      origem:Number(g?.origem || 0), vinculados:Number(g?.vinculados || 0), divergentes:Number(g?.divergentes || 0) };
+  });
+  const [docs] = await q("SELECT COUNT(*) total, COUNT(CASE WHEN SHA2(arquivo,256)<>hash THEN 1 END) divergentes FROM rp_hist_documento WHERE lote=?", [base.lote]);
+  const esperados = ["nfe","guiasPagamento"].reduce((n,m) => n + (base.resumo[m]?.quantidade || 0), 0);
+  const sonda = randomUUID();
+  const rollback = Error("TESTE_LOCAL");
+  try {
+    await transaction(async run => {
+      await run("INSERT INTO rp_erp_registro (modulo,dados,operacao) VALUES ('__teste','[]',?)", [sonda]);
+      const [linha] = await run("SELECT operacao FROM rp_erp_registro WHERE operacao=?", [sonda]);
+      if (linha?.operacao !== sonda) throw Error("LEITURA_DIVERGENTE");
+      throw rollback;
+    });
+  } catch (err) { if (err !== rollback) throw err; }
+  const [pendente] = await q("SELECT id FROM rp_erp_registro WHERE operacao=?", [sonda]);
+  const ok = !pendente && Number(docs.total) === esperados && !Number(docs.divergentes) &&
+    categorias.every(g => g.esperado === g.origem && g.origem === g.vinculados && !g.divergentes);
+  let homologacao = null;
+  try {
+    const [h] = await q("SELECT chave,protocolo,autorizada FROM rp_nfe_teste WHERE protocolo IS NOT NULL ORDER BY criado_em DESC LIMIT 1");
+    if (h) {
+      const ns = "http://www.portalfiscal.inf.br/nfe", doc = parseXml(h.autorizada);
+      const info = doc.getElementsByTagNameNS(ns, "infProt")[0];
+      const value = k => info?.getElementsByTagNameNS(ns,k)[0]?.textContent;
+      const digest = doc.getElementsByTagNameNS("http://www.w3.org/2000/09/xmldsig#", "DigestValue")[0]?.textContent;
+      if (value("tpAmb") === "2" && ["100","150"].includes(value("cStat")) && h.chave === value("chNFe") &&
+          h.protocolo === value("nProt") && digest && digest === value("digVal")) homologacao = h.protocolo;
+    }
+  } catch (error) { if (error.code !== "ER_NO_SUCH_TABLE") throw error; }
+  return {ok, categorias, documentos:Number(docs.total), arquivosDivergentes:Number(docs.divergentes),
+    escritaRevertida:!pendente, homologacao};
+}
+
+export function mountLocal(router, wrap) {
+  const raiz = "/local";
+  router.get(raiz, wrap(async (_req,res) => {
+    const base = await baseLocal();
+    if (!base) return res.status(409).json({erro:"Importe um backup completo para iniciar a base operacional."});
+    res.json({ categorias:modulos.map(m => ({id:m,nome:sections[m],colunas:base.resumo[m].colunas})) });
+  }));
+  router.post(raiz+"/conferir",wrap(async (_req,res) => {
+    const teste=await testeBaseLocal();
+    if (!teste) return res.status(409).json({erro:"Aguardando a importação do backup."});
+    res.json(teste);
+  }));
+  router.get(raiz+"/registros/:modulo",wrap(async(req,res) => {
+    const m=req.params.modulo, page=Number(req.query.pagina||1);
+    if (!modulos.includes(m) || !Number.isSafeInteger(page) || page<1 || page>100000) return res.sendStatus(400);
+    if (!await baseLocal()) return res.status(409).json({erro:"Base local ainda indisponível."});
+    const busca=String(req.query.busca||"").trim().slice(0,180);
+    const dados=await q("SELECT id,dados,versao FROM rp_erp_registro WHERE modulo=? AND LOCATE(?,dados)>0 ORDER BY id LIMIT 31 OFFSET "+((page-1)*30),[m,busca]);
+    res.json({mais:dados.length>30, registros:dados.slice(0,30).map(r=>({...r,dados:JSON.parse(r.dados)}))});
+  }));
+  router.post(raiz+"/baixas/:modulo",wrap(async(req,res)=>{
+    const m=req.params.modulo, {id,versao,operacao,valor,data,conta}=req.body || {};
+    if(!["contas_pagar","contas_receber"].includes(m)||!Number.isSafeInteger(id)||!Number.isSafeInteger(versao)||!/^[0-9a-f-]{36}$/.test(operacao||""))return res.sendStatus(400);
+    const base=await baseLocal();
+    if(!base)return res.sendStatus(409);
+    const result=await transaction(async run=>{
+      const [r]=await run("SELECT dados,versao FROM rp_erp_registro WHERE id=? AND modulo=? FOR UPDATE",[id,m]);
+      if(!r||r.versao!==versao)return false;
+      const baixa=prepararBaixa(m,base.resumo[m].colunas,JSON.parse(r.dados),valor,data,conta,base.resumo.caixa_bancos.colunas);
+      if(!baixa)return false;
+      await run("INSERT INTO rp_erp_registro (modulo,dados,operacao) VALUES ('caixa_bancos',?,?)",[JSON.stringify(baixa.caixa),operacao]);
+      await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(baixa.dados),id]);
+      await auditar(req.usuario.id,"erp_local_baixa",m+"/"+id,req.ip,run);
+      return true;
+    });
+    if(!result)return res.status(409).json({erro:"Confira o saldo, o valor e a data. Se já tentou baixar, atualize o registro."});
+    res.json({id});
+  }));
+  router.post(raiz+"/registros/:modulo",wrap(async(req,res) => {
+    const m=req.params.modulo, base=await baseLocal(), {id,versao,dados,operacao}=req.body || {};
+    if (!base || !modulos.includes(m)) return res.sendStatus(400);
+    const cols=base.resumo[m].colunas;
+    if (!Array.isArray(dados) || dados.length!==cols.length || dados.some(x=>typeof x!=="string" || x.length>32000) ||
+        !dados.some(x=>x.trim()) || !/^[0-9a-f-]{36}$/.test(operacao||"") ||
+        (id!=null && (!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(versao)||versao<1))) return res.status(422).json({erro:"Confira os campos do registro."});
+    const json=JSON.stringify(dados);
+    const saved=await transaction(async run=>{
+      if (id!=null) {
+        const [old]=await run("SELECT dados,operacao FROM rp_erp_registro WHERE modulo=? AND id=? AND versao=? FOR UPDATE",[m,id,versao]);
+        if(!old)return null;
+        const antes=JSON.parse(old.dados);
+        if(["contas_pagar","contas_receber"].includes(m)){
+          const protegidas=["Valor pago","Valor recebido","Data liquidação","Situação"];
+          if(antes[cols.indexOf("Situação")]!=="aberto")protegidas.push("Valor documento","Conta financeira","Cliente","Fornecedor");
+          if(cols.some((col,i)=>protegidas.includes(col)&&dados[i]!==antes[i]))return null;
+        }
+        if(m==="caixa_bancos"&&old.operacao)return null;
+        const result=await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE modulo=? AND id=? AND versao=?",[json,m,id,versao]);
+        if (!result.affectedRows) return null;
+        await auditar(req.usuario.id,"erp_local_editar",m+"/"+id,req.ip,run);
+        return id;
+      }
+      if(["contas_pagar","contas_receber"].includes(m)){
+        const liquidado=m==="contas_pagar"?"Valor pago":"Valor recebido";
+        if(dados[cols.indexOf("Situação")]!=="aberto" || !["","0","0,00"].includes(dados[cols.indexOf(liquidado)]) || dados[cols.indexOf("Data liquidação")])return null;
+      }
+      const r=await run("INSERT INTO rp_erp_registro (modulo,dados,operacao) VALUES (?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",[m,json,operacao]);
+      const [item]=await run("SELECT modulo,dados FROM rp_erp_registro WHERE id=?",[r.insertId]);
+      if(item.modulo!==m||item.dados!==json)return null;
+      if(r.affectedRows===1)await auditar(req.usuario.id,"erp_local_criar",m+"/"+r.insertId,req.ip,run);
+      return r.insertId;
+    });
+    if (!saved) return res.status(409).json({erro:"O registro mudou. Atualize a consulta antes de salvar."});
+    res.json({id:saved});
+  }));
+}

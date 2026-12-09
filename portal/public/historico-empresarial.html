@@ -1,7 +1,13 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Histórico da empresa · Rodrinox Pro</title>
-<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=5"></script></head>
-<body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Histórico da empresa</h1></div></header><main>
+<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js?v=5"></script><script type="module" src="./erp-local.js?v=1"></script></head>
+<body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Gestão Rodrinox</h1><nav><a href="#erp-local">Base operacional</a> · <a href="#homologacao">NF-e de teste</a> · <a href="#nfe-producao">NF-e em produção</a></nav></div></header><main>
+<section id="erp-local"><h2>Base operacional da Rodrinox</h2>
+<form id="localSearch"><label>Categoria <select id="localCat"></select></label><label>Pesquisar <input id="localTerm" type="search"></label><button>Buscar</button></form>
+<nav><button id="localNovo" type="button">Novo registro</button><button id="localTestar" type="button">Testar banco de dados</button></nav>
+<p id="localStatus" role="status"></p><div id="localTeste"></div><div class="scroll" id="localRows"></div><nav id="localPages"></nav>
+<dialog id="localDialog"><form id="localEditor"><h3 id="localTitle"></h3><div class="erp-campos" id="localFields"></div><p id="localErro" role="status"></p><nav><button>Salvar registro</button><button id="localFechar" type="button">Fechar</button></nav></form></dialog>
+<dialog id="baixaDialog"><form id="baixaForm"><h3>Registrar baixa na Rodrinox</h3><p id="baixaTitulo"></p><label>Valor da baixa (R$) <input name="valor" inputmode="decimal" required></label><label>Data da baixa <input name="data" type="date" required></label><label>Conta financeira <input name="conta" required maxlength="120"></label><p id="baixaErro" role="status"></p><nav><button>Registrar baixa e lançamento em caixa</button><button type="button" id="baixaFechar">Fechar</button></nav></form></dialog></section>
 <section><h2>Backup privado</h2><form id="import"><label>Arquivo disponível <select id="file" required></select></label><button>Importar backup</button></form><p id="notice" role="status"></p></section>
 <section><h2>Consultar registros</h2><form id="browse"><label>Importação <select id="batch"></select></label><label>Categoria <select id="section"></select></label><label>Pesquisar <input id="term" type="search"></label><button>Buscar</button></form><p id="totals"></p><div class="scroll" id="records"></div><nav id="pages"></nav></section>
 <section><h2>Ordens de serviço e fotos</h2><p id="progress"></p><p id="missingOrders"></p><button id="orders">Importar ordens e recuperar fotos</button><form id="orderSearch"><label>Número da OS <input id="number" inputmode="numeric" pattern="[0-9]*"></label><button>Consultar ordens locais</button></form><div id="orderResults"></div><nav id="orderPages"></nav><div id="detail"></div></section>
@@ -13,4 +19,22 @@
 <label>Senha do A1 <input id="a1pass" type="password" autocomplete="off"></label>
 <nav><button id="test">Testar certificado na SEFAZ-SP</button><button id="authorize">Autorizar NF-e de teste</button></nav>
 <div id="protocols"></div><p role="status" id="fiscal"></p></section>
-</main></body></html>
+<section id="nfe-producao"><h2>NF-e de produção · São Paulo</h2>
+<p id="prodSeries"></p><p>Confira a última numeração utilizada em todos os emissores antes de preparar a primeira nota no portal.</p>
+<details><summary>Preparar nova venda a partir de uma NF-e anterior</summary>
+<p>Use para repetir destinatário, itens, quantidades, preços e tributos de uma venda. Confira se esses dados continuam válidos para a nova operação.</p>
+<form id="prodModelo"><label>Série da nota anterior <input name="serieOrigem" type="number" min="0" max="889" required></label>
+<label>Número anterior <input name="numeroOrigem" type="number" min="1" max="999999999" required></label>
+<label>Série da nova NF-e <input name="serie" type="number" min="0" max="889" required></label>
+<label>Novo número <input name="numero" type="number" min="1" max="999999999" required></label>
+<label>Frete <select name="frete" required><option value="">Escolher</option><option value="9">Sem ocorrência de transporte</option><option value="0">Por conta do remetente</option><option value="1">Por conta do destinatário</option><option value="2">Por conta de terceiros</option><option value="3">Transporte próprio do remetente</option><option value="4">Transporte próprio do destinatário</option></select></label>
+<label>Pagamento <select name="pagamento" required><option value="">Escolher</option><option value="01">Dinheiro</option><option value="15">Boleto</option><option value="16">Depósito</option><option value="17">PIX dinâmico</option><option value="18">Transferência bancária</option><option value="90">Sem pagamento</option></select></label>
+<label>Informações complementares da nova venda <input name="complemento" maxlength="5000"></label><button>Preparar XML para revisão</button></form></details>
+<label>Ou carregar XML da operação (modelo 55, sem assinatura) <input id="prodFile" type="file" accept=".xml"></label>
+<details id="prodEdicao"><summary>Conferir ou editar o XML da nova operação</summary><label>XML da NF-e <textarea id="prodConteudo" rows="12" spellcheck="false"></textarea></label></details>
+<button id="prodPreparar" type="button">Salvar rascunho de produção</button><p id="prodStatus" role="status"></p>
+<div id="prodNotas"></div><div id="prodRevisao" hidden><h3>Revisão da nota</h3><p id="prodDados"></p><ul id="prodItens"></ul><a id="prodXml">Baixar XML</a></div>
+<label>Certificado A1 <input id="prodA1" type="file" accept=".pfx,.p12"></label>
+<label>Senha do A1 <input id="prodSenha" type="password" autocomplete="off"></label>
+<nav><button id="prodSaude" type="button">Testar conexão de produção</button><button id="prodConsultar" type="button" disabled>Consultar protocolo</button><button id="prodEnviar" type="button" disabled>Autorizar NF-e em produção</button></nav>
+<p id="prodRetorno" role="status"></p></section></main></body></html>

@@ -20,6 +20,7 @@ import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
 import { tasksRouter } from "./tasks-official.js";
 import { taskAttachmentsRouter } from "./task-attachments.js";
+import { testeBaseLocal } from "./erp-local.js";
 import historicoEmpresarial from "./erp-historico.js";
 import { blingRouter, stockCompanyId } from "./bling-oauth.js";
 import { googleDriveRouter } from "./google-drive-oauth.js";
@@ -1417,6 +1418,14 @@ app.get(`${BASE}/health`, (_req, res) => {
 });
 
 app.use(BASE, r);
+if (process.env.DB_NAME && process.env.DB_USER) {
+  setImmediate(() => testeBaseLocal().then(t => {
+    if (t) console.info("[erp-local] Conferência inicial", JSON.stringify({
+      ok:t.ok, linhas:t.categorias.reduce((n,m)=>n+m.vinculados,0), documentos:t.documentos,
+      escritaRevertida:t.escritaRevertida, homologacaoConferida:!!t.homologacao
+    }));
+  }).catch(e => console.warn("[erp-local] Conferência pendente", e.code || e.name)));
+}
 iniciarPedidosWorker();
 iniciarSincronizacao(chamarDigiSac);
 export default app;

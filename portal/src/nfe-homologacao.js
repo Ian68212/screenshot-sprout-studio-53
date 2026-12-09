@@ -67,18 +67,21 @@ export function transportError(error) {
   };
   return new ErroHomologacao(Object.hasOwn(reasons,code) ? code : "TRANSPORTE", reasons[code] || "A conexão segura entre a hospedagem e a SEFAZ-SP não foi concluída.", 502);
 }
-export async function exchange(op,xml,identity) {
+export const exchange = (op, xml, identity) => exchangeSP("2", op, xml, identity);
+export const exchangeProduction = (op, xml, identity) => exchangeSP("1", op, xml, identity);
+async function exchangeSP(ambiente, op, xml, identity) {
+  const host = ambiente === "1" ? "nfe.fazenda.sp.gov.br" : hostHomologacaoSP;
   const [service,method,expected]=services[op];
   const ns=nfe+"/wsdl/"+service;
   const soap='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDadosMsg xmlns="'+ns+'">'+xml+'</nfeDadosMsg></soap:Body></soap:Envelope>';
   const received=await new Promise((resolve,reject)=>{
-    const url=`https://${hostHomologacaoSP}/ws/${service.toLowerCase()}.asmx`;
+    const url=`https://${host}/ws/${service.toLowerCase()}.asmx`;
     const req=https.request(url,{...tlsHomologacaoSP,method:"POST",key:identity.key,cert:identity.cert,agent:false,signal:AbortSignal.timeout(20000),
       headers:{"Content-Type":'application/soap+xml; charset=utf-8; action="'+ns+'/'+method+'"'}},res=>{
       if(res.statusCode!==200){
         res.resume();
         const hint = res.statusCode===403 ? " A autorização de acesso ao web service foi recusada." : "";
-        reject(new ErroHomologacao("HTTP_"+res.statusCode,"O serviço de homologação respondeu HTTP "+res.statusCode+"."+hint,502));
+        reject(new ErroHomologacao("HTTP_"+res.statusCode, "A SEFAZ-SP respondeu HTTP "+res.statusCode+"."+hint,502));
         return;
       }
       const chunks=[];let bytes=0;res.on("data",chunk=>{bytes+=chunk.length;if(bytes>900000)res.destroy(Error());else chunks.push(chunk);});
@@ -87,24 +90,29 @@ export async function exchange(op,xml,identity) {
   });
   let response;
   try { response=parseXml(received).getElementsByTagNameNS(nfe,expected); } catch { /* classified below */ }
-  if(response?.length!==1 || field(response[0],"tpAmb")!=="2" || !/^\d{3}$/.test(field(response[0],"cStat")||""))
-    throw new ErroHomologacao("RESPOSTA_INVALIDA","O retorno recebido não é uma resposta válida de homologação da SEFAZ-SP.",502);
+  if(response?.length!==1 || field(response[0],"tpAmb")!==ambiente || !/^\d{3}$/.test(field(response[0],"cStat")||""))
+    throw new ErroHomologacao("RESPOSTA_INVALIDA","O retorno recebido não é uma resposta válida da SEFAZ-SP para o ambiente solicitado.",502);
   return response[0];
 }
 export const statusXml='<consStatServ xmlns="'+nfe+'" versao="4.00"><tpAmb>2</tpAmb><cUF>35</cUF><xServ>STATUS</xServ></consStatServ>';
-export async function sendTest(signed,key,identity,call=exchange) {
-  const query='<consSitNFe xmlns="'+nfe+'" versao="4.00"><tpAmb>2</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+key+'</chNFe></consSitNFe>';
+export const sendTest = (signed, key, identity, call = exchange) =>
+  consultarEAutorizar(signed, key, identity, "2", true, call);
+export const processProduction = (signed, key, identity, transmitir, call = exchangeProduction) =>
+  consultarEAutorizar(signed, key, identity, "1", transmitir, call);
+async function consultarEAutorizar(signed,key,identity,ambiente,transmitir,call) {
+  const query='<consSitNFe xmlns="'+nfe+'" versao="4.00"><tpAmb>'+ambiente+'</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+key+'</chNFe></consSitNFe>';
   let received=await call("consulta",query,identity);
-  if(field(received,"cStat")==="217") {
+  if(transmitir && field(received,"cStat")==="217") {
     const lot=BigInt("0x"+createHash("sha256").update(signed).digest("hex").slice(0,12)).toString();
     const xml='<enviNFe xmlns="'+nfe+'" versao="4.00"><idLote>'+lot+'</idLote><indSinc>1</indSinc>'+signed+'</enviNFe>';
     received=await call("autorizar",xml,identity);
   }
   const protocol=only(received,"protNFe"), info=only(protocol,"infProt");
   const code=field(info||received,"cStat"),motivo=field(info||received,"xMotivo");
+  if(!info && ["100","150"].includes(code))throw new ErroHomologacao("PROTOCOLO_AUSENTE","A SEFAZ informou autorização sem retornar o protocolo.",502);
   if(!info || !["100","150"].includes(code))return {codigo:code,mensagem:motivo,autorizada:false};
   const digest=parseXml(signed).getElementsByTagNameNS(ds,"DigestValue")[0]?.textContent;
-  if(field(info,"tpAmb")!=="2" || field(info,"chNFe")!==key || !/^\d{15}$/.test(field(info,"nProt")||"") || !digest ||
+  if(field(info,"tpAmb")!==ambiente || field(info,"chNFe")!==key || !/^\d{15}$/.test(field(info,"nProt")||"") || !digest ||
     field(info,"digVal")!==digest || !["100","150","104"].includes(field(received,"cStat"))) throw new ErroHomologacao("PROTOCOLO_DIVERGENTE","O protocolo retornado não corresponde à chave e à assinatura deste XML. A autorização não pôde ser confirmada.",502);
   return {codigo:code,mensagem:motivo,autorizada:true,protocolo:field(info,"nProt"),
     xml:'<nfeProc xmlns="'+nfe+'" versao="4.00">'+signed+serialize(protocol)+'</nfeProc>'};
