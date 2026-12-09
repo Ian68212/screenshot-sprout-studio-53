@@ -488,7 +488,7 @@ export async function saveNewOrderComplements(id, pending, request) {
   while (pending.files.length) {
     const body = new FormData();
     body.append("arquivo", pending.files[0]);
-    await request(base + "/anexos", { method: "POST", body });
+    await request(base + "/anexos?destino=portal", { method: "POST", body });
     pending.files.shift();
   }
 }

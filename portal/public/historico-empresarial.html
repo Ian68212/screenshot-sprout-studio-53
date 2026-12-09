@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Histórico da empresa · Rodrinox Pro</title>
+<link rel="stylesheet" href="./historico-empresarial.css"><script type="module" src="./historico-empresarial.js"></script></head>
+<body><header><div><a href="/colaborador/painel/oficial/">Voltar ao painel</a><h1>Histórico da empresa</h1></div></header><main>
+<section><h2>Backup privado</h2><form id="import"><label>Arquivo disponível <select id="file" required></select></label><button>Importar backup</button></form><p id="notice" role="status"></p></section>
+<section><h2>Consultar registros</h2><form id="browse"><label>Importação <select id="batch"></select></label><label>Categoria <select id="section"></select></label><label>Pesquisar <input id="term" type="search"></label><button>Buscar</button></form><p id="totals"></p><div class="scroll" id="records"></div><nav id="pages"></nav></section>
+<section><h2>Ordens de serviço e fotos</h2><p id="progress"></p><button id="orders">Importar ordens e recuperar fotos</button><form id="orderSearch"><label>Número da OS <input id="number" inputmode="numeric" pattern="[0-9]*"></label><button>Consultar ordens locais</button></form><div id="orderResults"></div><nav id="orderPages"></nav><div id="detail"></div></section>
+<section><h2>Homologação de NF-e em São Paulo</h2><p id="certificate"></p><button id="test">Consultar serviço de homologação</button><p role="status" id="fiscal"></p></section>
+</main></body></html>

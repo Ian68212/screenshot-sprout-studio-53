@@ -1281,10 +1281,10 @@ function geMenus() {
      ["Soluções financeiras", [["Conta digital","caixas","https://bling.com.br/redirecionamento.blingconta.php"]]],
    ],
    "Administração": [
-     ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"]]],
+     ["Administração", [["Central de Cadastros Oficiais","cadastrosOficiais"], ["Situação da integração","integracaoBling"], ["Histórico da empresa","integracaoBling","historico-empresarial"]]],
    ],
  };
- const tile=([label,key,style])=>(style?.startsWith("https://bling.com.br/") || style?.startsWith("https://novo.bling.com.br/"))
+ const tile=([label,key,style])=>style==="historico-empresarial" ? '<a class="ge-tile" href="/colaborador/historico-empresarial.html">Histórico da empresa</a>' : (style?.startsWith("https://bling.com.br/") || style?.startsWith("https://novo.bling.com.br/"))
    ? '<a class="ge-tile" style="display:block;text-decoration:none" href="'+style+'" target="_blank" rel="noopener noreferrer" title="Abrir no Bling em nova aba">'+label+'</a>'
    : key
    ? '<button type="button" class="ge-tile" aria-pressed="false" data-ge-resource="'+key+'">'+label+'</button>'

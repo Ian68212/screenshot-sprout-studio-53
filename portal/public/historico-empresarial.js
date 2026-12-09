@@ -1,0 +1,75 @@
+const el=id=>document.getElementById(id);
+const root="/colaborador/api/erp-historico";
+const add=(parent,tag,value)=>{const node=document.createElement(tag);if(value!=null)node.textContent=value;parent.append(node);return node;};
+let state,recordPage=1,orderPage=1;
+async function api(path,body) {
+  const response=await fetch(root+path,body===undefined?{cache:"no-store"}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=Error(data.erro||(response.status===401?"Entre novamente no portal.":"A consulta falhou ("+response.status+")."));error.status=response.status;error.delay=Number(response.headers.get("Retry-After"))||2;throw error;}
+  return data;
+}
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function action(id,target,fn) {
+  const control=el(id);
+  control.addEventListener(control.tagName==="FORM"?"submit":"click",async event=>{
+    event.preventDefault();const b=control.tagName==="FORM"?control.querySelector("button"):control;if(b.disabled)return;b.disabled=true;
+    try{await fn();}catch(error){el(target).textContent=error.message;}finally{b.disabled=false;}
+  });
+}
+function report(p){el("progress").textContent=p.completas+" fichas completas de "+p.listadas+" ordens listadas · "+p.anexos+" arquivos locais vinculados · "+p.semArquivo+" registros de foto aguardando localização do arquivo.";}
+function categories(){
+  const summary=state.lotes.find(b=>b.hash===el("batch").value)?.resumo||{};
+  el("section").replaceChildren(...Object.keys(summary).map(key=>new Option(state.modulos[key],key)));
+}
+async function refresh() {
+  state=await api("/");const last=el("batch").value;
+  el("file").replaceChildren(...state.arquivos.map(n=>new Option(n,n)));el("import").querySelector("button").disabled=!state.arquivos.length;
+  el("batch").replaceChildren(...state.lotes.map(b=>new Option(new Date(b.criado_em).toLocaleString("pt-BR"),b.hash)));
+  if(state.lotes.some(b=>b.hash===last))el("batch").value=last;
+  categories();report(state.ordens);el("certificate").textContent=state.certificado?"A1 configurado no servidor.":"Aguardando configuração do certificado A1 no servidor.";
+  if(!state.arquivos.length)el("notice").textContent="Nenhum backup identificado na pasta privada do servidor.";
+}
+function pager(id,page,more,go){
+  const nav=el(id);nav.replaceChildren();
+  for(const [label,n,enabled] of [["Anterior",page-1,page>1],["Próxima",page+1,more]]){
+    const b=add(nav,"button",label);b.disabled=!enabled;b.onclick=()=>go(n).catch(e=>{el("notice").textContent=e.message;});
+  }
+}
+async function records(page=1) {
+  const batch=el("batch").value,key=el("section").value;
+  if(!key)return;
+  const module=state.lotes.find(b=>b.hash===batch).resumo[key];
+  const result=await api("/lotes/"+batch+"/"+key+"?pagina="+page+"&busca="+encodeURIComponent(el("term").value));
+  recordPage=page;el("totals").textContent=module.quantidade+" registros na categoria · Página "+page;
+  const container=el("records");container.replaceChildren();
+  if(!result.linhas.length)container.textContent="Nenhum registro encontrado.";
+  else {
+    const table=add(container,"table");const tr=add(add(table,"thead"),"tr");
+    for(const label of module.colunas||["Documento","Tamanho"])add(tr,"th",label);
+    const body=add(table,"tbody");for(const row of result.linhas){const line=add(body,"tr");if(module.documentos){const a=add(add(line,"td"),"a",row.nome);a.href=root+"/documentos/"+row.id;add(line,"td",row.tamanho+" bytes");}else for(const cell of row)add(line,"td",cell);}
+  }
+  pager("pages",page,result.mais,records);
+}
+async function orders(page=1) {
+  const res=await api("/ordens?pagina="+page+"&numero="+encodeURIComponent(el("number").value));orderPage=page;
+  const list=el("orderResults");list.replaceChildren();el("detail").replaceChildren();
+  for(const item of res.ordens){
+    const b=add(list,"button","OS "+item.numero);b.onclick=async()=>{
+      const detail=el("detail");try{const data=await api("/ordens/"+item.id);detail.replaceChildren();add(detail,"h3","OS "+item.numero+" · "+(item.cliente||""));const files=add(detail,"ul");for(const file of data.anexos){const a=add(add(files,"li"),"a",file.nome);a.href="/colaborador/api/bling/ordens-servico/"+item.id+"/anexos/"+file.id;}add(detail,"pre",JSON.stringify(data.ficha,null,2));}catch(err){detail.textContent=err.message;}
+    };
+  }if(!res.ordens.length)list.textContent="Nenhuma ordem encontrada no histórico local.";
+  pager("orderPages",page,res.mais,orders);
+}
+action("import","notice",async()=>{el("notice").textContent="Importando e conferindo o backup…";const r=await api("/importar",{nome:el("file").value});await refresh();el("batch").value=r.hash;categories();await records();el("notice").textContent=r.repetido?"Este backup já foi importado.":"Backup importado e conferido.";});
+action("orders","progress",async()=>{
+  let errors=0;el("progress").textContent="Consultando as ordens e recuperando arquivos…";
+  for(;;){
+    let p;try{p=await api("/ordens/importar",{});errors=0;}catch(e){if(![409,429].includes(e.status)||++errors>5)throw e;await pause(Math.min(60,e.delay)*1000);continue;}
+    report(p);if(p.enumerada&&p.completas===p.listadas)break;await pause(1800);
+  }await orders();
+});
+action("test","fiscal",async()=>{const r=await api("/fiscal/status",{});el("fiscal").textContent=r.ambiente+" · "+r.codigo+" · "+r.mensagem;});
+action("browse","totals",()=>records());action("orderSearch","detail",()=>orders());
+el("batch").onchange=()=>{categories();records().catch(e=>el("totals").textContent=e.message);};
+el("section").onchange=()=>records().catch(e=>el("totals").textContent=e.message);
+refresh().then(()=>records()).catch(e=>el("notice").textContent=e.message);

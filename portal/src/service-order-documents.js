@@ -8,6 +8,13 @@ const types = new Set(["application/pdf", "image/png", "image/jpeg"]);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single("arquivo");
 const validOrigin = req => req.get("origin") === "https://rodrinoxpro.com.br";
 
+export const orderAttachmentsDDL = `CREATE TABLE IF NOT EXISTS rp_os_anexos (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, ordem_id VARCHAR(18) NOT NULL,
+      nome VARCHAR(200) NOT NULL, mime VARCHAR(32) NOT NULL, arquivo MEDIUMBLOB NOT NULL,
+      hash BINARY(32) NOT NULL, autor_id BIGINT UNSIGNED NOT NULL,
+      criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY unico (ordem_id, hash)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
 export function orderExtras(body) {
   const { comissoes, campos } = body ?? {};
   if (!Array.isArray(comissoes) || comissoes.length > 40 || !Array.isArray(campos) || campos.length > 40) return null;
@@ -27,7 +34,7 @@ export function orderExtras(body) {
   return { comissoes: commissions, campos: fields };
 }
 
-export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, runLocked, audit, queuePhoto }) {
+export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, lock, runLocked, audit, queuePhoto, archiveDetail }) {
   const view = "bling.vendas.ver";
   const edit = "bling.vendas.editar_os";
   const base = "/ordens-servico/:id";
@@ -36,17 +43,13 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
     await q(`CREATE TABLE IF NOT EXISTS rp_os_dados (
       ordem_id VARCHAR(18) PRIMARY KEY, dados JSON NOT NULL, revisao INT UNSIGNED NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-    await q(`CREATE TABLE IF NOT EXISTS rp_os_anexos (
-      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, ordem_id VARCHAR(18) NOT NULL,
-      nome VARCHAR(200) NOT NULL, mime VARCHAR(32) NOT NULL, arquivo MEDIUMBLOB NOT NULL,
-      hash BINARY(32) NOT NULL, autor_id BIGINT UNSIGNED NOT NULL,
-      criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY unico (ordem_id, hash)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await q(orderAttachmentsDDL);
   })().catch(error => { schema = undefined; throw error; });
 
   async function validOrder(req, res) {
     if (!isBlingId(req.params.id)) { res.sendStatus(400); return false; }
-    const result = await cachedDetail("ordensServico", req.params.id);
+    const saved = await archiveDetail?.(req.params.id);
+    const result = saved ? { data:saved } : await cachedDetail("ordensServico", req.params.id);
     if (String(result.data?.id) !== req.params.id) {
       res.status(result.status === 429 ? 429 : 404).json({ erro: "Não foi possível confirmar a ordem. Atualize a consulta." });
       return false;
@@ -132,6 +135,8 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
     if (!validOrigin(req) || !req.is("multipart/form-data")) return res.sendStatus(403);
     const order = await validOrder(req, res);
     if (!order) return;
+    if (req.query.numero != null && String(order.numero) !== req.query.numero)
+      return res.status(409).json({ erro: "O número selecionado diverge da ficha. Reabra a ordem." });
     const error = await new Promise(resolve => upload(req, res, resolve));
     if (error || !req.file?.buffer) return res.status(400).json({ erro: "Selecione um PDF, PNG ou JPEG de até 5 MB." });
     const { buffer, originalname } = req.file;
@@ -152,8 +157,8 @@ export function mountServiceOrderDocuments(router, { guard, q, cachedDetail, loc
         attachmentId = result.insertId;
         await audit(req.usuario.id, "ordensServico", req.params.id, "ANEXO_INCLUIDO", [String(attachmentId)]).catch(() => {});
       }
-      const foto = image ? await queuePhoto(req.params.id, String(order.numero), buffer, fileType.mime, req.usuario.id) : undefined;
-      res.status(existing ? 200 : 201).json({ id: attachmentId, repetido: Boolean(existing), foto });
+      const foto = image && req.query.destino !== "portal" ? await queuePhoto(req.params.id, String(order.numero), buffer, fileType.mime, req.usuario.id) : undefined;
+      res.status(existing ? 200 : 201).json({ id: attachmentId, ordem: req.params.id, numero: String(order.numero), repetido: Boolean(existing), foto });
     }, res);
   }));
 

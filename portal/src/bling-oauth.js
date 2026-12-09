@@ -13,6 +13,7 @@ import { mountBlingOrders } from "./bling-order-routes.js";
 import { mountServiceOrders, serviceOrderFilters } from "./bling-service-order-routes.js";
 import { mountServiceOperations } from "./service-order-operations.js";
 import { mountBlingPhotos } from "./bling-photo-routes.js";
+import { archivedOrder, ensureHistory } from "./erp-historico-db.js";
 import { mountServiceOrderDocuments } from "./service-order-documents.js";
 import { mountBlingRegistry } from "./bling-registry.js";
 import { parseContactForm, mountContactExtras, saveExtra } from "./bling-contact-extra.js";
@@ -771,6 +772,7 @@ function lockBlingRecord(record, action, res) {
 }
 
 export const blingServiceOrders = {
+  archiveLock: (action,busy) => withBlingRecordLock("historico-os",action,busy),
   configured,
   ready: schema,
   request: blingRequest,
@@ -902,9 +904,23 @@ const queueServiceOrderPhoto = mountBlingPhotos(blingRouter, {
   request: blingRequest, lock: lockBlingRecord, q, audit: auditBlingWrite,
 });
 
+blingRouter.get("/arquivo/ordens", guardBling("bling.vendas.ver"), wrap(async (req,res) => {
+  const page = Number(req.query.pagina || 1), number = req.query.numero;
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000 || (number && !isBlingId(number))) return res.sendStatus(400);
+  await ensureHistory();
+  const rows = await q("SELECT lista FROM rp_hist_os" + (number ? " WHERE numero=?" : "") + " ORDER BY numero DESC LIMIT 21 OFFSET " + ((page-1)*20),number?[number]:[]);
+  res.json({data: rows.slice(0,20).map(row=>JSON.parse(row.lista)), hasMore: rows.length>20});
+}));
+blingRouter.get("/arquivo/ordens/:id",guardBling("bling.vendas.ver"),wrap(async(req,res)=>{
+  if (!isBlingId(req.params.id)) return res.sendStatus(400);
+  const data=await archivedOrder(req.params.id);
+  if (!data) return res.status(404).json({erro:"Ficha ainda não importada."});
+  res.json({data});
+}));
+
 mountServiceOrderDocuments(blingRouter, {
   guard: (permission, handler) => [guardBling(permission), wrap(handler)],
-  queuePhoto: queueServiceOrderPhoto, q, cachedDetail, lock: lockBlingRecord, runLocked: withBlingRecordLock, audit: auditBlingWrite
+  archiveDetail: archivedOrder, queuePhoto: queueServiceOrderPhoto, q, cachedDetail, lock: lockBlingRecord, runLocked: withBlingRecordLock, audit: auditBlingWrite
 });
 
 mountBlingFinance(blingRouter, {

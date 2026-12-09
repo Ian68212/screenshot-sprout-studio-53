@@ -4,7 +4,7 @@ const header = ["id_ordem", "tipo", "base", "nome", "valor"];
 const baseTypes = new Set(["pecas", "servicos"]);
 const keyOf = name => name.trim().normalize("NFC").toLocaleLowerCase("pt-BR");
 
-function csvRows(source) {
+export function csvRows(source) {
   const records = [];
   let record = [], field = "", state = "plain", line = 1, start = 1;
   const cell = () => { record.push(field); field = ""; state = "plain"; };

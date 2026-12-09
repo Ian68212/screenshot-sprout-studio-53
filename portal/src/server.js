@@ -20,6 +20,7 @@ import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
 import { tasksRouter } from "./tasks-official.js";
 import { taskAttachmentsRouter } from "./task-attachments.js";
+import historicoEmpresarial from "./erp-historico.js";
 import { blingRouter, stockCompanyId } from "./bling-oauth.js";
 import { googleDriveRouter } from "./google-drive-oauth.js";
 import { uploadDriveFile, readDriveFile, deleteDriveFile } from "./drive-storage.js";
@@ -219,6 +220,11 @@ r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
 if (publicDir) {
   r.get(["/assistencia-tecnica","/assistencia/painel.html"],wrap(carregarUsuario),exigir("painel"),exigirModuloMenu("assistencia-tecnica"),(req,res)=>req.usuario.senha_provisoria?res.redirect(302,BASE+"/"):res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/painel.html")));
   r.get("/suporte",(_req,res)=>res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/cliente.html")));
+  r.get("/historico-empresarial.html",wrap(carregarUsuario),(req,res)=>{
+    if(!req.usuario || req.usuario.senha_provisoria) return res.redirect(302,BASE+"/");
+    if(req.usuario.perfil!=="admin" || !req.usuario.ativo) return res.sendStatus(403);
+    res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"historico-empresarial.html"));
+  });
   const employeeSource = path.join(publicDir, "homologacao");
   const adminSource = path.join(publicDir, "painel", "homologacao");
   r.use("/oficial", express.static(employeeSource, { index: false, fallthrough: true, setHeaders(res) { res.setHeader("Cache-Control", "no-store, max-age=0"); } }));
@@ -971,6 +977,7 @@ r.use("/api/access-profiles", accessProfilesRouter);
 r.use("/api/tasks-official", tasksRouter);
 r.use("/api/task-attachments", taskAttachmentsRouter);
 r.use("/api/google-drive", googleDriveRouter);
+r.use("/api/erp-historico", historicoEmpresarial);
 r.use("/api/bling", blingRouter);
 r.use("/api/atendimento/rodrinox", atendimentoRodrinoxRouter);
 r.use("/api/whatsapp-meta", whatsappMetaRouter);

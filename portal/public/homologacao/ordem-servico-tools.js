@@ -283,7 +283,7 @@ export async function orderComplements(ui, parent, data, request, editable) {
           const body = new FormData();
           body.append("arquivo", file);
           try {
-            const result = await request(paths + "/anexos", { method: "POST", body });
+            const result = await request(paths + "/anexos?destino=portal", { method: "POST", body });
             if (result.foto) messages.push(file.name + (result.foto.confirmado ? " · anexada no Bling" : " · recebida para envio ao Bling"));
             else messages.push(file.name + (result.repetido ? " · já salvo na Rodrinox" : " · salvo na Rodrinox"));
           } catch (error) { messages.push(file.name + " · " + error.message); }
