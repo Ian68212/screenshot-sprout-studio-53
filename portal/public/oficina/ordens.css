@@ -1569,6 +1569,52 @@ dialog .grande {
     top: 18px;
   }
 }
+/* Nas telas baixas, o marcador de etapa fica junto do nome. */
+@media screen and (min-width: 851px) and (max-height: 710px) {
+  .identity .meta span {
+    display: block;
+    line-height: 1.25;
+  }
+  .identity .meta small {
+    margin-right: 4px;
+  }
+  .steps {
+    padding-top: 0;
+    gap: 2px;
+  }
+  .steps:before {
+    display: none;
+  }
+  .steps button {
+    display: block;
+    padding: 3px 2px;
+    min-height: 28px;
+    font-size: 11px;
+    border-top: 2px solid #b8cedf;
+    border-radius: 0;
+  }
+  .steps button.active {
+    border-color: #0789ff;
+  }
+  .steps button.done {
+    border-color: #09aa48;
+  }
+  .steps button:before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 3px;
+    border-width: 1px;
+    vertical-align: 1px;
+  }
+  .steps button:is(.active, .done):before {
+    content: "";
+  }
+  .galeria-compacta button {
+    padding-block: 4px;
+  }
+}
 @media screen and (max-width: 850px) {
   #alternarLista {
     display: block;
