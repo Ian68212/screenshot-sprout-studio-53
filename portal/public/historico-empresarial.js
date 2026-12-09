@@ -26,7 +26,7 @@ async function refresh() {
   el("file").replaceChildren(...state.arquivos.map(n=>new Option(n,n)));el("import").querySelector("button").disabled=!state.arquivos.length;
   el("batch").replaceChildren(...state.lotes.map(b=>new Option(new Date(b.criado_em).toLocaleString("pt-BR"),b.hash)));
   if(state.lotes.some(b=>b.hash===last))el("batch").value=last;
-  categories();report(state.ordens);el("certificate").textContent=state.certificado?"A1 configurado no servidor.":"Aguardando configuração do certificado A1 no servidor.";
+  categories();report(state.ordens);el("certificate").textContent=state.certificado?"A1 configurado no servidor.":"O A1 pode ser selecionado abaixo para o teste.";
   if(!state.arquivos.length)el("notice").textContent="Nenhum backup identificado na pasta privada do servidor.";
 }
 function pager(id,page,more,go){
@@ -68,8 +68,33 @@ action("orders","progress",async()=>{
     report(p);if(p.enumerada&&p.completas===p.listadas)break;await pause(1800);
   }await orders();
 });
-action("test","fiscal",async()=>{const r=await api("/fiscal/status",{});el("fiscal").textContent=r.ambiente+" · "+r.codigo+" · "+r.mensagem;});
+let draftId;
+action("draft","draftInfo",async()=>{
+  const d=await api("/fiscal/rascunho",{});draftId=d.id;el("invoiceFile").value="";
+  el("draftInfo").replaceChildren("Homologação · Série 888 · Nº "+d.numero+" · "+Number(d.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})+" · ");
+  const link=add(el("draftInfo"),"a","Baixar XML para conferência");link.href=root+"/fiscal/rascunhos/"+d.id+"/xml";
+});
+async function fiscal(op){
+  const cert=el("a1").files[0],note=el("invoiceFile").files[0],body=new FormData();
+  if(!state.certificado && (!cert||!el("a1pass").value))throw Error("Selecione o A1 da empresa e digite a senha neste portal.");
+  if(cert){body.append("certificado",cert);body.append("senha",el("a1pass").value);}
+  if(op==="autorizar"){
+    if(note)body.append("nota",note);else if(draftId)body.append("rascunho",String(draftId));else throw Error("Gere a NF-e de teste ou selecione um XML de homologação.");
+  }
+  el("fiscal").textContent="Consultando a SEFAZ-SP em homologação…";
+  let r;
+  try{const response=await fetch(root+"/fiscal/testar/"+op,{method:"POST",headers:{"X-Portal":"1"},body});
+    r=await response.json();if(!response.ok)throw Error(r.erro||"Teste sem confirmação.");
+  }finally{el("a1pass").value="";}
+  el("fiscal").textContent="Homologação · "+r.codigo+" · "+r.mensagem+(r.protocolo?" · Protocolo "+r.protocolo:"");
+  await protocols();
+}
+async function protocols(){
+  const rows=await api("/fiscal/testes");const p=el("protocols");p.replaceChildren();
+  for(const row of rows){const line=add(p,"p",row.chave+" · "+(row.motivo||"Aguardando confirmação")+" ");if(row.protocolo){const a=add(line,"a","Baixar XML com protocolo");a.href=root+"/fiscal/testes/"+row.chave+"/xml";}}
+}
+action("test","fiscal",()=>fiscal("status"));action("authorize","fiscal",()=>fiscal("autorizar"));
 action("browse","totals",()=>records());action("orderSearch","detail",()=>orders());
 el("batch").onchange=()=>{categories();records().catch(e=>el("totals").textContent=e.message);};
 el("section").onchange=()=>records().catch(e=>el("totals").textContent=e.message);
-refresh().then(()=>records()).catch(e=>el("notice").textContent=e.message);
+refresh().then(()=>Promise.all([records(),protocols()])).catch(e=>el("notice").textContent=e.message);

@@ -351,7 +351,8 @@ r.use((req, res, next) => {
       && origin === "https://rodrinoxpro.com.br"
       && req.is("application/json");
     const sameOriginHistory = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
-      (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/status)$/.test(req.path) && req.is("application/json")) ||
+      (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/rascunho)$/.test(req.path) && req.is("application/json")) ||
+      (/^\/api\/erp-historico\/fiscal\/testar\/(?:status|autorizar)$/.test(req.path) && req.is("multipart/form-data")) ||
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
     if (!sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });

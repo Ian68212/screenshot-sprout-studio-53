@@ -1,5 +1,5 @@
 import { Router } from "express";
-import https from "node:https";
+import { mountFiscalTests } from "./erp-homologacao-routes.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
 import { isBlingId } from "./bling-finance.js";
@@ -12,7 +12,7 @@ router.use((req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
   if (req.usuario.perfil!=="admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
-  if (req.method==="POST" && (!req.is("application/json")||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
+  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/testar\/(status|autorizar)$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
   return next();
 },wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
 
@@ -86,7 +86,7 @@ async function orderBatch() {
       if(String(detail?.id)!==item.id||String(detail.numero)!==String(item.numero)) throw Error("Identidade da ordem divergente.");
       await q("UPDATE rp_hist_os SET ficha=? WHERE id=?",[JSON.stringify(detail),item.id]);
     }
-    await attachRecoveredPhotos();
+    if(pending.length<6 || initial.completas+pending.length>=initial.listadas) await attachRecoveredPhotos();
   }
   return orderProgress();
 }
@@ -115,26 +115,5 @@ router.get("/ordens/:id",wrap(async(req,res)=>{
   res.json({ficha:JSON.parse(row.ficha||row.lista),anexos,completa:!!row.ficha});
 }));
 
-const statusUrl="https://homologacao.nfe.fazenda.sp.gov.br/ws/nfestatusservico4.asmx";
-const ns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4";
-router.post("/fiscal/status",wrap(async(_req,res)=>{
-  if(!process.env.SEFAZ_PFX_BASE64||!process.env.SEFAZ_PFX_PASSWORD)
-    return res.status(409).json({erro:"Certificado A1 e senha ainda não configurados no servidor."});
-  const envelope='<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body><nfeDadosMsg xmlns="'+ns+'"><consStatServ xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>2</tpAmb><cUF>35</cUF><xServ>STATUS</xServ></consStatServ></nfeDadosMsg></soap:Body></soap:Envelope>';
-  try {
-    const result=await new Promise((resolve,reject)=>{
-      const request=https.request(statusUrl,{method:"POST",pfx:Buffer.from(process.env.SEFAZ_PFX_BASE64,"base64"),
-        passphrase:process.env.SEFAZ_PFX_PASSWORD,signal:AbortSignal.timeout(15000),
-        headers:{"Content-Type":'application/soap+xml; charset=utf-8; action="'+ns+'/nfeStatusServicoNF"'}},response=>{
-        if(response.statusCode!==200){response.resume();reject(Error());return;}
-        let body="";response.setEncoding("utf8");response.on("error",reject).on("data",chunk=>{
-          body+=chunk;if(body.length>131072)response.destroy(Error());
-        }).on("end",()=>resolve(body));
-      });request.on("error",reject);request.end(envelope);
-    });
-    const value=name=>result.match(new RegExp("<(?:[\\w.-]+:)?"+name+">([^<]+)</"))?.[1];
-    if(!result.includes("retConsStatServ")||value("tpAmb")!=="2"||value("cUF")!=="35"||!/^\d{3}$/.test(value("cStat")||""))throw Error();
-    res.json({ambiente:"Homologação SP",codigo:value("cStat"),mensagem:value("xMotivo")});
-  }catch{return res.status(502).json({erro:"A consulta de homologação não foi confirmada. Confira o certificado e a conexão à SEFAZ-SP."});}
-}));
+mountFiscalTests(router,wrap);
 export default router;

@@ -1,0 +1,105 @@
+import { createHash } from "node:crypto";
+import multer from "multer";
+import { exampleDraft } from "./nfe-teste-rascunho.js";
+import { q, transaction } from "./db.js";
+import { blingServiceOrders } from "./bling-oauth.js";
+import { parseXml, testInvoice, signInvoice, exchange, statusResult, statusXml, sendTest } from "./nfe-homologacao.js";
+
+const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:900000,fields:2,fieldSize:512,parts:5}})
+  .fields([{name:"certificado",maxCount:1},{name:"nota",maxCount:1}]);
+let ready;
+function prepareTable(){
+  return ready??=q("CREATE TABLE IF NOT EXISTS rp_nfe_teste (chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, origem CHAR(64) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL, autorizada MEDIUMTEXT NULL, protocolo VARCHAR(20) NULL, codigo VARCHAR(3), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=undefined;throw e;});
+}
+async function issuer(){
+  if(/^\d{14}$/.test(process.env.SEFAZ_CNPJ||""))return process.env.SEFAZ_CNPJ;
+  const [sample]=await q("SELECT arquivo FROM rp_hist_documento WHERE modulo='nfe' AND LOWER(nome) LIKE '%.xml' AND LOCATE('<protNFe',arquivo)>0 AND LOCATE('<cStat>100</cStat>',arquivo)>0 ORDER BY id LIMIT 1");
+  if(!sample)return null;
+  const doc=parseXml(sample.arquivo.toString("utf8"));
+  return doc.getElementsByTagNameNS("http://www.portalfiscal.inf.br/nfe","emit")[0]?.getElementsByTagNameNS("http://www.portalfiscal.inf.br/nfe","CNPJ")[0]?.textContent;
+}
+export function mountFiscalTests(router,wrap){
+  const draftSchema=()=>q("CREATE TABLE IF NOT EXISTS rp_nfe_teste_rascunho (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, xml MEDIUMTEXT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  router.post("/fiscal/rascunho",wrap(async(req,res)=>{
+    await draftSchema();
+    const draft=await transaction(async run=>{
+      const row=await run("INSERT INTO rp_nfe_teste_rascunho (autor) VALUES (?)",[req.usuario.id]);
+      let lastId=Number.MAX_SAFE_INTEGER;
+      for(;;){
+        const batch=await run("SELECT id,arquivo FROM rp_hist_documento WHERE modulo='nfe' AND id<? ORDER BY id DESC LIMIT 16",[lastId]);
+        for(const file of batch){
+          lastId=file.id;
+          if(!file.arquivo.includes(Buffer.from("<infNFe")) || !file.arquivo.includes(Buffer.from("<protNFe")))continue;
+          const draft=exampleDraft(file.arquivo.toString("utf8"),row.insertId);
+          if(!draft)continue;
+          await run("UPDATE rp_nfe_teste_rascunho SET xml=? WHERE id=?",[draft.xml,row.insertId]);
+          return {id:row.insertId,numero:draft.numero,valor:draft.valor};
+        }
+        if(batch.length<16)throw Error("SEM_MODELO");
+      }
+    }).catch(e=>{if(e.message==="SEM_MODELO")return null;throw e;});
+    if(!draft)return res.status(422).json({erro:"O histórico não contém uma venda interna de um item compatível. Selecione um XML próprio de homologação."});
+    res.json(draft);
+  }));
+  router.get("/fiscal/rascunhos/:id/xml",wrap(async(req,res)=>{
+    if(!/^[1-9]\d{0,8}$/.test(req.params.id))return res.sendStatus(400);
+    await draftSchema();
+    const [r]=await q("SELECT xml FROM rp_nfe_teste_rascunho WHERE id=?",[req.params.id]);
+    if(!r?.xml)return res.sendStatus(404);
+    res.attachment("rascunho-homologacao-"+req.params.id+".xml").type("application/octet-stream").send(r.xml);
+  }));
+  router.post("/fiscal/testar/:op",wrap(async(req,res)=>{
+    const op=req.params.op;
+    if(!["status","autorizar"].includes(op)||!req.is("multipart/form-data"))return res.sendStatus(400);
+    const err=await new Promise(resolve=>upload(req,res,resolve));
+    if(err)return res.status(400).json({erro:"Confira os arquivos selecionados. O limite por arquivo é 900 KB."});
+    const provided=req.files?.certificado?.[0]?.buffer;
+    const pfx=provided||Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");
+    const pass=provided?req.body?.senha:process.env.SEFAZ_PFX_PASSWORD;
+    try{
+      if(!pfx.length || typeof pass!=="string" || !pass.length)return res.status(409).json({erro:"Selecione o A1 da empresa e informe a senha no portal."});
+      if(op==="status"){
+        const status=statusResult(await exchange("status",statusXml,pfx,pass));
+        if(status.uf!=="35")throw Error();
+        return res.json({ambiente:"Homologação SP",...status});
+      }
+      const company=await issuer();
+      if(!company)return res.status(409).json({erro:"Configure o CNPJ emitente no servidor ou importe o histórico fiscal da empresa."});
+      let invoice,signed;
+      try{
+        let xml=req.files?.nota?.[0]?.buffer?.toString("utf8");
+        if(!xml && /^[1-9]\d{0,8}$/.test(req.body?.rascunho||"")){
+          await draftSchema();
+          const [r]=await q("SELECT xml FROM rp_nfe_teste_rascunho WHERE id=?",[req.body.rascunho]);xml=r?.xml;
+        }
+        invoice=testInvoice(xml,company);
+      }
+      catch(e){return res.status(422).json({erro:e.message});}
+      try{signed=signInvoice(invoice,pfx,pass);}
+      catch{return res.status(422).json({erro:"Não foi possível assinar e validar o XML. Confira o A1, a validade e a senha."});}
+      await prepareTable();
+      const hash=createHash("sha256").update(invoice.xml).digest("hex");
+      await blingServiceOrders.archiveFiscalLock(invoice.key,async()=>{
+        const [previous]=await q("SELECT origem,assinada,protocolo,codigo,motivo FROM rp_nfe_teste WHERE chave=?",[invoice.key]);
+        if(previous?.origem && previous.origem!==hash)return res.status(409).json({erro:"Esta chave já pertence a outro XML de teste. Use a mesma versão ou uma chave nova."});
+        if(previous?.protocolo)return res.json({chave:invoice.key,autorizada:true,protocolo:previous.protocolo,codigo:previous.codigo,mensagem:previous.motivo});
+        if(!previous)await q("INSERT INTO rp_nfe_teste (chave,origem,assinada,autor) VALUES (?,?,?,?)",[invoice.key,hash,signed,req.usuario.id]);
+        const result=await sendTest(previous?.assinada||signed,invoice.key,pfx,pass);
+        await q("UPDATE rp_nfe_teste SET autorizada=?,protocolo=?,codigo=?,motivo=? WHERE chave=?",[result.xml||null,result.protocolo||null,result.codigo,(result.mensagem||"").slice(0,250),invoice.key]);
+        const {xml,...summary}=result;res.json({chave:invoice.key,...summary});
+      },()=>res.status(409).json({erro:"Esta chave está sendo consultada em outra janela."}));
+    }catch{return res.status(502).json({erro:"O teste não foi confirmado. Confira o A1 e a conexão com a SEFAZ-SP. Uma nova tentativa com a mesma chave consulta o protocolo antes de reenviar."});}
+    finally{pfx.fill(0);if(req.body)delete req.body.senha;}
+  }));
+  router.get("/fiscal/testes",wrap(async(_req,res)=>{
+    await prepareTable();
+    res.json(await q("SELECT chave,protocolo,codigo,motivo,criado_em FROM rp_nfe_teste ORDER BY criado_em DESC LIMIT 100"));
+  }));
+  router.get("/fiscal/testes/:chave/xml",wrap(async(req,res)=>{
+    if(!/^\d{44}$/.test(req.params.chave))return res.sendStatus(400);
+    await prepareTable();
+    const [item]=await q("SELECT autorizada FROM rp_nfe_teste WHERE chave=? AND protocolo IS NOT NULL",[req.params.chave]);
+    if(!item)return res.sendStatus(404);
+    res.attachment(req.params.chave+"-homologacao.xml").type("application/octet-stream").send(item.autorizada);
+  }));
+}

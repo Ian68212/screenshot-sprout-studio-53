@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { q, transaction, auditar } from "./db.js";
 import { orderAttachmentsDDL } from "./service-order-documents.js";
 
@@ -66,13 +67,18 @@ export async function archivedOrder(id) {
 }
 export async function attachRecoveredPhotos() {
   try {
-    await q(`INSERT INTO rp_os_anexos (ordem_id,nome,mime,arquivo,hash,autor_id,criado_em)
-      SELECT f.ordem_id,CONCAT('OS-',o.numero,'-',LEFT(f.hash,16),IF(f.mime='image/png','.png','.jpg')),
-        f.mime,f.arquivo,UNHEX(f.hash),f.autor_id,f.criado_em FROM rp_os_fotos_fila f
-      JOIN rp_hist_os o ON o.id=f.ordem_id AND o.numero=f.numero
-      LEFT JOIN rp_os_anexos a ON a.ordem_id=f.ordem_id AND a.hash=UNHEX(f.hash)
-      WHERE a.id IS NULL AND f.mime IN ('image/png','image/jpeg') AND f.arquivo IS NOT NULL AND SHA2(f.arquivo,256)=f.hash
-      ON DUPLICATE KEY UPDATE id=rp_os_anexos.id`);
+    const files=await q(`SELECT f.id FROM rp_os_fotos_fila f
+      JOIN rp_hist_os o ON BINARY o.id=BINARY f.ordem_id AND o.numero=CAST(f.numero AS UNSIGNED)
+      LEFT JOIN rp_os_anexos a ON BINARY a.ordem_id=BINARY f.ordem_id AND a.hash=UNHEX(f.hash)
+      WHERE a.id IS NULL AND f.arquivo IS NOT NULL AND f.mime IN ('image/png','image/jpeg') ORDER BY f.id`);
+    for(const {id} of files){
+      const [f]=await q("SELECT ordem_id,numero,mime,arquivo,hash,autor_id,criado_em FROM rp_os_fotos_fila WHERE id=? AND arquivo IS NOT NULL",[id]);
+      if(!f || createHash("sha256").update(f.arquivo).digest("hex")!==f.hash)continue;
+      const name="OS-"+f.numero+"-"+f.hash.slice(0,16)+(f.mime==="image/png"?".png":".jpg");
+      await q(`INSERT INTO rp_os_anexos (ordem_id,nome,mime,arquivo,hash,autor_id,criado_em)
+        VALUES (?,?,?,?,UNHEX(?),?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)`,
+        [f.ordem_id,name,f.mime,f.arquivo,f.hash,f.autor_id,f.criado_em]);
+    }
   } catch(error) { if (error.code!=="ER_NO_SUCH_TABLE") throw error; }
 }
 export async function orderProgress() {

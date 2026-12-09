@@ -772,6 +772,7 @@ function lockBlingRecord(record, action, res) {
 }
 
 export const blingServiceOrders = {
+  archiveFiscalLock: (key,action,busy) => withBlingRecordLock("hml/"+key,action,busy),
   archiveLock: (action,busy) => withBlingRecordLock("historico-os",action,busy),
   configured,
   ready: schema,
