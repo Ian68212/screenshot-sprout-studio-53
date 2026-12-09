@@ -350,7 +350,11 @@ r.use((req, res, next) => {
     const sameOriginBling = req.path.startsWith("/api/bling/")
       && origin === "https://rodrinoxpro.com.br"
       && req.is("application/json");
-    if (!sameOriginTasks && !sameOriginAttachment && !sameOriginBling) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    const sameOriginHistory = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
+      (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/status)$/.test(req.path) && req.is("application/json")) ||
+      (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
+    );
+    if (!sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });
