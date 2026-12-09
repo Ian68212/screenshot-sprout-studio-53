@@ -1,12 +1,13 @@
 import { raiz, btn, el, campo, sel, modal, acao, aviso } from "./ui.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 const pendentes = new Map();
-export function galeria(parent, os, pode) {
+export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
   const raizFoto = raiz + "/ordens/" + os.id + "/fotos",
     box = el("div", null, "fotos"),
     fila = el("div"),
     acoes = el("div", null, "acoes");
   parent.append(acoes, fila, box);
+  if (compacta) parent.classList.add("galeria-compacta");
   function mostrar(f) {
     const fig = el("figure"),
       img = el("img");
@@ -15,6 +16,10 @@ export function galeria(parent, os, pode) {
     img.loading = "lazy";
     fig.append(img, el("figcaption", f.legenda || f.categoria));
     box.append(fig);
+    img.tabIndex = 0;
+    img.onkeydown = (e) => {
+      if (e.key === "Enter") img.click();
+    };
     img.onclick = () => {
       const p = modal("Foto da OS RX-" + os.id),
         grande = el("img", null, "grande");
@@ -36,7 +41,7 @@ export function galeria(parent, os, pode) {
     };
     fig.dataset.foto = f.id;
   }
-  for (const f of os.fotos) mostrar(f);
+  for (const f of os.fotos) if (!etapa || f.item == etapa) mostrar(f);
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
     "Equipamento inteiro",
@@ -46,12 +51,15 @@ export function galeria(parent, os, pode) {
     "Saída",
     "Outra",
   ]);
-  const item = os.itens.length
-    ? sel(parent, "Associar a item da execução", [
-        ["", "Sem item"],
-        ...os.itens.map((i) => [i.id, i.descricao]),
-      ])
-    : null;
+  if (etapa) categoria.value = "Execução";
+  if (etapa || compacta) categoria.parentElement.hidden = true;
+  const item =
+    !etapa && !compacta && os.itens.length
+      ? sel(parent, "Associar a item da execução", [
+          ["", "Sem item"],
+          ...os.itens.map((i) => [i.id, i.descricao]),
+        ])
+      : null;
   function escolher(camera, substituir) {
     const i = el("input");
     i.type = "file";
@@ -66,7 +74,7 @@ export function galeria(parent, os, pode) {
             file: f,
             chave: k,
             categoria: categoria.value,
-            item: item?.value || "",
+            item: etapa || item?.value || "",
             os: os.id,
             substituir,
           };
@@ -111,8 +119,10 @@ export function galeria(parent, os, pode) {
         x.send(form);
       });
       if (p.substituir) box.querySelector('[data-foto="' + Number(p.substituir) + '"]')?.remove();
-      if (!box.querySelector('[data-foto="' + Number(f.id) + '"]'))
-        mostrar({ ...f, categoria: p.categoria });
+      const nova = { ...f, categoria: p.categoria, item: p.item || null };
+      if (p.substituir) os.fotos = os.fotos.filter((v) => v.id != p.substituir);
+      if (!os.fotos.some((v) => v.id == f.id)) os.fotos.push(nova);
+      if (!box.querySelector('[data-foto="' + Number(f.id) + '"]')) mostrar(nova);
       pendentes.delete(p.chave);
       row.replaceChildren(el("p", "Foto salva na OS."));
       cameraBtn.textContent = "Tirar próxima";
@@ -128,11 +138,12 @@ export function galeria(parent, os, pode) {
       p.busy = false;
     }
   }
-  const cameraBtn = btn("Tirar foto", () => escolher(true), true);
+  const cameraBtn = btn(compacta ? "Anexar foto" : "Tirar foto", () => escolher(true), true);
   acoes.append(
     cameraBtn,
     btn("Selecionar da galeria", () => escolher(false)),
   );
   for (const p of pendentes.values())
-    if (p.os === os.id && !p.busy) fila.append(btn("Retomar envio pendente", () => enviar(p)));
+    if (p.os === os.id && (!etapa || p.item == etapa) && !p.busy)
+      fila.append(btn("Retomar envio pendente", () => enviar(p)));
 }

@@ -1,0 +1,587 @@
+import {
+  api,
+  raiz,
+  el,
+  campo,
+  sel,
+  btn,
+  modal,
+  fecha,
+  aviso,
+  moeda,
+  acao,
+  link,
+  tabela,
+} from "./ui.js";
+import { mapear, publicacao, recebimento } from "./ficha.js";
+import { operacao } from "./operacao.js";
+import { galeria } from "./fotos.js";
+const icones = [
+  '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
+  '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
+  '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+  '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>',
+  '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
+  '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
+];
+import { execucao } from "./ordem-execucao.js";
+const $ = (id) => document.getElementById(id);
+const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
+const guias = {
+  resumo: "Resumo da OS",
+  recebimento: "Recebimento",
+  orcamento: "Orçamentos e serviços",
+  execucao: "Etapas e execução",
+  materiais: "Materiais e ferramentas",
+  financeiro: "Notas e financeiro",
+  relatorio: "Relatório ao cliente",
+  historico: "Histórico da máquina",
+};
+const indicadores = {
+  abertas: "OS em aberto",
+  execucao: "Em execução",
+  aprovacao: "Aguardando aprovação",
+  testes: "Em testes",
+  atraso: "Em atraso",
+  concluidas: "Concluídas",
+};
+let g,
+  fases,
+  usuario,
+  pagina = 1,
+  grupo = "",
+  ordem = null,
+  guia = "resumo",
+  sequenciaLista = 0,
+  sequenciaDetalhe = 0,
+  pausaBusca;
+const url = new URL(location.href);
+const equip = (d) => [d.tipo, d.modelo].filter(Boolean).join(" ") || "Equipamento não identificado";
+function etiqueta(v) {
+  const t = el("span", v, "tag");
+  if (/Conclu|Entregue/.test(v)) t.classList.add("concluida");
+  if (/diagnóstico|aprovação|orçamento/i.test(v)) t.classList.add("aguardando");
+  return t;
+}
+function botao(nome, fn, classe) {
+  const b = btn(nome, fn);
+  if (classe) b.className = classe;
+  return b;
+}
+function rota(id) {
+  const item = new URL(location.href).searchParams.get("item");
+  if (id && guia === "execucao" && item) url.searchParams.set("item", item);
+  else url.searchParams.delete("item");
+  for (const k of ["pedido", "chamado"]) url.searchParams.delete(k);
+  if (id) {
+    url.searchParams.set("os", id);
+    url.searchParams.set("aba", guia);
+  } else {
+    url.searchParams.delete("os");
+    url.searchParams.delete("aba");
+  }
+  history.replaceState(null, "", url);
+}
+async function criar(dados = {}) {
+  const r = await api("/ordens", { chave: crypto.randomUUID(), ...dados });
+  if ($("modal").open) fecha();
+  pagina = 1;
+  grupo = "";
+  $("q").value = "";
+  $("filter").value = "";
+  $("priority").value = "";
+  await Promise.all([selecionar(r.id, "recebimento"), listar(false)]);
+}
+function historico() {
+  const m = modal("Ordens anteriores importadas"),
+    num = campo(m, "Número da OS anterior", "search"),
+    out = el("div");
+  async function buscar() {
+    const rows = await api("/historico?busca=" + encodeURIComponent(num.value));
+    out.replaceChildren(
+      ...rows.map((v) =>
+        btn("OS " + v.numero, async () => {
+          const d = await api("/historico/" + v.id),
+            box = modal("OS anterior " + v.numero);
+          box.append(el("p", [d.cliente, d.equipamento, d.serie].filter(Boolean).join(" · ")));
+          for (const a of d.anexos)
+            box.append(link(a.nome, raiz + "/historico/" + v.id + "/anexos/" + a.id), el("br"));
+          if (g.receber)
+            box.append(btn("Acompanhar esta OS na oficina", () => criar({ origem: v.id }), true));
+        }),
+      ),
+    );
+    if (!rows.length) out.textContent = "Nenhuma ordem encontrada.";
+  }
+  m.append(btn("Buscar no histórico", buscar), out);
+  return buscar();
+}
+function configurar() {
+  const m = modal("Configurar etapas"),
+    f = campo(m, "Etapas em ordem, uma por linha", "area", fases.join("\n"));
+  f.rows = 12;
+  m.append(
+    btn(
+      "Salvar etapas",
+      async () => {
+        const r = await api("/roteiro", {
+          fases: f.value
+            .split("\n")
+            .map((x) => x.trim())
+            .filter(Boolean),
+        });
+        fases = r.fases;
+        preencherEtapas();
+        fecha();
+        await listar(false);
+        if (ordem) await exibir();
+      },
+      true,
+    ),
+  );
+}
+function preencherEtapas() {
+  $("filter").replaceChildren(
+    new Option("Todas as etapas", ""),
+    ...fases.map((f) => new Option(f, f)),
+  );
+}
+function ferramentas() {
+  const ferramentas = $("tools");
+  $("nova").hidden = !g.receber;
+  $("nova").onclick = () => ferramentas.querySelector("button[data-receber]").click();
+  if (g.receber) {
+    const b = botao("＋ Receber equipamento", () => criar(), "primary");
+    b.dataset.receber = "";
+    b.setAttribute("aria-label", "Receber equipamento");
+    ferramentas.append(
+      b,
+      btn("▣ Receber com plaqueta", () => {
+        const m = modal("Receber com plaqueta"),
+          p = campo(m, "Plaqueta Rodrinox");
+        m.append(
+          btn(
+            "Abrir recebimento",
+            () => {
+              if (!p.value.trim()) throw Error("Informe a plaqueta.");
+              return criar({ plaqueta: p.value.trim() });
+            },
+            true,
+          ),
+        );
+      }),
+    );
+  }
+  if (g.configurar)
+    ferramentas.append(btn("▤ Importar siglas", mapear), btn("⚙ Configurar etapas", configurar));
+  ferramentas.append(
+    btn("▥ Relatórios", () => {
+      if (!ordem) throw Error("Selecione uma OS.");
+      return mudar("relatorio");
+    }),
+    btn("◷ Histórico", historico),
+  );
+}
+function metricas(d) {
+  $("metrics").replaceChildren(
+    ...Object.entries(indicadores).map(([k, label], i) => {
+      const b = botao(
+        "",
+        async () => {
+          grupo = grupo === k ? "" : k;
+          pagina = 1;
+          $("filter").value = "";
+          await listar(true);
+        },
+        "metric",
+      );
+      b.innerHTML =
+        '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+        icones[i] +
+        "</svg>";
+      const s = el("span");
+      s.append(el("b", d[k] ?? 0), document.createTextNode(label));
+      b.append(s);
+      b.setAttribute("aria-pressed", grupo === k);
+      return b;
+    }),
+  );
+}
+function destacar() {
+  for (const b of $("list").children)
+    if (b.dataset.os) {
+      const ativo = b.dataset.os == ordem?.id;
+      b.classList.toggle("selected", ativo);
+      b.setAttribute("aria-current", String(ativo));
+    }
+}
+async function listar(automatico = false) {
+  const n = ++sequenciaLista;
+  const r = await api(
+    "/painel?" +
+      new URLSearchParams({
+        pagina,
+        busca: $("q").value.trim(),
+        fase: $("filter").value,
+        prioridade: $("priority").value,
+        grupo,
+      }),
+  );
+  if (n !== sequenciaLista) return;
+  metricas(r.indicadores);
+  $("count").textContent = "(" + r.total + ")";
+  const out = $("list");
+  out.replaceChildren();
+  for (const x of r.ordens) {
+    const b = botao("", () => selecionar(x.id, "resumo", true), "ticket");
+    b.dataset.os = x.id;
+    if (x.foto) {
+      const img = el("img");
+      img.src = raiz + "/ordens/" + x.id + "/fotos/" + x.foto;
+      img.alt = "";
+      img.loading = "lazy";
+      b.append(img);
+    } else {
+      const ic = el("span", null, "sem-foto");
+      ic.append(document.querySelector(".headicon svg").cloneNode(true));
+      b.append(ic);
+    }
+    const desc = el("div");
+    desc.append(
+      el("b", siglaOS(x.id)),
+      el("p", equip(x)),
+      el("small", x.cliente || x.unidade || "Origem ainda não identificada"),
+    );
+    b.append(desc, etiqueta(x.espera || x.fase));
+    out.append(b);
+  }
+  if (!r.ordens.length) out.append(el("p", "Nenhuma ordem encontrada."));
+  const p = $("pager");
+  p.replaceChildren();
+  const mover = async (v) => {
+    pagina = v;
+    await listar(true);
+  };
+  if (r.paginas > 1) {
+    if (pagina > 1) p.append(btn("‹ Anterior", () => mover(pagina - 1)));
+    p.append(el("span", pagina + " / " + r.paginas));
+    if (pagina < r.paginas) p.append(btn("Próxima ›", () => mover(pagina + 1)));
+  }
+  destacar();
+  if (automatico && !r.ordens.some((x) => x.id == ordem?.id)) {
+    if (r.ordens.length) await selecionar(r.ordens[0].id);
+    else fechar();
+  }
+}
+function fechar() {
+  sequenciaDetalhe++;
+  ordem = null;
+  rota(null);
+  destacar();
+  $("title").textContent = "Ordem de Serviço";
+  $("detail").replaceChildren(el("p", "Selecione uma OS na lista ou receba um equipamento."));
+}
+async function selecionar(id, aba = "resumo", rolar = false) {
+  const n = ++sequenciaDetalhe;
+  const o = await api("/ordens/" + Number(id));
+  if (n !== sequenciaDetalhe) return;
+  ordem = o;
+  guia = Object.hasOwn(guias, aba) ? aba : "resumo";
+  rota(o.id);
+  destacar();
+  await exibir();
+  if (rolar && matchMedia("(max-width:850px)").matches)
+    $("ordem").scrollIntoView({ block: "start" });
+}
+async function atualizar(id = ordem?.id) {
+  if (!id) return;
+  await Promise.all([selecionar(id, guia), listar(false)]);
+}
+function mudar(aba) {
+  guia = aba;
+  rota(ordem.id);
+  return exibir();
+}
+const linha = (p, n, v) => p.append(el("p", n + ": " + (v || "—")));
+function card(p, t) {
+  const c = el("div", null, "subcard");
+  c.append(el("h3", t));
+  p.append(c);
+  return c;
+}
+function totalFinanceiro(o) {
+  const soma = (k) =>
+    o.receber.reduce(
+      (a, t) => a + (String(t.situacao).startsWith("cancelado") ? 0 : Number(t[k] || 0)),
+      0,
+    );
+  return { faturado: soma("total"), recebido: soma("pago"), saldo: soma("saldo") };
+}
+function resumo(p, o) {
+  const grade = el("div", null, "overview"),
+    esq = el("div"),
+    dir = el("div");
+  grade.append(esq, dir);
+  p.append(grade);
+  const info = card(esq, "Informações da OS");
+  for (const [n, v] of [
+    ["Protocolo", siglaOS(o.id)],
+    ["Plaqueta", o.plaqueta],
+    ["Cliente", o.dados.cliente],
+    ["Equipamento", o.dados.tipo],
+    ["Modelo", o.dados.modelo],
+    ["Responsável", o.responsavel],
+  ])
+    linha(info, n, v);
+  const situ = el("p", "Situação: ");
+  situ.append(etiqueta(o.espera || o.fase));
+  info.append(situ);
+  if (o.chamado)
+    info.append(
+      link(
+        "Chamado " + (o.dados.chamadoProtocolo || o.chamado),
+        "/colaborador/assistencia-tecnica?chamado=" + o.chamado,
+      ),
+    );
+  if (o.pedido) linha(info, "Pedido", o.dados.pedidoNumero || o.pedido);
+  if (o.origem_id) info.append(btn("OS anterior " + o.dados.numeroOrigem, () => verOriginal(o)));
+  const f = card(esq, "Resumo financeiro");
+  if (g["contas-receber"]) {
+    const t = totalFinanceiro(o);
+    for (const [l, k] of [
+      ["Faturado", "faturado"],
+      ["Recebido", "recebido"],
+      ["A receber", "saldo"],
+    ])
+      linha(f, l, moeda(t[k]));
+  } else f.append(el("p", "Consulta financeira restrita ao setor autorizado."));
+  const fotos = card(dir, "Galeria de fotos");
+  galeria(fotos, o, g.receber || g.executar, { compacta: true });
+  fotos.append(btn("Gerenciar fotografias", () => mudar("recebimento")));
+  const itens = card(dir, "Serviços e materiais"),
+    rows = [];
+  const v = o.orcamentos[0];
+  if (v) rows.push([v.nome, "Serviço", 1, moeda(v.preco), moeda(v.preco)]);
+  const custos = o.materiais
+    .filter((m) => ["Consumo", "Entrega", "Devolução"].includes(m.tipo))
+    .map((m) => {
+      const qtd = (m.qtd / 10000) * (m.tipo === "Devolução" ? -1 : 1),
+        total = Math.round(qtd * m.custo);
+      rows.push([
+        m.finalidade || "#" + m.estoque,
+        m.tipo,
+        qtd.toLocaleString("pt-BR") + " " + m.unidade,
+        moeda(m.custo),
+        moeda(total),
+      ]);
+      return total;
+    });
+  tabela(itens, ["Descrição", "Tipo", "Quant.", "Unit. (R$)", "Total (R$)"], rows);
+  if (!rows.length) itens.append(el("p", "Nenhum serviço ou material registrado."));
+  const tot = el("div", null, "total");
+  if (g.orcamento || g.estoque)
+    tot.append(btn("＋ Adicionar item", () => mudar(g.orcamento ? "orcamento" : "materiais")));
+  // Orçamento é o preço comercial, que pode já incluir os materiais.
+  tot.append(el("b", "Orçamento: " + moeda(v?.preco || 0)));
+  itens.append(tot);
+  linha(f, "Custo consumido", moeda(custos.reduce((a, x) => a + x, 0)));
+}
+async function verOriginal(o) {
+  const d = await api("/historico/" + o.origem_id),
+    m = modal("OS anterior " + d.numero);
+  m.append(el("p", [d.equipamento, d.serie, d.cliente].filter(Boolean).join(" · ")));
+  for (const a of d.anexos)
+    m.append(link(a.nome, raiz + "/historico/" + o.origem_id + "/anexos/" + a.id), el("br"));
+}
+function transicao(o) {
+  if (o.fase === "Rascunho") return mudar("recebimento");
+  const m = modal("Registrar andamento"),
+    i = fases.indexOf(o.fase),
+    f = sel(m, "Etapa", [o.fase, ...fases.slice(i + 1, i + 2)], fases[i + 1] || o.fase),
+    esp = sel(
+      m,
+      "Espera",
+      [["", "Em andamento"], "Aguardando peça", "Aguardando aprovação"],
+      o.espera,
+    );
+  const campos = el("div");
+  m.append(campos);
+  const resultado = campo(campos, "Resultado do teste"),
+    condicao = campo(campos, "Condição final"),
+    preco = campo(campos, "Preço final a cobrar (R$)");
+  const alternar = () => {
+    campos.hidden = f.value !== "Concluída";
+  };
+  f.onchange = alternar;
+  alternar();
+  m.append(
+    btn(
+      "Registrar andamento",
+      async () => {
+        await acao(o.id, "etapa", {
+          fase: f.value,
+          espera: esp.value,
+          resultado: resultado.value,
+          condicao: condicao.value,
+          precoFinal: preco.value,
+        });
+        fecha();
+        await atualizar(o.id);
+      },
+      true,
+    ),
+  );
+}
+async function exibir() {
+  const o = ordem;
+  if (!o) return;
+  const titulo = $("title"),
+    botoes = el("span", null, "barbuttons"),
+    leg = el("span", "⚒ " + siglaOS(o.id) + " ");
+  leg.append(etiqueta(o.fase));
+  titulo.replaceChildren(leg, botoes);
+  if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
+  botoes.append(btn("Imprimir", () => window.print()));
+  if (g.receber)
+    botoes.append(
+      btn("Duplicar", () => {
+        const m = modal("Duplicar ordem de serviço");
+        m.append(
+          el("p", "Abrir um novo recebimento para esta máquina com a identificação atual?"),
+          btn("Criar rascunho", () => criar({ duplicar: o.id }), true),
+        );
+      }),
+    );
+  botoes.append(btn("Fechar", fechar));
+  const det = $("detail"),
+    ident = el("div", null, "identity"),
+    meta = el("section", null, "meta"),
+    wrap = el("div");
+  wrap.append(meta);
+  ident.append(el("h2", equip(o.dados)), wrap);
+  for (const [n, v] of [
+    ["Cliente", o.dados.cliente],
+    ["CNPJ", o.dados.cnpj],
+    ["Equipamento", o.dados.modelo || o.dados.tipo],
+    ["Nº de série", o.dados.serieFabricante],
+    ["Prioridade", o.dados.prioridade || "Normal"],
+  ]) {
+    const s = el("span");
+    s.append(el("small", n), el("b", v || "—"));
+    meta.append(s);
+  }
+  const etapas = el("div", null, "steps"),
+    atual = fases.indexOf(o.fase),
+    podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
+  fases.forEach((f, i) => {
+    const b = botao(
+      i + 1 + ". " + f,
+      () => transicao(o),
+      i === atual ? "active" : i < atual ? "done" : "",
+    );
+    b.disabled = !(i === atual + 1 && podeAvancar);
+    etapas.append(b);
+  });
+  const abas = el("div", null, "tabs");
+  for (const [k, n] of Object.entries(guias)) {
+    const b = botao(n, () => mudar(k), guia === k ? "active" : "");
+    b.setAttribute("aria-pressed", guia === k);
+    abas.append(b);
+  }
+  const corpo = el("div");
+  corpo.id = "body";
+  const acoes = el("div", null, "actions");
+  det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
+  if (guia === "resumo") resumo(corpo, o);
+  if (guia === "recebimento") {
+    await recebimento(corpo, o, g, atualizar);
+    const detalhe = corpo.querySelector("details");
+    if (detalhe) detalhe.open = true;
+  }
+  if (guia === "execucao") execucao(corpo, o, g, usuario, () => atualizar(o.id));
+  if (["orcamento", "materiais", "financeiro"].includes(guia)) {
+    await operacao(corpo, o, g, () => atualizar(o.id), guia);
+    for (const d of corpo.querySelectorAll(":scope > details")) d.open = true;
+    if (!corpo.children.length)
+      corpo.append(
+        el(
+          "p",
+          guia === "financeiro"
+            ? "Consulta financeira restrita ao setor autorizado."
+            : "Nenhum orçamento registrado.",
+        ),
+      );
+  }
+  if (guia === "relatorio") {
+    if (g.publicar) {
+      publicacao(corpo, o);
+      corpo.querySelector("details").open = true;
+    } else
+      corpo.append(
+        el("p", "A publicação de relatórios exige permissão para compartilhar o acompanhamento."),
+      );
+  }
+  if (guia === "historico") {
+    const h = card(corpo, "Histórico da máquina");
+    for (const v of o.visitas)
+      h.append(btn(siglaOS(v.id) + " · " + v.fase, () => selecionar(v.id, "resumo")));
+    tabela(
+      h,
+      ["Data", "Ação", "Registrado por"],
+      o.historico.map((e) => [new Date(e.criado_em).toLocaleString("pt-BR"), e.tipo, e.nome]),
+    );
+  }
+  if (guia === "resumo" && g.receber)
+    acoes.append(botao("Editar recebimento", () => mudar("recebimento"), "primary"));
+  if (podeAvancar && atual < fases.length - 1 && !(guia === "recebimento" && o.fase === "Rascunho"))
+    acoes.append(
+      botao(
+        o.fase === "Rascunho" ? "Confirmar recebimento →" : "Avançar etapa →",
+        () => transicao(o),
+        "green",
+      ),
+    );
+  if (g.executar && !["Rascunho", "Entregue"].includes(o.fase) && guia === "execucao")
+    acoes.append(btn("Registrar espera", () => transicao(o)));
+  acoes.append(btn("Imprimir OS", () => window.print()));
+}
+async function iniciar() {
+  const a = await api("/acesso");
+  g = a.acoes;
+  fases = a.fases;
+  usuario = a.usuario;
+  if (!g["ordem-servico"]) throw Error("Acesso a este módulo não autorizado.");
+  preencherEtapas();
+  ferramentas();
+  const filtrar = () => {
+    pagina = 1;
+    listar(true).catch((e) => aviso(e.message));
+  };
+  $("q").oninput = () => {
+    clearTimeout(pausaBusca);
+    pausaBusca = setTimeout(filtrar, 220);
+  };
+  $("filter").onchange = () => {
+    grupo = "";
+    filtrar();
+  };
+  $("priority").onchange = filtrar;
+  for (const origem of ["pedido", "chamado"])
+    if (url.searchParams.has(origem)) {
+      const id = Number(url.searchParams.get(origem)),
+        v = await api("/vinculo/" + origem + "/" + id);
+      await listar(false);
+      if (v.id) return selecionar(v.id);
+      $("detail").replaceChildren(el("h2", "Vincular " + origem + " #" + id));
+      if (g.receber)
+        $("detail").append(
+          btn("Receber equipamento deste " + origem, () => criar({ [origem]: id }), true),
+        );
+      return;
+    }
+  const id = url.searchParams.get("os");
+  if (id) {
+    await Promise.all([listar(false), selecionar(id, url.searchParams.get("aba"))]);
+  } else await listar(true);
+}
+iniciar().catch((e) => aviso(e.message));
