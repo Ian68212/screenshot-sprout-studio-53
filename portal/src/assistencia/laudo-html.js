@@ -4,7 +4,7 @@ import { PDFDocument } from "pdf-lib";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cor = c => c ? "rgb("+[c.red,c.green,c.blue].map(v=>Math.round(v*255)).join(",")+")" : "none";
 
-export async function criarLaudoHtml(url,numero) {
+export async function criarLaudoHtml(url,numero,miniatura=false) {
  const recursos = await PDFDocument.create(), paginas = [];
  const paginasPorRef = new Map();
  async function imagem(bytes,tipo) {
@@ -45,6 +45,7 @@ export async function criarLaudoHtml(url,numero) {
  }
  return {
   marcarFoto(img,id,indice,dados){
+   if(miniatura)return;
    img.origemHtml=url+"?foto="+encodeURIComponent(id);
    img.fotoHtml=["Foto "+(indice+1),dados.fotoLegendas?.[id]].filter(Boolean).join(" · ");
   },
@@ -52,6 +53,10 @@ export async function criarLaudoHtml(url,numero) {
   embedPng:b=>imagem(b,"png"),embedJpg:b=>imagem(b,"jpeg"),
   context:{register:a=>a,obj:a=>a},setTitle(){},setAuthor(){},setCreationDate(){},setModificationDate(){},
   save(){
+   if(miniatura){
+    const {w,h,partes}=paginas[0];
+    return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="white"/>${partes.join("")}</svg>`);
+   }
    const folhas=paginas.map((p,i)=>`<svg id="pagina-${i+1}" role="group" aria-label="Página ${i+1}" viewBox="0 0 ${p.w} ${p.h}" xmlns="http://www.w3.org/2000/svg">${p.partes.join("")}</svg>`).join("");
    return Buffer.from(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Laudo ${esc(numero)} | Rodrinox Pro</title><link rel="stylesheet" href="/colaborador/assistencia/laudo.css"><header><strong>${esc(numero)}</strong><button id="imprimir" type="button">Imprimir</button><a href="${esc(url)}?baixar=1">Baixar PDF completo</a></header><main>${folhas}</main><dialog aria-label="Fotografia ampliada"><div class="navegacao"><button id="anterior" type="button">Anterior</button><span id="posicao" aria-live="polite"></span><button id="proxima" type="button">Próxima</button><button id="fechar" type="button" autofocus>Fechar</button></div><img alt="Fotografia do laudo ampliada"></dialog><script src="/colaborador/assistencia/laudo.js" defer></script></html>`);
   }

@@ -33,3 +33,6 @@ dist-ssr
 
 # Currículos enviados ao Portal RH (não versionar dados pessoais)
 portal/private/
+
+# Biblioteca e worker copiados no build do leitor de PDFs
+portal/public/assistencia/leitor/

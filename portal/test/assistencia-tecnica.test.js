@@ -102,6 +102,8 @@ test("MariaDB: concorrência, anexos, laudos, revisão imutável, OS, qualidade,
  const endpointDoc=endpoint+"/documentos/"+receb.id,lerDetalhe=()=>fetch(endpoint).then(r=>r.json());
  const detalhe=await lerDetalhe(),publico=detalhe.registros.find(r=>r.id===receb.id).linkLaudo;
  assert.ok(publico.startsWith("https://rodrinoxpro.com.br/"));
+ const capa=await fetch(endpointDoc+"/capa.webp");assert.equal(capa.status,200);
+ assert.equal(capa.headers.get("content-type"),"image/webp");assert.ok((await capa.arrayBuffer()).byteLength>1000);
  const publicado=host+new URL(publico).pathname;
  const html=await fetch(publicado);assert.match(await html.text(),/Baixar PDF completo/);
  assert.equal((await fetch(publicado+"?baixar=1")).headers.get("content-type"),"application/pdf");

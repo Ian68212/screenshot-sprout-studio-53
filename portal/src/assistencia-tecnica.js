@@ -1,5 +1,4 @@
-import { createRequire } from "node:module";
-import { miniatura } from "./assistencia/miniaturas.js";
+import { miniatura, miniaturaLaudo } from "./assistencia/miniaturas.js";
 import { chamadosAtrasados, filtrosPainel } from "./assistencia/painel-consulta.js";
 import { podeEnviarLaudo, rotaEnviarLaudo } from "./assistencia/envio-laudo.js";
 import {montarNotificacoes} from "./assistencia/notificacoes.js";
@@ -92,8 +91,6 @@ async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,f
 const digest=token=>createHash("sha256").update(token).digest("hex");
 export function criarAssistencia({chamarDigiSac}){
  const r=Router();prepararApi(r);
- const resolver=createRequire(import.meta.url);
- for(const nome of ["pdf.min.mjs","pdf.worker.min.mjs"])r.get("/leitor/"+nome,(_req,res)=>res.type("text/javascript").sendFile(resolver.resolve("pdfjs-dist/build/"+nome)));
  montarCadastrosBling(r,wrap);
  r.get("/modelos-laudo/:tipo",wrap(async(req,res)=>{
   const tipo=req.params.tipo;if(!["recebimento","final"].includes(tipo))throw erro(404,"Modelo indisponível.");
@@ -196,6 +193,13 @@ export function criarAssistencia({chamarDigiSac}){
   const visual=req.query.visual==="1"&&(f.mime==="application/pdf"||f.mime.startsWith("video/")||f.mime.startsWith("audio/"));
   if(req.query.baixar==="1"||(!visual&&!f.mime.startsWith("image/")))res.attachment(f.nome);
   res.type(f.mime).set("X-Content-Type-Options","nosniff").send(f.buffer);
+ }));
+ r.get("/chamados/:id/documentos/:reg/capa.webp",wrap(async(req,res)=>{
+  const [reg]=await q("SELECT id,numero,tipo,dados,criado_em,autor FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('recebimento','final')",[req.params.reg,req.params.id]);
+  if(!reg)throw erro(404,"Laudo indisponível.");
+  reg.dados=json(reg.dados);
+  const bytes=await miniaturaLaudo(req.params.id,reg,res.app.locals.portalPublicDir);
+  res.type("image/webp").send(bytes);
  }));
  r.get("/chamados/:id/documentos/:reg",wrap(async(req,res)=>emitir(req.params.id,req.params.reg,res,req.query.baixar==="1",null,req.query.html==="1",req.query.foto??null,(await moduleActions(req.usuario,modulo)).integrar)));
  r.get("/agenda",wrap(async(req,res)=>{
