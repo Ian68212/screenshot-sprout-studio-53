@@ -1272,6 +1272,10 @@ dialog .grande {
 }
 @media screen {
   body {
+    font:
+      400 13px/1.35 "Segoe UI",
+      system-ui,
+      sans-serif;
     display: flex;
     flex-direction: column;
     min-height: 100vh;
@@ -1280,10 +1284,90 @@ dialog .grande {
   }
   header {
     min-height: 0;
-    padding: 8px 14px;
+    padding: 7px 12px;
   }
   header h1 {
-    font-size: clamp(22px, 1.85vw, 30px);
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  h1,
+  h2,
+  h3,
+  .bar,
+  .ticket b,
+  .metric b,
+  .total b {
+    font-weight: 600;
+  }
+  button,
+  label,
+  th,
+  .tag,
+  .meta b,
+  #body summary {
+    font-weight: 500;
+  }
+  .primary,
+  .principal,
+  .tabs .active {
+    font-weight: 600;
+  }
+  .identity h2 {
+    font-size: 17px;
+  }
+  .headtools input,
+  .headtools button,
+  .galeria-compacta button {
+    padding: 6px 9px;
+  }
+  .ticket p,
+  .ticket small {
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .ticket p {
+    margin: 0;
+  }
+  .ticket .tag,
+  .filters select,
+  .barbuttons button {
+    font-size: 11px;
+  }
+  .tag {
+    padding: 2px 6px;
+  }
+  .tabs button,
+  .steps button,
+  .meta small {
+    font-size: 12px;
+  }
+  .bar {
+    font-size: 15px;
+  }
+  .metric span,
+  .subcard p {
+    font-size: 13px;
+  }
+  .subcard h3 {
+    font-size: 14px;
+  }
+  .pager {
+    align-items: center;
+    padding: 3px 8px 7px;
+  }
+  .pager button {
+    padding: 4px 9px;
+  }
+  .galeria-compacta .fotos:empty,
+  .galeria-compacta .acoes + div:empty {
+    display: none;
+  }
+  .galeria-compacta .fotos {
+    grid-template-columns: repeat(auto-fill, minmax(min(64px, 100%), 1fr));
+    max-width: 320px;
+  }
+  .galeria-compacta .fotos img {
+    display: block;
   }
   .headicon svg {
     width: 1.1em;
@@ -1307,22 +1391,27 @@ dialog .grande {
     display: none;
   }
   .metric {
-    min-height: 54px;
-    padding: 6px 12px;
+    min-height: 46px;
+    padding: 4px 10px;
     gap: 10px;
   }
   .metric b {
-    font-size: 1.75em;
+    font-size: 21px;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric svg {
+    width: 25px;
+    height: 25px;
   }
   .toolbar {
     margin: 0 0 7px;
   }
   .toolbar button {
-    padding: 7px 12px;
+    padding: 6px 10px;
   }
   .bar {
-    min-height: 36px;
-    padding: 6px 10px;
+    min-height: 32px;
+    padding: 4px 9px;
   }
   .steps {
     padding-top: 2px;
@@ -1346,12 +1435,15 @@ dialog .grande {
     padding-bottom: 6px;
   }
   .ticket {
-    min-height: 66px;
-    padding: 5px 7px;
+    min-height: 51px;
+    padding: 3px 6px;
+    gap: 7px;
+    line-height: 1.2;
   }
   #list .ticket img,
   #list .sem-foto {
-    width: clamp(44px, 4vw, 60px);
+    width: 37px;
+    flex: none;
   }
   #detail:has(.overview) .subcard {
     padding: 7px 9px;
@@ -1361,9 +1453,6 @@ dialog .grande {
   }
 }
 @media screen and (min-width: 851px) and (max-height: 800px) {
-  body {
-    font-size: clamp(12px, 1vw, 15px);
-  }
   .metrics {
     margin-bottom: 5px;
   }
@@ -1380,9 +1469,29 @@ dialog .grande {
     padding: 6px;
   }
 }
-@media screen and (min-width: 851px) and (max-height: 710px) {
+@media screen and (min-width: 851px) and (max-height: 780px) {
   header {
-    padding-block: 4px;
+    padding-block: 5px;
+  }
+  header p {
+    display: none;
+  }
+  .metric {
+    position: relative;
+    align-items: flex-end;
+    min-height: 40px;
+    padding: 3px 8px;
+    line-height: 1.15;
+  }
+  .metric svg {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+    width: 19px;
+    height: 19px;
+  }
+  .metric span {
+    font-size: 12px;
   }
   .identity {
     padding-block: 0 2px;
@@ -1390,41 +1499,74 @@ dialog .grande {
   .identity h2 {
     margin-bottom: 3px;
   }
-  .metric svg {
-    width: 26px;
-    height: 26px;
+  .identity .meta span {
+    line-height: 1.15;
+    gap: 0;
+  }
+  #detail > .actions button {
+    padding: 4px 8px;
+  }
+  #detail .tabs {
+    margin-block: 2px;
+  }
+  .subcard .total,
+  .subcard td,
+  .subcard th {
+    padding-block: 4px;
+  }
+  .filters {
+    padding-top: 4px;
+  }
+  #list .ticket {
+    min-height: 45px;
+    padding-block: 2px;
+  }
+  .ticket div {
+    display: grid;
+    line-height: 1.1;
+  }
+  .ticket small {
+    line-height: inherit;
+  }
+  .tabs button,
+  .steps button {
+    line-height: 1.15;
+    padding-block: 4px;
+  }
+  #detail:has(.overview) .subcard {
+    margin-bottom: 4px;
+    padding-block: 5px;
+  }
+  #detail:has(.overview) .subcard p {
+    margin-block: 1px;
+    line-height: 1.2;
+  }
+  #detail:has(.overview) h3 {
+    margin-bottom: 4px;
+  }
+  .galeria-compacta {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .galeria-compacta h3,
+  .galeria-compacta .fotos {
+    flex-basis: 100%;
+  }
+  .galeria-compacta .acoes {
+    margin: 0;
   }
   .steps,
   #detail > .actions {
     margin-block: 0;
   }
-  #detail:has(.overview) .subcard {
-    margin-bottom: 4px;
-    padding-block: 4px;
-  }
-  .galeria-compacta .fotos:empty,
-  .galeria-compacta .acoes + div:empty {
-    display: none;
-  }
-
-  #detail:has(.overview) .subcard p {
-    margin-block: 1px;
-  }
-  #detail:has(.overview) h3 {
-    margin-bottom: 4px;
-  }
-  .metric {
-    min-height: 40px;
-    padding-block: 4px;
-  }
-  .ticket {
-    min-height: 58px;
-  }
-  .steps button {
-    padding-block: 3px;
+  .steps button:before {
+    width: 22px;
+    height: 22px;
+    font-size: 15px;
   }
   .steps:before {
-    top: 20px;
+    top: 18px;
   }
 }
 @media screen and (max-width: 850px) {
