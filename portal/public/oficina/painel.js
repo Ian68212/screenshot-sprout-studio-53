@@ -15,8 +15,8 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js";
-import { operacao } from "./operacao.js";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=os-painel-3d";
+import { operacao } from "./operacao.js?v=os-painel-3d";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",
   root = document.querySelector("#tela"),

@@ -1,5 +1,5 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
-import { galeria } from "./fotos.js";
+import { galeria } from "./fotos.js?v=os-painel-3d";
 let cronometro;
 export function execucao(p, o, g, usuario, atualizar) {
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
