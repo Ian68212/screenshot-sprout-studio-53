@@ -13,7 +13,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=os-painel-3d";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=laudo-os-1";
 import { operacao } from "./operacao.js?v=os-painel-3d";
 import { galeria } from "./fotos.js?v=os-painel-3d";
 const icones = [
@@ -511,6 +511,11 @@ function transicao(o) {
     ),
   );
 }
+function baixarImpressao(id) {
+  const arquivo = link("Baixar PDF", raiz + "/ordens/" + id + "/impressao?baixar=1");
+  arquivo.download = "";
+  arquivo.click();
+}
 async function exibir() {
   const o = ordem;
   if (!o) return;
@@ -522,7 +527,7 @@ async function exibir() {
   leg.append(etiqueta(o.fase));
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
-  botoes.append(btn("Imprimir", () => window.print()));
+  botoes.append(btn("Imprimir", () => baixarImpressao(o.id)));
   if (g.receber)
     botoes.append(
       btn("Duplicar", () => {
@@ -625,7 +630,7 @@ async function exibir() {
     );
   if (g.executar && !["Rascunho", "Entregue"].includes(o.fase) && guia === "execucao")
     acoes.append(btn("Registrar espera", () => transicao(o)));
-  acoes.append(btn("Imprimir OS", () => window.print()));
+  acoes.append(btn("Imprimir OS", () => baixarImpressao(o.id)));
 }
 async function iniciar() {
   const a = await api("/acesso");

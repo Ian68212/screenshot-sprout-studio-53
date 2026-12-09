@@ -21,7 +21,16 @@ import {
 import { abrir, ficha, transicao, item, foto, listarOrdens, moverLixeira } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
-import { publicar, publicado, fotoPublica, pdfOS } from "./relatorio.js";
+import {
+  publicar,
+  publicado,
+  consultarLaudo,
+  prepararRelatorio,
+  relatorioParaImpressao,
+  urlPublicada,
+  fotoPublica,
+  pdfOS,
+} from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
@@ -66,6 +75,13 @@ const readFile = (res, f) =>
     .set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" })
     .type(f.mime)
     .send(f.arquivo);
+async function enviarLaudo(req, res, p, dir, baixar = req.query.baixar === "1") {
+  if (req.query.foto != null) return readFile(res, await fotoPublica(q, p, req.query.foto));
+  const bytes = await pdfOS(q, p, dir, !baixar);
+  res.set({ "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
+  if (baixar) return res.attachment("OS-RX-" + String(p.os).padStart(6, "0") + ".pdf").send(bytes);
+  return res.type("html").send(bytes);
+}
 export function rotasPublicas(dir) {
   const r = Router();
   r.use((_req, res, next) => {
@@ -76,6 +92,13 @@ export function rotasPublicas(dir) {
     });
     next();
   });
+  r.get(
+    "/laudos/:id/:assinatura",
+    wrap(async (req, res) => {
+      const p = await consultarLaudo(q, req.params.id, req.params.assinatura);
+      return enviarLaudo(req, res, p, dir);
+    }),
+  );
   r.get(
     "/:token",
     wrap(async (req, res) => res.json(await publicado(q, req.params.token))),
@@ -90,7 +113,7 @@ export function rotasPublicas(dir) {
     "/:token/pdf",
     wrap(async (req, res) => {
       const p = await publicado(q, req.params.token);
-      res.attachment("OS-" + p.numero + ".pdf").send(await pdfOS(q, p, dir));
+      return enviarLaudo(req, res, p, dir, true);
     }),
   );
   r.use(erro);
@@ -259,17 +282,46 @@ export function rotasOficina(dir) {
     }),
   );
   r.get(
+    "/ordens/:id/impressao",
+    exigir("ordem-servico"),
+    wrap(async (req, res) => {
+      const os = await obter(q, req.params.id);
+      if (req.query.foto != null) {
+        const [f] = await q("SELECT arquivo,mime FROM of_foto WHERE os=? AND id=?", [
+          os.id,
+          natural(req.query.foto),
+        ]);
+        if (!f) falhar(404, "Foto indisponível.");
+        return readFile(res, f);
+      }
+      return enviarLaudo(req, res, await relatorioParaImpressao(q, os), dir);
+    }),
+  );
+  r.post(
+    "/ordens/:id/previa-laudo",
+    exigir("publicar"),
+    wrap(async (req, res) => {
+      const os = await obter(q, req.params.id);
+      const p = await prepararRelatorio(q, os, req.body);
+      return enviarLaudo(req, res, { ...p, os: os.id }, dir);
+    }),
+  );
+  r.get(
     "/ordens/:id/pdf",
     exigir("publicar"),
     wrap(async (req, res) => {
       const [v] = await q(
-        "SELECT p.os,p.dados FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
+        "SELECT p.os,p.dados,p.token FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
         [natural(req.params.id)],
       );
       if (!v) falhar(404, "Publique a versão do relatório antes de baixar.");
-      res
-        .attachment("OS-RX-" + v.os + ".pdf")
-        .send(await pdfOS(q, { ...JSON.parse(v.dados), os: v.os }, dir));
+      return enviarLaudo(
+        req,
+        res,
+        { ...JSON.parse(v.dados), os: v.os, url: v.token && urlPublicada(v.os, v.token) },
+        dir,
+        true,
+      );
     }),
   );
   get("/lixeira", ["excluir"], async (req) => {
@@ -374,7 +426,7 @@ export function rotasOficina(dir) {
         : [],
     ]);
     const [pub] = of.publicar
-      ? await run("SELECT dados FROM of_publicacao WHERE os=? AND token IS NOT NULL")
+      ? await run("SELECT dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL")
       : [];
     return {
       ...base,
@@ -390,7 +442,7 @@ export function rotasOficina(dir) {
             })),
           )
         : [],
-      publicacao: pub ? JSON.parse(pub.dados) : null,
+      publicacao: pub ? { ...JSON.parse(pub.dados), url: urlPublicada(os.id, pub.token) } : null,
       fotos,
       itens,
       orcamentos: orcamentos.map((r) => ({ ...r, materiais: JSON.parse(r.materiais) })),
