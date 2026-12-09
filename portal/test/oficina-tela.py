@@ -7,7 +7,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from os import getenv
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright, expect
 
 base = Path(__file__).resolve().parents[1] / "public"
@@ -66,7 +66,14 @@ def conferir_enquadramento(page, largura, altura):
         assert abs(m["top"]-m["header"])<2 and abs(m["base"]-m["altura"])<2,m
         assert m["excesso"]<=1 and m["extraX"]<=1,m
         if largura>850:
+            expect(modulo.locator(".ticket")).to_have_count(8)
+            expect(modulo.get_by_role("button",name="Próxima ›")).to_be_in_viewport()
             assert m["rodape"] <= m["interna"]+1 and m["rolagem"] <= 1,m
+            modulo.get_by_role("button",name="Próxima ›").click()
+            expect(modulo.locator(".ticket")).to_have_count(1)
+            expect(modulo.locator("#pager")).to_contain_text("2 / 2")
+            modulo.get_by_role("button",name="‹ Anterior").click()
+            expect(modulo.locator(".ticket")).to_have_count(8)
         else:
             seletor=modulo.get_by_role("button",name="Ver lista")
             seletor.click()
@@ -101,14 +108,15 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"ordem-servico":True,"receber": True,"configurar":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"ordem-servico":True,"receber": True,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
             elif endpoint == "/painel":
-                result = {"ordens":cadastro,"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":1}
+                pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
+                result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
             elif endpoint == "/ordens":
                 cadastro[:] = [dict(id=22, fase="Rascunho",modelo="Prensa de teste",cliente="Oficina")]
                 result = [] if route.request.method == "GET" else {"id":22}
-            elif endpoint == "/ordens/22":
-                result = os
+            elif re.fullmatch(r"/ordens/\d+",endpoint):
+                result = dict(os,id=int(endpoint.rsplit("/",1)[1]))
             elif endpoint == "/ordens/22/fotos":
                 tentativas.append(1)
                 if len(tentativas) == 1:
@@ -156,11 +164,12 @@ with sync_playwright() as pw:
         assert not erros, erros
         if getenv("RODRINOX_CAPTURA"):
             page.screenshot(path=getenv("RODRINOX_CAPTURA")+str(largura)+".png")
-        # O problema original só aparecia no painel com o menu lateral.
-        cadastro[:] = [dict(id=i, fase="Rascunho", modelo="Prensa", cliente="Oficina") for i in range(22,17,-1)]
-        os["fotos"].clear()
+        # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
+        cadastro[:] = [dict(id=i, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
         if largura > 850:
             conferir_enquadramento(page, 1911, 919)
+            conferir_enquadramento(page, 1440, 760)
+            conferir_enquadramento(page, 1280, 650)
         conferir_enquadramento(page, largura, 660 if largura>850 else 800)
         ctx.close()
     browser.close()
