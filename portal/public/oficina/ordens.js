@@ -557,9 +557,12 @@ async function exibir() {
   const det = $("detail"),
     ident = el("div", null, "identity"),
     meta = el("section", null, "meta"),
+    equipamento = el("section", null, "tipo-equipamento"),
     wrap = el("div");
+  equipamento.append(el("small", "Tipo de equipamento"), el("h2", o.dados.tipo || "Não informado"));
+  meta.append(equipamento);
   wrap.append(meta);
-  ident.append(el("h2", "Tipo de equipamento: " + (o.dados.tipo || "Não informado")), wrap);
+  ident.append(wrap);
   for (const [n, v] of [
     ["Cliente", o.dados.cliente],
     ["CNPJ", o.dados.cnpj],

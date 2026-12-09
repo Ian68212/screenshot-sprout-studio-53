@@ -927,6 +927,14 @@ th {
   grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
+.meta .tipo-equipamento {
+  grid-column: 1 / -1;
+}
+.tipo-equipamento h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.meta .tipo-equipamento,
 .meta span {
   display: grid;
   gap: 3px;
@@ -1507,6 +1515,7 @@ dialog .grande {
   .identity h2 {
     margin-bottom: 3px;
   }
+  .identity .meta .tipo-equipamento,
   .identity .meta span {
     line-height: 1.15;
     gap: 0;
@@ -1585,6 +1594,7 @@ dialog .grande {
 }
 /* Nas telas baixas, o marcador de etapa fica junto do nome. */
 @media screen and (min-width: 851px) and (max-height: 710px) {
+  .identity .meta .tipo-equipamento,
   .identity .meta span {
     display: block;
     line-height: 1.25;
