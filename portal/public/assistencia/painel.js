@@ -1,7 +1,7 @@
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
-const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes"];
+const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
 let cat,view,detalhe,editing=null,pagina=1,filtro={},operacao=crypto.randomUUID(),ticket=entrada.get("ticket"),geracao=0;
 function el(tag,value,cls){const e=document.createElement(tag);if(value!=null)e.textContent=value;if(cls)e.className=cls;return e;}
@@ -24,7 +24,10 @@ function field(parent,key,title,{items,val="",type="text",wide=false,required=fa
 }
 function empty(parent,msg){parent.append(el("p",msg,"empty"));}
 function date(s){return s?new Date(s).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";}
-function status(s){return el("span",s,"badge "+(s==="Concluído"?"done":s==="Cancelado"?"closed":s.startsWith("Aguardando")?"wait":""));}
+function status(s){const badge=el("span",s,"pill");badge.dataset.stage=s;return badge;}
+function situacao(c){const group=el("span",null,"stage-group");group.append(status(c.status));if(c.atrasado)group.append(status("Em atraso"));return group;}
+let abaDetalhe="Resumo",pedidoDetalhe=0,selecionado=null,fechado=false;
+function marcarSelecao(){for(const item of $("lista").children){if(item.dataset.id)item.setAttribute("aria-pressed",String(item.classList.toggle("selected",item.dataset.id===String(selecionado))));}}
 function modal(title){$("modalTitulo").textContent=title;$("modalCorpo").replaceChildren();$("modalAviso").textContent="";if(!$("modal").open)$("modal").showModal();return $("modalCorpo");}
 function formSubmit(form,label,fn){
  const b=el("button",label,"primary");b.type="submit";form.append(b);
@@ -32,10 +35,10 @@ function formSubmit(form,label,fn){
 }
 async function show(k){
  view=k;for(const v of views)$(v).hidden=v!==k;
- for(const b of $("abas").children)b.setAttribute("aria-current",String(b.dataset.view===k));
+ for(const b of $("abas").querySelectorAll("[data-view],[data-tab]"))b.setAttribute("aria-current",String(b.dataset.view===k));
  aviso("");if(k==="novo"){await recentes();}if(k==="chamados")await listar();
  if(["caixa","garantias","laudos"].includes(k))await indice(k);
- if(k==="quadro")await quadro();if(k==="agenda")await agenda();if(k==="base")await artigos();if(k==="integracoes")await integracoes();
+ if(k==="relatorios")await relatorios();if(k==="quadro")await quadro();if(k==="agenda")await agenda();if(k==="base")await artigos();if(k==="integracoes")await integracoes();
 }
 async function indice(grupo,pagina=1,termo=""){
  const area=$(grupo+"Resultados"),caixa=grupo==="caixa";
@@ -109,32 +112,41 @@ async function indicadores(){
  const m=await api("/indicadores"),area=$("metricas");area.replaceChildren();
  const etapas=Object.fromEntries(m.etapas.map(x=>[x.status,x.total]));
  for(const [nome,total,param] of [["Em aberto",m.abertos,{abertos:"1"}],["Recebidos hoje",m.hoje,{hoje:"1"}],["Em análise",etapas["Em análise técnica"]||0,{status:"Em análise técnica"}],["Em manutenção",etapas["Em manutenção"]||0,{status:"Em manutenção"}],["Em atraso",m.atraso,{atraso:"1"}],["Concluídos",etapas.Concluído||0,{status:"Concluído"}]]){
-  const b=btn("",()=>filtrar(param),"stat");b.append(el("strong",total),el("span",nome));area.append(b);
+  const b=btn("",()=>filtrar(param),"kpi");const ix=area.childElementCount,txt=el("span");txt.append(el("strong",total),el("small",nome));const icon=el("i",["▣","✓","∿","⚙","◷","✓"][ix]);icon.setAttribute("aria-hidden","true");b.append(icon,txt);area.append(b);
  }
 }
-async function filtrar(v){filtro=v;pagina=1;detalhe=null;$("detalhes").hidden=true;$("chamados").classList.remove("com-detalhe");$("filtros").elements.status.value=v.status||"";$("filtros").elements.prioridade.value=v.prioridade||"";$("pesquisa").elements.q.value=v.q||"";await show("chamados");}
+async function filtrar(v){filtro=v;pagina=1;selecionado=null;fechado=false;pedidoDetalhe++;detalhe=null;$("detalhes").hidden=true;$("chamados").classList.remove("com-detalhe");$("filtros").elements.status.value=v.status||"";$("filtros").elements.prioridade.value=v.prioridade||"";$("pesquisa").elements.q.value=v.q||"";await show("chamados");}
 async function listar(){
  const seq=++geracao,resp=await api("/chamados?"+new URLSearchParams({...filtro,pagina}));if(seq!==geracao)return;
  const area=$("lista");area.replaceChildren();$("paginas").replaceChildren();
- $("listTitle").textContent="Chamados · "+resp.total;
- if(!resp.lista.length){empty(area,"Nenhum chamado encontrado.");return;}
- const box=el("div",null,"scroll"),table=el("table"),head=table.createTHead().insertRow();
- for(const n of ["Protocolo","Cliente / equipamento","Situação"])head.append(el("th",n));
- const tbody=table.createTBody();
- for(const c of resp.lista){const row=tbody.insertRow();row.insertCell().append(btn(c.protocolo,()=>abrir(c.id),"entry"));const info=row.insertCell();info.append(el("strong",c.empresa),el("br"),el("small",[c.modelo,c.serie].filter(Boolean).join(" · ")));row.insertCell().append(status(c.status));}
- box.append(table);area.append(box);
- if(pagina>1)$("paginas").append(btn("Anterior",async()=>{pagina--;await listar();}));
- $("paginas").append(el("small","Página "+pagina+" de "+Math.ceil(resp.total/50)));
- if(pagina*50<resp.total)$("paginas").append(btn("Próxima",async()=>{pagina++;await listar();}));
+ $("listTitle").textContent="Chamados ("+resp.total+")";
+ const tamanho=resp.tamanhoPagina||5;
+ if(!resp.lista.length){empty(area,"Nenhum chamado encontrado.");if(!selecionado)$("detalhes").hidden=true;return;}
+ for(const c of resp.lista){
+  const row=btn("",()=>abrir(c.id,true),"lista-item");row.dataset.id=c.id;
+  if(c.capa){const img=el("img");img.src=base+"/chamados/"+c.id+"/anexos/"+c.capa+"?miniatura=1";img.alt="";img.loading="lazy";row.append(img);}
+  else row.append(el("span","Sem foto","sem-foto"));
+  const info=el("span"),lado=el("span",null,"right");
+  info.append(el("strong",c.protocolo),el("small",c.empresa),el("small",[c.modelo,c.serie].filter(Boolean).join(" · ")),el("small",date(c.criado_em)));
+  lado.append(situacao(c),el("small",c.prioridade));if(c.responsavel)lado.append(el("small",c.responsavel));if(c.prazo)lado.append(el("small","Prazo "+String(c.prazo).slice(0,10).split("-").reverse().join("/")));
+  row.append(info,lado);area.append(row);
+ }
+ function mudar(n){pagina=n;selecionado=null;detalhe=null;fechado=false;pedidoDetalhe++;return listar();}
+ if(pagina>1)$("paginas").append(btn("Anterior",()=>mudar(pagina-1)));
+ $("paginas").append(el("small","Página "+pagina+" de "+Math.ceil(resp.total/tamanho)));
+ if(pagina*tamanho<resp.total)$("paginas").append(btn("Próxima",()=>mudar(pagina+1)));
+ marcarSelecao();if(!selecionado&&!fechado)await abrir(resp.lista[0].id);
 }
-async function abrir(id){
- if(view!=="chamados")await show("chamados");
- const res=await api("/chamados/"+id);detalhe=res;detalhar();$("detalhes").scrollIntoView({block:"nearest"});
+async function abrir(id,focar=false){
+ if(view!=="chamados"){selecionado=id;await show("chamados");}
+ const nova=String(selecionado)!==String(id);selecionado=id;fechado=false;
+ if(nova)abaDetalhe="Resumo";marcarSelecao();
+ const seq=++pedidoDetalhe;
+ const res=await api("/chamados/"+id);
+ if(seq!==pedidoDetalhe||view!=="chamados")return;
+ detalhe=res;detalhar();if(focar&&matchMedia("(max-width:950px)").matches)$("detalhes").scrollIntoView({block:"start"});
 }
-function detalhar(){
- const c=detalhe,area=$("detalhes");area.hidden=false;$("chamados").classList.add("com-detalhe");area.replaceChildren();
- const bar=el("div",null,"bar");bar.append(el("h2",c.protocolo),status(c.status),btn("Fechar",()=>{detalhe=null;area.hidden=true;$("chamados").classList.remove("com-detalhe");}));area.append(bar,el("h3",c.empresa));
- const info=el("div",null,"info");for(const [name,v] of [["Solicitante",c.dados.solicitante],["CNPJ / CPF",c.documento],["Equipamento",c.modelo],["Número de série",c.serie||"Pendente"],["Prioridade",c.prioridade],["Responsável",c.responsavel],["Prazo",c.dados.prazo],["Origem",c.dados.origem]]){if(v){const d=el("div");d.append(el("span",name),el("b",v));info.append(d);}}area.append(info,el("p",c.dados.problema));for(const [k,v] of Object.entries(c.prazos||{}))area.append(el("p",k+" · "+v+" (horário de Brasília)"));
+function operacoesExistentes(c,area){
  const acts=el("div",null,"actions");area.append(acts);acts.append(link("Ordem de Serviço da oficina","/colaborador/oficina/index.html?chamado="+encodeURIComponent(c.id)));
  if(cat.acoes.editar)acts.append(btn("Editar cadastro",async()=>{editing=c;renderCadastro(c.dados);await show("novo");}),btn("Alterar etapa",()=>registro("etapa",c)),btn("Anexar arquivos",()=>anexarModal(c)));
  if(cat.acoes.integrar)acts.append(btn("Criar tarefa",async()=>{const a=modal("Criar tarefa vinculada");const projetos=await api("/projetos");if(!projetos.length){empty(a,"Nenhum projeto disponível.");return;}const f=el("form");a.append(f);field(f,"projeto","Projeto",{items:projetos.map(p=>[p.id,p.nome])});field(f,"titulo","Título",{val:c.protocolo+" · "+c.modelo,required:true,max:160});formSubmit(f,"Criar tarefa",async d=>{await api("/chamados/"+c.id+"/tarefa","POST",d);$("modal").close();await abrir(c.id);});}));
@@ -151,23 +163,11 @@ function detalhar(){
  if(cat.acoes.integrar)acts.append(btn("Acesso do cliente",()=>acessoCliente(c)));
  if(c.dados.pedido)acts.append(btn("Consultar pedido original",()=>pedido(c)));
  if(ticket&&cat.acoes.atenderConversa)acts.append(btn("Vincular conversa selecionada",async()=>{await api("/chamados/"+c.id+"/conversas","POST",{ticket});ticket=null;exibirNovoChamado();await abrir(c.id);}));
- const laudos=el("section",null,"laudos-chamado");area.append(laudos);laudos.append(el("h3","Laudos do equipamento"));
- if(cat.acoes.laudos && !["Cancelado","Concluído"].includes(c.status)){
-  const comandos=el("div",null,"actions");laudos.append(comandos);
-  comandos.append(btn("Emitir prévia de recebimento",()=>registro("recebimento",c)),btn("Emitir laudo técnico final",()=>registro("final",c)));
- }
- const emitidos=c.registros.filter(r=>["recebimento","final"].includes(r.tipo));
- for(const r of emitidos){
-  const linha=el("div",null,"documento-cliente"),url=base+"/chamados/"+c.id+"/documentos/"+r.id;
-  linha.append(el("strong",[cat.operacoes[r.tipo].nome,r.numero].filter(Boolean).join(" · ")),link("Visualizar PDF",url),link("Baixar PDF",url+"?baixar=1"));laudos.append(linha);
- }
- if(emitidos.length && cat.acoes.integrar)laudos.append(btn("Gerar link dos laudos para o cliente",()=>acessoCliente(c,["recebimento","final"].map(t=>emitidos.find(r=>r.tipo===t)?.id).filter(Boolean))));
- if(!emitidos.length)laudos.append(el("small","Os laudos emitidos ficam disponíveis aqui para visualizar, baixar e liberar ao cliente."));
  const disponiveis=Object.entries(cat.operacoes).filter(([k,def])=>cat.acoes[def.acao||"editar"]&&k!=="satisfacao");
  if(disponiveis.length){const select=el("select");select.setAttribute("aria-label","Operação técnica");options(select,disponiveis.map(([k,d])=>[k,d.nome]));acts.append(select,btn("Registrar",()=>registro(select.value,c),"primary"));}
- if(c.anexos.length){area.append(el("h3","Arquivos e fotografias"));if(c.anexos.some(a=>a.mime.startsWith("image/")))area.append(btn("Galeria e comparação",()=>abrirGaleria(c,{api,base,modal,el,btn,field,opcoes:cat.categoriasFoto,editar:cat.acoes.editar,refresh:()=>abrir(c.id)})));const photos=el("div",null,"photos");for(const f of c.anexos){const fig=el("figure"),url=base+"/chamados/"+c.id+"/anexos/"+f.id;const a=link(f.nome,url);if(f.mime.startsWith("image/")){a.className="";const im=el("img");im.src=url;im.alt=f.legenda||f.nome;a.replaceChildren(im);}fig.append(a,el("figcaption",f.legenda||f.categoria));if(cat.acoes.integrar)fig.append(btn("Copiar ao Drive",async()=>{await api("/chamados/"+c.id+"/anexos/"+f.id+"/drive","POST",{});aviso("Cópia salva no Google Drive.");}));photos.append(fig);}area.append(photos);}
  if(c.conversas.length){area.append(el("h3","Comunicações"),btn("Consultar conversa e mensagens",()=>mensagens(c)));if(cat.acoes.atenderConversa)area.append(btn("Sincronizar agora",async()=>{await api("/chamados/"+c.id+"/sincronizar","POST",{});await mensagens(c);}));}
- area.append(el("h3","Histórico e documentos"));
+}
+function historicoDetalhado(c,area){
  for(const r of c.registros){const d=el("details",null,"record"),nome=cat.operacoes[r.tipo]?.nome||({abertura:"Chamado aberto",etapa:"Mudança de etapa",anexo:"Anexo incluído",edicao:"Cadastro atualizado",resposta:"Resposta do cliente"})[r.tipo]||r.tipo;
   d.append(el("summary",[r.numero,nome,date(r.criado_em)].filter(Boolean).join(" · ")),el("small",r.autor));
   const fields=cat.operacoes[r.tipo]?.campos||{};for(const [k,v] of Object.entries(r.dados)){if(typeof v==="string"&&v)d.append(el("p",(fields[k]||k).replace(/\*$/,"")+" · "+v));}
@@ -176,6 +176,10 @@ function detalhar(){
 }
 function registro(tipo,c,novoStatus){
  const def=cat.operacoes[tipo],area=modal(def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
+ if(["recebimento","final"].includes(tipo)){
+  const header=el("div",null,"box");header.append(el("strong",c.protocolo+" · "+c.empresa),el("p",[c.modelo,c.serie,c.responsavel,date(c.registros.find(r=>r.tipo==="recebimento")?.criado_em||new Date())].filter(Boolean).join(" · ")));
+  if(tipo==="recebimento")header.append(el("p","Equipamento recebido para análise técnica."));f.append(header);
+ }
  if(tipo==="etapa"){field(f,"status","Nova etapa",{items:cat.etapas.filter(x=>x!==c.status),val:novoStatus});field(f,"justificativa","Motivo",{required:true,type:"area",max:1500});}
  else for(const [k,s] of Object.entries(def.campos)){
   const ref=k==="os"?"os":k==="orcamento"?"orcamento":null;
@@ -204,11 +208,24 @@ function registro(tipo,c,novoStatus){
  }
  if(def&&["LT","OS","OR"].includes(def.sigla)||tipo==="garantia"){
   const imagens=c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime));
-  if(imagens.length){const group=el("fieldset");group.append(el("legend","Fotografias no documento (até quatro)"));for(const a of imagens){const l=el("label",null,"check"),b=el("input");b.type="checkbox";b.name="foto";b.value=a.id;l.append(b,el("span",a.legenda||a.nome));group.append(l);}f.append(group);}
+  if(imagens.length){const group=el("fieldset");group.append(el("legend","Fotografias no documento (até quatro)"));for(const a of imagens){const l=el("label",null,"check"),b=el("input");b.type="checkbox";b.name="foto";b.value=a.id;const im=el("img");im.src=base+"/chamados/"+c.id+"/anexos/"+a.id+"?miniatura=1";im.alt="";im.loading="lazy";l.append(b,im,el("span",a.legenda||a.nome));group.append(l);}f.append(group);}
  }
- formSubmit(f,"Confirmar registro",async dados=>{
+ function payload(dados){
   const fotos=[...f.querySelectorAll('[name="foto"]:checked')].map(x=>Number(x.value));delete dados.foto;
-  await api("/chamados/"+c.id+"/registros","POST",{tipo,dados,fotos,chave,versao:c.versao,...(precos?precos():{}),...(checklist?{checklist:checklist()}:{})});$("modal").close();await abrir(c.id);await Promise.all([indicadores(),listar()]);
+  return {tipo,dados,fotos,chave,versao:c.versao,...(precos?precos():{}),...(checklist?{checklist:checklist()}:{})};
+ }
+ if(["recebimento","final"].includes(tipo))f.append(btn("Visualizar antes de emitir",async()=>{
+  if(!f.reportValidity())return;
+  const preview=window.open("about:blank","_blank");
+  if(!preview)throw Error("Permita abrir a prévia em outra aba.");preview.opener=null;
+  try{
+   const resp=await fetch(base+"/chamados/"+c.id+"/previa",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(payload(Object.fromEntries(new FormData(f))))});
+   if(!resp.ok)throw Error((await resp.json()).erro||"Falha na prévia.");
+   const url=URL.createObjectURL(await resp.blob());preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),120000);
+  }catch(e){preview.close();throw e;}
+ }));
+ formSubmit(f,["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
+  await api("/chamados/"+c.id+"/registros","POST",payload(dados));$("modal").close();await abrir(c.id);await Promise.all([indicadores(),listar()]);
  });
 }
 function anexarModal(c){
@@ -260,7 +277,7 @@ async function mensagens(c){
 }
 async function quadro(){
  const area=$("kanban");area.replaceChildren();
- let page=1,rows=[],total;do{const batch=await api("/chamados?pagina="+page++);rows.push(...batch.lista);total=batch.total;}while(rows.length<total&&page<=Math.ceil(total/50));
+ let page=1,rows=[],total;do{const batch=await api("/chamados?pagina="+page++);rows.push(...batch.lista);total=batch.total;}while(rows.length<total&&page<=Math.ceil(total/5));
  for(const etapa of cat.etapas){const col=el("div",null,"column");const items=rows.filter(c=>c.status===etapa);col.append(el("h3",etapa+" · "+items.length));
   for(const c of items){const b=btn("",()=>abrir(c.id),"ticket");b.append(el("strong",c.protocolo),el("span",c.empresa),el("small",[c.modelo,c.serie,c.prioridade,c.responsavel].filter(Boolean).join(" · ")),el("span",c.problema));b.draggable=!!cat.acoes.editar;b.ondragstart=e=>e.dataTransfer.setData("text/plain",String(c.id));col.append(b);}
   if(cat.acoes.editar){col.ondragover=e=>e.preventDefault();col.ondrop=handle(async e=>{const id=e.dataTransfer.getData("text/plain");if(!rows.some(c=>String(c.id)===id&&c.status!==etapa))return;const c=await api("/chamados/"+id);registro("etapa",c,etapa);});}area.append(col);
@@ -293,7 +310,12 @@ async function inicio(){
  cat=await api("/catalogo");
  options($("filtros").elements.status,[["","Todas as etapas"],...cat.etapas]);options($("filtros").elements.prioridade,[["","Todas as prioridades"],...cat.prioridades]);$("mes").value=new Date().toLocaleDateString("sv-SE").slice(0,7);
  $("exportar").hidden=!cat.acoes.exportar;$("novoArtigo").hidden=!cat.acoes.configurar;
- for(const b of $("abas").children){b.onclick=handle(()=>show(b.dataset.view));}
+ for(const b of $("abas").querySelectorAll("[data-view],[data-tab]"))b.onclick=handle(async()=>{
+  $("abas").querySelector("details").open=false;
+  if(b.dataset.tab){if(view!=="chamados")await show("chamados");abaDetalhe=b.dataset.tab;if(!detalhe&&$("lista").querySelector("[data-id]"))await abrir($("lista").firstChild.dataset.id);if(detalhe)detalhar();return;}
+  if(b.dataset.view==="novo"){editing=null;renderCadastro();}if(b.dataset.view==="chamados"){abaDetalhe="Resumo";if(detalhe)detalhar();}
+  await show(b.dataset.view);
+ });
  renderCadastro({solicitante:entrada.get("solicitante")||""});
  $("fechar").onclick=()=>$("modal").close();
  $("pesquisa").onsubmit=handle(()=>filtrar({q:$("pesquisa").elements.q.value.trim()}));
@@ -302,7 +324,7 @@ async function inicio(){
  $("exportar").onclick=()=>{const a=modal("Exportar chamados filtrados");for(const [ext,label] of [["csv","CSV"],["xlsx","Excel"],["pdf","PDF"]])a.append(link(label,base+"/exportar?"+new URLSearchParams({...filtro,formato:ext})));};
  $("mes").onchange=handle(agenda);$("procArtigo").onsubmit=handle(artigos);
  $("novoArtigo").onclick=()=>{const f=el("form");modal("Publicar artigo técnico").append(f);field(f,"titulo","Título",{required:true,max:180});field(f,"modelo","Modelo",{max:160});field(f,"texto","Conteúdo",{required:true,max:12000,type:"area"});formSubmit(f,"Publicar",async d=>{await api("/artigos","POST",d);$("modal").close();await artigos();});};
- await indicadores();await show(exibirNovoChamado()?"novo":"chamados");
+ await indicadores();await show(ticket&&exibirNovoChamado()?"novo":"chamados");
  if(entrada.get("serie"))await filtrar({serie:entrada.get("serie")});
  if(entrada.get("chamado"))await abrir(entrada.get("chamado"));
  if(ticket){const found=await api("/digisac/"+encodeURIComponent(ticket));if(found){ticket=null;exibirNovoChamado();await abrir(found.id);}else aviso("Conversa selecionada. Abra um chamado ou consulte um protocolo existente para vincular.");}
@@ -319,4 +341,141 @@ async function configurarSla(){
  function adicionar(r={}){const fs=el("fieldset");fs.dataset.regra="1";fs.append(el("legend","Regra de prazo"));field(fs,"alvo","Prazo",{items:["Primeira resposta","Diagnóstico","Resolução"],val:r.alvo});field(fs,"horas","Horas úteis",{type:"number",val:r.horas||8,required:true});for(const [k,label,list] of [["prioridade","Prioridade",cat.prioridades],["motivo","Tipo de solicitação",cat.motivos],["etapa","Etapa",cat.etapas]])field(fs,k,label,{items:[["","Todas"],...list],val:r[k]});field(fs,"departamento","Departamento",{val:r.departamento||""});fs.append(btn("Remover regra",()=>fs.remove()));regras.append(fs);}
  cfg.regras.forEach(adicionar);f.append(btn("Adicionar regra",()=>adicionar()));
  formSubmit(f,"Salvar calendário e regras",async d=>{const values=[...regras.children].map(fs=>{const r=Object.fromEntries([...fs.querySelectorAll("input,select")].map(x=>[x.name,x.value]));r.horas=Number(r.horas);return r;});await api("/configuracoes/sla","PUT",{inicio:d.inicio,fim:d.fim,dias:[...dias.querySelectorAll("input:checked")].map(x=>Number(x.value)),feriados:d.feriados.split(",").map(x=>x.trim()).filter(Boolean),regras:values});$("modal").close();aviso("Prazos internos atualizados.");});
+}
+
+function relatorioTecnico(r){return r.tipo==="recebimento"||r.tipo==="final";}
+function nomeRegistro(r){return cat.operacoes[r.tipo]?.nome||({abertura:"Solicitação",etapa:"Alteração de etapa",anexo:"Anexo incluído",edicao:"Cadastro atualizado",envio_laudo:"Envio de laudo",foto_retirada:"Fotografia retirada"})[r.tipo]||r.tipo;}
+function secao(area,titulo){
+ const node=el("section",null,"box");node.append(el("h3",titulo));area.append(node);return node;
+}
+function selecionarAba(aba){abaDetalhe=aba;detalhar();}
+function detalhar(){
+ const c=detalhe,area=$("detalhes");area.hidden=false;area.replaceChildren();$("chamados").classList.add("com-detalhe");
+ const bar=el("div",null,"bar"),ops=el("div",null,"buttons");bar.append(el("h2",c.protocolo),situacao(c),ops);
+ if(cat.acoes.editar)ops.append(btn("Editar cadastro",async()=>{editing=c;renderCadastro(c.dados);await show("novo");}),btn("Alterar etapa",()=>registro("etapa",c)));
+ ops.append(btn("Imprimir",()=>window.print()),btn("Fechar",()=>{pedidoDetalhe++;selecionado=null;fechado=true;detalhe=null;area.hidden=true;$("chamados").classList.remove("com-detalhe");marcarSelecao();}));
+ const corpo=el("div",null,"body"),meta=el("div",null,"meta"),tabs=el("div",null,"tabs");area.append(bar,corpo);corpo.append(el("h2",c.empresa),meta,tabs);
+ const receb=c.registros.findLast(r=>r.tipo==="recebimento");
+ for(const [nome,v] of [["CNPJ / CPF",c.documento],["Unidade",c.dados.local],["Equipamento",c.modelo],["Nº de série",c.serie],["Responsável",c.responsavel],["Fabricante",c.dados.fabricante],["Recebimento",receb&&date(receb.criado_em)],["Prioridade",c.prioridade],["Solicitante",c.dados.solicitante],["Origem",c.dados.origem]]){
+  const box=el("div");box.append(el("small",nome),el("strong",v||"—"));meta.append(box);
+ }
+ const abas=["Resumo","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
+ for(const aba of abas){const b=btn(aba,()=>selecionarAba(aba));b.setAttribute("aria-pressed",String(aba===abaDetalhe));tabs.append(b);}
+ const fotos=c.anexos.filter(a=>a.mime.startsWith("image/")),regs=c.registros.filter(r=>r.dados.cabecalho);
+ const arquivos=c.anexos.filter(a=>!a.mime.startsWith("image/"));
+ const opcoesGaleria={api,base,modal,el,btn,field,opcoes:cat.categoriasFoto,editar:cat.acoes.editar,excluir:cat.acoes.excluir,drive:cat.acoes.integrar?f=>copiarDrive(c,f):null,refresh:()=>abrir(c.id)};
+ function mostrarFotos(box,limite){
+  const grid=el("div",null,"gallery");box.append(grid);
+  if(!fotos.length)empty(box,"Nenhuma fotografia neste chamado.");
+  for(const foto of fotos.slice(0,limite)){
+   const im=el("img");im.src=base+"/chamados/"+c.id+"/anexos/"+foto.id+"?miniatura=1";im.alt=foto.legenda||foto.nome;im.loading="lazy";
+   const b=btn("",()=>abrirGaleria(c,{...opcoesGaleria,inicial:foto.id}));b.append(im);grid.append(b);
+  }
+ }
+ function mostrarDocs(box,limite,soLaudos=false){
+  const items=regs.filter(r=>!soLaudos||relatorioTecnico(r)).map(r=>({nome:nomeRegistro(r)+" · "+(r.numero||""),data:r.criado_em,url:base+"/chamados/"+c.id+"/documentos/"+r.id,pdf:true,r}));
+  if(!soLaudos)for(const a of arquivos)items.push({nome:a.nome,data:a.criado_em,url:base+"/chamados/"+c.id+"/anexos/"+a.id,pdf:a.mime==="application/pdf",tipo:a.mime,a});
+  items.sort((a,b)=>new Date(b.data)-new Date(a.data));const cards=el("div",null,"docs");box.append(cards);
+  if(!items.length)empty(box,"Nenhum documento disponível.");
+  for(const d of items.slice(0,limite)){
+   const card=el("div",null,"doc"),visual=d.url+(d.a?"?visual=1":"");
+   if(d.pdf){const preview=link("Visualizar "+d.nome,visual),frame=el("iframe");preview.className="paper";frame.title=d.nome;frame.tabIndex=-1;frame.loading="lazy";frame.src=visual+"#page=1&toolbar=0&navpanes=0";preview.replaceChildren(frame);card.append(preview);}
+   card.append(el("strong",d.nome),el("small",(d.pdf?"PDF":d.tipo)+" · "+date(d.data)),link("Visualizar",visual),link("Baixar",d.url+"?baixar=1"));
+   if(d.r&&relatorioTecnico(d.r))card.append(link("Abrir HTML",d.url+"?html=1"));
+   if(d.a&&cat.acoes.integrar)card.append(btn("Copiar ao Drive",()=>copiarDrive(c,d.a)));
+   cards.append(card);
+  }
+ }
+ function emitir(box){
+  if(cat.acoes.laudos&&!["Cancelado","Concluído"].includes(c.status))box.append(btn("Emitir prévia de recebimento",()=>registro("recebimento",c),"orange"),btn("Emitir laudo técnico final",()=>registro("final",c)));
+ }
+ function equipamento(parent){
+  const box=secao(parent,"⚙ Informações do equipamento");
+  for(const [k,v] of [["Protocolo",c.protocolo],["Cliente",c.empresa],["Equipamento",c.modelo],["Nº de série",c.serie],["Descrição do problema",c.dados.problema],["Prazo",c.dados.prazo],...Object.entries(c.prazos||{})])if(v){const p=el("p");p.append(el("strong",k+" "),document.createTextNode(v));box.append(p);}
+  box.append(situacao(c));return box;
+ }
+ if(abaDetalhe==="Resumo"){
+  const resumo=el("div",null,"summary"),left=el("div"),right=el("div");corpo.append(resumo);resumo.append(left,right);equipamento(left);
+  const ult=c.registros[0],atual=secao(left,"▣ Última atualização");atual.append(el("p",ult?[nomeRegistro(ult),date(ult.criado_em),ult.autor].filter(Boolean).join(" · "):date(c.atualizado_em)));
+  const gal=secao(right,"▧ Galeria de fotos ("+fotos.length+")");gal.prepend(btn("Ver todas",()=>selecionarAba("Fotos e anexos"),"document-link"));mostrarFotos(gal,4);
+  const docs=secao(right,"▤ Documentos ("+(regs.length+arquivos.length)+")");docs.prepend(btn("Ver todos",()=>selecionarAba("Documentos"),"document-link"));mostrarDocs(docs,3);
+  const primeiro=receb||regs.find(relatorioTecnico);if(primeiro&&cat.acoes.integrar)compartilharLaudo(c,primeiro,corpo);
+  const actions=el("div",null,"actions");emitir(actions);if(cat.acoes.integrar)actions.append(btn("Acesso do cliente",()=>selecionarAba("Acesso do cliente")));actions.append(link("Ordem de Serviço", "/colaborador/oficina/index.html?chamado="+c.id));corpo.append(actions);
+  linhaDoTempo(c,corpo);
+  const mais=el("details",null,"box");mais.append(el("summary","Mais ações do atendimento"));mais.ontoggle=()=>{if(mais.open&&mais.childElementCount===1)operacoesExistentes(c,mais);};corpo.append(mais);
+ }else if(abaDetalhe==="Fotos e anexos"){
+  const box=secao(corpo,"Galeria de fotografias"),acoes=el("div",null,"actions");box.append(acoes);
+  if(cat.acoes.editar)acoes.append(btn("Anexar fotografias ou documentos",()=>anexarModal(c),"orange"));
+  if(fotos.length)acoes.append(btn("Galeria e comparação",()=>abrirGaleria(c,opcoesGaleria)));
+  mostrarFotos(box,fotos.length);
+ }else if(abaDetalhe==="Documentos"||abaDetalhe==="Laudos"){
+  const box=secao(corpo,abaDetalhe==="Laudos"?"Laudos do equipamento":"Documentos do chamado"),actions=el("div",null,"actions");box.append(actions);emitir(actions);
+  if(cat.acoes.editar&&abaDetalhe==="Documentos")actions.append(btn("Anexar arquivos",()=>anexarModal(c)));
+  mostrarDocs(box,Infinity,abaDetalhe==="Laudos");
+  if(cat.acoes.integrar)regs.filter(relatorioTecnico).forEach(r=>compartilharLaudo(c,r,corpo));
+ }else if(abaDetalhe==="Histórico"){
+  linhaDoTempo(c,corpo);const box=secao(corpo,"Histórico do atendimento");if(cat.acoes.editar)box.append(btn("Registrar observação",()=>registro("nota",c)));historicoDetalhado(c,box);
+ }else if(abaDetalhe==="Equipamentos"){
+  equipamento(corpo);operacoesExistentes(c,corpo);
+ }else if(abaDetalhe==="Acesso do cliente"&&cat.acoes.integrar){
+  const box=secao(corpo,"Atendimento do cliente");box.append(el("p","Mensagens, fotos, documentos e novos chamados desta empresa."),btn("Gerenciar acesso de atendimento",()=>acessoCliente(c)));for(const r of regs.filter(relatorioTecnico))compartilharLaudo(c,r,corpo);
+ }
+}
+async function copiarDrive(c,f){
+ await api("/chamados/"+c.id+"/anexos/"+f.id+"/drive","POST",{});aviso("Cópia salva no Google Drive.");
+}
+function linhaDoTempo(c,parent){
+ const box=secao(parent,"Linha do tempo"),linha=el("div",null,"timeline");box.append(linha);
+ const marcos=[
+  ["Solicitação",["abertura"],["Chamado recebido","Triagem","Identificação pendente","Reaberto"]],
+  ["Recebimento",["recebimento"],["Equipamento recebido"]],["Análise",["diagnostico"],["Em análise técnica","Em diagnóstico","Em análise de garantia"]],
+  ["Orçamento",["orcamento"],["Aguardando orçamento"]],["Aprovação",["aprovacao"],["Aguardando aprovação"]],
+  ["Manutenção",["atividade"],["Manutenção programada","Em manutenção"]],["Testes",["qualidade"],["Em teste de qualidade"]],
+  ["Conclusão",["final"],["Concluído"]],["Entrega",["expedicao"],["Equipamento expedido"]]
+ ];
+ for(const [nome,tipos,etapas] of marcos){
+  const r=c.registros.find(r=>tipos.includes(r.tipo)||etapas.includes(r.dados.transicao?.status));
+  const atual=etapas.includes(c.status);const node=el("div",null,"step "+(atual?"now":r?"done":""));
+  node.append(el("i",atual?"●":r?"✓":"·"),el("span",nome));if(r)node.append(el("small",date(r.criado_em)),el("small",r.autor));
+  node.setAttribute("aria-label",[nome,atual?"Atual":r?"Registrada":"Pendente"].join(" · "));linha.append(node);
+ }
+}
+function compartilharLaudo(c,r,area){
+ const box=el("div",null,"sharebox"),actions=el("div",null,"actions"),gerir=el("details");area.append(box);
+ box.append(el("strong","Link do cliente · "+r.numero));
+ const caminho="/chamados/"+c.id+"/documentos/"+r.id+"/link";
+ if(r.linkLaudo){
+  const input=field(box,"linkPublico","Link privativo do laudo",{val:r.linkLaudo});input.readOnly=true;input.onclick=()=>input.select();
+  actions.append(btn("Copiar link",async()=>{try{await navigator.clipboard.writeText(input.value);aviso("Link copiado.");}catch{input.select();aviso("Use a opção Copiar do seu navegador.");}}));
+  if(cat.acoes.enviarLaudo)actions.append(btn("Enviar por e-mail",()=>emailLaudo(c,r),"orange"));
+  actions.append(link("Visualizar como cliente",r.linkLaudo));
+ }else box.append(el("p","Este laudo está sem link vigente."));
+ box.append(actions,gerir);gerir.append(el("summary","Gerenciar acesso"));
+ gerir.append(btn("Gerar novo link",async()=>{
+  if(r.linkLaudo&&!confirm("Substituir o link deste laudo?"))return;
+  await api(caminho,"POST",{});await abrir(c.id);
+ }));
+ if(r.linkLaudo)gerir.append(btn("Revogar acesso",async()=>{if(confirm("Revogar o link exclusivo deste laudo?")){await api(caminho,"DELETE");await abrir(c.id);aviso("Link exclusivo revogado.");}}));
+}
+async function emailLaudo(c,r){
+ const area=modal("Enviar laudo por e-mail"),f=el("form"),chave=crypto.randomUUID();
+ const {caixas}=await http("/colaborador/api/email-corporativo/minhas");
+ if(!area.parentElement.open)return;
+ const contas=caixas.filter(x=>x.conectado&&x.pode_enviar);
+ if(!contas.length){empty(area,"Conecte uma caixa com permissão de envio no E-mail Corporativo.");return;}
+ area.append(f);field(f,"caixa","Remetente",{items:contas.map(x=>[x.id,x.endereco])});
+ field(f,"para","Destinatário",{type:"email",required:true,val:c.dados.email||""});
+ const assunto=field(f,"assunto","Assunto",{val:"Rodrinoxpro · "+nomeRegistro(r)+" "+r.numero,required:true,max:200});
+ const msg=field(f,"mensagem","Mensagem",{type:"area",required:true,max:6000,val:"Prezado cliente,\n\n"+(r.tipo==="recebimento"?"Seu equipamento foi recebido pela Rodrinoxpro e aguarda análise técnica. O laudo de recebimento reúne a identificação do equipamento e os registros feitos na chegada.":"Segue o laudo técnico final do seu equipamento.")+"\n\nAtenciosamente,\nEquipe de Assistência Técnica Rodrinoxpro"});
+ field(f,"url","Link privativo",{val:r.linkLaudo}).readOnly=true;
+ const check=field(f,"pdf","Anexar PDF oficial",{type:"checkbox"});check.checked=true;
+ const preview=secao(f,"Prévia da mensagem"),card=el("div",null,"mail-preview"),logo=el("img");logo.src="/colaborador/assistencia/logo-oficial-laudos.png";logo.alt="Rodrinoxpro";
+ const tit=el("strong"),texto=el("p");card.append(logo,el("br"),tit,texto,el("p",c.protocolo+" · "+r.numero),link("Visualizar "+nomeRegistro(r).toLowerCase(),r.linkLaudo));preview.append(card);
+ const atualizar=()=>{tit.textContent=assunto.value;texto.textContent=msg.value;};f.oninput=atualizar;atualizar();
+ formSubmit(f,"Enviar e-mail",async dados=>{await api("/chamados/"+c.id+"/documentos/"+r.id+"/email","POST",{...dados,pdf:check.checked,chave});$("modal").close();await abrir(c.id);aviso("Envio aceito pelo servidor de e-mail.");});
+}
+async function relatorios(){
+ const r=await api("/indicadores"),area=$("dadosRelatorios");area.replaceChildren(el("p",r.total+" chamados registrados"));
+ for(const row of r.etapas)area.append(btn(row.status+" · "+row.total,()=>filtrar({status:row.status})));
+ if(cat.acoes.exportar)area.append(btn("Exportar chamados",()=>$("exportar").click()));
 }

@@ -1,6 +1,6 @@
 import {enfileirar} from "./notificacoes.js";
 import { assistenciaSchema } from "../../migrations/20261208-assistencia.js";
-import { createHash,randomUUID } from "node:crypto";
+import { createHash,randomUUID,randomBytes } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { q,transaction,auditar } from "../db.js";
 import { chamado,erro,json,uuid,escolha,categoriasFoto,itensRecebimento,texto,operacoes,camposRegistro,validarFluxo,etapas } from "./modelo.js";
@@ -70,11 +70,11 @@ export async function editar(id,input,autor,ip){
   await auditar(autor.id,"at_edicao",row.protocolo,ip,db);
  });
 }
-export async function registrar(id,input,autor,ip){
+export async function registrar(id,input,autor,ip,previa=false){
  const {tipo}=input,chave=uuid(input.chave);
  return transaction(async db=>{
   const row=await buscar(id,db,true);
-  const [old]=await db("SELECT id,numero FROM at_registros WHERE chave=? AND chamado_id=? AND tipo=? AND autor=?",[chave,id,tipo,autor.nome]);if(old)return old;
+  const [old]=await db("SELECT id,numero FROM at_registros WHERE chave=? AND chamado_id=? AND tipo=? AND autor=?",[chave,id,tipo,autor.nome]);if(old&&!previa)return old;
   conferir(row,input.versao);
   const events=await historico(id,db);
   const fechado=["Cancelado","Concluído"].includes(row.status);
@@ -116,10 +116,10 @@ export async function registrar(id,input,autor,ip){
    const fotos=input.fotos??[];
    if(!Array.isArray(fotos)||fotos.length>4||new Set(fotos).size!==fotos.length||fotos.some(x=>!Number.isSafeInteger(x)||x<=0))throw erro(400,"Selecione até quatro fotos diferentes.");
    if(fotos.length){
-    const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
+    const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id) AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
     if(rows.length!==fotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
    }
-   if(operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
+   if(!previa&&operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
    dados={...dados,fotos};
    if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoCategorias=Object.fromEntries(meta.map(x=>[x.id,x.categoria]));dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
@@ -132,13 +132,17 @@ export async function registrar(id,input,autor,ip){
    else if(posterior[tipo])status=posterior[tipo];
   }
   if(status!==row.status)dados.transicao={anterior:row.status,status};
+  if(previa)return {tipo,numero:"PRÉVIA",autor:autor.nome,criado_em:new Date(),dados};
   const result=await evento(db,id,tipo,dados,autor,chave,numeroDoc);
+  if(tipo==="recebimento" || tipo==="final"){
+   await db("INSERT INTO at_links_laudo(registro_id,token,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[result.insertId,randomBytes(32).toString("hex")]);
+  }
   await enfileirar(db,id,result.insertId,tipo,dados);
   await db("UPDATE at_chamados SET status=?,versao=versao+1 WHERE id=?",[status,id]);
   await auditar(autor.id||null,"at_"+tipo,row.protocolo,ip,db);return {id:result.insertId,numero:numeroDoc};
  });
 }
-export async function anexos(id){return q("SELECT a.id,a.nome,a.mime,COALESCE(f.categoria,a.categoria) categoria,COALESCE(f.legenda,a.legenda) legenda,a.tamanho,a.autor,a.criado_em,f.original_id,f.principal FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? ORDER BY COALESCE(f.ordem,2147483647),a.id",[id]);}
+export async function anexos(id){return q("SELECT a.id,a.nome,a.mime,COALESCE(f.categoria,a.categoria) categoria,COALESCE(f.legenda,a.legenda) legenda,a.tamanho,a.autor,a.criado_em,f.original_id,f.principal FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=a.id) ORDER BY COALESCE(f.ordem,2147483647),a.id",[id]);}
 const mimes=["image/jpeg","image/png","image/webp","application/pdf","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav"];
 export async function anexar(id,file,input,autor){
  if(!file?.size)throw erro(400,"Selecione um arquivo.");
@@ -148,7 +152,7 @@ export async function anexar(id,file,input,autor){
  const hash=createHash("sha256").update(file.buffer).digest("hex");
  return transaction(async db=>{
   const row=await buscar(id,db,true);
-  const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);if(old)return old;
+  const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);if(old&&!previa)return old;
   if(["Concluído","Cancelado"].includes(row.status))throw erro(422,"Reabra o chamado para incluir anexos.");
   let original=null;
   if(input.original){const [src]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[input.original,id]);if(!src)throw erro(400,"Fotografia original indisponível.");original=src.id;}
@@ -179,7 +183,7 @@ export function filtros(query){
  }
  for(const col of ["status","prioridade","serie","responsavel"])if(query[col]){cond.push("c."+col+"=?");params.push(texto(query[col],160));}
  if(query.atraso==="1")cond.push("c.prazo<CURRENT_DATE AND c.status NOT IN ('Cancelado','Concluído')");
- if(query.hoje==="1")cond.push("DATE(c.criado_em)=CURRENT_DATE");
+ if(query.hoje==="1")cond.push("EXISTS(SELECT 1 FROM at_registros h WHERE h.chamado_id=c.id AND h.tipo='recebimento' AND DATE(h.criado_em)=CURRENT_DATE)");
  if(query.abertos==="1")cond.push("c.status NOT IN ('Cancelado','Concluído')");
  return {where:cond.length?" WHERE "+cond.join(" AND "):"",params};
 }

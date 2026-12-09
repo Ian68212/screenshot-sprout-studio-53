@@ -1,16 +1,28 @@
-export function abrirGaleria(c,{api,base,modal,el,btn,field,opcoes,editar,refresh}){
+export function abrirGaleria(c,{api,base,modal,el,btn,field,opcoes,editar,excluir,inicial,drive,refresh}){
  const fotos=c.anexos.filter(a=>a.mime.startsWith("image/")).map(x=>({...x}));const area=modal("Galeria · "+c.protocolo);
  const url=f=>base+"/chamados/"+c.id+"/anexos/"+f.id;
  const selects=fotos.map((x,i)=>[String(i),x.legenda||x.nome]);const tools=el("div",null,"fields");area.append(tools);
  const esquerdo=field(tools,"antes","Fotografia principal",{items:selects}),direito=field(tools,"depois","Comparar com",{items:[["","Sem comparação"],...selects]});
  const pictures=el("div",null,"comparar");area.append(pictures);const cab=el("p");area.append(cab);
+ const controles=el("div",null,"actions"),zoom=field(tools,"zoom","Zoom",{type:"range"});zoom.min="1";zoom.max="3";zoom.step=".25";zoom.value="1";area.insertBefore(controles,pictures);
+ esquerdo.value=String(Math.max(0,fotos.findIndex(f=>f.id===inicial)));
+ const download=el("a","Baixar original","link");controles.append(btn("Anterior",()=>mover(-1)),btn("Próxima",()=>mover(1)),btn("Tela cheia",async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();else if(pictures.requestFullscreen)await pictures.requestFullscreen();else window.open(url(fotos[Number(esquerdo.value)]),"_blank","noopener");
+ }),download);
+ function mover(delta){esquerdo.value=String((Number(esquerdo.value)+delta+fotos.length)%fotos.length);render();}
  function render(){
-  pictures.replaceChildren();for(const sel of [esquerdo,direito]){if(sel.value==="")continue;const f=fotos[Number(sel.value)],a=el("a");a.href=url(f);a.target="_blank";a.rel="noopener";const i=el("img");i.src=url(f);i.alt=f.legenda||f.nome;a.append(i);pictures.append(a);}
-  const f=fotos[Number(esquerdo.value)];cab.textContent=[f.categoria,f.autor,f.original_id?"Derivada da foto #"+f.original_id:"Original"].join(" · ");
+  pictures.replaceChildren();for(const sel of [esquerdo,direito]){if(sel.value==="")continue;const f=fotos[Number(sel.value)],a=el("a");a.href=url(f);a.target="_blank";a.rel="noopener";const i=el("img");i.src=url(f);i.alt=f.legenda||f.nome;i.style.width=(Number(zoom.value)*100)+"%";a.append(i);pictures.append(a);}
+  const f=fotos[Number(esquerdo.value)];cab.textContent=[f.legenda||f.nome,f.categoria,f.autor,new Date(f.criado_em).toLocaleString("pt-BR"),f.original_id?"Derivada da foto #"+f.original_id:"Original"].filter(Boolean).join(" · ");
+  download.href=url(f)+"?baixar=1";
  }
- esquerdo.onchange=render;direito.onchange=render;render();if(!editar)return;
- area.append(btn("Anotar uma cópia da foto",()=>anotar(fotos[Number(esquerdo.value)])));
- const list=el("div");area.append(list);
+ if(excluir)controles.append(btn("Excluir da galeria",async()=>{
+  const f=fotos[Number(esquerdo.value)];if(!confirm("Retirar "+f.nome+" da galeria deste chamado?"))return;
+  await api("/chamados/"+c.id+"/anexos/"+f.id,"DELETE");document.getElementById("modal").close();await refresh();
+ }));
+ if(drive)controles.append(btn("Copiar ao Drive",()=>drive(fotos[Number(esquerdo.value)])));
+ esquerdo.onchange=render;direito.onchange=render;zoom.oninput=render;render();if(!editar)return;
+ controles.append(btn("Anotar uma cópia da foto",()=>anotar(fotos[Number(esquerdo.value)])));
+ const list=el("div"),org=el("details");org.append(el("summary","Organizar fotografias e editar legendas"),list);area.append(org);
  function organize(){
   list.replaceChildren();for(const [i,photo] of fotos.entries()){
    const row=el("div",null,"record");row.append(el("strong",photo.nome));
@@ -22,7 +34,7 @@ export function abrirGaleria(c,{api,base,modal,el,btn,field,opcoes,editar,refres
   }
   for(const sel of [esquerdo,direito]){const current=sel.value;sel.replaceChildren(...(sel===direito?[new Option("Sem comparação","")]:[]),...fotos.map((f,i)=>new Option(f.legenda||f.nome,String(i))));sel.value=current;}render();
  }
- organize();area.append(btn("Salvar organização",async()=>{await api("/chamados/"+c.id+"/galeria","PUT",{versao:c.versao,fotos});document.getElementById("modal").close();await refresh();},"primary"));
+ organize();org.append(btn("Salvar organização",async()=>{await api("/chamados/"+c.id+"/galeria","PUT",{versao:c.versao,fotos});document.getElementById("modal").close();await refresh();},"primary"));
  async function anotar(f){
   const pic=new Image();pic.src=url(f);await pic.decode();const body=modal("Anotar fotografia");
   const modo=field(body,"marca","Marcação",{items:["Círculo","Seta","Destaque"]});body.append(el("p","Arraste sobre a área que deseja marcar."));const canvas=el("canvas"),scale=Math.min(1,1800/Math.max(pic.naturalWidth,pic.naturalHeight));

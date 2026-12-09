@@ -1,3 +1,6 @@
+import { miniatura } from "./assistencia/miniaturas.js";
+import { chamadosAtrasados, filtrosPainel } from "./assistencia/painel-consulta.js";
+import { podeEnviarLaudo, rotaEnviarLaudo } from "./assistencia/envio-laudo.js";
 import {montarNotificacoes} from "./assistencia/notificacoes.js";
 import {workbook} from "./planilha.js";
 import {PDFDocument,StandardFonts} from "pdf-lib";
@@ -24,6 +27,7 @@ async function acoesAssistencia(usuario) {
  const central = participa ? await moduleActions(usuario, "atendimento") : {};
  return {
   ...acoes,
+  enviarLaudo:acoes.integrar && await podeEnviarLaudo(usuario),
   atenderConversa: participa && (acoes.integrar || central.editar === true),
   protocolarConversa: participa && ((acoes.criar && acoes.integrar) || (central.criar && central.editar))
  };
@@ -75,7 +79,7 @@ async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,f
   return res.type(anexo.mime).send(anexo.buffer);
  }
  if(visual && laudo){
-  const url=origemPortal+urlDocumento(chave,row.id);
+  const url=chaveCliente ? origemPortal+urlDocumento(chaveCliente,row.id) : origemPortal+"/colaborador/api/assistencia-tecnica/chamados/"+id+"/documentos/"+row.id;
   const html=await laudoIlustrado(id,row,res.app.locals.portalPublicDir,url,arquivo,true);
   res.set("Content-Security-Policy","default-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   return res.type("html").send(html);
@@ -94,17 +98,18 @@ export function criarAssistencia({chamarDigiSac}){
  }));
  r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await acoesAssistencia(req.usuario)})));
  r.get("/chamados",wrap(async(req,res)=>{
-  const {where,params}=filtros(req.query);
+  const atrasados=await chamadosAtrasados();
+  const {where,params}=await filtrosPainel(req.query,atrasados);
   const pagina=Number(req.query.pagina||1);if(!Number.isInteger(pagina)||pagina<1||pagina>100000)throw erro(400,"Página inválida.");
-  const [list,[count]]=await Promise.all([q("SELECT "+cols+" FROM at_chamados c"+where+" ORDER BY c.id DESC LIMIT 50 OFFSET "+((pagina-1)*50),params),q("SELECT COUNT(*) total FROM at_chamados c"+where,params)]);
-  res.json({lista:list,total:Number(count.total),pagina});
+  const [list,[count]]=await Promise.all([q("SELECT "+cols+",(SELECT a.id FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=c.id AND a.mime LIKE 'image/%' AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=a.id) ORDER BY COALESCE(f.principal,0) DESC,a.id LIMIT 1) capa FROM at_chamados c"+where+" ORDER BY c.id DESC LIMIT 5 OFFSET "+((pagina-1)*5),params),q("SELECT COUNT(*) total FROM at_chamados c"+where,params)]);
+  const late=new Set(atrasados);res.json({lista:list.map(c=>({...c,atrasado:late.has(c.id)})),total:Number(count.total),pagina,tamanhoPagina:5});
  }));
  r.get("/indicadores",wrap(async(_req,res)=>{
-  const [counts]=await q("SELECT COUNT(*) total,COALESCE(SUM(status NOT IN ('Concluído','Cancelado')),0) abertos,COALESCE(SUM(DATE(criado_em)=CURRENT_DATE),0) hoje,COALESCE(SUM(prazo<CURRENT_DATE AND status NOT IN ('Concluído','Cancelado')),0) atraso FROM at_chamados");
-  res.json({...counts,etapas:await q("SELECT status,COUNT(*) total FROM at_chamados GROUP BY status")});
+  const [counts]=await q("SELECT COUNT(*) total,COALESCE(SUM(status NOT IN ('Concluído','Cancelado')),0) abertos,(SELECT COUNT(DISTINCT chamado_id) FROM at_registros WHERE tipo='recebimento' AND DATE(criado_em)=CURRENT_DATE) hoje FROM at_chamados");
+  res.json({...counts,atraso:(await chamadosAtrasados()).length,etapas:await q("SELECT status,COUNT(*) total FROM at_chamados GROUP BY status")});
  }));
  r.get("/exportar",acao("exportar"),wrap(async(req,res)=>{
-  const {where,params}=filtros(req.query);
+  const {where,params}=await filtrosPainel(req.query);
   const headers=["Protocolo","Empresa","Série","Modelo","Status","Prioridade","Responsável"];
   if(["xlsx","pdf"].includes(req.query.formato)){
    const rows=await q("SELECT c.protocolo,c.empresa,c.serie,c.modelo,c.status,c.prioridade,c.responsavel FROM at_chamados c"+where+" ORDER BY c.id DESC LIMIT 5001",params);
@@ -139,31 +144,56 @@ export function criarAssistencia({chamarDigiSac}){
  r.get("/chamados/:id",wrap(async(req,res)=>{
   const c=await buscar(req.params.id);
   const [registros,files,conversas]=await Promise.all([historico(c.id),anexos(c.id),q("SELECT ticket,contato,sincronizado_em FROM at_conversas WHERE chamado_id=?",[c.id])]);
-  const [cfg]=await q("SELECT dados FROM at_config WHERE chave='sla'");res.json({...c,prazos:prazosChamado({...c,entrada_etapa:registros.find(x=>x.dados.transicao?.status===c.status)?.criado_em||c.criado_em},cfg?json(cfg.dados):padraoSla),registros,anexos:files,conversas});
+  const acoes=await moduleActions(req.usuario,modulo);
+  if(acoes.integrar){
+   const ativos=await q("SELECT r.id,l.token FROM at_links_laudo l JOIN at_registros r ON r.id=l.registro_id WHERE r.chamado_id=? AND l.validade>NOW()",[c.id]);
+   const links=new Map(ativos.map(x=>[x.id,origemPortal+urlDocumento(x.token,x.id)]));
+   for(const reg of registros)if(links.has(reg.id))reg.linkLaudo=links.get(reg.id);
+  }
+  const [cfg]=await q("SELECT dados FROM at_config WHERE chave='sla'");res.json({...c,atrasado:(await chamadosAtrasados()).includes(c.id),prazos:prazosChamado({...c,entrada_etapa:registros.find(x=>x.dados.transicao?.status===c.status)?.criado_em||c.criado_em},cfg?json(cfg.dados):padraoSla),registros,anexos:files,conversas});
  }));
  r.put("/chamados/:id",acao("editar"),wrap(async(req,res)=>{await editar(req.params.id,req.body,req.usuario,req.ip);res.json({ok:true});}));
  r.post("/chamados/:id/registros",(req,res,next)=>{
   const t=req.body?.tipo;if(t!=="etapa"&&!Object.hasOwn(operacoes,t))return res.status(400).json({erro:"Tipo de registro inválido."});
   acao(operacoes[t]?.acao||"editar")(req,res,next);
  },wrap(async(req,res)=>res.status(201).json(await registrar(req.params.id,req.body,req.usuario,req.ip))));
+ r.post("/chamados/:id/previa",acao("laudos"),wrap(async(req,res)=>{
+  if(!["recebimento","final"].includes(req.body.tipo))throw erro(400,"Tipo de laudo inválido.");
+  const reg=await registrar(req.params.id,req.body,req.usuario,req.ip,true);
+  res.type("application/pdf").send(await documento(req.params.id,reg,res.app.locals.portalPublicDir,null));
+ }));
+ r.delete("/chamados/:id/anexos/:anexo",acao("excluir"),wrap(async(req,res)=>{
+  await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   const [foto]=await db("SELECT id,nome FROM at_anexos WHERE id=? AND chamado_id=? AND mime LIKE 'image/%'",[req.params.anexo,c.id]);
+   if(!foto)throw erro(404,"Foto indisponível.");
+   const result=await db("INSERT IGNORE INTO at_fotos_retiradas(anexo_id,usuario_id) VALUES(?,?)",[foto.id,req.usuario.id]);
+   if(result.affectedRows){await evento(db,c.id,"foto_retirada",{nome:foto.nome},req.usuario);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[c.id]);}
+  });res.sendStatus(204);
+ }));
  r.post("/chamados/:id/anexos",acao("editar"),upload,wrap(async(req,res)=>res.status(201).json(await anexar(req.params.id,req.file,req.body,req.usuario))));
  r.put("/chamados/:id/galeria",acao("editar"),wrap(async(req,res)=>{
   const {fotos,versao}=req.body;if(!Array.isArray(fotos)||fotos.length>250||new Set(fotos.map(f=>f.id)).size!==fotos.length||fotos.filter(f=>f.principal).length>1)throw erro(400,"Seleção inválida.");
   await transaction(async db=>{
    const c=await buscar(req.params.id,db,true);
    if(c.versao!==versao)throw erro(409,"O protocolo foi atualizado. Reabra a galeria.");
-   const ids=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime LIKE 'image/%'",[c.id]);
+   const ids=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime LIKE 'image/%' AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id)",[c.id]);
    if(fotos.length!==ids.length||!fotos.every(f=>ids.some(i=>i.id===f.id)&&categoriasFoto.includes(f.categoria)))throw erro(400,"As fotos devem pertencer a este protocolo.");
    for(const [ordem,f] of fotos.entries())await db("INSERT INTO at_fotos(anexo_id,ordem,principal,categoria,legenda) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem),principal=VALUES(principal),categoria=VALUES(categoria),legenda=VALUES(legenda)",[f.id,ordem,f.principal?1:0,f.categoria,texto(f.legenda,400)]);
    await evento(db,c.id,"galeria",{ordem:fotos.map(f=>f.id)},req.usuario);await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[c.id]);
   });res.json({ok:true});
  }));
  r.get("/chamados/:id/anexos/:anexo",wrap(async(req,res)=>{
+  if(req.query.miniatura==="1"){
+   const bytes=await miniatura(req.params.id,req.params.anexo);
+   if(!bytes)throw erro(404,"Miniatura indisponível.");
+   return res.type("image/webp").send(bytes);
+  }
   const f=await arquivo(req.params.id,req.params.anexo);
-  if(!f.mime.startsWith("image/"))res.attachment(f.nome);
+  if(req.query.baixar==="1" || (!f.mime.startsWith("image/") && !(f.mime==="application/pdf" && req.query.visual==="1")))res.attachment(f.nome);
   res.type(f.mime).set("X-Content-Type-Options","nosniff").send(f.buffer);
  }));
- r.get("/chamados/:id/documentos/:reg",wrap((req,res)=>emitir(req.params.id,req.params.reg,res,req.query.baixar==="1")));
+ r.get("/chamados/:id/documentos/:reg",wrap((req,res)=>emitir(req.params.id,req.params.reg,res,req.query.baixar==="1",null,req.query.html==="1",req.query.foto??null)));
  r.get("/agenda",wrap(async(req,res)=>{
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.mes||""))throw erro(400,"Selecione um mês.");
   const rows=await q("SELECT c.id chamado_id,c.empresa,c.protocolo,r.autor,r.dados FROM at_registros r JOIN at_chamados c ON c.id=r.chamado_id WHERE r.tipo='visita' AND JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')) LIKE ? ORDER BY JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')),JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.hora'))",[req.query.mes+"%"]);res.json(rows.map(x=>({...x,dados:json(x.dados)})));
@@ -186,6 +216,16 @@ export function criarAssistencia({chamarDigiSac}){
   });
   res.json({url});
  }));
+ r.delete("/chamados/:id/documentos/:reg/link",acao("integrar"),wrap(async(req,res)=>{
+  await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   const [doc]=await db("SELECT id FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('recebimento','final')",[req.params.reg,c.id]);
+   if(!doc)throw erro(404,"Laudo indisponível.");
+   await db("DELETE FROM at_links_laudo WHERE registro_id=?",[doc.id]);
+   await auditar(req.usuario.id,"at_revogou_link_laudo",c.protocolo+" / "+doc.id,req.ip,db);
+  });res.sendStatus(204);
+ }));
+ r.post("/chamados/:id/documentos/:reg/email",acao("integrar"),wrap(rotaEnviarLaudo(urlDocumento)));
  r.post("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
   const token=randomBytes(32).toString("hex");
   await transaction(async db=>{const c=await buscar(req.params.id,db,true);await db("DELETE FROM at_acessos_cliente WHERE chamado_id=?",[c.id]);await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),c.id]);const docs=req.body.documentos||[];
