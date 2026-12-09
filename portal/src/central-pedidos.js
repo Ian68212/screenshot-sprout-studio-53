@@ -269,7 +269,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   );
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
   await prepararOficina();
-  const [oficina] = await q("SELECT id FROM of_os WHERE pedido=?", [id]);
+  const [oficina] = await q("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL", [id]);
   const [ordemServico] = await q("SELECT op_numero,bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=?", [id]);
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");

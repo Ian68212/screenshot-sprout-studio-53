@@ -48,6 +48,9 @@ def conferir_enquadramento(page, largura, altura):
         expect(modulo.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
         expect(page.locator("#details > .back")).to_be_hidden()
         expect(page.locator("#sectionTitle")).to_be_hidden()
+        botoes=modulo.get_by_role("group",name="Ações da ordem").get_by_role("button")
+        expect(botoes).to_have_count(5)
+        assert botoes.evaluate_all("""botoes=>botoes.every((b,i)=>{if(!i)return true;const a=botoes[i-1].getBoundingClientRect(),r=b.getBoundingClientRect();return r.left-a.right>=5 || r.top-a.bottom>=5})""")
         def limites():
             return page.evaluate("""() => {
               const f=document.querySelector('#items > iframe'), r=f.getBoundingClientRect(),
@@ -102,16 +105,28 @@ with sync_playwright() as pw:
                   fotos=[], itens=[], orcamentos=[], materiais=[], ferramentas=[], documentos=[],
                   receber=[], pagar=[], historico=[], visitas=[])
         tentativas = []
+        excluidas=[]
+        pode_excluir=True
         erros=[]
         page.on("pageerror",lambda erro: erros.append(str(erro)))
         cadastro=[]
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"ordem-servico":True,"receber": True,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"ordem-servico":True,"receber": True,"excluir":pode_excluir,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
+            elif endpoint == "/lixeira":
+                result = {"ordens": excluidas, "proxima": False}
+            elif endpoint == "/ordens/22/excluir":
+                assert json.loads(route.request.post_data)["versao"] == 1
+                excluidas.append(dict(cadastro.pop(),versao=2,excluida_em="2026-12-09"))
+                result = {"id":22,"excluida":True}
+            elif endpoint == "/ordens/22/restaurar":
+                assert json.loads(route.request.post_data)["versao"] == 2
+                cadastro.append(excluidas.pop())
+                result = {"id":22,"excluida":False}
             elif endpoint == "/ordens":
                 cadastro[:] = [dict(id=22, fase="Rascunho",modelo="Prensa de teste",cliente="Oficina")]
                 result = [] if route.request.method == "GET" else {"id":22}
@@ -164,6 +179,25 @@ with sync_playwright() as pw:
         assert not erros, erros
         if getenv("RODRINOX_CAPTURA"):
             page.screenshot(path=getenv("RODRINOX_CAPTURA")+str(largura)+".png")
+        page.get_by_role("button", name="Excluir",exact=True).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_contain_text("Excluir OS RX-000022?")
+        dialog.get_by_role("button",name="Cancelar").click()
+        assert not excluidas
+        page.get_by_role("button",name="Excluir",exact=True).click()
+        dialog.get_by_role("button",name="Excluir ordem").click()
+        expect(page.locator(".ticket")).to_have_count(0)
+        page.get_by_role("button",name="◷ Histórico").click()
+        dialog.get_by_role("button",name="Lixeira de ordens").click()
+        dialog.get_by_role("button",name="Restaurar OS RX-000022").click()
+        expect(dialog).to_contain_text("Nenhuma ordem na lixeira.")
+        dialog.get_by_role("button",name="Fechar",exact=True).click()
+        expect(page.locator(".ticket.selected")).to_have_count(1)
+        pode_excluir=False
+        page.reload()
+        expect(page.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
+        expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
+        pode_excluir=True
         # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
         cadastro[:] = [dict(id=i, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
         cadastro[0].update(tipo="Equipamento hidráulico de manutenção industrial", cliente="Unidade de manutenção industrial Rodrinox Pro")

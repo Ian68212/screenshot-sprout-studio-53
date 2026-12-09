@@ -113,8 +113,73 @@ function historico() {
     );
     if (!rows.length) out.textContent = "Nenhuma ordem encontrada.";
   }
-  m.append(btn("Buscar no histórico", buscar), out);
+  const acoes = el("div", null, "acoes");
+  acoes.append(btn("Buscar no histórico", buscar));
+  if (g.excluir) acoes.append(btn("Lixeira de ordens", () => lixeira()));
+  m.append(acoes, out);
   return buscar();
+}
+async function lixeira(paginaLixeira = 1) {
+  const m = modal("Lixeira de ordens");
+  const linhas = el("div", null, "lista-lixeira");
+  m.append(linhas);
+  const r = await api("/lixeira?pagina=" + paginaLixeira);
+  if (!linhas.isConnected) return;
+  for (const os of r.ordens) {
+    const linha = el("div", null, "linha-lixeira");
+    const texto = el("div");
+    texto.append(
+      el("strong", siglaOS(os.id)),
+      el(
+        "small",
+        [os.cliente, new Date(os.excluida_em).toLocaleDateString("pt-BR")]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    const restaurar = btn("Restaurar", async () => {
+      await acao(os.id, "restaurar", { versao: os.versao });
+      await listar(!ordem);
+      await lixeira(r.ordens.length === 1 && paginaLixeira > 1 ? paginaLixeira - 1 : paginaLixeira);
+    });
+    restaurar.setAttribute("aria-label", "Restaurar " + siglaOS(os.id));
+    linha.append(texto, restaurar);
+    linhas.append(linha);
+  }
+  if (!r.ordens.length) linhas.append(el("p", "Nenhuma ordem na lixeira."));
+  const nav = el("div", null, "acoes");
+  if (paginaLixeira > 1) nav.append(btn("‹ Anterior", () => lixeira(paginaLixeira - 1)));
+  if (r.proxima) nav.append(btn("Próxima ›", () => lixeira(paginaLixeira + 1)));
+  m.append(nav);
+}
+
+function confirmarExclusao(os) {
+  const m = modal("Excluir " + siglaOS(os.id) + "?");
+  m.append(
+    el(
+      "p",
+      "A ordem será movida para a lixeira. Você pode restaurá-la em Histórico. Se houver um link de acompanhamento, ele será desativado.",
+    ),
+  );
+  const acoes = el("div", null, "confirmacao-os");
+  const cancelar = btn("Cancelar", fecha);
+  const chave = crypto.randomUUID();
+  acoes.append(
+    cancelar,
+    botao(
+      "Excluir ordem",
+      async () => {
+        await api("/ordens/" + os.id + "/excluir", { chave, versao: os.versao });
+        fecha();
+        fechar();
+        await listar(true);
+        aviso(siglaOS(os.id) + " movida para a lixeira.");
+      },
+      "confirmar-exclusao",
+    ),
+  );
+  m.append(acoes);
+  cancelar.focus();
 }
 function configurar() {
   const m = modal("Configurar etapas"),
@@ -229,6 +294,10 @@ async function listar(automatico = false) {
       }),
   );
   if (n !== sequenciaLista) return;
+  if (pagina > Math.max(1, r.paginas)) {
+    pagina = Math.max(1, r.paginas);
+    return listar(automatico);
+  }
   metricas(r.indicadores);
   $("count").textContent = "(" + r.total + ")";
   const out = $("list");
@@ -447,7 +516,9 @@ async function exibir() {
   if (!o) return;
   const titulo = $("title"),
     botoes = el("span", null, "barbuttons"),
-    leg = el("span", "⚒ " + siglaOS(o.id) + " ");
+    leg = el("span", siglaOS(o.id) + " ");
+  botoes.setAttribute("role", "group");
+  botoes.setAttribute("aria-label", "Ações da ordem");
   leg.append(etiqueta(o.fase));
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
@@ -462,6 +533,7 @@ async function exibir() {
         );
       }),
     );
+  if (g.excluir) botoes.append(botao("Excluir", () => confirmarExclusao(o), "excluir-os"));
   botoes.append(btn("Fechar", fechar));
   const det = $("detail"),
     ident = el("div", null, "identity"),
