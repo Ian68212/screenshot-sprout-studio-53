@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ordem de Serviço · Rodrinox Pro</title>
+    <link rel="stylesheet" href="ordens.css" />
+    <script type="module" src="ordens.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>
+          <span class="headicon"
+            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 6a5 5 0 0 0-6 6L2 18l4 4 6-6a5 5 0 0 0 6-6l-4 4-4-4 4-4z" />
+              <path d="m16 3 5 5M18 5 8 15" /></svg></span
+          >Ordem de Serviço (OS)
+        </h1>
+        <p>Controle de recebimento, execução, custos, materiais e entrega de serviços</p>
+      </div>
+      <div class="headtools">
+        <input
+          aria-label="Buscar ordens"
+          type="search"
+          id="q"
+          placeholder="Buscar OS, cliente, plaqueta, equipamento..."
+        /><button class="primary" id="nova">＋ Nova OS</button>
+      </div>
+    </header>
+    <main>
+      <div class="metrics" id="metrics"></div>
+      <div class="toolbar" id="tools"></div>
+      <p id="aviso" role="status" aria-live="polite"></p>
+      <div class="layout">
+        <aside class="panel">
+          <div class="bar">Ordens de Serviço <span id="count"></span></div>
+          <div class="filters">
+            <select id="filter" aria-label="Etapa"></select
+            ><select id="priority" aria-label="Prioridade">
+              <option value="">Todas as prioridades</option>
+              <option>Alta</option>
+              <option>Normal</option>
+            </select>
+          </div>
+          <div class="inside" id="list"></div>
+          <div class="pager" id="pager"></div>
+        </aside>
+        <section class="panel" id="ordem">
+          <div class="bar" id="title">Ordem de Serviço</div>
+          <div class="inside" id="detail"></div>
+        </section>
+      </div>
+    </main>
+    <dialog id="modal">
+      <form method="dialog"><button class="fechar">Fechar</button></form>
+      <div id="conteudo"></div>
+    </dialog>
+  </body>
+</html>

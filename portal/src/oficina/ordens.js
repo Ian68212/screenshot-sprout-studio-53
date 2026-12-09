@@ -1,5 +1,6 @@
 import {
   camposEntrada,
+  dia,
   chave,
   natural,
   texto,
@@ -14,7 +15,20 @@ import {
 import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
-export async function listarOrdens(db, filtros = {}) {
+const finais = "fase NOT IN ('Concluída','Entregue')";
+const grupos = {
+  abertas: finais,
+  execucao: "fase='Em execução'",
+  aprovacao:
+    "(espera='Aguardando aprovação' OR fase IN ('Orçamento','Em orçamento','Aguardando aprovação'))",
+  testes: "fase IN ('Em teste','Em testes','Testes')",
+  atraso:
+    "(" +
+    finais +
+    " AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.prazo')),'') < DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 3 HOUR,'%Y-%m-%d'))",
+  concluidas: "fase IN ('Concluída','Entregue')",
+};
+function consulta(filtros) {
   const busca = texto(filtros.busca, 100),
     fase = texto(filtros.fase, 70),
     responsavel = texto(filtros.responsavel, 120),
@@ -23,9 +37,13 @@ export async function listarOrdens(db, filtros = {}) {
   const condicoes = [],
     valores = [];
   if (busca) {
-    const ids = /^(?:RX-)?(\d{1,15})$/i.exec(busca);
-    const achar = ["LOCATE(?, sigla COLLATE utf8mb4_unicode_ci)>0", "LOCATE(?, dados COLLATE utf8mb4_unicode_ci)>0"];
-    valores.push(busca, busca);
+    const ids = /^(?:OS\s*)?(?:RX-)?(\d{1,15})$/i.exec(busca);
+    const achar = [
+      "LOCATE(?, sigla COLLATE utf8mb4_unicode_ci)>0",
+      "LOCATE(?, responsavel COLLATE utf8mb4_unicode_ci)>0",
+      "LOCATE(?, dados COLLATE utf8mb4_unicode_ci)>0",
+    ];
+    valores.push(busca, busca, busca);
     if (ids) {
       achar.push("id=?", "maquina=?");
       valores.push(Number(ids[1]), Number(ids[1]));
@@ -40,18 +58,60 @@ export async function listarOrdens(db, filtros = {}) {
     condicoes.push("LOCATE(?, responsavel COLLATE utf8mb4_unicode_ci)>0");
     valores.push(responsavel);
   }
-  const filtro = condicoes.length ? " WHERE " + condicoes.join(" AND ") : "";
+  if (filtros.grupo) {
+    if (!Object.hasOwn(grupos, filtros.grupo)) falhar(422, "Indicador inválido.");
+    condicoes.push(grupos[filtros.grupo]);
+  }
+  if (filtros.prioridade) {
+    if (!["Normal", "Alta"].includes(filtros.prioridade)) falhar(422, "Prioridade inválida.");
+    condicoes.push("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.prioridade')),'Normal')=?");
+    valores.push(filtros.prioridade);
+  }
+  return { filtro: condicoes.length ? " WHERE " + condicoes.join(" AND ") : "", valores, pagina };
+}
+export async function listarOrdens(db, filtros = {}, painel = false) {
+  const { filtro, valores, pagina } = consulta(filtros);
+  const limite = painel ? 8 : 50;
+  const foto = painel ? ",(SELECT MIN(f.id) FROM of_foto f WHERE f.os=of_os.id) AS foto" : "";
   const rows = await db(
-    "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,dados FROM of_os" +
+    "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,dados" +
+      foto +
+      " FROM of_os" +
       filtro +
-      " ORDER BY id DESC LIMIT 50 OFFSET " +
-      (pagina - 1) * 50,
+      " ORDER BY id DESC LIMIT " +
+      limite +
+      " OFFSET " +
+      (pagina - 1) * limite,
     valores,
   );
-  return rows.map(({ dados, ...ordem }) => {
-    const { modelo = "", unidade = "" } = JSON.parse(dados);
-    return { ...ordem, modelo, unidade };
+  const ordens = rows.map(({ dados, ...ordem }) => {
+    const d = JSON.parse(dados);
+    return {
+      ...ordem,
+      modelo: d.modelo || "",
+      unidade: d.unidade || "",
+      ...(painel
+        ? { tipo: d.tipo || "", cliente: d.cliente || "", prioridade: d.prioridade || "Normal" }
+        : {}),
+    };
   });
+  if (!painel) return ordens;
+  const [total, indicadores] = await Promise.all([
+    db("SELECT COUNT(*) AS n FROM of_os" + filtro, valores),
+    db(
+      "SELECT " +
+        Object.entries(grupos)
+          .map(([k, v]) => "COUNT(CASE WHEN " + v + " THEN 1 END) AS " + k)
+          .join(",") +
+        " FROM of_os",
+    ),
+  ]);
+  return {
+    ordens,
+    total: Number(total[0].n),
+    paginas: Math.ceil(total[0].n / limite),
+    indicadores: indicadores[0],
+  };
 }
 export async function abrir(db, b, u) {
   const op = chave(b.chave);
@@ -66,6 +126,23 @@ export async function abrir(db, b, u) {
     pedido = null,
     chamado = null,
     origem = null;
+  if (b.duplicar) {
+    const original = await obter(db, b.duplicar);
+    b = { ...b, plaqueta: original.plaqueta };
+    for (const k of [
+      "cliente",
+      "cnpj",
+      "unidade",
+      "sigla",
+      "tipo",
+      "modelo",
+      "serieFabricante",
+      "acessorios",
+      "prioridade",
+    ])
+      if (original.dados[k]) dados[k] = original.dados[k];
+    dados.duplicadaDe = original.id;
+  }
   if (b.pedido) {
     pedido = natural(b.pedido);
     const [p] = await db(
@@ -149,8 +226,8 @@ export async function abrir(db, b, u) {
     }
   } else maquina = (await db("INSERT INTO of_maquina () VALUES ()")).insertId;
   const r = await db(
-    "INSERT INTO of_os(operacao,maquina,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,'Rascunho',?,?,?,?,?,?)",
-    [op, maquina, JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
+    "INSERT INTO of_os(operacao,maquina,sigla,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,?,'Rascunho',?,?,?,?,?,?)",
+    [op, maquina, dados.sigla || "", JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
   );
   if (pedido) {
     await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
@@ -164,6 +241,11 @@ export async function ficha(db, os, b) {
   const d = { ...os.dados };
   for (const k of camposEntrada)
     if (Object.hasOwn(b, k)) d[k] = texto(b[k], k === "sigla" ? 80 : 1200);
+  if (b.prioridade != null) {
+    if (!["Normal", "Alta"].includes(b.prioridade)) falhar(422, "Prioridade inválida.");
+    d.prioridade = b.prioridade;
+  }
+  if (b.prazo != null) d.prazo = b.prazo === "" ? "" : dia(b.prazo);
   const sigla = (d.sigla || "").toUpperCase();
   let unidade = null;
   if (b.unidadeId) {
@@ -237,13 +319,26 @@ export async function item(db, os, b) {
   if (
     !etapa ||
     !descricao ||
-    !["Pendente", "Em execução", "Concluído", "Dispensado"].includes(situacao) ||
+    !["Pendente", "Em execução", "Pausada", "Concluído", "Dispensado"].includes(situacao) ||
     (["Em execução", "Concluído"].includes(situacao) && !executor)
   )
     falhar(422, "Confira etapa, descrição, executor e situação.");
   if (b.id) {
-    const [i] = await db("SELECT id FROM of_item WHERE os=? AND id=?", [os.id, natural(b.id)]);
+    const [i] = await db("SELECT id,situacao FROM of_item WHERE os=? AND id=?", [
+      os.id,
+      natural(b.id),
+    ]);
     if (!i) falhar(404, "Item não encontrado.");
+    if (b.versao != null && Number(b.versao) !== os.versao)
+      falhar(409, "A OS foi atualizada. Reabra a etapa.");
+    await db(
+      "INSERT IGNORE INTO of_tempo_item(item,segundos,retomado) SELECT id,COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,inicio,fim)),0),IF(situacao='Em execução',inicio,NULL) FROM of_item WHERE id=?",
+      [i.id],
+    );
+    await db(
+      "UPDATE of_tempo_item SET segundos=segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,retomado,NOW())),0),retomado=IF(?='Em execução',NOW(),NULL) WHERE item=?",
+      [situacao, i.id],
+    );
   }
   const vals = [etapa, descricao, executor, situacao, obs];
   const r = b.id
@@ -255,6 +350,11 @@ export async function item(db, os, b) {
         "INSERT INTO of_item(etapa,descricao,executor,situacao,obs,os,inicio,fim) VALUES(?,?,?,?,?,?,IF(? IN ('Em execução','Concluído'),NOW(),NULL),IF(? IN ('Concluído','Dispensado'),NOW(),NULL))",
         [...vals, os.id, situacao, situacao],
       );
+  if (!b.id)
+    await db(
+      "INSERT INTO of_tempo_item(item,segundos,retomado) VALUES(?,0,IF(?='Em execução',NOW(),NULL))",
+      [r.insertId, situacao],
+    );
   return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
 }
 export async function foto(db, os, b, u, file) {

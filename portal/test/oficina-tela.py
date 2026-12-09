@@ -5,6 +5,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from os import getenv
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 
@@ -14,7 +15,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler,
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(executable_path=getenv("CHROMIUM_EXECUTABLE"))
     for largura in [390, 1366]:
         ctx = browser.new_context(viewport={"width": largura, "height": 850}, has_touch=largura==390)
         page = ctx.new_page()
@@ -22,11 +23,17 @@ with sync_playwright() as pw:
                   fotos=[], itens=[], orcamentos=[], materiais=[], ferramentas=[], documentos=[],
                   receber=[], pagar=[], historico=[], visitas=[])
         tentativas = []
+        erros=[]
+        page.on("pageerror",lambda erro: erros.append(str(erro)))
+        cadastro=[]
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
                 result = {"acoes":{"ordem-servico":True,"receber": True}, "fases":["Rascunho","Recebida"]}
+            elif endpoint == "/painel":
+                result = {"ordens":cadastro,"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":1}
             elif endpoint == "/ordens":
+                cadastro[:] = [dict(id=22, fase="Rascunho",modelo="Prensa de teste",cliente="Oficina")]
                 result = [] if route.request.method == "GET" else {"id":22}
             elif endpoint == "/ordens/22":
                 result = os
@@ -63,6 +70,20 @@ with sync_playwright() as pw:
         page.reload()
         expect(page.locator("figure")).to_have_count(4)
         assert len(tentativas)==5
+        page.get_by_role("button",name="Resumo da OS",exact=True).click()
+        expect(page.locator(".metrics .metric")).to_have_count(6)
+        expect(page.locator(".tabs button")).to_have_count(8)
+        expect(page.locator(".ticket.selected")).to_have_count(1)
+        with page.expect_file_chooser() as event:
+            page.get_by_role("button",name="Anexar foto",exact=True).click()
+        assert event.value.element.get_attribute("capture") == "environment"
+        for aba in ["Etapas e execução","Materiais e ferramentas","Notas e financeiro","Relatório ao cliente","Histórico da máquina","Orçamentos e serviços","Resumo da OS"]:
+            page.get_by_role("button",name=aba,exact=True).click()
+            expect(page.locator(".tabs .active")).to_have_text(aba)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        assert not erros, erros
+        if getenv("RODRINOX_CAPTURA"):
+            page.screenshot(path=getenv("RODRINOX_CAPTURA")+str(largura)+".png")
         ctx.close()
     browser.close()
 server.shutdown()

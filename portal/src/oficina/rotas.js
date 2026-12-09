@@ -141,7 +141,11 @@ export function rotasOficina(dir) {
       exigir(...g),
       wrap(async (req, res) => res.json(await fn(req))),
     );
-  get("/acesso", modulos, async (req) => ({ acoes: req.of, fases: await roteiro() }));
+  get("/acesso", modulos, async (req) => ({
+    usuario: req.usuario.nome,
+    acoes: req.of,
+    fases: await roteiro(),
+  }));
   async function roteiro() {
     const [r] = await q("SELECT fases FROM of_config WHERE id=1");
     return r ? JSON.parse(r.fases) : fases;
@@ -206,8 +210,12 @@ export function rotasOficina(dir) {
   get("/historico", ["ordem-servico"], (req) => {
     const busca = texto(req.query.busca, 40);
     if (busca && !/^\d{1,18}$/.test(busca)) return [];
-    return q("SELECT id,numero FROM rp_hist_os" + (busca ? " WHERE numero=?" : "") +
-      " ORDER BY numero DESC LIMIT 80", busca ? [busca] : []);
+    return q(
+      "SELECT id,numero FROM rp_hist_os" +
+        (busca ? " WHERE numero=?" : "") +
+        " ORDER BY numero DESC LIMIT 80",
+      busca ? [busca] : [],
+    );
   });
   get("/vinculo/:tipo/:id", ["ordem-servico"], async (req) => {
     const { tipo, id } = req.params;
@@ -260,6 +268,7 @@ export function rotasOficina(dir) {
         .send(await pdfOS(q, { ...JSON.parse(v.dados), os: v.os }, dir));
     }),
   );
+  get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
     const b = req.body;
@@ -267,7 +276,7 @@ export function rotasOficina(dir) {
       falhar(403, "Acesso ao chamado não autorizado.");
     if (b.pedido && !(await pedidoPermissions(req.usuario)).status)
       falhar(403, "Encaminhamento do pedido não autorizado.");
-    if ([b.pedido, b.chamado, b.origem].filter(Boolean).length > 1)
+    if ([b.pedido, b.chamado, b.origem, b.duplicar].filter(Boolean).length > 1)
       falhar(422, "Selecione uma origem por abertura.");
     return transaction((db) => abrir(db, b, req.usuario));
   });
@@ -313,7 +322,9 @@ export function rotasOficina(dir) {
         ? run("SELECT id,categoria,legenda,item,criado_em FROM of_foto WHERE os=? ORDER BY id")
         : [],
       oficina || of["estoque-local"] || of.almoxarifado
-        ? run("SELECT * FROM of_item WHERE os=? ORDER BY id")
+        ? run(
+            "SELECT i.*,IF(t.item IS NULL,COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,i.inicio,COALESCE(i.fim,IF(i.situacao='Em execução',NOW(),i.inicio)))),0),t.segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,t.retomado,NOW())),0)) AS segundos FROM of_item i LEFT JOIN of_tempo_item t ON t.item=i.id WHERE i.os=? ORDER BY i.id",
+          )
         : [],
       oficina || financeiro ? run("SELECT * FROM of_orcamento WHERE os=? ORDER BY id DESC") : [],
       run("SELECT * FROM of_movimento WHERE os=? ORDER BY id DESC"),

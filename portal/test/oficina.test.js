@@ -148,6 +148,15 @@ test(
     assert.deepEqual(await listarOrdens(q, { pagina: "200" }), []);
     let original = await obter(q, os.id);
     assert.notEqual(original.maquina, (await obter(q, os2.id)).maquina);
+    const dadosPainel = await listarOrdens(q, { grupo: "abertas", prioridade: "Normal" }, true);
+    assert.equal(dadosPainel.total, 3);
+    assert.equal(Number(dadosPainel.indicadores.abertas), 3);
+    assert.equal(dadosPainel.ordens.length, 3);
+    const copia = await create({ duplicar: vinculo.id });
+    const duplicada = await obter(q, copia.id);
+    assert.equal(duplicada.pedido, null);
+    assert.equal(duplicada.maquina, (await obter(q, vinculo.id)).maquina);
+    assert.equal(duplicada.dados.cliente, "Teste");
     const v2 = await create({ plaqueta: original.plaqueta });
     assert.equal((await obter(q, v2.id)).maquina, original.maquina);
     const unidade = {
@@ -196,6 +205,14 @@ test(
       executor: "Instalador",
       situacao: "Concluído",
     });
+    const tarefa = { id: i.id, etapa: "Montagem", descricao: "Instalar", executor: "Instalador" };
+    await mut(os, "item", item, { ...tarefa, situacao: "Em execução" });
+    await q("UPDATE of_tempo_item SET retomado=NOW()-INTERVAL 34 SECOND WHERE item=?", [i.id]);
+    await mut(os, "item", item, { ...tarefa, situacao: "Pausada" });
+    const [pausa] = await q("SELECT segundos,retomado FROM of_tempo_item WHERE item=?", [i.id]);
+    assert.ok(pausa.segundos >= 34);
+    assert.equal(pausa.retomado, null);
+    await mut(os, "item", item, { ...tarefa, situacao: "Concluído" });
     const consumo = {
       estoque: anel.id,
       tipo: "Entrega",
