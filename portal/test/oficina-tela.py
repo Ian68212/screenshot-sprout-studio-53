@@ -166,6 +166,9 @@ with sync_playwright() as pw:
             page.screenshot(path=getenv("RODRINOX_CAPTURA")+str(largura)+".png")
         # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
         cadastro[:] = [dict(id=i, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
+        cadastro[0].update(tipo="Equipamento hidráulico de manutenção industrial", cliente="Unidade de manutenção industrial Rodrinox Pro")
+        for registro in cadastro[1:]:
+            registro.update(tipo="", modelo="", cliente="")
         if largura > 850:
             conferir_enquadramento(page, 1911, 919)
             conferir_enquadramento(page, 1440, 760)

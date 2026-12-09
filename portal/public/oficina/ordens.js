@@ -248,11 +248,11 @@ async function listar(automatico = false) {
       b.append(ic);
     }
     const desc = el("div");
-    desc.append(
-      el("b", siglaOS(x.id)),
-      el("p", equip(x)),
-      el("small", x.cliente || x.unidade || "Origem ainda não identificada"),
-    );
+    const equipamento = el("p", equip(x));
+    const origem = el("small", x.cliente || x.unidade || "Origem ainda não identificada");
+    equipamento.title = equipamento.textContent;
+    origem.title = origem.textContent;
+    desc.append(el("b", siglaOS(x.id)), equipamento, origem);
     b.append(desc, etiqueta(x.espera || x.fase));
     out.append(b);
   }
