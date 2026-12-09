@@ -15,7 +15,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js";
+import { galeria } from "./fotos.js?v=os-painel-3d";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
     arq = campo(m, "Planilha XLSX", "file");

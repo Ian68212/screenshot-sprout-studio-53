@@ -13,9 +13,9 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js";
-import { operacao } from "./operacao.js";
-import { galeria } from "./fotos.js";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=os-painel-3d";
+import { operacao } from "./operacao.js?v=os-painel-3d";
+import { galeria } from "./fotos.js?v=os-painel-3d";
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
@@ -24,7 +24,7 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { execucao } from "./ordem-execucao.js";
+import { execucao } from "./ordem-execucao.js?v=os-painel-3d";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
