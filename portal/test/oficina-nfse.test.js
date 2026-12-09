@@ -34,6 +34,7 @@ test("contrato incompleto, resposta HTML e importação externa não confirmam o
 
 import { vinculosSoap } from "../src/nfse-giss-homologacao.js";
 import { criarLote, descricao, operacoes, resultadoMunicipal, xmlTexto } from "../src/nfse-rps-teste.js";
+import { parseXml } from "../src/nfe-homologacao.js";
 import { extrairResposta } from "../src/nfse-giss-soap.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -80,6 +81,16 @@ const mensagem = (texto) =>
   "<t:ListaMensagemRetorno><t:MensagemRetorno><t:Codigo>EX</t:Codigo><t:Mensagem>" +
   texto +
   "</t:Mensagem></t:MensagemRetorno></t:ListaMensagemRetorno>";
+
+test("inclui o país da prestação no RPS de homologação de Jundiaí", () => {
+  const xml = parseXml(criarLote(registro));
+  const campos = xml.getElementsByTagNameNS(tipos, "CodigoPais");
+  assert.equal(campos.length, 1);
+  const pais = campos.item(0);
+  assert.equal(pais.parentNode.localName, "Servico");
+  assert.equal(pais.parentNode.namespaceURI, tipos);
+  assert.equal(pais.textContent, "0076");
+});
 
 test("vínculo SOAP 1.1 usa as ações declaradas pelo serviço", async () => {
   const metodos = Object.keys(operacoes);
@@ -227,5 +238,33 @@ test(
     assert.equal((await operarRps(parametros, deps)).nota, "71");
     assert.deepEqual(chamadas, ["RecepcionarLoteRps", "ConsultarNfsePorRps"]);
     assert.match(await xmlRps(cnpj), /TESTE/);
+
+    await t.test("envia novo XML após E383 e preserva o RPS recusado", async () => {
+      const empresaTeste = "00000000000002",
+        anterior = "901";
+      await q("DELETE FROM rp_nfse_homologacao WHERE cnpj=?", [empresaTeste]);
+      await q(
+        "INSERT INTO rp_nfse_homologacao(cnpj,im,numero,dia,autor,estado,assinado,mensagem) VALUES(?,?,?,?,1,'Recusado',?,?)",
+        [empresaTeste, registro.im, anterior, registro.dia, "<teste/>", "E383"],
+      );
+      const destino = {
+        vinculos: async () => new Map(),
+        chamar: async (op, xml) => {
+          assert.equal(op, "RecepcionarLoteRps");
+          const doc = parseXml(xml);
+          assert.equal(doc.getElementsByTagNameNS(tipos, "CodigoPais").item(0).textContent, "0076");
+          return recebimento({ numero: doc.getElementsByTagNameNS(tipos, "NumeroLote").item(0).textContent });
+        },
+      };
+      const novo = await operarRps({ ...parametros, cnpj: empresaTeste, anterior }, destino);
+      assert.equal(novo.estado, "Recebido");
+      assert.notEqual(novo.numero, anterior);
+      const [antigo] = await q("SELECT estado,mensagem FROM rp_nfse_homologacao WHERE cnpj=? AND numero=?", [
+        empresaTeste,
+        anterior,
+      ]);
+      assert.equal(antigo.estado, "Recusado");
+      assert.equal(antigo.mensagem, "E383");
+    });
   },
 );

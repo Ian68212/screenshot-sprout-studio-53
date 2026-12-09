@@ -63,6 +63,7 @@ export function criarLote(r) {
     campo("CodigoNbs", "120029000"),
     campo("Discriminacao", descricao),
     campo("CodigoMunicipio", municipio),
+    campo("CodigoPais", "0076"),
     campo("ExigibilidadeISS", 1),
     campo("MunicipioIncidencia", municipio),
   );
