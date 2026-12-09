@@ -24,7 +24,7 @@ const quadros = [[40, 276], [290, 527], [542, 773], [786, 1017]];
 // As coordenadas seguem a arte original aprovada, de 1055 × 1491 pixels.
 export async function desenharRecebimento({
   pdf, pagina, publicDir, reg, id, normal, negrito, limpar, bloco, complementos,
-  emissao, compra, destino, logo, qr, carregarFoto
+  emissao, recebida, compra, destino, logo, qr, carregarFoto
 }) {
   const sx = pagina.getWidth() / 1055, sy = pagina.getHeight() / 1491;
   const x = v => v * sx, y = v => (1491 - v) * sy;
@@ -34,7 +34,11 @@ export async function desenharRecebimento({
   const formulario = await pdf.embedPng(await readFile(path.join(local, "formulario.png")));
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });
 
-  await rotulosRecebimento(pdf, pagina, normal, negrito, quadros, fotos, email, whatsapp);
+  const ordem = reg.tipo === "ordem-servico";
+  const etapa = limpar(c.etapaEmissao).replace(/\s+/g, " ") || "Não informada";
+  const status = etapa.length > 25 ? etapa.slice(0, 24) + "…" : etapa;
+  await rotulosRecebimento(pdf, pagina, normal, negrito, quadros, fotos, email, whatsapp,
+    ordem && { status, compartilhado: d.compartilhado });
   const marca = logo.scaleToFit(x(343), 119 * sy);
   pagina.drawImage(logo, { x: x(214) - marca.width / 2, y: y(60) - marca.height / 2, ...marca });
 
@@ -83,7 +87,7 @@ export async function desenharRecebimento({
     ["Empresa", c.empresa, 176, 403, 493], ["CNPJ / CPF", c.documento, 177, 435, 493],
     ["Telefone / WhatsApp", c.telefone, 257, 466, 493], ["E-mail", c.email, 132, 496, 493],
     ["Nº de série", c.serie, 749, 404, 1009], ["Modelo", c.modelo, 749, 430, 1009],
-    ["Data da compra", compra, 749, 454, 1009], ["Garantia", c.garantia, 749, 478, 1009],
+    [(ordem ? "Plaqueta" : "Data da compra"), ordem ? d.plaqueta : compra, 749, 454, 1009], ["Garantia", c.garantia, 749, 478, 1009],
     ["Local de instalação", c.local, 749, 502, 1009]
   ]) {
     const w = fim - esquerda;
@@ -96,8 +100,8 @@ export async function desenharRecebimento({
   const relato = limpar(c.problema);
   const longo = relato.includes("\n") || normal.widthOfTextAtSize(relato, 18) > 620;
   campo("Relato do cliente", relato, 56, longo ? 583 : 592, 620, longo ? 14 : 18, { linhas: longo ? 2 : 1 });
-  campo("Chegada", emissao, 868, 555, 152, 17.5);
-  campo("Envio", d.transportadora, 868, 591, 152, 18);
+  campo("Chegada", ordem ? recebida : emissao, 868, 555, 152, 17.5);
+  campo(ordem ? "Atualização" : "Envio", ordem ? emissao : d.transportadora, 868, 591, 152, 18);
 
   for (const [i, [l, r]] of quadros.entries()) {
     const numero = "Foto " + String(i + 1).padStart(2, "0");
@@ -128,7 +132,18 @@ export async function desenharRecebimento({
     if (legenda) campo("Legenda da " + numero, legenda, l + 4, 856.5, r - l - 8, 12, estilo);
   }
 
-  for (const [nome, valor, topo] of [
+  if (ordem) {
+    for (const [i, [nome, valor]] of [["Etapa", etapa], ["Plaqueta", d.plaqueta], ["Unidade", c.local],
+      ["Recebimento", recebida], ["Atualização", emissao]].entries()) {
+      campo(nome, valor, 224, 940 + i * 26, 275, 17);
+    }
+    campo("Próximos passos", d.proximos || "A definir.", 563, 941, 450, 17, { linhas: 5 });
+    // O desenho de referência contém três marcadores. A conclusão da OS é um texto corrido.
+    for (const topo of [1194, 1248]) {
+      pagina.drawRectangle({ x: x(194), y: y(topo + 16), width: x(16), height: 16 * sy, color: rgb(.923,.952,.974) });
+    }
+    campo("Conclusão", d.conclusao || "A conclusão técnica ainda não foi registrada.", 215, 1140, 446, 17, { linhas: 6 });
+  } else for (const [nome, valor, topo] of [
     ["Estado geral", d.estado, 939], ["Embalagem", d.embalagem, 965],
     ["Avarias", d.avarias, 991], ["Acessórios", d.acessorios, 1017], ["Conferência", d.check, 1043]
   ]) {
@@ -147,7 +162,7 @@ export async function desenharRecebimento({
     return [item.item, item.resultado, item.obs, anexo].filter(Boolean).join(" · ");
   }).join("\n");
   const n = checklist ? complementos.push(["Conferência de recebimento", limpar(checklist)]) : 0;
-  campo("Revisão do laudo", [c.protocolo, reg.numero, "Revisão " + (d.revisao || 1)].filter(Boolean).join("   |   "), 125, 1354, 445, 17.5);
+  campo("Revisão do laudo", ordem ? reg.numero : [c.protocolo, reg.numero, "Revisão " + (d.revisao || 1)].filter(Boolean).join("   |   "), 125, 1354, 445, 17.5);
   const ref = complementos.length ? (n || 1) : null;
   if (ref) campo("Complemento", "Ver complemento " + ref, 590, 1354, 410, 16);
   vinculo(39, 1317, 570, 1379, destino);

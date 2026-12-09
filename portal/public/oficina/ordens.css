@@ -1825,3 +1825,15 @@ dialog .grande {
     min-height: 34px;
   }
 }
+
+dialog:has(.previa-laudo-os) {
+  width: min(58rem, 96vw);
+  max-width: 96vw;
+}
+.previa-laudo-os {
+  display: block;
+  width: 100%;
+  height: 72vh;
+  height: 72dvh;
+  border: 0;
+}

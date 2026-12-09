@@ -243,46 +243,75 @@ export function publicacao(root, o) {
     conclusao: fim.value,
     fotos: fotos.filter(([, c]) => c.checked).map(([f]) => f.id),
   });
+  const endpoint = raiz + "/ordens/" + o.id;
+  const previa = async (conteudo, baixar = false) => {
+    const r = await fetch(endpoint + "/previa-laudo" + (baixar ? "?baixar=1" : ""), {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Portal": "1" },
+      body: JSON.stringify(conteudo),
+    });
+    if (!r.ok)
+      throw Error((await r.json().catch(() => ({}))).erro || "O laudo não pôde ser gerado.");
+    return baixar ? r.blob() : r.text();
+  };
   p.append(
-    btn("Pré-visualizar como cliente", () => {
+    btn("Pré-visualizar como cliente", async () => {
+      const conteudo = dados(),
+        html = await previa(conteudo);
       const m = modal("Prévia do cliente"),
-        d = dados();
-      for (const v of [
-        o.dados.cliente,
-        o.plaqueta,
-        d.equipamento,
-        d.chegada,
-        d.etapa,
-        d.proximos || "Aguardando diagnóstico técnico",
-        d.conclusao,
-      ])
-        if (v) m.append(el("p", v));
-      for (const f of d.fotos) {
-        const img = el("img", null, "grande");
-        img.src = raiz + "/ordens/" + o.id + "/fotos/" + f;
-        m.append(img);
-      }
+        quadro = el("iframe");
+      quadro.className = "previa-laudo-os";
+      quadro.title = "Laudo da ordem de serviço";
+      quadro.onload = () => {
+        const baixar = quadro.contentDocument.querySelector("header a");
+        if (!baixar) return;
+        baixar.onclick = async (e) => {
+          e.preventDefault();
+          try {
+            const arquivo = URL.createObjectURL(await previa(conteudo, true));
+            const a = link("Baixar PDF", arquivo);
+            a.download = "OS-RX-" + String(o.id).padStart(6, "0") + ".pdf";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(arquivo), 60000);
+          } catch (erro) {
+            m.querySelector(".erro").textContent = erro.message;
+          }
+        };
+      };
+      quadro.srcdoc = html;
+      m.append(quadro);
     }),
   );
+  function mostrarLink(href) {
+    const m = modal("Compartilhar acompanhamento"),
+      input = campo(m, "Endereço do cliente", "text", href);
+    input.readOnly = true;
+    const abrir = link("Ver acompanhamento e baixar PDF", href);
+    abrir.target = "_blank";
+    abrir.rel = "noopener noreferrer";
+    m.append(
+      abrir,
+      btn("Copiar endereço", () => navigator.clipboard.writeText(href)),
+    );
+  }
+  const publicado = btn("Ver link do cliente", () => mostrarLink(o.publicacao.url));
+  publicado.hidden = !o.publicacao?.url;
   const pub = async (substituir = false) => {
     const r = await acao(o.id, "publicacao", { ...dados(), substituir });
-    if (r.token) {
-      const url = new URL("cliente.html", location.href);
-      url.hash = r.token;
-      const m = modal("Compartilhar acompanhamento"),
-        input = campo(m, "Endereço do cliente", "text", url.href);
-      input.readOnly = true;
-      m.append(
-        link("Ver acompanhamento e baixar PDF", url.href),
-        btn("Copiar endereço", () => navigator.clipboard.writeText(url.href)),
-      );
-    } else aviso("Publicação atualizada no mesmo endereço.");
+    o.publicacao = { ...r.dados, url: r.url };
+    publicado.hidden = false;
+    mostrarLink(r.url);
   };
   p.append(
     btn("Compartilhar ou atualizar acompanhamento", () => pub(), true),
+    publicado,
     btn("Substituir link", () => pub(true)),
     btn("Revogar acesso", async () => {
       await acao(o.id, "publicacao", { revogar: true });
+      o.publicacao = null;
+      publicado.hidden = true;
       aviso("Acesso do cliente revogado.");
     }),
   );

@@ -65,8 +65,9 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   const d = reg.dados;
   const c = d.cabecalho;
   const fotos = (d.fotos || []).filter(Boolean);
-  const previa = reg.tipo === "recebimento";
-  const titulo = previa ? "Laudo de recebimento" : "Laudo técnico final";
+  const ordem = reg.tipo === "ordem-servico";
+  const previa = ordem || reg.tipo === "recebimento";
+  const titulo = ordem ? "Ordem de Serviço" : previa ? "Laudo de recebimento" : "Laudo técnico final";
   const emissao = dataHora(reg.criado_em);
   const portal = "https://rodrinoxpro.com.br/colaborador";
   const api = portal + "/api/assistencia-tecnica";
@@ -82,7 +83,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
     .map(ch => ch === "\n" || caracteres.has(ch.codePointAt(0)) ? ch : " ").join("").trim();
   const logo = await pdf.embedPng(await readFile(path.join(publicDir, "assistencia", previa ? "previa/logo.png" : "logo-oficial-laudos.png")));
   const qr = await pdf.embedPng(await QRCode.toBuffer(destino, { width: 360, margin: 4, errorCorrectionLevel: "M" }));
-  pdf.setTitle((previa ? titulo + " – Prévia" : titulo) + " | " + c.protocolo);
+  pdf.setTitle((previa && !ordem ? titulo + " – Prévia" : titulo) + " | " + c.protocolo);
   pdf.setAuthor("Rodrinox Pro");
   pdf.setCreationDate(new Date(reg.criado_em));
   pdf.setModificationDate(new Date(reg.criado_em));
@@ -140,7 +141,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   function cabecalho() {
     retangulo(margem, 25, 133, 43, azul);
     imagem(logo, margem + 10, 29, 113, 35);
-    alinharDireita("Assistência Técnica", direita, 29, 13, negrito, azul);
+    alinharDireita(ordem ? titulo : "Assistência Técnica", direita, 29, 13, negrito, azul);
     alinharDireita("Protocolo  " + c.protocolo, direita, 50, 10, normal, cinza);
     filete(margem, direita, 80);
     retangulo(margem, 79.5, 31, 1.6, laranja);
@@ -157,9 +158,9 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
 
     const x = 228;
     escrever(reg.numero || c.protocolo, x, 776, 10, negrito, azul);
-    escrever("Revisão " + (d.revisao || 1) + "   ·   Página " + indice + " de " + total, x, 793, 8.6, normal, cinza);
+    escrever((ordem ? "" : "Revisão " + (d.revisao || 1) + "   ·   ") + "Página " + indice + " de " + total, x, 793, 8.6, normal, cinza);
     if (indice === 1 && total > 1) escrever("Complementos na página 2.", x, 806, 8, normal, cinza);
-    const legenda = linkCliente ? "Visualizar laudo" : "Consulta interna";
+    const legenda = linkCliente && (!ordem || d.compartilhado) ? "Visualizar laudo" : "Consulta interna";
     alinharDireita(legenda, direita - 61, 787, 9, negrito, azul);
     imagem(qr, direita - 56, 762, 56, 56);
     const inicio = direita - 65 - negrito.widthOfTextAtSize(legenda, 9);
@@ -169,7 +170,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   let referenciaComplemento;
   if (previa) {
     referenciaComplemento = await desenharRecebimento({ pdf, pagina, publicDir, reg, id, normal, negrito, limpar, bloco,
-      complementos, emissao, compra: dataCompra(c.compra), destino, logo, qr, carregarFoto });
+      complementos, emissao, recebida: dataHora(d.recebida), compra: dataCompra(c.compra), destino, logo, qr, carregarFoto });
   } else {
     cabecalho();
     escrever(titulo, margem, 98, 27, negrito, azul);
@@ -244,6 +245,27 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
     escrever("Informações complementares", margem, 100, 23, negrito, azul);
     escrever(titulo, margem, 133, 10, normal, cinza);
     return 166;
+  }
+  // Além dos quatro quadros da capa, mantenha toda a seleção em páginas A4 com legendas.
+  if (ordem) {
+    for (let i = 4; i < fotos.length; i++) {
+      const pos = (i - 4) % 4;
+      if (!pos) {
+        pagina = pdf.addPage(A4);
+        cabecalho();
+        escrever("Registro fotográfico", margem, 100, 23, negrito, azul);
+        escrever(reg.numero, margem, 132, 10, normal, cinza);
+      }
+      const fid = fotos[i], anexo = await carregarFoto(id, fid);
+      const foto = await pdf.embedJpg(anexo.buffer);
+      pdf.marcarFoto?.(foto, fid, i, d);
+      const x = pos % 2 ? segunda : margem, topo = 158 + Math.floor(pos / 2) * 290;
+      retangulo(x, topo, coluna, 195, fundo);
+      imagem(foto, x, topo, coluna, 195);
+      const nome = "Foto " + String(i + 1).padStart(2, "0");
+      bloco(nome, nome + " · " + (d.fotoCategorias[fid] || "Fotografia"), x, topo + 204, coluna, 2, 10, negrito);
+      bloco("Legenda da " + nome, d.fotoLegendas[fid], x, topo + 234, coluna, 4, 9);
+    }
   }
   if (complementos.length) {
     let posicao = novaPaginaComplementar();

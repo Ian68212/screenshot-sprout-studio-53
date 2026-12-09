@@ -27,7 +27,14 @@ import {
   conciliar,
   revisarDocumento,
 } from "../src/oficina/financeiro.js";
-import { publicar, publicado, pdfOS, fotoPublica } from "../src/oficina/relatorio.js";
+import {
+  publicar,
+  publicado,
+  consultarLaudo,
+  relatorioParaImpressao,
+  pdfOS,
+  fotoPublica,
+} from "../src/oficina/relatorio.js";
 import { PDFDocument } from "pdf-lib";
 
 test("prévia XLSX respeita zeros, conflitos, repetições e unidades ambíguas", () => {
@@ -51,6 +58,46 @@ test("parcelas preservam os centavos", () => {
     parcelar(10000, Array(3).fill({ data: "2026-12-10" })).map((p) => p.valor),
     [3333, 3333, 3334],
   );
+});
+test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas e os textos longos", async () => {
+  const dir = new URL("../public/", import.meta.url).pathname;
+  const arquivo = await readFile(dir + "assistencia/previa/exemplo-1.png");
+  const fotos = Array.from({ length: 6 }, (_, i) => ({
+    id: i + 1,
+    categoria: "Avaria",
+    legenda: "Inspeção " + (i + 1),
+  }));
+  const p = {
+    os: 73,
+    etapa: "Em teste",
+    atualizado: "2026-12-09T12:00:00Z",
+    cliente: "Empresa & Filhos",
+    proximos: "Conferir o equipamento. ".repeat(100) + "ÚLTIMA ETAPA",
+    conclusao: "Aguardando retorno.",
+    fotos,
+  };
+  const lidas = [];
+  const db = async (_, [id, os]) => {
+    assert.equal(os, p.os);
+    lidas.push(id);
+    return [{ arquivo, mime: "image/png" }];
+  };
+  const html = (await pdfOS(db, p, dir, true)).toString();
+  assert.deepEqual(
+    lidas,
+    fotos.map((f) => f.id),
+  );
+  assert.match(html, /Empresa &amp; Filhos/);
+  assert.match(html, /CONCLUSÃO DA ORDEM DE SERVIÇO/);
+  assert.match(html, /ÚLTIMA ETAPA/);
+  assert.match(html, /Baixar PDF completo/);
+  assert.equal((html.match(/class="foto"/g) || []).length, 6);
+  assert.doesNotMatch(html, /STATUS DO CHAMADO|EM ANÁLISE/);
+  const doc = await PDFDocument.load(await pdfOS(db, p, dir));
+  assert.equal(doc.getPageCount(), (html.match(/<svg id="pagina-/g) || []).length);
+  assert.ok(doc.getPageCount() >= 3);
+  const { width, height } = doc.getPages()[0].getSize();
+  assert.deepEqual([width, height], [595.28, 841.89]);
 });
 test(
   "oficina e financeiro integrados no MySQL descartável",
@@ -279,11 +326,15 @@ test(
     );
     const snapshot = await publicado(q, pub.token);
     assert.equal(snapshot.cliente, unidade.cliente);
+    const assinatura = pub.url.split("/").at(-1);
+    assert.deepEqual(await consultarLaudo(q, os.id, assinatura), snapshot);
+    assert.deepEqual(await relatorioParaImpressao(q, atual), snapshot);
     const pdf = await pdfOS(q, snapshot, new URL("../public/", import.meta.url).pathname);
     assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
     await assert.rejects(fotoPublica(q, snapshot, 99999));
     await transaction((db) => publicar(db, atual, { revogar: true }));
     await assert.rejects(publicado(q, pub.token));
+    await assert.rejects(consultarLaudo(q, os.id, assinatura));
     const info = {
       numero: "TESTE",
       data: "2026-12-10",

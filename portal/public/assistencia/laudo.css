@@ -1,2 +1,10 @@
 *{box-sizing:border-box}body{margin:0;background:#e5ebf0;color:#102f48;font:1rem Arial,sans-serif}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;background:#102f48;color:white;padding:.8rem max(1rem,calc((100% - 52rem)/2))}header a,button{padding:.6rem .85rem;background:white;color:#123653;border:1px solid #ced9e1;border-radius:.3rem;text-decoration:none;font:inherit;cursor:pointer}main{max-width:52rem;margin:auto}svg{display:block;background:white;width:100%;margin:.75rem 0}.foto{cursor:zoom-in}dialog{padding:.5rem;border:0;max-width:96vw;max-height:96dvh;border-radius:.4rem}dialog::backdrop{background:#091724e6}dialog form{text-align:right;margin-bottom:.5rem}dialog img{display:block;max-width:90vw;max-height:80dvh;object-fit:contain}@media print{header,dialog{display:none}svg{break-after:page;margin:0}}
 .navegacao{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}header{flex-wrap:wrap}header strong{margin-right:auto}
+
+@page { size: A4; margin: 0; }
+@media print {
+  body { background: white; }
+  main { width: 100%; max-width: none; }
+  main > svg { width: 100%; break-inside: avoid; }
+  main > svg:last-child { break-after: auto; }
+}
