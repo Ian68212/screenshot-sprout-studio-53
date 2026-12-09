@@ -857,3 +857,24 @@ main {
 .document-link {
   font-size: 12px;
 }
+
+.doc .paper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #e2eaf1;
+  font-size: 12px;
+}
+.paper canvas {
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.comparar a {
+  max-height: 58vh;
+}
+.comparar:fullscreen a {
+  max-height: 100vh;
+}

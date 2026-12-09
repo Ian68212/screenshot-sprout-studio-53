@@ -11,7 +11,7 @@ export function abrirGaleria(c,{api,base,modal,el,btn,field,opcoes,editar,exclui
  }),download);
  function mover(delta){esquerdo.value=String((Number(esquerdo.value)+delta+fotos.length)%fotos.length);render();}
  function render(){
-  pictures.replaceChildren();for(const sel of [esquerdo,direito]){if(sel.value==="")continue;const f=fotos[Number(sel.value)],a=el("a");a.href=url(f);a.target="_blank";a.rel="noopener";const i=el("img");i.src=url(f);i.alt=f.legenda||f.nome;i.style.width=(Number(zoom.value)*100)+"%";a.append(i);pictures.append(a);}
+  pictures.replaceChildren();for(const sel of [esquerdo,direito]){if(sel.value==="")continue;const f=fotos[Number(sel.value)],a=el("a");a.href=url(f);a.target="_blank";a.rel="noopener";const i=el("img");i.src=url(f);i.alt=f.legenda||f.nome;i.style.width=(Number(zoom.value)*100)+"%";if(Number(zoom.value)>1)i.style.maxHeight="none";a.append(i);pictures.append(a);}
   const f=fotos[Number(esquerdo.value)];cab.textContent=[f.legenda||f.nome,f.categoria,f.autor,new Date(f.criado_em).toLocaleString("pt-BR"),f.original_id?"Derivada da foto #"+f.original_id:"Original"].filter(Boolean).join(" · ");
   download.href=url(f)+"?baixar=1";
  }

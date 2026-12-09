@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { miniatura } from "./assistencia/miniaturas.js";
 import { chamadosAtrasados, filtrosPainel } from "./assistencia/painel-consulta.js";
 import { podeEnviarLaudo, rotaEnviarLaudo } from "./assistencia/envio-laudo.js";
@@ -63,12 +64,12 @@ async function acessosAoDocumento(registro){
   WHERE r.id=? AND c.validade>NOW() AND r.tipo IN ('recebimento','final','orcamento','garantia') UNION ALL SELECT l.token,r.chamado_id,l.validade FROM at_links_laudo l JOIN at_registros r ON r.id=l.registro_id
   WHERE l.registro_id=? AND l.validade>NOW()) acessos ORDER BY validade DESC`,[registro,registro]);
 }
-async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,foto=null){
+async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,foto=null,permitirLink=false){
  const [row]=await q("SELECT id,tipo,numero,dados,autor,criado_em FROM at_registros WHERE id=? AND chamado_id=?",[regId,id]);
  if(!row||!["recebimento","final","os","orcamento","garantia"].includes(row.tipo))throw erro(404,"Documento não encontrado.");
  row.dados=json(row.dados);
  const laudo=["recebimento","final"].includes(row.tipo);
- const chave=laudo ? chaveCliente||(await acessosAoDocumento(row.id))[0]?.token : null;
+ const chave=laudo ? chaveCliente||(permitirLink&&(await acessosAoDocumento(row.id))[0]?.token) : null;
  if(laudo && !row.dados.cabecalho.abertura){
   const [origem]=await q("SELECT criado_em FROM at_chamados WHERE id=?",[id]);row.dados.cabecalho.abertura=origem?.criado_em;
  }
@@ -91,6 +92,8 @@ async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,f
 const digest=token=>createHash("sha256").update(token).digest("hex");
 export function criarAssistencia({chamarDigiSac}){
  const r=Router();prepararApi(r);
+ const resolver=createRequire(import.meta.url);
+ for(const nome of ["pdf.min.mjs","pdf.worker.min.mjs"])r.get("/leitor/"+nome,(_req,res)=>res.type("text/javascript").sendFile(resolver.resolve("pdfjs-dist/build/"+nome)));
  montarCadastrosBling(r,wrap);
  r.get("/modelos-laudo/:tipo",wrap(async(req,res)=>{
   const tipo=req.params.tipo;if(!["recebimento","final"].includes(tipo))throw erro(404,"Modelo indisponível.");
@@ -190,10 +193,11 @@ export function criarAssistencia({chamarDigiSac}){
    return res.type("image/webp").send(bytes);
   }
   const f=await arquivo(req.params.id,req.params.anexo);
-  if(req.query.baixar==="1" || (!f.mime.startsWith("image/") && !(f.mime==="application/pdf" && req.query.visual==="1")))res.attachment(f.nome);
+  const visual=req.query.visual==="1"&&(f.mime==="application/pdf"||f.mime.startsWith("video/")||f.mime.startsWith("audio/"));
+  if(req.query.baixar==="1"||(!visual&&!f.mime.startsWith("image/")))res.attachment(f.nome);
   res.type(f.mime).set("X-Content-Type-Options","nosniff").send(f.buffer);
  }));
- r.get("/chamados/:id/documentos/:reg",wrap((req,res)=>emitir(req.params.id,req.params.reg,res,req.query.baixar==="1",null,req.query.html==="1",req.query.foto??null)));
+ r.get("/chamados/:id/documentos/:reg",wrap(async(req,res)=>emitir(req.params.id,req.params.reg,res,req.query.baixar==="1",null,req.query.html==="1",req.query.foto??null,(await moduleActions(req.usuario,modulo)).integrar)));
  r.get("/agenda",wrap(async(req,res)=>{
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.mes||""))throw erro(400,"Selecione um mês.");
   const rows=await q("SELECT c.id chamado_id,c.empresa,c.protocolo,r.autor,r.dados FROM at_registros r JOIN at_chamados c ON c.id=r.chamado_id WHERE r.tipo='visita' AND JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')) LIKE ? ORDER BY JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.data')),JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.hora'))",[req.query.mes+"%"]);res.json(rows.map(x=>({...x,dados:json(x.dados)})));

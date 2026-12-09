@@ -1,3 +1,4 @@
+import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
@@ -38,7 +39,7 @@ async function show(k){
  for(const b of $("abas").querySelectorAll("[data-view],[data-tab]"))b.setAttribute("aria-current",String(b.dataset.view===k));
  aviso("");if(k==="novo"){await recentes();}if(k==="chamados")await listar();
  if(["caixa","garantias","laudos"].includes(k))await indice(k);
- if(k==="relatorios")await relatorios();if(k==="quadro")await quadro();if(k==="agenda")await agenda();if(k==="base")await artigos();if(k==="integracoes")await integracoes();
+ if(k==="chamados"&&detalhe)detalhar();if(k==="relatorios")await relatorios();if(k==="quadro")await quadro();if(k==="agenda")await agenda();if(k==="base")await artigos();if(k==="integracoes")await integracoes();
 }
 async function indice(grupo,pagina=1,termo=""){
  const area=$(grupo+"Resultados"),caixa=grupo==="caixa";
@@ -350,7 +351,7 @@ function secao(area,titulo){
 }
 function selecionarAba(aba){abaDetalhe=aba;detalhar();}
 function detalhar(){
- const c=detalhe,area=$("detalhes");area.hidden=false;area.replaceChildren();$("chamados").classList.add("com-detalhe");
+ const c=detalhe,area=$("detalhes");area.hidden=false;liberarMiniaturas(area);area.replaceChildren();$("chamados").classList.add("com-detalhe");
  const bar=el("div",null,"bar"),ops=el("div",null,"buttons");bar.append(el("h2",c.protocolo),situacao(c),ops);
  if(cat.acoes.editar)ops.append(btn("Editar cadastro",async()=>{editing=c;renderCadastro(c.dados);await show("novo");}),btn("Alterar etapa",()=>registro("etapa",c)));
  ops.append(btn("Imprimir",()=>window.print()),btn("Fechar",()=>{pedidoDetalhe++;selecionado=null;fechado=true;detalhe=null;area.hidden=true;$("chamados").classList.remove("com-detalhe");marcarSelecao();}));
@@ -358,6 +359,10 @@ function detalhar(){
  const receb=c.registros.findLast(r=>r.tipo==="recebimento");
  for(const [nome,v] of [["CNPJ / CPF",c.documento],["Unidade",c.dados.local],["Equipamento",c.modelo],["Nº de série",c.serie],["Responsável",c.responsavel],["Fabricante",c.dados.fabricante],["Recebimento",receb&&date(receb.criado_em)],["Prioridade",c.prioridade],["Solicitante",c.dados.solicitante],["Origem",c.dados.origem]]){
   const box=el("div");box.append(el("small",nome),el("strong",v||"—"));meta.append(box);
+ }
+ for(const botao of $("abas").querySelectorAll("[data-view],[data-tab]")){
+  const topico=botao.dataset.tab,atalho=["Equipamentos","Documentos","Fotos e anexos"].includes(abaDetalhe);
+  botao.setAttribute("aria-current",String(topico?topico===abaDetalhe:botao.dataset.view==="chamados"&&!atalho));
  }
  const abas=["Resumo","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
  for(const aba of abas){const b=btn(aba,()=>selecionarAba(aba));b.setAttribute("aria-pressed",String(aba===abaDetalhe));tabs.append(b);}
@@ -379,7 +384,7 @@ function detalhar(){
   if(!items.length)empty(box,"Nenhum documento disponível.");
   for(const d of items.slice(0,limite)){
    const card=el("div",null,"doc"),visual=d.url+(d.a?"?visual=1":"");
-   if(d.pdf){const preview=link("Visualizar "+d.nome,visual),frame=el("iframe");preview.className="paper";frame.title=d.nome;frame.tabIndex=-1;frame.loading="lazy";frame.src=visual+"#page=1&toolbar=0&navpanes=0";preview.replaceChildren(frame);card.append(preview);}
+   if(d.pdf){const preview=link("Visualizar "+d.nome,visual);preview.className="paper";preview.title=d.nome;miniaturaPdf(preview,visual);card.append(preview);}
    card.append(el("strong",d.nome),el("small",(d.pdf?"PDF":d.tipo)+" · "+date(d.data)),link("Visualizar",visual),link("Baixar",d.url+"?baixar=1"));
    if(d.r&&relatorioTecnico(d.r))card.append(link("Abrir HTML",d.url+"?html=1"));
    if(d.a&&cat.acoes.integrar)card.append(btn("Copiar ao Drive",()=>copiarDrive(c,d.a)));
