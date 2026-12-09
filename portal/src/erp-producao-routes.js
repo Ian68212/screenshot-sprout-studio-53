@@ -17,7 +17,10 @@ async function tabela(){
     motivo VARCHAR(250), destinatario VARCHAR(180) NOT NULL, valor DECIMAL(15,2) NOT NULL,
     estado VARCHAR(24) NOT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY numeracao(cnpj,serie,numero)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(e=>{schema=undefined;throw e;});
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).then(()=>q(`CREATE TABLE IF NOT EXISTS rp_nfe_producao_revisao (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL,
+    codigo VARCHAR(3), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).catch(e=>{schema=undefined;throw e;});
 }
 async function emitente(){
   if(/^\d{14}$/.test(process.env.SEFAZ_CNPJ || ""))return process.env.SEFAZ_CNPJ;
@@ -87,9 +90,12 @@ export function mountProducao(router,wrap){
     await transaction(async run=>{
       const [old]=await run("SELECT chave,hash,estado FROM rp_nfe_producao WHERE cnpj=? AND serie=? AND numero=? FOR UPDATE",[cnpj,nota.serie,nota.numero]);
       if(old?.hash===nota.hash)return;
-      if(old && (old.estado!=="rascunho" || old.hash!==req.body.substituir))
+      if(old && (!["rascunho","rejeitada"].includes(old.estado) || old.hash!==req.body.substituir))
         throw new ErroHomologacao("NUMERO_RESERVADO","Série e número já reservados. Abra o rascunho existente para revisá-lo.",409);
-      if(old)await run("DELETE FROM rp_nfe_producao WHERE chave=? AND estado='rascunho'",[old.chave]);
+      if(old){
+        if(old.estado==="rejeitada")await run("INSERT INTO rp_nfe_producao_revisao(chave,assinada,codigo,motivo,autor) SELECT chave,assinada,codigo,motivo,autor FROM rp_nfe_producao WHERE chave=?",[old.chave]);
+        await run("DELETE FROM rp_nfe_producao WHERE chave=?",[old.chave]);
+      }
       await run("INSERT INTO rp_nfe_producao(chave,cnpj,serie,numero,hash,xml,destinatario,valor,autor,estado) VALUES(?,?,?,?,?,?,?,?,?,'rascunho')",
         [nota.chave,cnpj,nota.serie,nota.numero,nota.hash,nota.xml,nota.destinatario,nota.valor,req.usuario.id]);
       await auditar(req.usuario.id,"nfe_producao_rascunho",nota.chave,req.ip,run);
@@ -142,9 +148,16 @@ export function mountProducao(router,wrap){
         const claim=await run("UPDATE rp_nfe_producao SET assinada=?,estado='em_consulta' WHERE chave=? AND hash=?",[assinada,chave,hash]);
         if(!claim.affectedRows)return res.status(409).json({erro:"O rascunho mudou. Reabra a nota."});
       }
-      const result=await processProduction(assinada,chave,identity,op==="autorizar",call);
-      const estado=result.autorizada?"autorizada":"pendente";
-      await run("UPDATE rp_nfe_producao SET estado=?,autorizada=?,protocolo=?,codigo=?,motivo=? WHERE chave=?",[estado,result.xml||null,result.protocolo||null,result.codigo,(result.mensagem||"").slice(0,250),chave]);
+      let transmitida=false;
+      const result=await processProduction(assinada,chave,identity,op==="autorizar",async(acao,xml)=>{
+        if(acao==="autorizar")transmitida=true;
+        return call(acao,xml);
+      });
+      // Duplicidade, processamento ou retorno incerto devem manter o XML assinado.
+      const rejeicao=transmitida && ["215","225","590","591","610","629","630","696","778","806"].includes(result.codigo);
+      const estado=result.autorizada?"autorizada":rejeicao?"rejeitada":"pendente";
+      if(op==="consultar" && r.estado==="rejeitada" && result.codigo==="217")return res.json(result);
+      await run("UPDATE rp_nfe_producao SET estado=?,autorizada=?,protocolo=?,codigo=?,motivo=? WHERE chave=? AND hash=?",[estado,result.xml||null,result.protocolo||null,result.codigo,(result.mensagem||"").slice(0,250),chave,hash]);
       await auditar(req.usuario.id,"nfe_producao_"+op,chave+"/"+result.codigo,req.ip,run);
       const {xml,...info}=result;res.json(info);
     }finally{

@@ -53,7 +53,7 @@ export async function testeBaseLocal() {
     return { modulo, nome:sections[modulo], esperado:base.resumo[modulo].quantidade,
       origem:Number(g?.origem || 0), vinculados:Number(g?.vinculados || 0), divergentes:Number(g?.divergentes || 0) };
   });
-  const [docs] = await q("SELECT COUNT(*) total, COUNT(CASE WHEN SHA2(arquivo,256)<>hash THEN 1 END) divergentes FROM rp_hist_documento WHERE lote=?", [base.lote]);
+  const [docs] = await q("SELECT COUNT(*) total, COUNT(CASE WHEN BINARY SHA2(arquivo,256)<>BINARY hash THEN 1 END) divergentes FROM rp_hist_documento WHERE lote=?", [base.lote]);
   const esperados = ["nfe","guiasPagamento"].reduce((n,m) => n + (base.resumo[m]?.quantidade || 0), 0);
   const sonda = randomUUID();
   const rollback = Error("TESTE_LOCAL");

@@ -123,7 +123,7 @@ async function abrirNota(key){
   $("prodItens").replaceChildren(...n.itens.map(x=>{const li=document.createElement("li");li.textContent=x;return li;}));
   $("prodXml").href=api+fiscal+"/notas/"+key+"/xml";
   $("prodXml").textContent=n.protocolo?"Baixar XML com protocolo "+n.protocolo:"Baixar XML para conferência";
-  if(n.estado==="rascunho")substituir=n.hash;
+  if(["rascunho","rejeitada"].includes(n.estado))substituir=n.hash;
   controles();
 }
 async function listarNotas(){
