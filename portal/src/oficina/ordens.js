@@ -1,0 +1,236 @@
+import {
+  camposEntrada,
+  chave,
+  natural,
+  texto,
+  falhar,
+  obter,
+  evento,
+  fases,
+  espera,
+  numero,
+  hash,
+} from "./base.js";
+import { normalizeCnpj } from "../bling-catalog.js";
+import { fileTypeFromBuffer } from "file-type";
+export async function abrir(db, b, u) {
+  const op = chave(b.chave);
+  // Serializa a primeira abertura e as repetições do mesmo colaborador.
+  await db("SELECT id FROM usuarios WHERE id=? FOR UPDATE", [u.id]);
+  const [repetida] = await db("SELECT id,autor FROM of_os WHERE operacao=?", [op]);
+  if (repetida) {
+    if (repetida.autor != u.id) falhar(409, "Identificador em uso.");
+    return { id: repetida.id };
+  }
+  let dados = {},
+    pedido = null,
+    chamado = null,
+    origem = null;
+  if (b.pedido) {
+    pedido = natural(b.pedido);
+    const [p] = await db(
+      "SELECT p.id,p.numero,p.cliente,p.versao_id,p.status,p.arquivado,v.restaurante,v.cnpj_formatado FROM cp_pedidos p JOIN cp_versoes v ON v.id=p.versao_id WHERE p.id=? FOR UPDATE",
+      [pedido],
+    );
+    if (!p) falhar(404, "Pedido não localizado.");
+    const [anterior] = await db("SELECT id FROM of_os WHERE pedido=?", [pedido]);
+    if (anterior) return anterior;
+    if (p.arquivado || p.status === "cancelado") falhar(409, "Pedido cancelado ou arquivado.");
+    dados = {
+      cliente: p.cliente,
+      unidade: p.restaurante,
+      cnpj: p.cnpj_formatado,
+      pedidoNumero: p.numero,
+      itensPedido: await db(
+        "SELECT codigo,descricao,quantidade FROM cp_itens WHERE versao_id=? ORDER BY ordem",
+        [p.versao_id],
+      ),
+    };
+  }
+  if (b.chamado) {
+    chamado = natural(b.chamado);
+    const [c] = await db(
+      "SELECT id,empresa,documento,serie,modelo,protocolo FROM at_chamados WHERE id=? FOR UPDATE",
+      [chamado],
+    );
+    if (!c) falhar(404, "Chamado não localizado.");
+    const [anterior] = await db("SELECT id FROM of_os WHERE chamado=?", [chamado]);
+    if (anterior) return anterior;
+    dados = {
+      ...dados,
+      cliente: c.empresa,
+      cnpj: c.documento,
+      serieFabricante: c.serie,
+      modelo: c.modelo,
+      chamadoProtocolo: c.protocolo,
+    };
+  }
+  if (b.origem) {
+    origem = texto(b.origem, 18);
+    const [o] = await db("SELECT id,numero,ficha FROM rp_hist_os WHERE id=? FOR UPDATE", [origem]);
+    if (!o) falhar(404, "OS histórica não encontrada.");
+    const [existente] = await db("SELECT id FROM of_os WHERE origem_id=?", [origem]);
+    if (existente) return existente;
+    const ficha = JSON.parse(o.ficha || "{}");
+    dados = {
+      ...dados,
+      numeroOrigem: o.numero,
+      cliente: ficha.contato?.nome || "",
+      serieFabricante: ficha.numeroSerie || "",
+      modelo: ficha.equipamento || "",
+    };
+  }
+  let maquina;
+  if (b.plaqueta) {
+    const m = /^RX-(\d+)$/i.exec(texto(b.plaqueta, 30));
+    if (!m) falhar(422, "Use o código RX da plaqueta.");
+    const [eq] = await db("SELECT id FROM of_maquina WHERE id=?", [natural(m[1])]);
+    if (!eq) falhar(404, "Plaqueta não encontrada.");
+    maquina = eq.id;
+    const [ultima] = await db(
+      "SELECT dados,sigla FROM of_os WHERE maquina=? ORDER BY id DESC LIMIT 1",
+      [maquina],
+    );
+    if (ultima) {
+      const a = JSON.parse(ultima.dados);
+      dados = {
+        tipo: a.tipo || "",
+        modelo: a.modelo || "",
+        serieFabricante: a.serieFabricante || "",
+        ...dados,
+      };
+    }
+  } else maquina = (await db("INSERT INTO of_maquina () VALUES ()")).insertId;
+  const r = await db(
+    "INSERT INTO of_os(operacao,maquina,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,'Rascunho',?,?,?,?,?,?)",
+    [op, maquina, JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
+  );
+  await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
+  return { id: r.insertId };
+}
+export async function ficha(db, os, b) {
+  if (Number(b.versao) !== os.versao) falhar(409, "A OS foi atualizada. Reabra antes de salvar.");
+  const d = { ...os.dados };
+  for (const k of camposEntrada)
+    if (Object.hasOwn(b, k)) d[k] = texto(b[k], k === "sigla" ? 80 : 1200);
+  const sigla = (d.sigla || "").toUpperCase();
+  let unidade = null;
+  if (b.unidadeId) {
+    const [r] = await db("SELECT * FROM of_unidade WHERE id=? AND sigla=?", [
+      natural(b.unidadeId),
+      sigla,
+    ]);
+    if (!r) falhar(422, "Selecione a unidade correspondente à sigla.");
+    unidade = r.id;
+    Object.assign(d, { unidade: r.unidade, cnpj: r.cnpj, cliente: r.cliente || r.unidade });
+  }
+  if (os.unidade_id !== unidade || os.dados.cliente !== d.cliente || os.dados.cnpj !== d.cnpj)
+    await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
+  d.conferido = !!b.conferido && !!d.cliente && !!normalizeCnpj(d.cnpj);
+  if (!d.conferido) await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
+  await db("UPDATE of_os SET sigla=?,unidade_id=?,dados=?,responsavel=? WHERE id=?", [
+    sigla,
+    unidade,
+    JSON.stringify(d),
+    texto(b.responsavel || os.responsavel, 180),
+    os.id,
+  ]);
+  return { campos: d, responsavel: b.responsavel || os.responsavel };
+}
+export async function transicao(db, os, b, u) {
+  const [c] = await db("SELECT fases FROM of_config WHERE id=1");
+  const roteiro = c ? JSON.parse(c.fases) : fases;
+  if (!roteiro.includes(b.fase) || !espera.includes(b.espera || "")) falhar(422, "Etapa inválida.");
+  if (b.fase !== os.fase && roteiro.indexOf(b.fase) !== roteiro.indexOf(os.fase) + 1)
+    falhar(409, "Conclua a etapa atual antes de avançar.");
+  const d = { ...os.dados };
+  let original = os.entrada;
+  if (os.fase === "Rascunho" && b.fase === "Recebida") {
+    const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? ORDER BY id", [
+      os.id,
+    ]);
+    original = { ...d, sigla: os.sigla, fotos, autor: u.nome, horario: new Date().toISOString() };
+  }
+  if (b.fase === "Concluída" && os.fase !== b.fase) {
+    const [p] = await db(
+      "SELECT COUNT(*) n FROM of_item WHERE os=? AND situacao NOT IN ('Concluído','Dispensado')",
+      [os.id],
+    );
+    if (p.n) falhar(409, "Existem itens de execução pendentes.");
+    d.resultado = texto(b.resultado, 1600);
+    d.condicao = texto(b.condicao, 1600);
+    if (!d.resultado || !d.condicao)
+      falhar(422, "Informe o resultado do teste e a condição final.");
+    d.precoFinal = numero(b.precoFinal);
+    d.faturamento = "Aguardando faturamento";
+  }
+  if (b.fase === "Entregue" && os.fase !== b.fase)
+    d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
+  await db("UPDATE of_os SET fase=?,espera=?,entrada=?,dados=? WHERE id=?", [
+    b.fase,
+    b.espera || "",
+    original ? JSON.stringify(original) : null,
+    JSON.stringify(d),
+    os.id,
+  ]);
+  return { de: os.fase, para: b.fase, espera: b.espera || "", resultado: d.resultado || "" };
+}
+export async function item(db, os, b) {
+  if (["Concluída", "Entregue"].includes(os.fase))
+    falhar(409, "A execução desta ordem já foi encerrada.");
+  const etapa = texto(b.etapa, 90),
+    descricao = texto(b.descricao, 350),
+    executor = texto(b.executor, 180),
+    situacao = b.situacao || "Pendente",
+    obs = texto(b.obs, 1800);
+  if (
+    !etapa ||
+    !descricao ||
+    !["Pendente", "Em execução", "Concluído", "Dispensado"].includes(situacao) ||
+    (["Em execução", "Concluído"].includes(situacao) && !executor)
+  )
+    falhar(422, "Confira etapa, descrição, executor e situação.");
+  if (b.id) {
+    const [i] = await db("SELECT id FROM of_item WHERE os=? AND id=?", [os.id, natural(b.id)]);
+    if (!i) falhar(404, "Item não encontrado.");
+  }
+  const vals = [etapa, descricao, executor, situacao, obs];
+  const r = b.id
+    ? await db(
+        "UPDATE of_item SET etapa=?,descricao=?,executor=?,situacao=?,obs=?,inicio=IF(? IN ('Em execução','Concluído'),COALESCE(inicio,NOW()),inicio),fim=IF(? IN ('Concluído','Dispensado'),COALESCE(fim,NOW()),NULL) WHERE id=? AND os=?",
+        [...vals, situacao, situacao, b.id, os.id],
+      )
+    : await db(
+        "INSERT INTO of_item(etapa,descricao,executor,situacao,obs,os,inicio,fim) VALUES(?,?,?,?,?,?,IF(? IN ('Em execução','Concluído'),NOW(),NULL),IF(? IN ('Concluído','Dispensado'),NOW(),NULL))",
+        [...vals, os.id, situacao, situacao],
+      );
+  return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
+}
+export async function foto(db, os, b, u, file) {
+  const mime = file && (await fileTypeFromBuffer(file.buffer).catch(() => null))?.mime;
+  if (!["image/jpeg", "image/png"].includes(mime)) falhar(422, "Selecione uma imagem JPEG ou PNG.");
+  const key = chave(b.chave),
+    legenda = texto(b.legenda, 250),
+    categoria = texto(b.categoria || "Recebimento", 80);
+  if (b.substituir && os.fase !== "Rascunho")
+    falhar(409, "A foto original do recebimento já foi confirmada.");
+  if (b.item) {
+    const [i] = await db("SELECT id FROM of_item WHERE id=? AND os=?", [natural(b.item), os.id]);
+    if (!i) falhar(422, "Item de execução inválido.");
+  }
+  const digest = hash(file.buffer);
+  const [old] = await db("SELECT id,hash FROM of_foto WHERE os=? AND chave=?", [os.id, key]);
+  if (old) {
+    if (old.hash !== digest) falhar(409, "Captura divergente.");
+    return { id: old.id };
+  }
+  if (b.substituir) {
+    const r = await db("DELETE FROM of_foto WHERE os=? AND id=?", [os.id, natural(b.substituir)]);
+    if (!r.affectedRows) falhar(409, "Foto substituída por outra sessão.");
+  }
+  const r = await db(
+    "INSERT INTO of_foto(os,chave,mime,arquivo,legenda,categoria,item,hash,autor) VALUES(?,?,?,?,?,?,?,?,?)",
+    [os.id, key, mime, file.buffer, legenda, categoria, b.item || null, digest, u.id],
+  );
+  return { id: r.insertId, legenda, categoria };
+}

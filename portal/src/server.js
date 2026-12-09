@@ -12,6 +12,7 @@ import sstRouter from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import prontuariosRouter from "./prontuarios.js";
 import { iniciarSincronizacao } from "./assistencia/digisac.js";
+import {rotasOficina,rotasPublicas} from "./oficina/rotas.js";
 import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
 import marketingRouter from "./marketing.js";
@@ -356,7 +357,8 @@ r.use((req, res, next) => {
       (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar)|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar)))$/.test(req.path) && req.is("multipart/form-data")) ||
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
-    if (!sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    const mesmaOficina = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && req.path.startsWith("/api/oficina/") && (req.is("application/json") || req.is("multipart/form-data"));
+    if (!mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });
@@ -531,6 +533,8 @@ r.get("/api/telefonia/discador", (req, res, next) => {
 }, exigir("painel"), wrap(abrirMeuWebphone));
 r.use("/api/gestao-arquivos", gestaoArquivosRouter);
 r.use("/api/sst", exigirModuloMenu("seguranca"), sstRouter);
+r.use("/api/oficina", exigir("painel"), rotasOficina(publicDir));
+r.use("/api/acompanhamento-os",rotasPublicas(publicDir));
 r.use("/api/suporte-cliente", clienteAssistencia);
 r.use("/api/assistencia-tecnica", exigir("painel"), exigirModuloMenu("assistencia-tecnica"), criarAssistencia({chamarDigiSac}));
 r.use("/api/contratos", contratosRouter);

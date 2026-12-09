@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Oficina · Rodrinox Pro</title>
+    <link rel="stylesheet" href="oficina.css" />
+    <script type="module" src="painel.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>Rodrinox Pro</small>
+          <h1 id="titulo">Ordem de Serviço</h1>
+        </div>
+        <nav id="atalhos"></nav>
+      </header>
+      <p id="aviso" role="status" aria-live="polite"></p>
+      <div id="tela"></div>
+    </main>
+    <dialog id="modal">
+      <form method="dialog"><button class="fechar" aria-label="Fechar">Fechar</button></form>
+      <div id="conteudo"></div>
+    </dialog>
+  </body>
+</html>

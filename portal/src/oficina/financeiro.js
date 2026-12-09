@@ -1,0 +1,261 @@
+import { falhar, natural, numero, texto, dia, decimal } from "./base.js";
+import { baseLocal } from "../erp-local.js";
+import { centavos, prepararBaixa } from "../erp-baixas.js";
+import { parseXml } from "../nfe-homologacao.js";
+
+export function parcelar(total, lista) {
+  if (!Array.isArray(lista) || !lista.length || lista.length > 120)
+    falhar(422, "Informe os vencimentos das parcelas.");
+  const parte = Math.floor(total / lista.length);
+  const valores = lista.map((p, i) => ({
+    data: dia(p.data),
+    valor:
+      p.valor == null || p.valor === ""
+        ? parte + (i === lista.length - 1 ? total % lista.length : 0)
+        : numero(p.valor),
+  }));
+  if (valores.some((p) => p.valor <= 0) || valores.reduce((a, p) => a + p.valor, 0) !== total)
+    falhar(422, "A soma das parcelas precisa fechar com o valor do documento.");
+  return valores;
+}
+const brData = (s) => s.split("-").reverse().join("/");
+async function criarTitulo(db, os, doc, tipo, parte, n, info) {
+  const base = await baseLocal();
+  if (!base) falhar(409, "Financeiro local indisponível.");
+  const cols = base.resumo[tipo].colunas,
+    pagar = tipo === "contas_pagar";
+  const d = {
+    [pagar ? "Fornecedor" : "Cliente"]: info.pessoa,
+    "Data emissão": brData(info.data),
+    "Data vencimento": brData(parte.data),
+    "Valor documento": decimal(parte.valor),
+    [pagar ? "Valor pago" : "Valor recebido"]: "0,00",
+    Situação: "aberto",
+    "Número documento": info.numero + "/" + n,
+    Histórico: "OS RX-" + os.id + " · " + info.numero,
+    "Forma pagamento": info.forma,
+  };
+  const r = await db("INSERT INTO rp_erp_registro(modulo,dados) VALUES(?,?)", [
+    tipo,
+    JSON.stringify(cols.map((k) => d[k] || "")),
+  ]);
+  await db(
+    "INSERT INTO of_titulo(os,doc,registro,parcela,tipo,compra,rateio) VALUES(?,?,?,?,?,?,?)",
+    [os.id, doc, r.insertId, n, tipo, info.compra || null, parte.valor],
+  );
+  return r.insertId;
+}
+export async function documento(db, os, b) {
+  const tipo = b.tipo;
+  if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
+    falhar(422, "Documento inválido.");
+  const data = dia(b.data),
+    numeroDoc = texto(b.numero, 100),
+    forma = texto(b.forma, 100),
+    pessoa = texto(b.pessoa || os.dados.cliente, 200);
+  let total = 0,
+    parcelas = [],
+    itens = [],
+    origem = null;
+  if (["Remessa", "Retorno"].includes(tipo)) {
+    if (tipo === "Retorno") {
+      origem = natural(b.origem);
+      const [rem] = await db(
+        "SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' FOR UPDATE",
+        [origem, os.id],
+      );
+      if (!rem) falhar(409, "Remessa não localizada nesta OS.");
+      const disponivel = new Map(JSON.parse(rem.dados).itens.map((i) => [i.codigo, i.qtd]));
+      for (const r of await db(
+        "SELECT dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado<>'Cancelado'",
+        [os.id],
+      )) {
+        let d = JSON.parse(r.dados);
+        if (d.origem === origem)
+          for (const i of d.itens)
+            disponivel.set(i.codigo, (disponivel.get(i.codigo) || 0) - i.qtd);
+      }
+      for (const i of b.itens || []) {
+        const codigo = texto(i.codigo, 80),
+          qtd = numero(i.quantidade, 4);
+        if (!qtd || qtd > (disponivel.get(codigo) || 0))
+          falhar(409, "Quantidade de retorno acima da remessa.");
+        disponivel.set(codigo, disponivel.get(codigo) - qtd);
+        itens.push({ codigo, qtd });
+      }
+    } else {
+      itens = (b.itens || []).map((i) => ({
+        codigo: texto(i.codigo, 80),
+        qtd: numero(i.quantidade, 4),
+      }));
+      if (
+        new Set(itens.map((i) => i.codigo)).size !== itens.length ||
+        itens.some((i) => !i.codigo || !i.qtd) ||
+        !numeroDoc
+      )
+        falhar(422, "Confira o número e os itens da remessa.");
+    }
+    if (!itens.length || itens.length > 200) falhar(422, "Informe os itens da movimentação.");
+  } else {
+    total = numero(b.valor);
+    if (!total || !forma || !pessoa)
+      falhar(422, "Informe o cliente ou fornecedor, o valor e a forma de pagamento.");
+    parcelas = parcelar(total, b.parcelas);
+  }
+  const info = {
+    numero: numeroDoc,
+    forma,
+    pessoa,
+    data,
+    total,
+    parcelas,
+    itens,
+    origem,
+    chaveEntrada: texto(b.chaveEntrada, 50),
+  };
+  if (tipo === "Compra" && !numeroDoc) falhar(422, "Informe o número do documento de compra.");
+  const r = await db(
+    "INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,?,?,?,?)",
+    [
+      os.id,
+      tipo,
+      ["Remessa", "Compra"].includes(tipo) ? "Registrado" : "Rascunho",
+      JSON.stringify(info),
+      tipo === "Compra" ? "COMPRA:" + hashCompra(pessoa, numeroDoc) : null,
+    ],
+  );
+  if (tipo === "Compra")
+    for (const [j, p] of parcelas.entries())
+      await criarTitulo(db, os, r.insertId, "contas_pagar", p, j + 1, {
+        ...info,
+        compra: numeroDoc,
+      });
+  return { id: r.insertId, tipo, total, parcelas: parcelas.length };
+}
+import { hash } from "./base.js";
+const hashCompra = (s, n) => hash(s.trim().toUpperCase() + "|" + n);
+export async function conciliar(db, os, b) {
+  const id = natural(b.doc);
+  const [r] = await db("SELECT * FROM of_documento WHERE os=? AND id=? FOR UPDATE", [os.id, id]);
+  if (!r || !["NF-e", "Retorno", "NFS-e"].includes(r.tipo))
+    falhar(422, "Documento não conciliável.");
+  if (r.estado === "Autorizado") return { id, estado: r.estado };
+  if (r.tipo === "NFS-e")
+    falhar(409, "Aguardando configuração e validação do emissor de serviços.");
+  const key = texto(b.chaveFiscal, 44);
+  if (!/^\d{44}$/.test(key)) falhar(422, "Informe a chave da NF-e desta operação.");
+  const [f] = await db(
+    "SELECT chave,estado,valor,autorizada,protocolo,codigo FROM rp_nfe_producao WHERE chave=?",
+    [key],
+  );
+  if (!f) falhar(409, "Documento ausente do emissor local.");
+  const dados = JSON.parse(r.dados);
+  if (!f.protocolo || !f.autorizada || !["100", "150"].includes(f.codigo))
+    return { id, estado: "Aguardando autorização" };
+  const xml = parseXml(f.autorizada),
+    ns = "http://www.portalfiscal.inf.br/nfe";
+  const no = (el, k) => el?.getElementsByTagNameNS(ns, k)[0],
+    val = (el, k) => no(el, k)?.textContent;
+  const dest = no(xml, "dest"),
+    ide = no(xml, "ide"),
+    prot = no(xml, "infProt"),
+    total = no(xml, "ICMSTot");
+  if (
+    !os.dados.conferido ||
+    val(dest, "CNPJ") !== String(os.dados.cnpj).replace(/\D/g, "") ||
+    val(prot, "chNFe") !== key ||
+    val(ide, "tpAmb") !== "1"
+  )
+    falhar(409, "Confira cliente, ambiente e chave da nota.");
+  if (r.tipo === "Retorno") {
+    const [rem] = await db("SELECT dados FROM of_documento WHERE id=? AND os=?", [
+      dados.origem,
+      os.id,
+    ]);
+    const ref = JSON.parse(rem.dados).chaveEntrada;
+    if (
+      !ref ||
+      !Array.from(xml.getElementsByTagNameNS(ns, "refNFe")).some((e) => e.textContent === ref)
+    )
+      falhar(409, "A NF-e deve referenciar a remessa original.");
+    const qtds = new Map();
+    for (const el of xml.getElementsByTagNameNS(ns, "prod")) {
+      const cod = val(el, "cProd");
+      qtds.set(cod, (qtds.get(cod) || 0) + numero(val(el, "qCom"), 4));
+    }
+    if (qtds.size !== dados.itens.length || dados.itens.some((i) => qtds.get(i.codigo) !== i.qtd))
+      falhar(409, "Itens ou quantidades diferentes do retorno preparado.");
+  } else {
+    if (numero(val(total, "vNF")) !== dados.total || val(ide, "tpNF") !== "1")
+      falhar(409, "Valor ou direção incompatível com o faturamento.");
+    for (const [j, p] of dados.parcelas.entries())
+      await criarTitulo(db, os, id, "contas_receber", p, j + 1, {
+        ...dados,
+        numero: dados.numero || key,
+      });
+  }
+  await db("UPDATE of_documento SET estado='Autorizado',chave_oficial=?,protocolo=? WHERE id=?", [
+    key,
+    f.protocolo,
+    id,
+  ]);
+  return { id, estado: "Autorizado", protocolo: f.protocolo };
+}
+export async function titulos(db, os, tipo) {
+  const base = await baseLocal();
+  if (!base) return [];
+  const rows = await db(
+    "SELECT t.*,r.versao,r.dados FROM of_titulo t JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo=? AND (? IS NULL OR t.os=?) ORDER BY t.id DESC LIMIT 300",
+    [tipo, os, os],
+  );
+  return rows.map((r) => {
+    const d = Object.fromEntries(
+      base.resumo[tipo].colunas.map((k, i) => [k, JSON.parse(r.dados)[i]]),
+    );
+    const total = centavos(d["Valor documento"]) || 0,
+      pago = centavos(d[tipo === "contas_pagar" ? "Valor pago" : "Valor recebido"] || "0") || 0;
+    return {
+      id: r.id,
+      os: r.os,
+      nota: r.doc,
+      numero: d["Número documento"],
+      pessoa: d.Fornecedor || d.Cliente,
+      parcela: r.parcela,
+      data: d["Data vencimento"],
+      forma: d["Forma pagamento"],
+      total,
+      pago,
+      saldo: total - pago,
+      situacao: d["Situação"],
+      versao: r.versao,
+      rateio: r.rateio,
+    };
+  });
+}
+export async function baixar(db, os, b, u, tipo) {
+  const [r] = await db(
+    "SELECT r.id,r.versao,r.dados FROM of_titulo t JOIN rp_erp_registro r ON t.registro=r.id WHERE t.id=? AND t.os=? AND t.tipo=? FOR UPDATE",
+    [natural(b.id), os.id, tipo],
+  );
+  if (!r || r.versao !== b.versao) falhar(409, "Atualize o saldo antes de registrar a baixa.");
+  const { resumo } = await baseLocal();
+  const baixa = prepararBaixa(
+    tipo,
+    resumo[tipo].colunas,
+    JSON.parse(r.dados),
+    b.valor,
+    b.data,
+    b.conta,
+    resumo.caixa_bancos.colunas,
+  );
+  if (!baixa) falhar(422, "Confira o saldo, a data e a conta financeira.");
+  await db("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)", [
+    JSON.stringify(baixa.caixa),
+    b.chave,
+  ]);
+  await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [
+    JSON.stringify(baixa.dados),
+    r.id,
+  ]);
+  return { titulo: b.id, valor: b.valor, autor: u.nome };
+}

@@ -3,6 +3,7 @@ import {ensureModuleAccess} from "./module-access.js";
 
 const all=["criar","editar","excluir"];
 export const ACTION_CATALOG=Object.freeze({
+  "ordem-servico":["receber","executar","orcamento","aprovar","publicar","configurar"],"emissao-notas":["emitir"],"contas-pagar":["criar","baixar"],"contas-receber":["baixar"],"estoque-local":["movimentar"],almoxarifado:["emprestar"],
   "admin.site":all,"gestao-empresarial":all,"chat-interno":all,atendimento:["criar","editar"],"link.email":all,
   "admin.email":["criar","editar"],rh:["criar"],"rh.gerenciar":["criar","editar","excluir"],
   "assistencia-tecnica":["criar","editar","laudos","garantia","orcamentos","integrar","configurar","exportar"], marketing:all, documentos:all, contratos:all, propostas:all, "projetos-patentes":all,
@@ -26,7 +27,7 @@ export async function moduleActions(user,key){
   const levels=Object.fromEntries(rows.map(r=>[r.modulo,r.nivel]));
   return Object.fromEntries(actions.map(a=>{
     const override=levels["acao."+key+"."+a];
-    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : !["assistencia-tecnica","marketing","rh.gerenciar"].includes(key)))];
+    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : !["assistencia-tecnica","marketing","rh.gerenciar","ordem-servico","emissao-notas","contas-pagar","contas-receber","estoque-local","almoxarifado"].includes(key)))];
   }));
 }
 

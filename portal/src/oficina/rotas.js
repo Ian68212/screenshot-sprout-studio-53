@@ -1,0 +1,495 @@
+import { Router } from "express";
+import multer from "multer";
+import { q, transaction, auditar } from "../db.js";
+import { podeAcessarMenu } from "../menu-permissoes.js";
+import { moduleLevel } from "../module-access.js";
+import { moduleActions } from "../module-actions.js";
+import { pedidoPermissions } from "../central-pedidos-access.js";
+import {
+  prepararOficina,
+  alterar,
+  fases,
+  falhar,
+  natural,
+  texto,
+  obter,
+  evento,
+  chave,
+  hash,
+} from "./base.js";
+import { abrir, ficha, transicao, item, foto } from "./ordens.js";
+import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
+import { documento, conciliar, titulos, baixar } from "./financeiro.js";
+import { publicar, publicado, fotoPublica, pdfOS } from "./relatorio.js";
+import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
+const wrap = (fn) => (req, res, next) =>
+  Promise.resolve()
+    .then(() => fn(req, res, next))
+    .catch(next);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 12, fieldSize: 8192 },
+}).single("arquivo");
+const gates = {
+  receber: ["ordem-servico", "receber"],
+  executar: ["ordem-servico", "executar"],
+  orcamento: ["ordem-servico", "orcamento"],
+  aprovar: ["ordem-servico", "aprovar"],
+  publicar: ["ordem-servico", "publicar"],
+  configurar: ["ordem-servico", "configurar"],
+  estoque: ["estoque-local", "movimentar"],
+  ferramenta: ["almoxarifado", "emprestar"],
+  emitir: ["emissao-notas", "emitir"],
+  receberValor: ["contas-receber", "baixar"],
+  pagar: ["contas-pagar", "baixar"],
+  comprar: ["contas-pagar", "criar"],
+};
+const modulos = [...new Set(Object.values(gates).map((a) => a[0]))];
+function exigir(...nomes) {
+  return (req, res, next) =>
+    nomes.some((k) => req.of[k])
+      ? next()
+      : res.status(403).json({ erro: "Ação não autorizada neste módulo." });
+}
+function erro(err, _req, res, next) {
+  if (err.oficina) return res.status(err.status).json({ erro: err.message });
+  if (err instanceof multer.MulterError)
+    return res.status(422).json({ erro: "Arquivo grande demais ou formulário inválido." });
+  if (err.code === "ER_DUP_ENTRY")
+    return res.status(409).json({ erro: "Registro já existente. Atualize a consulta." });
+  next(err);
+}
+const readFile = (res, f) =>
+  res
+    .set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" })
+    .type(f.mime)
+    .send(f.arquivo);
+export function rotasPublicas(dir) {
+  const r = Router();
+  r.use((_req, res, next) => {
+    res.set({
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex",
+    });
+    next();
+  });
+  r.get(
+    "/:token",
+    wrap(async (req, res) => res.json(await publicado(q, req.params.token))),
+  );
+  r.get(
+    "/:token/fotos/:id",
+    wrap(async (req, res) =>
+      readFile(res, await fotoPublica(q, await publicado(q, req.params.token), req.params.id)),
+    ),
+  );
+  r.get(
+    "/:token/pdf",
+    wrap(async (req, res) => {
+      const p = await publicado(q, req.params.token);
+      res.attachment("OS-" + p.numero + ".pdf").send(await pdfOS(q, p, dir));
+    }),
+  );
+  r.use(erro);
+  return r;
+}
+export function rotasOficina(dir) {
+  const r = Router();
+  r.use(
+    wrap(async (req, res, next) => {
+      res.set("Cache-Control", "private, no-store");
+      const u = req.usuario;
+      if (!u?.ativo) return res.sendStatus(401);
+      const vis = Object.fromEntries(
+        await Promise.all(
+          modulos.map(async (m) => [
+            m,
+            (await podeAcessarMenu(u, m)) &&
+              (m !== "almoxarifado" || (await moduleLevel(u, m)) !== "none"),
+          ]),
+        ),
+      );
+      if (!Object.values(vis).some(Boolean)) return res.sendStatus(403);
+      const direitos = {};
+      await Promise.all(
+        modulos
+          .filter((m) => vis[m])
+          .map(async (m) => {
+            direitos[m] = await moduleActions(u, m);
+          }),
+      );
+      req.of = {
+        ...vis,
+        ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
+      };
+      await prepararOficina();
+      next();
+    }),
+  );
+  const get = (url, g, fn) =>
+    r.get(
+      url,
+      exigir(...g),
+      wrap(async (req, res) => res.json(await fn(req))),
+    );
+  const post = (url, g, fn) =>
+    r.post(
+      url,
+      exigir(...g),
+      wrap(async (req, res) => res.json(await fn(req))),
+    );
+  get("/acesso", modulos, async (req) => ({ acoes: req.of, fases: await roteiro() }));
+  async function roteiro() {
+    const [r] = await q("SELECT fases FROM of_config WHERE id=1");
+    return r ? JSON.parse(r.fases) : fases;
+  }
+  post("/roteiro", ["configurar"], async (req) => {
+    const v = req.body.fases;
+    if (
+      !Array.isArray(v) ||
+      v.length > 24 ||
+      v[0] !== "Rascunho" ||
+      v[1] !== "Recebida" ||
+      v.at(-2) !== "Concluída" ||
+      v.at(-1) !== "Entregue" ||
+      new Set(v).size !== v.length ||
+      v.some((f) => !texto(f, 60))
+    )
+      falhar(422, "Preserve as etapas de abertura, recebimento, conclusão e entrega.");
+    const atuais = await q("SELECT DISTINCT fase FROM of_os");
+    if (atuais.some((a) => !v.includes(a.fase))) falhar(409, "Existe uma OS numa etapa removida.");
+    await q("INSERT INTO of_config VALUES(1,?) ON DUPLICATE KEY UPDATE fases=VALUES(fases)", [
+      JSON.stringify(v),
+    ]);
+    return { fases: v };
+  });
+  get("/unidades", ["ordem-servico"], (req) =>
+    unidades(q, req.query.busca || "", req.query.exata === "1"),
+  );
+  r.post(
+    "/unidades/importar",
+    exigir("configurar"),
+    upload,
+    wrap(async (req, res) => {
+      let p, m;
+      try {
+        p = lerPlanilha(req.file?.buffer);
+        m = mapear(p, JSON.parse(req.body.mapa || "{}"));
+      } catch (e) {
+        if (e.oficina) throw e;
+        falhar(422, "Arquivo XLSX ou mapeamento inválido.");
+      }
+      const digest = hash(req.file.buffer);
+      const result = {
+        hash: digest,
+        colunas: p.colunas,
+        mapa: m.cols,
+        validas: m.registros.length,
+        amostra: m.registros.slice(0, 12),
+        pendencias: m.pendencias,
+        ambiguas: m.ambiguas,
+      };
+      if (req.body.confirmar) {
+        if (req.body.confirmar !== digest) falhar(409, "Arquivo diferente da prévia.");
+        result.resultado = await transaction(async (db) => {
+          const s = await importar(db, m.registros);
+          await auditar(req.usuario.id, "oficina_importar_siglas", JSON.stringify(s), req.ip, db);
+          return s;
+        });
+      }
+      res.json(result);
+    }),
+  );
+  get("/historico", ["ordem-servico"], (req) =>
+    q(
+      "SELECT id,numero FROM rp_hist_os WHERE CAST(numero AS CHAR) LIKE CONCAT(?,'%') ORDER BY numero DESC LIMIT 80",
+      [texto(req.query.busca, 40)],
+    ),
+  );
+  get("/vinculo/:tipo/:id", ["ordem-servico"], async (req) => {
+    const { tipo, id } = req.params;
+    if (!["chamado", "pedido"].includes(tipo)) falhar(404, "Origem não localizada.");
+    if (
+      tipo === "chamado"
+        ? !(await podeAcessarMenu(req.usuario, "assistencia-tecnica"))
+        : !(await pedidoPermissions(req.usuario)).visualizar
+    )
+      falhar(403, "Origem não autorizada.");
+    const [v] = await q("SELECT id FROM of_os WHERE " + tipo + "=?", [natural(id)]);
+    return v || {};
+  });
+  get("/historico/:id", ["ordem-servico"], async (req) => {
+    const id = texto(req.params.id, 18),
+      [old] = await q("SELECT numero,lista,ficha FROM rp_hist_os WHERE id=?", [id]);
+    if (!old) falhar(404, "OS anterior não localizada.");
+    const d = JSON.parse(old.ficha || old.lista || "{}");
+    return {
+      numero: old.numero,
+      equipamento: d.equipamento || "",
+      serie: d.numeroSerie || "",
+      cliente: d.contato?.nome || "",
+      anexos: await q("SELECT id,nome FROM rp_os_anexos WHERE ordem_id=? ORDER BY id", [id]),
+    };
+  });
+  r.get(
+    "/historico/:id/anexos/:foto",
+    exigir("ordem-servico"),
+    wrap(async (req, res) => {
+      const [f] = await q("SELECT arquivo,mime FROM rp_os_anexos WHERE ordem_id=? AND id=?", [
+        texto(req.params.id, 18),
+        natural(req.params.foto),
+      ]);
+      if (!f) falhar(404, "Anexo indisponível.");
+      res.attachment("OS-anexo-" + req.params.foto);
+      readFile(res, f);
+    }),
+  );
+  r.get(
+    "/ordens/:id/pdf",
+    exigir("publicar"),
+    wrap(async (req, res) => {
+      const [v] = await q("SELECT os,dados FROM of_publicacao WHERE os=?", [
+        natural(req.params.id),
+      ]);
+      if (!v) falhar(404, "Publique a versão do relatório antes de baixar.");
+      res
+        .attachment("OS-RX-" + v.os + ".pdf")
+        .send(await pdfOS(q, { ...JSON.parse(v.dados), os: v.os }, dir));
+    }),
+  );
+  get("/ordens", modulos, async (req) => {
+    const s = texto(req.query.busca, 100),
+      fase = texto(req.query.fase, 70),
+      resp = texto(req.query.responsavel, 120),
+      pagina = natural(req.query.pagina || 1);
+    if (pagina > 100000) falhar(422, "Página inválida.");
+    return q(
+      "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.modelo')) modelo,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.unidade')) unidade FROM of_os WHERE (?='' OR id=? OR CONCAT('RX-',LPAD(maquina,7,'0'))=? OR sigla LIKE CONCAT(?,'%') OR INSTR(LOWER(dados),LOWER(?))>0) AND (?='' OR fase=?) AND (?='' OR INSTR(LOWER(responsavel),LOWER(?))>0) ORDER BY id DESC LIMIT 50 OFFSET " +
+        (pagina - 1) * 50,
+      [s, s.replace(/^RX-/i, ""), s, s, s, fase, fase, resp, resp],
+    );
+  });
+  post("/ordens", ["receber"], async (req) => {
+    const b = req.body;
+    if (b.chamado && !(await podeAcessarMenu(req.usuario, "assistencia-tecnica")))
+      falhar(403, "Acesso ao chamado não autorizado.");
+    if (b.pedido && !(await pedidoPermissions(req.usuario)).status)
+      falhar(403, "Encaminhamento do pedido não autorizado.");
+    if ([b.pedido, b.chamado, b.origem].filter(Boolean).length > 1)
+      falhar(422, "Selecione uma origem por abertura.");
+    return transaction((db) => abrir(db, b, req.usuario));
+  });
+  get("/ordens/:id", modulos, async (req) => {
+    const os = await obter(q, req.params.id),
+      of = req.of;
+    const oficina = of["ordem-servico"],
+      financeiro = of["contas-receber"] || of["contas-pagar"] || of["emissao-notas"];
+    const dados = { modelo: os.dados.modelo, cliente: os.dados.cliente, unidade: os.dados.unidade };
+    if (oficina) Object.assign(dados, os.dados);
+    const base = {
+      entrada: !!os.entrada,
+      id: os.id,
+      maquina: os.maquina,
+      plaqueta: os.plaqueta,
+      fase: os.fase,
+      espera: os.espera,
+      sigla: os.sigla,
+      responsavel: os.responsavel,
+      versao: os.versao,
+      criado_em: os.criado_em,
+      atualizado_em: os.atualizado_em,
+      unidade_id: os.unidade_id,
+      pedido: os.pedido,
+      chamado: os.chamado,
+      origem_id: os.origem_id,
+      dados,
+    };
+    const run = (sql) => q(sql, [os.id]);
+    const [
+      fotos,
+      itens,
+      orcamentos,
+      materiais,
+      ferramentas,
+      documentos,
+      receber,
+      pagar,
+      historico,
+      visitas,
+    ] = await Promise.all([
+      oficina
+        ? run("SELECT id,categoria,legenda,item,criado_em FROM of_foto WHERE os=? ORDER BY id")
+        : [],
+      oficina || of["estoque-local"] || of.almoxarifado
+        ? run("SELECT * FROM of_item WHERE os=? ORDER BY id")
+        : [],
+      oficina || financeiro ? run("SELECT * FROM of_orcamento WHERE os=? ORDER BY id DESC") : [],
+      run("SELECT * FROM of_movimento WHERE os=? ORDER BY id DESC"),
+      run(
+        "SELECT e.*,f.codigo FROM of_emprestimo e JOIN of_ferramenta f ON f.id=e.ferramenta WHERE e.os=? ORDER BY e.id DESC",
+      ),
+      financeiro
+        ? q(
+            "SELECT id,tipo,estado,dados,protocolo FROM of_documento WHERE os=? AND ((tipo='Compra' AND ?=1) OR (tipo<>'Compra' AND ?=1)) ORDER BY id DESC",
+            [
+              os.id,
+              of["contas-pagar"] ? 1 : 0,
+              of["emissao-notas"] || of["contas-receber"] ? 1 : 0,
+            ],
+          )
+        : [],
+      of["contas-receber"] ? titulos(q, os.id, "contas_receber") : [],
+      of["contas-pagar"] ? titulos(q, os.id, "contas_pagar") : [],
+      oficina
+        ? run("SELECT id,tipo,nome,criado_em FROM of_evento WHERE os=? ORDER BY id DESC LIMIT 200")
+        : [],
+      oficina
+        ? q("SELECT id,fase,criado_em FROM of_os WHERE maquina=? ORDER BY id DESC", [os.maquina])
+        : [],
+    ]);
+    return {
+      ...base,
+      fotos,
+      itens,
+      orcamentos: orcamentos.map((r) => ({ ...r, materiais: JSON.parse(r.materiais) })),
+      materiais,
+      ferramentas,
+      documentos: documentos.map((r) => ({ ...r, dados: JSON.parse(r.dados) })),
+      receber,
+      pagar,
+      historico,
+      visitas,
+    };
+  });
+  function mut(url, g, fn) {
+    post("/ordens/:id/" + url, g, (req) =>
+      transaction((db) =>
+        alterar(db, req.params.id, req.body, req.usuario, url, (os) =>
+          fn(db, os, req.body, req.usuario, req),
+        ),
+      ),
+    );
+  }
+  mut("ficha", ["receber"], ficha);
+  mut("etapa", ["executar", "receber"], (db, o, b, u, req) => {
+    if (o.fase !== "Rascunho" && !req.of.executar) falhar(403, "Permissão de execução necessária.");
+    return transicao(db, o, b, u);
+  });
+  mut("item", ["executar"], item);
+  mut("orcamento", ["orcamento", "aprovar"], (db, o, b, u, req) => {
+    if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
+      falhar(403, "Permissão de orçamento necessária.");
+    return orcar(db, o, b);
+  });
+  mut("movimento", ["estoque"], movimentar);
+  mut("ferramenta", ["ferramenta"], ferramenta);
+  mut("documento", ["emitir", "comprar"], (db, o, b, u, req) => {
+    if (!(b.tipo === "Compra" ? req.of.comprar : req.of.emitir))
+      falhar(403, "Documento não autorizado.");
+    return documento(db, o, b);
+  });
+  mut("conciliar", ["emitir"], conciliar);
+  mut("recebimento", ["receberValor"], (db, o, b, u) => baixar(db, o, b, u, "contas_receber"));
+  mut("pagamento", ["pagar"], (db, o, b, u) => baixar(db, o, b, u, "contas_pagar"));
+  get("/titulos/:tipo", ["contas-pagar", "contas-receber"], (req) => {
+    const m = req.params.tipo;
+    if (!["contas-pagar", "contas-receber"].includes(m) || !req.of[m])
+      falhar(403, "Financeiro não autorizado.");
+    return titulos(q, null, m.replace("-", "_"));
+  });
+  get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar"], (req) =>
+    buscarMaterial(q, req.query.busca || ""),
+  );
+  get("/modelos", ["ordem-servico"], async () =>
+    (await q("SELECT * FROM of_modelo ORDER BY nome")).map((r) => ({
+      ...r,
+      materiais: JSON.parse(r.materiais),
+    })),
+  );
+  post("/modelos", ["configurar"], async (req) => {
+    const nome = texto(req.body.nome, 180);
+    if (!nome) falhar(422, "Informe o serviço.");
+    const { materiais } = await composicao(q, req.body.materiais);
+    await q(
+      "INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",
+      [nome, JSON.stringify(materiais)],
+    );
+    return { nome };
+  });
+  get("/ferramentas", ["almoxarifado", "ferramenta"], () =>
+    q("SELECT * FROM of_ferramenta ORDER BY codigo"),
+  );
+  post("/ferramentas", ["ferramenta"], async (req) => {
+    const codigo = texto(req.body.codigo, 70).toUpperCase(),
+      nome = texto(req.body.nome, 180);
+    if (!nome || !codigo) falhar(422, "Identifique a ferramenta.");
+    await q("INSERT INTO of_ferramenta(codigo,nome,situacao) VALUES(?,?,'Disponível')", [
+      codigo,
+      nome,
+    ]);
+    return { codigo };
+  });
+  r.post(
+    "/ordens/:id/fotos",
+    exigir("receber", "executar"),
+    upload,
+    wrap(async (req, res) => {
+      const b = req.body;
+      const result = await transaction(async (db) => {
+        const os = await obter(db, req.params.id, true);
+        const f = await foto(db, os, b, req.usuario, req.file);
+        const [ev] = await db("SELECT id FROM of_evento WHERE os=? AND chave=?", [
+          os.id,
+          chave(b.chave),
+        ]);
+        if (!ev) await evento(db, os.id, "foto", b.chave, f, req.usuario);
+        return f;
+      });
+      res.json(result);
+    }),
+  );
+  mut("legenda", ["receber", "executar"], async (db, o, b) => {
+    if (o.fase !== "Rascunho") falhar(409, "O recebimento original está confirmado.");
+    const r = await db("UPDATE of_foto SET legenda=? WHERE id=? AND os=?", [
+      texto(b.legenda, 250),
+      natural(b.foto),
+      o.id,
+    ]);
+    if (!r.affectedRows) falhar(404, "Foto indisponível.");
+    return { foto: b.foto, legenda: b.legenda };
+  });
+  r.get(
+    "/ordens/:id/fotos/:foto",
+    exigir("ordem-servico"),
+    wrap(async (req, res) => {
+      const [f] = await q("SELECT arquivo,mime FROM of_foto WHERE id=? AND os=?", [
+        natural(req.params.foto),
+        natural(req.params.id),
+      ]);
+      if (!f) falhar(404, "Foto não encontrada.");
+      readFile(res, f);
+    }),
+  );
+  post("/ordens/:id/publicacao", ["publicar"], (req) =>
+    transaction(async (db) => {
+      const os = await obter(db, req.params.id, true),
+        p = await publicar(db, os, req.body);
+      await evento(
+        db,
+        os.id,
+        p.revogado ? "revogar" : "publicar",
+        chave(req.body.chave),
+        { fotos: p.dados?.fotos.map((f) => f.id) || [] },
+        req.usuario,
+      );
+      return p;
+    }),
+  );
+  get("/ordens/:id/previa", ["publicar"], async (req) => {
+    const [p] = await q("SELECT dados FROM of_publicacao WHERE os=?", [natural(req.params.id)]);
+    return p ? JSON.parse(p.dados) : null;
+  });
+  r.use(erro);
+  return r;
+}

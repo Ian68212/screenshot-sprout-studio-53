@@ -1,6 +1,6 @@
 const limit = 5 * 1024 * 1024;
 
-async function prepareImage(file) {
+export async function prepareImage(file) {
   if (file.size > 0 && file.size <= limit && ["image/jpeg", "image/png"].includes(file.type)) return file;
   if (!file.size || file.size > 32 * 1024 * 1024 || !file.type.startsWith("image/")) {
     throw Error("Escolha uma foto JPEG ou PNG. A imagem selecionada excede o limite ou tem formato inválido.");

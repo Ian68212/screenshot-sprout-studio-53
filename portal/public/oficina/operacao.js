@@ -1,0 +1,414 @@
+import {
+  api,
+  el,
+  btn,
+  campo,
+  sel,
+  bloco,
+  sec,
+  tabela,
+  moeda,
+  acao,
+  modal,
+  fecha,
+  link,
+} from "./ui.js";
+async function escolherMat(p) {
+  const busca = campo(p, "Buscar peça, código ou depósito"),
+    lista = sel(p, "Saldo no depósito", []);
+  async function consultar() {
+    const rows = await api("/materiais?busca=" + encodeURIComponent(busca.value));
+    lista.replaceChildren(
+      ...rows.map(
+        (r) => new Option(r.codigo + " · " + r.nome + " · " + r.deposito + " · " + r.saldo, r.id),
+      ),
+    );
+  }
+  p.append(btn("Buscar material", consultar));
+  await consultar();
+  return lista;
+}
+export async function operacao(p, o, g, reabrir) {
+  const enviar = async (k, b) => {
+    await acao(o.id, k, b);
+    fecha();
+    await reabrir();
+  };
+  if (g["ordem-servico"] || g["contas-pagar"] || g["contas-receber"]) {
+    const custos = sec(p, "Resumo da OS"),
+      prev = o.orcamentos[0],
+      real = o.materiais.reduce(
+        (s, m) =>
+          s +
+          (["Entrega", "Consumo", "Devolução"].includes(m.tipo)
+            ? (m.tipo === "Devolução" ? -1 : 1) * Math.round((m.qtd * m.custo) / 10000)
+            : 0),
+        0,
+      );
+    custos.append(
+      el(
+        "p",
+        "Custo previsto · " +
+          (prev ? moeda(prev.previsto) : "Sem orçamento") +
+          "   |   Custo consumido · " +
+          moeda(real),
+      ),
+    );
+    if (prev?.previsto != null)
+      custos.append(el("p", "Diferença · " + moeda(real - prev.previsto)));
+    if (g["contas-receber"])
+      custos.append(
+        el(
+          "p",
+          "Faturado · " +
+            moeda(o.receber.reduce((a, t) => a + t.total, 0)) +
+            "   |   Recebido · " +
+            moeda(o.receber.reduce((a, t) => a + t.pago, 0)) +
+            "   |   A receber · " +
+            moeda(o.receber.reduce((a, t) => a + t.saldo, 0)),
+        ),
+      );
+    if (g["contas-pagar"])
+      custos.append(
+        el("p", "Compras associadas · " + moeda(o.pagar.reduce((a, t) => a + Number(t.rateio), 0))),
+      );
+  }
+  if (g.orcamento || g.aprovar || o.orcamentos.length) {
+    const or = bloco(p, "Orçamentos e serviços");
+    for (const v of o.orcamentos)
+      or.append(
+        el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),
+      );
+    const editor = async (modelo = false) => {
+      const m = modal(modelo ? "Modelo de serviço" : "Orçamento"),
+        modelos = await api("/modelos"),
+        mod = sel(m, "Usar composição", [
+          ["", "Personalizado"],
+          ...modelos.map((r) => [r.id, r.nome]),
+        ]);
+      const nome = campo(m, "Serviço"),
+        preco = campo(m, "Preço comercial (R$)"),
+        sit = sel(
+          m,
+          "Situação",
+          g.aprovar ? ["Em orçamento", "Aprovado", "Recusado"] : ["Em orçamento", "Recusado"],
+        ),
+        linhas = el("div");
+      m.append(linhas);
+      const mat = await escolherMat(m);
+      const rows = [];
+      function add(r) {
+        const d = el("div", null, "linha");
+        d.append(el("b", r.nome || r.codigo || "Material"));
+        linhas.append(d);
+        const quant = campo(d, "Quantidade", "text", r.quantidade || "1"),
+          custo = campo(d, "Custo unitário (R$)", "text", r.custo || "");
+        const item = { r, quant, custo, d };
+        rows.push(item);
+        d.append(
+          btn("Remover", () => {
+            rows.splice(rows.indexOf(item), 1);
+            d.remove();
+          }),
+        );
+      }
+      mod.onchange = () => {
+        const t = modelos.find((r) => r.id == mod.value);
+        rows.splice(0);
+        linhas.replaceChildren();
+        if (t) {
+          nome.value = t.nome;
+          t.materiais.forEach(add);
+        }
+      };
+      m.append(
+        btn("Adicionar ao orçamento", () => {
+          if (mat.value)
+            add({ estoque: Number(mat.value), nome: mat.selectedOptions[0].textContent });
+        }),
+        btn(
+          modelo ? "Salvar modelo" : "Salvar versão",
+          async () => {
+            const b = {
+              nome: nome.value,
+              modelo: mod.value || null,
+              preco: preco.value,
+              situacao: sit.value,
+              materiais: rows.map((x) => ({
+                estoque: x.r.estoque,
+                quantidade: x.quant.value,
+                custo: x.custo.value,
+              })),
+            };
+            if (modelo) {
+              await api("/modelos", b);
+              fecha();
+            } else await enviar("orcamento", b);
+          },
+          true,
+        ),
+      );
+    };
+    if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editor()));
+    if (g.configurar) or.append(btn("Cadastrar serviço padrão", () => editor(true)));
+  }
+  const exec = bloco(p, "Etapas e itens de execução");
+  function editar(i = {}) {
+    const m = modal("Item de execução"),
+      etapa = campo(m, "Etapa", "text", i.etapa),
+      desc = campo(m, "Descrição", "text", i.descricao),
+      sit = sel(m, "Situação", ["Pendente", "Em execução", "Concluído", "Dispensado"], i.situacao),
+      executor = campo(m, "Executor", "text", i.executor),
+      obs = campo(m, "Observações", "area", i.obs);
+    m.append(
+      btn(
+        "Salvar item",
+        () =>
+          enviar("item", {
+            id: i.id,
+            etapa: etapa.value,
+            descricao: desc.value,
+            executor: executor.value,
+            situacao: sit.value,
+            obs: obs.value,
+          }),
+        true,
+      ),
+    );
+  }
+  if (g.executar) exec.append(btn("Adicionar item", () => editar()));
+  for (const i of o.itens) {
+    exec.append(
+      el(
+        "p",
+        i.etapa + " · " + i.descricao + " · " + i.situacao + " · " + (i.executor || "Sem executor"),
+      ),
+    );
+    if (g.executar) exec.append(btn("Editar item " + i.id, () => editar(i)));
+  }
+  const alm = bloco(p, "Materiais e ferramentas");
+  tabela(
+    alm,
+    ["Movimento", "Tipo", "Quantidade", "Retirado por", "Instalado por"],
+    o.materiais.map((m) => [m.id, m.tipo, m.qtd / 10000 + " " + m.unidade, m.retirada, m.executor]),
+  );
+  if (g.estoque)
+    alm.append(
+      btn("Registrar material", async () => {
+        const m = modal("Movimentar material"),
+          tipo = sel(m, "Operação", [
+            "Consumo",
+            "Entrega",
+            "Reserva",
+            "Instalação",
+            "Devolução",
+            "Liberar reserva",
+          ]),
+          mat = await escolherMat(m),
+          origem = sel(m, "Movimento original", [
+            ["", "Nova saída ou reserva"],
+            ...o.materiais
+              .filter((x) => ["Reserva", "Entrega", "Consumo"].includes(x.tipo))
+              .map((x) => [x.id, "#" + x.id + " · " + x.tipo + " · " + x.finalidade]),
+          ]),
+          qtd = campo(m, "Quantidade", "text", "1"),
+          fin = campo(m, "Finalidade ou motivo"),
+          ret = campo(m, "Quem retirou"),
+          ex = campo(m, "Quem instalou"),
+          it = sel(m, "Item da execução", [
+            ["", "Sem item"],
+            ...o.itens.map((x) => [x.id, x.descricao]),
+          ]);
+        m.append(
+          btn(
+            "Confirmar movimento",
+            () =>
+              enviar("movimento", {
+                tipo: tipo.value,
+                estoque: mat.value,
+                origem: origem.value,
+                quantidade: qtd.value,
+                finalidade: fin.value,
+                retirada: ret.value,
+                executor: ex.value,
+                item: it.value,
+              }),
+            true,
+          ),
+        );
+      }),
+    );
+  tabela(
+    alm,
+    ["Ferramenta", "Quem retirou", "Empréstimo", "Devolução"],
+    o.ferramentas.map((f) => [f.codigo, f.retirada, f.inicio, f.fim || "Em uso"]),
+  );
+  if (g.ferramenta)
+    alm.append(
+      btn("Retirar ou devolver ferramenta", async () => {
+        const m = modal("Ferramentas individuais"),
+          fs = await api("/ferramentas"),
+          cod = sel(
+            m,
+            "Ferramenta",
+            fs.map((f) => [f.codigo, f.codigo + " · " + f.nome + " · " + f.situacao]),
+          ),
+          tipo = sel(m, "Operação", ["Emprestar", "Devolver"]),
+          pessoa = campo(m, "Quem retira ou devolve"),
+          cond = sel(m, "Condição de devolução", ["Disponível", "Em manutenção"]);
+        m.append(
+          btn(
+            "Registrar",
+            () =>
+              enviar("ferramenta", {
+                codigo: cod.value,
+                tipo: tipo.value,
+                pessoa: pessoa.value,
+                condicao: cond.value,
+              }),
+            true,
+          ),
+        );
+        const cad = bloco(m, "Cadastrar ferramenta"),
+          codigo = campo(cad, "Plaqueta individual"),
+          nome = campo(cad, "Descrição");
+        cad.append(
+          btn("Cadastrar", async () => {
+            await api("/ferramentas", { codigo: codigo.value, nome: nome.value });
+            cod.add(new Option(codigo.value, codigo.value));
+            cod.value = codigo.value;
+            cad.open = false;
+          }),
+        );
+      }),
+    );
+  if (g.emitir || g.comprar || g["contas-receber"] || g["contas-pagar"]) {
+    const f = bloco(p, "Emissão de notas e financeiro");
+    for (const d of o.documentos) {
+      f.append(
+        el(
+          "p",
+          "#" +
+            d.id +
+            " · " +
+            d.tipo +
+            " · " +
+            d.estado +
+            " · " +
+            (d.dados.numero || "") +
+            " " +
+            (d.protocolo || ""),
+        ),
+      );
+      if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Autorizado")
+        f.append(
+          btn("Conciliar documento " + d.id, () => {
+            const m = modal("Conciliar documento do emissor"),
+              key = campo(m, "Chave oficial");
+            m.append(
+              btn(
+                "Consultar confirmação",
+                () => enviar("conciliar", { doc: d.id, chaveFiscal: key.value }),
+                true,
+              ),
+            );
+          }),
+        );
+    }
+    if (g.emitir || g.comprar)
+      f.append(
+        btn("Preparar documento", () => {
+          const m = modal("Documento da OS"),
+            tipo = sel(m, "Finalidade", [
+              ...(g.emitir ? ["NF-e", "NFS-e", "Remessa", "Retorno"] : []),
+              ...(g.comprar ? ["Compra"] : []),
+            ]),
+            numero = campo(m, "Número do documento"),
+            pessoa = campo(m, "Cliente ou fornecedor", "text", o.dados.cliente),
+            data = campo(m, "Data", "date"),
+            valor = campo(m, "Valor cobrado ou da compra (R$)"),
+            forma = campo(m, "Forma de pagamento"),
+            datas = campo(m, "Vencimentos (um por linha, AAAA-MM-DD)", "area"),
+            origem = sel(m, "Remessa de origem", [
+              ["", "Selecione"],
+              ...o.documentos
+                .filter((d) => d.tipo === "Remessa")
+                .map((d) => [d.id, d.dados.numero]),
+            ]),
+            chaveEntrada = campo(m, "Chave da remessa de entrada"),
+            itens = campo(
+              m,
+              "Itens de remessa ou retorno (código e quantidade separados por ponto e vírgula, um por linha)",
+              "area",
+            );
+          m.append(
+            btn(
+              "Gravar documento",
+              () =>
+                enviar("documento", {
+                  tipo: tipo.value,
+                  numero: numero.value,
+                  pessoa: pessoa.value,
+                  data: data.value,
+                  valor: valor.value,
+                  forma: forma.value,
+                  parcelas: datas.value
+                    .split(/\n/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((data) => ({ data })),
+                  origem: origem.value,
+                  chaveEntrada: chaveEntrada.value,
+                  itens: itens.value
+                    .split(/\n/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .map((s) => {
+                      const [codigo, quantidade] = s.split(";");
+                      return { codigo, quantidade };
+                    }),
+                }),
+              true,
+            ),
+          );
+        }),
+      );
+    if (g.emitir)
+      f.append(
+        link(
+          "Abrir emissor de NF-e em homologação",
+          "/colaborador/historico-empresarial.html#homologacao",
+        ),
+      );
+    for (const [tipo, lista, aut] of [
+      ["recebimento", o.receber, g.receberValor],
+      ["pagamento", o.pagar, g.pagar],
+    ])
+      for (const t of lista) {
+        f.append(el("p", t.pessoa + " · " + t.numero + " · " + t.data + " · " + moeda(t.saldo)));
+        if (aut && t.saldo)
+          f.append(
+            btn("Registrar " + tipo, () => {
+              const m = modal("Registrar " + tipo),
+                v = campo(m, "Valor (R$)"),
+                d = campo(m, "Data efetiva", "date"),
+                c = campo(m, "Conta financeira");
+              m.append(
+                btn(
+                  "Registrar baixa",
+                  () =>
+                    enviar(tipo, {
+                      id: t.id,
+                      versao: t.versao,
+                      valor: v.value,
+                      data: d.value,
+                      conta: c.value,
+                    }),
+                  true,
+                ),
+              );
+            }),
+          );
+      }
+  }
+}

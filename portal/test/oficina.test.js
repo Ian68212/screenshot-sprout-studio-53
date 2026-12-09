@@ -1,0 +1,297 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { pool, q, transaction } from "../src/db.js";
+import { sections } from "../src/erp-backup.js";
+import { ensureHistory, saveBackup } from "../src/erp-historico-db.js";
+import { baseLocal } from "../src/erp-local.js";
+import { workbook } from "../src/planilha.js";
+import { lerPlanilha, mapear, importar } from "../src/oficina/unidades.js";
+import { alterar, obter, prepararOficina, decimal } from "../src/oficina/base.js";
+import { abrir, ficha, transicao, foto, item } from "../src/oficina/ordens.js";
+import { movimentar, ferramenta, orcar } from "../src/oficina/materiais.js";
+import { parcelar, documento, baixar, titulos, conciliar } from "../src/oficina/financeiro.js";
+import { publicar, publicado, pdfOS, fotoPublica } from "../src/oficina/relatorio.js";
+import { PDFDocument } from "pdf-lib";
+
+test("prévia XLSX respeita zeros, conflitos, repetições e unidades ambíguas", () => {
+  const dados = lerPlanilha(
+    workbook([
+      ["SIGLA", "NOME DO RESTAURANTE", "CNPJ"],
+      ["01", "Unidade Um", "00000000000191"],
+      ["01", "Unidade Um", "00000000000191"],
+      ["01", "Outra unidade", "12345678000195"],
+      ["02", "", "12345678000195"],
+    ]),
+  );
+  const a = mapear(dados);
+  assert.equal(a.registros.length, 2);
+  assert.deepEqual(a.ambiguas, ["01"]);
+  assert.equal(a.pendencias.length, 2);
+  assert.equal(a.registros[0].cnpj, "00000000000191");
+});
+test("parcelas preservam os centavos", () => {
+  assert.deepEqual(
+    parcelar(10000, Array(3).fill({ data: "2026-12-10" })).map((p) => p.valor),
+    [3333, 3333, 3334],
+  );
+});
+test(
+  "oficina e financeiro integrados no MySQL descartável",
+  { skip: process.env.DB_NAME !== "rodrinox_oficina_test" || process.env.OFICINA_TESTE !== "1" },
+  async (t) => {
+    t.after(() => pool.end());
+    await ensureHistory();
+    await prepararOficina();
+    await q("CREATE TABLE usuarios(id BIGINT PRIMARY KEY)");
+    await q("INSERT INTO usuarios VALUES(1),(2)");
+    await q(
+      "CREATE TABLE auditoria(usuario_id BIGINT,acao VARCHAR(80),detalhe TEXT,ip VARCHAR(80))",
+    );
+    const colunas = {
+      produtos: ["ID", "Código", "Descrição", "Unidade", "Preço de custo"],
+      saldos_estoque: [
+        "ID Produto",
+        "Código SKU*",
+        "Nome do Produto",
+        "Depósito*",
+        "Movimentação de Estoque*",
+        "Preço de Custo",
+      ],
+      contas_receber: [
+        "Cliente",
+        "Situação",
+        "Valor documento",
+        "Valor recebido",
+        "Data liquidação",
+        "Conta financeira",
+        "Número documento",
+        "Data vencimento",
+        "Forma pagamento",
+      ],
+      contas_pagar: [
+        "Fornecedor",
+        "Situação",
+        "Valor documento",
+        "Valor pago",
+        "Data liquidação",
+        "Conta financeira",
+        "Número documento",
+        "Data vencimento",
+      ],
+      caixa_bancos: ["Data", "Tipo", "Valor", "Histórico"],
+    };
+    const amostras = {
+      produtos: [
+        ["1", "AN", "Anel", "UN", "10,00"],
+        ["2", "ES", "Estanho", "KG", "20,00"],
+      ],
+      saldos_estoque: [
+        ["1", "AN", "Anel", "Oficina", "4", "10,00"],
+        ["2", "ES", "Estanho", "Oficina", "2", "20,00"],
+      ],
+    };
+    const tables = Object.keys(sections)
+      .filter((k) => !["nfe", "guiasPagamento"].includes(k))
+      .map((module) => ({
+        module,
+        columns: colunas[module] || ["Código"],
+        rows: amostras[module] || [],
+      }));
+    await saveBackup(
+      { tables, documents: [], digest: "b".repeat(64) },
+      "teste.zip",
+      1,
+      "127.0.0.1",
+    );
+    await baseLocal();
+    const u = { id: 1, nome: "Técnico de teste" },
+      v = { id: 2, nome: "Outra pessoa" },
+      create = (b = {}, who = u) =>
+        transaction((db) => abrir(db, { chave: randomUUID(), ...b }, who));
+    const [os, os2] = await Promise.all([create(), create({}, v)]);
+    let original = await obter(q, os.id);
+    assert.notEqual(original.maquina, (await obter(q, os2.id)).maquina);
+    const v2 = await create({ plaqueta: original.plaqueta });
+    assert.equal((await obter(q, v2.id)).maquina, original.maquina);
+    const unidade = {
+      sigla: "EX",
+      unidade: "Unidade de teste",
+      cnpj: "12345678000195",
+      cliente: "Cliente sintético",
+    };
+    assert.equal((await transaction((db) => importar(db, [unidade]))).inseridos, 1);
+    assert.equal((await transaction((db) => importar(db, [unidade]))).iguais, 1);
+    const [cad] = await q("SELECT id FROM of_unidade WHERE sigla='EX'");
+    const mut = (o, k, fn, b = {}, who = u) =>
+      transaction((db) =>
+        alterar(db, o.id, { chave: b.chave || randomUUID() }, who, k, (row) => fn(db, row, b, who)),
+      );
+    await mut(os, "ficha", ficha, { sigla: "EX", unidadeId: cad.id, conferido: true, versao: 1 });
+    const png = await readFile(new URL("../public/assistencia/previa/logo.png", import.meta.url));
+    const ph = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        transaction(async (db) =>
+          foto(db, await obter(db, os.id, true), { chave: randomUUID() }, u, { buffer: png }),
+        ),
+      ),
+    );
+    const key = randomUUID();
+    const repet = () =>
+      transaction(async (db) =>
+        foto(db, await obter(db, os.id, true), { chave: key }, u, { buffer: png }),
+      );
+    assert.equal((await repet()).id, (await repet()).id);
+    await mut(os, "receber", transicao, { fase: "Recebida" });
+    const atual = await obter(q, os.id);
+    assert.equal(atual.entrada.fotos.length, 5);
+    const [anel, estanho] = await q(
+      "SELECT id FROM rp_erp_registro WHERE modulo='saldos_estoque' ORDER BY id",
+    );
+    const or = await mut(os, "orcar", orcar, {
+      nome: "Reparo",
+      preco: "3000",
+      materiais: [{ estoque: anel.id, quantidade: "2" }],
+    });
+    assert.equal(or.previsto, 2000);
+    const i = await mut(os, "item", item, {
+      etapa: "Montagem",
+      descricao: "Instalar",
+      executor: "Instalador",
+      situacao: "Concluído",
+    });
+    const consumo = {
+      estoque: anel.id,
+      tipo: "Entrega",
+      quantidade: "3",
+      retirada: "Oficina",
+      finalidade: "Peça",
+      chave: randomUUID(),
+    };
+    const saida = await mut(os, "mov", movimentar, consumo);
+    assert.equal((await mut(os, "mov", movimentar, consumo)).id, saida.id);
+    await mut(os, "mov", movimentar, {
+      origem: saida.id,
+      tipo: "Instalação",
+      quantidade: "2",
+      executor: "Instalador",
+      item: i.id,
+    });
+    await mut(os, "mov", movimentar, {
+      origem: saida.id,
+      tipo: "Devolução",
+      quantidade: "1",
+      finalidade: "Sobra",
+    });
+    await mut(os, "mov", movimentar, {
+      estoque: estanho.id,
+      tipo: "Consumo",
+      quantidade: "0,25",
+      retirada: "Oficina",
+      finalidade: "Solda",
+    });
+    const ultima = await Promise.allSettled(
+      [os, os2].map((o) =>
+        mut(o, "mov", movimentar, { ...consumo, quantidade: "2", chave: randomUUID() }),
+      ),
+    );
+    assert.equal(ultima.filter((p) => p.status === "fulfilled").length, 1);
+    await q(
+      "INSERT INTO of_ferramenta(codigo,nome,situacao) VALUES('F-03','Furadeira','Disponível')",
+    );
+    await mut(os, "ferramenta", ferramenta, {
+      tipo: "Emprestar",
+      codigo: "F-03",
+      pessoa: "Exemplo",
+    });
+    await assert.rejects(
+      mut(os2, "ferramenta", ferramenta, { tipo: "Emprestar", codigo: "F-03", pessoa: "Teste" }),
+    );
+    await mut(os, "ferramenta", ferramenta, {
+      tipo: "Devolver",
+      codigo: "F-03",
+      pessoa: "Exemplo",
+      condicao: "Disponível",
+    });
+    const pub = await transaction((db) =>
+      publicar(db, atual, { fotos: ph.map((p) => p.id), etapa: "Diagnóstico" }),
+    );
+    const snapshot = await publicado(q, pub.token);
+    assert.equal(snapshot.cliente, unidade.cliente);
+    const pdf = await pdfOS(q, snapshot, new URL("../public/", import.meta.url).pathname);
+    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
+    await assert.rejects(fotoPublica(q, snapshot, 99999));
+    await transaction((db) => publicar(db, atual, { revogar: true }));
+    await assert.rejects(publicado(q, pub.token));
+    const info = {
+      numero: "TESTE",
+      data: "2026-12-10",
+      valor: "3000",
+      forma: "Boleto",
+      parcelas: [{ data: "2027-01-10" }, { data: "2027-02-10" }],
+    };
+    const nf = await mut(os, "doc", documento, { ...info, tipo: "NF-e" });
+    const fiscal = "3".repeat(44);
+    await q(
+      "CREATE TABLE rp_nfe_producao(chave VARCHAR(44),estado VARCHAR(45),valor DECIMAL(12,2),autorizada TEXT,protocolo VARCHAR(30),codigo VARCHAR(3))",
+    );
+    const xml =
+      '<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe><ide><tpNF>1</tpNF><tpAmb>1</tpAmb></ide><dest><CNPJ>' +
+      unidade.cnpj +
+      "</CNPJ></dest><total><ICMSTot><vNF>3000.00</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><chNFe>" +
+      fiscal +
+      "</chNFe></infProt></protNFe></nfeProc>";
+    await q("INSERT INTO rp_nfe_producao VALUES(?,'pendente',3000,NULL,NULL,NULL)", [fiscal]);
+    assert.equal(
+      (await mut(os, "conciliar", conciliar, { doc: nf.id, chaveFiscal: fiscal })).estado,
+      "Aguardando autorização",
+    );
+    await q(
+      "UPDATE rp_nfe_producao SET estado='autorizada',autorizada=?,protocolo='TESTE',codigo='100'",
+      [xml],
+    );
+    for (let j = 0; j < 2; j++)
+      await mut(os, "conciliar", conciliar, { doc: nf.id, chaveFiscal: fiscal });
+    const rec = await titulos(q, os.id, "contas_receber");
+    assert.deepEqual(
+      rec.map((i) => i.total),
+      [150000, 150000],
+    );
+    await mut(os, "baixa", (db, o, b, who) => baixar(db, o, b, who, "contas_receber"), {
+      ...rec[0],
+      chave: randomUUID(),
+      valor: "500",
+      data: "2026-12-10",
+      conta: "Conta de teste",
+    });
+    assert.equal(
+      (await titulos(q, os.id, "contas_receber")).reduce((a, t) => a + t.saldo, 0),
+      250000,
+    );
+    const rem = await mut(os, "doc", documento, {
+      tipo: "Remessa",
+      numero: "R-1",
+      data: info.data,
+      itens: [{ codigo: "MAQ", quantidade: "2" }],
+    });
+    await mut(os, "doc", documento, {
+      tipo: "Retorno",
+      origem: rem.id,
+      data: info.data,
+      itens: [{ codigo: "MAQ", quantidade: "1" }],
+    });
+    await assert.rejects(
+      mut(os, "doc", documento, {
+        tipo: "Retorno",
+        origem: rem.id,
+        data: info.data,
+        itens: [{ codigo: "MAQ", quantidade: "2" }],
+      }),
+    );
+    await mut(os, "doc", documento, { ...info, tipo: "Compra", pessoa: "Fornecedor de teste" });
+    assert.equal((await titulos(q, os.id, "contas_pagar")).length, 2);
+    const serv = await mut(os, "doc", documento, { ...info, tipo: "NFS-e" });
+    await assert.rejects(mut(os, "conciliar", conciliar, { doc: serv.id, chaveFiscal: "teste" }));
+  },
+);

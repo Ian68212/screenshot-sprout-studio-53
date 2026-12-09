@@ -330,7 +330,7 @@
       ${title("Status", show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
       ${title("Responsável interno", personCard(orderPerson(pedido)))}${title("Prazo", day(pedido.prazo))}
     </dl>
-    <h3>Itens do pedido</h3>${itemsTable(itens)}
+    <p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS · Oficina Rodrinox</a></p><h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
       <strong>${icon("check")} Ordem de serviço confirmada no ERP</strong>
