@@ -106,6 +106,7 @@ export async function desenharRecebimento({
     if (fid) {
       const anexo = await carregarFoto(id, fid);
       const foto = anexo.mime === "image/png" ? await pdf.embedPng(anexo.buffer) : await pdf.embedJpg(Uint8Array.from(anexo.buffer));
+      pdf.marcarFoto?.(foto,fid,i,d);
       const categoria = limpar(d.fotoCategorias?.[fid] || anexo.categoria);
       const desc = limpar(d.fotoLegendas?.[fid] || anexo.legenda);
       if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + categoria;

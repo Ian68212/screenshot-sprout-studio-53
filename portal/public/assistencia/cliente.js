@@ -14,7 +14,7 @@ async function carregar(){
  for(const doc of chamado.documentos){
   const linha=document.createElement("div"),titulo=document.createElement("strong");
   linha.className="documento-cliente";titulo.textContent=[doc.nome,doc.numero].filter(Boolean).join(" · ");linha.append(titulo);
-  for(const [label,sufixo] of [["Visualizar PDF",""],["Baixar PDF","?baixar=1"]]){
+  for(const [label,sufixo] of [[["recebimento","final"].includes(doc.tipo)?"Visualizar laudo":"Visualizar PDF",""],["Baixar PDF","?baixar=1"]]){
    const a=document.createElement("a");a.className="link";a.href=doc.url+sufixo;a.textContent=label;a.target="_blank";a.rel="noopener noreferrer";linha.append(a);
   }
   $("documentos").append(linha);

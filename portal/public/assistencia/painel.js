@@ -218,11 +218,38 @@ function anexarModal(c){
  const camera=field(f,"camera","Fotografar com o celular",{type:"file"});camera.accept="image/*";camera.setAttribute("capture","environment");
  formSubmit(f,"Salvar arquivos",async d=>{const list=[...files.files,...camera.files];if(!list.length)throw Error("Selecione pelo menos um arquivo.");for(const x of list)await uploadFile(c.id,x,d.categoria,d.legenda);$("modal").close();await abrir(c.id);});
 }
-async function acessoCliente(c,selecionados=[]){const body=modal("Acesso privativo do cliente");body.append(el("p","Gerar um link concede acesso a este protocolo por sete dias e substitui o link anterior."));
- body.append(el("h3","Documentos liberados para este acesso"));for(const doc of c.registros.filter(x=>["recebimento","final","orcamento","garantia"].includes(x.tipo))){
-  const lab=el("label",null,"check"),check=el("input");check.type="checkbox";check.value=doc.id;check.checked=selecionados.includes(doc.id);lab.append(check,el("span",(doc.numero||"")+" · "+cat.operacoes[doc.tipo].nome));body.append(lab);
+function acessoCliente(c,selecionados=[]){
+ const body=modal("Acesso privativo do cliente");
+ function gerador(titulo,descricao,acao,obter){
+  const box=el("section"),saida=el("div");
+  box.append(el("h3",titulo),el("p",descricao));
+  const botao=btn(acao,async()=>{
+   botao.disabled=true;
+   try{
+    const result=await obter();
+    saida.replaceChildren();
+    const input=field(saida,"url","Link para enviar ao cliente",{val:new URL(result.url,location.origin).href});
+    input.readOnly=true;input.select();
+    saida.append(btn("Copiar link",async()=>{await navigator.clipboard.writeText(input.value);$("modalAviso").textContent="Link copiado.";}));
+   }finally{botao.disabled=false;}
+  });
+  box.append(botao,saida);body.append(box);return {box,botao,saida};
  }
- body.append(btn("Gerar link",async()=>{const documentos=[...body.querySelectorAll("input:checked")].map(x=>Number(x.value));const result=await api("/chamados/"+c.id+"/acesso-cliente","POST",{documentos});const input=field(body,"url","Link para enviar ao cliente",{val:new URL(result.url,location.origin).href});input.readOnly=true;input.select();body.append(btn("Copiar link",async()=>{await navigator.clipboard.writeText(input.value);$("modalAviso").textContent="Link copiado.";}));}));}
+ const docs=()=>[...servico.box.querySelectorAll("input:checked")].map(x=>Number(x.value));
+ const servico=gerador("Atendimento do cliente","Mensagens, fotos, documentos e abertura de outro chamado para esta empresa. Validade de sete dias.","Gerar link de atendimento",()=>api("/chamados/"+c.id+"/acesso-cliente","POST",{documentos:docs()}));
+ for(const doc of c.registros.filter(r=>["orcamento","garantia"].includes(r.tipo))){
+  const label=el("label",null,"check"),check=el("input");check.type="checkbox";check.value=doc.id;
+  label.append(check,el("span","Incluir "+doc.numero+" · "+cat.operacoes[doc.tipo].nome));servico.box.insertBefore(label,servico.botao);
+ }
+ const laudos=c.registros.filter(r=>["recebimento","final"].includes(r.tipo));
+ if(!laudos.length)return;
+ const relatorio=gerador("Laudo para consulta","O cliente pode ampliar as fotos e baixar o PDF completo. Gerar outro link substitui apenas o deste laudo. Validade de sete dias.","Gerar link do laudo",()=>api("/chamados/"+c.id+"/documentos/"+select.value+"/link","POST",{}));
+ const label=el("label","Selecione o laudo"),select=el("select");
+ options(select,laudos.map(r=>[r.id,r.numero+" · "+cat.operacoes[r.tipo].nome]));
+ if(selecionados.length)select.value=selecionados[0];
+ select.onchange=()=>relatorio.saida.replaceChildren();
+ label.append(select);relatorio.box.insertBefore(label,relatorio.botao);
+}
 async function pedido(c){const body=modal("Pedido "+c.dados.pedido);const result=await http("/colaborador/api/central-pedidos/oficial/pedidos?numero="+encodeURIComponent(c.dados.pedido));const rows=result.itens||result.pedidos||result.rows||[];const match=rows.filter(x=>String(x.numero)===c.dados.pedido);if(!match.length)empty(body,"Pedido não localizado na Central de Pedidos.");for(const x of match)body.append(el("p",[x.numero,x.restaurante,x.status].filter(Boolean).join(" · ")));}
 async function mensagens(c){
  const body=modal("Comunicações · "+c.protocolo),rows=await api("/chamados/"+c.id+"/mensagens");

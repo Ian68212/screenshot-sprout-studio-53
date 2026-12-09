@@ -1,3 +1,4 @@
+import { criarLaudoHtml } from "./laudo-html.js";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { PDFDocument, PDFName, StandardFonts, rgb } from "pdf-lib";
@@ -60,7 +61,7 @@ function quebrarLinhas(valor, fonte, tamanho, limite) {
   return resultado;
 }
 
-export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFoto = arquivo) {
+export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFoto = arquivo, html = false) {
   const d = reg.dados;
   const c = d.cabecalho;
   const fotos = (d.fotos || []).filter(Boolean);
@@ -73,7 +74,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   if (!id) destino = api + "/modelos-laudo/" + reg.tipo;
   else if (reg.id) destino = api + "/chamados/" + encodeURIComponent(id) + "/documentos/" + encodeURIComponent(reg.id);
   if (linkCliente) destino = linkCliente;
-  const pdf = await PDFDocument.create();
+  const pdf = html ? await criarLaudoHtml(destino,reg.numero) : await PDFDocument.create();
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
   const negrito = await pdf.embedFont(StandardFonts.HelveticaBold);
   const caracteres = new Set(normal.getCharacterSet());
@@ -218,6 +219,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
       for (const [i, fid] of fotos.entries()) {
         const anexo = await carregarFoto(id, fid);
         const foto = anexo.mime === "image/png" ? await pdf.embedPng(anexo.buffer) : await pdf.embedJpg(Uint8Array.from(anexo.buffer));
+        pdf.marcarFoto?.(foto,fid,i,d);
         const x = margem + (i % porLinha) * (w + entreFotos);
         const t = topo + Math.floor(i / porLinha) * (alturaCelula + 9);
         retangulo(x, t, w, h, fundo);

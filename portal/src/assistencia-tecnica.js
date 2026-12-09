@@ -10,7 +10,7 @@ import {moduleActions,requireAction} from "./module-actions.js";
 import {podeAcessarMenu,podeAcessarAtendimento} from "./menu-permissoes.js";
 import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento} from "./assistencia/repositorio.js";
 import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
-import {modeloLaudo} from "./assistencia/laudo-ilustrado.js";
+import {modeloLaudo,laudoIlustrado} from "./assistencia/laudo-ilustrado.js";
 import {documento} from "./assistencia/pdf.js";
 import {prazosChamado,padraoSla} from "./assistencia/sla.js";
 import {montarCadastrosBling} from "./assistencia/cadastros-bling.js";
@@ -54,11 +54,12 @@ function urlDocumento(chave,registro){
  return "/colaborador/api/suporte-cliente/laudos/"+registro+"/"+assinaturaDocumento(chave,registro);
 }
 async function acessosAoDocumento(registro){
- return q(`SELECT a.token,c.chamado_id FROM at_acesso_documentos a
+ return q(`SELECT token,chamado_id FROM (SELECT a.token,c.chamado_id,c.validade FROM at_acesso_documentos a
   JOIN at_acessos_cliente c ON c.token=a.token JOIN at_registros r ON r.id=a.registro_id AND r.chamado_id=c.chamado_id
-  WHERE r.id=? AND c.validade>NOW() AND r.tipo IN ('recebimento','final','orcamento','garantia') ORDER BY c.validade DESC`,[registro]);
+  WHERE r.id=? AND c.validade>NOW() AND r.tipo IN ('recebimento','final','orcamento','garantia') UNION ALL SELECT l.token,r.chamado_id,l.validade FROM at_links_laudo l JOIN at_registros r ON r.id=l.registro_id
+  WHERE l.registro_id=? AND l.validade>NOW()) acessos ORDER BY validade DESC`,[registro,registro]);
 }
-async function emitir(id,regId,res,baixar=false,chaveCliente=null){
+async function emitir(id,regId,res,baixar=false,chaveCliente=null,visual=false,foto=null){
  const [row]=await q("SELECT id,tipo,numero,dados,autor,criado_em FROM at_registros WHERE id=? AND chamado_id=?",[regId,id]);
  if(!row||!["recebimento","final","os","orcamento","garantia"].includes(row.tipo))throw erro(404,"Documento não encontrado.");
  row.dados=json(row.dados);
@@ -66,6 +67,18 @@ async function emitir(id,regId,res,baixar=false,chaveCliente=null){
  const chave=laudo ? chaveCliente||(await acessosAoDocumento(row.id))[0]?.token : null;
  if(laudo && !row.dados.cabecalho.abertura){
   const [origem]=await q("SELECT criado_em FROM at_chamados WHERE id=?",[id]);row.dados.cabecalho.abertura=origem?.criado_em;
+ }
+ if(foto!==null){
+  if(!laudo || typeof foto!=="string" || !(row.dados.fotos||[]).some(id=>String(id)===foto))throw erro(404,"Foto indisponível.");
+  const anexo=await arquivo(id,foto);
+  if(!["image/jpeg","image/png"].includes(anexo.mime))throw erro(404,"Foto indisponível.");
+  return res.type(anexo.mime).send(anexo.buffer);
+ }
+ if(visual && laudo){
+  const url=origemPortal+urlDocumento(chave,row.id);
+  const html=await laudoIlustrado(id,row,res.app.locals.portalPublicDir,url,arquivo,true);
+  res.set("Content-Security-Policy","default-src 'none'; img-src 'self' data:; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  return res.type("html").send(html);
  }
  const bytes=await documento(id,row,res.app.locals.portalPublicDir,chave?origemPortal+urlDocumento(chave,row.id):null);
  const nome=[row.tipo,row.dados.cabecalho?.protocolo,row.numero||row.id].filter(Boolean).join("-");
@@ -161,6 +174,18 @@ export function criarAssistencia({chamarDigiSac}){
   await transaction(async db=>{await db("INSERT INTO at_artigos(titulo,modelo,texto,autor) VALUES(?,?,?,?)",[texto(titulo,180,true),texto(modelo,160),texto(conteudo,12000,true),req.usuario.nome]);await auditar(req.usuario.id,"at_publicou_artigo",titulo,req.ip,db);});
   res.status(201).json({ok:true});
  }));
+ r.post("/chamados/:id/documentos/:reg/link",acao("integrar"),wrap(async(req,res)=>{
+  const chave=randomBytes(32).toString("hex");
+  const url=await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   const [doc]=await db("SELECT id FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('recebimento','final')",[req.params.reg,c.id]);
+   if(!doc)throw erro(404,"Laudo indisponível neste protocolo.");
+   await db("INSERT INTO at_links_laudo(registro_id,token,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY)) ON DUPLICATE KEY UPDATE token=VALUES(token),validade=VALUES(validade)",[doc.id,chave]);
+   await auditar(req.usuario.id,"at_link_laudo",c.protocolo+" / "+doc.id,req.ip,db);
+   return urlDocumento(chave,doc.id);
+  });
+  res.json({url});
+ }));
  r.post("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
   const token=randomBytes(32).toString("hex");
   await transaction(async db=>{const c=await buscar(req.params.id,db,true);await db("DELETE FROM at_acessos_cliente WHERE chamado_id=?",[c.id]);await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),c.id]);const docs=req.body.documentos||[];
@@ -188,7 +213,7 @@ clienteAssistencia.get("/laudos/:reg/:assinatura",wrap(async(req,res)=>{
  const assinatura=Buffer.from(req.params.assinatura,"hex");
  const grant=(await acessosAoDocumento(req.params.reg)).find(a=>timingSafeEqual(assinatura,Buffer.from(assinaturaDocumento(a.token,req.params.reg),"hex")));
  if(!grant)throw erro(404,"Documento indisponível. Solicite um link vigente à assistência.");
- await emitir(grant.chamado_id,req.params.reg,res,req.query.baixar==="1",grant.token);
+ await emitir(grant.chamado_id,req.params.reg,res,req.query.baixar==="1",grant.token,req.query.baixar!=="1",req.query.foto??null);
 }));
 clienteAssistencia.use(wrap(async(req,res,next)=>{
  res.set("Cache-Control","private, no-store");
