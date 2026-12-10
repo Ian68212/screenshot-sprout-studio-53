@@ -1,7 +1,7 @@
+import { atualizarPrazo } from "./prazo.js";
 import { registrarTipo } from "./catalogo.js";
 import {
   camposEntrada,
-  dia,
   chave,
   natural,
   texto,
@@ -80,6 +80,7 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
   const foto = painel ? ",(SELECT MIN(f.id) FROM of_foto f WHERE f.os=of_os.id) AS foto" : "";
   const rows = await db(
     "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,dados" +
+      (painel ? ",versao" : "") +
       foto +
       " FROM of_os" +
       filtro +
@@ -156,6 +157,23 @@ export async function moverLixeira(db, id, b, u, excluir) {
   const resultado = { id: os.id, excluida: excluir };
   await evento(db, os.id, tipo, key, resultado, u);
   return resultado;
+}
+
+export async function excluirEmLote(db, b, u) {
+  if (!Array.isArray(b.ordens) || !b.ordens.length) falhar(422, "Selecione pelo menos uma OS.");
+  const operacao = chave(b.chave);
+  const ordens = b.ordens.map((ordem) => ({
+    id: natural(ordem?.id),
+    versao: natural(ordem?.versao),
+  }));
+  if (new Set(ordens.map((ordem) => ordem.id)).size !== ordens.length)
+    falhar(422, "A seleção contém ordens repetidas.");
+  const movidas = [];
+  for (const ordem of ordens.sort((a, b) => a.id - b.id))
+    movidas.push(
+      await moverLixeira(db, ordem.id, { chave: operacao, versao: ordem.versao }, u, true),
+    );
+  return { ordens: movidas };
 }
 
 export async function abrir(db, b, u) {
@@ -307,7 +325,7 @@ export async function ficha(db, os, b) {
     if (!["Normal", "Alta"].includes(b.prioridade)) falhar(422, "Prioridade inválida.");
     d.prioridade = b.prioridade;
   }
-  if (b.prazo != null) d.prazo = b.prazo === "" ? "" : dia(b.prazo);
+  atualizarPrazo(d, b, os.entrada?.horario);
   if (b.canal != null) {
     if (b.canal !== "" && !canais.includes(b.canal))
       falhar(422, "Selecione o tipo de atendimento.");
@@ -392,7 +410,9 @@ export async function transicao(db, os, b, u) {
     const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? ORDER BY id", [
       os.id,
     ]);
-    original = { ...d, sigla: os.sigla, fotos, autor: u.nome, horario: new Date().toISOString() };
+    const horario = new Date().toISOString();
+    atualizarPrazo(d, { prazoDias: d.prazoDias }, horario);
+    original = { ...d, sigla: os.sigla, fotos, autor: u.nome, horario };
   }
   if (b.fase === "Concluída" && os.fase !== b.fase) {
     const [p] = await db(
@@ -428,17 +448,19 @@ export async function item(db, os, b) {
   if (["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "A execução desta ordem já foi encerrada.");
   const etapa = texto(b.etapa, 90),
-    descricao = texto(b.descricao, 350),
+    descricao = texto(b.descricao, 350) || etapa,
     executor = texto(b.executor, 180),
     situacao = b.situacao || "Pendente",
     obs = texto(b.obs, 1800);
   if (
     !etapa ||
-    !descricao ||
     !["Pendente", "Em execução", "Pausada", "Concluído", "Dispensado"].includes(situacao) ||
     (["Em execução", "Concluído"].includes(situacao) && !executor)
   )
     falhar(422, "Confira etapa, descrição, executor e situação.");
+  const executando = situacao === "Em execução";
+  const iniciar = executando || situacao === "Concluído";
+  const finalizar = ["Concluído", "Dispensado"].includes(situacao);
   if (b.id) {
     const [i] = await db("SELECT id,situacao FROM of_item WHERE os=? AND id=?", [
       os.id,
@@ -452,25 +474,25 @@ export async function item(db, os, b) {
       [i.id],
     );
     await db(
-      "UPDATE of_tempo_item SET segundos=segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,retomado,NOW())),0),retomado=IF(?='Em execução',NOW(),NULL) WHERE item=?",
-      [situacao, i.id],
+      "UPDATE of_tempo_item SET segundos=segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,retomado,NOW())),0),retomado=IF(?,NOW(),NULL) WHERE item=?",
+      [executando, i.id],
     );
   }
   const vals = [etapa, descricao, executor, situacao, obs];
   const r = b.id
     ? await db(
-        "UPDATE of_item SET etapa=?,descricao=?,executor=?,situacao=?,obs=?,inicio=IF(? IN ('Em execução','Concluído'),COALESCE(inicio,NOW()),inicio),fim=IF(? IN ('Concluído','Dispensado'),COALESCE(fim,NOW()),NULL) WHERE id=? AND os=?",
-        [...vals, situacao, situacao, b.id, os.id],
+        "UPDATE of_item SET etapa=?,descricao=?,executor=?,situacao=?,obs=?,inicio=IF(?,COALESCE(inicio,NOW()),inicio),fim=IF(?,COALESCE(fim,NOW()),NULL) WHERE id=? AND os=?",
+        [...vals, iniciar, finalizar, b.id, os.id],
       )
     : await db(
-        "INSERT INTO of_item(etapa,descricao,executor,situacao,obs,os,inicio,fim) VALUES(?,?,?,?,?,?,IF(? IN ('Em execução','Concluído'),NOW(),NULL),IF(? IN ('Concluído','Dispensado'),NOW(),NULL))",
-        [...vals, os.id, situacao, situacao],
+        "INSERT INTO of_item(etapa,descricao,executor,situacao,obs,os,inicio,fim) VALUES(?,?,?,?,?,?,IF(?,NOW(),NULL),IF(?,NOW(),NULL))",
+        [...vals, os.id, iniciar, finalizar],
       );
   if (!b.id)
-    await db(
-      "INSERT INTO of_tempo_item(item,segundos,retomado) VALUES(?,0,IF(?='Em execução',NOW(),NULL))",
-      [r.insertId, situacao],
-    );
+    await db("INSERT INTO of_tempo_item(item,segundos,retomado) VALUES(?,0,IF(?,NOW(),NULL))", [
+      r.insertId,
+      executando,
+    ]);
   return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
 }
 export async function foto(db, os, b, u, file) {

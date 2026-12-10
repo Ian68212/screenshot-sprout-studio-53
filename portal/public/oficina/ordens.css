@@ -1860,3 +1860,57 @@ dialog:has(.previa-laudo-os) {
   height: 72dvh;
   border: 0;
 }
+
+.campos-prazo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#selecionarOrdens {
+  margin-left: auto;
+  padding: 4px 8px;
+  font-size: 0.85em;
+}
+
+.selecao-ordens:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #d7e3ec;
+  background: #eef5fa;
+}
+
+.selecao-ordens label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.selecao-ordens input,
+.ordem-marcavel input {
+  accent-color: #145989;
+}
+
+.ordem-marcavel {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  border-radius: 5px;
+}
+
+.ordem-marcavel input {
+  justify-self: center;
+}
+
+.ordem-marcavel.marcada {
+  background: #e0f0fb;
+}
+
+.confirmacao-lista {
+  max-height: 32vh;
+  overflow: auto;
+}

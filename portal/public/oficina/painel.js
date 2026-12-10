@@ -15,9 +15,9 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=catalogo-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
 import { coleta } from "./destino.js?v=coleta-1";
-import { operacao } from "./operacao.js?v=coleta-1";
+import { operacao } from "./operacao.js?v=previsao-lote-1";
 import { catalogoEstoque } from "./catalogo.js";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",

@@ -15,9 +15,10 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=os-painel-3d";
+import { galeria } from "./fotos.js?v=previsao-lote-1";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
-import { canais } from "./rede-painel.js?v=catalogo-1";
+import { camposPrazo } from "./prazo.js";
+import { canais } from "./rede-painel.js?v=previsao-lote-1";
 import { instalarCatalogo } from "./catalogo.js";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
@@ -150,7 +151,7 @@ export async function recebimento(root, o, g, abrir) {
       ["Normal", "Alta"],
       o.dados.prioridade || "Normal",
     );
-    const prazo = campo(campos, "Previsão de entrega", "date", o.dados.prazo);
+    const prazo = camposPrazo(campos, o);
     const resp = campo(campos, "Responsável atual", "text", o.responsavel),
       conferido = campo(op, "Conferi o cliente e o CPF ou CNPJ", "checkbox");
     conferido.checked = !!o.dados.conferido;
@@ -247,7 +248,7 @@ export async function recebimento(root, o, g, abrir) {
         canal: canal.value,
         romaneio: romaneio.value,
         prioridade: prioridade.value,
-        prazo: prazo.value,
+        ...prazo.valores(),
         sigla: usaRestaurante() ? sigla.value : "",
         unidadeId: usaRestaurante() ? unidades.value || null : null,
         conferido: conferido.checked,
@@ -284,6 +285,7 @@ export async function recebimento(root, o, g, abrir) {
       ["Acessórios", o.dados.acessorios],
       ["Estado de chegada", o.dados.estado],
       ["Avarias", o.dados.avarias],
+      ["Previsão para coleta", o.dados.prazo?.split("-").reverse().join("/")],
       ["Observações", o.dados.observacoes],
     ])
       if (valor) ent.append(el("p", nome + " · " + valor));

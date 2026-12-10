@@ -1,5 +1,5 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
-import { galeria } from "./fotos.js?v=os-painel-3d";
+import { galeria } from "./fotos.js?v=previsao-lote-1";
 let cronometro;
 export function execucao(p, o, g, usuario, atualizar) {
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
@@ -34,7 +34,7 @@ export function execucao(p, o, g, usuario, atualizar) {
         () => {
           const m = modal("Nova etapa"),
             t = campo(m, "Nome da etapa"),
-            d = campo(m, "Descrição da atividade", "area"),
+            d = campo(m, "Descrição da atividade (opcional)", "area"),
             r = campo(m, "Responsável", "text", usuario);
           m.append(
             btn(

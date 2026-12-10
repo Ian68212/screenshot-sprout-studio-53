@@ -112,6 +112,7 @@ with sync_playwright() as pw:
                   fotos=[], itens=[], orcamentos=[], materiais=[], ferramentas=[], documentos=[],
                   receber=[], pagar=[], historico=[], visitas=[])
         tentativas = []
+        os["recebidoEm"] = "2026-12-11T02:59:59Z"
         excluidas=[]
         pode_excluir=True
         erros=[]
@@ -150,6 +151,10 @@ with sync_playwright() as pw:
                 result = {"resumo":dict(hoje=0,andamento=0,coleta=0,entregues=0,todos=0),"ordens":[],"proxima":False}
             elif endpoint == "/lixeira":
                 result = {"ordens": excluidas, "proxima": False}
+            elif endpoint == "/ordens/excluir-lote":
+                assert route.request.post_data_json["ordens"] == [{"id":21,"versao":2},{"id":20,"versao":2}]
+                cadastro[:] = [r for r in cadastro if r["id"] not in (21,20)]
+                result = {"ordens":[{"id":i,"excluida":True} for i in (21,20)]}
             elif endpoint == "/ordens/22/excluir":
                 assert json.loads(route.request.post_data)["versao"] == 1
                 excluidas.append(dict(cadastro.pop(),versao=2,excluida_em="2026-12-09"))
@@ -164,7 +169,7 @@ with sync_playwright() as pw:
             elif re.fullmatch(r"/ordens/\d+",endpoint):
                 result = dict(os,id=int(endpoint.rsplit("/",1)[1]))
             elif endpoint == "/ordens/22/fotos":
-                tentativas.append(1)
+                tentativas.append(re.search(br'name="categoria"\r\n\r\n([^\r]+)', route.request.post_data_buffer).group(1).decode())
                 if len(tentativas) == 1:
                     route.abort("failed")
                     return
@@ -214,7 +219,18 @@ with sync_playwright() as pw:
         modelo = page.locator(".identity .meta span").filter(has=page.get_by_text("Marca e modelo",exact=True))
         expect(modelo.locator("b")).to_have_text("A3")
         expect(page.locator(".ticket.selected p")).to_have_text("Tipo de equipamento: Máquina de sorvete · Marca e modelo: A3")
+        dias = page.get_by_label("Prazo em dias corridos")
+        previsao = page.get_by_label("Previsão para coleta",exact=True)
+        dias.fill("40")
+        expect(previsao).to_have_value("2027-01-19")
+        previsao.fill("2027-01-20")
+        expect(dias).to_have_value("")
+        vista = page.get_by_label("Vista da foto")
+        expect(vista.locator("option").first).to_have_text("Avaria")
+        expect(vista).to_have_value("Avaria")
         for n in range(4):
+            if n == 1:
+                vista.select_option("Plaqueta")
             camera = page.get_by_role("button", name="Tirar foto" if n==0 else "Tirar próxima", exact=True)
             with page.expect_file_chooser() as event:
                 camera.click()
@@ -229,7 +245,7 @@ with sync_playwright() as pw:
         assert event.value.is_multiple()
         page.reload()
         expect(page.locator("figure")).to_have_count(4)
-        assert len(tentativas)==5
+        assert tentativas == ["Avaria","Avaria","Plaqueta","Avaria","Avaria"],tentativas
         page.get_by_role("button",name="Resumo da OS",exact=True).click()
         expect(page.locator(".metrics .metric")).to_have_count(6)
         expect(page.locator(".tabs button")).to_have_count(8)
@@ -281,7 +297,7 @@ with sync_playwright() as pw:
         expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True
         # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
-        cadastro[:] = [dict(id=i, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
+        cadastro[:] = [dict(id=i, versao=2, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
         cadastro[0].update(tipo="Equipamento hidráulico de manutenção industrial", cliente="Unidade de manutenção industrial Rodrinox Pro")
         for registro in cadastro[1:]:
             registro.update(tipo="", modelo="", cliente="")
@@ -290,6 +306,22 @@ with sync_playwright() as pw:
             conferir_enquadramento(page, 1440, 760)
             conferir_enquadramento(page, 1280, 650)
         conferir_enquadramento(page, largura, 660 if largura>850 else 800)
+        page.goto(url.replace("index.html","ordens.html"))
+        page.get_by_role("button",name="Selecionar OS",exact=True).click()
+        expect(page.get_by_role("checkbox",name="Marcar OS RX-000021")).to_be_visible()
+        page.get_by_role("checkbox",name="Marcar todas desta página").check()
+        expect(page.locator("#totalMarcadas")).to_have_text("8 OS selecionadas")
+        page.get_by_role("checkbox",name="Marcar todas desta página").uncheck()
+        for id in (21,20):
+            page.get_by_role("checkbox",name=f"Marcar OS RX-{id:06d}",exact=True).check()
+        page.get_by_role("button",name="Mover para a lixeira",exact=True).click()
+        expect(dialog.locator("li")).to_have_text(["OS RX-000021","OS RX-000020"])
+        dialog.get_by_role("button",name="Cancelar",exact=True).click()
+        expect(page.locator(".ticket")).to_have_count(8)
+        page.get_by_role("button",name="Mover para a lixeira",exact=True).click()
+        dialog.get_by_role("button",name="Confirmar envio à lixeira",exact=True).click()
+        expect(page.locator(".ticket")).to_have_count(7)
+        expect(page.locator(".ticket[data-os='22']")).to_be_visible()
         os.update(fase="Concluída",sigla="ROM",entrada=True)
         os["dados"].update(canal="rede",unidade="Restaurante ROM")
         page.goto(url)
@@ -305,11 +337,13 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
         def consultar_rede(route):
             assert route.request.headers["authorization"] == "Bearer " + "a" * 64
-            linha = dict(id=35,documento="/colaborador/api/acompanhamento-os/rede/documentos/7/35/"+"f"*64,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="0051",destino="DEF · Destino de teste")
+            linha = dict(id=35,documento="/colaborador/api/acompanhamento-os/rede/documentos/7/35/"+"f"*64,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="2027-01-19",entregue="",pedido="0051",destino="DEF · Destino de teste")
             route.fulfill(json={"resumo":dict(hoje=1,andamento=1,coleta=0,entregues=0,todos=1),"ordens":[linha],"proxima":False})
         page.route("**/api/acompanhamento-os/rede/painel?**",consultar_rede)
         page.goto(url.replace("index.html","rede.html")+"#"+"a"*64)
         expect(page.get_by_role("cell",name="DEF · Destino de teste")).to_be_visible()
+        expect(page.get_by_role("columnheader",name="Previsão para coleta")).to_be_visible()
+        expect(page.get_by_role("cell",name="19/01/2027")).to_be_visible()
         expect(page.get_by_role("link",name="Cilindro · RX-0000102")).to_have_attribute("href",re.compile("/documentos/7/35/"))
         expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
         expect(page.get_by_role("button",name="Gerenciar acessos da rede")).to_have_count(0)

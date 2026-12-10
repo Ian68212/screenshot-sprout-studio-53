@@ -144,8 +144,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     [...periodo, ...valores],
   );
   const rows = await db(
-    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,${chegada} AS recebido,
-    EXISTS(SELECT 1 FROM of_orcamento b WHERE b.os=o.id AND b.situacao='Aprovado') AS aprovado` +
+    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,${chegada} AS recebido` +
       de +
       " AND " +
       intervalos[visao] +
@@ -174,7 +173,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         canal: d.canal || "",
         recebido: row.recebido,
         fase: row.fase === "Concluída" ? "Concluída · aguardando coleta" : row.fase,
-        previsao: row.aprovado ? d.prazo || "" : "",
+        previsao: d.prazo || "",
         entregue: d.entrega?.data || "",
         pedido: mostrarDestino ? destino.pedido?.numero || "" : "",
         destino: mostrarDestino ? [destino.sigla, destino.unidade].filter(Boolean).join(" · ") : "",

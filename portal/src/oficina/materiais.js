@@ -1,4 +1,5 @@
-import { falhar, natural, numero, decimal, texto, dia } from "./base.js";
+import { falhar, natural, numero, decimal, texto } from "./base.js";
+import { atualizarPrazo } from "./prazo.js";
 import { baseLocal } from "../erp-local.js";
 const campos = (cols, linha) => Object.fromEntries(cols.map((c, i) => [c, linha[i]]));
 const localNum = (v, casas) =>
@@ -110,12 +111,10 @@ export async function orcar(db, os, b) {
     "INSERT INTO of_orcamento(os,modelo,nome,materiais,previsto,preco,situacao) VALUES(?,?,?,?,?,?,?)",
     [os.id, b.modelo || null, nome, JSON.stringify(materiais), previsto, preco, situacao],
   );
-  if (situacao === "Aprovado" && b.prazo) {
-    const prazo = dia(b.prazo);
-    await db("UPDATE of_os SET dados=? WHERE id=?", [
-      JSON.stringify({ ...os.dados, prazo }),
-      os.id,
-    ]);
+  if (situacao === "Aprovado" && (b.prazo || b.prazoDias != null)) {
+    const dados = { ...os.dados };
+    atualizarPrazo(dados, b, os.entrada?.horario);
+    await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify(dados), os.id]);
   }
   return { id: r.insertId, previsto, preco, situacao };
 }

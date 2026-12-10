@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Ordem de Serviço · Rodrinox Pro</title>
-    <link rel="stylesheet" href="ordens.css?v=coleta-1" />
+    <link rel="stylesheet" href="ordens.css?v=previsao-lote-1" />
     <link rel="stylesheet" href="rede.css?v=catalogo-1" />
-    <script type="module" src="ordens.js?v=catalogo-1"></script>
-  <link rel="stylesheet" href="busca-cliente.css?v=1" />
+    <script type="module" src="ordens.js?v=previsao-lote-1"></script>
+    <link rel="stylesheet" href="busca-cliente.css?v=1" />
   </head>
   <body>
     <header>
@@ -39,8 +39,11 @@
       <div class="layout">
         <aside class="panel">
           <div class="bar">
-            Ordens de Serviço <span id="count"></span
-            ><button
+            <span>Ordens de Serviço <span id="count"></span></span>
+            <button type="button" id="selecionarOrdens" aria-pressed="false" hidden>
+              Selecionar OS
+            </button>
+            <button
               type="button"
               id="alternarLista"
               aria-expanded="false"
@@ -57,6 +60,13 @@
                 <option>Alta</option>
                 <option>Normal</option>
               </select>
+            </div>
+            <div id="selecaoOrdens" class="selecao-ordens" hidden>
+              <label><input type="checkbox" id="marcarPagina" /> Marcar todas desta página</label>
+              <span id="totalMarcadas" role="status"></span>
+              <button type="button" id="excluirMarcadas" class="excluir-os">
+                Mover para a lixeira
+              </button>
             </div>
             <div class="inside" id="list"></div>
             <div class="pager" id="pager"></div>

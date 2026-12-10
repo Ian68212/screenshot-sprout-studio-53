@@ -18,7 +18,16 @@ import {
   chave,
   hash,
 } from "./base.js";
-import { abrir, ficha, transicao, item, foto, listarOrdens, moverLixeira } from "./ordens.js";
+import {
+  abrir,
+  ficha,
+  transicao,
+  item,
+  foto,
+  listarOrdens,
+  moverLixeira,
+  excluirEmLote,
+} from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import {
@@ -464,6 +473,9 @@ export function rotasOficina(dir) {
     );
     return { ordens: rows.slice(0, 20), proxima: rows.length > 20 };
   });
+  post("/ordens/excluir-lote", ["excluir"], (req) =>
+    transaction((db) => excluirEmLote(db, req.body, req.usuario)),
+  );
   for (const tipo of ["excluir", "restaurar"]) {
     post("/ordens/:id/" + tipo, ["excluir"], (req) =>
       transaction((db) =>
@@ -493,6 +505,7 @@ export function rotasOficina(dir) {
     if (oficina) Object.assign(dados, os.dados);
     const base = {
       entrada: !!os.entrada,
+      ...(oficina ? { recebidoEm: os.entrada?.horario || null } : {}),
       id: os.id,
       maquina: os.maquina,
       plaqueta: os.plaqueta,
