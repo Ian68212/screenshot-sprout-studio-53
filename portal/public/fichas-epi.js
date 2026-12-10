@@ -44,6 +44,7 @@
     const video=form.querySelector("[data-camera-preview]"),foto=form.querySelector("[data-selfie-preview]");
     const ligar=form.querySelector("[data-camera-ligar]"),capturar=form.querySelector("[data-camera-capturar]");
     const aviso=form.querySelector("[data-camera-aviso]"),confirmar=form.querySelector("[type=submit]");
+    const etapa=form.querySelector("[data-etapa-presencial]");
     let stream,imagem,geracao=0;
     function parar(){
       geracao++;
@@ -55,6 +56,7 @@
     window.addEventListener("pagehide",parar);
     ligar.onclick=async()=>{
       parar();const atual=geracao;
+      if(etapa)etapa.hidden=true;
       imagem=null;confirmar.disabled=true;foto.hidden=true;ligar.disabled=true;
       aviso.textContent="Aguardando a câmera…";
       try{
@@ -82,35 +84,40 @@
       const blob=await new Promise(resolve=>foto.toBlob(resolve,"image/jpeg",.85));
       if(atual!==geracao)return;
       if(!blob){aviso.textContent="A captura falhou. Ative a câmera e tente novamente.";return;}
+      if(etapa)etapa.hidden=false;
       imagem=blob;foto.hidden=false;ligar.textContent="Refazer selfie";confirmar.disabled=false;
       aviso.textContent="Confira a selfie que será registrada com esta assinatura.";
     };
     return {foto:()=>imagem,fechar(){parar();imagem=null;document.removeEventListener("visibilitychange",sairDaTela);window.removeEventListener("pagehide",parar);}};
   }
   async function registro(id,base,refresh,opts={}){
-    const {d,area}=dialog("Registro de EPI #"+id);
+    const {d,area}=dialog(opts.presencial?"Assinatura presencial"+(opts.ordem?" · EPI "+opts.ordem:""):"Registro de EPI #"+id);
     try{
       const r=await api(base+"/registros/"+id),f=r.ficha,i=f.item;
       const pessoal=base!==staff;
-      const actions=pessoal&&r.estado==="pendente"?btn("assinar","Assinar este EPI",true)+btn("contestar","Contestar entrega"):
+      const presencial=!pessoal && opts.lancar;
+      const actions=(presencial&&r.estado==="pendente"?btn("presencial","Coletar assinatura agora",true):"")+(pessoal&&r.estado==="pendente"?btn("assinar","Assinar este EPI",true)+btn("contestar","Contestar entrega"):
         !pessoal&&opts.alterar? (r.estado==="rascunho"?btn("enviar","Enviar para assinatura",true):"")+(r.estado==="pendente"?btn("reenviar","Reenviar ao Meu RH"):"")+
-        (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar baixa ou devolução"):""):"";
+        (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar baixa ou devolução"):""):"");
       area.innerHTML=`<section class="epi-box"><h3>${esc(i.nome)}</h3>${details(f.pessoa)}<p><b>${esc(i.quantidade)} ${esc(i.unidade)}</b> · CA ${esc(human(i.ca))} · ${esc(i.motivo)} · ${esc(local(f.entrega))}</p><p>${esc([i.fabricante,i.modelo,i.categoria].filter(Boolean).join(" · "))}</p><p>Responsável pela entrega · ${esc(f.responsavel.nome)}</p>${f.local?"<p>Local · "+esc(f.local)+"</p>":""}${f.observacoes?"<p>Observações · "+esc(f.observacoes)+"</p>":""}${i.anterior?"<p>Registro de origem #"+esc(i.anterior)+"</p>":""}</section>
-        ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.</p>`:""}${r.prova?.selfie?`<details><summary>Selfie da assinatura</summary><img class="epi-selfie-arquivada" src="${esc(base)}/registros/${esc(id)}/selfie" loading="lazy" alt="Selfie registrada na assinatura deste EPI"></details>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
+        ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.${r.prova.coletor?" Coleta presencial por "+esc(r.prova.coletor.nome)+".":""}</p>`:""}${r.prova?.selfie?`<details><summary>Selfie da assinatura</summary><img class="epi-selfie-arquivada" src="${esc(base)}/registros/${esc(id)}/selfie" loading="lazy" alt="Selfie registrada na assinatura deste EPI"></details>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
       const host=area.querySelector("[data-form]"),msg=area.querySelector("[role=status]");
       let camera;
       d.addEventListener("close",()=>camera?.fechar(),{once:true});
       area.onclick=async e=>{
         const action=e.target.closest("[data-epi]")?.dataset.epi;if(!action)return;
         msg.textContent="";
-        if(action==="assinar"||action==="contestar"){camera?.fechar();camera=null;}
-        if(action==="assinar"){
-          host.innerHTML=`<form class="epi-box"><h3>Confirmar recebimento de ${esc(i.nome)}</h3><section class="epi-selfie"><h4>Selfie do colaborador</h4>
+        if(["assinar","presencial","contestar"].includes(action)){camera?.fechar();camera=null;}
+        if(action==="assinar"||action==="presencial"){
+          const agora=action==="presencial";
+          host.innerHTML=`<form class="epi-box"><h3>Confirmar recebimento de ${esc(i.nome)}</h3><section class="epi-selfie"><h4>Selfie de ${esc(f.pessoa.nome)}</h4>
             <video data-camera-preview autoplay playsinline muted hidden aria-label="Prévia da câmera"></video>
             <canvas data-selfie-preview hidden role="img" aria-label="Selfie capturada para esta assinatura"></canvas>
             <div class="epi-tools"><button type="button" data-camera-ligar>Ativar câmera</button><button type="button" data-camera-capturar class="primary" hidden>Tirar selfie</button></div>
-            <small data-camera-aviso role="status">Tire uma selfie para anexar à assinatura deste EPI.</small></section><label>Assine com o dedo, caneta ou mouse<canvas data-traco width="1000" height="320" aria-label="Área de assinatura"></canvas></label>${btn("limpar","Limpar assinatura")}<label class="epi-check"><input type="checkbox" required> Li o termo e confirmo o recebimento da quantidade e do EPI descritos acima, com minha selfie e assinatura neste registro.</label><label>Senha da sua conta no portal<input name="senha" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit" class="primary" disabled>Confirmar assinatura deste EPI</button></form>`;
-          const form=host.firstElementChild,ink=traco(form.querySelector("[data-traco]"));camera=cameraSelfie(form);form.querySelector("[data-epi=limpar]").onclick=()=>ink.limpar();
+            <small data-camera-aviso role="status">Tire uma selfie para anexar à assinatura deste EPI.</small></section><div class="epi-passos"${agora?" data-etapa-presencial hidden":""}><label>Assine com o dedo, caneta ou mouse<canvas data-traco width="1000" height="320" aria-label="Área de assinatura"></canvas></label>${btn("limpar","Limpar assinatura")}<label class="epi-check"><input type="checkbox" required> Li o termo e confirmo o recebimento da quantidade e do EPI descritos acima, com minha selfie e assinatura neste registro.</label><label>${agora?"Senha de "+esc(f.pessoa.nome)+" no portal":"Senha da sua conta no portal"}<input name="senha" type="password" required maxlength="512" autocomplete="${agora?"off":"current-password"}"></label><button type="submit" class="primary" disabled>Confirmar assinatura deste EPI</button></div></form>`;
+          const form=host.firstElementChild,ink=traco(form.querySelector("[data-traco]"));camera=cameraSelfie(form);
+          if(agora){form.scrollIntoView({block:"start"});form.querySelector("[data-camera-ligar]").click();}
+          form.querySelector("[data-epi=limpar]").onclick=()=>ink.limpar();
           form.onsubmit=async ev=>{ev.preventDefault();
             const selfie=camera.foto();
             if(!selfie){msg.textContent="Tire sua selfie antes de assinar.";return;}
@@ -123,8 +130,9 @@
           host.firstChild.onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;await salvar(action,{justificativa:form.elements.motivo.value,versao:r.versao,...(action==="baixa"?{data:toISO(form.elements.data.value)}:{})},ev.submitter);};
         }else if(action==="enviar"||action==="reenviar"){await salvar(action,{},e.target);}
       };
+      if(opts.presencial&&d.open)area.querySelector('[data-epi="presencial"]')?.click();
       async function salvar(action,body,b){
-        b.disabled=true;try{await api(base+"/registros/"+id+"/"+action,body);d.close();await refresh();}catch(err){note(msg,err);}finally{b.disabled=false;}
+        b.disabled=true;try{await api(base+"/registros/"+id+"/"+(action==="presencial"?"assinatura-presencial/confirmar":action),body);d.close();await refresh();}catch(err){note(msg,err);}finally{b.disabled=false;}
       }
     }catch(err){note(area,err);}
   }
@@ -165,7 +173,7 @@
   }
   function entrega(data,area,refresh){
     const valid=data.catalogo.filter(p=>Number(p.ativo));
-    area.innerHTML=`<form class="epi-box"><h3>Nova entrega de EPI</h3><div class="epi-grid"><label>Colaborador<select name="usuario" required>${select([["","Selecione"],...data.pessoas.filter(p=>Number(p.ativo)).map(p=>[p.id,p.nome])])}</select></label><label>Data e hora da entrega (Brasília)<input name="entrega" required type="datetime-local" value="${nowInput()}"></label><label>Local<input name="local" maxlength="200"></label></div><div data-itens class="epi-box"></div><div class="epi-tools">${btn("adicionar","Adicionar EPI")}</div><label>Observações<textarea maxlength="1500" name="observacoes"></textarea></label><p class="epi-note">Cada item gera uma solicitação individual. A entrega pode ocorrer antes da assinatura.</p><div class="epi-tools"><button type="submit" value="envio" class="primary">Registrar e enviar ao Meu RH</button><button type="submit" value="rascunho">Salvar rascunho</button></div><p role="status"></p></form>`;
+    area.innerHTML=`<form class="epi-box"><h3>Nova entrega de EPI</h3><div class="epi-grid"><label>Colaborador<select name="usuario" required>${select([["","Selecione"],...data.pessoas.filter(p=>Number(p.ativo)).map(p=>[p.id,p.nome])])}</select></label><label>Data e hora da entrega (Brasília)<input name="entrega" required type="datetime-local" value="${nowInput()}"></label><label>Local<input name="local" maxlength="200"></label></div><div data-itens class="epi-box"></div><div class="epi-tools">${btn("adicionar","Adicionar EPI")}</div><label>Observações<textarea maxlength="1500" name="observacoes"></textarea></label><p class="epi-note">Cada item gera uma solicitação individual. A entrega pode ocorrer antes da assinatura.</p><div class="epi-tools"><button type="submit" value="envio" class="primary">Registrar e enviar ao Meu RH</button><button type="submit" value="presencial">Registrar e assinar agora</button><button type="submit" value="rascunho">Salvar rascunho</button></div><p role="status"></p></form>`;
     const f=area.querySelector("form"),items=f.querySelector("[data-itens]"),chave=crypto.randomUUID();
     const origens=()=>data.registros.filter(r=>String(r.usuario_id)===f.elements.usuario.value&&["pendente","assinado","contestado"].includes(r.estado)).map(r=>[r.id,"#"+r.id+" · "+r.item.nome+" · "+local(r.entrega)]);
     function add(){
@@ -179,7 +187,14 @@
       const itens=[...items.children].map(row=>({produto:Number(row.querySelector("[data-prod]").value),quantidade:Number(row.querySelector("[data-qty]").value),motivo:row.querySelector("[data-mot]").value,anterior:row.querySelector("[data-orig]").value||null}));
       if(!itens.length){msg.textContent="Adicione pelo menos um equipamento.";return;}
       const buttons=[...f.querySelectorAll("[type=submit]")];buttons.forEach(v=>v.disabled=true);
-      try{const draft=b.value==="rascunho";const r=await api(staff+"/entregas",{...Object.fromEntries(new FormData(f)),entrega:toISO(f.elements.entrega.value),chave,itens,rascunho:draft});await refresh("fichas",draft?"Rascunho salvo.":r.ids.length+" registro(s) enviado(s) ao Meu RH.");}catch(err){note(msg,err);}finally{buttons.forEach(v=>v.disabled=false);}
+      try{const draft=b.value==="rascunho";const r=await api(staff+"/entregas",{...Object.fromEntries(new FormData(f)),entrega:toISO(f.elements.entrega.value),chave,itens,rascunho:draft});await refresh("fichas",draft?"Rascunho salvo.":r.ids.length+" registro(s) enviado(s) ao Meu RH.");
+        if(b.value==="presencial"){
+          const coletar=pos=>registro(r.ids[pos],staff,async()=>{
+            await refresh("fichas","Assinatura registrada para o EPI "+(pos+1)+" de "+r.ids.length+".");
+            if(pos+1<r.ids.length)await coletar(pos+1);
+          },{lancar:true,presencial:true,ordem:(pos+1)+" de "+r.ids.length});
+          await coletar(0);
+        }}catch(err){note(msg,err);}finally{buttons.forEach(v=>v.disabled=false);}
     };
   }
   async function gestao(tab){
@@ -216,5 +231,5 @@
     }
     await render(tab);
   }
-  window.fichasEpi={gestao,pessoal,abrirPessoal(){const {area}=dialog("Minha ficha de EPI");pessoal(area,{base:"/colaborador/api/sst/minha-ficha",docBase:"/colaborador/api/sst/meus-documentos"});}};
+  window.fichasEpi={gestao,pessoal,abrirRegistro(id,epi,atualizar){return registro(id,epi.gestao?staff:"/colaborador/api/sst/minha-ficha",atualizar,{lancar:epi.lancar});},abrirPessoal(){const {area}=dialog("Minha ficha de EPI");pessoal(area,{base:"/colaborador/api/sst/minha-ficha",docBase:"/colaborador/api/sst/meus-documentos"});}};
 })();

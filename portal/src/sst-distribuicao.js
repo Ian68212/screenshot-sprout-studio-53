@@ -1,0 +1,95 @@
+import {Router} from "express";
+import {q,transaction,auditar} from "./db.js";
+import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
+import {iniciarEpi} from "./epi/schema.js";
+
+const router=Router();
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(err=>err instanceof Falha?res.status(err.status).json({erro:err.message}):next(err));
+class Falha extends Error {constructor(status,msg){super(msg);this.status=status;}}
+const idValido=n=>Number.isSafeInteger(n)&&n>0;
+export const pastaColaboradores="Documentos para colaboradores";
+let inicializacao;
+function iniciar(){
+  return inicializacao??=(async()=>{
+    await q(`CREATE TABLE IF NOT EXISTS sst_publicos (id INT AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(100) NOT NULL UNIQUE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await q(`CREATE TABLE IF NOT EXISTS sst_publico_cargos (publico_id INT NOT NULL,cargo_id INT NOT NULL,
+      PRIMARY KEY(publico_id,cargo_id), FOREIGN KEY(publico_id) REFERENCES sst_publicos(id) ON DELETE CASCADE) ENGINE=InnoDB`);
+    await q(`CREATE TABLE IF NOT EXISTS sst_envios_documentos (documento_id BIGINT NOT NULL,usuario_id BIGINT NOT NULL,
+      solicitado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, autor_id BIGINT NOT NULL, publico VARCHAR(120) NOT NULL,
+      PRIMARY KEY(documento_id,usuario_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  })().catch(e=>{inicializacao=null;throw e;});
+}
+router.use(wrap(async(_req,_res,next)=>{await iniciar();next();}));
+router.get("/pendentes",wrap(async(req,res)=>{
+  await iniciarEpi();
+  const u=req.usuario,docs=gestorSstAnterior(u),a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
+  const [documentos,entregas]=await Promise.all([
+    q(`SELECT 'documento' tipo,d.id,d.titulo,a.usuario_id,COALESCE(u.nome,CONCAT('Colaborador #',a.usuario_id)) colaborador,
+      c.nome funcao,m.solicitado_em FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id
+      LEFT JOIN usuarios u ON u.id=a.usuario_id LEFT JOIN cargos c ON c.id=u.cargo_id
+      LEFT JOIN sst_envios_documentos m ON m.documento_id=d.id AND m.usuario_id=a.usuario_id
+      WHERE d.arquivado_em IS NULL AND a.assinado_em IS NULL`+(docs?"":" AND a.usuario_id=?"),docs?[]:[u.id]),
+    q(`SELECT 'epi' tipo,r.id,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.item.nome')) titulo,r.usuario_id,
+      JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.pessoa.nome')) colaborador,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.pessoa.funcao')) funcao,
+      (SELECT MAX(e.instante) FROM sst_epi_eventos e WHERE e.registro_id=r.id AND e.evento IN ('envio','reenvio')) solicitado_em
+      FROM sst_epi_registros r WHERE r.estado='pendente'`+(epis?"":" AND r.usuario_id=?"),epis?[]:[u.id])
+  ]);
+  res.json([...documentos,...entregas].sort((x,y)=>x.colaborador.localeCompare(y.colaborador,"pt-BR")||x.titulo.localeCompare(y.titulo,"pt-BR")));
+}));
+router.use((req,res,next)=>gestorSstAnterior(req.usuario)?next():res.sendStatus(403));
+router.get("/publicos",wrap(async(req,res)=>{
+  const [pessoas,cargos,grupos,associacoes,acoes]=await Promise.all([
+    q("SELECT id,nome,email,cargo_id FROM usuarios WHERE ativo=1 ORDER BY nome,id"),
+    q("SELECT id,nome FROM cargos ORDER BY nome"),q("SELECT id,nome FROM sst_publicos ORDER BY nome"),
+    q("SELECT publico_id,cargo_id FROM sst_publico_cargos ORDER BY cargo_id"),moduleActions(req.usuario,"seguranca")
+  ]);
+  res.json({pessoas,cargos,grupos:grupos.map(g=>({...g,cargos:associacoes.filter(v=>v.publico_id===g.id).map(v=>v.cargo_id)})),criar:acoes.criar,editar:acoes.editar});
+}));
+async function gravarGrupo(req,res){
+  const nome=typeof req.body?.nome==="string"?req.body.nome.trim():"", lista=req.body?.cargos;
+  if(!nome||nome.length>100||!Array.isArray(lista)||!lista.length||lista.length>250||!lista.every(idValido))throw new Falha(400,"Informe um nome e selecione as funções da categoria.");
+  const cargos=[...new Set(lista)], editar=req.params.id!==undefined;
+  const id=await transaction(async run=>{
+    const encontrados=await run("SELECT id FROM cargos WHERE id IN ("+cargos.map(()=>"?").join(",")+")",cargos);
+    if(encontrados.length!==cargos.length)throw new Falha(409,"Uma das funções selecionadas não está mais disponível.");
+    let gid;
+    if(editar){
+      gid=Number(req.params.id);
+      if(!idValido(gid)||!(await run("SELECT id FROM sst_publicos WHERE id=? FOR UPDATE",[gid])).length)throw new Falha(404,"Categoria não encontrada.");
+      await run("UPDATE sst_publicos SET nome=? WHERE id=?",[nome,gid]);await run("DELETE FROM sst_publico_cargos WHERE publico_id=?",[gid]);
+    }else gid=(await run("INSERT INTO sst_publicos(nome) VALUES(?)",[nome])).insertId;
+    await run("INSERT INTO sst_publico_cargos(publico_id,cargo_id) VALUES "+cargos.map(()=>"(?,?)").join(","),cargos.flatMap(c=>[gid,c]));
+    await auditar(req.usuario.id,"sst_categoria_colaboradores",gid+" · "+nome,req.ip,run);
+    return gid;
+  }).catch(e=>{if(e.code==="ER_DUP_ENTRY")throw new Falha(409,"Já existe uma categoria com esse nome.");throw e;});
+  res.status(editar?200:201).json({id});
+}
+router.post("/publicos",requireAction("seguranca","criar"),wrap(gravarGrupo));
+router.post("/publicos/:id",requireAction("seguranca","editar"),wrap(gravarGrupo));
+router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
+  const doc=Number(req.params.id),{tipo,alvo}=req.body||{};
+  if(!idValido(doc)||!["pessoa","todos","categoria"].includes(tipo)||(tipo!=="todos"&&!idValido(alvo)))throw new Falha(400,"Selecione o documento e o público.");
+  const resultado=await transaction(async run=>{
+    const [d]=await run("SELECT id FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[doc]);
+    if(!d)throw new Falha(404,"Documento indisponível.");
+    let filtro="",publico="Todos os colaboradores",args=[doc];
+    if(tipo==="pessoa"){filtro=" AND u.id=?";args.push(alvo);publico="Individual";}
+    if(tipo==="categoria"){
+      const [g]=await run("SELECT nome FROM sst_publicos WHERE id=? FOR UPDATE",[alvo]);
+      if(!g)throw new Falha(404,"Categoria não encontrada.");
+      filtro=" AND EXISTS(SELECT 1 FROM sst_publico_cargos c WHERE c.cargo_id=u.cargo_id AND c.publico_id=?)";args.push(alvo);publico="Categoria · "+g.nome;
+    }
+    const pessoas=await run("SELECT u.id,a.usuario_id vinculado FROM usuarios u LEFT JOIN sst_assinaturas a ON a.documento_id=? AND a.usuario_id=u.id WHERE u.ativo=1"+filtro+" ORDER BY u.id",args);
+    if(!pessoas.length)throw new Falha(400,"Não há colaboradores ativos nesse público.");
+    const novos=pessoas.filter(p=>p.vinculado==null);
+    for(let i=0;i<novos.length;i+=250){
+      const lote=novos.slice(i,i+250);
+      await run("INSERT INTO sst_assinaturas(documento_id,usuario_id) VALUES "+lote.map(()=>"(?,?)").join(",")+" ON DUPLICATE KEY UPDATE documento_id=VALUES(documento_id)",lote.flatMap(p=>[doc,p.id]));
+      await run("INSERT INTO sst_envios_documentos(documento_id,usuario_id,autor_id,publico) VALUES "+lote.map(()=>"(?,?,?,?)").join(",")+" ON DUPLICATE KEY UPDATE documento_id=VALUES(documento_id)",lote.flatMap(p=>[doc,p.id,req.usuario.id,publico]));
+    }
+    if(novos.length)await auditar(req.usuario.id,"sst_envio_documento",doc+" · "+publico+" · "+novos.length+" destinatário(s)",req.ip,run);
+    return {enviados:novos.length,existentes:pessoas.length-novos.length};
+  });
+  res.json(resultado);
+}));
+export default router;

@@ -48,7 +48,7 @@
       </span><span>${escape(nome)}</span></span>`;
   }
 
-  let counts = { minhas: 0, minhas_revisao: "0", equipe: 0, equipe_exclusoes: 0, documentos: 0, pendentes: 0 };
+  let counts = { seguranca: 0, minhas: 0, minhas_revisao: "0", equipe: 0, equipe_exclusoes: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
   let atualizarPainelAberto;
 
@@ -71,11 +71,11 @@
     try {
       const anteriores = counts;
       const notificacoes = await api("/notificacoes");
-      counts = { ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
-      const total = counts.minhas + counts.pendentes + counts.documentos;
+      counts = { seguranca: 0, ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
+      const total = counts.minhas + counts.pendentes + counts.documentos + counts.seguranca;
       atualizarPainelAberto?.(anteriores);
       window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
-      atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos);
+      atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos + counts.seguranca);
       atualizarSinoMenu("rh.gerenciar", "Painel do RH", counts.pendentes);
     } catch {
       // A sessão pode ter terminado ou o módulo pode estar desabilitado.
@@ -117,6 +117,7 @@
   };
   window.addEventListener("rp-open-rh", () => {
     if (counts.pendentes) abrirAtalho("rh.gerenciar", "pendentes");
+    else if(counts.seguranca) abrirAtalho("rh","seguranca");
     else abrirAtalho("rh", counts.documentos && !counts.minhas ? "documentos" : "minhas");
   });
   setInterval(() => { if (!document.hidden) verificarAvisos(); }, 30000);
@@ -185,7 +186,7 @@
         botao.textContent=total?"Segurança do Trabalho ("+total+")":"Segurança do Trabalho";
       }catch{}
     };
-    root.addEventListener("epi-pendencias",atualizarPendenciasSst);
+    root.addEventListener("epi-pendencias",()=>{atualizarPendenciasSst();verificarAvisos();});
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
@@ -1144,6 +1145,10 @@
       if (!ativo()) return;
       const sino = root.querySelector(".rh-bell strong");
       if (sino) sino.textContent = contagem(counts.pendentes);
+      if(counts.seguranca !== anteriores.seguranca){
+        atualizarPendenciasSst();
+        if(view === "seguranca") carregarLista();
+      }
       const minhasAtualizadas = counts.minhas_revisao !== anteriores.minhas_revisao || counts.minhas > anteriores.minhas;
       const houveExclusaoNaEquipe = counts.equipe_exclusoes !== anteriores.equipe_exclusoes;
       if (view === "equipe" && (houveExclusaoNaEquipe || counts.pendentes !== anteriores.pendentes || counts.equipe > anteriores.equipe) ||

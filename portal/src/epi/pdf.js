@@ -64,7 +64,7 @@ export async function comprovantePDF(ficha, id, prova, publicDir, selfie) {
   bloco("ENTREGA E OBSERVAÇÕES",[local(ficha.entrega)+" (Brasília)   |   "+item.motivo,"Responsável: "+ficha.responsavel.nome,
     [item.fabricante,item.modelo,item.categoria,item.unidade].filter(Boolean).join(" · "),ficha.local&&"Local: "+ficha.local,
     item.anterior&&"Registro de origem: "+item.anterior, ficha.observacoes].filter(Boolean).join("\n"));
-  bloco("ASSINATURA ELETRÔNICA",prova.nome+"   |   Conta "+prova.usuario+"   |   "+local(prova.instante)+" (Brasília)\nAutenticação individual: "+prova.metodo+"\nSHA-256 da ficha: "+prova.versao+"\nIdentificador da evidência: "+prova.evidencia);
+  bloco("ASSINATURA ELETRÔNICA",prova.nome+"   |   Conta "+prova.usuario+"   |   "+local(prova.instante)+" (Brasília)"+(prova.coletor?"\nColeta presencial por "+prova.coletor.nome+" (conta "+prova.coletor.id+")":"")+"\nAutenticação individual: "+prova.metodo+"\nSHA-256 da ficha: "+prova.versao+"\nIdentificador da evidência: "+prova.evidencia);
   if(selfie){
     const foto=await doc.embedJpg(selfie);
     const tamanho=foto.scaleToFit(150,100);

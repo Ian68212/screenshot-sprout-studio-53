@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
+import distribuicao,{pastaColaboradores} from "./sst-distribuicao.js";
 import {iniciarEpi} from "./epi/schema.js";
 import express from "express";
 import crypto from "node:crypto";
@@ -36,6 +37,7 @@ const cols=await q("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TAB
 if(!cols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN provas MEDIUMBLOB NULL");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}
 })().catch(e=>{schema=null;throw e;});}
 router.use(exigir("painel"),wrap(async(req,res,next)=>{await init();res.set("Cache-Control","private, no-store");next();}));
+router.use("/distribuicao",distribuicao);
 router.get("/epi/resumo",wrap(async(req,res)=>{
   await iniciarEpi();
   const a=await moduleActions(req.usuario,"seguranca"),gestao=a.fichas||a.entregas;
@@ -154,7 +156,7 @@ router.post("/upload",requireAction("seguranca","criar"),(req,res,next)=>{if(!ma
 const titulo=String(req.body.titulo||"").trim(),categoria=String(req.body.categoria||"").trim();
 if(!req.file||!titulo||titulo.length>200||!categoria||categoria.length>80)return res.status(400).json({erro:"Informe arquivo, título e categoria"});
 const name=path.basename(req.file.originalname).slice(0,200),hash=crypto.createHash("sha256").update(req.file.buffer).digest("hex");
-const id=await uploadDriveFile({category:"Segurança do Trabalho",name,mime:"application/octet-stream",buffer:req.file.buffer});
+const id=await uploadDriveFile({category:categoria===pastaColaboradores?pastaColaboradores:"Segurança do Trabalho",name,mime:"application/octet-stream",buffer:req.file.buffer});
 try{const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,JSON.stringify({tipo:"sst-anexo-v1",id,name,hash}),req.usuario.id]);res.status(201).json({id:result.insertId});}catch(e){await deleteDriveFile(id).catch(()=>{});throw e;}
 }));
 const arquivoSst=wrap(async(req,res)=>{
@@ -196,7 +198,7 @@ res.json({titulo:r.titulo,categoria:r.categoria,nome:provas?.nome||r.nome,assina
 });
 router.get("/:id/comprovante/:usuario",comprovanteSst);
 documentosPessoais.get("/:id/comprovante/:usuario",comprovanteSst);
-const protectedFolders=["Todos","Certificados e CAs","Fiscalização","Para assinatura","Em elaboração","Documentos assinados","Treinamentos","Fichas de EPI","PGR, PCMSO e laudos","PGR","PCMSO","Laudos","EPI","Entrega de EPI","Retirada de EPI","DDS"];
+const protectedFolders=["Todos",pastaColaboradores,"Certificados e CAs","Fiscalização","Para assinatura","Em elaboração","Documentos assinados","Treinamentos","Fichas de EPI","PGR, PCMSO e laudos","PGR","PCMSO","Laudos","EPI","Entrega de EPI","Retirada de EPI","DDS"];
 const reservedFolder=n=>protectedFolders.some(x=>x.localeCompare(n,"pt-BR",{sensitivity:"base"})===0);
 router.get("/pastas/config",wrap(async(req,res)=>{res.json(await q("SELECT chave,rotulo,oculto FROM sst_pasta_config"));}));
 router.post("/pastas/config",requireAction("seguranca","editar"),wrap(async(req,res)=>{

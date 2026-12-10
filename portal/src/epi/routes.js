@@ -8,6 +8,7 @@ import {exigir} from "../auth.js";
 import {validarSenhaHostinger} from "../hostinger-auth.js";
 import {moduleActions} from "../module-actions.js";
 import {q, transaction} from "../db.js";
+import {contarPendenciasSst} from "./pendencias.js";
 import {iniciarEpi} from "./schema.js";
 import {motivos, situacoes, termo, validarTraco} from "./modelo.js";
 import {comprovantePDF,fichaCompleta} from "./pdf.js";
@@ -81,11 +82,7 @@ async function fichaPessoa(uid,privado){
   return {pessoa:titular,registros,documentos,termo,motivos,situacoes};
 }
 pessoal.get("/pendencias",rota(async(req,res)=>{
-  const [itens]=await q("SELECT COUNT(*) n FROM sst_epi_registros WHERE usuario_id=? AND estado='pendente'",[req.usuario.id]);
-  let documentos=0;
-  try{const [r]=await q("SELECT COUNT(*) n FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id WHERE a.usuario_id=? AND a.assinado_em IS NULL AND d.arquivado_em IS NULL",[req.usuario.id]);documentos=Number(r.n);}
-  catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
-  res.json({total:Number(itens.n)+documentos});
+  res.json({total:await contarPendenciasSst(req.usuario.id)});
 }));
 pessoal.get("/",rota(async(req,res)=>res.json(await fichaPessoa(req.usuario.id,true))));
 gestao.get("/pessoas/:id",rota(async(req,res)=>res.json(await fichaPessoa(id(req.params.id),false))));
@@ -229,15 +226,16 @@ async function prepararSelfie(arquivo){
     return await imagem.rotate().resize({width:800,height:800,fit:"inside",withoutEnlargement:true}).jpeg({quality:85}).toBuffer();
   }catch{recusar(400,"Selfie inválida. Tire a foto novamente.");}
 }
-pessoal.post("/registros/:id/assinar",limite,receberSelfie,rota(async(req,res)=>{
+function assinar(presencial){return rota(async(req,res)=>{
   if(!req.file)recusar(400,"Tire sua selfie antes de confirmar a assinatura.");
   let dados;
   try{dados=JSON.parse(req.body.assinatura);}catch{recusar(400,"Dados da assinatura inválidos.");}
-  const {senha,tracos,versao,aceito}=dados||{},rid=id(req.params.id),uid=req.usuario.id;
+  const {senha,tracos,versao,aceito}=dados||{},rid=id(req.params.id);
   if(aceito!==true||!validarTraco(tracos)||typeof senha!=="string"||!senha||senha.length>512)recusar(400,"Confirme o termo, desenhe sua assinatura e informe sua senha.");
-  const [r]=await q("SELECT id,estado,ficha,versao FROM sst_epi_registros WHERE id=? AND usuario_id=?",[rid,uid]);
+  const [r]=await q("SELECT id,usuario_id,estado,ficha,versao FROM sst_epi_registros WHERE id=?"+(presencial?"":" AND usuario_id=?"),presencial?[rid]:[rid,req.usuario.id]);
   if(!r)recusar(404,"Registro não encontrado.");
   if(r.estado!=="pendente"||r.versao!==versao||hash(r.ficha)!==versao)recusar(409,"A ficha foi atualizada. Confira o registro novamente.");
+  const uid=r.usuario_id;
   const selfie=await prepararSelfie(req.file.buffer);
   const [u]=await q("SELECT id,nome,email,senha_hash,auth_revision,ativo,senha_provisoria,bloqueado_ate FROM usuarios WHERE id=?",[uid]);
   if(!u?.ativo||(!u.email&&u.senha_provisoria)||new Date(u.bloqueado_ate)>new Date())recusar(403,"Conta indisponível para assinatura.");
@@ -246,6 +244,7 @@ pessoal.post("/registros/:id/assinar",limite,receberSelfie,rota(async(req,res)=>
   catch{recusar(503,"Não foi possível validar a senha agora.");}
   if(!ok)recusar(401,"Senha incorreta.");
   const prova={registro:rid,versao,usuario:u.id,nome:u.nome,instante:agora(),metodo:u.email?"Senha corporativa":"Senha do portal",ip:req.ip||"",agente:String(req.get("user-agent")||"").slice(0,500),tracos,selfie:{tipo:"image/jpeg",sha256:hash(selfie)}};
+  if(presencial){prova.modalidade="presencial";prova.coletor={id:req.usuario.id,nome:req.usuario.nome};}
   prova.evidencia=hash(JSON.stringify(prova));
   const pdf=await comprovantePDF(parse(r.ficha),rid,prova,req.app.locals.portalPublicDir,selfie);
   await transaction(async run=>{
@@ -254,6 +253,8 @@ pessoal.post("/registros/:id/assinar",limite,receberSelfie,rota(async(req,res)=>
     const result=await run("UPDATE sst_epi_registros SET estado='assinado',prova=?,pdf=?,pdf_hash=? WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=?",[JSON.stringify(prova),pdf,hash(pdf),rid,uid,versao]);
     if(!result.affectedRows)recusar(409,"A solicitação já foi atualizada.");
     await run("INSERT INTO sst_epi_selfies(registro_id,imagem) VALUES(?,?)",[rid,selfie]);
-    await evento(run,rid,"assinatura",req.usuario,prova.evidencia);
+    await evento(run,rid,"assinatura",u,prova.evidencia);
   });res.json({ok:true,evidencia:prova.evidencia});
-}));
+});}
+pessoal.post("/registros/:id/assinar",limite,receberSelfie,assinar(false));
+gestao.post("/registros/:id/assinatura-presencial/confirmar",permitir("lancar"),limite,receberSelfie,assinar(true));

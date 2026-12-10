@@ -39,3 +39,6 @@ dialog.epi-dialog{padding:0;border:1px solid #c7d4df;border-radius:14px;width:mi
 .epi-app .epi-selfie{display:grid;gap:9px;padding:12px;border:1px solid #c7d6e1;border-radius:7px;background:#f4f8fb}
 .epi-app .epi-selfie video,.epi-app .epi-selfie canvas,.epi-app img.epi-selfie-arquivada{display:block;width:auto;max-width:100%;height:auto;max-height:240px;border-radius:6px;object-fit:contain}
 .epi-app .epi-selfie canvas{border:0;touch-action:auto}
+
+.epi-app .epi-passos{display:grid;gap:10px}
+.sst-kpis article.sst-pendentes{position:relative}.sst-kpis .sst-pendentes button{position:absolute;inset:0;border:0;background:transparent;border-radius:inherit;cursor:pointer;width:100%;height:100%}.sst-pendentes button:focus-visible{outline:3px solid #a82a4c;outline-offset:2px}.sst-pendentes:hover{box-shadow:0 0 0 1px #b65370}

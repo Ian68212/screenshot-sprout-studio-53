@@ -1,0 +1,112 @@
+(()=>{
+  "use strict";
+  const api="/colaborador/api/sst", nomePasta="Documentos para colaboradores";
+  const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const normal=x=>String(x??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const op=(id,nome)=>'<option value="'+esc(id)+'">'+esc(nome)+'</option>';
+  async function request(path,body){
+    const multipart=body instanceof FormData,headers={"X-Portal":"1"};
+    if(body&&!multipart)headers["Content-Type"]="application/json";
+    const r=await fetch(api+path,{cache:"no-store",credentials:"same-origin",headers,...(body?{method:"POST",body:multipart?body:JSON.stringify(body)}:{})});
+    if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Não foi possível concluir a operação ("+r.status+").");
+    return r.json();
+  }
+  function modal(nome){
+    const d=document.createElement("dialog");d.className="epi-dialog epi-app";d.setAttribute("aria-label",nome);
+    d.innerHTML='<header class="epi-head"><h2>'+esc(nome)+'</h2><button type="button" data-close>Fechar</button></header><div class="epi-body"><p role="status">Carregando…</p></div>';
+    document.body.append(d);d.querySelector("[data-close]").onclick=()=>d.close();d.addEventListener("close",()=>d.remove(),{once:true});d.showModal();return d;
+  }
+  async function pendentes({epi,atualizar}){
+    const d=modal("Assinaturas pendentes"),body=d.querySelector(".epi-body");
+    body.innerHTML='<div class="epi-grid"><label>Pesquisar colaborador, função ou item<input type="search"></label><label>Tipo<select><option value="">Todos</option><option value="documento">Documento</option><option value="epi">EPI</option></select></label></div><p role="status">Carregando…</p><div class="epi-scroll"></div>';
+    const status=body.querySelector("[role=status]"),lista=body.querySelector(".epi-scroll"),busca=body.querySelector("input"),tipo=body.querySelector("select");
+    let rows=[];
+    function mostrar(){
+      const filtradas=rows.filter(r=>(!tipo.value||tipo.value===r.tipo)&&normal([r.colaborador,r.titulo,r.funcao].join(" ")).includes(normal(busca.value)));
+      status.textContent=filtradas.length+" de "+rows.length+" assinatura(s) pendente(s).";
+      lista.innerHTML=filtradas.length?'<table><thead><tr><th>Colaborador</th><th>Função</th><th>Tipo</th><th>Assinatura solicitada</th><th>Data da solicitação</th></tr></thead><tbody>'+filtradas.map(r=>'<tr><td>'+esc(r.colaborador)+'</td><td>'+esc(r.funcao||"—")+'</td><td>'+(r.tipo==="epi"?"EPI":"Documento")+'</td><td>'+(r.tipo==="epi"?'<button data-registro="'+esc(r.id)+'">'+esc(r.titulo)+'</button>':esc(r.titulo))+'</td><td>'+esc(r.solicitado_em?new Date(r.solicitado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—")+'</td></tr>').join("")+'</tbody></table>':'<p>'+(rows.length?"Nenhuma pendência corresponde à pesquisa.":"Todas as solicitações estão em dia.")+'</p>';
+    }
+    async function carregar(){
+      try{rows=await request("/distribuicao/pendentes");atualizar(rows.length);mostrar();}catch(e){status.textContent=e.message;}
+    }
+    lista.onclick=ev=>{const b=ev.target.closest("[data-registro]");if(b)window.fichasEpi.abrirRegistro(b.dataset.registro,epi,carregar);};
+    busca.oninput=tipo.onchange=mostrar;await carregar();
+  }
+  function editarCategoria(dados,grupo,concluido){
+    const d=modal(grupo?"Editar categoria":"Criar categoria por função"),area=d.querySelector(".epi-body");
+    area.innerHTML='<form class="epi-box"><label>Nome da categoria<input name="nome" required maxlength="100"></label><fieldset><legend>Funções incluídas</legend><div class="epi-grid">'+dados.cargos.map(c=>'<label class="epi-check"><input type="checkbox" name="cargo" value="'+esc(c.id)+'" '+(grupo?.cargos.includes(c.id)?"checked":"")+'>'+esc(c.nome)+'</label>').join("")+'</div></fieldset><p role="status"></p><button class="primary">Salvar categoria</button></form>';
+    const f=area.querySelector("form");f.elements.nome.value=grupo?.nome||"";
+    f.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter,msg=f.querySelector("[role=status]");b.disabled=true;
+      try{const cargos=new FormData(f).getAll("cargo").map(Number);if(!cargos.length)throw Error("Selecione pelo menos uma função.");
+        const {id}=await request("/distribuicao/publicos"+(grupo?"/"+grupo.id:""),{nome:f.elements.nome.value,cargos});await concluido(id);d.close();
+      }catch(e){msg.textContent=e.message;}finally{b.disabled=false;}
+    };
+  }
+  async function pasta({geral=false,presencial,atualizar}={}){
+    const d=modal(geral?"Solicitar assinatura":nomePasta),area=d.querySelector(".epi-body");let alterado=false;
+    d.addEventListener("close",()=>{if(alterado)atualizar?.();},{once:true});
+    try{
+      let [dados,{documentos}]=await Promise.all([request("/distribuicao/publicos"),request("")]);
+      const docs=documentos.filter(v=>geral||v.categoria===nomePasta);
+      const inventario='<section class="epi-box" data-inventario><h3>Arquivos da pasta</h3><label>Pesquisar documento<input type="search"></label><div data-arquivos></div></section>';
+      area.innerHTML=(geral?"":inventario)+(geral?"":'<form class="epi-box" data-upload><h3>Anexar documento</h3><label>Arquivo (até 25 MB)<input name="arquivo" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt,.csv"></label><label>Nome do documento<input name="titulo" maxlength="200" required></label><button class="primary">Salvar na pasta</button><p role="status"></p></form>')+
+        '<form class="epi-box" data-envio><h3>Enviar ao Meu RH</h3><label>Documento<select name="doc" required></select></label><div data-original></div><div class="epi-grid"><label>Enviar para<select name="tipo"><option value="pessoa">Um colaborador</option><option value="todos">Todos os colaboradores</option><option value="categoria">Categoria de colaboradores</option></select></label><label data-destino><span></span><select name="alvo"></select></label></div><details data-publico><summary></summary><ul></ul></details><div class="epi-tools"><button type="button" data-nova>Criar categoria por função</button><button type="button" data-editar>Editar categoria</button></div><button class="primary" type="submit">Solicitar assinatura no Meu RH</button><p role="status" aria-live="polite"></p></form>'+
+        (geral&&presencial?'<div class="epi-tools"><button data-presencial>Assinatura presencial de documento</button></div>':'');
+      const f=area.querySelector("[data-envio]"),{doc,tipo,alvo}=f.elements,envio=f.querySelector("[type=submit]"),msg=f.querySelector("[role=status]"),u=area.querySelector("[data-upload]");
+      const invent=area.querySelector("[data-inventario]");
+      function arquivos(){
+        if(!invent)return;
+        const termo=normal(invent.querySelector("input").value);
+        const visiveis=docs.filter(v=>normal(v.titulo).includes(termo));
+        invent.querySelector("[data-arquivos]").innerHTML=visiveis.map(v=>'<div class="epi-row"><span><strong>'+esc(v.titulo)+'</strong><small> · Pendentes '+Number(v.pendentes||0)+' · Assinadas '+Number(v.assinados||0)+'</small></span><button type="button" data-escolher="'+esc(v.id)+'">Selecionar documento</button></div>').join("")||"<p>"+(docs.length?"Nenhum documento corresponde à pesquisa.":"A pasta ainda está vazia.")+"</p>";
+      }
+      if(invent){invent.querySelector("input").oninput=arquivos;invent.onclick=ev=>{
+        const b=ev.target.closest("[data-escolher]");if(b){doc.value=b.dataset.escolher;doc.onchange();tipo.focus();}
+      };}
+      const lista=()=>{arquivos();doc.innerHTML=op("",docs.length?"Selecione um documento":"Nenhum documento na pasta")+docs.map(v=>op(v.id,v.titulo)).join("");};
+      function original(){
+        const host=f.querySelector("[data-original]"),v=docs.find(x=>String(x.id)===doc.value);host.replaceChildren();if(!v)return;
+        let anexo;try{anexo=JSON.parse(v.corpo).tipo==="sst-anexo-v1";}catch{}
+        if(anexo){const a=document.createElement("a");a.className="epi-link";a.href=api+"/"+v.id+"/arquivo";a.target="_blank";a.rel="noopener";a.textContent="Abrir arquivo";host.append(a);}
+        else{const det=document.createElement("details");det.innerHTML="<summary>Ler documento</summary><pre></pre>";det.lastChild.textContent=v.corpo;host.append(det);}
+      }
+      function previa(){
+        const grupo=dados.grupos.find(g=>String(g.id)===alvo.value);
+        const pessoas=dados.pessoas.filter(p=>tipo.value==="todos"||(tipo.value==="pessoa"?String(p.id)===alvo.value:grupo?.cargos.includes(p.cargo_id)));
+        f.querySelector("[data-publico] summary").textContent=pessoas.length+" colaborador(es) ativo(s) selecionado(s)";
+        f.querySelector("ul").innerHTML=pessoas.map(p=>"<li>"+esc(p.nome)+"</li>").join("");
+        f.querySelector("[data-editar]").hidden=tipo.value!=="categoria"||!grupo||!dados.editar;
+        envio.disabled=!doc.value||!pessoas.length||!dados.criar;
+      }
+      function destinos(selecionado){
+        const cat=tipo.value==="categoria",dest=f.querySelector("[data-destino]");
+        dest.hidden=tipo.value==="todos";dest.querySelector("span").textContent=cat?"Categoria":"Colaborador";
+        alvo.innerHTML=op("","Selecione")+(cat?dados.grupos:dados.pessoas).map(p=>op(p.id,p.nome)).join("");
+        if(selecionado)alvo.value=String(selecionado);previa();
+      }
+      lista();destinos();f.querySelector("[data-nova]").hidden=!dados.criar;
+      doc.onchange=()=>{original();previa();msg.textContent="";};tipo.onchange=()=>{destinos();msg.textContent="";};alvo.onchange=()=>{previa();msg.textContent="";};
+      const salvo=async id=>{dados=await request("/distribuicao/publicos");tipo.value="categoria";destinos(id);msg.textContent="Categoria salva.";};
+      f.querySelector("[data-nova]").onclick=()=>editarCategoria(dados,null,salvo);
+      f.querySelector("[data-editar]").onclick=()=>editarCategoria(dados,dados.grupos.find(g=>String(g.id)===alvo.value),salvo);
+      f.onsubmit=async ev=>{ev.preventDefault();envio.disabled=true;const selecao={tipo:tipo.value,alvo:Number(alvo.value)};const titulo=doc.selectedOptions[0].textContent,selecionado=doc.value;
+        try{const r=await request("/distribuicao/documentos/"+doc.value+"/enviar",selecao);alterado=true;
+          const registro=docs.find(v=>String(v.id)===String(selecionado));if(registro)registro.pendentes=Number(registro.pendentes||0)+r.enviados;arquivos();
+          msg.textContent=titulo+" · "+r.enviados+" solicitação(ões) enviada(s) ao Meu RH. "+r.existentes+" já vinculada(s).";
+        }catch(e){msg.textContent=e.message;}finally{previa();}
+      };
+      if(u){
+        u.hidden=!dados.criar;
+        u.elements.arquivo.onchange=()=>{if(!u.elements.titulo.value.trim())u.elements.titulo.value=(u.elements.arquivo.files[0]?.name||"").replace(/\.[^.]+$/,"").slice(0,200);};
+        u.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter,m=u.querySelector("[role=status]"),body=new FormData(u);body.set("categoria",nomePasta);b.disabled=true;
+          try{if(body.get("arquivo").size>25*1024*1024)throw Error("Selecione um arquivo de até 25 MB.");
+            const {id}=await request("/upload",body);alterado=true;
+            docs.unshift({id,titulo:body.get("titulo"),corpo:JSON.stringify({tipo:"sst-anexo-v1"})});lista();doc.value=String(id);original();previa();u.reset();m.textContent="Documento anexado. Selecione quem deve assinar.";tipo.focus();
+          }catch(e){m.textContent=e.message;}finally{b.disabled=false;}
+        };
+      }
+      const btn=area.querySelector("[data-presencial]");if(btn)btn.onclick=()=>{d.close();presencial();};
+    }catch(e){area.textContent=e.message;}
+  }
+  window.sstDistribuicao={nomePasta,pendentes,pasta};
+})();
