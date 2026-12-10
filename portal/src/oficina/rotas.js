@@ -33,8 +33,15 @@ import {
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
 import { listarClientes, obterCliente, gravarCliente, arquivoCliente } from "./clientes.js";
-import { acessoExterno, novoAcesso, painelRecebimentos } from "./rede.js";
+import {
+  acessoExterno,
+  novoAcesso,
+  painelRecebimentos,
+  listarAcessos,
+  ordemDoAcesso,
+} from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino } from "./destino.js";
+import { tiposEquipamento, produtosEquipamento, produtoEquipamento } from "./catalogo.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
     .then(() => fn(req, res, next))
@@ -83,9 +90,15 @@ const readFile = (res, f) =>
     .send(f.arquivo);
 async function enviarLaudo(req, res, p, dir, baixar = req.query.baixar === "1") {
   if (req.query.foto != null) return readFile(res, await fotoPublica(q, p, req.query.foto));
-  const bytes = await pdfOS(q, p, dir, !baixar);
+  const inline = req.query.visualizar === "1";
+  const bytes = await pdfOS(q, p, dir, !baixar && !inline);
   res.set({ "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" });
   if (baixar) return res.attachment("OS-RX-" + String(p.os).padStart(6, "0") + ".pdf").send(bytes);
+  if (inline)
+    return res
+      .set("Content-Disposition", `inline; filename="OS-RX-${String(p.os).padStart(6, "0")}.pdf"`)
+      .type("pdf")
+      .send(bytes);
   return res.type("html").send(bytes);
 }
 export function rotasPublicas(dir) {
@@ -101,9 +114,35 @@ export function rotasPublicas(dir) {
   r.get(
     "/rede/painel",
     wrap(async (req, res) => {
-      const segredo = /^Bearer ([a-f0-9]{64})$/.exec(req.get("Authorization") || "");
+      const segredo = /^Bearer ((?:[1-9]\d{0,15}\.)?[a-f0-9]{64})$/.exec(
+        req.get("Authorization") || "",
+      );
       const acesso = await acessoExterno(q, segredo?.[1]);
       res.json(await painelRecebimentos(q, req.query, acesso));
+    }),
+  );
+  r.get(
+    "/rede/documentos/:acesso/:os/:chave",
+    wrap(async (req, res) => {
+      const { acesso, os, chave } = req.params;
+      const ordem = await ordemDoAcesso(q, acesso, os, chave);
+      const p = await relatorioParaImpressao(q, ordem, true);
+      p.url =
+        "https://rodrinoxpro.com.br/colaborador/api/acompanhamento-os/rede/documentos/" +
+        acesso +
+        "/" +
+        os +
+        "/" +
+        chave;
+      if (req.query.foto != null) return readFile(res, await fotoPublica(q, p, req.query.foto));
+      const pdf = await pdfOS(q, p, dir);
+      return res
+        .set(
+          "Content-Disposition",
+          `inline; filename="OS-RX-${String(ordem.id).padStart(6, "0")}.pdf"`,
+        )
+        .type("pdf")
+        .send(pdf);
     }),
   );
   r.get(
@@ -300,9 +339,15 @@ export function rotasOficina(dir) {
   get("/ordens/:id/pedido-destino", ["receber", "executar"], async (req) =>
     consultarPedidoDestino(q, await obter(q, req.params.id), req.query),
   );
-  get("/rede/acessos", ["configurar"], () =>
-    q(`SELECT a.id,a.nome,u.sigla,u.unidade FROM of_rede_acesso a
-    LEFT JOIN of_unidade u ON u.id=a.unidade WHERE a.revogado_em IS NULL ORDER BY a.id DESC`),
+  get("/rede/acessos", ["configurar"], () => listarAcessos(q));
+  get("/equipamentos/tipos", ["receber", "estoque-local"], (req) =>
+    tiposEquipamento(q, req.query.busca || ""),
+  );
+  get("/equipamentos/produtos", ["receber", "estoque-local"], (req) =>
+    produtosEquipamento(q, req.query.tipo || "", req.query.busca || ""),
+  );
+  get("/equipamentos/produtos/:id", ["receber", "estoque-local"], (req) =>
+    produtoEquipamento(q, req.params.id, true),
   );
   post("/rede/acessos", ["configurar"], (req) =>
     transaction((db) => novoAcesso(db, req.body, req.usuario)),

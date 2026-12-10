@@ -1,10 +1,69 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { falhar, hash, natural, prepararOficina, rotuloMaquina, texto } from "./base.js";
 
 export const canais = ["rede", "franquia", "direto"];
 
 export const usaRestaurante = (canal) => canal === "rede" || canal === "franquia";
 
+const assinatura = (acesso, finalidade) =>
+  createHmac("sha256", acesso.assinatura)
+    .update("oficina/rede/" + acesso.id + "/" + finalidade)
+    .digest("hex");
+const indisponivel = () => falhar(404, "Acesso indisponível.");
+function conferir(acesso, finalidade, chave) {
+  if (
+    !acesso ||
+    !/^[a-f0-9]{64}$/.test(chave || "") ||
+    !timingSafeEqual(Buffer.from(assinatura(acesso, finalidade), "hex"), Buffer.from(chave, "hex"))
+  )
+    indisponivel();
+}
+function caminhoPainel(acesso) {
+  return "/colaborador/oficina/rede.html#" + acesso.id + "." + assinatura(acesso, "painel");
+}
+export async function listarAcessos(db) {
+  const rows = await db(`SELECT a.id,a.nome,a.assinatura,u.sigla,u.unidade FROM of_rede_acesso a
+    LEFT JOIN of_unidade u ON u.id=a.unidade WHERE a.revogado_em IS NULL ORDER BY a.id DESC`);
+  return rows.map(({ assinatura: chave, ...a }) => ({
+    ...a,
+    caminho: caminhoPainel({ id: a.id, assinatura: chave }),
+  }));
+}
+export function caminhoDocumento(acesso, os) {
+  return (
+    "/colaborador/api/acompanhamento-os/rede/documentos/" +
+    acesso.id +
+    "/" +
+    os +
+    "/" +
+    assinatura(acesso, "documento/" + os)
+  );
+}
+const ordensRecebidas = ["o.excluida_em IS NULL", "o.entrada IS NOT NULL", "o.fase<>'Rascunho'"];
+const ordensDaRede = [
+  "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'",
+  "o.unidade_id IS NOT NULL",
+  "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.conferido'))='true'",
+];
+export async function ordemDoAcesso(db, acessoId, osId, chave) {
+  const os = natural(osId);
+  await prepararOficina();
+  const [row] = await db(
+    `SELECT a.id AS acesso,a.assinatura,o.id,o.maquina,o.dados,o.entrada,o.fase,o.atualizado_em
+    FROM of_rede_acesso a JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
+    WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensRecebidas, ...ordensDaRede].join(" AND ")}`,
+    [natural(acessoId), os],
+  );
+  conferir(row && { id: row.acesso, assinatura: row.assinatura }, "documento/" + os, chave);
+  return {
+    id: os,
+    dados: JSON.parse(row.dados),
+    entrada: JSON.parse(row.entrada),
+    fase: row.fase,
+    atualizado_em: row.atualizado_em,
+    plaqueta: rotuloMaquina(row.maquina),
+  };
+}
 export async function novoAcesso(db, b, usuario) {
   const nome = texto(b.nome, 100);
   if (!nome || !["rede", "unidade"].includes(b.escopo))
@@ -19,17 +78,21 @@ export async function novoAcesso(db, b, usuario) {
     hash(segredo),
     usuario.id,
   ]);
-  return { id: r.insertId, caminho: "/colaborador/oficina/rede.html#" + segredo };
+  return { id: r.insertId, caminho: caminhoPainel({ id: r.insertId, assinatura: hash(segredo) }) };
 }
 
 export async function acessoExterno(db, segredo) {
-  if (!/^[a-f0-9]{64}$/.test(segredo || "")) falhar(404, "Acesso indisponível.");
+  const formato = /^(?:([1-9]\d{0,15})\.)?([a-f0-9]{64})$/.exec(segredo || "");
+  if (!formato) indisponivel();
   await prepararOficina();
+  const [, id, chave] = formato;
   const [acesso] = await db(
-    "SELECT unidade FROM of_rede_acesso WHERE assinatura=? AND revogado_em IS NULL",
-    [hash(segredo)],
+    "SELECT id,unidade,assinatura FROM of_rede_acesso WHERE revogado_em IS NULL AND " +
+      (id ? "id=?" : "assinatura=?"),
+    [id ? natural(id) : hash(chave)],
   );
-  if (!acesso) falhar(404, "Acesso indisponível.");
+  if (id) conferir(acesso, "painel", chave);
+  else if (!acesso) indisponivel();
   return acesso;
 }
 
@@ -38,18 +101,14 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if (pagina > 100000) falhar(422, "Página inválida.");
   const canal = acesso ? "rede" : texto(filtros.canal, 20);
   const sigla = texto(filtros.sigla, 80);
-  const condicoes = ["o.excluida_em IS NULL", "o.entrada IS NOT NULL", "o.fase<>'Rascunho'"];
+  const condicoes = [...ordensRecebidas];
   const valores = [];
-  if (canal) {
+  if (canal && !acesso) {
     if (!canais.includes(canal)) falhar(422, "Tipo de atendimento inválido.");
     condicoes.push("JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))=?");
     valores.push(canal);
   }
-  if (acesso)
-    condicoes.push(
-      "o.unidade_id IS NOT NULL",
-      "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.conferido'))='true'",
-    );
+  if (acesso) condicoes.push(...ordensDaRede);
   if (acesso?.unidade) {
     condicoes.push("o.unidade_id=?");
     valores.push(acesso.unidade);
@@ -103,6 +162,9 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
       const mostrarDestino = destino && (!acesso?.unidade || acesso.unidade == destino.unidadeId);
       return {
         id: row.id,
+        documento: acesso
+          ? caminhoDocumento(acesso, row.id)
+          : "/colaborador/api/oficina/ordens/" + row.id + "/impressao?visualizar=1",
         plaqueta: rotuloMaquina(row.maquina),
         sigla: row.sigla,
         unidade: d.unidade || "",

@@ -1,3 +1,4 @@
+import { registrarTipo } from "./catalogo.js";
 import {
   camposEntrada,
   dia,
@@ -179,6 +180,8 @@ export async function abrir(db, b, u) {
       "unidade",
       "sigla",
       "tipo",
+      "tipoId",
+      "produto",
       "modelo",
       "serieFabricante",
       "acessorios",
@@ -276,6 +279,7 @@ export async function abrir(db, b, u) {
       const a = JSON.parse(ultima.dados);
       dados = {
         tipo: a.tipo || "",
+        ...(a.tipoId ? { tipoId: a.tipoId, produto: a.produto } : {}),
         modelo: a.modelo || "",
         serieFabricante: a.serieFabricante || "",
         ...dados,
@@ -298,6 +302,7 @@ export async function ficha(db, os, b) {
   const d = { ...os.dados };
   for (const k of camposEntrada)
     if (Object.hasOwn(b, k)) d[k] = texto(b[k], k === "sigla" ? 80 : 1200);
+  await registrarTipo(db, d, b);
   if (b.prioridade != null) {
     if (!["Normal", "Alta"].includes(b.prioridade)) falhar(422, "Prioridade inválida.");
     d.prioridade = b.prioridade;

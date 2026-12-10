@@ -93,15 +93,15 @@ export async function fotoPublica(db, p, id) {
   if (!foto) falhar(404, "Foto indisponível.");
   return foto;
 }
-export async function relatorioParaImpressao(db, os) {
+export async function relatorioParaImpressao(db, os, paraRede = false) {
   const [p] = await db(
     "SELECT os,dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL",
     [os.id],
   );
   if (p) return { ...JSON.parse(p.dados), os: os.id, url: urlPublicada(os.id, p.token) };
-  const fotos = await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [
-    os.id,
-  ]);
+  const fotos = paraRede
+    ? []
+    : await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [os.id]);
   return {
     os: os.id,
     cliente: os.dados.cliente,

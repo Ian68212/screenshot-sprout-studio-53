@@ -35,7 +35,18 @@ import {
   pdfOS,
   fotoPublica,
 } from "../src/oficina/relatorio.js";
-import { acessoExterno, novoAcesso, painelRecebimentos } from "../src/oficina/rede.js";
+import {
+  produtosEquipamento,
+  tiposEquipamento,
+  produtoEquipamento,
+} from "../src/oficina/catalogo.js";
+import {
+  acessoExterno,
+  novoAcesso,
+  painelRecebimentos,
+  listarAcessos,
+  ordemDoAcesso,
+} from "../src/oficina/rede.js";
 import {
   listarClientes,
   obterCliente,
@@ -533,6 +544,32 @@ test(
     assert.equal((await listarOrdens(q, {}, true)).total, listaAntes.total);
 
     await t.test(
+      "catálogo de equipamentos, produto e saldo sem movimentação de entrada",
+      async () => {
+        const [tipo] = await tiposEquipamento(q, "sorvete");
+        assert.equal(tipo.nome, "Máquina de sorvete");
+        const [produto] = await produtosEquipamento(q, tipo.nome, "Anel");
+        const antes = await produtoEquipamento(q, produto.id, true);
+        const eq = await create();
+        await mut(eq, "ficha", ficha, {
+          versao: 1,
+          tipo: "maquina de sorvete",
+          produtoId: produto.id,
+        });
+        const os = await obter(q, eq.id);
+        assert.equal(os.dados.tipoId, tipo.id);
+        assert.equal(os.dados.tipo, tipo.nome);
+        assert.equal(os.dados.produto.id, produto.id);
+        assert.equal((await produtosEquipamento(q, tipo.nome, ""))[0].id, produto.id);
+        assert.ok(antes.depositos.some((d) => d.nome === "Oficina"));
+        assert.deepEqual(await produtoEquipamento(q, produto.id, true), antes);
+        await mut(eq, "ficha", ficha, { versao: 2, tipo: "Equipamento de ensaio" });
+        const atual = await obter(q, eq.id);
+        assert.equal(atual.dados.produto, undefined);
+        assert.equal((await tiposEquipamento(q, "de ensaio"))[0].id, atual.dados.tipoId);
+      },
+    );
+    await t.test(
       "clientes migrados, CPF, seleção na OS e exclusão preservam o histórico",
       async () => {
         const registros = (await listarClientes(q, {})).registros;
@@ -674,6 +711,32 @@ test(
         assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
         await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
+        const interno = (await painelRecebimentos(q, { visao: "andamento" })).ordens.find(
+          (o) => o.id === redeOS.id,
+        );
+        assert.equal(
+          interno.documento,
+          "/colaborador/api/oficina/ordens/" + redeOS.id + "/impressao?visualizar=1",
+        );
+        const [existente] = (await listarAcessos(q)).filter((a) => a.id === gestor.id);
+        assert.equal(existente.caminho, gestor.caminho);
+        const doc = painel.ordens[0].documento.split("/").at(-1);
+        assert.equal((await ordemDoAcesso(q, gestor.id, redeOS.id, doc)).id, redeOS.id);
+        await assert.rejects(
+          ordemDoAcesso(q, gestor.id, redeOS.id, "f".repeat(64)),
+          /indisponível/,
+        );
+        await assert.rejects(acessoExterno(q, gestor.id + "." + doc), /indisponível/);
+        const antigo = "ab".repeat(32);
+        const legado = await q(
+          "INSERT INTO of_rede_acesso(nome,assinatura,autor) VALUES('Anterior',SHA2(?,256),1)",
+          [antigo],
+        );
+        const [linkAntigo] = (await listarAcessos(q)).filter((a) => a.id === legado.insertId);
+        assert.equal(
+          (await acessoExterno(q, antigo)).id,
+          (await acessoExterno(q, linkAntigo.caminho.split("#")[1])).id,
+        );
         assert.equal(Number(painel.resumo.hoje), 1);
         assert.equal(painel.ordens[0].pedido, "");
         assert.equal(painel.ordens[0].destino, "");
@@ -700,6 +763,7 @@ test(
           u,
         );
         const restrito = await acessoExterno(q, acesso.caminho.split("#")[1]);
+        await assert.rejects(ordemDoAcesso(q, acesso.id, redeOS.id, doc), /indisponível/);
         assert.equal(
           (await painelRecebimentos(q, { unidade: cad.id, canal: "direto" }, restrito)).ordens
             .length,
@@ -810,6 +874,7 @@ test(
         assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);
         await q("UPDATE of_rede_acesso SET revogado_em=NOW() WHERE id=?", [gestor.id]);
         await assert.rejects(acessoExterno(q, token), /indisponível/);
+        await assert.rejects(ordemDoAcesso(q, gestor.id, redeOS.id, doc), /indisponível/);
       },
     );
   },
