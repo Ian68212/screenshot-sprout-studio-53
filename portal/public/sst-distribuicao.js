@@ -16,6 +16,11 @@
     d.innerHTML='<header class="epi-head"><h2>'+esc(nome)+'</h2><button type="button" data-close>Fechar</button></header><div class="epi-body"><p role="status">Carregando…</p></div>';
     document.body.append(d);d.querySelector("[data-close]").onclick=()=>d.close();d.addEventListener("close",()=>d.remove(),{once:true});d.showModal();return d;
   }
+  function linksDocumento(r){
+    if(r.tipo!=="documento")return "";
+    const url=api+"/"+encodeURIComponent(r.id)+"/documento-colaborador?usuario="+encodeURIComponent(r.usuario_id);
+    return '<a class="epi-link" target="_blank" rel="noopener" href="'+url+'">Visualizar</a> <a class="epi-link" href="'+url+'&amp;baixar=1" download>Baixar</a>';
+  }
   async function pendentes({epi,atualizar}){
     const d=modal("Assinaturas pendentes"),body=d.querySelector(".epi-body");
     body.innerHTML='<div class="epi-grid"><label>Pesquisar colaborador, função ou item<input type="search"></label><label>Tipo<select><option value="">Todos</option><option value="documento">Documento</option><option value="epi">EPI</option></select></label></div><p role="status">Carregando…</p><div class="epi-scroll"></div>';
@@ -24,14 +29,14 @@
     function mostrar(){
       const filtradas=rows.filter(r=>(!tipo.value||tipo.value===r.tipo)&&normal([r.colaborador,r.titulo,r.funcao].join(" ")).includes(normal(busca.value)));
       status.textContent=filtradas.length+" de "+rows.length+" assinatura(s) pendente(s).";
-      lista.innerHTML=filtradas.length?'<table><thead><tr><th>Colaborador</th><th>Função</th><th>Tipo</th><th>Assinatura solicitada</th><th>Data da solicitação</th></tr></thead><tbody>'+filtradas.map(r=>'<tr><td>'+esc(r.colaborador)+'</td><td>'+esc(r.funcao||"—")+'</td><td>'+(r.tipo==="epi"?"EPI":"Documento")+'</td><td>'+(r.tipo==="epi"?'<button data-registro="'+esc(r.id)+'">'+esc(r.titulo)+'</button>':esc(r.titulo))+'</td><td>'+esc(r.solicitado_em?new Date(r.solicitado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—")+'</td>'+(podeExcluir?'<td><button data-excluir="'+esc(r.id)+'" data-tipo="'+esc(r.tipo)+'" data-usuario="'+esc(r.usuario_id)+'">Excluir</button></td>':'')+'</tr>').join("")+'</tbody></table>':'<p>'+(rows.length?"Nenhuma pendência corresponde à pesquisa.":"Todas as solicitações estão em dia.")+'</p>';
+      lista.innerHTML=filtradas.length?'<table><thead><tr><th>Colaborador</th><th>Função</th><th>Tipo</th><th>Assinatura solicitada</th><th>Data da solicitação</th><th>Documento</th>'+(podeExcluir?"<th>Ações</th>":"")+'</tr></thead><tbody>'+filtradas.map(r=>'<tr><td>'+esc(r.colaborador)+'</td><td>'+esc(r.funcao||"—")+'</td><td>'+(r.tipo==="epi"?"EPI":"Documento")+'</td><td>'+(r.tipo==="epi"?'<button data-registro="'+esc(r.id)+'">'+esc(r.titulo)+'</button>':esc(r.titulo))+'</td><td>'+esc(r.solicitado_em?new Date(r.solicitado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—")+'</td><td>'+linksDocumento(r)+'</td>'+(podeExcluir?'<td><button data-excluir="'+esc(r.id)+'" data-tipo="'+esc(r.tipo)+'" data-usuario="'+esc(r.usuario_id)+'">Excluir</button></td>':'')+'</tr>').join("")+'</tbody></table>':'<p>'+(rows.length?"Nenhuma pendência corresponde à pesquisa.":"Todas as solicitações estão em dia.")+'</p>';
     }
     async function carregar(){
       try{const dados=await request("/distribuicao/pendentes");rows=dados.items;podeExcluir=dados.podeExcluir===true;atualizar(rows.length);mostrar();}catch(e){status.textContent=e.message;}
     }
     lista.onclick=async ev=>{
       const x=ev.target.closest("[data-excluir]");
-      if(x){const r=rows.find(v=>String(v.id)===x.dataset.excluir&&v.tipo===x.dataset.tipo);if(!r||!confirm("Cancelar e excluir a solicitação de "+r.colaborador+" para "+r.titulo+"? A ação ficará registrada."))return;x.disabled=true;
+      if(x){const r=rows.find(v=>String(v.id)===x.dataset.excluir&&v.tipo===x.dataset.tipo&&String(v.usuario_id)===x.dataset.usuario);if(!r||!confirm("Cancelar e excluir a solicitação de "+r.colaborador+" para "+r.titulo+"? A ação ficará registrada."))return;x.disabled=true;
         try{await request(r.tipo==="epi"?"/fichas-epi/registros/"+r.id+"/excluir-pendente":"/distribuicao/solicitacoes/"+r.id+"/"+r.usuario_id+"/excluir",{justificativa:"Solicitação excluída pela Segurança do Trabalho"});await carregar();}
         catch(e){status.textContent=e.message;x.disabled=false;}return;}
       const b=ev.target.closest("[data-registro]");if(b)window.fichasEpi.abrirRegistro(b.dataset.registro,epi,carregar);
@@ -177,7 +182,7 @@
         const foto=String(r.foto_url||""),imagem=foto.startsWith("/colaborador/")?'<img src="'+esc(foto)+'" loading="lazy" alt="">':"";
         const estado=situacao(r),base=epi.gestao?"/colaborador/api/sst/fichas-epi":"/colaborador/api/sst/minha-ficha";
         const acao=r.arquivo?'<a class="epi-link" href="'+base+'/registros/'+encodeURIComponent(r.id)+'/excluidas/'+encodeURIComponent(r.arquivo)+'/pdf" target="_blank" rel="noopener">PDF arquivado</a>':'<button data-recibo="'+i+'">Ver comprovante</button>';
-        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+acao+(r.podeExcluir?'<button type="button" data-excluir-doc="'+i+'">Excluir da ficha</button>':'')+'</article>';
+        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+linksDocumento(r)+acao+(r.podeExcluir?'<button type="button" data-excluir-doc="'+i+'">Excluir da ficha</button>':'')+'</article>';
       }).join("")||'<p class="sst-hist-vazio">'+(registros.length?"Nenhuma assinatura corresponde aos filtros.":"O histórico ainda está vazio.")+'</p>';
     }
     lista.addEventListener("error",e=>{if(e.target.tagName==="IMG")e.target.remove();},true);

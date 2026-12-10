@@ -20,7 +20,7 @@
       <div class="sst-paper" data-blocos></div>
       <div class="sst-bar"><button data-add>Adicionar parágrafo</button><select aria-label="Campo do colaborador" data-campo><option value="">Inserir campo…</option></select></div>
       <label><span><input type="checkbox" data-instrutor> Solicitar assinatura do autor como instrutor antes do envio</span></label>
-      <div class="sst-bar"><button data-save>Salvar modelo</button><button data-sign>Assinar como instrutor</button></div>
+      <div class="sst-bar"><button data-preview>Visualizar documento</button><button data-download>Baixar prévia</button><button data-save>Salvar modelo</button><button data-sign>Assinar como instrutor</button></div>
       <label>Destinatário<select data-pessoa><option value="">Selecione quem deve assinar</option><option value="todos">Todos os colaboradores ativos</option></select></label>
       <button data-send>Enviar para assinatura</button><p role="status" aria-live="polite"></p></section>`;
     document.body.append(dialog);
@@ -62,11 +62,31 @@
     el("pessoa").onchange=controles;el("add").onclick=()=>{bloco().focus();mudou();};
     for(const k of ["nome","cpf","matricula","funcao","setor"])el("campo").add(new Option(k,k));
     el("campo").onchange=()=>{const area=foco?.isConnected?foco:el("blocos").querySelector("textarea")||bloco();const k=el("campo").value;if(k){area.setRangeText("{{"+k+"}}",area.selectionStart,area.selectionEnd,"end");area.focus();mudou();el("campo").value="";}};
-    el("save").onclick=()=>agir(async()=>{
+    function conteudo(){
       const titulo=el("titulo").value.trim(),blocos=Array.from(el("blocos").children,row=>({texto:row.querySelector("textarea").value.trim(),estilo:row.querySelectorAll("select")[0].value,alinhar:row.querySelectorAll("select")[1].value})).filter(b=>b.texto);
       if(!titulo||!blocos.length)throw Error("Preencha o título e o texto.");
+      return {titulo,blocos,corpo:JSON.stringify({tipo:"sst-modelo-v1",blocos,instrutor:el("instrutor").checked})};
+    }
+    async function previa(baixar){
+      const {titulo,corpo}=conteudo();
+      const usuario=Number(el("pessoa").value)||null;
+      const r=await fetch("/colaborador/api/sst/previa.pdf",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},cache:"no-store",body:JSON.stringify({titulo,corpo,usuario,documento:Number(id)||null})});
+      if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Não foi possível abrir a prévia.");
+      const url=URL.createObjectURL(await r.blob());
+      const link=document.createElement("a");link.href=url;link.download=titulo+" - prévia.pdf";link.textContent="Baixar PDF";
+      if(baixar){link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);return;}
+      const visor=document.createElement("dialog");
+      visor.innerHTML='<section style="width:min(840px,84vw)"><header><strong>Prévia do documento</strong> <button type="button">Fechar</button></header><iframe title="Prévia do documento em PDF" style="width:100%;height:68vh;border:0"></iframe></section>';
+      visor.querySelector("header").append(link);visor.querySelector("iframe").src=url;
+      visor.querySelector("button").onclick=()=>visor.close();
+      visor.onclose=()=>{visor.remove();URL.revokeObjectURL(url);};
+      document.body.append(visor);visor.showModal();
+    }
+    el("preview").onclick=()=>agir(()=>previa(false));
+    el("download").onclick=()=>agir(()=>previa(true));
+    el("save").onclick=()=>agir(async()=>{
+      const {titulo,corpo,blocos}=conteudo();
       if(blocos.some(b=>b.texto.includes("[preencher antes de enviar]")))throw Error("Informe o local e a data do treinamento.");
-      const corpo=JSON.stringify({tipo:"sst-modelo-v1",blocos,instrutor:el("instrutor").checked});
       const r=await request("/",{titulo,categoria:"Documentos para colaboradores",corpo});
       incluir({id:r.id,titulo,corpo});el("modelo").value=String(r.id);id=r.id;status.textContent="Modelo salvo. Escolha quem deve assinar.";
     });

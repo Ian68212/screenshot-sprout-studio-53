@@ -1,4 +1,6 @@
-import {modelo, validarModelo, hash, gerarPdf} from "./sst-via-digital.js";
+import {modelo, validarModelo, personalizar, hash, gerarPdf} from "./sst-via-digital.js";
+import {dadosPessoa} from "./epi/routes.js";
+import {PDFDocument} from "pdf-lib";
 import sharp from "sharp";
 import bcrypt from "bcryptjs";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
@@ -197,6 +199,33 @@ const result=await q("UPDATE sst_assinaturas SET assinado_em=?,evidencia=?,prova
 if(!result.affectedRows)return res.sendStatus(409);res.json({ok:true,evidencia});
 })];
 router.post("/instrutor/:id/assinar",requireAction("seguranca","criar"),(req,res,next)=>{if(!manager(req.usuario))return res.sendStatus(403);req.instrutor=true;next();},...assinarDocumento);
+router.post("/previa.pdf",requireAction("seguranca","criar"),wrap(async(req,res)=>{
+  if(!manager(req.usuario))return res.sendStatus(403);
+  const {titulo,documento,usuario,corpo}=req.body||{};
+  const m=typeof corpo==="string" && Buffer.byteLength(corpo)<=65000 && modelo(corpo);
+  if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||!m||!validarModelo(m))return res.status(400).json({erro:"Preencha o título e o conteúdo da prévia."});
+  let instrutor=null;
+  if(m.instrutor && Number.isSafeInteger(documento)){
+    const [row]=await q("SELECT d.titulo,d.corpo,i.prova FROM sst_documentos d JOIN sst_instrutores_modelo i ON i.documento_id=d.id WHERE d.id=?",[documento]);
+    if(row && row.titulo===titulo && JSON.stringify(modelo(row.corpo)?.blocos)===JSON.stringify(m.blocos)){
+      const prova=JSON.parse(String(row.prova));
+      if(prova.modeloHash===hash(JSON.stringify([row.titulo,row.corpo])))instrutor=prova;
+    }
+  }
+  let via;
+  if(usuario){
+    if(!Number.isSafeInteger(usuario)||usuario<=0)return res.sendStatus(400);
+    const pessoa=await dadosPessoa(q,usuario);
+    if(!pessoa)return res.sendStatus(404);
+    try{via=personalizar({titulo},m,pessoa,instrutor);}catch(e){return res.status(422).json({erro:e.message});}
+  }else{
+    const campos={nome:"[Nome do colaborador]",cpf:"[CPF]",matricula:"[Matrícula]",funcao:"[Função]",setor:"[Setor]"};
+    via={layout:"sst-institucional-v1",titulo,nome:campos.nome,cpf:campos.cpf,instrutor,
+      blocos:m.blocos.map(b=>({...b,texto:b.texto.replace(/\{\{(\w+)\}\}/g,(_,k)=>campos[k])}))};
+  }
+  if(m.instrutor&&!instrutor)via.blocos.push({estilo:"titulo",texto:"Identificação do instrutor",alinhar:"esquerda"},{estilo:"texto",texto:"Aguardando assinatura do instrutor.",alinhar:"esquerda"});
+  res.type("application/pdf").send(await gerarPdf(via));
+}));
 const viaIndividual=wrap(async(req,res)=>{
   const uid=req.query.usuario||req.usuario.id;
   if(String(uid)!==String(req.usuario.id)&&(req.sstPessoal||!manager(req.usuario)))return res.sendStatus(403);
@@ -207,6 +236,43 @@ const viaIndividual=wrap(async(req,res)=>{
   res.set("Content-Disposition",'inline; filename="documento-SST-'+Number(req.params.id)+'.pdf"');
   res.type("application/pdf").send(signed?Buffer.from(signed,"base64"):await gerarPdf(JSON.parse(row.via_digital)));
 });
+router.get("/:id/documento-colaborador",wrap(async(req,res,next)=>{
+  const uid=String(req.query.usuario||req.usuario.id);
+  if(uid!==String(req.usuario.id)&&!manager(req.usuario))return res.sendStatus(403);
+  const [row]=await q("SELECT d.titulo,d.corpo,a.via_digital,a.assinado_em,a.provas,a.evidencia,u.nome FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE d.id=? AND a.usuario_id=?",[req.params.id,uid]);
+  if(!row)return res.sendStatus(404);
+  let anexo;try{anexo=JSON.parse(row.corpo);}catch{}
+  const prova=row.assinado_em && row.provas ? JSON.parse(String(row.provas)) : null;
+  const baixar=req.query.baixar==="1";
+  const nome="SST-"+Number(req.params.id)+"-"+Number(uid)+(row.assinado_em?"-assinado":"-pendente")+".pdf";
+  function pdf(bytes){res.attachment(nome);if(!baixar)res.set("Content-Disposition",'inline; filename="'+nome+'"');return res.type("application/pdf").send(bytes);}
+  if(row.via_digital){
+    if(row.assinado_em&&!prova?.pdf)return res.sendStatus(409);
+    return pdf(prova?.pdf?Buffer.from(prova.pdf,"base64"):await gerarPdf(JSON.parse(row.via_digital)));
+  }
+  if(anexo?.tipo==="sst-anexo-v1"){
+    const bytes=await readDriveFile(anexo.id);
+    if(hash(bytes)!==anexo.hash)return res.sendStatus(409);
+    const ext=path.extname(anexo.name).toLowerCase();
+    if(ext===".pdf" && prova?.assinatura && prova?.foto){
+      const recibo=await gerarPdf({layout:"sst-institucional-v1",titulo:"Comprovante de assinatura",nome:prova.nome||row.nome,cpf:"—",blocos:[{texto:row.titulo+" · SHA-256 do arquivo: "+anexo.hash,estilo:"texto",alinhar:"esquerda"}]},prova,row.evidencia);
+      const original=await PDFDocument.load(bytes);
+      const saida=await PDFDocument.create();
+      for(const parte of [original,await PDFDocument.load(recibo)]){
+        for(const pagina of await saida.copyPages(parte,parte.getPageIndices()))saida.addPage(pagina);
+      }
+      return pdf(Buffer.from(await saida.save()));
+    }
+    const mime={".pdf":"application/pdf",".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png",".webp":"image/webp",".txt":"text/plain",".csv":"text/plain"}[ext];
+    res.attachment(anexo.name);
+    if(mime&&!baixar)res.set("Content-Disposition","inline");
+    return res.set("X-Content-Type-Options","nosniff").type(mime||"application/octet-stream").send(bytes);
+  }
+  if(modelo(row.corpo))return res.status(409).send("Via individual indisponível.");
+  const via={layout:"sst-institucional-v1",titulo:row.titulo,nome:prova?.nome||row.nome||uid,cpf:"—",blocos:[{texto:row.corpo,estilo:"texto",alinhar:"esquerda"}]};
+  if(row.assinado_em&&!prova?.assinatura)return res.status(409).send("Consulte o comprovante no histórico.");
+  return pdf(await gerarPdf(via,prova,row.evidencia));
+}));
 router.get("/:id/via.pdf",viaIndividual);
 documentosPessoais.get("/:id/via.pdf",viaIndividual);
 router.post("/:id/assinar",requireAction("seguranca","editar"),...assinarDocumento);
