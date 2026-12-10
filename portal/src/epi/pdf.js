@@ -5,7 +5,7 @@ import {readFile} from "node:fs/promises";
 const navy = rgb(.035,.105,.17), ink = rgb(.09,.15,.20), pale = rgb(.95,.97,.98);
 const white = rgb(1,1,1);
 const local = iso => new Date(iso).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
-export async function comprovantePDF(ficha, id, prova, publicDir) {
+export async function comprovantePDF(ficha, id, prova, publicDir, selfie) {
   const doc = await PDFDocument.create();
   doc.setTitle("Ficha de EPI "+id+" • "+ficha.pessoa.nome);
   const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -65,6 +65,13 @@ export async function comprovantePDF(ficha, id, prova, publicDir) {
     [item.fabricante,item.modelo,item.categoria,item.unidade].filter(Boolean).join(" · "),ficha.local&&"Local: "+ficha.local,
     item.anterior&&"Registro de origem: "+item.anterior, ficha.observacoes].filter(Boolean).join("\n"));
   bloco("ASSINATURA ELETRÔNICA",prova.nome+"   |   Conta "+prova.usuario+"   |   "+local(prova.instante)+" (Brasília)\nAutenticação individual: "+prova.metodo+"\nSHA-256 da ficha: "+prova.versao+"\nIdentificador da evidência: "+prova.evidencia);
+  if(selfie){
+    const foto=await doc.embedJpg(selfie);
+    const tamanho=foto.scaleToFit(150,100);
+    if(y-tamanho.height<70)novaPagina();
+    page.drawText("Selfie da assinatura",{x:39,y,font:bold,size:10,color:navy});
+    page.drawImage(foto,{x:39,y:y-9-tamanho.height,...tamanho});
+  }
   return Buffer.from(await doc.save());
 }
 

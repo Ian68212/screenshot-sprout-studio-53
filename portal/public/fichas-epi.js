@@ -11,7 +11,9 @@
   const select=(choices,value="")=>choices.map(([v,k])=>`<option value="${esc(v)}" ${String(v)===String(value)?"selected":""}>${esc(k)}</option>`).join("");
   const note=(el,err)=>{el.textContent=err.message||String(err);el.classList.add("epi-error");};
   async function api(path,body){
-    const r=await fetch(path,{cache:"no-store",credentials:"same-origin",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
+    const multipart=body instanceof FormData;
+    const headers=multipart?{"X-Portal":"1"}:{"Content-Type":"application/json","X-Portal":"1"};
+    const r=await fetch(path,{cache:"no-store",credentials:"same-origin",...(body?{method:"POST",headers,body:multipart?body:JSON.stringify(body)}:{})});
     if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.erro||(r.status===403?"Seu perfil não tem acesso a esta ação.":"Não foi possível concluir a operação ("+r.status+")."));}
     return r.json();
   }
@@ -38,6 +40,53 @@
     canvas.onpointerup=canvas.onpointercancel=()=>{corrente=null;};
     return {get:()=>strokes,limpar:()=>{strokes=[];total=0;corrente=null;ctx.clearRect(0,0,canvas.width,canvas.height);}};
   }
+  function cameraSelfie(form){
+    const video=form.querySelector("[data-camera-preview]"),foto=form.querySelector("[data-selfie-preview]");
+    const ligar=form.querySelector("[data-camera-ligar]"),capturar=form.querySelector("[data-camera-capturar]");
+    const aviso=form.querySelector("[data-camera-aviso]"),confirmar=form.querySelector("[type=submit]");
+    let stream,imagem,geracao=0;
+    function parar(){
+      geracao++;
+      stream?.getTracks().forEach(track=>track.stop());
+      stream=null;video.srcObject=null;video.hidden=true;capturar.hidden=true;ligar.disabled=false;
+    }
+    function sairDaTela(){if(document.hidden && !imagem){parar();aviso.textContent="Toque em Ativar câmera para continuar.";}}
+    document.addEventListener("visibilitychange",sairDaTela);
+    window.addEventListener("pagehide",parar);
+    ligar.onclick=async()=>{
+      parar();const atual=geracao;
+      imagem=null;confirmar.disabled=true;foto.hidden=true;ligar.disabled=true;
+      aviso.textContent="Aguardando a câmera…";
+      try{
+        if(!navigator.mediaDevices?.getUserMedia)throw Error("indisponivel");
+        const novo=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"user"},width:{ideal:800},height:{ideal:600}}});
+        if(atual!==geracao){novo.getTracks().forEach(track=>track.stop());return;}
+        stream=novo;video.srcObject=novo;video.hidden=false;await video.play();
+        if(atual!==geracao)return;
+        capturar.hidden=false;aviso.textContent="Enquadre seu rosto e toque em Tirar selfie.";
+        novo.getVideoTracks()[0]?.addEventListener("ended",()=>{
+          if(atual!==geracao)return;parar();aviso.textContent="A câmera foi interrompida. Ative-a para tentar novamente.";
+        },{once:true});
+      }catch(err){
+        if(atual!==geracao)return;
+        parar();ligar.textContent="Ativar câmera";
+        aviso.textContent=err.name==="NotAllowedError"?"Permita o uso da câmera nas configurações deste site. Se estiver no aplicativo, abra o Meu RH pelo navegador.":"Câmera indisponível. Confira a câmera ou acesse o Meu RH em outro navegador ou aparelho com câmera.";
+      }
+    };
+    capturar.onclick=async()=>{
+      if(!stream||!video.videoWidth||!video.videoHeight){aviso.textContent="Aguarde a imagem da câmera.";return;}
+      const escala=Math.min(1,800/Math.max(video.videoWidth,video.videoHeight));
+      foto.width=Math.round(video.videoWidth*escala);foto.height=Math.round(video.videoHeight*escala);
+      foto.getContext("2d").drawImage(video,0,0,foto.width,foto.height);
+      parar();const atual=geracao;
+      const blob=await new Promise(resolve=>foto.toBlob(resolve,"image/jpeg",.85));
+      if(atual!==geracao)return;
+      if(!blob){aviso.textContent="A captura falhou. Ative a câmera e tente novamente.";return;}
+      imagem=blob;foto.hidden=false;ligar.textContent="Refazer selfie";confirmar.disabled=false;
+      aviso.textContent="Confira a selfie que será registrada com esta assinatura.";
+    };
+    return {foto:()=>imagem,fechar(){parar();imagem=null;document.removeEventListener("visibilitychange",sairDaTela);window.removeEventListener("pagehide",parar);}};
+  }
   async function registro(id,base,refresh,opts={}){
     const {d,area}=dialog("Registro de EPI #"+id);
     try{
@@ -47,16 +96,28 @@
         !pessoal&&opts.alterar? (r.estado==="rascunho"?btn("enviar","Enviar para assinatura",true):"")+(r.estado==="pendente"?btn("reenviar","Reenviar ao Meu RH"):"")+
         (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar baixa ou devolução"):""):"";
       area.innerHTML=`<section class="epi-box"><h3>${esc(i.nome)}</h3>${details(f.pessoa)}<p><b>${esc(i.quantidade)} ${esc(i.unidade)}</b> · CA ${esc(human(i.ca))} · ${esc(i.motivo)} · ${esc(local(f.entrega))}</p><p>${esc([i.fabricante,i.modelo,i.categoria].filter(Boolean).join(" · "))}</p><p>Responsável pela entrega · ${esc(f.responsavel.nome)}</p>${f.local?"<p>Local · "+esc(f.local)+"</p>":""}${f.observacoes?"<p>Observações · "+esc(f.observacoes)+"</p>":""}${i.anterior?"<p>Registro de origem #"+esc(i.anterior)+"</p>":""}</section>
-        ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.</p>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
+        ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.</p>`:""}${r.prova?.selfie?`<details><summary>Selfie da assinatura</summary><img class="epi-selfie-arquivada" src="${esc(base)}/registros/${esc(id)}/selfie" loading="lazy" alt="Selfie registrada na assinatura deste EPI"></details>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
       const host=area.querySelector("[data-form]"),msg=area.querySelector("[role=status]");
+      let camera;
+      d.addEventListener("close",()=>camera?.fechar(),{once:true});
       area.onclick=async e=>{
         const action=e.target.closest("[data-epi]")?.dataset.epi;if(!action)return;
         msg.textContent="";
+        if(action==="assinar"||action==="contestar"){camera?.fechar();camera=null;}
         if(action==="assinar"){
-          host.innerHTML=`<form class="epi-box"><h3>Confirmar recebimento de ${esc(i.nome)}</h3><label>Assine com o dedo, caneta ou mouse<canvas width="1000" height="320" aria-label="Área de assinatura"></canvas></label>${btn("limpar","Limpar assinatura")}<label class="epi-check"><input type="checkbox" required> Li o termo e confirmo o recebimento da quantidade e do EPI descritos acima.</label><label>Senha da sua conta no portal<input name="senha" type="password" required maxlength="512" autocomplete="current-password"></label><button class="primary">Confirmar assinatura deste EPI</button></form>`;
-          const form=host.firstElementChild,ink=traco(form.querySelector("canvas"));form.querySelector("[data-epi=limpar]").onclick=()=>ink.limpar();
-          form.onsubmit=async ev=>{ev.preventDefault();const senha=form.elements.senha.value;form.elements.senha.value="";
-            await salvar(action,{senha,tracos:ink.get(),versao:r.versao,aceito:true},ev.submitter);};
+          host.innerHTML=`<form class="epi-box"><h3>Confirmar recebimento de ${esc(i.nome)}</h3><section class="epi-selfie"><h4>Selfie do colaborador</h4>
+            <video data-camera-preview autoplay playsinline muted hidden aria-label="Prévia da câmera"></video>
+            <canvas data-selfie-preview hidden role="img" aria-label="Selfie capturada para esta assinatura"></canvas>
+            <div class="epi-tools"><button type="button" data-camera-ligar>Ativar câmera</button><button type="button" data-camera-capturar class="primary" hidden>Tirar selfie</button></div>
+            <small data-camera-aviso role="status">Tire uma selfie para anexar à assinatura deste EPI.</small></section><label>Assine com o dedo, caneta ou mouse<canvas data-traco width="1000" height="320" aria-label="Área de assinatura"></canvas></label>${btn("limpar","Limpar assinatura")}<label class="epi-check"><input type="checkbox" required> Li o termo e confirmo o recebimento da quantidade e do EPI descritos acima, com minha selfie e assinatura neste registro.</label><label>Senha da sua conta no portal<input name="senha" type="password" required maxlength="512" autocomplete="current-password"></label><button type="submit" class="primary" disabled>Confirmar assinatura deste EPI</button></form>`;
+          const form=host.firstElementChild,ink=traco(form.querySelector("[data-traco]"));camera=cameraSelfie(form);form.querySelector("[data-epi=limpar]").onclick=()=>ink.limpar();
+          form.onsubmit=async ev=>{ev.preventDefault();
+            const selfie=camera.foto();
+            if(!selfie){msg.textContent="Tire sua selfie antes de assinar.";return;}
+            const dados=new FormData();
+            dados.append("assinatura",JSON.stringify({senha:form.elements.senha.value,tracos:ink.get(),versao:r.versao,aceito:true}));
+            dados.append("selfie",selfie,"selfie.jpg");form.elements.senha.value="";
+            await salvar(action,dados,ev.submitter||form.querySelector("[type=submit]"));};
         }else if(["contestar","cancelar","baixa"].includes(action)){
           host.innerHTML=`<form class="epi-box">${action==="baixa"?`<label>Data da baixa (Brasília)<input type="datetime-local" name="data" value="${nowInput()}" required></label>`:""}<label>${action==="contestar"?"Qual foi a divergência?":"Justificativa"}<textarea name="motivo" maxlength="1500" required></textarea></label><button class="primary">${({contestar:"Enviar contestação",cancelar:"Confirmar cancelamento",baixa:"Confirmar baixa"})[action]}</button></form>`;
           host.firstChild.onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;await salvar(action,{justificativa:form.elements.motivo.value,versao:r.versao,...(action==="baixa"?{data:toISO(form.elements.data.value)}:{})},ev.submitter);};

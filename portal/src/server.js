@@ -351,6 +351,9 @@ r.use((req, res, next) => {
       && req.path === "/api/atendimento/enviar-anexo"
       && !!host && origin === "https://" + host
       && req.is("multipart/form-data");
+    const mesmaAssinaturaEpi = req.method === "POST" && origin === "https://rodrinoxpro.com.br"
+      && /^\/api\/(?:meu-sst|sst\/minha-ficha)\/registros\/[1-9]\d{0,14}\/assinar$/.test(req.path)
+      && req.is("multipart/form-data");
     const sameOriginBling = req.path.startsWith("/api/bling/")
       && origin === "https://rodrinoxpro.com.br"
       && req.is("application/json");
@@ -360,7 +363,7 @@ r.use((req, res, next) => {
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
     const mesmaOficina = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && req.path.startsWith("/api/oficina/") && (req.is("application/json") || req.is("multipart/form-data"));
-    if (!mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    if (!mesmaAssinaturaEpi && !mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });

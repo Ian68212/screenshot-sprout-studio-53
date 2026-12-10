@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fileURLToPath} from "node:url";
-import {PDFDocument} from "pdf-lib";
+import sharp from "sharp";
+import {PDFDocument,PDFRawStream,PDFName} from "pdf-lib";
 import {termo,validarTraco} from "../src/epi/modelo.js";
 import {comprovantePDF,fichaCompleta} from "../src/epi/pdf.js";
 
@@ -24,6 +25,17 @@ test("comprovante inclui o traço e o termo completo em página A4",async()=>{
   assert.match(pdf.getTitle(),/25/);
   assert.equal(pdf.getPageCount(),1);
   assert.equal(Math.round(pdf.getPage(0).getHeight()),842);
+});
+
+test("o PDF conserva o JPEG arquivado na assinatura daquele item",async()=>{
+  const imagem=await sharp({create:{width:160,height:120,channels:3,background:"#577c90"}}).jpeg().toBuffer();
+  const ficha={pessoa,item,termo,responsavel:{nome:"Responsável de teste"},entrega};
+  const bytes=await comprovantePDF(ficha,25,prova,publico,imagem);
+  const pdf=await PDFDocument.load(bytes);
+  const fotos=pdf.context.enumerateIndirectObjects().map(([,obj])=>obj)
+    .filter(obj=>obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Filter"))===PDFName.of("DCTDecode"));
+  assert.equal(fotos.length,1);
+  assert.deepEqual(Buffer.from(fotos[0].getContents()),imagem);
 });
 
 test("ficha acumulada acomoda várias páginas, origens e baixas",async()=>{

@@ -1,6 +1,8 @@
 import express from "express";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import multer from "multer";
+import sharp from "sharp";
 import rateLimit from "express-rate-limit";
 import {exigir} from "../auth.js";
 import {validarSenhaHostinger} from "../hostinger-auth.js";
@@ -168,6 +170,14 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     if(!r)recusar(404,"Registro não encontrado.");
     res.json({...r,ficha:parse(r.ficha),prova:parse(r.prova),eventos:await q("SELECT evento,autor_nome,instante,detalhe FROM sst_epi_eventos WHERE registro_id=? ORDER BY id",[r.id])});
   }));
+  router.get("/registros/:id/selfie",rota(async(req,res)=>{
+    const [r]=await q(`SELECT s.imagem, JSON_UNQUOTE(JSON_EXTRACT(prova,'$.selfie.sha256')) AS sha
+      FROM sst_epi_registros JOIN sst_epi_selfies s ON s.registro_id=sst_epi_registros.id
+      WHERE sst_epi_registros.id=?`+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
+    if(!r)recusar(404,"Selfie indisponível.");
+    if(hash(r.imagem)!==r.sha)recusar(409,"Falha na verificação da selfie.");
+    res.type("image/jpeg").send(r.imagem);
+  }));
   router.get("/registros/:id/pdf",rota(async(req,res)=>{
     const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
     if(!r?.pdf)recusar(404,"Comprovante indisponível.");
@@ -202,26 +212,48 @@ pessoal.post("/registros/:id/contestar",rota(async(req,res)=>{
   });res.json({ok:true});
 }));
 const limite=rateLimit({windowMs:15*60000,limit:8,skipSuccessfulRequests:true,keyGenerator:req=>String(req.usuario.id),message:{erro:"Aguarde para tentar confirmar sua senha novamente."}});
-pessoal.post("/registros/:id/assinar",limite,rota(async(req,res)=>{
-  const {senha,tracos,versao,aceito}=req.body,rid=id(req.params.id),uid=req.usuario.id;
+const uploadSelfie=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:512*1024,fields:1,fieldSize:100*1024,parts:3}}).single("selfie");
+function receberSelfie(req,res,next){
+  if(!req.is("multipart/form-data"))return res.status(400).json({erro:"A selfie é obrigatória. Atualize a página e tire a foto antes de assinar."});
+  uploadSelfie(req,res,err=>{
+    if(err)return res.status(err.code==="LIMIT_FILE_SIZE"?413:400).json({erro:"Não foi possível receber a selfie. Tire a foto novamente."});
+    next();
+  });
+}
+async function prepararSelfie(arquivo){
+  if(!arquivo?.length||arquivo[0]!==255||arquivo[1]!==216)recusar(400,"Tire uma selfie válida antes de assinar.");
+  try{
+    const imagem=sharp(arquivo,{limitInputPixels:4_000_000,failOn:"warning"});
+    const meta=await imagem.metadata();
+    if(meta.format!=="jpeg"||Math.min(meta.width,meta.height)<96)throw Error();
+    return await imagem.rotate().resize({width:800,height:800,fit:"inside",withoutEnlargement:true}).jpeg({quality:85}).toBuffer();
+  }catch{recusar(400,"Selfie inválida. Tire a foto novamente.");}
+}
+pessoal.post("/registros/:id/assinar",limite,receberSelfie,rota(async(req,res)=>{
+  if(!req.file)recusar(400,"Tire sua selfie antes de confirmar a assinatura.");
+  let dados;
+  try{dados=JSON.parse(req.body.assinatura);}catch{recusar(400,"Dados da assinatura inválidos.");}
+  const {senha,tracos,versao,aceito}=dados||{},rid=id(req.params.id),uid=req.usuario.id;
   if(aceito!==true||!validarTraco(tracos)||typeof senha!=="string"||!senha||senha.length>512)recusar(400,"Confirme o termo, desenhe sua assinatura e informe sua senha.");
   const [r]=await q("SELECT id,estado,ficha,versao FROM sst_epi_registros WHERE id=? AND usuario_id=?",[rid,uid]);
   if(!r)recusar(404,"Registro não encontrado.");
   if(r.estado!=="pendente"||r.versao!==versao||hash(r.ficha)!==versao)recusar(409,"A ficha foi atualizada. Confira o registro novamente.");
+  const selfie=await prepararSelfie(req.file.buffer);
   const [u]=await q("SELECT id,nome,email,senha_hash,auth_revision,ativo,senha_provisoria,bloqueado_ate FROM usuarios WHERE id=?",[uid]);
   if(!u?.ativo||(!u.email&&u.senha_provisoria)||new Date(u.bloqueado_ate)>new Date())recusar(403,"Conta indisponível para assinatura.");
   let ok;
   try{ok=u.email?await validarSenhaHostinger(u.email,senha):!!u.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,u.senha_hash);}
   catch{recusar(503,"Não foi possível validar a senha agora.");}
   if(!ok)recusar(401,"Senha incorreta.");
-  const prova={registro:rid,versao,usuario:u.id,nome:u.nome,instante:agora(),metodo:u.email?"Senha corporativa":"Senha do portal",ip:req.ip||"",agente:String(req.get("user-agent")||"").slice(0,500),tracos};
+  const prova={registro:rid,versao,usuario:u.id,nome:u.nome,instante:agora(),metodo:u.email?"Senha corporativa":"Senha do portal",ip:req.ip||"",agente:String(req.get("user-agent")||"").slice(0,500),tracos,selfie:{tipo:"image/jpeg",sha256:hash(selfie)}};
   prova.evidencia=hash(JSON.stringify(prova));
-  const pdf=await comprovantePDF(parse(r.ficha),rid,prova,req.app.locals.portalPublicDir);
+  const pdf=await comprovantePDF(parse(r.ficha),rid,prova,req.app.locals.portalPublicDir,selfie);
   await transaction(async run=>{
     const [atual]=await run("SELECT ativo,email,auth_revision FROM usuarios WHERE id=? FOR UPDATE",[uid]);
     if(!atual?.ativo||atual.email!==u.email||atual.auth_revision!==u.auth_revision)recusar(409,"A conta foi atualizada. Entre novamente.");
     const result=await run("UPDATE sst_epi_registros SET estado='assinado',prova=?,pdf=?,pdf_hash=? WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=?",[JSON.stringify(prova),pdf,hash(pdf),rid,uid,versao]);
     if(!result.affectedRows)recusar(409,"A solicitação já foi atualizada.");
+    await run("INSERT INTO sst_epi_selfies(registro_id,imagem) VALUES(?,?)",[rid,selfie]);
     await evento(run,rid,"assinatura",req.usuario,prova.evidencia);
   });res.json({ok:true,evidencia:prova.evidencia});
 }));
