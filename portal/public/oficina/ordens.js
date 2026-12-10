@@ -13,9 +13,12 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=laudo-os-1";
-import { operacao } from "./operacao.js?v=os-painel-3d";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimentos-rede-1";
+import { operacao } from "./operacao.js?v=recebimentos-rede-1";
 import { galeria } from "./fotos.js?v=os-painel-3d";
+import { recebidos } from "./rede-interna.js?v=1";
+import { canais } from "./rede-painel.js?v=1";
+const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
@@ -63,7 +66,7 @@ function identificacaoNaLista({ tipo, modelo }) {
   return campos.join(" · ") || "Equipamento não identificado";
 }
 function etiqueta(v) {
-  const t = el("span", v, "tag");
+  const t = el("span", etapaVisivel(v), "tag");
   if (/Conclu|Entregue/.test(v)) t.classList.add("concluida");
   if (/diagnóstico|aprovação|orçamento/i.test(v)) t.classList.add("aguardando");
   return t;
@@ -213,11 +216,12 @@ function configurar() {
 function preencherEtapas() {
   $("filter").replaceChildren(
     new Option("Todas as etapas", ""),
-    ...fases.map((f) => new Option(f, f)),
+    ...fases.map((f) => new Option(etapaVisivel(f), f)),
   );
 }
 function ferramentas() {
   const ferramentas = $("tools");
+  $("recebimentos").onclick = () => recebidos(g.configurar);
   $("nova").hidden = !g.receber;
   $("nova").onclick = () => ferramentas.querySelector("button[data-receber]").click();
   if (g.receber) {
@@ -332,11 +336,16 @@ async function listar(automatico = false) {
     }
     const desc = el("div");
     const equipamento = el("p", identificacaoNaLista(x));
-    const origem = el("small", x.cliente || x.unidade || "Origem ainda não identificada");
+    const origem = el(
+      "small",
+      [canais[x.canal], x.cliente || x.unidade || "Origem ainda não identificada"]
+        .filter(Boolean)
+        .join(" · "),
+    );
     equipamento.title = equipamento.textContent;
     origem.title = origem.textContent;
     desc.append(el("b", siglaOS(x.id)), equipamento, origem);
-    b.append(desc, etiqueta(x.espera || x.fase));
+    b.append(desc, etiqueta(x.fase === "Concluída" ? x.fase : x.espera || x.fase));
     out.append(b);
   }
   if (!r.ordens.length) out.append(el("p", "Nenhuma ordem encontrada."));
@@ -490,7 +499,12 @@ function transicao(o) {
   if (o.fase === "Rascunho") return mudar("recebimento");
   const m = modal("Registrar andamento"),
     i = fases.indexOf(o.fase),
-    f = sel(m, "Etapa", [o.fase, ...fases.slice(i + 1, i + 2)], fases[i + 1] || o.fase),
+    f = sel(
+      m,
+      "Etapa",
+      [o.fase, ...fases.slice(i + 1, i + 2)].map((v) => [v, etapaVisivel(v)]),
+      fases[i + 1] || o.fase,
+    ),
     esp = sel(
       m,
       "Espera",
@@ -539,6 +553,7 @@ async function exibir() {
   botoes.setAttribute("role", "group");
   botoes.setAttribute("aria-label", "Ações da ordem");
   leg.append(etiqueta(o.fase));
+  if (canais[o.dados.canal]) leg.append(el("span", canais[o.dados.canal], "tag"));
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
   botoes.append(btn("Imprimir", () => baixarImpressao(o.id)));
@@ -579,7 +594,7 @@ async function exibir() {
     podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
   fases.forEach((f, i) => {
     const b = botao(
-      i + 1 + ". " + f,
+      i + 1 + ". " + (f === "Concluída" ? "Aguardando coleta" : f),
       () => transicao(o),
       i === atual ? "active" : i < atual ? "done" : "",
     );
@@ -640,7 +655,11 @@ async function exibir() {
   if (podeAvancar && atual < fases.length - 1 && !(guia === "recebimento" && o.fase === "Rascunho"))
     acoes.append(
       botao(
-        o.fase === "Rascunho" ? "Confirmar recebimento →" : "Avançar etapa →",
+        o.fase === "Rascunho"
+          ? "Confirmar recebimento →"
+          : o.fase === "Concluída"
+            ? "Registrar coleta e entrega"
+            : "Avançar etapa →",
         () => transicao(o),
         "green",
       ),

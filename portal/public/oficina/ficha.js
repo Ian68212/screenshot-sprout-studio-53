@@ -16,6 +16,7 @@ import {
   aviso,
 } from "./ui.js";
 import { galeria } from "./fotos.js?v=os-painel-3d";
+import { canais } from "./rede-painel.js?v=1";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
     arq = campo(m, "Planilha XLSX", "file");
@@ -111,6 +112,13 @@ export async function recebimento(root, o, g, abrir) {
       unidades = sel(campos, "Unidade para conferência", [["", "Origem ainda não identificada"]]);
     ent.insertBefore(op, fotos);
     op.append(campos);
+    const canal = sel(
+      campos,
+      "Tipo de atendimento",
+      [["", "Selecione"], ...Object.entries(canais)],
+      o.dados.canal,
+    );
+    const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
     const plaqueta = campo(campos, "Plaqueta Rodrinox", "text", o.plaqueta);
     plaqueta.readOnly = true;
     campos.prepend(sigla.parentElement);
@@ -144,11 +152,55 @@ export async function recebimento(root, o, g, abrir) {
     const resp = campo(campos, "Responsável atual", "text", o.responsavel),
       conferido = campo(op, "Conferi o cliente e o CNPJ", "checkbox");
     conferido.checked = !!o.dados.conferido;
-    let matches = [];
+    const pedidos = sel(campos, "Pedido conferido no romaneio", [["", "Sem pedido confirmado"]]);
+    const notaPedido = el("p");
+    pedidos.parentElement.append(notaPedido);
+    let matches = [],
+      rodada = 0;
+    function mostrarPedidos() {
+      pedidos.parentElement.hidden = canal.value !== "rede";
+      const confirmado = o.dados.pedidoRomaneio;
+      const mesma = String(o.unidade_id || "") === unidades.value;
+      pedidos.replaceChildren(new Option("Sem pedido confirmado", ""));
+      if (mesma && confirmado)
+        pedidos.add(new Option("Confirmado · " + confirmado.numero, confirmado.id, true, true));
+      if (o.pedido) {
+        pedidos.disabled = true;
+        notaPedido.textContent = "Pedido de origem da Central: " + o.dados.pedidoNumero;
+        return;
+      }
+      const id = unidades.value;
+      const n = ++rodada;
+      notaPedido.textContent = id ? "" : "Selecione a unidade da sigla do romaneio.";
+      if (canal.value !== "rede" || !id) return;
+      notaPedido.textContent = "Consultando pedidos possíveis…";
+      api("/pedidos-da-unidade?unidade=" + encodeURIComponent(id))
+        .then((rows) => {
+          if (n !== rodada || unidades.value !== id) return;
+          for (const p of rows)
+            if (!mesma || p.id != confirmado?.id)
+              pedidos.add(new Option("Confirmar pedido " + p.numero, p.id));
+          notaPedido.textContent = rows.length
+            ? "Possíveis pedidos: " +
+              rows.map((p) => p.numero).join(", ") +
+              ". Selecione somente após conferir o romaneio."
+            : "Nenhum pedido sugerido para esta unidade.";
+        })
+        .catch((e) => {
+          if (n === rodada) notaPedido.textContent = e.message;
+        });
+    }
+    canal.onchange = () => {
+      conferido.checked = false;
+      mostrarPedidos();
+    };
     async function buscar() {
-      matches = sigla.value.trim()
+      const consulta = sigla.value.trim();
+      const resultados = consulta
         ? await api("/unidades?exata=1&busca=" + encodeURIComponent(sigla.value))
         : [];
+      if (consulta !== sigla.value.trim()) return;
+      matches = resultados;
       unidades.replaceChildren(
         new Option("Origem ainda não identificada", ""),
         ...matches.map((u) => new Option(u.unidade + " · " + u.cnpj, u.id)),
@@ -156,6 +208,7 @@ export async function recebimento(root, o, g, abrir) {
       if (o.unidade_id && matches.some((u) => u.id === o.unidade_id)) unidades.value = o.unidade_id;
       else if (matches.length === 1) unidades.value = matches[0].id;
       aplicar();
+      mostrarPedidos();
     }
     function aplicar() {
       const u = matches.find((u) => u.id == unidades.value);
@@ -169,14 +222,24 @@ export async function recebimento(root, o, g, abrir) {
       conferido.checked = false;
       aplicar();
     };
+    unidades.addEventListener("change", mostrarPedidos);
+    sigla.oninput = () => {
+      conferido.checked = false;
+      unidades.replaceChildren(new Option("Confira a sigla", ""));
+      mostrarPedidos();
+    };
     sigla.onchange = () => {
       conferido.checked = false;
       buscar().catch((e) => aviso(e.message));
     };
     if (o.sigla) await buscar();
+    else mostrarPedidos();
     const gravar = () =>
       acao(o.id, "ficha", {
         ...Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])),
+        canal: canal.value,
+        romaneio: romaneio.value,
+        pedidoRomaneio: pedidos.value || null,
         prioridade: prioridade.value,
         prazo: prazo.value,
         sigla: sigla.value,

@@ -35,6 +35,13 @@ import {
   pdfOS,
   fotoPublica,
 } from "../src/oficina/relatorio.js";
+import {
+  acessoExterno,
+  novoAcesso,
+  painelRecebimentos,
+  pedidosDaUnidade,
+} from "../src/oficina/rede.js";
+import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
 
 test("prévia XLSX respeita zeros, conflitos, repetições e unidades ambíguas", () => {
@@ -227,7 +234,13 @@ test(
       transaction((db) =>
         alterar(db, o.id, { chave: b.chave || randomUUID() }, who, k, (row) => fn(db, row, b, who)),
       );
-    await mut(os, "ficha", ficha, { sigla: "EX", unidadeId: cad.id, conferido: true, versao: 1 });
+    await mut(os, "ficha", ficha, {
+      sigla: "EX",
+      unidadeId: cad.id,
+      canal: "direto",
+      conferido: true,
+      versao: 1,
+    });
     const png = await readFile(new URL("../public/assistencia/previa/logo.png", import.meta.url));
     const ph = await Promise.all(
       Array.from({ length: 4 }, () =>
@@ -481,5 +494,110 @@ test(
     assert.equal((await obter(q, vinculo.id)).versao, antes.versao + 2);
     assert.equal((await create({ pedido: 1 })).id, vinculo.id);
     assert.equal((await listarOrdens(q, {}, true)).total, listaAntes.total);
+
+    await t.test(
+      "rede acompanha apenas chegadas confirmadas e preserva o escopo de cada unidade",
+      async () => {
+        await q(
+          "CREATE TABLE at_chamados(id BIGINT PRIMARY KEY,empresa VARCHAR(80),documento VARCHAR(25),serie VARCHAR(40),modelo VARCHAR(80),protocolo VARCHAR(40))",
+        );
+        await q("INSERT INTO at_chamados VALUES(1,'Oficina de teste',NULL,?,'Teste','CH-1')", [
+          original.plaqueta,
+        ]);
+        const retorno = await obter(q, (await create({ chamado: 1 })).id);
+        assert.equal(retorno.maquina, original.maquina);
+        assert.notEqual(retorno.dados.serieFabricante, original.plaqueta);
+        await q("ALTER TABLE cp_pedidos ADD cnpj CHAR(14), ADD recebido_em DATETIME");
+        await q("INSERT INTO cp_versoes VALUES(2,'EX - Restaurante','12345678000195')");
+        for (const [id, num, cliente] of [
+          [2, "0081", clienteArcos],
+          [3, "0082", clienteArcos],
+          [4, "0083", "Outro"],
+        ])
+          await q("INSERT INTO cp_pedidos VALUES(?,?,?,2,'novo',0,'12345678000195',NOW())", [
+            id,
+            num,
+            cliente,
+          ]);
+        await q("INSERT INTO cp_versoes VALUES(3,'Outro restaurante','12345678000195')");
+        await q("INSERT INTO cp_pedidos VALUES(5,'0084',?,3,'novo',0,'12345678000195',NOW())", [
+          clienteArcos,
+        ]);
+        const candidatas = await pedidosDaUnidade(q, cad.id);
+        assert.deepEqual(
+          candidatas.map((p) => p.numero),
+          ["0082", "0081"],
+        );
+        const redeOS = await create();
+        const entrada = {
+          canal: "rede",
+          sigla: "EX",
+          unidadeId: cad.id,
+          conferido: true,
+          versao: 1,
+          romaneio: "R-teste",
+        };
+        await mut(redeOS, "ficha", ficha, entrada);
+        const gestor = await novoAcesso(q, { nome: "Gestor de teste", escopo: "rede" }, u);
+        const token = gestor.caminho.split("#")[1];
+        const geral = await acessoExterno(q, token);
+        assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
+        await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
+        const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
+        assert.equal(Number(painel.resumo.hoje), 1);
+        assert.equal(painel.ordens[0].pedido, "");
+        assert.deepEqual(painel.ordens[0].sugestoes, ["0082", "0081"]);
+        assert.ok(!("observacoes" in painel.ordens[0]));
+        await mut(redeOS, "ficha", ficha, { ...entrada, versao: 3, pedidoRomaneio: 2 });
+        await mut(redeOS, "orcamento", orcar, {
+          nome: "Teste",
+          preco: "10",
+          materiais: [],
+          situacao: "Aprovado",
+          prazo: "2027-02-08",
+        });
+        const [recebida] = (await painelRecebimentos(q, { visao: "andamento" }, geral)).ordens;
+        assert.equal(recebida.pedido, "0081");
+        assert.equal(recebida.previsao, "2027-02-08");
+        assert.equal(recebida.plaqueta, (await obter(q, redeOS.id)).plaqueta);
+        assert.deepEqual(recebida.sugestoes, []);
+        assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=2"))[0].status, "novo");
+        await importar(q, [{ ...unidade, sigla: "XX", cnpj: "00000000000191" }]);
+        const [outra] = await q("SELECT id FROM of_unidade WHERE sigla='XX'");
+        const acesso = await novoAcesso(
+          q,
+          { nome: "Outra unidade", escopo: "unidade", unidade: outra.id },
+          u,
+        );
+        const restrito = await acessoExterno(q, acesso.caminho.split("#")[1]);
+        assert.equal(
+          (await painelRecebimentos(q, { unidade: cad.id, canal: "direto" }, restrito)).ordens
+            .length,
+          0,
+        );
+        for (const fase of [
+          "Em diagnóstico",
+          "Em orçamento",
+          "Em execução",
+          "Em teste",
+          "Concluída",
+        ])
+          await mut(redeOS, "etapa", transicao, {
+            fase,
+            resultado: "Testada",
+            condicao: "Pronta",
+            precoFinal: "10",
+          });
+        assert.equal(
+          (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].fase,
+          "Concluída · aguardando coleta",
+        );
+        await mut(redeOS, "etapa", transicao, { fase: "Entregue" });
+        assert.equal((await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens.length, 0);
+        assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);
+        await q("UPDATE of_rede_acesso SET revogado_em=NOW() WHERE id=?", [gestor.id]);
+        await assert.rejects(acessoExterno(q, token), /indisponível/);
+      },
+    );
   },
 );

@@ -115,6 +115,12 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
           g.aprovar ? ["Em orçamento", "Aprovado", "Recusado"] : ["Em orçamento", "Recusado"],
         ),
         linhas = el("div");
+      const prazo = campo(m, "Previsão de entrega após aprovação", "date", o.dados.prazo);
+      const mostrarPrazo = () => {
+        prazo.parentElement.hidden = modelo || sit.value !== "Aprovado";
+      };
+      sit.onchange = mostrarPrazo;
+      mostrarPrazo();
       m.append(linhas);
       const mat = await escolherMat(m);
       const rows = [];
@@ -155,6 +161,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
               modelo: mod.value || null,
               preco: preco.value,
               situacao: sit.value,
+              prazo: sit.value === "Aprovado" ? prazo.value : "",
               materiais: rows.map((x) => ({
                 estoque: x.r.estoque,
                 quantidade: x.quant.value,

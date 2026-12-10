@@ -1,3 +1,4 @@
+export const clienteArcos = "McDonald's Brasil / Arcos Dourados";
 export const pedidoActions = Object.freeze({
   visualizar: "Visualizar pedidos",
   notificacoes: "Receber notificações de pedidos",

@@ -1,0 +1,81 @@
+dialog:has(.rede-filtros) {
+  width: min(78rem, 96vw);
+  max-width: 96vw;
+}
+.rede-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.rede-filtros button[aria-pressed="true"] {
+  background: #174967;
+  color: white;
+  border-color: #174967;
+}
+.rede-cliente {
+  margin: 0;
+  background: #f3f6f8;
+  color: #183447;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+}
+.rede-cliente main {
+  max-width: 1340px;
+  margin: auto;
+  padding: clamp(12px, 3vw, 36px);
+}
+.rede-cliente header {
+  border-bottom: 2px solid #d88530;
+}
+.rede-cliente header span {
+  color: #526b7e;
+}
+.rede-cliente h1 {
+  font-size: clamp(23px, 4vw, 34px);
+  margin: 4px 0 18px;
+}
+.rede-cliente :is(input, select, button) {
+  font: inherit;
+  border: 1px solid #b8c9d3;
+  border-radius: 6px;
+  background: white;
+  color: inherit;
+  padding: 8px 12px;
+}
+.rede-cliente button {
+  cursor: pointer;
+}
+.rede-cliente .tabela {
+  overflow-x: auto;
+}
+.rede-cliente table {
+  border-spacing: 0;
+  width: 100%;
+  background: white;
+  font-size: 14px;
+}
+.rede-cliente th,
+.rede-cliente td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px;
+  border-bottom: 1px solid #d8e1e8;
+}
+.rede-cliente th {
+  background: #e4ecf1;
+}
+@media screen and (min-width: 851px) and (max-height: 710px) {
+  header {
+    padding-block: 3px;
+  }
+  main {
+    padding-block: 3px;
+  }
+  .metrics,
+  .toolbar {
+    margin-bottom: 3px;
+  }
+}
