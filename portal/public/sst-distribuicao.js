@@ -20,16 +20,22 @@
     const d=modal("Assinaturas pendentes"),body=d.querySelector(".epi-body");
     body.innerHTML='<div class="epi-grid"><label>Pesquisar colaborador, função ou item<input type="search"></label><label>Tipo<select><option value="">Todos</option><option value="documento">Documento</option><option value="epi">EPI</option></select></label></div><p role="status">Carregando…</p><div class="epi-scroll"></div>';
     const status=body.querySelector("[role=status]"),lista=body.querySelector(".epi-scroll"),busca=body.querySelector("input"),tipo=body.querySelector("select");
-    let rows=[];
+    let rows=[],podeExcluir=false;
     function mostrar(){
       const filtradas=rows.filter(r=>(!tipo.value||tipo.value===r.tipo)&&normal([r.colaborador,r.titulo,r.funcao].join(" ")).includes(normal(busca.value)));
       status.textContent=filtradas.length+" de "+rows.length+" assinatura(s) pendente(s).";
-      lista.innerHTML=filtradas.length?'<table><thead><tr><th>Colaborador</th><th>Função</th><th>Tipo</th><th>Assinatura solicitada</th><th>Data da solicitação</th></tr></thead><tbody>'+filtradas.map(r=>'<tr><td>'+esc(r.colaborador)+'</td><td>'+esc(r.funcao||"—")+'</td><td>'+(r.tipo==="epi"?"EPI":"Documento")+'</td><td>'+(r.tipo==="epi"?'<button data-registro="'+esc(r.id)+'">'+esc(r.titulo)+'</button>':esc(r.titulo))+'</td><td>'+esc(r.solicitado_em?new Date(r.solicitado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—")+'</td></tr>').join("")+'</tbody></table>':'<p>'+(rows.length?"Nenhuma pendência corresponde à pesquisa.":"Todas as solicitações estão em dia.")+'</p>';
+      lista.innerHTML=filtradas.length?'<table><thead><tr><th>Colaborador</th><th>Função</th><th>Tipo</th><th>Assinatura solicitada</th><th>Data da solicitação</th></tr></thead><tbody>'+filtradas.map(r=>'<tr><td>'+esc(r.colaborador)+'</td><td>'+esc(r.funcao||"—")+'</td><td>'+(r.tipo==="epi"?"EPI":"Documento")+'</td><td>'+(r.tipo==="epi"?'<button data-registro="'+esc(r.id)+'">'+esc(r.titulo)+'</button>':esc(r.titulo))+'</td><td>'+esc(r.solicitado_em?new Date(r.solicitado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—")+'</td>'+(podeExcluir?'<td><button data-excluir="'+esc(r.id)+'" data-tipo="'+esc(r.tipo)+'" data-usuario="'+esc(r.usuario_id)+'">Excluir</button></td>':'')+'</tr>').join("")+'</tbody></table>':'<p>'+(rows.length?"Nenhuma pendência corresponde à pesquisa.":"Todas as solicitações estão em dia.")+'</p>';
     }
     async function carregar(){
-      try{rows=await request("/distribuicao/pendentes");atualizar(rows.length);mostrar();}catch(e){status.textContent=e.message;}
+      try{const dados=await request("/distribuicao/pendentes");rows=dados.items;podeExcluir=dados.podeExcluir===true;atualizar(rows.length);mostrar();}catch(e){status.textContent=e.message;}
     }
-    lista.onclick=ev=>{const b=ev.target.closest("[data-registro]");if(b)window.fichasEpi.abrirRegistro(b.dataset.registro,epi,carregar);};
+    lista.onclick=async ev=>{
+      const x=ev.target.closest("[data-excluir]");
+      if(x){const r=rows.find(v=>String(v.id)===x.dataset.excluir&&v.tipo===x.dataset.tipo);if(!r||!confirm("Cancelar e excluir a solicitação de "+r.colaborador+" para "+r.titulo+"? A ação ficará registrada."))return;x.disabled=true;
+        try{await request(r.tipo==="epi"?"/sst/fichas-epi/registros/"+r.id+"/excluir-pendente":"/distribuicao/solicitacoes/"+r.id+"/"+r.usuario_id+"/excluir",{justificativa:"Solicitação excluída pela Segurança do Trabalho"});await carregar();}
+        catch(e){status.textContent=e.message;x.disabled=false;}return;}
+      const b=ev.target.closest("[data-registro]");if(b)window.fichasEpi.abrirRegistro(b.dataset.registro,epi,carregar);
+    };
     busca.oninput=tipo.onchange=mostrar;await carregar();
   }
   function editarCategoria(dados,grupo,concluido){

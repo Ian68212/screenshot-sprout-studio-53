@@ -34,7 +34,7 @@ router.get("/pendentes",wrap(async(req,res)=>{
       (SELECT MAX(e.instante) FROM sst_epi_eventos e WHERE e.registro_id=r.id AND e.evento IN ('envio','reenvio')) solicitado_em
       FROM sst_epi_registros r WHERE r.estado='pendente'`+(epis?"":" AND r.usuario_id=?"),epis?[]:[u.id])
   ]);
-  res.json([...documentos,...entregas].sort((x,y)=>x.colaborador.localeCompare(y.colaborador,"pt-BR")||x.titulo.localeCompare(y.titulo,"pt-BR")));
+  res.json({items:[...documentos,...entregas].sort((x,y)=>x.colaborador.localeCompare(y.colaborador,"pt-BR")||x.titulo.localeCompare(y.titulo,"pt-BR")),podeExcluir:a.excluir});
 }));
 router.use((req,res,next)=>gestorSstAnterior(req.usuario)?next():res.sendStatus(403));
 router.get("/publicos",wrap(async(req,res)=>{
@@ -66,6 +66,18 @@ async function gravarGrupo(req,res){
 }
 router.post("/publicos",requireAction("seguranca","criar"),wrap(gravarGrupo));
 router.post("/publicos/:id",requireAction("seguranca","editar"),wrap(gravarGrupo));
+router.post("/solicitacoes/:documento/:usuario/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
+  const documento=Number(req.params.documento),usuario=Number(req.params.usuario);
+  if(!idValido(documento)||!idValido(usuario))throw new Falha(400,"Solicitação inválida.");
+  await transaction(async run=>{
+    const [assinatura]=await run("SELECT a.assinado_em,d.titulo FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id WHERE a.documento_id=? AND a.usuario_id=? AND d.arquivado_em IS NULL FOR UPDATE",[documento,usuario]);
+    if(!assinatura||assinatura.assinado_em)throw new Falha(409,"Esta solicitação já foi assinada ou removida.");
+    await run("DELETE FROM sst_assinaturas WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL",[documento,usuario]);
+    await run("DELETE FROM sst_envios_documentos WHERE documento_id=? AND usuario_id=?",[documento,usuario]);
+    await auditar(req.usuario.id,"sst_solicitacao_assinatura_excluir",documento+" · colaborador "+usuario+" · "+assinatura.titulo,req.ip,run);
+  });
+  res.json({ok:true});
+}));
 router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
   const doc=Number(req.params.id),{tipo,alvo}=req.body||{};
   if(!idValido(doc)||!["pessoa","todos","categoria"].includes(tipo)||(tipo!=="todos"&&!idValido(alvo)))throw new Falha(400,"Selecione o documento e o público.");

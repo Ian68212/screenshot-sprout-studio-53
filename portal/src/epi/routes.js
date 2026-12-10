@@ -42,7 +42,7 @@ const comum=rota(async(req,res,next)=>{res.set("Cache-Control","private, no-stor
 pessoal.use(exigir("painel"),comum);
 gestao.use(exigir("painel"),rota(async(req,res,next)=>{
   const a=await moduleActions(req.usuario,"seguranca");
-  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar, excluirAssinatura:a.excluirassinatura, movimentar:await podeMovimentar(req.usuario)};
+  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar, excluirAssinatura:a.excluirassinatura, excluir:a.excluir, movimentar:await podeMovimentar(req.usuario)};
   if(!req.epi.ler)return res.sendStatus(403);
   next();
 }),comum);
@@ -244,6 +244,17 @@ gestao.post("/registros/:id/excluir-assinatura",permitir("excluirAssinatura"),ro
     return novo;
   });
   res.json({estado});
+}));
+gestao.post("/registros/:id/excluir-pendente",permitir("excluir"),rota(async(req,res)=>{
+  const rid=id(req.params.id),motivo=texto(req.body?.justificativa,1500,true);
+  await transacaoEstoque(async run=>{
+    const [r]=await run("SELECT id,estado FROM sst_epi_registros WHERE id=? FOR UPDATE",[rid]);
+    if(!r)recusar(404,"Registro não encontrado.");
+    if(r.estado!=="pendente")recusar(409,"A solicitação já foi assinada ou atualizada.");
+    await run("UPDATE sst_epi_registros SET estado='cancelado' WHERE id=?",[rid]);
+    await evento(run,rid,"cancelar",req.usuario,"Solicitação excluída: "+motivo);
+  });
+  res.json({ok:true});
 }));
 gestao.post("/registros/:id/:acao",permitir("alterar"),rota(async(req,res)=>{
   const acao=req.params.acao;
