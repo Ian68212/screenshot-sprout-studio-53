@@ -87,7 +87,7 @@ def conferir_enquadramento(page, largura, altura):
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
         modulo.get_by_label("Tipo de atendimento").select_option("rede")
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_visible()
-        modulo.get_by_role("button",name="Salvar alterações",exact=True).scroll_into_view_if_needed()
+        modulo.get_by_role("button",name="Salvar OS" if largura<=850 else "Salvar alterações",exact=True).scroll_into_view_if_needed()
         assert page.evaluate("document.scrollingElement.scrollTop===0")
         page.evaluate("""()=>document.querySelector('#items > iframe').src='/colaborador/oficina/clientes.html'""")
         expect(modulo.get_by_role("heading",name="Cadastro de clientes")).to_be_visible()
@@ -139,6 +139,13 @@ with sync_playwright() as pw:
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
             elif endpoint == "/unidades":
                 result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
+            elif endpoint == "/ordens/22/ficha":
+                dados = route.request.post_data_json
+                assert dados["sigla"] == "XYZ" and dados["serieFabricante"] == "001-A"
+                assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
+                os["dados"].update(canal="rede",serieFabricante="001-A")
+                os.update(sigla="XYZ",unidade_id=78)
+                result = {"ok":True}
             elif endpoint == "/ordens/22/pedido-destino":
                 params = parse_qs(urlsplit(route.request.url).query)
                 assert params["unidadeId"] == ["78"]
@@ -222,7 +229,21 @@ with sync_playwright() as pw:
             route.fulfill(body=json.dumps(result), content_type="application/json")
         page.route("**/api/oficina/**", responder)
         page.goto(url)
-        page.get_by_role("button",name="Receber equipamento",exact=True).click()
+        if largura<=850:
+            page.locator("#nova").click()
+            campos=page.locator(".recepcao-principal")
+            campos.get_by_label("Tipo de atendimento").select_option("rede")
+            campos.get_by_label("Sigla do restaurante de origem").fill("XYZ")
+            campos.get_by_label("Número de série do fabricante").fill("001-A")
+            expect(page.get_by_text("Consultar catálogo",exact=True)).to_be_hidden()
+            expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Salvar OS",exact=True).click()
+            expect(page.get_by_text("OS salva em rascunho.",exact=False)).to_be_visible()
+            expect(campos.get_by_label("Número de série do fabricante")).to_have_value("001-A")
+            campos.get_by_label("Tipo de atendimento").select_option("direto")
+            page.get_by_text("Demais dados e confirmação do recebimento",exact=True).click()
+        else:
+            page.get_by_role("button",name="Receber equipamento",exact=True).click()
         expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
         page.get_by_label("Tipo de atendimento").select_option("franquia")
         expect(page.get_by_label("Sigla do restaurante de origem")).to_be_visible()
@@ -335,6 +356,8 @@ with sync_playwright() as pw:
         expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
         expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True
+        os["dados"].pop("canal",None)
+        os.update(sigla="",unidade_id=None)
         # Uma primeira página cheia e a paginação precisam caber junto com o resumo.
         cadastro[:] = [dict(id=i, versao=2, fase="Rascunho", tipo="Prensa hidráulica", modelo="PH-100", cliente="Rodrinox Oficina", foto=1) for i in range(22,13,-1)]
         cadastro[0].update(tipo="Equipamento hidráulico de manutenção industrial", cliente="Unidade de manutenção industrial Rodrinox Pro")
