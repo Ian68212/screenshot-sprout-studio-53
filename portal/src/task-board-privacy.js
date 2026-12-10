@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
+import { workflowWriteError } from "./task-workflow.js";
+
 const id = value => String(value);
 const validId = value => (typeof value === "number" || typeof value === "string") &&
  /^[1-9]\d*$/.test(id(value)) && Number.isSafeInteger(Number(value));
@@ -44,7 +46,7 @@ function participation(state, previous={}) {
   if(validId(p.createdById))members.add(id(p.createdById));
   result[key]=members;
  }
- const record=t=>{const members=result[id(t.projectId)];if(!members)return;for(const v of [t.ownerId,t.createdById])if(validId(v))members.add(id(v));};
+ const record=t=>{const members=result[id(t.projectId)];if(!members)return;for(const v of [t.ownerId,t.createdById,t.review?.executor.id,t.review?.reviewer.id])if(validId(v))members.add(id(v));};
  state.tasks.forEach(record);
  for(const e of state.trash){if(isProjectTrash(e))e.tasks.forEach(record);else if(isTaskTrash(e))record(e.task);}
  return Object.fromEntries(Object.entries(result).map(([key,members])=>[key,[...members]]));
@@ -116,6 +118,8 @@ export function mergeTaskBoard(before, incoming, user) {
  }
  for (const [key, task] of next.tasks) {
   const previous = prior.tasks.get(key);
+  const error = workflowWriteError(previous,task);
+  if (error) return {error};
   if (!previous && (retired.has(key) || !next.projects.has(id(task.projectId)))) return blocked;
   if (previous && (hidden.has(id(previous.projectId)) || (!prior.projects.has(id(previous.projectId)) && user.perfil !== "admin"))) return blocked;
   const project = next.projects.get(id(task.projectId));

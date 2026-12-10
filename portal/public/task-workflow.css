@@ -1,0 +1,9 @@
+.tasks-shell .rt-check-row { display:flex; align-items:flex-start; gap:6px; }
+.rt-check-body { flex:1; min-width:0; overflow-wrap:anywhere; }
+.rt-check-done .rt-check-text { text-decoration:line-through; }
+.tasks-shell .rt-check-author { display:flex; align-items:center; gap:4px; margin:2px 0 0; font-size:11px; line-height:1.3; color:#375975; }
+.rt-check-avatar { position:relative; display:inline-grid; place-items:center; flex:none; width:17px; height:17px; overflow:hidden; border-radius:50%; background:#d4e5f3; color:#244f71; }
+.tasks-shell .rt-review-summary { color:#513786; font-size:11px; font-weight:600; overflow-wrap:anywhere; }
+.tasks-shell .rt-review-panel { display:grid; gap:5px; margin:5px 0; padding:9px; border-left:3px solid #7854aa; background:#f4f0fa; color:#273445; }
+.rt-review-panel p,.rt-history-event p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.rt-person-picker .rt-handoff-message { width:100%; box-sizing:border-box; resize:vertical; font:inherit; }

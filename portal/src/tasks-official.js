@@ -1,3 +1,5 @@
+import { applyTaskAction, legacyMarks, recoverMarks } from "./task-workflow.js";
+import { canReadProject } from "./task-board-privacy.js";
 import { moduleLevel } from "./module-access.js";
 import { isDeepStrictEqual as same } from "node:util";
 import { Router } from "express";
@@ -99,13 +101,49 @@ export async function ensureTaskBoard(){
  await q("CREATE TABLE IF NOT EXISTS rp_task_board (id INT PRIMARY KEY, revision BIGINT NOT NULL DEFAULT 0, state_json LONGTEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
  await q("INSERT IGNORE INTO rp_task_board(id,revision,state_json) VALUES (1,0,'{\"projects\":[],\"tasks\":[],\"trash\":[]}')");
 }
+async function readBoard(){
+ const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
+ return {revision:Number(row.revision),state:JSON.parse(row.state_json)};
+}
+function saveRevision(json,revision){
+ return q("UPDATE rp_task_board SET state_json=?,revision=revision+1 WHERE id=1 AND revision=?",[json,revision]);
+}
+async function readWithChecklistAuthors(){
+ const board=await readBoard();
+ const candidates=legacyMarks(board.state);
+ if(!candidates.length)return board;
+ recoverMarks(candidates,await q("SELECT id,nome FROM usuarios"));
+ const saved=await saveRevision(JSON.stringify(board.state),board.revision);
+ if(!saved.affectedRows)return readBoard();
+ board.revision++;
+ return board;
+}
 tasksRouter.get("/board",wrap(async(req,res)=>{
  await ensureTaskBoard();
- const [row]=await q("SELECT revision,state_json FROM rp_task_board WHERE id=1");
  res.setHeader("Cache-Control","no-store");
  const policy=await taskPolicy(req.usuario);
  if(!policy.grants["projects.view"])return res.status(403).json({erro:"Visualização de projetos não autorizada."});
- res.json({revision:Number(row.revision),state:visibleTaskBoard(JSON.parse(row.state_json),req.usuario),permissions:policy,moduleLevel:req.tasksLevel,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
+ const {revision,state}=await readWithChecklistAuthors();
+ res.json({revision,state:visibleTaskBoard(state,req.usuario),permissions:policy,moduleLevel:req.tasksLevel,user:{id:req.usuario.id,nome:req.usuario.nome,email:req.usuario.email,perfil:req.usuario.perfil}});
+}));
+tasksRouter.post("/board/:id/action",wrap(async(req,res)=>{
+ const action=req.body||{}, user=req.usuario;
+ const board=await readBoard();
+ if(action.revision!==board.revision)return res.status(409).json({erro:"O quadro mudou. Confira os dados atualizados e tente novamente."});
+ const task=board.state.tasks.find(t=>String(t.id)===req.params.id);
+ const project=task && board.state.projects.find(p=>String(p.id)===String(task.projectId));
+ if(!canReadProject(project,user))return res.status(404).json({erro:"Tarefa indisponível."});
+ const policy=await taskPolicy(user);
+ let person;
+ if(action.kind==="submit" && validId(action.reviewerId))
+   [person]=await q("SELECT id,nome,email FROM usuarios WHERE id=? AND ativo=1",[action.reviewerId]);
+ try { applyTaskAction({task,project,user,policy,action,person}); }
+ catch(error){if(!error.status)throw error;return res.status(error.status).json({erro:error.message});}
+ const json=JSON.stringify(board.state);
+ if(json.length>3000000)return res.status(413).json({erro:"Limite do quadro excedido"});
+ const saved=await saveRevision(json,board.revision);
+ if(!saved.affectedRows)return res.status(409).json({erro:"O quadro mudou. Confira os dados atualizados e tente novamente."});
+ res.json({revision:board.revision+1});
 }));
 tasksRouter.put("/board",wrap(async(req,res)=>{
  const state=req.body?.state,revision=req.body?.revision;
@@ -228,7 +266,7 @@ tasksRouter.put("/board",wrap(async(req,res)=>{
        return res.status(409).json({erro:"O Google Drive não confirmou a privacidade dos anexos. Revise as permissões do arquivo e da pasta antes de tornar o projeto pessoal."});
    }
  }
- const result=await q("UPDATE rp_task_board SET state_json=?,revision=revision+1 WHERE id=1 AND revision=?",[json,revision]);
+ const result=await saveRevision(json,revision);
  if(!result.affectedRows)return res.status(409).json({erro:"Outro usuário atualizou o quadro. Recarregue antes de salvar."});
  res.json({revision:revision+1});
 }));
