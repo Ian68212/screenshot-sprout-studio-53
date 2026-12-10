@@ -39,7 +39,7 @@ export function notaProducao(source, cnpj) {
      !itens.length || itens.some(x=>!x)) invalido("Confira o destinatário, o total e os itens da operação real.");
   const xml=new XMLSerializer().serializeToString(root);
   return {xml,hash:createHash("sha256").update(xml).digest("hex"),chave:key,serie:Number(serie),numero:Number(numero),
-    cnpj,destinatario:nome,documento,valor,natureza:campo(ide,"natOp"),itens};
+    cnpj,data:data.slice(0,10),destinatario:nome,documento,valor,natureza:campo(ide,"natOp"),itens};
 }
 
 export function chaveArquivada(xml,cnpj) {

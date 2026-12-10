@@ -1,3 +1,4 @@
+import { finalizarEntrega } from "./finalizacao-fiscal.js";
 import {
   api,
   raiz,
@@ -15,7 +16,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
 import { coleta } from "./destino.js?v=coleta-1";
-import { operacao } from "./operacao.js?v=previsao-lote-1";
+import { operacao } from "./operacao.js?v=finalizacao-fiscal-1";
 import { galeria } from "./fotos.js?v=previsao-lote-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -601,6 +602,7 @@ async function verOriginal(o) {
 }
 function transicao(o) {
   if (o.fase === "Rascunho") return mudar("recebimento");
+  if (o.fase === "Concluída") return finalizarEntrega(o, () => mudar("financeiro"), atualizar);
   const m = modal("Registrar andamento"),
     i = fases.indexOf(o.fase),
     f = sel(
@@ -761,7 +763,7 @@ async function exibir() {
         o.fase === "Rascunho"
           ? "Confirmar recebimento →"
           : o.fase === "Concluída"
-            ? "Registrar coleta e entrega"
+            ? "Finalizar entrega"
             : "Avançar etapa →",
         () => transicao(o),
         "green",

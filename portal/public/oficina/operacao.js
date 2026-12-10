@@ -1,3 +1,4 @@
+import { faturamentoDaColeta, revisarNfe } from "./finalizacao-fiscal.js";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -337,6 +338,8 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     (g.emitir || g.comprar || g["contas-receber"] || g["contas-pagar"])
   ) {
     const f = bloco(p, "Emissão de notas e financeiro");
+    f.classList.add("finalizar-faturamento");
+    faturamentoDaColeta(f, o, g, reabrir);
     for (const d of o.documentos) {
       f.append(
         el(
@@ -380,6 +383,10 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             }),
           );
       }
+      if (g.emissorAdministrativo && g.emitir && d.tipo === "NF-e" && d.chave_oficial) {
+        f.append(btn("Revisar NF-e " + d.id, () => revisarNfe(o, d, reabrir)));
+        continue;
+      }
       if (
         g.emissorAdministrativo &&
         g.emitir &&
@@ -415,10 +422,10 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     }
     if (g.emitir || g.comprar)
       f.append(
-        btn(g.emitir ? "Emitir notas ou registrar remessa" : "Registrar compra", () => {
+        btn(g.emitir ? "Registrar remessa ou retorno" : "Registrar compra", () => {
           const m = modal("Documento da OS"),
             tipo = sel(m, "Finalidade", [
-              ...(g.emitir ? ["NF-e", "NFS-e", "Remessa", "Retorno"] : []),
+              ...(g.emitir ? ["Remessa", "Retorno"] : []),
               ...(g.comprar ? ["Compra"] : []),
             ]),
             numero = campo(m, "Número do documento"),
@@ -456,10 +463,6 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
                 .join(" · "),
             ),
           );
-          const aprovados = new Map();
-          for (const v of [...o.orcamentos].reverse())
-            if (v.situacao === "Aprovado") aprovados.set(v.nome, v);
-          const receita = [...aprovados.values()].reduce((n, v) => n + Number(v.preco), 0);
           function campos() {
             const fiscal = ["Remessa", "Retorno"].includes(tipo.value),
               compra = tipo.value === "Compra";
@@ -479,8 +482,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             pessoa.readOnly =
               !fiscal && !compra && (!!adquirente || ["rede", "franquia"].includes(o.dados.canal));
             pessoa.placeholder = pessoa.readOnly ? "Defina o adquirente na coleta" : "";
-            valor.value =
-              fiscal || compra || !receita ? "" : (receita / 100).toFixed(2).replace(".", ",");
+            valor.value = "";
           }
           tipo.onchange = campos;
           campos();

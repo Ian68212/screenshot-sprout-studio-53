@@ -5,8 +5,19 @@ import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
 import { signInvoice, processProduction, exchangeProduction, statusResult, transportError } from "./nfe-homologacao.js";
 import { notaProducao, cancelamentoConsultado, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
 
+import { alterar, falhar, obter, prepararOficina } from "./oficina/base.js";
+import { prepararNfeDaOficina, revisarDocumento } from "./oficina/financeiro.js";
+import { podeAcessarMenu } from "./menu-permissoes.js";
+import { moduleActions } from "./module-actions.js";
+
+async function exigirOficina(usuario) {
+  if (!(await podeAcessarMenu(usuario, "emissao-notas")) ||
+      !(await moduleActions(usuario, "emissao-notas")).emitir)
+    falhar(403, "Permissão de emissão fiscal necessária.");
+}
+
 const base="/fiscal/producao";
-const arquivo=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:3,fieldSize:256,parts:5}});
+const arquivo=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:4,fieldSize:18000,parts:5}});
 const resenha="chave,serie,numero,destinatario,valor,estado,codigo,motivo,protocolo,hash";
 let schema, cache;
 async function tabela(){
@@ -53,6 +64,7 @@ async function historico(cnpj){
   return cache;
 }
 const erro=(req,res,error)=>{
+  if(error.oficina)return res.status(error.status).json({erro:error.message});
   if(error instanceof ErroHomologacao)return res.status(error.status).json({erro:error.message,codigo:error.codigo});
   if(error.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"A série e o número já pertencem a outra nota. Atualize a lista."});
   const ref=randomUUID().slice(0,8);
@@ -90,8 +102,31 @@ export function mountProducao(router,wrap){
     const hist=await historico(cnpj);
     if(hist.usadas.has(nota.serie+"/"+nota.numero))return res.status(409).json({erro:"Esta numeração já consta no histórico fiscal importado."});
     await tabela();
+    await prepararOficina();
+    let pedido;
+    if (req.body.oficina) {
+      try { pedido=JSON.parse(req.body.oficina); } catch { falhar(422, "Confira os dados da oficina."); }
+      if (!pedido || !pedido.os || !pedido.chave) falhar(422, "Confira os dados da oficina.");
+      await exigirOficina(req.usuario);
+    }
+    let documento;
     await transaction(async run=>{
+      if (pedido) await obter(run,pedido.os,true);
       const [old]=await run("SELECT chave,hash,estado FROM rp_nfe_producao WHERE cnpj=? AND serie=? AND numero=? FOR UPDATE",[cnpj,nota.serie,nota.numero]);
+      if(old?.hash!==nota.hash && old){
+        const [vinculo] = await run("SELECT os FROM of_documento WHERE chave_oficial=?", [old.chave]);
+        if(vinculo && (!pedido || Number(pedido.os)!==vinculo.os || old.chave!==nota.chave))
+          falhar(409,"Corrija a NF-e pelo mesmo documento da OS, mantendo a chave reservada.");
+      }
+      if(pedido) {
+        const [vinculo]=await run("SELECT os FROM of_documento WHERE chave_oficial=?", [nota.chave]);
+        if(old && !["rascunho","rejeitada"].includes(old.estado) && !vinculo)
+          falhar(409,"Use um XML novo para esta emissão. A nota informada já foi processada.");
+        const resultado=await alterar(run,pedido.os,pedido,req.usuario,"preparar-nfe",
+          async os=>({documento:await prepararNfeDaOficina(run,os,nota,pedido),hash:nota.hash}));
+        if (resultado.hash!==nota.hash) falhar(409,"Identificador de operação já utilizado.");
+        documento=resultado.documento;
+      }
       if(old?.hash===nota.hash)return;
       if(old && (!["rascunho","rejeitada"].includes(old.estado) || old.hash!==req.body.substituir))
         throw new ErroHomologacao("NUMERO_RESERVADO","Série e número já reservados. Abra o rascunho existente para revisá-lo.",409);
@@ -103,7 +138,7 @@ export function mountProducao(router,wrap){
         [nota.chave,cnpj,nota.serie,nota.numero,nota.hash,nota.xml,nota.destinatario,nota.valor,req.usuario.id]);
       await auditar(req.usuario.id,"nfe_producao_rascunho",nota.chave,req.ip,run);
     });
-    const {xml,...dados}=nota;res.json(dados);
+    const {xml,...dados}=nota;res.json({...dados,documentoOficina:documento});
   })));
   router.get(base+"/notas/:chave",wrap(handle(async(req,res)=>{
     await tabela(); const [r]=await q("SELECT "+resenha+",xml FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[await emitente(),req.params.chave]);
@@ -143,6 +178,15 @@ export function mountProducao(router,wrap){
       const [r]=await run("SELECT * FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[cnpj,chave]);
       if(!r)return res.sendStatus(404);
       if(r.hash!==hash)return res.status(409).json({erro:"O rascunho mudou. Confira a versão atual."});
+      await prepararOficina();
+      const [vinculo]=await run("SELECT id,os FROM of_documento WHERE chave_oficial=?",[chave]);
+      if(vinculo){
+        await exigirOficina(req.usuario);
+        const os=await obter(run,vinculo.os);
+        if(op==="autorizar" && os.fase!=="Concluída")
+          falhar(409,"A OS precisa estar em Aguardando coleta para emitir a nota.");
+        await revisarDocumento(run,os,{doc:vinculo.id,chaveFiscal:chave});
+      }
       if (r.protocolo && r.estado!=="cancelada" && op==="consultar") {
         const resposta = await call("consulta",'<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>1</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+chave+'</chNFe></consSitNFe>');
         const cancelamento = cancelamentoConsultado(resposta, chave);

@@ -4,6 +4,7 @@ import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { parseXml } from "../nfe-homologacao.js";
 
 import { usaRestaurante } from "./rede.js";
+import { produtoEquipamento } from "./catalogo.js";
 
 export function parcelar(total, lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > 120)
@@ -53,6 +54,8 @@ export async function documento(db, os, b) {
     falhar(422, "Documento inválido.");
   const faturar = ["NF-e", "NFS-e"].includes(tipo);
   const destino = faturar ? os.dados.destino : null;
+  if (faturar && os.fase !== "Concluída")
+    falhar(409, "Prepare o faturamento quando a OS estiver em Aguardando coleta.");
   if (faturar && usaRestaurante(os.dados.canal) && !destino?.pedido)
     falhar(409, "Confirme o destino e o pedido na etapa Aguardando coleta antes de faturar.");
   const data = dia(b.data),
@@ -189,6 +192,13 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
     val(ide, "tpAmb") !== "1"
   )
     falhar(409, "Confira cliente, ambiente e chave da nota.");
+  if (dados.produtos?.length) {
+    const codigos = new Set(
+      Array.from(xml.getElementsByTagNameNS(ns, "prod"), (el) => val(el, "cProd")),
+    );
+    if (dados.produtos.some((produto) => !produto.codigo || !codigos.has(produto.codigo)))
+      falhar(409, "Confira os códigos dos produtos selecionados no XML da NF-e.");
+  }
   if (r.tipo === "Retorno") {
     const [rem] = await db("SELECT dados FROM of_documento WHERE id=? AND os=?", [
       dados.origem,
@@ -215,6 +225,43 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
       falhar(409, "Valor ou direção incompatível com o faturamento.");
   }
 }
+export async function prepararNfeDaOficina(db, os, nota, pedido) {
+  if (os.fase !== "Concluída") falhar(409, "A OS precisa estar em Aguardando coleta.");
+  const [vinculo] = await db(
+    "SELECT id,os,tipo,estado,dados FROM of_documento WHERE chave_oficial=? FOR UPDATE",
+    [nota.chave],
+  );
+  if (vinculo) {
+    if (vinculo.os !== os.id || vinculo.tipo !== "NF-e")
+      falhar(409, "A chave já está vinculada a outro documento.");
+    await conferirXml(db, os, vinculo, JSON.parse(vinculo.dados), nota.xml, nota.chave, false);
+    return vinculo.id;
+  }
+  const ids = pedido.produtos ?? [];
+  if (!Array.isArray(ids) || ids.length > 60 || new Set(ids).size !== ids.length)
+    falhar(422, "Confira os produtos selecionados para a NF-e.");
+  const produtos = [];
+  for (const id of ids) produtos.push(await produtoEquipamento(db, id));
+  const doc = await documento(db, os, {
+    tipo: "NF-e",
+    numero: String(nota.numero),
+    pessoa: nota.destinatario,
+    data: nota.data,
+    valor: nota.valor,
+    forma: pedido.forma,
+    parcelas: pedido.parcelas,
+  });
+  const [registro] = await db("SELECT dados FROM of_documento WHERE id=?", [doc.id]);
+  const dados = { ...JSON.parse(registro.dados), produtos };
+  await conferirXml(db, os, { tipo: "NF-e" }, dados, nota.xml, nota.chave, false);
+  await db("UPDATE of_documento SET chave_oficial=?,dados=? WHERE id=?", [
+    nota.chave,
+    JSON.stringify(dados),
+    doc.id,
+  ]);
+  return doc.id;
+}
+
 export async function revisarDocumento(db, os, b) {
   const [r] = await db("SELECT id,tipo,dados,chave_oficial FROM of_documento WHERE id=? AND os=?", [
     natural(b.doc),
@@ -228,6 +275,8 @@ export async function revisarDocumento(db, os, b) {
     (r.chave_oficial && r.chave_oficial !== key)
   )
     falhar(422, "Documento ou chave incompatível com a OS.");
+  if (r.tipo === "NF-e" && !["Concluída", "Entregue"].includes(os.fase))
+    falhar(409, "A OS precisa estar em Aguardando coleta para emitir a nota.");
   const [f] = await db("SELECT xml FROM rp_nfe_producao WHERE chave=?", [key]);
   if (!f) falhar(404, "Rascunho fiscal não localizado.");
   await conferirXml(db, os, r, JSON.parse(r.dados), f.xml, key, false);
@@ -239,6 +288,10 @@ export async function conciliar(db, os, b) {
   if (!r || !["NF-e", "Retorno", "NFS-e"].includes(r.tipo))
     falhar(422, "Documento não conciliável.");
   if (r.estado === "Cancelado") return { id, estado: r.estado };
+  if (r.tipo === "NF-e" && !["Concluída", "Entregue"].includes(os.fase))
+    falhar(409, "A OS precisa estar em Aguardando coleta para conciliar a nota.");
+  if (os.dados.finalizacao === "sem-nota" && r.tipo !== "Retorno")
+    falhar(409, "Esta entrega foi finalizada sem nota fiscal.");
   if (r.tipo === "NFS-e")
     falhar(409, "Aguardando configuração e validação do emissor de serviços.");
   const key = texto(r.chave_oficial || b.chaveFiscal, 44);
