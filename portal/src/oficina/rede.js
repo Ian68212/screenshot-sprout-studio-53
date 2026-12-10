@@ -30,6 +30,7 @@ export async function listarAcessos(db) {
   }));
 }
 export function caminhoDocumento(acesso, os) {
+  if (!acesso.id || !acesso.assinatura) return null;
   return (
     "/colaborador/api/acompanhamento-os/rede/documentos/" +
     acesso.id +

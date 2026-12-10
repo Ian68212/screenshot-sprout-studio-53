@@ -86,6 +86,7 @@ export function instalarCatalogo(input, atual) {
     for (const p of rows)
       resultados.append(
         btn([p.codigo, p.nome].filter(Boolean).join(" · "), async () => {
+          produto = p;
           await exibirProduto(p.id);
         }),
       );

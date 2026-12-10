@@ -846,6 +846,22 @@ test(
           (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].pedido,
           "0081",
         );
+        const origem = await novoAcesso(
+          q,
+          { nome: "Unidade de origem", escopo: "unidade", unidade: cad.id },
+          u,
+        );
+        const autorizado = await acessoExterno(q, origem.caminho.split("#")[1]);
+        const [linha] = (await painelRecebimentos(q, { visao: "coleta" }, autorizado)).ordens;
+        assert.equal(linha.destino, "");
+        const laudo = await ordemDoAcesso(
+          q,
+          origem.id,
+          redeOS.id,
+          linha.documento.split("/").at(-1),
+        );
+        assert.equal(laudo.dados.unidade, unidade.unidade);
+        assert.deepEqual((await relatorioParaImpressao(q, laudo, true)).fotos, []);
         const notaDestino = await mut(redeOS, "doc", documento, {
           ...info,
           tipo: "NF-e",
