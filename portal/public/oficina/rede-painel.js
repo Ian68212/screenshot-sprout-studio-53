@@ -1,4 +1,4 @@
-import { el, tabela } from "./ui.js";
+import { el, tabela, link } from "./ui.js";
 
 export const canais = {
   rede: "Rede Arcos Dourados",
@@ -14,6 +14,16 @@ const visoes = {
 };
 const diaLocal = (valor) =>
   valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—";
+function equipamento(o) {
+  const nome = [o.tipo, o.modelo, o.plaqueta].filter(Boolean).join(" · ");
+  if (!o.documento) return nome;
+  const a = link(nome, o.documento);
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.title = "Abrir relatório da ordem em PDF";
+  a.className = "rede-documento";
+  return a;
+}
 export function montarPainel(root, consultar, interno = false) {
   const filtros = el("div", null, "rede-filtros"),
     paginas = el("div", null, "rede-filtros");
@@ -99,7 +109,7 @@ export function montarPainel(root, consultar, interno = false) {
           r.ordens.map((o) => [
             diaLocal(o.recebido),
             [o.sigla, o.unidade].filter(Boolean).join(" · "),
-            [o.tipo, o.modelo, o.plaqueta].filter(Boolean).join(" · "),
+            equipamento(o),
             "OS RX-" +
               String(o.id).padStart(6, "0") +
               (interno && o.canal ? " · " + canais[o.canal] : ""),

@@ -1,7 +1,7 @@
-import { montarPainel } from "./rede-painel.js?v=coleta-1";
+import { montarPainel } from "./rede-painel.js?v=catalogo-1";
 const root = document.getElementById("painel");
 const segredo = location.hash.slice(1);
-if (!/^[a-f0-9]{64}$/.test(segredo))
+if (!/^(?:[1-9]\d{0,15}\.)?[a-f0-9]{64}$/.test(segredo))
   root.textContent = "Abra o link de acesso fornecido pela Rodrinox.";
 else
   montarPainel(root, async (params) => {

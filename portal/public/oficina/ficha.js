@@ -17,7 +17,8 @@ import {
 } from "./ui.js";
 import { galeria } from "./fotos.js?v=os-painel-3d";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
-import { canais } from "./rede-painel.js?v=coleta-1";
+import { canais } from "./rede-painel.js?v=catalogo-1";
+import { instalarCatalogo } from "./catalogo.js";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
     arq = campo(m, "Planilha XLSX", "file");
@@ -142,6 +143,7 @@ export async function recebimento(root, o, g, abrir) {
         ["estado", "avarias", "observacoes"].includes(k) ? "area" : "text",
         o.dados[k],
       );
+    const produtoSelecionado = instalarCatalogo(inputs.tipo, o.dados.produto);
     const prioridade = sel(
       campos,
       "Prioridade",
@@ -240,6 +242,7 @@ export async function recebimento(root, o, g, abrir) {
     const gravar = (confirmar = false) =>
       acao(o.id, confirmar ? "recebimento" : "ficha", {
         ...Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])),
+        produtoId: produtoSelecionado(),
         clienteId,
         canal: canal.value,
         romaneio: romaneio.value,

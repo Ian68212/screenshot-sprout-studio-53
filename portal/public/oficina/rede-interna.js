@@ -1,5 +1,5 @@
 import { api, el, btn, campo, sel, modal, link } from "./ui.js";
-import { montarPainel } from "./rede-painel.js?v=coleta-1";
+import { montarPainel } from "./rede-painel.js?v=catalogo-1";
 export function recebidos(configurar) {
   const m = modal("Recebimentos de equipamentos");
   if (configurar) m.append(btn("Gerenciar acessos da rede", acessos));
@@ -35,6 +35,28 @@ async function acessos() {
   m.append(pesquisar);
   const saida = el("div"),
     lista = el("div");
+  const avisoCopia = el("p");
+  avisoCopia.setAttribute("role", "status");
+  function acoesLink(caminho) {
+    const url = new URL(caminho, location.origin).href;
+    const abrir = link("Acessar link", url);
+    abrir.target = "_blank";
+    abrir.rel = "noopener noreferrer";
+    const copiar = btn("Copiar link", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        avisoCopia.textContent = "Link copiado.";
+      } catch {
+        saida.replaceChildren();
+        const input = campo(saida, "Link para copiar", "text", url);
+        input.readOnly = true;
+        input.focus();
+        input.select();
+        avisoCopia.textContent = "Copie o endereço selecionado.";
+      }
+    });
+    return [abrir, copiar];
+  }
   const carregar = async () => {
     const rows = await api("/rede/acessos");
     lista.replaceChildren(el("h3", "Acessos ativos"));
@@ -43,10 +65,13 @@ async function acessos() {
         "p",
         a.nome + " · " + (a.sigla ? a.sigla + " · " + a.unidade : "Toda a rede") + " ",
       );
+      linha.className = "rede-acesso";
       linha.append(
+        ...acoesLink(a.caminho),
         btn("Revogar", async () => {
           await api("/rede/acessos/" + a.id + "/revogar", {});
           saida.replaceChildren();
+          avisoCopia.textContent = "";
           await carregar();
         }),
       );
@@ -69,18 +94,13 @@ async function acessos() {
         saida.replaceChildren();
         const endereco = campo(saida, "Link privado para compartilhar", "text", url);
         endereco.readOnly = true;
-        const abrir = link("Abrir painel do cliente", url);
-        abrir.target = "_blank";
-        abrir.rel = "noopener noreferrer";
-        saida.append(
-          btn("Copiar link", () => navigator.clipboard.writeText(url)),
-          abrir,
-        );
+        avisoCopia.textContent = "Acesso criado.";
         await carregar();
       },
       true,
     ),
     saida,
+    avisoCopia,
     lista,
   );
   await carregar();

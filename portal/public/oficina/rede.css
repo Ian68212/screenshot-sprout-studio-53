@@ -79,3 +79,50 @@ dialog:has(.rede-filtros) {
     margin-bottom: 3px;
   }
 }
+.rede-documento,
+.rede-acesso a {
+  color: #12577d;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+.rede-acesso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+.catalogo-equipamento {
+  min-width: 0;
+}
+.catalogo-equipamento details {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.catalogo-equipamento summary {
+  cursor: pointer;
+  color: #15577e;
+  font-size: 0.85rem;
+  padding: 0.35rem 0;
+}
+.catalogo-equipamento details[open] {
+  padding: 0 0.5rem 0.5rem;
+  background: #fff;
+  border: 1px solid #cbdae3;
+  border-radius: 5px;
+}
+.catalogo-equipamento details[open] > *,
+.catalogo-equipamento small {
+  display: block;
+  margin: 0.35rem 0;
+}
+.catalogo-opcoes {
+  max-height: 10rem;
+  overflow: auto;
+}
+.catalogo-opcoes button {
+  display: block;
+  text-align: left;
+  width: 100%;
+}

@@ -47,6 +47,16 @@ export function numero(v, casas = 2) {
 }
 export const decimal = (n, casas = 2) => (n / 10 ** casas).toFixed(casas).replace(".", ",");
 export const hash = (v) => createHash("sha256").update(v).digest("hex");
+export const chaveTipo = (nome) =>
+  hash(
+    nome
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLocaleLowerCase("pt-BR")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+
 export function chave(v) {
   if (typeof v !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v))
     falhar(422, "Identificador da operação inválido.");
@@ -62,6 +72,10 @@ export const schema = {
     "origem VARCHAR(100) PRIMARY KEY, hash CHAR(64) NOT NULL, resumo TEXT, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
   unidade:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sigla VARCHAR(80) NOT NULL, identidade VARCHAR(120) NOT NULL, unidade VARCHAR(180) NOT NULL, cliente VARCHAR(200) NOT NULL, cnpj VARCHAR(14) NOT NULL, UNIQUE KEY unidade_origem(sigla,identidade)",
+  tipo_equipamento:
+    "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(64) NOT NULL UNIQUE, nome VARCHAR(1200) NOT NULL",
+  tipo_produto:
+    "tipo BIGINT UNSIGNED NOT NULL, produto BIGINT UNSIGNED NOT NULL, PRIMARY KEY(tipo,produto), KEY(produto), FOREIGN KEY(tipo) REFERENCES of_tipo_equipamento(id)",
   maquina:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
   os: "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, operacao CHAR(36) NOT NULL UNIQUE, maquina BIGINT UNSIGNED NOT NULL, unidade_id BIGINT UNSIGNED, sigla VARCHAR(80) NOT NULL DEFAULT '', fase VARCHAR(65) NOT NULL, espera VARCHAR(90) NOT NULL DEFAULT '', dados LONGTEXT NOT NULL, entrada LONGTEXT, pedido BIGINT UNSIGNED UNIQUE, chamado BIGINT UNSIGNED UNIQUE, origem_id VARCHAR(18) UNIQUE, responsavel VARCHAR(180) NOT NULL, autor BIGINT UNSIGNED NOT NULL, versao INT NOT NULL DEFAULT 1, excluida_em DATETIME NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY busca(maquina,sigla), FOREIGN KEY(maquina) REFERENCES of_maquina(id)",
@@ -106,6 +120,10 @@ export function prepararOficina() {
           sql +
           ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
       );
+    await q(
+      "INSERT INTO of_tipo_equipamento(chave,nome) VALUES(?,?) ON DUPLICATE KEY UPDATE chave=VALUES(chave)",
+      [chaveTipo("Máquina de sorvete"), "Máquina de sorvete"],
+    );
     const colunas = await q(
       "SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='of_os' AND column_name='excluida_em'",
     );

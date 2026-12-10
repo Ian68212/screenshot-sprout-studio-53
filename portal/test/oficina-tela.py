@@ -125,6 +125,14 @@ with sync_playwright() as pw:
                 result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
             elif endpoint == "/clientes/31":
                 result = dict(id=31,nome="Cliente de teste",documento="0001",pessoa="Pessoa Jurídica",papel="Cliente",versao=2,ie="001234",observacoes="Observação histórica",regime="SN",arquivos=[])
+            elif endpoint == "/equipamentos/tipos":
+                result = [dict(id=3,nome="Máquina de sorvete")]
+            elif endpoint == "/equipamentos/produtos":
+                result = [dict(id=41,nome="Equipamento modelo A3",codigo="A3")] if "busca=A3" in route.request.url else []
+            elif endpoint == "/equipamentos/produtos/41":
+                result = dict(id=41,nome="Equipamento modelo A3",codigo="A3",depositos=[dict(nome="Oficina",saldo="2")])
+            elif endpoint == "/rede/acessos":
+                result = [dict(id=7,nome="Teste",caminho="/colaborador/oficina/rede.html#7." + "a"*64)]
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
@@ -179,6 +187,13 @@ with sync_playwright() as pw:
         expect(page.get_by_label("Pedido conferido no romaneio")).to_have_count(0)
         expect(page.get_by_label("Tipo de equipamento",exact=True)).to_have_value("Máquina de sorvete")
         expect(page.get_by_label("Marca e modelo",exact=True)).to_have_value("A3")
+        page.get_by_text("Consultar catálogo",exact=True).click()
+        page.get_by_label("Tipos cadastrados").select_option(label="Máquina de sorvete")
+        page.get_by_label("Buscar produto por nome ou código").fill("A3")
+        page.get_by_role("button",name="Buscar produto",exact=True).click()
+        page.get_by_role("button",name="A3 · Equipamento modelo A3").click()
+        expect(page.get_by_text("Oficina · Saldo 2")).to_be_visible()
+        page.get_by_text("Consultar catálogo",exact=True).click()
         campo_cliente = page.get_by_label("Cliente / razão social",exact=True)
         campo_cliente.fill("Cliente")
         page.locator(".busca-cliente-resultados").get_by_role("button",name=re.compile("Cliente de teste")).click()
@@ -240,6 +255,9 @@ with sync_playwright() as pw:
         page.locator("header").get_by_role("button", name="Recebimentos", exact=True).click()
         expect(dialog.get_by_role("button", name="Recebidos hoje (0)")).to_be_visible()
         expect(dialog).to_contain_text("Nenhum equipamento nesta consulta.")
+        dialog.get_by_role("button",name="Gerenciar acessos da rede").click()
+        expect(dialog.get_by_role("link",name="Acessar link")).to_have_attribute("href",re.compile(r"rede.html#7\."))
+        expect(dialog.get_by_role("button",name="Copiar link")).to_be_visible()
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         atalho_lixeira = page.locator("#tools").get_by_role("button",name="Lixeira",exact=True)
         expect(atalho_lixeira.locator("svg")).to_be_visible()
@@ -287,11 +305,12 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
         def consultar_rede(route):
             assert route.request.headers["authorization"] == "Bearer " + "a" * 64
-            linha = dict(id=35,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="0051",destino="DEF · Destino de teste")
+            linha = dict(id=35,documento="/colaborador/api/acompanhamento-os/rede/documentos/7/35/"+"f"*64,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="0051",destino="DEF · Destino de teste")
             route.fulfill(json={"resumo":dict(hoje=1,andamento=1,coleta=0,entregues=0,todos=1),"ordens":[linha],"proxima":False})
         page.route("**/api/acompanhamento-os/rede/painel?**",consultar_rede)
         page.goto(url.replace("index.html","rede.html")+"#"+"a"*64)
         expect(page.get_by_role("cell",name="DEF · Destino de teste")).to_be_visible()
+        expect(page.get_by_role("link",name="Cilindro · RX-0000102")).to_have_attribute("href",re.compile("/documentos/7/35/"))
         expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
         expect(page.get_by_role("button",name="Gerenciar acessos da rede")).to_have_count(0)
         page.goto(url.replace("index.html","clientes.html"))
