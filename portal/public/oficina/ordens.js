@@ -1,3 +1,4 @@
+import { comprovantes } from "./entregas.js";
 import { resumoFiscal } from "./anexar-nota.js";
 import { confirmarRetorno } from "./reabrir-etapa.js";
 import { finalizarEntrega } from "./finalizacao-fiscal.js";
@@ -772,6 +773,7 @@ async function exibir() {
   const corpo = el("div");
   corpo.id = "body";
   const acoes = el("div", null, "actions");
+  comprovantes(acoes, o);
   det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
   if (["resumo", "financeiro"].includes(guia)) coleta(corpo, o, g, atualizar);
   if (inspecionada) {

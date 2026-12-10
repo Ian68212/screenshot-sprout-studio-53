@@ -1,3 +1,4 @@
+import { comprovantes } from "./entregas.js";
 import { finalizarEntrega } from "./finalizacao-fiscal.js";
 import {
   api,
@@ -234,6 +235,7 @@ async function abrir(id) {
     coleta(root, o, g, abrir);
     await recebimento(root, o, g, abrir);
   }
+  comprovantes(root, o);
   if (g.executar && o.fase === "Concluída")
     root.append(btn("Finalizar entrega", () => finalizarEntrega(o, () => { const financeiro = root.querySelector(".finalizar-faturamento"); if (financeiro) { financeiro.open = true; financeiro.scrollIntoView(); } }, abrir), true));
   if (g.executar && !["Entregue", "Rascunho", "Concluída"].includes(o.fase)) {

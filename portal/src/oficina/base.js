@@ -107,6 +107,7 @@ export const schema = {
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, doc BIGINT UNSIGNED, registro BIGINT UNSIGNED NOT NULL, parcela INT NOT NULL, tipo VARCHAR(30) NOT NULL, compra VARCHAR(150), rateio BIGINT, UNIQUE KEY parcela_doc(doc,parcela), UNIQUE KEY vinculo_compra(os,registro), KEY registro(registro), FOREIGN KEY(os) REFERENCES of_os(id)",
   rede_acesso:
     "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(100) NOT NULL, unidade BIGINT UNSIGNED, assinatura CHAR(64) NOT NULL UNIQUE, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, revogado_em DATETIME NULL, FOREIGN KEY(unidade) REFERENCES of_unidade(id)",
+  entrega: "protocolo CHAR(36) PRIMARY KEY, autor BIGINT UNSIGNED NOT NULL, coletor VARCHAR(180) NOT NULL, itens LONGTEXT NOT NULL, assinado MEDIUMBLOB NOT NULL, foto MEDIUMBLOB NOT NULL",
   config: "id TINYINT PRIMARY KEY, fases TEXT NOT NULL",
 };
 let preparando;

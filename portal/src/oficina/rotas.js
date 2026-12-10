@@ -1,3 +1,4 @@
+import { rotasEntrega } from "./entregas.js";
 import { operarServicoGiss } from "./servico-giss.js";
 import { ErroHomologacao } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
@@ -254,6 +255,7 @@ export function rotasOficina(dir) {
       exigir(...g),
       wrap(async (req, res) => res.json(await fn(req))),
     );
+  rotasEntrega(r, exigir, wrap);
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
     acoes: req.of,
@@ -589,6 +591,7 @@ export function rotasOficina(dir) {
       dados,
     };
     const run = (sql) => q(sql, [os.id]);
+    if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
     const [situacaoFiscal] = await run(
       "SELECT COUNT(CASE WHEN estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e')",
     );

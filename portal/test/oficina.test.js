@@ -1,3 +1,6 @@
+import express from "express";
+import sharp from "sharp";
+import { rotasEntrega } from "../src/oficina/entregas.js";
 import {
   anexarFaturamento,
   conferirServico,
@@ -1267,5 +1270,38 @@ test(
         await assert.rejects(ordemDoAcesso(q, gestor.id, redeOS.id, doc), /indisponível/);
       },
     );
+    await t.test("retirada em lote é atômica e vincula o mesmo comprovante a cada OS", async () => {
+      const primeira = await create(), segunda = await create();
+      await q("UPDATE of_os SET fase='Concluída' WHERE id IN (?,?)", [primeira.id,segunda.id]);
+      const itens = [];
+      for (const {id} of [primeira,segunda]) itens.push({id, versao:(await obter(q,id)).versao});
+      const app = express();
+      app.use((req,_res,next) => { req.usuario = u; next(); });
+      rotasEntrega(app, () => (_req,_res,next)=>next(), fn => (req,res,next)=>fn(req,res).catch(next));
+      app.use((e,_req,res,_next)=>res.status(e.status || 500).json({erro:e.message}));
+      const server = await new Promise(resolve => { const srv=app.listen(0,"127.0.0.1",()=>resolve(srv)); });
+      try {
+        const url="http://127.0.0.1:"+server.address().port, protocolo=randomUUID();
+        const img=new Blob([await sharp({create:{width:30,height:30,channels:3,background:"white"}}).png().toBuffer()],{type:"image/png"});
+        const enviar = async (lista) => {
+          const form=new FormData();
+          for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, coletor:"Motorista de teste", motivo:"Retirada de teste"})) form.append(k,v);
+          form.append("assinado",img,"termo.png"); form.append("motorista",img,"foto.png");
+          return fetch(url+"/entregas",{method:"POST",body:form});
+        };
+        assert.equal((await enviar([itens[0],{...itens[1],versao:-1}])).status,409);
+        assert.equal((await obter(q,primeira.id)).fase,"Concluída");
+        for (let n=0;n<2;n++) {
+          const r=await enviar(itens);
+          assert.equal(r.status,200,await r.text());
+        }
+        for (const {id} of itens) {
+          assert.equal((await obter(q,id)).fase,"Entregue");
+          const r=await fetch(url+"/ordens/"+id+"/entregas/"+protocolo);
+          assert.equal(r.status,200);
+          assert.equal((await PDFDocument.load(await r.arrayBuffer())).getPageCount(),3);
+        }
+      } finally { await new Promise(resolve=>server.close(resolve)); }
+    });
   },
 );

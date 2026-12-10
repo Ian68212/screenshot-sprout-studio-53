@@ -1,3 +1,4 @@
+import { retirar } from "./entregas.js";
 import { anexarNota } from "./anexar-nota.js?v=2";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 
@@ -23,11 +24,7 @@ async function nfe(path, body) {
 export function finalizarEntrega(o, abrirFinanceiro, atualizar) {
   const m = modal("Finalizar entrega"),
     docs = notas(o);
-  const concluir = async (finalizacao, motivo = "") => {
-    await acao(o.id, "etapa", { fase: "Entregue", finalizacao, motivo });
-    fecha();
-    await atualizar(o.id);
-  };
+  const concluir = (motivo = "") => retirar(o, atualizar, motivo);
   if (arcos(o) && !o.dados.destino?.pedido) {
     m.append(el("p", "Confirme o destino, o adquirente e o pedido antes de finalizar a entrega."));
     return m.append(
@@ -43,7 +40,7 @@ export function finalizarEntrega(o, abrirFinanceiro, atualizar) {
   }
   if (docs.some(autorizada) && docs.filter((d) => d.chave_oficial).every(autorizada)) {
     m.append(el("p", "Nota fiscal autorizada. Confirme a saída do equipamento."));
-    m.append(btn("Registrar entrega com nota", () => concluir("com-nota"), true));
+    m.append(btn("Registrar entrega com nota", () => concluir(), true));
     return;
   }
   m.append(
@@ -65,7 +62,7 @@ export function finalizarEntrega(o, abrirFinanceiro, atualizar) {
   m.append(
     btn("Finalizar sem emitir nota", async () => {
       if (!motivo.value.trim()) throw Error("Informe o motivo da finalização sem nota.");
-      await concluir("sem-nota", motivo.value.trim());
+      await concluir(motivo.value.trim());
     }),
   );
 }
