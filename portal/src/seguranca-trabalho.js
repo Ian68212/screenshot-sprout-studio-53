@@ -47,9 +47,8 @@ router.get("/epi/resumo",wrap(async(req,res)=>{
   const [stats]=await q(`SELECT COUNT(DISTINCT CASE WHEN entrega>=? AND entrega<? AND estado NOT IN ('rascunho','cancelado','excluido') THEN lote_id END) mes,
     COUNT(CASE WHEN estado='pendente' THEN 1 END) pendentes FROM sst_epi_registros`+(gestao?"":" WHERE usuario_id=?"),
     [inicio.toISOString(),fim.toISOString(),...(gestao?[]:[req.usuario.id])]);
-  const [legado]=await q("SELECT COUNT(DISTINCT d.id) n FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.categoria='Entrega de EPI' AND d.criado_em>=? AND d.criado_em<?"+(gestao?"":" AND a.usuario_id=?"),[inicio,fim,...(gestao?[]:[req.usuario.id])]);
   const [proprias]=await q("SELECT COUNT(*) n FROM sst_epi_registros WHERE usuario_id=? AND estado='pendente'",[req.usuario.id]);
-  res.json({...stats,mes:Number(stats.mes)+Number(legado.n),proprias:Number(proprias.n),gestao,lancar:a.entregas&&a.criar});
+  res.json({...stats,mes:Number(stats.mes),proprias:Number(proprias.n),gestao,lancar:a.entregas&&a.criar});
 }));
 router.get("/epi/catalogo",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT id,nome,ca FROM sst_epi_catalogo ORDER BY nome"));}));
 router.get("/epi/historico",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT d.id,d.titulo,d.corpo,d.criado_em,u.nome colaborador,a.assinado_em FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id JOIN usuarios u ON u.id=a.usuario_id WHERE d.categoria='Entrega de EPI' ORDER BY d.id DESC"));}));
