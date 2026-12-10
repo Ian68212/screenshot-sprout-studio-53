@@ -2,7 +2,7 @@ import {modelo,personalizar,hash} from "./sst-via-digital.js";
 import {dadosPessoa} from "./epi/routes.js";
 import {Router} from "express";
 import {q,transaction,auditar} from "./db.js";
-import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
+import {moduleActions,requireAction} from "./module-actions.js";
 import {iniciarEpi} from "./epi/schema.js";
 
 const router=Router();
@@ -30,7 +30,7 @@ function iniciar(){
 router.use(wrap(async(_req,_res,next)=>{await iniciar();next();}));
 router.get("/pendentes",wrap(async(req,res)=>{
   await iniciarEpi();
-  const u=req.usuario,docs=gestorSstAnterior(u),a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
+  const u=req.usuario,docs=req.gestorDocumentosSst,a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
   const [documentos,entregas]=await Promise.all([
     q(`SELECT 'documento' tipo,d.id,d.titulo,a.usuario_id,COALESCE(u.nome,CONCAT('Colaborador #',a.usuario_id)) colaborador,
       c.nome funcao,m.solicitado_em FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id
@@ -44,7 +44,7 @@ router.get("/pendentes",wrap(async(req,res)=>{
   ]);
   res.json({items:[...documentos,...entregas].sort((x,y)=>x.colaborador.localeCompare(y.colaborador,"pt-BR")||x.titulo.localeCompare(y.titulo,"pt-BR")),podeExcluir:a.excluir});
 }));
-router.use((req,res,next)=>gestorSstAnterior(req.usuario)?next():res.sendStatus(403));
+router.use((req,res,next)=>req.gestorDocumentosSst?next():res.sendStatus(403));
 router.get("/pasta",wrap(async(req,res)=>{
   const documentos=await q(`SELECT d.id FROM sst_documentos d LEFT JOIN sst_pasta_colaboradores p ON p.documento_id=d.id
     WHERE d.arquivado_em IS NULL AND COALESCE(p.incluido,d.categoria=?)=1`,[pastaColaboradores]);

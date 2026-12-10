@@ -1,6 +1,7 @@
 import {modelo, validarModelo, personalizar, hash, gerarPdf} from "./sst-via-digital.js";
 import {dadosPessoa} from "./epi/routes.js";
 import {PDFDocument} from "pdf-lib";
+import {moduleLevel} from "./module-access.js";
 import sharp from "sharp";
 import bcrypt from "bcryptjs";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
@@ -44,7 +45,9 @@ if(!viaCols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN via_digi
 const cols=await q("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sst_assinaturas' AND COLUMN_NAME='provas'");
 if(!cols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN provas MEDIUMBLOB NULL");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}
 })().catch(e=>{schema=null;throw e;});}
-router.use(exigir("painel"),wrap(async(req,res,next)=>{await init();res.set("Cache-Control","private, no-store");next();}));
+router.use(exigir("painel"),wrap(async(req,res,next)=>{await init();
+  req.gestorDocumentosSst = (await moduleLevel(req.usuario,"seguranca",gestorSstAnterior(req.usuario)?"admin":"colaborador"))==="admin";
+  res.set("Cache-Control","private, no-store");next();}));
 router.use("/distribuicao",distribuicao);
 router.get("/epi/resumo",wrap(async(req,res)=>{
   await iniciarEpi();
@@ -64,7 +67,7 @@ router.post("/epi/entregar",(_req,res)=>res.status(409).json({erro:"Atualize o p
 documentosPessoais.use(exigir("painel"),wrap(async(req,res,next)=>{req.sstPessoal=true;await init();res.set("Cache-Control","private, no-store");next();}));
 router.get("/assinaturas/historico",wrap(async(req,res)=>{
   await Promise.all([iniciarEpi(),ensureProfilePhotoSchema()]);
-  const u=req.usuario,docs=manager(u),a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
+  const u=req.usuario,docs=req.gestorDocumentosSst,a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
   const dadosEpi="r.id,r.usuario_id,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.item.nome')) titulo,u.foto_url";
   const [documentos,ativos,excluidos]=await Promise.all([
     q(`SELECT 'documento' tipo,d.id,d.titulo,d.categoria,d.arquivado_em,a.usuario_id,a.assinado_em,a.evidencia,
@@ -82,11 +85,11 @@ router.get("/assinaturas/historico",wrap(async(req,res)=>{
   for(const documento of documentos)documento.podeExcluir=Boolean(docs&&a.excluirassinatura);
   res.json([...documentos,...ativos,...excluidos].sort((x,y)=>new Date(y.assinado_em)-new Date(x.assinado_em)||y.id-x.id));
 }));
-router.get("/pastas",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT nome FROM sst_pastas ORDER BY nome"));}));
-router.post("/pastas",requireAction("seguranca","criar"),wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const nome=String(req.body?.nome||"").trim();if(!nome||nome.length>80)return res.sendStatus(400);await q("INSERT IGNORE INTO sst_pastas(nome) VALUES(?)",[nome]);res.json({ok:true});}));
-router.post("/:id/organizar",requireAction("seguranca","editar"),wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const titulo=String(req.body?.titulo||"").trim(),categoria=String(req.body?.categoria||"").trim();if(!titulo||titulo.length>200||!categoria||categoria.length>80)return res.sendStatus(400);const r=await q("UPDATE sst_documentos SET titulo=?,categoria=? WHERE id=? AND arquivado_em IS NULL AND NOT EXISTS (SELECT 1 FROM sst_assinaturas WHERE documento_id=? )",[titulo,categoria,req.params.id,req.params.id]);if(!r.affectedRows)return res.status(409).json({erro:"Documento com solicitação de assinatura ou inexistente. Preserve o original."});res.json({ok:true});}));
-router.get("/:id/versoes",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT v.id,v.criado_em,u.nome autor FROM sst_versoes v LEFT JOIN usuarios u ON u.id=v.autor_id WHERE v.documento_id=? ORDER BY v.id DESC",[req.params.id]));}));
-router.get("/:id/versoes/:versao",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const [v]=await q("SELECT corpo FROM sst_versoes WHERE documento_id=? AND id=?",[req.params.id,req.params.versao]);let a;try{a=JSON.parse(v?.corpo);}catch{}if(a?.tipo!=="sst-anexo-v1")return res.sendStatus(404);const bytes=await readDriveFile(a.id);if(crypto.createHash("sha256").update(bytes).digest("hex")!==a.hash)return res.sendStatus(409);res.attachment(a.name);res.type("application/octet-stream");res.send(bytes);}));
+router.get("/pastas",wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);res.json(await q("SELECT nome FROM sst_pastas ORDER BY nome"));}));
+router.post("/pastas",requireAction("seguranca","criar"),wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);const nome=String(req.body?.nome||"").trim();if(!nome||nome.length>80)return res.sendStatus(400);await q("INSERT IGNORE INTO sst_pastas(nome) VALUES(?)",[nome]);res.json({ok:true});}));
+router.post("/:id/organizar",requireAction("seguranca","editar"),wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);const titulo=String(req.body?.titulo||"").trim(),categoria=String(req.body?.categoria||"").trim();if(!titulo||titulo.length>200||!categoria||categoria.length>80)return res.sendStatus(400);const r=await q("UPDATE sst_documentos SET titulo=?,categoria=? WHERE id=? AND arquivado_em IS NULL AND NOT EXISTS (SELECT 1 FROM sst_assinaturas WHERE documento_id=? )",[titulo,categoria,req.params.id,req.params.id]);if(!r.affectedRows)return res.status(409).json({erro:"Documento com solicitação de assinatura ou inexistente. Preserve o original."});res.json({ok:true});}));
+router.get("/:id/versoes",wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);res.json(await q("SELECT v.id,v.criado_em,u.nome autor FROM sst_versoes v LEFT JOIN usuarios u ON u.id=v.autor_id WHERE v.documento_id=? ORDER BY v.id DESC",[req.params.id]));}));
+router.get("/:id/versoes/:versao",wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);const [v]=await q("SELECT corpo FROM sst_versoes WHERE documento_id=? AND id=?",[req.params.id,req.params.versao]);let a;try{a=JSON.parse(v?.corpo);}catch{}if(a?.tipo!=="sst-anexo-v1")return res.sendStatus(404);const bytes=await readDriveFile(a.id);if(crypto.createHash("sha256").update(bytes).digest("hex")!==a.hash)return res.sendStatus(409);res.attachment(a.name);res.type("application/octet-stream");res.send(bytes);}));
 router.get("/treinamentos/:id/materiais",wrap(async(req,res)=>{const [t]=await q("SELECT t.documentos FROM sst_treinamentos t WHERE t.id=? AND (?=1 OR EXISTS(SELECT 1 FROM sst_treinamento_convites c WHERE c.treinamento_id=t.id AND c.usuario_id=?))",[req.params.id,manager(req.usuario)?1:0,req.usuario.id]);if(!t)return res.sendStatus(404);const ids=JSON.parse(t.documentos);const out=[];for(const id of ids){const [d]=await q("SELECT id,titulo FROM sst_documentos WHERE id=?",[id]);if(d)out.push(d);}res.json(out);}));
 router.get("/treinamentos/:id/material/:doc",wrap(async(req,res)=>{const [t]=await q("SELECT t.documentos FROM sst_treinamentos t WHERE t.id=? AND (?=1 OR EXISTS(SELECT 1 FROM sst_treinamento_convites c WHERE c.treinamento_id=t.id AND c.usuario_id=?))",[req.params.id,manager(req.usuario)?1:0,req.usuario.id]);if(!t||!JSON.parse(t.documentos).some(id=>String(id)===req.params.doc))return res.sendStatus(404);const [d]=await q("SELECT titulo,corpo FROM sst_documentos WHERE id=?",[req.params.doc]);if(!d)return res.sendStatus(404);let a;try{a=JSON.parse(d.corpo);}catch{}if(a?.tipo==="sst-anexo-v1"){const bytes=await readDriveFile(a.id);if(crypto.createHash("sha256").update(bytes).digest("hex")!==a.hash)return res.sendStatus(409);res.attachment(a.name);return res.type("application/octet-stream").send(bytes);}res.attachment("material.txt");res.type("text/plain").send(d.corpo);}));
 router.get("/academy/cursos/:id/acompanhamento",wrap(async(req,res)=>{
@@ -130,12 +133,12 @@ router.get("/treinamentos",wrap(async(req,res)=>{res.json(await q("SELECT t.*, (
 router.post("/treinamentos",requireAction("seguranca","criar"),wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const {titulo,inicio,local,descricao,emails,documentos}=req.body||{};if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||typeof inicio!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio)||!Number.isFinite(Date.parse(inicio+"-03:00"))||typeof local!=="string"||local.length>200||typeof descricao!=="string"||descricao.length>5000||!Array.isArray(emails)||!emails.length||emails.length>500||!Array.isArray(documentos)||documentos.length>50)return res.sendStatus(400);const conn=await pool.getConnection();try{await conn.beginTransaction();const ids=[];for(const id of documentos){const [rows]=await conn.execute("SELECT id FROM sst_documentos WHERE id=? AND arquivado_em IS NULL",[id]);if(!rows.length){await conn.rollback();return res.sendStatus(400);}ids.push(rows[0].id);}const [r]=await conn.execute("INSERT INTO sst_treinamentos(titulo,inicio,local,descricao,autor_id,documentos) VALUES(?,?,?,?,?,?)",[titulo,inicio.replace("T"," ")+":00",local,descricao,req.usuario.id,JSON.stringify(ids)]);for(const email of new Set(emails)){const [rows]=await conn.execute("SELECT id FROM usuarios WHERE email=? AND ativo=1",[email]);if(!rows.length){await conn.rollback();return res.sendStatus(400);}await conn.execute("INSERT INTO sst_treinamento_convites(treinamento_id,usuario_id) VALUES(?,?)",[r.insertId,rows[0].id]);}await conn.commit();res.status(201).json({id:r.insertId});}catch(err){await conn.rollback();throw err;}finally{conn.release();}}));
 router.get("/minhas",wrap(async(req,res)=>{res.json(await q("SELECT d.*,a.assinado_em,u.nome autor_nome FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id LEFT JOIN usuarios u ON u.id=d.autor_id WHERE a.usuario_id=? AND (d.arquivado_em IS NULL OR a.assinado_em IS NOT NULL) ORDER BY a.assinado_em IS NOT NULL,d.id DESC",[req.usuario.id]));}));
 router.get("/",wrap(async(req,res)=>{
-const admin=manager(req.usuario);
+const admin=req.gestorDocumentosSst;
 const documentos=await q(admin?"SELECT d.*, u.nome autor_nome, (SELECT COUNT(*) FROM sst_assinaturas a WHERE a.documento_id=d.id AND a.assinado_em IS NOT NULL) assinados, (SELECT COUNT(*) FROM sst_assinaturas a WHERE a.documento_id=d.id AND a.assinado_em IS NULL) pendentes FROM sst_documentos d LEFT JOIN usuarios u ON u.id=d.autor_id WHERE d.arquivado_em IS NULL ORDER BY d.id DESC":"SELECT d.*,u.nome autor_nome,a.assinado_em FROM sst_documentos d LEFT JOIN usuarios u ON u.id=d.autor_id JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? ORDER BY d.id DESC",admin?[]:[req.usuario.id]);
 res.json({gestor:admin,administrador:req.usuario.perfil==="admin",documentos});
 }));
 router.post("/",requireAction("seguranca","criar"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const {titulo,categoria,corpo}=req.body||{};
 if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||typeof categoria!=="string"||categoria.length>80||typeof corpo!=="string"||!corpo.trim()||corpo.length>50000)return res.sendStatus(400);
 const digital=modelo(corpo);
@@ -145,7 +148,7 @@ try{if(JSON.parse(corpo)?.tipo==="sst-anexo-v1")return res.sendStatus(400);}catc
 const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpoSalvo,req.usuario.id]);res.status(201).json({id:result.insertId});
 }));
 router.post("/:id/solicitar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const [d]=await q("SELECT id,corpo FROM sst_documentos WHERE id=? AND arquivado_em IS NULL",[req.params.id]);
 if(modelo(d?.corpo))return res.status(409).json({erro:"Envie este modelo por Documentos para colaboradores."});
 const [u]=await q("SELECT id FROM usuarios WHERE email=? AND ativo=1",[String(req.body?.email||"").trim().toLowerCase()]);
@@ -160,7 +163,7 @@ const png=b=>b?.length>8&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10
 const jpeg=b=>b?.length>3&&b[0]===255&&b[1]===216&&b[2]===255;
 if(!jpeg(foto)||!png(assinatura))return res.status(400).json({erro:"Foto e assinatura obrigatórias"});
 const presencial=!!req.body.email;
-if(presencial&&(req.sstPessoal||!manager(req.usuario)))return res.sendStatus(403);
+if(presencial&&(req.sstPessoal||!req.gestorDocumentosSst))return res.sendStatus(403);
 const [signer]=await q("SELECT id,nome,email,senha_hash,senha_provisoria FROM usuarios WHERE ativo=1 AND "+(presencial?"email=?":"id=?"),[presencial?String(req.body.email).trim().toLowerCase():req.usuario.id]);
 if(!signer)return res.sendStatus(404);
 if(!signer.email&&signer.senha_provisoria)return res.sendStatus(403);
@@ -198,9 +201,9 @@ if(d.via_digital){
 const result=await q("UPDATE sst_assinaturas SET assinado_em=?,evidencia=?,provas=? WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL AND via_digital <=> ?",[instante,evidencia,provas,d.id,signer.id,d.via_digital??null]);
 if(!result.affectedRows)return res.sendStatus(409);res.json({ok:true,evidencia});
 })];
-router.post("/instrutor/:id/assinar",requireAction("seguranca","criar"),(req,res,next)=>{if(!manager(req.usuario))return res.sendStatus(403);req.instrutor=true;next();},...assinarDocumento);
+router.post("/instrutor/:id/assinar",requireAction("seguranca","criar"),(req,res,next)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);req.instrutor=true;next();},...assinarDocumento);
 router.post("/previa.pdf",requireAction("seguranca","criar"),wrap(async(req,res)=>{
-  if(!manager(req.usuario))return res.sendStatus(403);
+  if(!req.gestorDocumentosSst)return res.sendStatus(403);
   const {titulo,documento,usuario,corpo}=req.body||{};
   const m=typeof corpo==="string" && Buffer.byteLength(corpo)<=65000 && modelo(corpo);
   if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||!m||!validarModelo(m))return res.status(400).json({erro:"Preencha o título e o conteúdo da prévia."});
@@ -228,7 +231,7 @@ router.post("/previa.pdf",requireAction("seguranca","criar"),wrap(async(req,res)
 }));
 const viaIndividual=wrap(async(req,res)=>{
   const uid=req.query.usuario||req.usuario.id;
-  if(String(uid)!==String(req.usuario.id)&&(req.sstPessoal||!manager(req.usuario)))return res.sendStatus(403);
+  if(String(uid)!==String(req.usuario.id)&&(req.sstPessoal||!req.gestorDocumentosSst))return res.sendStatus(403);
   const [row]=await q("SELECT via_digital,provas,assinado_em FROM sst_assinaturas WHERE documento_id=? AND usuario_id=? AND via_digital IS NOT NULL",[req.params.id,uid]);
   if(!row)return res.sendStatus(404);
   const signed=row.assinado_em&&JSON.parse(String(row.provas)).pdf;
@@ -238,7 +241,7 @@ const viaIndividual=wrap(async(req,res)=>{
 });
 router.get("/:id/documento-colaborador",wrap(async(req,res,next)=>{
   const uid=String(req.query.usuario||req.usuario.id);
-  if(uid!==String(req.usuario.id)&&!manager(req.usuario))return res.sendStatus(403);
+  if(uid!==String(req.usuario.id)&&!req.gestorDocumentosSst)return res.sendStatus(403);
   const [row]=await q("SELECT d.titulo,d.corpo,a.via_digital,a.assinado_em,a.provas,a.evidencia,u.nome FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE d.id=? AND a.usuario_id=?",[req.params.id,uid]);
   if(!row)return res.sendStatus(404);
   let anexo;try{anexo=JSON.parse(row.corpo);}catch{}
@@ -278,11 +281,11 @@ documentosPessoais.get("/:id/via.pdf",viaIndividual);
 router.post("/:id/assinar",requireAction("seguranca","editar"),...assinarDocumento);
 documentosPessoais.post("/:id/assinar",...assinarDocumento);
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1,fields:2,fieldSize:1024},fileFilter:(_r,f,cb)=>cb(null,/\.(pdf|docx?|xlsx?|png|jpe?g|webp|txt|csv)$/i.test(f.originalname))}).single("arquivo");
-router.post("/:id/versao",requireAction("seguranca","editar"),(req,res,next)=>{if(!manager(req.usuario))return res.sendStatus(403);upload(req,res,err=>err?res.sendStatus(400):next());},wrap(async(req,res)=>{
+router.post("/:id/versao",requireAction("seguranca","editar"),(req,res,next)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);upload(req,res,err=>err?res.sendStatus(400):next());},wrap(async(req,res)=>{
 if(!req.file)return res.sendStatus(400);const [d]=await q("SELECT * FROM sst_documentos WHERE id=?",[req.params.id]);let old;try{old=JSON.parse(d?.corpo);}catch{}if(old?.tipo!=="sst-anexo-v1")return res.sendStatus(404);
 const name=path.basename(req.file.originalname).slice(0,200),hash=crypto.createHash("sha256").update(req.file.buffer).digest("hex"),id=await uploadDriveFile({category:"Segurança do Trabalho",name,mime:"application/octet-stream",buffer:req.file.buffer});const corpo=JSON.stringify({tipo:"sst-anexo-v1",id,name,hash});const conn=await pool.getConnection();let novo=d.id;try{await conn.beginTransaction();const [r]=await conn.execute("UPDATE sst_documentos SET corpo=? WHERE id=? AND corpo=? AND NOT EXISTS (SELECT 1 FROM sst_assinaturas WHERE documento_id=?)",[corpo,d.id,d.corpo,d.id]);if(r.affectedRows){await conn.execute("INSERT INTO sst_versoes(documento_id,corpo,autor_id) VALUES(?,?,?)",[d.id,d.corpo,d.autor_id]);}else{const [n]=await conn.execute("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[("Nova versão - "+d.titulo).slice(0,200),"Em elaboração",corpo,req.usuario.id]);novo=n.insertId;}await conn.commit();}catch(err){await conn.rollback();await deleteDriveFile(id).catch(()=>{});throw err;}finally{conn.release();}res.json({ok:true,id:novo});
 }));
-router.post("/upload",requireAction("seguranca","criar"),(req,res,next)=>{if(!manager(req.usuario))return res.sendStatus(403);upload(req,res,err=>{if(err)return res.status(400).json({erro:"Arquivo inválido ou acima de 25 MB"});next();});},wrap(async(req,res)=>{
+router.post("/upload",requireAction("seguranca","criar"),(req,res,next)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);upload(req,res,err=>{if(err)return res.status(400).json({erro:"Arquivo inválido ou acima de 25 MB"});next();});},wrap(async(req,res)=>{
 const titulo=String(req.body.titulo||"").trim(),categoria=String(req.body.categoria||"").trim();
 if(!req.file||!titulo||titulo.length>200||!categoria||categoria.length>80)return res.status(400).json({erro:"Informe arquivo, título e categoria"});
 const name=path.basename(req.file.originalname).slice(0,200),hash=crypto.createHash("sha256").update(req.file.buffer).digest("hex");
@@ -290,7 +293,7 @@ const id=await uploadDriveFile({category:categoria===pastaColaboradores?pastaCol
 try{const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,JSON.stringify({tipo:"sst-anexo-v1",id,name,hash}),req.usuario.id]);res.status(201).json({id:result.insertId});}catch(e){await deleteDriveFile(id).catch(()=>{});throw e;}
 }));
 const arquivoSst=wrap(async(req,res)=>{
-const [d]=await q((!req.sstPessoal && manager(req.usuario))?"SELECT corpo FROM sst_documentos WHERE id=?":"SELECT d.corpo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.id=? AND a.usuario_id=?",(!req.sstPessoal && manager(req.usuario))?[req.params.id]:[req.params.id,req.usuario.id]);
+const [d]=await q((!req.sstPessoal && req.gestorDocumentosSst)?"SELECT corpo FROM sst_documentos WHERE id=?":"SELECT d.corpo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.id=? AND a.usuario_id=?",(!req.sstPessoal && req.gestorDocumentosSst)?[req.params.id]:[req.params.id,req.usuario.id]);
 let a;try{a=JSON.parse(d?.corpo||"");}catch{}if(a?.tipo!=="sst-anexo-v1"||!/^[A-Za-z0-9_-]{10,}$/.test(a.id))return res.sendStatus(404);
 const bytes=await readDriveFile(a.id);if(crypto.createHash("sha256").update(bytes).digest("hex")!==a.hash)return res.sendStatus(409);
 const types={".pdf":"application/pdf",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".txt":"text/plain",".csv":"text/plain"};
@@ -300,11 +303,11 @@ if(req.query.visualizar==="1"&&mime){res.type(mime);res.set("Content-Disposition
 router.get("/:id/arquivo",arquivoSst);
 documentosPessoais.get("/:id/arquivo",arquivoSst);
 router.get("/colaboradores",wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 res.json(await q("SELECT nome,email FROM usuarios WHERE ativo=1 ORDER BY nome"));
 }));
 router.post("/:id/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const permanente=req.body?.permanente===true;
 if(permanente&&(req.usuario.perfil!=="admin"||req.body?.confirmacao!=="EXCLUIR"))return res.status(403).json({erro:"Exclusão permanente exige administrador e confirmação."});
 const [doc]=await q("SELECT id,titulo,corpo,categoria FROM sst_documentos WHERE id=?",[req.params.id]);
@@ -315,11 +318,11 @@ res.json({ok:true,arquivado:true});
 
 }));
 router.get("/:id/comprovantes",wrap(async(req,res)=>{
-const rows=await q("SELECT a.usuario_id,u.nome,a.assinado_em,a.evidencia FROM sst_assinaturas a JOIN usuarios u ON u.id=a.usuario_id WHERE a.documento_id=? AND a.assinado_em IS NOT NULL"+(manager(req.usuario)?"":" AND a.usuario_id=?"),manager(req.usuario)?[req.params.id]:[req.params.id,req.usuario.id]);
+const rows=await q("SELECT a.usuario_id,u.nome,a.assinado_em,a.evidencia FROM sst_assinaturas a JOIN usuarios u ON u.id=a.usuario_id WHERE a.documento_id=? AND a.assinado_em IS NOT NULL"+(req.gestorDocumentosSst?"":" AND a.usuario_id=?"),req.gestorDocumentosSst?[req.params.id]:[req.params.id,req.usuario.id]);
 res.json(rows);
 }));
 const comprovanteSst=wrap(async(req,res)=>{
-if(!(!req.sstPessoal && manager(req.usuario))&&String(req.usuario.id)!==req.params.usuario)return res.sendStatus(403);
+if(!(!req.sstPessoal && req.gestorDocumentosSst)&&String(req.usuario.id)!==req.params.usuario)return res.sendStatus(403);
 const [r]=await q("SELECT d.titulo,d.categoria,d.corpo,a.assinado_em,a.evidencia,a.provas,u.nome FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id JOIN usuarios u ON u.id=a.usuario_id WHERE d.id=? AND a.usuario_id=? AND a.assinado_em IS NOT NULL",[req.params.id,req.params.usuario]);
 if(!r)return res.sendStatus(404);
 let provas=null;try{provas=JSON.parse(String(r.provas));}catch{}
@@ -333,13 +336,13 @@ const protectedFolders=["Todos",pastaColaboradores,"Certificados e CAs","Fiscali
 const reservedFolder=n=>protectedFolders.some(x=>x.localeCompare(n,"pt-BR",{sensitivity:"base"})===0);
 router.get("/pastas/config",wrap(async(req,res)=>{res.json(await q("SELECT chave,rotulo,oculto FROM sst_pasta_config"));}));
 router.post("/pastas/config",requireAction("seguranca","editar"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const chave=String(req.body?.chave||"").trim(),rotulo=String(req.body?.rotulo||"").trim(),oculto=req.body?.oculto===true;
 if(!chave||chave==="Todos"||chave.length>80||!rotulo||rotulo.length>80||rotulo==="Todos")return res.sendStatus(400);
 await q("INSERT INTO sst_pasta_config(chave,rotulo,oculto) VALUES(?,?,?) ON DUPLICATE KEY UPDATE rotulo=VALUES(rotulo),oculto=VALUES(oculto)",[chave,rotulo,oculto?1:0]);res.json({ok:true});
 }));
 router.post("/pastas/renomear",requireAction("seguranca","editar"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const nome=String(req.body?.nome||"").trim(),novo=String(req.body?.novo||"").trim();
 if(!nome||!novo||novo.length>80||reservedFolder(nome)||reservedFolder(novo))return res.status(400).json({erro:"Categoria protegida ou nome inválido."});
 const [p]=await q("SELECT nome FROM sst_pastas WHERE nome=?",[nome]);if(!p)return res.sendStatus(404);
@@ -347,7 +350,7 @@ const [exists]=await q("SELECT nome FROM sst_pastas WHERE nome=? UNION SELECT ca
 await q("UPDATE sst_pastas p LEFT JOIN sst_documentos d ON d.categoria=p.nome SET p.nome=?,d.categoria=? WHERE p.nome=?",[novo,novo,nome]);res.json({ok:true});
 }));
 router.post("/pastas/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
-if(!manager(req.usuario))return res.sendStatus(403);
+if(!req.gestorDocumentosSst)return res.sendStatus(403);
 const nome=String(req.body?.nome||"").trim();if(!nome||reservedFolder(nome))return res.sendStatus(400);
 const r=await q("DELETE FROM sst_pastas WHERE nome=? AND NOT EXISTS (SELECT 1 FROM sst_documentos WHERE categoria=?)",[nome,nome]);if(!r.affectedRows)return res.status(409).json({erro:"Transfira os documentos para outra categoria antes de excluir."});res.json({ok:true});
 }));
