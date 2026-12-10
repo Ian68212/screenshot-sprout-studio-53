@@ -32,7 +32,7 @@
     lista.onclick=async ev=>{
       const x=ev.target.closest("[data-excluir]");
       if(x){const r=rows.find(v=>String(v.id)===x.dataset.excluir&&v.tipo===x.dataset.tipo);if(!r||!confirm("Cancelar e excluir a solicitação de "+r.colaborador+" para "+r.titulo+"? A ação ficará registrada."))return;x.disabled=true;
-        try{await request(r.tipo==="epi"?"/sst/fichas-epi/registros/"+r.id+"/excluir-pendente":"/distribuicao/solicitacoes/"+r.id+"/"+r.usuario_id+"/excluir",{justificativa:"Solicitação excluída pela Segurança do Trabalho"});await carregar();}
+        try{await request(r.tipo==="epi"?"/fichas-epi/registros/"+r.id+"/excluir-pendente":"/distribuicao/solicitacoes/"+r.id+"/"+r.usuario_id+"/excluir",{justificativa:"Solicitação excluída pela Segurança do Trabalho"});await carregar();}
         catch(e){status.textContent=e.message;x.disabled=false;}return;}
       const b=ev.target.closest("[data-registro]");if(b)window.fichasEpi.abrirRegistro(b.dataset.registro,epi,carregar);
     };
