@@ -17,7 +17,7 @@ import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { obterCliente, codigoDocumento } from "./clientes.js";
 import { normalizeCpf, normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
-import { prepararReferencia } from "./rede.js";
+import { canais, usaRestaurante } from "./rede.js";
 import { clienteArcos } from "../central-pedidos-config.js";
 const finais = "fase NOT IN ('Concluída','Entregue')";
 const grupos = {
@@ -303,9 +303,16 @@ export async function ficha(db, os, b) {
     d.prioridade = b.prioridade;
   }
   if (b.prazo != null) d.prazo = b.prazo === "" ? "" : dia(b.prazo);
-  const sigla = (d.sigla || "").toUpperCase();
+  if (b.canal != null) {
+    if (b.canal !== "" && !canais.includes(b.canal))
+      falhar(422, "Selecione o tipo de atendimento.");
+    d.canal = b.canal;
+  }
+  const restaurante = usaRestaurante(d.canal);
+  const sigla = restaurante ? (d.sigla || "").toUpperCase() : "";
+  d.sigla = sigla;
   let unidade = null;
-  if (b.unidadeId) {
+  if (restaurante && b.unidadeId) {
     const [r] = await db("SELECT * FROM of_unidade WHERE id=? AND sigla=?", [
       natural(b.unidadeId),
       sigla,
@@ -339,7 +346,13 @@ export async function ficha(db, os, b) {
     os.dados.cnpj !== d.cnpj
   )
     delete d.clienteId;
-  await prepararReferencia(db, os, d, unidade, b);
+  if (
+    os.entrada &&
+    os.dados.canal &&
+    (os.dados.canal !== d.canal ||
+      (restaurante && (os.unidade_id != unidade || os.sigla !== sigla)))
+  )
+    falhar(409, "A origem já foi registrada no recebimento.");
   if (Object.hasOwn(b, "romaneio")) d.romaneio = texto(b.romaneio, 100);
   if (os.unidade_id !== unidade || os.dados.cliente !== d.cliente || os.dados.cnpj !== d.cnpj)
     await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
@@ -366,7 +379,7 @@ export async function transicao(db, os, b, u) {
   if (os.fase === "Rascunho" && b.fase === "Recebida") {
     if (Object.hasOwn(d, "canal") && !d.canal)
       falhar(422, "Selecione o tipo de atendimento no recebimento.");
-    if (d.canal === "rede" && (!os.unidade_id || !os.sigla || !d.conferido))
+    if (usaRestaurante(d.canal) && (!os.unidade_id || !os.sigla || !d.conferido))
       falhar(
         422,
         "Confira a sigla, selecione a unidade da rede e confirme o cliente antes de registrar a chegada.",
@@ -389,8 +402,14 @@ export async function transicao(db, os, b, u) {
     d.precoFinal = numero(b.precoFinal);
     d.faturamento = "Aguardando faturamento";
   }
-  if (b.fase === "Entregue" && os.fase !== b.fase)
+  if (b.fase === "Entregue" && os.fase !== b.fase) {
+    if (usaRestaurante(d.canal) && !d.destino?.pedido)
+      falhar(
+        409,
+        "Confirme o restaurante de destino, a empresa adquirente e o pedido antes da entrega.",
+      );
     d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
+  }
   await db("UPDATE of_os SET fase=?,espera=?,entrada=?,dados=? WHERE id=?", [
     b.fase,
     b.espera || "",

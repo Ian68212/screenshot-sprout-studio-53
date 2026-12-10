@@ -2,7 +2,7 @@ import { el, tabela } from "./ui.js";
 
 export const canais = {
   rede: "Rede Arcos Dourados",
-  franquia: "Franqueado independente",
+  franquia: "Franqueadora independente da Arcos Dourados",
   direto: "Atendimento direto · empresa ou pessoa física",
 };
 const visoes = {
@@ -87,10 +87,11 @@ export function montarPainel(root, consultar, interno = false) {
           lista,
           [
             "Chegada",
-            "Unidade / sigla",
+            "Restaurante de origem",
             "Equipamento / plaqueta",
             "Ordem de serviço",
-            "Pedido da Central",
+            "Restaurante de destino",
+            "Pedido de destino",
             "Situação",
             "Previsão",
             "Entrega",
@@ -102,11 +103,8 @@ export function montarPainel(root, consultar, interno = false) {
             "OS RX-" +
               String(o.id).padStart(6, "0") +
               (interno && o.canal ? " · " + canais[o.canal] : ""),
-            o.pedido
-              ? "Confirmado: " + o.pedido
-              : o.sugestoes.length
-                ? "Possíveis · a conferir: " + o.sugestoes.join(", ")
-                : "Sem pedido confirmado",
+            o.destino || "—",
+            o.pedido || "—",
             o.fase,
             o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
             diaLocal(o.entregue),

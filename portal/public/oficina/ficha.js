@@ -17,7 +17,7 @@ import {
 } from "./ui.js";
 import { galeria } from "./fotos.js?v=os-painel-3d";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
-import { canais } from "./rede-painel.js?v=1";
+import { canais } from "./rede-painel.js?v=coleta-1";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
     arq = campo(m, "Planilha XLSX", "file");
@@ -102,15 +102,13 @@ export function mapear() {
 }
 export async function recebimento(root, o, g, abrir) {
   const ent = sec(root, "Recebimento");
-  const sigla = campo(ent, "Sigla da unidade", "text", o.sigla);
   const fotos = el("div");
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
   galeria(fotos, o, g.receber || g.executar);
   if (g.receber) {
     const op = bloco(ent, "Identificação e condições de chegada", o.fase === "Rascunho"),
-      campos = el("div", null, "recepcao-campos"),
-      unidades = sel(campos, "Unidade para conferência", [["", "Origem ainda não identificada"]]);
+      campos = el("div", null, "recepcao-campos");
     ent.insertBefore(op, fotos);
     op.append(campos);
     const canal = sel(
@@ -119,10 +117,11 @@ export async function recebimento(root, o, g, abrir) {
       [["", "Selecione"], ...Object.entries(canais)],
       o.dados.canal,
     );
+    const sigla = campo(campos, "Sigla do restaurante de origem", "text", o.sigla);
+    const unidades = sel(campos, "Restaurante de origem", [["", "Origem ainda não identificada"]]);
     const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
     const plaqueta = campo(campos, "Plaqueta Rodrinox", "text", o.plaqueta);
     plaqueta.readOnly = true;
-    campos.prepend(sigla.parentElement);
     const inputs = {};
     const nomes = {
       cliente: "Cliente / razão social",
@@ -177,54 +176,35 @@ export async function recebimento(root, o, g, abrir) {
       aviso("");
       return true;
     });
-    const pedidos = sel(campos, "Pedido conferido no romaneio", [["", "Sem pedido confirmado"]]);
-    const notaPedido = el("p");
-    pedidos.parentElement.append(notaPedido);
-    let matches = [],
-      rodada = 0;
-    function mostrarPedidos() {
-      pedidos.parentElement.hidden = canal.value !== "rede";
-      const confirmado = o.dados.pedidoRomaneio;
-      const mesma = String(o.unidade_id || "") === unidades.value;
-      pedidos.replaceChildren(new Option("Sem pedido confirmado", ""));
-      if (mesma && confirmado)
-        pedidos.add(new Option("Confirmado · " + confirmado.numero, confirmado.id, true, true));
-      if (o.pedido) {
-        pedidos.disabled = true;
-        notaPedido.textContent = "Pedido de origem da Central: " + o.dados.pedidoNumero;
-        return;
+    let matches = [];
+    const usaRestaurante = () => ["rede", "franquia"].includes(canal.value);
+    function mostrarOrigem() {
+      for (const e of [sigla, unidades]) {
+        e.parentElement.hidden = !usaRestaurante();
+        e.disabled = !usaRestaurante() || Boolean(o.entrada && o.dados.canal);
       }
-      const id = unidades.value;
-      const n = ++rodada;
-      notaPedido.textContent = id ? "" : "Selecione a unidade da sigla do romaneio.";
-      if (canal.value !== "rede" || !id) return;
-      notaPedido.textContent = "Consultando pedidos possíveis…";
-      api("/pedidos-da-unidade?unidade=" + encodeURIComponent(id))
-        .then((rows) => {
-          if (n !== rodada || unidades.value !== id) return;
-          for (const p of rows)
-            if (!mesma || p.id != confirmado?.id)
-              pedidos.add(new Option("Confirmar pedido " + p.numero, p.id));
-          notaPedido.textContent = rows.length
-            ? "Possíveis pedidos: " +
-              rows.map((p) => p.numero).join(", ") +
-              ". Selecione somente após conferir o romaneio."
-            : "Nenhum pedido sugerido para esta unidade.";
-        })
-        .catch((e) => {
-          if (n === rodada) notaPedido.textContent = e.message;
-        });
+      inputs.unidade.parentElement.hidden = !usaRestaurante();
     }
+    canal.disabled = Boolean(o.entrada && o.dados.canal);
     canal.onchange = () => {
       conferido.checked = false;
-      mostrarPedidos();
+      if (!usaRestaurante()) {
+        if (unidades.value) {
+          clienteId = null;
+          inputs.cliente.value = inputs.cnpj.value = "";
+        }
+        inputs.unidade.value = sigla.value = "";
+        matches = [];
+        unidades.replaceChildren(new Option("Origem ainda não identificada", ""));
+      }
+      mostrarOrigem();
     };
     async function buscar() {
       const consulta = sigla.value.trim();
       const resultados = consulta
         ? await api("/unidades?exata=1&busca=" + encodeURIComponent(sigla.value))
         : [];
-      if (consulta !== sigla.value.trim()) return;
+      if (!usaRestaurante() || consulta !== sigla.value.trim()) return;
       matches = resultados;
       unidades.replaceChildren(
         new Option("Origem ainda não identificada", ""),
@@ -233,7 +213,6 @@ export async function recebimento(root, o, g, abrir) {
       if (o.unidade_id && matches.some((u) => u.id === o.unidade_id)) unidades.value = o.unidade_id;
       else if (matches.length === 1) unidades.value = matches[0].id;
       aplicar();
-      mostrarPedidos();
     }
     function aplicar() {
       const u = matches.find((u) => u.id == unidades.value);
@@ -248,29 +227,26 @@ export async function recebimento(root, o, g, abrir) {
       conferido.checked = false;
       aplicar();
     };
-    unidades.addEventListener("change", mostrarPedidos);
     sigla.oninput = () => {
       conferido.checked = false;
       unidades.replaceChildren(new Option("Confira a sigla", ""));
-      mostrarPedidos();
     };
     sigla.onchange = () => {
       conferido.checked = false;
       buscar().catch((e) => aviso(e.message));
     };
-    if (o.sigla) await buscar();
-    else mostrarPedidos();
-    const gravar = () =>
-      acao(o.id, "ficha", {
+    mostrarOrigem();
+    if (usaRestaurante() && o.sigla) await buscar();
+    const gravar = (confirmar = false) =>
+      acao(o.id, confirmar ? "recebimento" : "ficha", {
         ...Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])),
         clienteId,
         canal: canal.value,
         romaneio: romaneio.value,
-        pedidoRomaneio: pedidos.value || null,
         prioridade: prioridade.value,
         prazo: prazo.value,
-        sigla: sigla.value,
-        unidadeId: unidades.value || null,
+        sigla: usaRestaurante() ? sigla.value : "",
+        unidadeId: usaRestaurante() ? unidades.value || null : null,
         conferido: conferido.checked,
         responsavel: resp.value,
         versao: o.versao,
@@ -290,8 +266,7 @@ export async function recebimento(root, o, g, abrir) {
         btn(
           "Confirmar recebimento",
           async () => {
-            await gravar();
-            await acao(o.id, "etapa", { fase: "Recebida" });
+            await gravar(true);
             await abrir(o.id);
           },
           true,
@@ -299,7 +274,8 @@ export async function recebimento(root, o, g, abrir) {
       );
   }
   if (!g.receber) {
-    sigla.readOnly = true;
+    if (o.sigla && ["rede", "franquia"].includes(o.dados.canal))
+      ent.append(el("p", "Sigla do restaurante de origem · " + o.sigla));
     for (const [nome, valor] of [
       ["Plaqueta", o.plaqueta],
       ["Acessórios", o.dados.acessorios],

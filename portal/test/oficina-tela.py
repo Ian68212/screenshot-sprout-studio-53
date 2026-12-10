@@ -84,7 +84,9 @@ def conferir_enquadramento(page, largura, altura):
             modulo.locator(".ticket").first.click()
             expect(seletor).to_be_visible()
         modulo.get_by_role("button",name="Recebimento",exact=True).click()
-        expect(modulo.get_by_label("Sigla da unidade")).to_be_visible()
+        expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
+        modulo.get_by_label("Tipo de atendimento").select_option("rede")
+        expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_visible()
         modulo.get_by_role("button",name="Salvar alterações",exact=True).scroll_into_view_if_needed()
         assert page.evaluate("document.scrollingElement.scrollTop===0")
         page.evaluate("""() => {
@@ -121,6 +123,16 @@ with sync_playwright() as pw:
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
+            elif endpoint == "/unidades":
+                result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
+            elif endpoint == "/ordens/22/pedido-destino":
+                assert parse_qs(urlsplit(route.request.url).query) == {"unidadeId":["78"],"numero":["00648"]}
+                result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
+            elif endpoint == "/ordens/22/destino":
+                d = route.request.post_data_json
+                assert d["unidadeId"] == 78 and d["pedidoId"] == 91 and not d["cadastrar"] and not d["baixar"]
+                os["dados"]["destino"] = dict(sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",documento="12345678000195",pedido=dict(numero="00648"))
+                result = {"destino":os["dados"]["destino"]}
             elif endpoint == "/recebimentos":
                 result = {"resumo":dict(hoje=0,andamento=0,coleta=0,entregues=0,todos=0),"ordens":[],"proxima":False}
             elif endpoint == "/lixeira":
@@ -154,7 +166,12 @@ with sync_playwright() as pw:
         page.route("**/api/oficina/**", responder)
         page.goto(url)
         page.get_by_role("button",name="Receber equipamento",exact=True).click()
-        expect(page.get_by_label("Sigla da unidade")).to_be_visible()
+        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
+        page.get_by_label("Tipo de atendimento").select_option("franquia")
+        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_visible()
+        page.get_by_label("Tipo de atendimento").select_option("direto")
+        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
+        expect(page.get_by_label("Pedido conferido no romaneio")).to_have_count(0)
         expect(page.get_by_label("Tipo de equipamento",exact=True)).to_have_value("Máquina de sorvete")
         expect(page.get_by_label("Marca e modelo",exact=True)).to_have_value("A3")
         campo_cliente = page.get_by_label("Cliente / razão social",exact=True)
@@ -250,13 +267,26 @@ with sync_playwright() as pw:
             conferir_enquadramento(page, 1440, 760)
             conferir_enquadramento(page, 1280, 650)
         conferir_enquadramento(page, largura, 660 if largura>850 else 800)
+        os.update(fase="Concluída",sigla="ROM",entrada=True)
+        os["dados"].update(canal="rede",unidade="Restaurante ROM")
+        page.goto(url)
+        page.get_by_role("button",name="Definir destino da coleta").click()
+        dialog.get_by_label("Sigla do restaurante de destino").fill("XYZ")
+        expect(dialog.get_by_label("Restaurante de destino",exact=True)).to_have_value("78")
+        dialog.get_by_label("Número do pedido informado pela Arcos Dourados").fill("00648")
+        dialog.get_by_role("button",name="Consultar pedido na Central").click()
+        expect(dialog).to_contain_text("Pedido 00648")
+        dialog.get_by_role("button",name="Confirmar destino e faturamento").click()
+        expect(dialog).not_to_be_visible()
+        expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
+        expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
         def consultar_rede(route):
             assert route.request.headers["authorization"] == "Bearer " + "a" * 64
-            linha = dict(id=35,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="",sugestoes=["0051","0052"])
+            linha = dict(id=35,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="0051",destino="DEF · Destino de teste")
             route.fulfill(json={"resumo":dict(hoje=1,andamento=1,coleta=0,entregues=0,todos=1),"ordens":[linha],"proxima":False})
         page.route("**/api/acompanhamento-os/rede/painel?**",consultar_rede)
         page.goto(url.replace("index.html","rede.html")+"#"+"a"*64)
-        expect(page.get_by_role("cell",name="Possíveis · a conferir: 0051, 0052")).to_be_visible()
+        expect(page.get_by_role("cell",name="DEF · Destino de teste")).to_be_visible()
         expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
         expect(page.get_by_role("button",name="Gerenciar acessos da rede")).to_have_count(0)
         page.goto(url.replace("index.html","clientes.html"))

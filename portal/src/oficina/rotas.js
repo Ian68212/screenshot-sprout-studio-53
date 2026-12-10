@@ -33,7 +33,8 @@ import {
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
 import { listarClientes, obterCliente, gravarCliente } from "./clientes.js";
-import { acessoExterno, novoAcesso, painelRecebimentos, pedidosDaUnidade } from "./rede.js";
+import { acessoExterno, novoAcesso, painelRecebimentos } from "./rede.js";
+import { confirmarDestino, consultarPedidoDestino } from "./destino.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
     .then(() => fn(req, res, next))
@@ -244,7 +245,7 @@ export function rotasOficina(dir) {
       res.json(result);
     }),
   );
-  get("/busca-clientes", ["receber"], (req) => listarClientes(q, req.query));
+  get("/busca-clientes", ["receber", "executar"], (req) => listarClientes(q, req.query));
   get("/clientes", ["cadastro-clientes"], (req) =>
     listarClientes(q, req.query, req.query.grupo === "revisao"),
   );
@@ -261,7 +262,9 @@ export function rotasOficina(dir) {
     ),
   );
   get("/recebimentos", ["ordem-servico"], (req) => painelRecebimentos(q, req.query));
-  get("/pedidos-da-unidade", ["receber"], (req) => pedidosDaUnidade(q, natural(req.query.unidade)));
+  get("/ordens/:id/pedido-destino", ["receber", "executar"], async (req) =>
+    consultarPedidoDestino(q, await obter(q, req.params.id), req.query),
+  );
   get("/rede/acessos", ["configurar"], () =>
     q(`SELECT a.id,a.nome,u.sigla,u.unidade FROM of_rede_acesso a
     LEFT JOIN of_unidade u ON u.id=a.unidade WHERE a.revogado_em IS NULL ORDER BY a.id DESC`),
@@ -406,6 +409,7 @@ export function rotasOficina(dir) {
     const oficina = of["ordem-servico"],
       financeiro = of["contas-receber"] || of["contas-pagar"] || of["emissao-notas"];
     const dados = { modelo: os.dados.modelo, cliente: os.dados.cliente, unidade: os.dados.unidade };
+    if (financeiro) Object.assign(dados, { canal: os.dados.canal, destino: os.dados.destino });
     if (oficina) Object.assign(dados, os.dados);
     const base = {
       entrada: !!os.entrada,
@@ -513,6 +517,21 @@ export function rotasOficina(dir) {
     );
   }
   mut("ficha", ["receber"], ficha);
+  mut("destino", ["receber", "executar"], async (db, o, b, u) => {
+    const direitos = {};
+    if (b.cadastrar || b.baixar) {
+      const permissoes = await pedidoPermissions(u);
+      const acoes = await moduleActions(u, "central-pedidos");
+      direitos.criar = permissoes.visualizar && acoes.criar;
+      direitos.baixar = permissoes.status && acoes.editar;
+    }
+    return confirmarDestino(db, o, b, u, direitos);
+  });
+  mut("recebimento", ["receber"], async (db, o, b, u) => {
+    if (o.fase !== "Rascunho") falhar(409, "Esta OS já foi recebida.");
+    await ficha(db, o, b);
+    return transicao(db, await obter(db, o.id), { fase: "Recebida" }, u);
+  });
   mut("etapa", ["executar", "receber"], (db, o, b, u, req) => {
     if (o.fase !== "Rascunho" && !req.of.executar) falhar(403, "Permissão de execução necessária.");
     return transicao(db, o, b, u);

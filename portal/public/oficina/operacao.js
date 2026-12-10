@@ -446,7 +446,11 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
           m.prepend(
             el(
               "p",
-              [o.plaqueta, o.dados.modelo, o.dados.pedidoNumero && "Pedido " + o.dados.pedidoNumero]
+              [
+                o.plaqueta,
+                o.dados.modelo,
+                o.dados.destino?.pedido && "Pedido de destino " + o.dados.destino.pedido.numero,
+              ]
                 .filter(Boolean)
                 .join(" · "),
             ),
@@ -463,7 +467,17 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             itens.parentElement.hidden = !fiscal;
             origem.parentElement.hidden = tipo.value !== "Retorno";
             chaveEntrada.parentElement.hidden = tipo.value !== "Remessa";
-            pessoa.value = compra ? "" : o.dados.cliente || "";
+            const adquirente = !compra && !fiscal && o.dados.destino;
+            pessoa.value = compra
+              ? ""
+              : adquirente
+                ? adquirente.cliente
+                : !fiscal && ["rede", "franquia"].includes(o.dados.canal)
+                  ? ""
+                  : o.dados.cliente || "";
+            pessoa.readOnly =
+              !fiscal && !compra && (!!adquirente || ["rede", "franquia"].includes(o.dados.canal));
+            pessoa.placeholder = pessoa.readOnly ? "Defina o adquirente na coleta" : "";
             valor.value =
               fiscal || compra || !receita ? "" : (receita / 100).toFixed(2).replace(".", ",");
           }

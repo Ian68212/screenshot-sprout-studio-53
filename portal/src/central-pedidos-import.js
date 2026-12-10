@@ -91,7 +91,7 @@ export async function importarAnexo(file, origem, destinatarios = []) {
           VALUES (?,?,?,?,?,?,?,?,?,?)`, [versao, index + 1, ...Object.values(item)]);
       }
       await execute(`UPDATE cp_pedidos p LEFT JOIN cp_versoes v ON v.id=p.versao_id SET p.versao_id=?
-        WHERE p.id=? AND (v.id IS NULL OR v.recebido_em<=?)`, [versao, pedido.id, recebido]);
+        WHERE p.id=? AND (v.id IS NULL OR v.recebido_em<=? OR NOT EXISTS (SELECT 1 FROM cp_versao_origens o WHERE o.versao_id=v.id))`, [versao, pedido.id, recebido]);
       await evento(execute, pedido.id, null, pedido.versao_id ? "versao_importada" : "pedido_recebido", { versao });
       if (pedido.versao_id) {
         result.atualizados++;

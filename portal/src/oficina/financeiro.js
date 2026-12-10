@@ -3,6 +3,8 @@ import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { parseXml } from "../nfe-homologacao.js";
 
+import { usaRestaurante } from "./rede.js";
+
 export function parcelar(total, lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > 120)
     falhar(422, "Informe os vencimentos das parcelas.");
@@ -49,10 +51,14 @@ export async function documento(db, os, b) {
   const tipo = b.tipo;
   if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
     falhar(422, "Documento inválido.");
+  const faturar = ["NF-e", "NFS-e"].includes(tipo);
+  const destino = faturar ? os.dados.destino : null;
+  if (faturar && usaRestaurante(os.dados.canal) && !destino?.pedido)
+    falhar(409, "Confirme o destino e o pedido na etapa Aguardando coleta antes de faturar.");
   const data = dia(b.data),
     numeroDoc = texto(b.numero, 100),
     forma = texto(b.forma, 100),
-    pessoa = texto(b.pessoa || os.dados.cliente, 200);
+    pessoa = destino?.cliente || texto(b.pessoa || os.dados.cliente, 200);
   let total = 0,
     parcelas = [],
     itens = [],
@@ -111,6 +117,9 @@ export async function documento(db, os, b) {
     parcelas,
     itens,
     origem,
+    ...(destino
+      ? { destinatario: destino.documento, pedidoDestino: destino.pedido?.numero || "" }
+      : {}),
     chaveEntrada: texto(b.chaveEntrada, 50),
   };
   if (tipo === "Compra" && !numeroDoc) falhar(422, "Informe o número do documento de compra.");
@@ -170,9 +179,10 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
     prot = no(xml, "infProt"),
     total = no(xml, "ICMSTot");
   if (
-    !os.dados.conferido ||
+    (!dados.destinatario && !os.dados.conferido) ||
     !(val(dest, "CNPJ") || val(dest, "CPF")) ||
-    codigoDocumento(val(dest, "CNPJ") || val(dest, "CPF")) !== codigoDocumento(os.dados.cnpj) ||
+    codigoDocumento(val(dest, "CNPJ") || val(dest, "CPF")) !==
+      codigoDocumento(dados.destinatario || os.dados.cnpj) ||
     (protocolado
       ? val(prot, "chNFe") !== key
       : no(xml, "infNFe")?.getAttribute("Id") !== "NFe" + key) ||

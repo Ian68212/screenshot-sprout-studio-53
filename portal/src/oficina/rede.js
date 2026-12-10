@@ -1,57 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { falhar, hash, natural, prepararOficina, rotuloMaquina, texto } from "./base.js";
-import { clienteArcos } from "../central-pedidos-config.js";
 
 export const canais = ["rede", "franquia", "direto"];
 
-export async function pedidosDaUnidade(db, unidadeId, pedidoId = null) {
-  if (!unidadeId) return [];
-  const id = natural(unidadeId);
-  // Uma empresa pode operar várias lojas com o mesmo CNPJ. O romaneio
-  // identifica a loja pela sigla ou pelo nome cadastrado do restaurante.
-  const porSigla = `LOCATE(CONCAT(' ',UPPER(u.sigla),' '),
-    CONCAT(' ',UPPER(REGEXP_REPLACE(v.restaurante,'[^[:alnum:]]+',' ')),' '))>0`;
-  const sql = `SELECT p.id,p.numero FROM of_unidade u
-    JOIN cp_pedidos p ON p.cliente=?
-    JOIN cp_versoes v ON v.id=p.versao_id
-    WHERE u.id=? AND p.arquivado=0 AND p.status NOT IN ('cancelado','concluido')
-    AND ((p.cnpj=u.cnpj AND (TRIM(v.restaurante)=u.unidade OR ${porSigla})) OR
-      (${porSigla} AND NOT EXISTS(SELECT 1 FROM of_unidade outra
-        WHERE outra.id<>u.id AND (outra.sigla=u.sigla OR outra.cnpj=p.cnpj))))`;
-  return db(
-    sql + (pedidoId ? " AND p.id=?" : "") + " ORDER BY p.recebido_em DESC,p.id DESC LIMIT 10",
-    pedidoId ? [clienteArcos, id, natural(pedidoId)] : [clienteArcos, id],
-  );
-}
-
-export async function prepararReferencia(db, os, d, unidade, b) {
-  if (b.canal != null) {
-    if (b.canal !== "" && !canais.includes(b.canal))
-      falhar(422, "Selecione o tipo de atendimento.");
-    d.canal = b.canal;
-  }
-  if (d.canal !== "rede" || !unidade) {
-    delete d.pedidoRomaneio;
-    delete d.pedidosSugeridos;
-    return;
-  }
-  if (unidade != os.unidade_id) delete d.pedidoRomaneio;
-  if (os.pedido) {
-    const [v] = await db("SELECT cliente,cnpj FROM cp_pedidos WHERE id=?", [os.pedido]);
-    if (!v || v.cliente !== clienteArcos || v.cnpj !== d.cnpj)
-      falhar(422, "A unidade selecionada não corresponde ao pedido de origem da Central.");
-  }
-  if (Object.hasOwn(b, "pedidoRomaneio")) {
-    if (!b.pedidoRomaneio) delete d.pedidoRomaneio;
-    else if (!os.pedido && d.pedidoRomaneio?.id != b.pedidoRomaneio) {
-      const [p] = await pedidosDaUnidade(db, unidade, b.pedidoRomaneio);
-      if (!p) falhar(422, "O pedido não corresponde à unidade do romaneio.");
-      d.pedidoRomaneio = { id: p.id, numero: p.numero };
-    }
-  }
-  d.pedidosSugeridos =
-    os.pedido || d.pedidoRomaneio ? [] : (await pedidosDaUnidade(db, unidade)).map((p) => p.numero);
-}
+export const usaRestaurante = (canal) => canal === "rede" || canal === "franquia";
 
 export async function novoAcesso(db, b, usuario) {
   const nome = texto(b.nome, 100);
@@ -147,6 +99,8 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     proxima: rows.length > 50,
     ordens: rows.slice(0, 50).map((row) => {
       const d = JSON.parse(row.dados);
+      const destino = d.destino;
+      const mostrarDestino = destino && (!acesso?.unidade || acesso.unidade == destino.unidadeId);
       return {
         id: row.id,
         plaqueta: rotuloMaquina(row.maquina),
@@ -159,8 +113,8 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         fase: row.fase === "Concluída" ? "Concluída · aguardando coleta" : row.fase,
         previsao: row.aprovado ? d.prazo || "" : "",
         entregue: d.entrega?.data || "",
-        pedido: row.pedido ? d.pedidoNumero || "" : d.pedidoRomaneio?.numero || "",
-        sugestoes: d.pedidosSugeridos || [],
+        pedido: mostrarDestino ? destino.pedido?.numero || "" : "",
+        destino: mostrarDestino ? [destino.sigla, destino.unidade].filter(Boolean).join(" · ") : "",
       };
     }),
   };
