@@ -45,6 +45,9 @@ def conferir_enquadramento(page, largura, altura):
             document.getElementById('sectionTitle').textContent='Ordem de Serviço';
         }""")
         modulo=page.frame_locator("#items > iframe")
+        if largura<=850:
+            modulo.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
+            modulo.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
         expect(modulo.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
         expect(page.locator("#details > .back")).to_be_hidden()
         expect(page.locator("#sectionTitle")).to_be_hidden()
@@ -87,7 +90,7 @@ def conferir_enquadramento(page, largura, altura):
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
         modulo.get_by_label("Tipo de atendimento").select_option("rede")
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_visible()
-        modulo.get_by_role("button",name="Salvar OS" if largura<=850 else "Salvar alterações",exact=True).scroll_into_view_if_needed()
+        modulo.get_by_role("button",name="Salvar alterações",exact=True).scroll_into_view_if_needed()
         assert page.evaluate("document.scrollingElement.scrollTop===0")
         page.evaluate("""()=>document.querySelector('#items > iframe').src='/colaborador/oficina/clientes.html'""")
         expect(modulo.get_by_role("heading",name="Cadastro de clientes")).to_be_visible()
@@ -139,12 +142,14 @@ with sync_playwright() as pw:
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
             elif endpoint == "/unidades":
                 result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
-            elif endpoint == "/ordens/22/ficha":
+            elif endpoint == "/ordens/22/recebimento":
                 dados = route.request.post_data_json
                 assert dados["sigla"] == "XYZ" and dados["serieFabricante"] == "001-A"
                 assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
                 os["dados"].update(canal="rede",serieFabricante="001-A")
-                os.update(sigla="XYZ",unidade_id=78)
+                assert dados["conferido"]
+                os.update(sigla="XYZ",unidade_id=78,fase="Recebida")
+                cadastro[0]["fase"]="Recebida"
                 result = {"ok":True}
             elif endpoint == "/ordens/22/pedido-destino":
                 params = parse_qs(urlsplit(route.request.url).query)
@@ -230,18 +235,26 @@ with sync_playwright() as pw:
         page.route("**/api/oficina/**", responder)
         page.goto(url)
         if largura<=850:
-            page.locator("#nova").click()
+            expect(page.get_by_role("heading",name="Ordem de Serviço",exact=True)).to_be_visible()
+            expect(page.locator("#tools")).to_be_hidden()
+            page.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
+            page.get_by_role("button",name="Recebimento rápido",exact=True).click()
             campos=page.locator(".recepcao-principal")
             campos.get_by_label("Tipo de atendimento").select_option("rede")
-            campos.get_by_label("Sigla do restaurante de origem").fill("XYZ")
+            sigla=campos.get_by_label("Sigla do restaurante de origem")
+            sigla.fill("xyz")
+            expect(sigla).to_have_value("XYZ")
             campos.get_by_label("Número de série do fabricante").fill("001-A")
-            expect(page.get_by_text("Consultar catálogo",exact=True)).to_be_hidden()
+            expect(campos).to_contain_text("Restaurante XYZ")
+            expect(page.locator("#tools")).to_be_hidden()
             expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()
-            page.get_by_role("button",name="Salvar OS",exact=True).click()
-            expect(page.get_by_text("OS salva em rascunho.",exact=False)).to_be_visible()
-            expect(campos.get_by_label("Número de série do fabricante")).to_have_value("001-A")
-            campos.get_by_label("Tipo de atendimento").select_option("direto")
-            page.get_by_text("Demais dados e confirmação do recebimento",exact=True).click()
+            page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
+            expect(page.locator("#title")).to_contain_text("Recebida")
+            # Abre outra OS completa usando a mesma fixture de equipamento.
+            os.update(fase="Rascunho",sigla="",unidade_id=None)
+            os["dados"].pop("canal",None)
+            page.locator("#nova").click()
+            page.get_by_role("button",name="Nova OS completa",exact=True).click()
         else:
             page.get_by_role("button",name="Receber equipamento",exact=True).click()
         expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()

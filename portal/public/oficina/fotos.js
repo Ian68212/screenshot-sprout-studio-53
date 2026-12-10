@@ -1,7 +1,7 @@
 import { raiz, btn, el, campo, sel, modal, acao, aviso } from "./ui.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 const pendentes = new Map();
-export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
+export function galeria(parent, os, pode, { etapa, compacta = false, rapido = false } = {}) {
   const raizFoto = raiz + "/ordens/" + os.id + "/fotos",
     box = el("div", null, "fotos"),
     fila = el("div"),
@@ -52,9 +52,9 @@ export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
     "Outra",
   ]);
   if (etapa) categoria.value = "Execução";
-  if (etapa || compacta) categoria.parentElement.hidden = true;
+  if (etapa || compacta || rapido) categoria.parentElement.hidden = true;
   const item =
-    !etapa && !compacta && os.itens.length
+    !etapa && !compacta && !rapido && os.itens.length
       ? sel(parent, "Associar a item da execução", [
           ["", "Sem item"],
           ...os.itens.map((i) => [i.id, i.descricao]),

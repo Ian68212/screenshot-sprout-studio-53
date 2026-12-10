@@ -1921,3 +1921,13 @@ dialog:has(.previa-laudo-os) {
 .recepcao-rapida > [role=status]:empty { display: none; }
 .recepcao-rapida > details { margin-top: 14px; }
 .recepcao-rapida { scroll-margin-top: 12px; }
+
+#entradaMobile { max-width: 540px; margin: 0 auto; padding: 24px 16px; }
+#entradaMobile h1 { font-size: 1.4rem; color: #173f5b; }
+#entradaMobile button { display: block; width: 100%; min-height: 48px; margin-block: 10px; }
+#entradaMobile [hidden] { display: none; }
+.os-entrada-mobile > header, .os-entrada-mobile main > :not(#aviso),
+.os-rapida-mobile > header, .os-rapida-mobile main > :not(.layout):not(#aviso),
+.os-rapida-mobile .layout > aside, .os-rapida-mobile #title { display: none; }
+.os-rapida-mobile .layout { display: block; }
+.os-rapida-mobile .recepcao-rapida > h2 { margin-top: 0; }

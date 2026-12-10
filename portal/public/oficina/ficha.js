@@ -15,7 +15,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=recepcao-mobile-1";
+import { galeria } from "./fotos.js?v=entrada-rapida-2";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -111,7 +111,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
   const fotos = el("div");
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
-  const fotosPendentes = galeria(fotos, o, g.receber || g.executar);
+  const fotosPendentes = galeria(fotos, o, g.receber || g.executar, { rapido });
   if (g.receber) {
     const op = bloco(ent, rapido ? "Demais dados e confirmação do recebimento" : "Identificação e condições de chegada", !rapido && o.fase === "Rascunho"),
       campos = el("div", null, "recepcao-campos");
@@ -123,8 +123,9 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       [["", "Selecione"], ...Object.entries(canais)],
       o.dados.canal,
     );
-    const sigla = campo(campos, "Sigla do restaurante de origem", "text", o.sigla);
+    const sigla = campo(campos, "Sigla do restaurante de origem", "text", (o.sigla || "").toUpperCase());
     const unidades = sel(campos, "Restaurante de origem", [["", "Origem ainda não identificada"]]);
+    const origemResolvida = el("small");
     const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
     const plaqueta = campo(campos, "Plaqueta Rodrinox", "text", o.plaqueta);
     plaqueta.readOnly = true;
@@ -191,6 +192,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         e.disabled = !usaRestaurante() || Boolean(o.entrada && o.dados.canal && o.unidade_id);
       }
       if (rapido) unidades.parentElement.hidden = !usaRestaurante() || matches.length < 2;
+      origemResolvida.textContent = "";
       inputs.unidade.parentElement.hidden = !usaRestaurante();
     }
     canal.disabled = Boolean(o.entrada && o.dados.canal);
@@ -226,6 +228,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     function aplicar() {
       const u = matches.find((u) => u.id == unidades.value);
       if (u) {
+        origemResolvida.textContent = [u.cliente || u.unidade, u.unidade, u.cnpj].filter((v,i,a) => v && a.indexOf(v) === i).join(" · ");
         inputs.unidade.value = u.unidade;
         if (doc(inputs.cnpj.value) !== doc(u.cnpj)) clienteId = null;
         if (!clienteId) inputs.cliente.value = u.cliente || u.unidade;
@@ -236,7 +239,15 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       conferido.checked = false;
       aplicar();
     };
+    sigla.autocapitalize = "characters";
+    sigla.spellcheck = false;
     sigla.oninput = () => {
+      const inicio = sigla.selectionStart, fim = sigla.selectionEnd;
+      const maiuscula = sigla.value.toUpperCase();
+      if (sigla.value !== maiuscula) {
+        sigla.value = maiuscula;
+        sigla.setSelectionRange(inicio, fim);
+      }
       conferido.checked = false;
       matches = [];
       mostrarOrigem();
@@ -265,7 +276,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         versao: o.versao,
       });
     const salvar = btn(
-        rapido ? "Salvar OS" : "Salvar alterações",
+        rapido ? "Confirmar recebimento" : "Salvar alterações",
         async () => {
           if (rapido) {
             mensagem.textContent = "";
@@ -277,26 +288,27 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
               try { await buscar(); }
               catch (erro) { mensagem.textContent = erro.message; return; }
             }
+            if (!canal.value) { mensagem.textContent = "Selecione o tipo de atendimento."; canal.focus(); return; }
+            if (usaRestaurante() && !unidades.value) {
+              mensagem.textContent = matches.length > 1 ? "Escolha o restaurante correspondente à sigla." : "Informe uma sigla cadastrada de restaurante.";
+              (matches.length > 1 ? unidades : sigla).focus(); return;
+            }
+            conferido.checked = usaRestaurante() && Boolean(unidades.value);
           }
-          try { await gravar(); }
+          try { await gravar(rapido); }
           catch (erro) { if (rapido) mensagem.textContent = erro.message; throw erro; }
           await abrir(o.id);
-          if (rapido) {
-            const retorno = document.querySelector(".recepcao-rapida > [role=status]");
-            if (retorno) retorno.textContent = "OS salva em rascunho. Você pode continuar pelo computador.";
-          }
         },
         true,
       );
     const mensagem = el("p");
     if (rapido) {
       const principais = el("div", null, "recepcao-principal");
-      principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, inputs.serieFabricante.parentElement);
-      sigla.autocapitalize = "characters";
-      sigla.spellcheck = false;
+      principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida, inputs.serieFabricante.parentElement);
       inputs.serieFabricante.autocomplete = "off";
       mensagem.setAttribute("role", "status");
-      ent.append(principais, fotos, salvar, mensagem, op);
+      op.remove();
+      ent.append(principais, fotos, salvar, mensagem);
     } else op.append(salvar);
     if (o.fase === "Rascunho")
       op.append(

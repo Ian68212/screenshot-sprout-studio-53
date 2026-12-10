@@ -16,10 +16,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=recepcao-mobile-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=entrada-rapida-2";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=notas-os-3";
-import { galeria } from "./fotos.js?v=recepcao-mobile-1";
+import { galeria } from "./fotos.js?v=entrada-rapida-2";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
@@ -108,8 +108,28 @@ function rota(id) {
   }
   history.replaceState(null, "", url);
 }
-async function criar(dados = {}) {
+let recebimentoExclusivo = false;
+function mostrarEntrada(ativa) {
+  $("entradaMobile").hidden = !ativa;
+  document.body.classList.toggle("os-entrada-mobile", ativa);
+}
+function escolherEntrada() {
+  const opcoes = $("escolhaMobile");
+  $("novaMobile").hidden = true;
+  opcoes.hidden = false;
+  opcoes.replaceChildren(
+    btn("Recebimento rápido", () => criar({}, true), true),
+    btn("Nova OS completa", () => criar()),
+    btn("Consultar ordens de serviço", async () => {
+      await listar(true);
+      mostrarEntrada(false);
+    })
+  );
+}
+async function criar(dados = {}, exclusivo = false) {
   const r = await api("/ordens", { chave: crypto.randomUUID(), ...dados });
+  recebimentoExclusivo = exclusivo;
+  mostrarEntrada(false);
   if ($("modal").open) fecha();
   modoSelecao(false);
   pagina = 1;
@@ -242,7 +262,12 @@ function ferramentas() {
   const ferramentas = $("tools");
   $("recebimentos").onclick = () => recebidos(g.configurar);
   $("nova").hidden = !g.receber;
-  $("nova").onclick = () => ferramentas.querySelector("button[data-receber]").click();
+  $("nova").onclick = () => {
+    if (matchMedia("(max-width:850px)").matches) {
+      mostrarEntrada(true);
+      escolherEntrada();
+    } else ferramentas.querySelector("button[data-receber]").click();
+  };
   if (g.receber) {
     const b = botao("＋ Receber equipamento", () => criar(), "primary");
     b.dataset.receber = "";
@@ -667,6 +692,20 @@ function baixarImpressao(id) {
 async function exibir() {
   const o = ordem;
   if (!o) return;
+  if (recebimentoExclusivo && g.receber && o.fase === "Rascunho") {
+    document.body.classList.add("os-rapida-mobile");
+    const corpo = el("div");
+    corpo.id = "body";
+    $("detail").replaceChildren(corpo);
+    await recebimento(corpo, o, g, async () => {
+      recebimentoExclusivo = false;
+      document.body.classList.remove("os-rapida-mobile");
+      await Promise.all([selecionar(o.id, "resumo", true), listar(false)]);
+      aviso(siglaOS(o.id) + " · Recebimento confirmado.");
+    }, true);
+    return;
+  }
+  document.body.classList.remove("os-rapida-mobile");
   const titulo = $("title"),
     botoes = el("span", null, "barbuttons"),
     leg = el("span", siglaOS(o.id) + " ");
@@ -746,11 +785,9 @@ async function exibir() {
   }
   if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {
-    const rapido = g.receber && o.fase === "Rascunho" && matchMedia("(max-width:850px)").matches;
-    if (rapido) det.prepend(corpo);
-    await recebimento(corpo, o, g, atualizar, rapido);
+    await recebimento(corpo, o, g, atualizar);
     const detalhe = corpo.querySelector("details");
-    if (detalhe && !rapido) detalhe.open = true;
+    if (detalhe) detalhe.open = true;
   }
   if (guia === "execucao") execucao(corpo, o, g, usuario, () => atualizar(o.id));
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
@@ -859,6 +896,9 @@ async function iniciar() {
   const id = url.searchParams.get("os");
   if (id) {
     await Promise.all([listar(false), selecionar(id, url.searchParams.get("aba"))]);
+  } else if (g.receber && matchMedia("(max-width:850px)").matches) {
+    $("novaMobile").onclick = escolherEntrada;
+    mostrarEntrada(true);
   } else await listar(true);
 }
 iniciar().catch((e) => aviso(e.message));
