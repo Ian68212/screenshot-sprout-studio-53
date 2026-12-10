@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
 import distribuicao,{pastaColaboradores} from "./sst-distribuicao.js";
+import {ensureProfilePhotoSchema} from "./profile-photo.js";
 import {iniciarEpi} from "./epi/schema.js";
 import express from "express";
 import crypto from "node:crypto";
@@ -55,7 +56,25 @@ router.get("/epi/historico",wrap(async(req,res)=>{if(!manager(req.usuario))retur
 // Clientes antigos precisam recarregar para conferir e assinar cada item individualmente.
 router.post("/epi/entregar",(_req,res)=>res.status(409).json({erro:"Atualize o portal e use Registrar entrega de EPI para gerar os registros por item."}));
 documentosPessoais.use(exigir("painel"),wrap(async(req,res,next)=>{req.sstPessoal=true;await init();res.set("Cache-Control","private, no-store");next();}));
-router.get("/assinaturas/historico",wrap(async(req,res)=>{res.json(await q("SELECT d.id,d.titulo,d.categoria,d.arquivado_em,a.usuario_id,a.assinado_em,u.nome FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE a.assinado_em IS NOT NULL"+(manager(req.usuario)?"":" AND a.usuario_id=?")+" ORDER BY a.assinado_em DESC",manager(req.usuario)?[]:[req.usuario.id]));}));
+router.get("/assinaturas/historico",wrap(async(req,res)=>{
+  await Promise.all([iniciarEpi(),ensureProfilePhotoSchema()]);
+  const u=req.usuario,docs=manager(u),a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
+  const dadosEpi="r.id,r.usuario_id,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.item.nome')) titulo,u.foto_url";
+  const [documentos,ativos,excluidos]=await Promise.all([
+    q(`SELECT 'documento' tipo,d.id,d.titulo,d.categoria,d.arquivado_em,a.usuario_id,a.assinado_em,
+      COALESCE(u.nome,CONCAT('Colaborador #',a.usuario_id)) nome,u.foto_url FROM sst_documentos d
+      JOIN sst_assinaturas a ON a.documento_id=d.id LEFT JOIN usuarios u ON u.id=a.usuario_id
+      WHERE a.assinado_em IS NOT NULL`+(docs?"":" AND a.usuario_id=?"),docs?[]:[u.id]),
+    q(`SELECT 'epi' tipo,${dadosEpi},JSON_UNQUOTE(JSON_EXTRACT(r.prova,'$.nome')) nome,
+      JSON_UNQUOTE(JSON_EXTRACT(r.prova,'$.instante')) assinado_em FROM sst_epi_registros r LEFT JOIN usuarios u ON u.id=r.usuario_id
+      WHERE r.pdf_hash IS NOT NULL`+(epis?"":" AND r.usuario_id=?"),epis?[]:[u.id]),
+    q(`SELECT 'epi' tipo,${dadosEpi},x.id arquivo,x.excluida_em,x.autor_nome,x.motivo,
+      JSON_UNQUOTE(JSON_EXTRACT(x.prova,'$.nome')) nome,JSON_UNQUOTE(JSON_EXTRACT(x.prova,'$.instante')) assinado_em
+      FROM sst_epi_assinaturas_excluidas x JOIN sst_epi_registros r ON r.id=x.registro_id LEFT JOIN usuarios u ON u.id=r.usuario_id`+
+      (epis?"":" WHERE r.usuario_id=?"),epis?[]:[u.id])
+  ]);
+  res.json([...documentos,...ativos,...excluidos].sort((x,y)=>new Date(y.assinado_em)-new Date(x.assinado_em)||y.id-x.id));
+}));
 router.get("/pastas",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT nome FROM sst_pastas ORDER BY nome"));}));
 router.post("/pastas",requireAction("seguranca","criar"),wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const nome=String(req.body?.nome||"").trim();if(!nome||nome.length>80)return res.sendStatus(400);await q("INSERT IGNORE INTO sst_pastas(nome) VALUES(?)",[nome]);res.json({ok:true});}));
 router.post("/:id/organizar",requireAction("seguranca","editar"),wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);const titulo=String(req.body?.titulo||"").trim(),categoria=String(req.body?.categoria||"").trim();if(!titulo||titulo.length>200||!categoria||categoria.length>80)return res.sendStatus(400);const r=await q("UPDATE sst_documentos SET titulo=?,categoria=? WHERE id=? AND arquivado_em IS NULL AND NOT EXISTS (SELECT 1 FROM sst_assinaturas WHERE documento_id=? )",[titulo,categoria,req.params.id,req.params.id]);if(!r.affectedRows)return res.status(409).json({erro:"Documento com solicitação de assinatura ou inexistente. Preserve o original."});res.json({ok:true});}));

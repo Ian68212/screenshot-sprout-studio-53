@@ -79,7 +79,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     el.setAttribute("role","switch"); el.setAttribute("aria-checked",String(on));
     el.setAttribute("aria-label",text); el.disabled = locked(key); return el;
   }
-  const actionNames={fichas:"Consultar fichas individuais de EPI",entregas:"Gerenciar entregas e catálogo de EPI",laudos:"Emitir laudos",garantia:"Decidir garantia",orcamentos:"Autorizar orçamentos",integrar:"Vincular integrações",configurar:"Configurar assistência",exportar:"Exportar relatórios",criar:"Criar",editar:"Editar",excluir:"Excluir"};
+  const actionNames={excluirassinatura:"Excluir assinatura de EPI",fichas:"Consultar fichas individuais de EPI",entregas:"Gerenciar entregas e catálogo de EPI",laudos:"Emitir laudos",garantia:"Decidir garantia",orcamentos:"Autorizar orçamentos",integrar:"Vincular integrações",configurar:"Configurar assistência",exportar:"Exportar relatórios",criar:"Criar",editar:"Editar",excluir:"Excluir"};
   function actionSwitch(module,action){
     if(module==="tarefas" && snapshot.taskActions?.length){
       const groups={
@@ -110,13 +110,14 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     const parent=level(module);
     const available=parent?parent!=="none":snapshot.herdados?.[module]===true;
     const override=level(key);
-    const on=available && (parent==="admin" || (override?override!=="none":module==="seguranca"&&["fichas","entregas"].includes(action)?snapshot.gestorSstAnterior:!["assistencia-tecnica","marketing","rh.gerenciar"].includes(module)));
+    const exclusaoEpi=module==="seguranca" && action==="excluirassinatura";
+    const on=available && (exclusaoEpi ? (override?override!=="none":parent==="admin") : parent==="admin" || (override?override!=="none":module==="seguranca"&&["fichas","entregas"].includes(action)?snapshot.gestorSstAnterior:!["assistencia-tecnica","marketing","rh.gerenciar"].includes(module)));
     const toggle=switchFor(key,on,actionNames[action]+" · "+title(module),()=>{
       focus=module;
       set(key,on?"none":"colaborador");
       draw();
     });
-    toggle.disabled ||= !available || parent==="admin";
+    toggle.disabled ||= !available || (parent==="admin" && !exclusaoEpi);
     return toggle;
   }
   function draw() {

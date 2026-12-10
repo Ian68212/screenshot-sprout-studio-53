@@ -1,6 +1,6 @@
 export const termo = "Declaro que recebi gratuitamente os EPIs registrados nesta ficha e fui orientado(a) quanto à finalidade, uso correto, limitações de proteção, conservação, higienização e guarda. Comprometo-me a utilizá-los conforme orientação e procedimentos de segurança, comunicar danos, perda, extravio ou condição imprópria para uso e solicitar substituição quando necessário. A empresa manterá os registros de fornecimento e providenciará orientação, manutenção e substituição conforme aplicável e legislação vigente. Eventual responsabilização ou desconto observará a legislação aplicável e a apuração das circunstâncias, não sendo este termo autorização automática para desconto salarial.";
 export const motivos = ["Primeira entrega", "Substituição por desgaste ou dano", "Perda/extravio", "Mudança de atividade", "Reposição", "Entrega complementar", "Correção de registro"];
-export const situacoes = {rascunho:"Rascunho", pendente:"Aguardando assinatura", assinado:"Assinado", contestado:"Contestado", cancelado:"Cancelado", substituido:"Substituído"};
+export const situacoes = {assinatura_excluida:"Assinatura excluída",rascunho:"Rascunho", pendente:"Aguardando assinatura", assinado:"Assinado", contestado:"Contestado", cancelado:"Cancelado", substituido:"Substituído"};
 export function validarTraco(tracos) {
   if (!Array.isArray(tracos) || !tracos.length || tracos.length > 100) return false;
   let pontos = 0, comprimento = 0;

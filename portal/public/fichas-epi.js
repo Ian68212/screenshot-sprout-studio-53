@@ -27,10 +27,23 @@
     return '<dl>'+vals.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(human(v))+'</dd></div>').join("")+'</dl>';
   }
   const termoBox=t=>`<details class="epi-box epi-term" open><summary><strong>Termo de recebimento, ciência e responsabilidade</strong></summary><p>${esc(t)}</p></details>`;
-  const eventNames={criacao:"Registro criado",envio:"Enviado ao Meu RH",reenvio:"Reenviado ao Meu RH",assinatura:"Assinado pelo colaborador",contestacao:"Contestado pelo colaborador",substituicao:"Substituído",cancelar:"Cancelado",baixa:"Baixa registrada"};
-  function rowTable(rows,states,base,people=false){
+  const eventNames={criacao:"Registro criado",envio:"Enviado ao Meu RH",reenvio:"Reenviado ao Meu RH",assinatura:"Assinado pelo colaborador",contestacao:"Contestado pelo colaborador",substituicao:"Substituído",cancelar:"Cancelado",baixa:"Devolução do EPI registrada",exclusao_assinatura:"Assinatura excluída"};
+  function rowTable(rows,states,base,people=false,podeExcluir=false){
     if(!rows.length)return "<p>Nenhum registro para esta seleção.</p>";
-    return `<div class="epi-scroll"><table><thead><tr>${people?"<th>Colaborador</th>":""}<th>Data</th><th>Qtd.</th><th>EPI / descrição</th><th>C.A.</th><th>Assinatura do colaborador</th><th>Data da baixa</th></tr></thead><tbody>${rows.map(r=>`<tr>${people?`<td>${esc(r.nome)}</td>`:""}<td>${esc(local(r.entrega))}</td><td>${esc(r.item.quantidade)} ${esc(r.item.unidade)}</td><td>${esc(r.item.nome)}<small>${esc(r.item.motivo)} · #${esc(r.id)}</small></td><td>${esc(human(r.item.ca))}</td><td>${btn("registro-"+r.id,states[r.estado]||r.estado)} ${r.pdf_hash?link(base+"/registros/"+r.id+"/pdf","PDF assinado"):""}</td><td>${esc(local(r.baixa))}</td></tr>`).join("")}</tbody></table></div>`;
+    return `<div class="epi-scroll"><table><thead><tr>${people?"<th>Colaborador</th>":""}<th>Data</th><th>Qtd.</th><th>EPI / descrição</th><th>C.A.</th><th>Assinatura do colaborador</th><th>Data da baixa do recebimento</th><th>Devolução do EPI</th></tr></thead><tbody>${rows.map(r=>`<tr>${people?`<td>${esc(r.nome)}</td>`:""}<td>${esc(local(r.entrega))}</td><td>${esc(r.item.quantidade)} ${esc(r.item.unidade)}</td><td>${esc(r.item.nome)}<small>${esc(r.item.motivo)} · #${esc(r.id)}</small></td><td>${esc(human(r.item.ca))}</td><td>${btn("registro-"+r.id,states[r.estado]||r.estado)} ${r.pdf_hash?link(base+"/registros/"+r.id+"/pdf","PDF assinado"):""} ${podeExcluir&&r.pdf_hash?btn("excluir-"+r.id,"Excluir assinatura"):""}</td><td>${esc(local(r.assinado_em))}</td><td>${esc(local(r.baixa))}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  function excluirAssinatura(r,atualizar){
+    if(!r?.pdf_hash)return;
+    const {d,area}=dialog("Excluir assinatura de EPI");
+    const reabre=r.estado==="assinado"&&!r.baixa;
+    area.innerHTML=`<form class="epi-box"><h3>${esc(r.item.nome)} · Registro #${esc(r.id)}</h3><p>${esc(r.nome)} assinou em ${esc(local(r.assinado_em))}.</p><p>O comprovante original ficará identificado como excluído no histórico. ${reabre?"O colaborador receberá uma nova pendência no Meu RH.":"A entrega continuará encerrada."}</p><label>Motivo da exclusão<textarea name="motivo" required maxlength="1500"></textarea></label><div class="epi-tools"><button type="button" data-voltar>Voltar</button><button class="epi-excluir" type="submit">Confirmar exclusão</button></div><p role="status"></p></form>`;
+    area.querySelector("[data-voltar]").onclick=()=>d.close();
+    area.querySelector("form").onsubmit=async ev=>{
+      ev.preventDefault();const f=ev.currentTarget,b=ev.submitter;b.disabled=true;
+      try{await api(staff+"/registros/"+r.id+"/excluir-assinatura",{motivo:f.elements.motivo.value,pdf_hash:r.pdf_hash});
+        d.close();await atualizar();
+      }catch(err){note(f.querySelector("[role=status]"),err);}finally{b.disabled=false;}
+    };
   }
   function traco(canvas){
     const ctx=canvas.getContext("2d");let strokes=[],corrente=null,total=0;
@@ -98,7 +111,7 @@
       const presencial=!pessoal && opts.lancar;
       const actions=(presencial&&r.estado==="pendente"?btn("presencial","Coletar assinatura agora",true):"")+(pessoal&&r.estado==="pendente"?btn("assinar","Assinar este EPI",true)+btn("contestar","Contestar entrega"):
         !pessoal&&opts.alterar? (r.estado==="rascunho"?btn("enviar","Enviar para assinatura",true):"")+(r.estado==="pendente"?btn("reenviar","Reenviar ao Meu RH"):"")+
-        (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar baixa ou devolução"):""):"");
+        (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar devolução do EPI"):""):"");
       area.innerHTML=`<section class="epi-box"><h3>${esc(i.nome)}</h3>${details(f.pessoa)}<p><b>${esc(i.quantidade)} ${esc(i.unidade)}</b> · CA ${esc(human(i.ca))} · ${esc(i.motivo)} · ${esc(local(f.entrega))}</p><p>${esc([i.fabricante,i.modelo,i.categoria].filter(Boolean).join(" · "))}</p><p>Responsável pela entrega · ${esc(f.responsavel.nome)}</p>${f.local?"<p>Local · "+esc(f.local)+"</p>":""}${f.observacoes?"<p>Observações · "+esc(f.observacoes)+"</p>":""}${i.anterior?"<p>Registro de origem #"+esc(i.anterior)+"</p>":""}</section>
         ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.${r.prova.coletor?" Coleta presencial por "+esc(r.prova.coletor.nome)+".":""}</p>`:""}${r.prova?.selfie?`<details><summary>Selfie da assinatura</summary><img class="epi-selfie-arquivada" src="${esc(base)}/registros/${esc(id)}/selfie" loading="lazy" alt="Selfie registrada na assinatura deste EPI"></details>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
       const host=area.querySelector("[data-form]"),msg=area.querySelector("[role=status]");
@@ -122,11 +135,11 @@
             const selfie=camera.foto();
             if(!selfie){msg.textContent="Tire sua selfie antes de assinar.";return;}
             const dados=new FormData();
-            dados.append("assinatura",JSON.stringify({senha:form.elements.senha.value,tracos:ink.get(),versao:r.versao,aceito:true}));
+            dados.append("assinatura",JSON.stringify({senha:form.elements.senha.value,tracos:ink.get(),versao:r.versao,rodada:r.rodada,aceito:true}));
             dados.append("selfie",selfie,"selfie.jpg");form.elements.senha.value="";
             await salvar(action,dados,ev.submitter||form.querySelector("[type=submit]"));};
         }else if(["contestar","cancelar","baixa"].includes(action)){
-          host.innerHTML=`<form class="epi-box">${action==="baixa"?`<label>Data da baixa (Brasília)<input type="datetime-local" name="data" value="${nowInput()}" required></label>`:""}<label>${action==="contestar"?"Qual foi a divergência?":"Justificativa"}<textarea name="motivo" maxlength="1500" required></textarea></label><button class="primary">${({contestar:"Enviar contestação",cancelar:"Confirmar cancelamento",baixa:"Confirmar baixa"})[action]}</button></form>`;
+          host.innerHTML=`<form class="epi-box">${action==="baixa"?`<label>Data da devolução (Brasília)<input type="datetime-local" name="data" value="${nowInput()}" required></label>`:""}<label>${action==="contestar"?"Qual foi a divergência?":"Justificativa"}<textarea name="motivo" maxlength="1500" required></textarea></label><button class="primary">${({contestar:"Enviar contestação",cancelar:"Confirmar cancelamento",baixa:"Confirmar devolução"})[action]}</button></form>`;
           host.firstChild.onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;await salvar(action,{justificativa:form.elements.motivo.value,versao:r.versao,...(action==="baixa"?{data:toISO(form.elements.data.value)}:{})},ev.submitter);};
         }else if(action==="enviar"||action==="reenviar"){await salvar(action,{},e.target);}
       };
@@ -155,11 +168,12 @@
     const prev=personal?docs.filter(x=>!x.assinado_em):[];
     area.classList.add("epi-app");area.innerHTML=`<div class="epi-body"><section class="epi-box"><h3>${personal?"Minha ficha de EPI":"Ficha individual de EPI"}</h3>${details(data.pessoa)}<div class="epi-tools">${link((personal?base:base+"/pessoas/"+uid)+"/ficha.pdf","Baixar ficha completa")}</div></section>
     ${personal?`<section class="epi-box"><h3>Caixa de solicitações (${pendentes.length+prev.length})</h3>${pendentes.map(r=>`<div class="epi-row"><span><strong>${esc(r.item.nome)}</strong> · ${esc(r.item.quantidade)} ${esc(r.item.unidade)} · CA ${esc(human(r.item.ca))}</span>${btn("registro-"+r.id,"Conferir e assinar",true)}</div>`).join("")}${prev.map(v=>`<div class="epi-row"><strong>${esc(v.titulo)}</strong>${btn("doc-"+v.id,"Conferir documento")}</div>`).join("")}${pendentes.length+prev.length?"":"<p>Nenhuma solicitação aguardando sua assinatura.</p>"}</section>`:""}
-    ${termoBox(data.termo)}<section class="epi-box"><h3>Registro de entrega, substituição, reposição e devolução</h3>${rowTable(data.registros,data.situacoes,base)}</section></div>`;
+    ${termoBox(data.termo)}<section class="epi-box"><h3>Registro de entrega, substituição, reposição e devolução</h3>${rowTable(data.registros,data.situacoes,base,false,!personal&&opts.excluirAssinatura)}</section></div>`;
     if(personal)area.firstChild.prepend(area.firstChild.children[1]);
     const docBase=opts.docBase||self+"/documentos";
     area.firstChild.append(documentos(docs,personal,data.pessoa.id,refresh,docBase));
     area.onclick=e=>{const k=e.target.closest("[data-epi]")?.dataset.epi||"";
+      if(!personal&&opts.excluirAssinatura&&k.startsWith("excluir-"))excluirAssinatura(data.registros.find(r=>String(r.id)===k.slice(8)),refresh);
       if(k.startsWith("registro-"))registro(k.slice(9),base,refresh,opts);
       if(k.startsWith("doc-")){const doc=docs.find(v=>String(v.id)===k.slice(4));if(doc)window.assinarDocumentoMeuSst(doc,refresh,docBase);}
     };
@@ -223,10 +237,11 @@
         });};
         function draw(){const rows=filters(),emitidos=rows.filter(r=>r.solicitado_em),signed=emitidos.filter(r=>r.pdf_hash).length;
           const counts=[["Emitidas",emitidos.length],["Assinadas",signed+" ("+(emitidos.length?Math.round(100*signed/emitidos.length):0)+"%)"],...["pendente","contestado","cancelado","substituido"].map(k=>[data.situacoes[k],rows.filter(r=>r.estado===k).length])];
-          content.querySelector(".epi-stats").innerHTML=counts.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");get("list").innerHTML=rowTable(rows,data.situacoes,staff,true);}
+          content.querySelector(".epi-stats").innerHTML=counts.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");get("list").innerHTML=rowTable(rows,data.situacoes,staff,true,data.permissoes.excluirAssinatura);}
         content.oninput=draw;draw();
         get("user").onchange=async e=>{if(!e.target.value)return;const id=e.target.value;const person=dialog("Ficha individual de EPI");try{await ficha(person.area,id,data.permissoes);}catch(err){note(person.area,err);}person.d.addEventListener("close",()=>render(view),{once:true});get("user").value="";};
-        get("list").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k?.startsWith("registro-"))registro(k.slice(9),staff,()=>render(view),data.permissoes);};
+        get("list").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(data.permissoes.excluirAssinatura&&k?.startsWith("excluir-"))excluirAssinatura(data.registros.find(r=>String(r.id)===k.slice(8)),()=>render(view,"Assinatura excluída. O comprovante está no histórico."));
+          if(k?.startsWith("registro-"))registro(k.slice(9),staff,()=>render(view),data.permissoes);};
       }catch(err){if(atual===revisao)note(area,err);}
     }
     await render(tab);

@@ -42,3 +42,18 @@ dialog.epi-dialog{padding:0;border:1px solid #c7d4df;border-radius:14px;width:mi
 
 .epi-app .epi-passos{display:grid;gap:10px}
 .sst-kpis article.sst-pendentes{position:relative}.sst-kpis .sst-pendentes button{position:absolute;inset:0;border:0;background:transparent;border-radius:inherit;cursor:pointer;width:100%;height:100%}.sst-pendentes button:focus-visible{outline:3px solid #a82a4c;outline-offset:2px}.sst-pendentes:hover{box-shadow:0 0 0 1px #b65370}
+.sst nav.sst-ferramentas{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.sst .sst-ferramentas button{display:inline-flex;align-items:center;gap:8px;border:1px solid #b5c8d7;border-radius:8px;background:#fff;color:#153f61;padding:9px 14px;font-weight:650;cursor:pointer}
+.sst .sst-ferramentas .sst-historico-abrir{color:#fff;background:#143b59;border-color:#143b59}
+.sst .sst-ferramentas button:hover{box-shadow:0 2px 8px #10375124}
+.epi-app button.epi-excluir,.epi-app button[data-epi^="excluir-"]{border-color:#ddabb2;color:#922e42;background:#fff8f9}
+.sst-historico .sst-hist-filtros{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+.sst-historico .sst-hist-lista{display:grid;gap:8px}
+.sst-historico .sst-hist-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:14px 16px;border:1px solid #d4dfe8;border-radius:9px;background:white}
+.sst-hist-avatar{position:relative;display:grid;place-items:center;overflow:hidden;width:44px;height:44px;border-radius:50%;background:#e2eff8;color:#215474;font-weight:700}
+.sst-hist-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sst-hist-info{display:grid;gap:2px;overflow-wrap:anywhere}.sst-hist-info small,.sst-historico [role=status]{color:#526b7c}
+.sst-hist-estado{font-size:12px;font-weight:650;border-radius:5px;background:#e3f3eb;color:#16613f;padding:3px 7px}
+.sst-hist-estado[data-situacao="Excluída"]{background:#fce9ec;color:#8b3441}.sst-hist-estado[data-situacao="Arquivado"]{background:#e9eff3;color:#405b6e}
+.sst-hist-vazio{padding:20px;text-align:center;border:1px dashed #b9cad5;border-radius:7px}
+@media(max-width:650px){.sst-historico .sst-hist-filtros{grid-template-columns:1fr 1fr}.sst-hist-filtros label:first-child{grid-column:1/-1}.sst-historico .sst-hist-item{grid-template-columns:38px minmax(0,1fr);gap:6px 10px;padding:10px}.sst-hist-avatar{width:36px;height:36px}.sst-hist-estado,.sst-hist-item button,.sst-hist-item a{grid-column:2;justify-self:start}}

@@ -14,6 +14,12 @@ export function iniciarEpi() {
       INDEX pessoa(usuario_id,id), INDEX status_entrega(estado,entrega), INDEX lote(lote_id), INDEX origem(anterior)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS sst_epi_selfies (registro_id BIGINT PRIMARY KEY, imagem MEDIUMBLOB NOT NULL,
       FOREIGN KEY (registro_id) REFERENCES sst_epi_registros(id)) ENGINE=InnoDB`);
+    await q(`CREATE TABLE IF NOT EXISTS sst_epi_assinaturas_excluidas (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY, registro_id BIGINT NOT NULL, prova MEDIUMTEXT NOT NULL,
+      pdf MEDIUMBLOB NOT NULL, pdf_hash CHAR(64) NOT NULL, selfie MEDIUMBLOB NULL,
+      excluida_em CHAR(24) NOT NULL, autor_id BIGINT NOT NULL, autor_nome VARCHAR(160) NOT NULL, motivo VARCHAR(1500) NOT NULL,
+      UNIQUE KEY comprovante(registro_id,pdf_hash), FOREIGN KEY (registro_id) REFERENCES sst_epi_registros(id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS sst_epi_eventos (id BIGINT AUTO_INCREMENT PRIMARY KEY, registro_id BIGINT NOT NULL, evento VARCHAR(32) NOT NULL,
       autor_id BIGINT NOT NULL, autor_nome VARCHAR(160) NOT NULL, instante CHAR(24) NOT NULL, detalhe VARCHAR(1500) NOT NULL,
       INDEX historico(registro_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);

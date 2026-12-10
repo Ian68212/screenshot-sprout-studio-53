@@ -108,5 +108,35 @@
       const btn=area.querySelector("[data-presencial]");if(btn)btn.onclick=()=>{d.close();presencial();};
     }catch(e){area.textContent=e.message;}
   }
-  window.sstDistribuicao={nomePasta,pendentes,pasta};
+  async function historico({epi,comprovante}){
+    const d=modal("Histórico de assinaturas"),body=d.querySelector(".epi-body");
+    d.classList.add("sst-historico");
+    body.innerHTML='<div class="sst-hist-filtros"><label>Buscar por colaborador ou documento<input type="search" placeholder="Nome, documento ou EPI"></label><label>Tipo<select data-tipo><option value="">Todos</option><option value="documento">Documentos</option><option value="epi">EPIs</option></select></label><label>Situação<select data-estado><option value="">Todas</option><option>Assinado</option><option>Arquivado</option><option>Excluída</option></select></label></div><p role="status">Carregando assinaturas…</p><div class="sst-hist-lista"></div>';
+    const lista=body.querySelector(".sst-hist-lista"),msg=body.querySelector("[role=status]"),busca=body.querySelector("input");
+    const tipo=body.querySelector("[data-tipo]"),estado=body.querySelector("[data-estado]");
+    const formato=new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"});
+    const situacao=r=>r.excluida_em?"Excluída":r.arquivado_em?"Arquivado":"Assinado";
+    const inicial=nome=>String(nome||"").trim().split(/\s+/).filter(Boolean).filter((v,i,a)=>i===0||i===a.length-1).map(v=>v[0]).join("").toUpperCase();
+    let registros=[],visiveis=[];
+    function desenhar(){
+      visiveis=registros.filter(r=>(!tipo.value||tipo.value===r.tipo)&&(!estado.value||estado.value===situacao(r))&&normal([r.nome,r.titulo,r.categoria].join(" ")).includes(normal(busca.value)));
+      msg.textContent=visiveis.length===1?"1 assinatura":visiveis.length+" assinaturas";
+      lista.innerHTML=visiveis.map((r,i)=>{
+        const foto=String(r.foto_url||""),imagem=foto.startsWith("/colaborador/")?'<img src="'+esc(foto)+'" loading="lazy" alt="">':"";
+        const estado=situacao(r),base=epi.gestao?"/colaborador/api/sst/fichas-epi":"/colaborador/api/sst/minha-ficha";
+        const acao=r.arquivo?'<a class="epi-link" href="'+base+'/registros/'+encodeURIComponent(r.id)+'/excluidas/'+encodeURIComponent(r.arquivo)+'/pdf" target="_blank" rel="noopener">PDF arquivado</a>':'<button data-recibo="'+i+'">Ver comprovante</button>';
+        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+acao+'</article>';
+      }).join("")||'<p class="sst-hist-vazio">'+(registros.length?"Nenhuma assinatura corresponde aos filtros.":"O histórico ainda está vazio.")+'</p>';
+    }
+    lista.addEventListener("error",e=>{if(e.target.tagName==="IMG")e.target.remove();},true);
+    async function carregar(){try{registros=await request("/assinaturas/historico");desenhar();}catch(e){msg.textContent=e.message;}}
+    lista.onclick=ev=>{
+      const b=ev.target.closest("[data-recibo]");if(!b)return;
+      const r=visiveis[Number(b.dataset.recibo)];
+      if(r.tipo==="epi")window.fichasEpi.abrirRegistro(r.id,epi,carregar);
+      else comprovante(r.id,r.usuario_id).catch(e=>{msg.textContent=e.message;});
+    };
+    busca.oninput=tipo.onchange=estado.onchange=desenhar;await carregar();
+  }
+  window.sstDistribuicao={nomePasta,pendentes,pasta,historico};
 })();

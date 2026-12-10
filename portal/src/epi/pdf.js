@@ -44,8 +44,8 @@ export async function comprovantePDF(ficha, id, prova, publicDir, selfie) {
   const p=ficha.pessoa, item=ficha.item;
   bloco("IDENTIFICAÇÃO DO COLABORADOR",p.nome+"   |   ID "+p.id+"   |   CPF "+(p.cpf||"—")+"\nSetor: "+(p.setor||"—")+"   |   Função: "+(p.funcao||"—")+"\nMatrícula: "+(p.matricula||"—")+"   |   Admissão: "+(p.admissao||"—"));
   bloco("TERMO DE RECEBIMENTO, CIÊNCIA E RESPONSABILIDADE",ficha.termo);
-  const widths=[65,36,137,55,159,79], headers=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Data da baixa"];
-  const cells=[local(ficha.entrega).split(",")[0],item.quantidade,item.nome,item.ca||"—","", "—"];
+  const widths=[65,36,137,55,159,79], headers=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
+  const cells=[local(ficha.entrega).split(",")[0],item.quantidade,item.nome,item.ca||"—","",local(prova.instante)];
   const cols=cells.map((v,i)=>linhas(v,regular,9,widths[i]-10));
   const height=Math.max(61,...cols.map(l=>l.length*12+12));
   if(y<height+80)novaPagina();
@@ -102,11 +102,11 @@ export async function fichaCompleta(dados,assinaturas,publicDir) {
   text(p.nome+"   |   ID "+p.id+"   |   CPF "+(p.cpf||"—")+"\nÁrea / setor: "+(p.setor||"—")+"   |   Função: "+(p.funcao||"—")+"\nData de início: "+(p.admissao||"—")+"   |   Matrícula: "+(p.matricula||"—"));
   text("TERMO DE RECEBIMENTO, CIÊNCIA E RESPONSABILIDADE",true);text(dados.termo);
   text("REGISTRO DE ENTREGA / SUBSTITUIÇÃO / REPOSIÇÃO / DEVOLUÇÃO",true);
-  const cols=[65,36,141,56,167,70],header=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Data da baixa"];
+  const cols=[65,36,141,56,167,70],header=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
   function cabecalho(){let x=30;for(const [i,w] of cols.entries()){page.drawRectangle({x,y:y-5,width:w,height:18,color:navy});page.drawText(header[i],{x:x+4,y:y+1,font:bold,size:8,color:white});x+=w;}y-=5;}
   cabecalho();
   for(const r of dados.registros){
-    const proof=r.pdf_hash&&assinaturas.get(String(r.id));const vals=[local(r.entrega),r.item.quantidade+" "+r.item.unidade,"#"+r.id+" · "+r.item.nome+"\n"+r.item.motivo,r.item.ca||"—",dados.situacoes[r.estado],r.baixa?local(r.baixa):"—"];
+    const proof=r.pdf_hash&&assinaturas.get(String(r.id));const vals=[local(r.entrega),r.item.quantidade+" "+r.item.unidade,"#"+r.id+" · "+r.item.nome+"\n"+r.item.motivo,r.item.ca||"—",dados.situacoes[r.estado],proof?local(proof.instante):"—"];
     const ls=vals.map((v,i)=>lines(v,cols[i]-8,8));
     const h=Math.max(proof?55:26,...ls.map(l=>l.length*10+10));
     if(y-h<49){nova();cabecalho();}
@@ -128,7 +128,7 @@ export async function fichaCompleta(dados,assinaturas,publicDir) {
       if(!f)continue;
       if(y<105)nova();
       text("#"+r.id+" · "+r.item.nome+" · "+local(f.entrega),true);
-      text(["Responsável pela entrega: "+f.responsavel.nome,f.local&&"Local: "+f.local,
+      text(["Responsável pela entrega: "+f.responsavel.nome,f.local&&"Local: "+f.local,r.baixa&&"Devolução do EPI: "+local(r.baixa),
         r.anterior&&"Registro de origem: #"+r.anterior,f.observacoes&&"Observações: "+f.observacoes].filter(Boolean).join("\n"));
     }
   }

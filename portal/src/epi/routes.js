@@ -38,7 +38,7 @@ const comum=rota(async(req,res,next)=>{res.set("Cache-Control","private, no-stor
 pessoal.use(exigir("painel"),comum);
 gestao.use(exigir("painel"),rota(async(req,res,next)=>{
   const a=await moduleActions(req.usuario,"seguranca");
-  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar};
+  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar, excluirAssinatura:a.excluirassinatura};
   if(!req.epi.ler)return res.sendStatus(403);
   next();
 }),comum);
@@ -61,7 +61,8 @@ async function dadosPessoa(run,uid){
 async function evento(run,rid,acao,u,detalhe=""){
   await run("INSERT INTO sst_epi_eventos(registro_id,evento,autor_id,autor_nome,instante,detalhe) VALUES(?,?,?,?,?,?)",[rid,acao,u.id,u.nome,agora(),detalhe]);
 }
-const resumoSQL=`SELECT id,usuario_id,estado,versao,anterior,entrega,baixa,pdf_hash,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.nome')) nome,
+const rodadaSql="(SELECT COALESCE(MAX(x.id),0) FROM sst_epi_assinaturas_excluidas x WHERE x.registro_id=sst_epi_registros.id)";
+const resumoSQL=`SELECT id,usuario_id,estado,versao,anterior,entrega,baixa,pdf_hash,JSON_UNQUOTE(JSON_EXTRACT(prova,'$.instante')) assinado_em,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.nome')) nome,
   JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.setor')) setor, JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.funcao')) funcao,
   JSON_EXTRACT(ficha,'$.item') item,
   (SELECT MAX(e.instante) FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento IN ('envio','reenvio')) solicitado_em
@@ -163,7 +164,7 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     res.attachment("Ficha-Individual-EPI-"+uid+".pdf").type("application/pdf").send(bytes);
   }));
   router.get("/registros/:id",rota(async(req,res)=>{
-    const [r]=await q("SELECT id,estado,ficha,versao,baixa,pdf_hash,prova FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
+    const [r]=await q("SELECT id,estado,ficha,versao,baixa,pdf_hash,prova,"+rodadaSql+" rodada FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
     if(!r)recusar(404,"Registro não encontrado.");
     res.json({...r,ficha:parse(r.ficha),prova:parse(r.prova),eventos:await q("SELECT evento,autor_nome,instante,detalhe FROM sst_epi_eventos WHERE registro_id=? ORDER BY id",[r.id])});
   }));
@@ -175,6 +176,13 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     if(hash(r.imagem)!==r.sha)recusar(409,"Falha na verificação da selfie.");
     res.type("image/jpeg").send(r.imagem);
   }));
+  router.get("/registros/:id/excluidas/:arquivo/pdf",rota(async(req,res)=>{
+    const [r]=await q(`SELECT x.pdf,x.pdf_hash FROM sst_epi_assinaturas_excluidas x JOIN sst_epi_registros r ON r.id=x.registro_id
+      WHERE r.id=? AND x.id=?`+(privado?" AND r.usuario_id=?":""),[id(req.params.id),id(req.params.arquivo),...(privado?[req.usuario.id]:[])]);
+    if(!r)recusar(404,"Comprovante arquivado indisponível.");
+    if(hash(r.pdf)!==r.pdf_hash)recusar(409,"Falha na verificação do comprovante.");
+    res.attachment("Assinatura-excluida-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
+  }));
   router.get("/registros/:id/pdf",rota(async(req,res)=>{
     const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
     if(!r?.pdf)recusar(404,"Comprovante indisponível.");
@@ -182,6 +190,24 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     res.attachment("Ficha-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
   }));
 }
+gestao.post("/registros/:id/excluir-assinatura",permitir("excluirAssinatura"),rota(async(req,res)=>{
+  const rid=id(req.params.id), motivo=texto(req.body?.motivo,1500,true), esperado=texto(req.body?.pdf_hash,64,true);
+  const estado=await transaction(async run=>{
+    const [r]=await run("SELECT estado,baixa,pdf_hash FROM sst_epi_registros WHERE id=? FOR UPDATE",[rid]);
+    if(!r)recusar(404,"Registro não encontrado.");
+    if(!r.pdf_hash||r.pdf_hash!==esperado)recusar(409,"A assinatura já foi alterada. Atualize a ficha.");
+    await run(`INSERT INTO sst_epi_assinaturas_excluidas(registro_id,prova,pdf,pdf_hash,selfie,excluida_em,autor_id,autor_nome,motivo)
+      SELECT r.id,r.prova,r.pdf,r.pdf_hash,s.imagem,?,?,?,? FROM sst_epi_registros r
+      LEFT JOIN sst_epi_selfies s ON s.registro_id=r.id WHERE r.id=?`,[agora(),req.usuario.id,req.usuario.nome,motivo,rid]);
+    const novo=r.estado==="assinado"?(r.baixa?"assinatura_excluida":"pendente"):r.estado;
+    await run("DELETE FROM sst_epi_selfies WHERE registro_id=?",[rid]);
+    await run("UPDATE sst_epi_registros SET estado=?,prova=NULL,pdf=NULL,pdf_hash=NULL WHERE id=?",[novo,rid]);
+    await evento(run,rid,"exclusao_assinatura",req.usuario,motivo);
+    if(novo==="pendente")await evento(run,rid,"reenvio",req.usuario,"Nova assinatura solicitada após exclusão.");
+    return novo;
+  });
+  res.json({estado});
+}));
 gestao.post("/registros/:id/:acao",permitir("alterar"),rota(async(req,res)=>{
   const acao=req.params.acao;
   await transaction(async run=>{
@@ -232,9 +258,9 @@ function assinar(presencial){return rota(async(req,res)=>{
   try{dados=JSON.parse(req.body.assinatura);}catch{recusar(400,"Dados da assinatura inválidos.");}
   const {senha,tracos,versao,aceito}=dados||{},rid=id(req.params.id);
   if(aceito!==true||!validarTraco(tracos)||typeof senha!=="string"||!senha||senha.length>512)recusar(400,"Confirme o termo, desenhe sua assinatura e informe sua senha.");
-  const [r]=await q("SELECT id,usuario_id,estado,ficha,versao FROM sst_epi_registros WHERE id=?"+(presencial?"":" AND usuario_id=?"),presencial?[rid]:[rid,req.usuario.id]);
+  const [r]=await q("SELECT id,usuario_id,estado,ficha,versao,"+rodadaSql+" rodada FROM sst_epi_registros WHERE id=?"+(presencial?"":" AND usuario_id=?"),presencial?[rid]:[rid,req.usuario.id]);
   if(!r)recusar(404,"Registro não encontrado.");
-  if(r.estado!=="pendente"||r.versao!==versao||hash(r.ficha)!==versao)recusar(409,"A ficha foi atualizada. Confira o registro novamente.");
+  if(Number(dados.rodada??0)!==Number(r.rodada)||r.estado!=="pendente"||r.versao!==versao||hash(r.ficha)!==versao)recusar(409,"A ficha foi atualizada. Confira o registro novamente.");
   const uid=r.usuario_id;
   const selfie=await prepararSelfie(req.file.buffer);
   const [u]=await q("SELECT id,nome,email,senha_hash,auth_revision,ativo,senha_provisoria,bloqueado_ate FROM usuarios WHERE id=?",[uid]);
@@ -250,7 +276,7 @@ function assinar(presencial){return rota(async(req,res)=>{
   await transaction(async run=>{
     const [atual]=await run("SELECT ativo,email,auth_revision FROM usuarios WHERE id=? FOR UPDATE",[uid]);
     if(!atual?.ativo||atual.email!==u.email||atual.auth_revision!==u.auth_revision)recusar(409,"A conta foi atualizada. Entre novamente.");
-    const result=await run("UPDATE sst_epi_registros SET estado='assinado',prova=?,pdf=?,pdf_hash=? WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=?",[JSON.stringify(prova),pdf,hash(pdf),rid,uid,versao]);
+    const result=await run("UPDATE sst_epi_registros SET estado='assinado',prova=?,pdf=?,pdf_hash=? WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=? AND "+rodadaSql+"=?",[JSON.stringify(prova),pdf,hash(pdf),rid,uid,versao,r.rodada]);
     if(!result.affectedRows)recusar(409,"A solicitação já foi atualizada.");
     await run("INSERT INTO sst_epi_selfies(registro_id,imagem) VALUES(?,?)",[rid,selfie]);
     await evento(run,rid,"assinatura",u,prova.evidencia);
