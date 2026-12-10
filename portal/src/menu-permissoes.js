@@ -1,4 +1,4 @@
-import {ACTION_CATALOG,validActionKey,moduleActions} from "./module-actions.js";
+import {gestorSstAnterior,ACTION_CATALOG,validActionKey,moduleActions} from "./module-actions.js";
 import {TASK_ACTIONS, inheritedTaskPolicy} from "./access-profiles.js";
 import {pedidoActions} from "./central-pedidos-config.js";
 import { CONTROLLED_MENU_MODULES, NEW_MENU_MODULES, MODULE_KEYS, MODULE_LEVELS, ensureModuleAccess, moduleLevel, requireModule, resolveModuleLevel } from "./module-access.js";
@@ -229,7 +229,7 @@ router.get("/niveis/:id", exigir("painel"), consultarMatriz, async(req,res,next)
   herdados[assistencia]=resolverAtendimentoDoPortal(u,rules,rows,herdados).herdaAssistencia;
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{rh:"Meu RH",[RH_MANAGER_KEY]:"Painel do RH",...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({gestorSstAnterior:gestorSstAnterior(u),actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{rh:"Meu RH",[RH_MANAGER_KEY]:"Painel do RH",...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","admin"), async(req,res,next)=>{

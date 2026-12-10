@@ -1,0 +1,159 @@
+(()=>{
+  "use strict";
+  const self="/colaborador/api/meu-sst", staff="/colaborador/api/sst/fichas-epi";
+  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const local=v=>v?new Date(v).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—";
+  const human=v=>String(v??"").trim()||"—";
+  const nowInput=()=>new Date(Date.now()-3*3600000).toISOString().slice(0,16);
+  const toISO=v=>new Date(v+"-03:00").toISOString();
+  const btn=(key,title,primary=false)=>`<button type="button" data-epi="${esc(key)}" class="${primary?"primary":""}">${esc(title)}</button>`;
+  const link=(url,title)=>`<a class="epi-link" target="_blank" rel="noopener" href="${esc(url)}">${esc(title)}</a>`;
+  const select=(choices,value="")=>choices.map(([v,k])=>`<option value="${esc(v)}" ${String(v)===String(value)?"selected":""}>${esc(k)}</option>`).join("");
+  const note=(el,err)=>{el.textContent=err.message||String(err);el.classList.add("epi-error");};
+  async function api(path,body){
+    const r=await fetch(path,{cache:"no-store",credentials:"same-origin",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.erro||(r.status===403?"Seu perfil não tem acesso a esta ação.":"Não foi possível concluir a operação ("+r.status+")."));}
+    return r.json();
+  }
+  function dialog(title){
+    const d=document.createElement("dialog");d.className="epi-dialog epi-app";d.setAttribute("aria-label",title);
+    d.innerHTML=`<header class="epi-head"><h2>${esc(title)}</h2>${btn("fechar","Fechar")}</header><div class="epi-body"></div>`;
+    d.querySelector("button").onclick=()=>d.close();document.body.append(d);d.onclose=()=>d.remove();d.showModal();return {d,area:d.querySelector(".epi-body")};
+  }
+  function details(p){
+    const vals=[["Nome do colaborador",p.nome],["CPF",p.cpf],["Área / setor",p.setor],["Função",p.funcao],["Data de início",p.admissao],["Matrícula",p.matricula],["Identificador",p.id],["Vínculo",Number(p.ativo)?"Ativo":"Desligado"]];
+    return '<dl>'+vals.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(human(v))+'</dd></div>').join("")+'</dl>';
+  }
+  const termoBox=t=>`<details class="epi-box epi-term" open><summary><strong>Termo de recebimento, ciência e responsabilidade</strong></summary><p>${esc(t)}</p></details>`;
+  const eventNames={criacao:"Registro criado",envio:"Enviado ao Meu RH",reenvio:"Reenviado ao Meu RH",assinatura:"Assinado pelo colaborador",contestacao:"Contestado pelo colaborador",substituicao:"Substituído",cancelar:"Cancelado",baixa:"Baixa registrada"};
+  function rowTable(rows,states,base,people=false){
+    if(!rows.length)return "<p>Nenhum registro para esta seleção.</p>";
+    return `<div class="epi-scroll"><table><thead><tr>${people?"<th>Colaborador</th>":""}<th>Data</th><th>Qtd.</th><th>EPI / descrição</th><th>C.A.</th><th>Assinatura do colaborador</th><th>Data da baixa</th></tr></thead><tbody>${rows.map(r=>`<tr>${people?`<td>${esc(r.nome)}</td>`:""}<td>${esc(local(r.entrega))}</td><td>${esc(r.item.quantidade)} ${esc(r.item.unidade)}</td><td>${esc(r.item.nome)}<small>${esc(r.item.motivo)} · #${esc(r.id)}</small></td><td>${esc(human(r.item.ca))}</td><td>${btn("registro-"+r.id,states[r.estado]||r.estado)} ${r.pdf_hash?link(base+"/registros/"+r.id+"/pdf","PDF assinado"):""}</td><td>${esc(local(r.baixa))}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  function traco(canvas){
+    const ctx=canvas.getContext("2d");let strokes=[],corrente=null,total=0;
+    const coord=(e)=>{const r=canvas.getBoundingClientRect();return [Math.round(1000*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))),Math.round(1000*Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)))];};
+    canvas.onpointerdown=e=>{if(corrente||strokes.length>=100||total>=4499)return;canvas.setPointerCapture(e.pointerId);const p=coord(e);corrente={id:e.pointerId,linha:[p]};strokes.push(corrente.linha);total++;ctx.beginPath();ctx.moveTo(p[0],p[1]*.32);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#102f49";};
+    canvas.onpointermove=e=>{if(corrente?.id!==e.pointerId||total>=4500)return;const p=coord(e),last=corrente.linha.at(-1);if(p[0]===last[0]&&p[1]===last[1])return;corrente.linha.push(p);total++;ctx.lineTo(p[0],p[1]*.32);ctx.stroke();};
+    canvas.onpointerup=canvas.onpointercancel=()=>{corrente=null;};
+    return {get:()=>strokes,limpar:()=>{strokes=[];total=0;corrente=null;ctx.clearRect(0,0,canvas.width,canvas.height);}};
+  }
+  async function registro(id,base,refresh,opts={}){
+    const {d,area}=dialog("Registro de EPI #"+id);
+    try{
+      const r=await api(base+"/registros/"+id),f=r.ficha,i=f.item;
+      const pessoal=base!==staff;
+      const actions=pessoal&&r.estado==="pendente"?btn("assinar","Assinar este EPI",true)+btn("contestar","Contestar entrega"):
+        !pessoal&&opts.alterar? (r.estado==="rascunho"?btn("enviar","Enviar para assinatura",true):"")+(r.estado==="pendente"?btn("reenviar","Reenviar ao Meu RH"):"")+
+        (["rascunho","pendente","contestado"].includes(r.estado)?btn("cancelar","Cancelar registro"):"")+(r.pdf_hash&&!r.baixa?btn("baixa","Registrar baixa ou devolução"):""):"";
+      area.innerHTML=`<section class="epi-box"><h3>${esc(i.nome)}</h3>${details(f.pessoa)}<p><b>${esc(i.quantidade)} ${esc(i.unidade)}</b> · CA ${esc(human(i.ca))} · ${esc(i.motivo)} · ${esc(local(f.entrega))}</p><p>${esc([i.fabricante,i.modelo,i.categoria].filter(Boolean).join(" · "))}</p><p>Responsável pela entrega · ${esc(f.responsavel.nome)}</p>${f.local?"<p>Local · "+esc(f.local)+"</p>":""}${f.observacoes?"<p>Observações · "+esc(f.observacoes)+"</p>":""}${i.anterior?"<p>Registro de origem #"+esc(i.anterior)+"</p>":""}</section>
+        ${termoBox(f.termo)}<section class="epi-box"><h3>Assinatura e movimentações</h3>${r.prova?`<p>Assinado por <strong>${esc(r.prova.nome)}</strong> em ${esc(local(r.prova.instante))}.</p>`:""}<ol class="epi-log">${r.eventos.map(v=>`<li><strong>${esc(eventNames[v.evento]||v.evento)}</strong> · ${esc(local(v.instante))} · ${esc(v.autor_nome)} ${v.detalhe?"<br>"+esc(v.detalhe):""}</li>`).join("")}</ol></section><div class="epi-tools">${actions} ${r.pdf_hash?link(base+"/registros/"+id+"/pdf","Baixar comprovante assinado"):""}</div><div data-form></div><p role="status"></p>`;
+      const host=area.querySelector("[data-form]"),msg=area.querySelector("[role=status]");
+      area.onclick=async e=>{
+        const action=e.target.closest("[data-epi]")?.dataset.epi;if(!action)return;
+        msg.textContent="";
+        if(action==="assinar"){
+          host.innerHTML=`<form class="epi-box"><h3>Confirmar recebimento de ${esc(i.nome)}</h3><label>Assine com o dedo, caneta ou mouse<canvas width="1000" height="320" aria-label="Área de assinatura"></canvas></label>${btn("limpar","Limpar assinatura")}<label class="epi-check"><input type="checkbox" required> Li o termo e confirmo o recebimento da quantidade e do EPI descritos acima.</label><label>Senha da sua conta no portal<input name="senha" type="password" required maxlength="512" autocomplete="current-password"></label><button class="primary">Confirmar assinatura deste EPI</button></form>`;
+          const form=host.firstElementChild,ink=traco(form.querySelector("canvas"));form.querySelector("[data-epi=limpar]").onclick=()=>ink.limpar();
+          form.onsubmit=async ev=>{ev.preventDefault();const senha=form.elements.senha.value;form.elements.senha.value="";
+            await salvar(action,{senha,tracos:ink.get(),versao:r.versao,aceito:true},ev.submitter);};
+        }else if(["contestar","cancelar","baixa"].includes(action)){
+          host.innerHTML=`<form class="epi-box">${action==="baixa"?`<label>Data da baixa (Brasília)<input type="datetime-local" name="data" value="${nowInput()}" required></label>`:""}<label>${action==="contestar"?"Qual foi a divergência?":"Justificativa"}<textarea name="motivo" maxlength="1500" required></textarea></label><button class="primary">${({contestar:"Enviar contestação",cancelar:"Confirmar cancelamento",baixa:"Confirmar baixa"})[action]}</button></form>`;
+          host.firstChild.onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;await salvar(action,{justificativa:form.elements.motivo.value,versao:r.versao,...(action==="baixa"?{data:toISO(form.elements.data.value)}:{})},ev.submitter);};
+        }else if(action==="enviar"||action==="reenviar"){await salvar(action,{},e.target);}
+      };
+      async function salvar(action,body,b){
+        b.disabled=true;try{await api(base+"/registros/"+id+"/"+action,body);d.close();await refresh();}catch(err){note(msg,err);}finally{b.disabled=false;}
+      }
+    }catch(err){note(area,err);}
+  }
+  function documentos(rows,personal,uid,refresh,docBase){
+    const base=docBase||self+"/documentos";
+    const box=document.createElement("section");box.className="epi-box";box.innerHTML="<h3>Documentos e solicitações de Segurança do Trabalho</h3>";
+    if(!rows.length){box.insertAdjacentHTML("beforeend","<p>Nenhum documento enviado.</p>");return box;}
+    for(const doc of rows){
+      const detail=document.createElement("details");let anexo;try{anexo=JSON.parse(doc.corpo).tipo==="sst-anexo-v1";}catch{}
+      detail.innerHTML=`<summary>${esc(doc.titulo)} · ${doc.assinado_em?"Assinado":"Aguardando assinatura"}</summary><div class="epi-box">${anexo?(personal?link(base+"/"+doc.id+"/arquivo","Abrir documento original"):"Documento anexado à biblioteca SST."):"<pre>"+esc(doc.corpo)+"</pre>"}${doc.assinado_em?"<p>Assinatura registrada em "+esc(local(doc.assinado_em))+" · "+esc(human(doc.evidencia))+"</p>":""}${personal&&!doc.assinado_em?btn("legado","Conferir e assinar"): ""}</div>`;
+      const button=detail.querySelector("button");if(button)button.onclick=()=>window.assinarDocumentoMeuSst(doc,refresh,base);box.append(detail);
+    }
+    return box;
+  }
+  async function ficha(area,uid,opts={}){
+    const personal=!uid,base=personal?(opts.base||self):staff;
+    const refresh=async()=>{await ficha(area,uid,opts);if(personal)area.dispatchEvent(new Event("epi-pendencias",{bubbles:true}));};
+    const data=await api(personal?base:base+"/pessoas/"+uid);
+    const pendentes=data.registros.filter(r=>r.estado==="pendente").sort((a,b)=>String(b.solicitado_em).localeCompare(String(a.solicitado_em))),docs=data.documentos;
+    const prev=personal?docs.filter(x=>!x.assinado_em):[];
+    area.classList.add("epi-app");area.innerHTML=`<div class="epi-body"><section class="epi-box"><h3>${personal?"Minha ficha de EPI":"Ficha individual de EPI"}</h3>${details(data.pessoa)}<div class="epi-tools">${link((personal?base:base+"/pessoas/"+uid)+"/ficha.pdf","Baixar ficha completa")}</div></section>
+    ${personal?`<section class="epi-box"><h3>Caixa de solicitações (${pendentes.length+prev.length})</h3>${pendentes.map(r=>`<div class="epi-row"><span><strong>${esc(r.item.nome)}</strong> · ${esc(r.item.quantidade)} ${esc(r.item.unidade)} · CA ${esc(human(r.item.ca))}</span>${btn("registro-"+r.id,"Conferir e assinar",true)}</div>`).join("")}${prev.map(v=>`<div class="epi-row"><strong>${esc(v.titulo)}</strong>${btn("doc-"+v.id,"Conferir documento")}</div>`).join("")}${pendentes.length+prev.length?"":"<p>Nenhuma solicitação aguardando sua assinatura.</p>"}</section>`:""}
+    ${termoBox(data.termo)}<section class="epi-box"><h3>Registro de entrega, substituição, reposição e devolução</h3>${rowTable(data.registros,data.situacoes,base)}</section></div>`;
+    if(personal)area.firstChild.prepend(area.firstChild.children[1]);
+    const docBase=opts.docBase||self+"/documentos";
+    area.firstChild.append(documentos(docs,personal,data.pessoa.id,refresh,docBase));
+    area.onclick=e=>{const k=e.target.closest("[data-epi]")?.dataset.epi||"";
+      if(k.startsWith("registro-"))registro(k.slice(9),base,refresh,opts);
+      if(k.startsWith("doc-")){const doc=docs.find(v=>String(v.id)===k.slice(4));if(doc)window.assinarDocumentoMeuSst(doc,refresh,docBase);}
+    };
+  }
+  async function pessoal(area,opts={}){try{await ficha(area,null,opts);}catch(err){note(area,err);}}
+  function formCatalogo(p,refresh){
+    const {d,area}=dialog(p?"Editar EPI":"Cadastrar EPI");
+    const fields=[["nome","Descrição",160],["ca","Certificado de Aprovação (CA)",40],["fabricante","Fabricante",120],["modelo","Modelo",120],["categoria","Tipo de proteção",100],["unidade","Unidade de fornecimento",30]];
+    area.innerHTML=`<form class="epi-box"><div class="epi-grid">${fields.map(([k,v,max])=>`<label>${v}<input name="${k}" maxlength="${max}" value="${esc(p?.[k]??(k==="unidade"?"un.":""))}" ${k==="nome"||k==="unidade"?"required":""}></label>`).join("")}</div><label class="epi-check"><input type="checkbox" name="ativo" ${!p||Number(p.ativo)?"checked":""}> Equipamento ativo</label><p role="status"></p><button class="primary">Salvar equipamento</button></form>`;
+    area.querySelector("form").onsubmit=async e=>{e.preventDefault();const f=e.target,b=e.submitter;b.disabled=true;try{await api(staff+"/catalogo",{...Object.fromEntries(new FormData(f)),id:p?.id,ativo:f.elements.ativo.checked});d.close();await refresh();}catch(err){note(f.querySelector("[role=status]"),err);}finally{b.disabled=false;}};
+  }
+  function entrega(data,area,refresh){
+    const valid=data.catalogo.filter(p=>Number(p.ativo));
+    area.innerHTML=`<form class="epi-box"><h3>Nova entrega de EPI</h3><div class="epi-grid"><label>Colaborador<select name="usuario" required>${select([["","Selecione"],...data.pessoas.filter(p=>Number(p.ativo)).map(p=>[p.id,p.nome])])}</select></label><label>Data e hora da entrega (Brasília)<input name="entrega" required type="datetime-local" value="${nowInput()}"></label><label>Local<input name="local" maxlength="200"></label></div><div data-itens class="epi-box"></div><div class="epi-tools">${btn("adicionar","Adicionar EPI")}</div><label>Observações<textarea maxlength="1500" name="observacoes"></textarea></label><p class="epi-note">Cada item gera uma solicitação individual. A entrega pode ocorrer antes da assinatura.</p><div class="epi-tools"><button type="submit" value="envio" class="primary">Registrar e enviar ao Meu RH</button><button type="submit" value="rascunho">Salvar rascunho</button></div><p role="status"></p></form>`;
+    const f=area.querySelector("form"),items=f.querySelector("[data-itens]"),chave=crypto.randomUUID();
+    const origens=()=>data.registros.filter(r=>String(r.usuario_id)===f.elements.usuario.value&&["pendente","assinado","contestado"].includes(r.estado)).map(r=>[r.id,"#"+r.id+" · "+r.item.nome+" · "+local(r.entrega)]);
+    function add(){
+      const div=document.createElement("div");div.className="epi-grid";
+      div.innerHTML=`<label>EPI e CA<select data-prod required>${select([["","Selecione"],...valid.map(p=>[p.id,p.nome+" · CA "+human(p.ca)])])}</select></label><label>Quantidade<input type="number" data-qty required min="1" max="10000" value="1"></label><label>Motivo<select data-mot>${select(data.motivos.map(m=>[m,m]))}</select></label><label>Registro de origem<select data-orig>${select([["","Quando aplicável"],...origens()])}</select></label>${btn("remover","Remover item")}`;
+      div.querySelector("button").onclick=()=>div.remove();items.append(div);
+    }
+    f.elements.usuario.onchange=()=>items.querySelectorAll("[data-orig]").forEach(s=>s.innerHTML=select([["","Quando aplicável"],...origens()]));
+    f.querySelector("[data-epi=adicionar]").onclick=add;add();
+    f.onsubmit=async e=>{e.preventDefault();const b=e.submitter,msg=f.querySelector("[role=status]");
+      const itens=[...items.children].map(row=>({produto:Number(row.querySelector("[data-prod]").value),quantidade:Number(row.querySelector("[data-qty]").value),motivo:row.querySelector("[data-mot]").value,anterior:row.querySelector("[data-orig]").value||null}));
+      if(!itens.length){msg.textContent="Adicione pelo menos um equipamento.";return;}
+      const buttons=[...f.querySelectorAll("[type=submit]")];buttons.forEach(v=>v.disabled=true);
+      try{const draft=b.value==="rascunho";const r=await api(staff+"/entregas",{...Object.fromEntries(new FormData(f)),entrega:toISO(f.elements.entrega.value),chave,itens,rascunho:draft});await refresh("fichas",draft?"Rascunho salvo.":r.ids.length+" registro(s) enviado(s) ao Meu RH.");}catch(err){note(msg,err);}finally{buttons.forEach(v=>v.disabled=false);}
+    };
+  }
+  async function gestao(tab){
+    const {d,area}=dialog("Segurança do Trabalho · Fichas de EPI");
+    d.addEventListener("close",()=>{if(document.querySelector("#items .sst"))window.renderSST();},{once:true});
+    let revisao=0;
+    async function render(view,success=""){
+      const atual=++revisao;
+      try{
+        const data=await api(staff);
+        if(atual!==revisao||!d.open)return;
+        area.innerHTML=`<nav class="epi-tools">${[["fichas","Fichas individuais"],["entrega","Registrar entrega"],["catalogo","Catálogo de EPIs e CAs"]].filter(([k])=>k!=="entrega"||data.permissoes.lancar).map(([k,v])=>btn(k,v,k===view)).join("")}</nav><p role="status">${esc(success)}</p><div data-content></div>`;
+        area.querySelector("nav").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k)render(k);};
+        const content=area.querySelector("[data-content]");
+        if(view==="entrega"&&data.permissoes.lancar){entrega(data,content,render);return;}
+        if(view==="catalogo"){
+          content.innerHTML=`<section class="epi-box"><h3>Catálogo de EPIs e CAs</h3>${data.permissoes.alterar?btn("novo","Cadastrar equipamento",true):""}<label>Pesquisar EPI ou CA<input type="search"></label><div data-list></div></section>`;
+          const list=content.querySelector("[data-list]"),search=content.querySelector("input");const draw=()=>{const rows=data.catalogo.filter(p=>(p.nome+" "+p.ca).toLowerCase().includes(search.value.toLowerCase()));list.innerHTML=rows.map(p=>`<div class="epi-row"><span><strong>${esc(p.nome)}</strong> · CA ${esc(human(p.ca))} · ${Number(p.ativo)?"Ativo":"Inativo"}<small> ${esc([p.fabricante,p.modelo,p.categoria,p.unidade].filter(Boolean).join(" · "))}</small></span>${data.permissoes.alterar?btn("edit-"+p.id,"Editar"):""}</div>`).join("")||"<p>Nenhum equipamento cadastrado.</p>";};
+          search.oninput=draw;draw();content.onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k)formCatalogo(k==="novo"?null:data.catalogo.find(p=>String(p.id)===k.slice(5)),()=>render(view));};return;
+        }
+        content.innerHTML=`<section class="epi-box"><label>Abrir ficha de um colaborador<select data-user>${select([["","Selecione o colaborador"],...data.pessoas.map(p=>[p.id,p.nome+(Number(p.ativo)?"":" · Desligado")])])}</select></label><h3>Solicitações e histórico de entregas</h3><div class="epi-grid">
+        <label>Colaborador, setor, função ou EPI<input type="search" data-find></label><label>Situação<select data-status>${select([["","Todas"],...Object.entries(data.situacoes)])}</select></label><label>Motivo<select data-reason>${select([["","Todos"],...data.motivos.map(m=>[m,m])])}</select></label><label>De<input type="date" data-from></label><label>Até<input type="date" data-to></label></div><div class="epi-stats"></div><div data-list></div></section>`;
+        const get=k=>content.querySelector("[data-"+k+"]");const filters=()=>{const find=get("find").value.toLocaleLowerCase("pt-BR");return data.registros.filter(r=>{
+          const date=new Date(r.entrega).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+          return (!get("from").value||date>=get("from").value)&&(!get("to").value||date<=get("to").value)&&(!get("status").value||get("status").value===r.estado)&&(!get("reason").value||get("reason").value===r.item.motivo)&&[r.nome,r.setor,r.funcao,r.item.nome,r.item.ca].join(" ").toLocaleLowerCase("pt-BR").includes(find);
+        });};
+        function draw(){const rows=filters(),emitidos=rows.filter(r=>r.solicitado_em),signed=emitidos.filter(r=>r.pdf_hash).length;
+          const counts=[["Emitidas",emitidos.length],["Assinadas",signed+" ("+(emitidos.length?Math.round(100*signed/emitidos.length):0)+"%)"],...["pendente","contestado","cancelado","substituido"].map(k=>[data.situacoes[k],rows.filter(r=>r.estado===k).length])];
+          content.querySelector(".epi-stats").innerHTML=counts.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");get("list").innerHTML=rowTable(rows,data.situacoes,staff,true);}
+        content.oninput=draw;draw();
+        get("user").onchange=async e=>{if(!e.target.value)return;const id=e.target.value;const person=dialog("Ficha individual de EPI");try{await ficha(person.area,id,data.permissoes);}catch(err){note(person.area,err);}person.d.addEventListener("close",()=>render(view),{once:true});get("user").value="";};
+        get("list").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k?.startsWith("registro-"))registro(k.slice(9),staff,()=>render(view),data.permissoes);};
+      }catch(err){if(atual===revisao)note(area,err);}
+    }
+    await render(tab);
+  }
+  window.fichasEpi={gestao,pessoal,abrirPessoal(){const {area}=dialog("Minha ficha de EPI");pessoal(area,{base:"/colaborador/api/sst/minha-ficha",docBase:"/colaborador/api/sst/meus-documentos"});}};
+})();

@@ -1,0 +1,38 @@
+dialog.epi-dialog{padding:0;border:1px solid #c7d4df;border-radius:14px;width:min(1070px,95vw);max-width:95vw;max-height:90dvh;overflow:auto;color:#152f43;background:white;box-shadow:0 18px 64px #10273b44}
+.epi-dialog::backdrop{background:#10223480}
+.epi-app{font:14px/1.45 system-ui,sans-serif;color:#162f43;text-align:left;min-width:0}
+.epi-app *{box-sizing:border-box}
+.epi-app h2,.epi-app h3,.epi-app h4,.epi-app p{margin:0}
+.epi-app .epi-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px;color:#fff;background:#102f49}
+.epi-head h2{font-size:19px;color:#fff}
+.epi-app .epi-body{padding:18px;display:grid;gap:16px;min-width:0}
+.epi-app .epi-box{border:1px solid #d2dce5;border-radius:9px;background:#fff;padding:15px;display:grid;gap:10px;min-width:0}
+.epi-app .epi-cap{color:#24475d;font-size:15px;font-weight:700}
+.epi-app .epi-tools,.epi-app .epi-stats{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.epi-app .epi-stats span{padding:8px 12px;background:#edf4f8;border-radius:7px}
+.epi-app .epi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.epi-app label{display:grid;gap:4px;font-weight:600;color:#263e50;font-size:13px}
+.epi-app label.epi-check{display:flex;align-items:flex-start;gap:7px}
+.epi-app input:not([type=checkbox]),.epi-app select,.epi-app textarea{width:100%;margin:0;padding:8px 10px;border:1px solid #acbecc;border-radius:5px;background:white;color:#132c40;font:inherit;min-width:0;box-sizing:border-box}
+.epi-app button,.epi-app .epi-link{width:auto;cursor:pointer;background:white;border:1px solid #a5b9c9;border-radius:6px;color:#124b71;padding:7px 10px;font:600 13px system-ui;text-decoration:none}
+.epi-app button.primary,.epi-app button[aria-pressed=true]{color:white;background:#155989;border-color:#155989}
+.epi-app button:disabled{opacity:.55;cursor:default}
+.epi-app .epi-scroll{overflow:auto;max-width:100%}
+.epi-app table{border-collapse:collapse;width:100%;background:white;font-size:13px}
+.epi-app th,.epi-app td{border:1px solid #d1dbe3;padding:8px;vertical-align:top;text-align:left;white-space:normal}
+.epi-app th{background:#102f49;color:#fff;font-size:12px}
+.epi-app td small,.epi-app dl small{display:block;color:#526777}
+.epi-app dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.epi-app dt{color:#526777;font-size:12px}.epi-app dd{margin:0;font-weight:600}
+.epi-app .epi-term{font-size:13px;line-height:1.6}
+.epi-app canvas{width:min(100%,480px);height:145px;touch-action:none;border:1px solid #7792a6;border-radius:6px;background:white}
+.epi-app .epi-ink{width:110px;height:36px;display:block}
+.epi-app pre{max-height:38vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.epi-app .epi-note{color:#3d5669}.epi-app .epi-error{color:#982c22;overflow-wrap:anywhere}
+.epi-app [hidden]{display:none!important}
+.epi-app .epi-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;border-bottom:1px solid #dee6ed;padding:8px 0;gap:8px}
+.epi-app .epi-log{padding-left:18px;margin:0}.epi-app .epi-log li{margin-bottom:6px;overflow-wrap:anywhere}
+@media(max-width:650px){.epi-app .epi-body{padding:10px}.epi-app th,.epi-app td{padding:6px}.epi-app .epi-box{padding:10px}.epi-dialog.epi-dialog{max-width:98vw;width:98vw}.epi-app .epi-head{padding:12px}.epi-app .epi-scroll table{min-width:620px}}
+.rh-app .rh-list.epi-app{display:block;background:#f3f6f9;color:#152f43;border:1px solid #d2dce5;border-radius:10px}
+.rh-app .epi-app button[data-epi]{background:#fff;color:#124b71;border:1px solid #a5b9c9}
+.rh-app .epi-app button[data-epi].primary{background:#155989;color:#fff;border-color:#155989}

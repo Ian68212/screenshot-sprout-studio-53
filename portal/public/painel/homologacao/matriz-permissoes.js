@@ -79,7 +79,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     el.setAttribute("role","switch"); el.setAttribute("aria-checked",String(on));
     el.setAttribute("aria-label",text); el.disabled = locked(key); return el;
   }
-  const actionNames={laudos:"Emitir laudos",garantia:"Decidir garantia",orcamentos:"Autorizar orçamentos",integrar:"Vincular integrações",configurar:"Configurar assistência",exportar:"Exportar relatórios",criar:"Criar",editar:"Editar",excluir:"Excluir"};
+  const actionNames={fichas:"Consultar fichas individuais de EPI",entregas:"Gerenciar entregas e catálogo de EPI",laudos:"Emitir laudos",garantia:"Decidir garantia",orcamentos:"Autorizar orçamentos",integrar:"Vincular integrações",configurar:"Configurar assistência",exportar:"Exportar relatórios",criar:"Criar",editar:"Editar",excluir:"Excluir"};
   function actionSwitch(module,action){
     if(module==="tarefas" && snapshot.taskActions?.length){
       const groups={
@@ -110,7 +110,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     const parent=level(module);
     const available=parent?parent!=="none":snapshot.herdados?.[module]===true;
     const override=level(key);
-    const on=available && (parent==="admin" || (override?override!=="none":!["assistencia-tecnica","marketing","rh.gerenciar"].includes(module)));
+    const on=available && (parent==="admin" || (override?override!=="none":module==="seguranca"&&["fichas","entregas"].includes(action)?snapshot.gestorSstAnterior:!["assistencia-tecnica","marketing","rh.gerenciar"].includes(module)));
     const toggle=switchFor(key,on,actionNames[action]+" · "+title(module),()=>{
       focus=module;
       set(key,on?"none":"colaborador");

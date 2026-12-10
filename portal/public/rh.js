@@ -148,7 +148,7 @@
     }
     const views = painelRh
       ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
-      : { minhas: "Minhas solicitações", documentos: "Meus documentos" };
+      : { minhas: "Minhas solicitações", documentos: "Meus documentos", seguranca: "Segurança do Trabalho" };
     function badges(value) {
       if (value === "recebido" || value === "validado") {
         const enviado = value === "recebido";
@@ -175,10 +175,21 @@
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
     const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
+    const atualizarPendenciasSst=async()=>{
+      const botao=root.querySelector('[data-rh-view="seguranca"]');
+      if(!botao)return;
+      try{
+        const resp=await fetch("/colaborador/api/meu-sst/pendencias",{cache:"no-store",credentials:"same-origin"});
+        if(!resp.ok)return;
+        const {total}=await resp.json();
+        botao.textContent=total?"Segurança do Trabalho ("+total+")":"Segurança do Trabalho";
+      }catch{}
+    };
+    root.addEventListener("epi-pendencias",atualizarPendenciasSst);
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
-      const action = manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
+      const action = view === "seguranca" ? null : manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
@@ -198,7 +209,8 @@
           `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova"}" data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
-        ${manage ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+        ${manage || view === "seguranca" ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+      if(!painelRh)atualizarPendenciasSst();
     };
 
     function paginacao(next) {
@@ -241,6 +253,7 @@
     async function carregarLista() {
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
+      if (view === "seguranca") return window.fichasEpi.pessoal(area);
       const docs = telaDocumentos();
       const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
       area.setAttribute("aria-busy", "true");

@@ -1,0 +1,227 @@
+import express from "express";
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
+import rateLimit from "express-rate-limit";
+import {exigir} from "../auth.js";
+import {validarSenhaHostinger} from "../hostinger-auth.js";
+import {moduleActions} from "../module-actions.js";
+import {q, transaction} from "../db.js";
+import {iniciarEpi} from "./schema.js";
+import {motivos, situacoes, termo, validarTraco} from "./modelo.js";
+import {comprovantePDF,fichaCompleta} from "./pdf.js";
+
+export const pessoal=express.Router(), gestao=express.Router();
+const hash=value=>crypto.createHash("sha256").update(value).digest("hex");
+const agora=()=>new Date().toISOString();
+class Falha extends Error {
+  constructor(status,message){super(message);this.status=status;}
+}
+const recusar=(status,msg)=>{throw new Falha(status,msg);};
+const rota=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(err=>{
+  if(err instanceof Falha)res.status(err.status).json({erro:err.message});else next(err);
+});
+const id=(n)=>/^[1-9]\d{0,14}$/.test(String(n))?Number(n):recusar(400,"Identificador inválido.");
+function texto(value,max,obrigatorio=false){
+  if(value!=null && typeof value!=="string")recusar(400,"Texto inválido.");
+  const s=(value||"").trim();
+  if(s.length>max|| (obrigatorio&&!s))recusar(400,"Confira os campos obrigatórios e o tamanho do texto.");
+  return s;
+}
+function instante(value){
+  if(typeof value!=="string"||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value)recusar(400,"Data e horário inválidos.");
+  return value;
+}
+const comum=rota(async(req,res,next)=>{res.set("Cache-Control","private, no-store");await iniciarEpi();next();});
+pessoal.use(exigir("painel"),comum);
+gestao.use(exigir("painel"),rota(async(req,res,next)=>{
+  const a=await moduleActions(req.usuario,"seguranca");
+  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar};
+  if(!req.epi.ler)return res.sendStatus(403);
+  next();
+}),comum);
+const permitir=acao=>(req,res,next)=>req.epi?.[acao]?next():res.sendStatus(403);
+export const catalogoSQL=`SELECT c.id,c.nome,c.ca, COALESCE(p.fabricante,'') fabricante, COALESCE(p.modelo,'') modelo,
+  COALESCE(p.categoria,'') categoria, COALESCE(p.unidade,'un.') unidade, COALESCE(p.ativo,1) ativo
+  FROM sst_epi_catalogo c LEFT JOIN sst_epi_produto p ON p.produto_id=c.id`;
+const pessoaSQL=`SELECT u.id,u.nome,u.ativo,s.nome setor,c.nome funcao FROM usuarios u
+  LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id`;
+async function dadosPessoa(run,uid){
+  const [p]=await run(pessoaSQL+" WHERE u.id=?",[uid]);
+  if(!p)return null;
+  let d={};
+  try{
+    const [r]=await run("SELECT dados FROM rp_prontuarios WHERE usuario_id=?",[uid]);
+    if(r)d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados;
+  }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+  return {...p,cpf:d?.cpf||"",matricula:d?.matricula||"",admissao:d?.admissao||""};
+}
+async function evento(run,rid,acao,u,detalhe=""){
+  await run("INSERT INTO sst_epi_eventos(registro_id,evento,autor_id,autor_nome,instante,detalhe) VALUES(?,?,?,?,?,?)",[rid,acao,u.id,u.nome,agora(),detalhe]);
+}
+const resumoSQL=`SELECT id,usuario_id,estado,versao,anterior,entrega,baixa,pdf_hash,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.nome')) nome,
+  JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.setor')) setor, JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.pessoa.funcao')) funcao,
+  JSON_EXTRACT(ficha,'$.item') item,
+  (SELECT MAX(e.instante) FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento IN ('envio','reenvio')) solicitado_em
+  FROM sst_epi_registros`;
+const parse=v=>typeof v==="string"?JSON.parse(v):v;
+const resumir=rows=>rows.map(r=>({...r,item:parse(r.item)}));
+async function fichaPessoa(uid,privado){
+  const pessoa=await dadosPessoa(q,uid);
+  const registros=resumir(await q(resumoSQL+" WHERE usuario_id=?"+(privado?" AND estado<>'rascunho' AND EXISTS(SELECT 1 FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento='envio')":"")+" ORDER BY entrega DESC,id DESC",[uid]));
+  if(!pessoa&&!registros.length)recusar(404,"Ficha não encontrada.");
+  const titular=pessoa||parse((await q("SELECT ficha FROM sst_epi_registros WHERE id=?",[registros[0].id]))[0].ficha).pessoa;
+  let documentos=[];
+  try{
+    documentos=await q(`SELECT d.id,d.titulo,d.categoria,d.corpo,d.criado_em,d.arquivado_em,a.assinado_em,a.evidencia
+      FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id WHERE a.usuario_id=?
+      AND (d.arquivado_em IS NULL OR a.assinado_em IS NOT NULL)`+(privado?"":" AND d.categoria IN ('Entrega de EPI','Fichas de EPI','Retirada de EPI')")+" ORDER BY d.id DESC",[uid]);
+  }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+  return {pessoa:titular,registros,documentos,termo,motivos,situacoes};
+}
+pessoal.get("/pendencias",rota(async(req,res)=>{
+  const [itens]=await q("SELECT COUNT(*) n FROM sst_epi_registros WHERE usuario_id=? AND estado='pendente'",[req.usuario.id]);
+  let documentos=0;
+  try{const [r]=await q("SELECT COUNT(*) n FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id WHERE a.usuario_id=? AND a.assinado_em IS NULL AND d.arquivado_em IS NULL",[req.usuario.id]);documentos=Number(r.n);}
+  catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+  res.json({total:Number(itens.n)+documentos});
+}));
+pessoal.get("/",rota(async(req,res)=>res.json(await fichaPessoa(req.usuario.id,true))));
+gestao.get("/pessoas/:id",rota(async(req,res)=>res.json(await fichaPessoa(id(req.params.id),false))));
+gestao.get("/",rota(async(req,res)=>{
+  const pessoas=await q(pessoaSQL+" ORDER BY u.nome");
+  const registros=resumir(await q(resumoSQL+" ORDER BY entrega DESC,id DESC"));
+  const ids=new Set(pessoas.map(p=>String(p.id)));
+  for(const r of registros)if(!ids.has(String(r.usuario_id))){pessoas.push({id:r.usuario_id,nome:r.nome,ativo:0,setor:r.setor,funcao:r.funcao});ids.add(String(r.usuario_id));}
+  res.json({pessoas,registros,catalogo:await q(catalogoSQL+" ORDER BY c.nome,c.ca"),motivos,situacoes,permissoes:req.epi});
+}));
+gestao.post("/catalogo",permitir("alterar"),rota(async(req,res)=>{
+  const b=req.body, nome=texto(b.nome,160,true),ca=texto(b.ca,40);
+  const produto=await transaction(async run=>{
+    let pid;
+    if(b.id){pid=id(b.id);if(!(await run("SELECT id FROM sst_epi_catalogo WHERE id=? FOR UPDATE",[pid])).length)recusar(404,"EPI não encontrado.");
+      await run("UPDATE sst_epi_catalogo SET nome=?,ca=? WHERE id=?",[nome,ca,pid]);
+    }else{const r=await run("INSERT INTO sst_epi_catalogo(nome,ca) VALUES(?,?)",[nome,ca]);pid=r.insertId;}
+    await run(`INSERT INTO sst_epi_produto(produto_id,fabricante,modelo,categoria,unidade,ativo) VALUES(?,?,?,?,?,?)
+      ON DUPLICATE KEY UPDATE fabricante=VALUES(fabricante),modelo=VALUES(modelo),categoria=VALUES(categoria),unidade=VALUES(unidade),ativo=VALUES(ativo)`,
+      [pid,texto(b.fabricante,120),texto(b.modelo,120),texto(b.categoria,100),texto(b.unidade,30,true),b.ativo===false?0:1]);
+    return pid;
+  }).catch(e=>{if(e.code==="ER_DUP_ENTRY")recusar(409,"Já existe um equipamento com essa descrição e CA.");throw e;});
+  res.json({id:produto});
+}));
+async function enviar(run,r,u){
+  if(r.anterior){
+    const [orig]=await run("SELECT id,estado,usuario_id FROM sst_epi_registros WHERE id=? FOR UPDATE",[r.anterior]);
+    if(!orig||String(orig.usuario_id)!==String(r.usuario_id)||!["assinado","pendente","contestado"].includes(orig.estado))recusar(409,"O registro de origem já foi encerrado. Confira o histórico.");
+    await run("UPDATE sst_epi_registros SET estado='substituido' WHERE id=?",[orig.id]);
+    await evento(run,orig.id,"substituicao",u,"Novo registro "+r.id);
+  }
+  await run("UPDATE sst_epi_registros SET estado='pendente' WHERE id=?",[r.id]);
+  await evento(run,r.id,"envio",u);
+}
+gestao.post("/entregas",permitir("lancar"),rota(async(req,res)=>{
+  const b=req.body;
+  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.chave)||!Array.isArray(b.itens)||!b.itens.length||b.itens.length>50)recusar(400,"Selecione de 1 a 50 itens.");
+  const uid=id(b.usuario), entrega=instante(b.entrega), observacoes=texto(b.observacoes,1500), local=texto(b.local,200);
+  const pedido=hash(JSON.stringify([uid,entrega,observacoes,local,b.itens,b.rascunho===true]));
+  const ids=await transaction(async run=>{
+    const lote=await run("INSERT INTO sst_epi_lotes(autor_id,chave,pedido_hash) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",[req.usuario.id,b.chave,pedido]);
+    const lid=lote.insertId;
+    const [l]=await run("SELECT pedido_hash FROM sst_epi_lotes WHERE id=? FOR UPDATE",[lid]);
+    if(l.pedido_hash!==pedido)recusar(409,"Este envio já foi registrado com outros dados.");
+    const salvos=await run("SELECT id FROM sst_epi_registros WHERE lote_id=? ORDER BY id",[lid]);
+    if(salvos.length)return salvos.map(r=>r.id);
+    const pessoa=await dadosPessoa(run,uid);
+    if(!pessoa?.ativo)recusar(400,"Selecione um colaborador ativo.");
+    const ids=[];
+    for(const i of b.itens){
+      if(!i||!motivos.includes(i.motivo)||!Number.isInteger(i.quantidade)||i.quantidade<1||i.quantidade>10000)recusar(400,"Quantidade ou motivo inválido.");
+      const [produto]=await run(catalogoSQL+" WHERE c.id=? FOR UPDATE",[id(i.produto)]);
+      if(!produto?.ativo)recusar(409,"O equipamento precisa estar ativo no catálogo.");
+      const anterior=i.anterior?id(i.anterior):null;
+      if(anterior && !(await run("SELECT id FROM sst_epi_registros WHERE id=? AND usuario_id=? AND estado IN ('assinado','pendente','contestado')",[anterior,uid])).length)recusar(409,"Registro de origem inválido para este colaborador.");
+      if(i.motivo==="Correção de registro"&&!anterior)recusar(400,"Indique o registro a corrigir.");
+      const item={...produto,quantidade:i.quantidade,motivo:i.motivo,anterior};
+      const ficha=JSON.stringify({modelo:1,empresa:"RodrinoxPro",pessoa,item,entrega,local,observacoes,termo,responsavel:{id:req.usuario.id,nome:req.usuario.nome}});
+      const r=await run("INSERT INTO sst_epi_registros(lote_id,usuario_id,estado,ficha,versao,anterior,entrega) VALUES(?,?,'rascunho',?,?,?,?)",[lid,uid,ficha,hash(ficha),anterior,entrega]);
+      await evento(run,r.insertId,"criacao",req.usuario);
+      if(!b.rascunho)await enviar(run,{id:r.insertId,usuario_id:uid,anterior},req.usuario);
+      ids.push(r.insertId);
+    }
+    return ids;
+  });
+  res.status(201).json({ids});
+}));
+const visivelPessoal=" AND usuario_id=? AND EXISTS(SELECT 1 FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento='envio')";
+for(const [router,privado] of [[gestao,false],[pessoal,true]]){
+  router.get(privado?"/ficha.pdf":"/pessoas/:id/ficha.pdf",rota(async(req,res)=>{
+    const uid=privado?req.usuario.id:id(req.params.id);
+    const dados=await fichaPessoa(uid,privado);
+    const complementos=await q("SELECT id,ficha,prova FROM sst_epi_registros WHERE usuario_id=?"+(privado?visivelPessoal:""),privado?[uid,uid]:[uid]);
+    const detalhes=new Map(complementos.map(r=>[String(r.id),parse(r.ficha)]));
+    for(const r of dados.registros)r.detalhes=detalhes.get(String(r.id));
+    const provas=complementos.filter(r=>r.prova);
+    const bytes=await fichaCompleta(dados,new Map(provas.map(r=>[String(r.id),parse(r.prova)])),req.app.locals.portalPublicDir);
+    res.attachment("Ficha-Individual-EPI-"+uid+".pdf").type("application/pdf").send(bytes);
+  }));
+  router.get("/registros/:id",rota(async(req,res)=>{
+    const [r]=await q("SELECT id,estado,ficha,versao,baixa,pdf_hash,prova FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
+    if(!r)recusar(404,"Registro não encontrado.");
+    res.json({...r,ficha:parse(r.ficha),prova:parse(r.prova),eventos:await q("SELECT evento,autor_nome,instante,detalhe FROM sst_epi_eventos WHERE registro_id=? ORDER BY id",[r.id])});
+  }));
+  router.get("/registros/:id/pdf",rota(async(req,res)=>{
+    const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
+    if(!r?.pdf)recusar(404,"Comprovante indisponível.");
+    if(hash(r.pdf)!==r.pdf_hash)recusar(409,"Falha na verificação do comprovante.");
+    res.attachment("Ficha-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
+  }));
+}
+gestao.post("/registros/:id/:acao",permitir("alterar"),rota(async(req,res)=>{
+  const acao=req.params.acao;
+  await transaction(async run=>{
+    const [r]=await run("SELECT id,usuario_id,estado,anterior,baixa,entrega,pdf_hash FROM sst_epi_registros WHERE id=? FOR UPDATE",[id(req.params.id)]);
+    if(!r)recusar(404,"Registro não encontrado.");
+    if(acao==="enviar"&&r.estado==="rascunho")return enviar(run,r,req.usuario);
+    if(acao==="reenviar"&&r.estado==="pendente")return evento(run,r.id,"reenvio",req.usuario,"Solicitação reapresentada no Meu RH");
+    const detalhe=texto(req.body.justificativa,1500,true);
+    if(acao==="cancelar"&&["rascunho","pendente","contestado"].includes(r.estado)){
+      await run("UPDATE sst_epi_registros SET estado='cancelado' WHERE id=?",[r.id]);
+    }else if(acao==="baixa"&&r.pdf_hash&&!r.baixa){
+      const data=instante(req.body.data);
+      if(data<r.entrega||data>agora())recusar(400,"Confira a data da baixa.");
+      await run("UPDATE sst_epi_registros SET baixa=? WHERE id=?",[data,r.id]);
+    }else recusar(409,"Ação indisponível para este registro.");
+    await evento(run,r.id,acao,req.usuario,detalhe);
+  });res.json({ok:true});
+}));
+pessoal.post("/registros/:id/contestar",rota(async(req,res)=>{
+  const detalhe=texto(req.body.justificativa,1500,true);
+  await transaction(async run=>{
+    const r=await run("UPDATE sst_epi_registros SET estado='contestado' WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=?",[id(req.params.id),req.usuario.id,texto(req.body.versao,64,true)]);
+    if(!r.affectedRows)recusar(409,"Esta solicitação já foi atualizada.");
+    await evento(run,id(req.params.id),"contestacao",req.usuario,detalhe);
+  });res.json({ok:true});
+}));
+const limite=rateLimit({windowMs:15*60000,limit:8,skipSuccessfulRequests:true,keyGenerator:req=>String(req.usuario.id),message:{erro:"Aguarde para tentar confirmar sua senha novamente."}});
+pessoal.post("/registros/:id/assinar",limite,rota(async(req,res)=>{
+  const {senha,tracos,versao,aceito}=req.body,rid=id(req.params.id),uid=req.usuario.id;
+  if(aceito!==true||!validarTraco(tracos)||typeof senha!=="string"||!senha||senha.length>512)recusar(400,"Confirme o termo, desenhe sua assinatura e informe sua senha.");
+  const [r]=await q("SELECT id,estado,ficha,versao FROM sst_epi_registros WHERE id=? AND usuario_id=?",[rid,uid]);
+  if(!r)recusar(404,"Registro não encontrado.");
+  if(r.estado!=="pendente"||r.versao!==versao||hash(r.ficha)!==versao)recusar(409,"A ficha foi atualizada. Confira o registro novamente.");
+  const [u]=await q("SELECT id,nome,email,senha_hash,auth_revision,ativo,senha_provisoria,bloqueado_ate FROM usuarios WHERE id=?",[uid]);
+  if(!u?.ativo||(!u.email&&u.senha_provisoria)||new Date(u.bloqueado_ate)>new Date())recusar(403,"Conta indisponível para assinatura.");
+  let ok;
+  try{ok=u.email?await validarSenhaHostinger(u.email,senha):!!u.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,u.senha_hash);}
+  catch{recusar(503,"Não foi possível validar a senha agora.");}
+  if(!ok)recusar(401,"Senha incorreta.");
+  const prova={registro:rid,versao,usuario:u.id,nome:u.nome,instante:agora(),metodo:u.email?"Senha corporativa":"Senha do portal",ip:req.ip||"",agente:String(req.get("user-agent")||"").slice(0,500),tracos};
+  prova.evidencia=hash(JSON.stringify(prova));
+  const pdf=await comprovantePDF(parse(r.ficha),rid,prova,req.app.locals.portalPublicDir);
+  await transaction(async run=>{
+    const [atual]=await run("SELECT ativo,email,auth_revision FROM usuarios WHERE id=? FOR UPDATE",[uid]);
+    if(!atual?.ativo||atual.email!==u.email||atual.auth_revision!==u.auth_revision)recusar(409,"A conta foi atualizada. Entre novamente.");
+    const result=await run("UPDATE sst_epi_registros SET estado='assinado',prova=?,pdf=?,pdf_hash=? WHERE id=? AND usuario_id=? AND estado='pendente' AND versao=?",[JSON.stringify(prova),pdf,hash(pdf),rid,uid,versao]);
+    if(!result.affectedRows)recusar(409,"A solicitação já foi atualizada.");
+    await evento(run,rid,"assinatura",req.usuario,prova.evidencia);
+  });res.json({ok:true,evidencia:prova.evidencia});
+}));
