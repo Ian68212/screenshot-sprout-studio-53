@@ -1,0 +1,87 @@
+import { api, el, btn, campo, sel, modal, link } from "./ui.js";
+import { montarPainel } from "./rede-painel.js?v=1";
+export function recebidos(configurar) {
+  const m = modal("Recebimentos de equipamentos");
+  if (configurar) m.append(btn("Gerenciar acessos da rede", acessos));
+  const root = el("div");
+  m.append(root);
+  return montarPainel(root, (params) => api("/recebimentos?" + params), true);
+}
+async function acessos() {
+  const m = modal("Acessos de acompanhamento");
+  const nome = campo(m, "Identificação do acesso");
+  const escopo = sel(m, "Abrangência", [
+    ["unidade", "Somente uma unidade da rede"],
+    ["rede", "Gestor · toda a rede Arcos Dourados"],
+  ]);
+  const busca = campo(m, "Sigla da unidade"),
+    unidade = sel(m, "Unidade", [["", "Selecione a unidade"]]);
+  const pesquisar = btn("Buscar unidade", async () => {
+    const sigla = busca.value.trim();
+    if (!sigla) throw Error("Informe a sigla.");
+    const rows = await api("/unidades?exata=1&busca=" + encodeURIComponent(sigla));
+    if (busca.value.trim() !== sigla) return;
+    unidade.replaceChildren(
+      new Option("Selecione a unidade", ""),
+      ...rows.map((u) => new Option(u.sigla + " · " + u.unidade + " · " + u.cnpj, u.id)),
+    );
+    if (rows.length === 1) unidade.value = rows[0].id;
+  });
+  busca.oninput = () => unidade.replaceChildren(new Option("Selecione a unidade", ""));
+  escopo.onchange = () => {
+    for (const campo of [busca.parentElement, unidade.parentElement, pesquisar])
+      campo.hidden = escopo.value !== "unidade";
+  };
+  m.append(pesquisar);
+  const saida = el("div"),
+    lista = el("div");
+  const carregar = async () => {
+    const rows = await api("/rede/acessos");
+    lista.replaceChildren(el("h3", "Acessos ativos"));
+    for (const a of rows) {
+      const linha = el(
+        "p",
+        a.nome + " · " + (a.sigla ? a.sigla + " · " + a.unidade : "Toda a rede") + " ",
+      );
+      linha.append(
+        btn("Revogar", async () => {
+          await api("/rede/acessos/" + a.id + "/revogar", {});
+          saida.replaceChildren();
+          await carregar();
+        }),
+      );
+      lista.append(linha);
+    }
+    if (!rows.length) lista.append(el("p", "Nenhum acesso ativo."));
+  };
+  m.append(
+    btn(
+      "Gerar link de consulta",
+      async () => {
+        if (!nome.value.trim() || (escopo.value === "unidade" && !unidade.value))
+          throw Error("Identifique o acesso e confira a abrangência.");
+        const r = await api("/rede/acessos", {
+          nome: nome.value.trim(),
+          escopo: escopo.value,
+          unidade: unidade.value,
+        });
+        const url = new URL(r.caminho, location.origin).href;
+        saida.replaceChildren();
+        const endereco = campo(saida, "Link privado para compartilhar", "text", url);
+        endereco.readOnly = true;
+        const abrir = link("Abrir painel do cliente", url);
+        abrir.target = "_blank";
+        abrir.rel = "noopener noreferrer";
+        saida.append(
+          btn("Copiar link", () => navigator.clipboard.writeText(url)),
+          abrir,
+        );
+        await carregar();
+      },
+      true,
+    ),
+    saida,
+    lista,
+  );
+  await carregar();
+}

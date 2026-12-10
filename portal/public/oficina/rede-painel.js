@@ -1,0 +1,130 @@
+import { el, tabela } from "./ui.js";
+
+export const canais = {
+  rede: "Rede Arcos Dourados",
+  franquia: "Franqueado independente",
+  direto: "Atendimento direto · empresa ou pessoa física",
+};
+const visoes = {
+  hoje: "Recebidos hoje",
+  andamento: "Em andamento",
+  coleta: "Aguardando coleta",
+  entregues: "Entregues",
+  todos: "Todos",
+};
+const diaLocal = (valor) =>
+  valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—";
+export function montarPainel(root, consultar, interno = false) {
+  const filtros = el("div", null, "rede-filtros"),
+    paginas = el("div", null, "rede-filtros");
+  const tabs = el("div", null, "rede-filtros"),
+    estado = el("p"),
+    lista = el("div");
+  estado.setAttribute("role", "status");
+  const sigla = el("input");
+  sigla.type = "search";
+  sigla.placeholder = "Filtrar por sigla";
+  sigla.setAttribute("aria-label", "Filtrar por sigla");
+  const canal = el("select");
+  canal.setAttribute("aria-label", "Tipo de atendimento");
+  canal.add(new Option("Todos os atendimentos", ""));
+  for (const [k, n] of Object.entries(canais)) canal.add(new Option(n, k));
+  let pagina = 1,
+    visao = "hoje",
+    sequencia = 0;
+  function botao(p, n, fn) {
+    const b = el("button", n);
+    b.type = "button";
+    b.onclick = fn;
+    p.append(b);
+    return b;
+  }
+  filtros.append(sigla);
+  if (interno) filtros.append(canal);
+  botao(filtros, "Atualizar", () => {
+    pagina = 1;
+    carregar();
+  });
+  sigla.onsearch = canal.onchange = () => {
+    pagina = 1;
+    carregar();
+  };
+  sigla.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      pagina = 1;
+      carregar();
+    }
+  };
+  const opcoes = Object.entries(visoes).map(([k, n]) => [
+    k,
+    n,
+    botao(tabs, n, () => {
+      visao = k;
+      pagina = 1;
+      carregar();
+    }),
+  ]);
+  root.append(tabs, filtros, estado, lista, paginas);
+  async function carregar() {
+    const atual = ++sequencia;
+    estado.textContent = "Consultando recebimentos…";
+    lista.replaceChildren();
+    paginas.replaceChildren();
+    try {
+      const params = new URLSearchParams({ visao, pagina, sigla: sigla.value.trim() });
+      if (interno && canal.value) params.set("canal", canal.value);
+      const r = await consultar(params);
+      if (atual !== sequencia || !root.isConnected) return;
+      for (const [k, n, b] of opcoes) {
+        b.textContent = n + " (" + r.resumo[k] + ")";
+        b.setAttribute("aria-pressed", String(k === visao));
+      }
+      estado.textContent = r.ordens.length
+        ? visoes[visao] + " · Página " + pagina
+        : "Nenhum equipamento nesta consulta.";
+      if (r.ordens.length)
+        tabela(
+          lista,
+          [
+            "Chegada",
+            "Unidade / sigla",
+            "Equipamento / plaqueta",
+            "Ordem de serviço",
+            "Pedido da Central",
+            "Situação",
+            "Previsão",
+            "Entrega",
+          ],
+          r.ordens.map((o) => [
+            diaLocal(o.recebido),
+            [o.sigla, o.unidade].filter(Boolean).join(" · "),
+            [o.tipo, o.modelo, o.plaqueta].filter(Boolean).join(" · "),
+            "OS RX-" +
+              String(o.id).padStart(6, "0") +
+              (interno && o.canal ? " · " + canais[o.canal] : ""),
+            o.pedido
+              ? "Confirmado: " + o.pedido
+              : o.sugestoes.length
+                ? "Possíveis · a conferir: " + o.sugestoes.join(", ")
+                : "Sem pedido confirmado",
+            o.fase,
+            o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
+            diaLocal(o.entregue),
+          ]),
+        );
+      if (pagina > 1)
+        botao(paginas, "Anterior", () => {
+          pagina--;
+          carregar();
+        });
+      if (r.proxima)
+        botao(paginas, "Próxima", () => {
+          pagina++;
+          carregar();
+        });
+    } catch (e) {
+      if (atual === sequencia) estado.textContent = e.message;
+    }
+  }
+  return carregar();
+}

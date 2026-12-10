@@ -32,6 +32,7 @@ import {
   pdfOS,
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
+import { acessoExterno, novoAcesso, painelRecebimentos, pedidosDaUnidade } from "./rede.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
     .then(() => fn(req, res, next))
@@ -92,6 +93,14 @@ export function rotasPublicas(dir) {
     });
     next();
   });
+  r.get(
+    "/rede/painel",
+    wrap(async (req, res) => {
+      const segredo = /^Bearer ([a-f0-9]{64})$/.exec(req.get("Authorization") || "");
+      const acesso = await acessoExterno(q, segredo?.[1]);
+      res.json(await painelRecebimentos(q, req.query, acesso));
+    }),
+  );
   r.get(
     "/laudos/:id/:assinatura",
     wrap(async (req, res) => {
@@ -229,6 +238,25 @@ export function rotasOficina(dir) {
         });
       }
       res.json(result);
+    }),
+  );
+  get("/recebimentos", ["ordem-servico"], (req) => painelRecebimentos(q, req.query));
+  get("/pedidos-da-unidade", ["receber"], (req) => pedidosDaUnidade(q, natural(req.query.unidade)));
+  get("/rede/acessos", ["configurar"], () =>
+    q(`SELECT a.id,a.nome,u.sigla,u.unidade FROM of_rede_acesso a
+    LEFT JOIN of_unidade u ON u.id=a.unidade WHERE a.revogado_em IS NULL ORDER BY a.id DESC`),
+  );
+  post("/rede/acessos", ["configurar"], (req) =>
+    transaction((db) => novoAcesso(db, req.body, req.usuario)),
+  );
+  post("/rede/acessos/:id/revogar", ["configurar"], (req) =>
+    transaction(async (db) => {
+      const id = natural(req.params.id);
+      await db("UPDATE of_rede_acesso SET revogado_em=COALESCE(revogado_em,NOW()) WHERE id=?", [
+        id,
+      ]);
+      await auditar(req.usuario.id, "oficina_revogar_acesso_rede", String(id), req.ip, db);
+      return { id };
     }),
   );
   get("/historico", ["ordem-servico"], (req) => {

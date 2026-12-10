@@ -117,6 +117,8 @@ with sync_playwright() as pw:
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
+            elif endpoint == "/recebimentos":
+                result = {"resumo":dict(hoje=0,andamento=0,coleta=0,entregues=0,todos=0),"ordens":[],"proxima":False}
             elif endpoint == "/lixeira":
                 result = {"ordens": excluidas, "proxima": False}
             elif endpoint == "/ordens/22/excluir":
@@ -201,6 +203,10 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Excluir",exact=True).click()
         dialog.get_by_role("button",name="Excluir ordem").click()
         expect(page.locator(".ticket")).to_have_count(0)
+        page.locator("#tools").get_by_role("button", name="Recebimentos", exact=True).click()
+        expect(dialog.get_by_role("button", name="Recebidos hoje (0)")).to_be_visible()
+        expect(dialog).to_contain_text("Nenhum equipamento nesta consulta.")
+        dialog.get_by_role("button",name="Fechar",exact=True).click()
         atalho_lixeira = page.locator("#tools").get_by_role("button",name="Lixeira",exact=True)
         expect(atalho_lixeira.locator("svg")).to_be_visible()
         atalho_lixeira.click()
@@ -232,6 +238,15 @@ with sync_playwright() as pw:
             conferir_enquadramento(page, 1440, 760)
             conferir_enquadramento(page, 1280, 650)
         conferir_enquadramento(page, largura, 660 if largura>850 else 800)
+        def consultar_rede(route):
+            assert route.request.headers["authorization"] == "Bearer " + "a" * 64
+            linha = dict(id=35,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="",entregue="",pedido="",sugestoes=["0051","0052"])
+            route.fulfill(json={"resumo":dict(hoje=1,andamento=1,coleta=0,entregues=0,todos=1),"ordens":[linha],"proxima":False})
+        page.route("**/api/acompanhamento-os/rede/painel?**",consultar_rede)
+        page.goto(url.replace("index.html","rede.html")+"#"+"a"*64)
+        expect(page.get_by_role("cell",name="Possíveis · a conferir: 0051, 0052")).to_be_visible()
+        expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
+        expect(page.get_by_role("button",name="Gerenciar acessos da rede")).to_have_count(0)
         ctx.close()
     browser.close()
 server.shutdown()

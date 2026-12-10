@@ -7,6 +7,8 @@ import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { pedidoMode, pedidoPermissions, usuariosComAcesso } from "./central-pedidos-access.js";
 import { enviarPush } from "./push-notificacoes.js";
 
+import { clienteArcos } from "./central-pedidos-config.js";
+
 const ORIGEM = "contato@rodrinoxpro.com.br";
 
 function caixaDePedidos() {
@@ -14,7 +16,7 @@ function caixaDePedidos() {
   return teste?.trim().toLowerCase() || ORIGEM;
 }
 const fontes = new Map([
-  ["central.pedidos@centraldepedidosmcd.com", { cliente: "McDonald's Brasil / Arcos Dourados", interpretar: interpretarMcd }],
+  ["central.pedidos@centraldepedidosmcd.com", { cliente: clienteArcos, interpretar: interpretarMcd }],
 ]);
 const maxAnexo = 2 * 1024 * 1024;
 const hash = data => createHash("sha256").update(data).digest();

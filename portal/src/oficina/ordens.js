@@ -5,6 +5,7 @@ import {
   natural,
   texto,
   falhar,
+  rotuloMaquina,
   obter,
   evento,
   fases,
@@ -15,6 +16,8 @@ import {
 import { evento as eventoPedido } from "../central-pedidos-import.js";
 import { normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
+import { prepararReferencia } from "./rede.js";
+import { clienteArcos } from "../central-pedidos-config.js";
 const finais = "fase NOT IN ('Concluída','Entregue')";
 const grupos = {
   abertas: finais,
@@ -91,7 +94,12 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
       modelo: d.modelo || "",
       unidade: d.unidade || "",
       ...(painel
-        ? { tipo: d.tipo || "", cliente: d.cliente || "", prioridade: d.prioridade || "Normal" }
+        ? {
+            canal: d.canal || "",
+            tipo: d.tipo || "",
+            cliente: d.cliente || "",
+            prioridade: d.prioridade || "Normal",
+          }
         : {}),
     };
   });
@@ -157,7 +165,7 @@ export async function abrir(db, b, u) {
     if (repetida.autor != u.id) falhar(409, "Identificador em uso.");
     return vinculada(repetida);
   }
-  let dados = {},
+  let dados = { canal: "" },
     pedido = null,
     chamado = null,
     origem = null;
@@ -196,6 +204,7 @@ export async function abrir(db, b, u) {
     if (p.status === "novo")
       falhar(409, "Receba o pedido na Central antes de encaminhar à oficina.");
     dados = {
+      canal: p.cliente === clienteArcos ? "rede" : "",
       cliente: p.cliente,
       unidade: p.restaurante,
       cnpj: p.cnpj_formatado,
@@ -215,11 +224,23 @@ export async function abrir(db, b, u) {
     if (!c) falhar(404, "Chamado não localizado.");
     const [anterior] = await db("SELECT id,excluida_em FROM of_os WHERE chamado=?", [chamado]);
     if (anterior) return vinculada(anterior);
+    // Um chamado pode trazer no campo de série a plaqueta aplicada na oficina.
+    const codigo = /^RX-(\d{7,15})$/i.exec(texto(c.serie, 32));
+    let retorno = null;
+    if (codigo) {
+      const [equipamento] = await db("SELECT id FROM of_maquina WHERE id=?", [codigo[1]]);
+      if (equipamento && rotuloMaquina(equipamento.id) === codigo[0].toUpperCase()) {
+        retorno = rotuloMaquina(equipamento.id);
+        if (b.plaqueta && texto(b.plaqueta, 32).toUpperCase() !== retorno)
+          falhar(422, "A plaqueta informada diverge da registrada no chamado.");
+        b = { ...b, plaqueta: retorno };
+      }
+    }
     dados = {
       ...dados,
       cliente: c.empresa,
       cnpj: c.documento,
-      serieFabricante: c.serie,
+      ...(retorno ? {} : { serieFabricante: c.serie }),
       modelo: c.modelo,
       chamadoProtocolo: c.protocolo,
     };
@@ -292,6 +313,8 @@ export async function ficha(db, os, b) {
     unidade = r.id;
     Object.assign(d, { unidade: r.unidade, cnpj: r.cnpj, cliente: r.cliente || r.unidade });
   }
+  await prepararReferencia(db, os, d, unidade, b);
+  if (Object.hasOwn(b, "romaneio")) d.romaneio = texto(b.romaneio, 100);
   if (os.unidade_id !== unidade || os.dados.cliente !== d.cliente || os.dados.cnpj !== d.cnpj)
     await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
   d.conferido = !!b.conferido && !!d.cliente && !!normalizeCnpj(d.cnpj);
@@ -314,6 +337,13 @@ export async function transicao(db, os, b, u) {
   const d = { ...os.dados };
   let original = os.entrada;
   if (os.fase === "Rascunho" && b.fase === "Recebida") {
+    if (Object.hasOwn(d, "canal") && !d.canal)
+      falhar(422, "Selecione o tipo de atendimento no recebimento.");
+    if (d.canal === "rede" && (!os.unidade_id || !os.sigla || !d.conferido))
+      falhar(
+        422,
+        "Confira a sigla, selecione a unidade da rede e confirme o cliente antes de registrar a chegada.",
+      );
     const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? ORDER BY id", [
       os.id,
     ]);
