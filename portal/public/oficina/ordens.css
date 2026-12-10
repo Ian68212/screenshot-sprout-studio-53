@@ -1914,3 +1914,10 @@ dialog:has(.previa-laudo-os) {
   max-height: 32vh;
   overflow: auto;
 }
+
+.recepcao-rapida .recepcao-principal { display: grid; gap: 4px; }
+#body .recepcao-rapida :is(input:not([type=checkbox]),select) { min-height: 44px; width: 100%; min-width: 0; box-sizing: border-box; }
+#body .recepcao-rapida > button { width: 100%; min-height: 46px; margin-top: 12px; }
+.recepcao-rapida > [role=status]:empty { display: none; }
+.recepcao-rapida > details { margin-top: 14px; }
+.recepcao-rapida { scroll-margin-top: 12px; }

@@ -15,7 +15,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=previsao-lote-1";
+import { galeria } from "./fotos.js?v=recepcao-mobile-1";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -102,14 +102,18 @@ export function mapear() {
     box,
   );
 }
-export async function recebimento(root, o, g, abrir) {
-  const ent = sec(root, "Recebimento");
+export async function recebimento(root, o, g, abrir, rapido = false) {
+  const ent = sec(root, rapido ? "Recebimento rápido" : "Recebimento");
+  if (rapido) {
+    ent.classList.add("recepcao-rapida");
+    ent.tabIndex = -1;
+  }
   const fotos = el("div");
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
-  galeria(fotos, o, g.receber || g.executar);
+  const fotosPendentes = galeria(fotos, o, g.receber || g.executar);
   if (g.receber) {
-    const op = bloco(ent, "Identificação e condições de chegada", o.fase === "Rascunho"),
+    const op = bloco(ent, rapido ? "Demais dados e confirmação do recebimento" : "Identificação e condições de chegada", !rapido && o.fase === "Rascunho"),
       campos = el("div", null, "recepcao-campos");
     ent.insertBefore(op, fotos);
     op.append(campos);
@@ -186,6 +190,7 @@ export async function recebimento(root, o, g, abrir) {
         e.parentElement.hidden = !usaRestaurante();
         e.disabled = !usaRestaurante() || Boolean(o.entrada && o.dados.canal && o.unidade_id);
       }
+      if (rapido) unidades.parentElement.hidden = !usaRestaurante() || matches.length < 2;
       inputs.unidade.parentElement.hidden = !usaRestaurante();
     }
     canal.disabled = Boolean(o.entrada && o.dados.canal);
@@ -209,6 +214,7 @@ export async function recebimento(root, o, g, abrir) {
         : [];
       if (!usaRestaurante() || consulta !== sigla.value.trim()) return;
       matches = resultados;
+      mostrarOrigem();
       unidades.replaceChildren(
         new Option("Origem ainda não identificada", ""),
         ...matches.map((u) => new Option(u.unidade + " · " + u.cnpj, u.id)),
@@ -232,11 +238,14 @@ export async function recebimento(root, o, g, abrir) {
     };
     sigla.oninput = () => {
       conferido.checked = false;
+      matches = [];
+      mostrarOrigem();
       unidades.replaceChildren(new Option("Confira a sigla", ""));
     };
+    let consultaPendente;
     sigla.onchange = () => {
       conferido.checked = false;
-      buscar().catch((e) => aviso(e.message));
+      consultaPendente = buscar().then(() => true, (e) => { aviso(e.message); return false; });
     };
     mostrarOrigem();
     if (usaRestaurante() && o.sigla) await buscar();
@@ -255,16 +264,40 @@ export async function recebimento(root, o, g, abrir) {
         responsavel: resp.value,
         versao: o.versao,
       });
-    op.append(
-      btn(
-        "Salvar alterações",
+    const salvar = btn(
+        rapido ? "Salvar OS" : "Salvar alterações",
         async () => {
-          await gravar();
+          if (rapido) {
+            mensagem.textContent = "";
+            if (fotosPendentes()) {
+              mensagem.textContent = "Há fotos pendentes. Aguarde o envio ou use Tentar novamente na foto.";
+              return;
+            }
+            if (usaRestaurante() && consultaPendente && !(await consultaPendente)) {
+              try { await buscar(); }
+              catch (erro) { mensagem.textContent = erro.message; return; }
+            }
+          }
+          try { await gravar(); }
+          catch (erro) { if (rapido) mensagem.textContent = erro.message; throw erro; }
           await abrir(o.id);
+          if (rapido) {
+            const retorno = document.querySelector(".recepcao-rapida > [role=status]");
+            if (retorno) retorno.textContent = "OS salva em rascunho. Você pode continuar pelo computador.";
+          }
         },
         true,
-      ),
-    );
+      );
+    const mensagem = el("p");
+    if (rapido) {
+      const principais = el("div", null, "recepcao-principal");
+      principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, inputs.serieFabricante.parentElement);
+      sigla.autocapitalize = "characters";
+      sigla.spellcheck = false;
+      inputs.serieFabricante.autocomplete = "off";
+      mensagem.setAttribute("role", "status");
+      ent.append(principais, fotos, salvar, mensagem, op);
+    } else op.append(salvar);
     if (o.fase === "Rascunho")
       op.append(
         btn(

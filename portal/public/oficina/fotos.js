@@ -150,4 +150,5 @@ export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
   for (const p of pendentes.values())
     if (p.os === os.id && (!etapa || p.item == etapa) && !p.busy)
       fila.append(btn("Retomar envio pendente", () => enviar(p)));
+  return () => Array.from(pendentes.values()).some(p => p.os === os.id);
 }

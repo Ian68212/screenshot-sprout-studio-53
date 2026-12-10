@@ -16,10 +16,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=recepcao-mobile-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=notas-os-3";
-import { galeria } from "./fotos.js?v=previsao-lote-1";
+import { galeria } from "./fotos.js?v=recepcao-mobile-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
@@ -117,7 +117,7 @@ async function criar(dados = {}) {
   $("q").value = "";
   $("filter").value = "";
   $("priority").value = "";
-  await Promise.all([selecionar(r.id, "recebimento"), listar(false)]);
+  await Promise.all([selecionar(r.id, "recebimento", true), listar(false)]);
 }
 function historico() {
   const m = modal("Ordens anteriores importadas"),
@@ -508,8 +508,9 @@ async function selecionar(id, aba = "resumo", rolar = false) {
   await exibir();
   if (rolar && matchMedia("(max-width:850px)").matches) {
     expandirLista(false);
-    $("ordem").scrollIntoView({ block: "start" });
-    $("title").focus({ preventScroll: true });
+    const destino = $("detail").querySelector(".recepcao-rapida") || $("title");
+    destino.scrollIntoView({ block: "start" });
+    destino.focus({ preventScroll: true });
   }
 }
 async function atualizar(id = ordem?.id) {
@@ -745,9 +746,11 @@ async function exibir() {
   }
   if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {
-    await recebimento(corpo, o, g, atualizar);
+    const rapido = g.receber && o.fase === "Rascunho" && matchMedia("(max-width:850px)").matches;
+    if (rapido) det.prepend(corpo);
+    await recebimento(corpo, o, g, atualizar, rapido);
     const detalhe = corpo.querySelector("details");
-    if (detalhe) detalhe.open = true;
+    if (detalhe && !rapido) detalhe.open = true;
   }
   if (guia === "execucao") execucao(corpo, o, g, usuario, () => atualizar(o.id));
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
