@@ -243,8 +243,7 @@ async function abrir(id) {
         o.espera,
       );
     const result = campo(t, "Resultado do teste (na conclusão)"),
-      cond = campo(t, "Condição final"),
-      valor = campo(t, "Preço final a cobrar (R$)");
+      cond = campo(t, "Condição final");
     t.append(
       btn(
         "Registrar andamento",
@@ -254,7 +253,6 @@ async function abrir(id) {
             espera: esp.value,
             resultado: result.value,
             condicao: cond.value,
-            precoFinal: valor.value,
           });
           await abrir(o.id);
         },

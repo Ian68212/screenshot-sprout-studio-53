@@ -424,7 +424,8 @@ export async function transicao(db, os, b, u) {
     d.condicao = texto(b.condicao, 1600);
     if (!d.resultado || !d.condicao)
       falhar(422, "Informe o resultado do teste e a condição final.");
-    d.precoFinal = numero(b.precoFinal);
+    if (b.precoFinal != null && String(b.precoFinal).trim() !== "")
+      d.precoFinal = numero(b.precoFinal);
     d.faturamento = "Aguardando faturamento";
   }
   if (b.fase === "Entregue" && os.fase !== b.fase) {
