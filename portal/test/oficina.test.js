@@ -490,6 +490,7 @@ test(
           cnpj: unidade.cnpj,
           canal: "direto",
           conferido: true,
+          versao: 1,
         });
         await mut(nova, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(nova);
