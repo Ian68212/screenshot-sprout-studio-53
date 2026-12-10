@@ -203,7 +203,7 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Excluir",exact=True).click()
         dialog.get_by_role("button",name="Excluir ordem").click()
         expect(page.locator(".ticket")).to_have_count(0)
-        page.locator("#tools").get_by_role("button", name="Recebimentos", exact=True).click()
+        page.locator("header").get_by_role("button", name="Recebimentos", exact=True).click()
         expect(dialog.get_by_role("button", name="Recebidos hoje (0)")).to_be_visible()
         expect(dialog).to_contain_text("Nenhum equipamento nesta consulta.")
         dialog.get_by_role("button",name="Fechar",exact=True).click()

@@ -221,6 +221,7 @@ function preencherEtapas() {
 }
 function ferramentas() {
   const ferramentas = $("tools");
+  $("recebimentos").onclick = () => recebidos(g.configurar);
   $("nova").hidden = !g.receber;
   $("nova").onclick = () => ferramentas.querySelector("button[data-receber]").click();
   if (g.receber) {
@@ -253,7 +254,6 @@ function ferramentas() {
       return mudar("relatorio");
     }),
     btn("◷ Histórico", historico),
-    btn("Recebimentos", () => recebidos(g.configurar)),
   );
   if (g.excluir) {
     const atalho = btn("Lixeira", () => lixeira());
