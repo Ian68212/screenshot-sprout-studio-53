@@ -134,7 +134,7 @@ function Home() {
       <section className="bg-primary py-24 md:py-32">
         <div className="container-site">
           <SectionTitle light eyebrow="Nosso jeito de trabalhar" title="Do primeiro contato à melhor solução." text="Um processo objetivo para transformar a sua necessidade em uma proposta clara." />
-          <div className="mt-16 grid gap-px bg-navy-foreground/10 md:grid-cols-4">
+          <div className="mt-16 grid gap-px bg-navy-foreground/10 sm:grid-cols-2 xl:grid-cols-4">
             {processSteps.map((p, n) => (
               <Reveal key={p.title} delay={n * 100} className="bg-primary p-8">
                 <span className="font-display text-5xl font-extrabold text-accent/90">0{n + 1}</span>

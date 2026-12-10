@@ -1,3 +1,8 @@
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 /* Navegação responsiva Rodrinox Pro */
 .rp-mobile-brand,#rp-mobile-bell,#rp-mobile-notifications{display:none}
 @media(max-width:780px){

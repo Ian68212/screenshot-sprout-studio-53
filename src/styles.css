@@ -70,7 +70,11 @@
 
 @layer base {
   * { border-color: var(--color-border); }
-  html { scroll-behavior: smooth; }
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -157,6 +161,21 @@
   align-items: center;
   justify-content: center;
   padding: .5rem;
+}
+
+@media (max-width: 479px) {
+  .site-header-inner {
+    gap: .75rem;
+  }
+
+  .site-header-brand {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .site-header-brand img {
+    max-width: min(190px, 100%);
+  }
 }
 
 .site-header-mobile-nav {
