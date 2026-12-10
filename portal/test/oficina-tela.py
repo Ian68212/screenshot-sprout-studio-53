@@ -15,6 +15,13 @@ pixel = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(base)))
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
+def assinar_retirada(dialog):
+    dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
+    imagem = {"name":"foto.png","mimeType":"image/png","buffer":pixel}
+    dialog.get_by_label("Fotos do termo assinado",exact=False).set_input_files(imagem)
+    dialog.get_by_label("Foto do motorista",exact=False).set_input_files(imagem)
+    dialog.get_by_role("button",name="Confirmar entrega das máquinas selecionadas").click()
+
 def conferir_enquadramento(page, largura, altura):
     page.set_viewport_size({"width": largura, "height": altura})
     local = f"http://127.0.0.1:{server.server_port}"
@@ -162,6 +169,16 @@ with sync_playwright() as pw:
                     result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
                 else:
                     result = {"pedidos":[dict(id=92,numero="00649",restaurante="Restaurante XYZ",status="novo")]}
+            elif endpoint == "/entregas/pendentes":
+                result = [dict(id=22,versao=1,tipo="Cilindro",plaqueta="RX-0000022",cliente="Teste",serie="001-A")]
+            elif endpoint == "/entregas":
+                dados = route.request.post_data_buffer
+                assert b'Motorista de teste' in dados and b'name="assinado"' in dados and b'name="motorista"' in dados
+                assert b'"id":22' in dados
+                if not os["documentos"] or not any(d.get("estado") == "Autorizado" for d in os["documentos"]):
+                    assert b'Teste de reabertura' in dados
+                os["fase"] = cadastro[0]["fase"] = "Entregue"
+                result = {"ok":True}
             elif endpoint == "/ordens/22/reabrir-etapa":
                 d = route.request.post_data_json
                 assert os["fase"] == "Entregue" and d["fase"] == "Concluída"
@@ -442,6 +459,7 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         dialog.get_by_label("Motivo da finalização sem nota").fill("Teste de reabertura")
         dialog.get_by_role("button",name="Finalizar sem emitir nota").click()
+        assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.get_by_role("button",name=re.compile("7. Aguardando coleta")).click()
         expect(page.locator(".tabs .active")).to_have_text("Notas e financeiro")
@@ -489,6 +507,7 @@ with sync_playwright() as pw:
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         dialog.get_by_role("button",name="Registrar entrega com nota").click()
+        assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.get_by_role("button",name="Notas e financeiro",exact=True).click()
         for titulo in ["1. Remessa recebida", "2. NF-e de retorno", "3. Nota principal · serviço ou produto"]:
