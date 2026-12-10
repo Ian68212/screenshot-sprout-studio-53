@@ -121,7 +121,7 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"executar":True,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
             elif endpoint in ["/busca-clientes","/clientes"]:
                 result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
             elif endpoint == "/clientes/31":
@@ -142,6 +142,13 @@ with sync_playwright() as pw:
             elif endpoint == "/ordens/22/pedido-destino":
                 assert parse_qs(urlsplit(route.request.url).query) == {"unidadeId":["78"],"numero":["00648"]}
                 result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
+            elif endpoint == "/ordens/22/etapa":
+                d = route.request.post_data_json
+                assert d["fase"] == "Concluída" and d["resultado"] == "Testada" and d["condicao"] == "Pronta"
+                assert "precoFinal" not in d
+                os.update(fase=d["fase"])
+                cadastro[0]["fase"] = d["fase"]
+                result = {"para": d["fase"]}
             elif endpoint == "/ordens/22/destino":
                 d = route.request.post_data_json
                 assert d["unidadeId"] == 78 and d["pedidoId"] == 91 and not d["cadastrar"] and not d["baixar"]
@@ -322,9 +329,17 @@ with sync_playwright() as pw:
         dialog.get_by_role("button",name="Confirmar envio à lixeira",exact=True).click()
         expect(page.locator(".ticket")).to_have_count(7)
         expect(page.locator(".ticket[data-os='22']")).to_be_visible()
-        os.update(fase="Concluída",sigla="ROM",entrada=True)
+        os.update(fase="Em teste",sigla="ROM",entrada=True)
         os["dados"].update(canal="rede",unidade="Restaurante ROM")
-        page.goto(url)
+        page.goto(url.replace("index.html","ordens.html"))
+        page.get_by_role("button",name="Avançar etapa →",exact=True).click()
+        expect(dialog.get_by_role("combobox",name="Etapa",exact=True)).to_have_value("Concluída")
+        expect(dialog.get_by_label("Preço final a cobrar (R$)")).to_have_count(0)
+        dialog.get_by_label("Resultado do teste").fill("Testada")
+        dialog.get_by_label("Condição final").fill("Pronta")
+        dialog.get_by_role("button",name="Registrar andamento").click()
+        expect(dialog).not_to_be_visible()
+        expect(page.locator("#title")).to_contain_text("Concluída · aguardando coleta")
         page.get_by_role("button",name="Definir destino da coleta").click()
         dialog.get_by_label("Sigla do restaurante de destino").fill("XYZ")
         expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")

@@ -838,7 +838,7 @@ test(
             fase,
             resultado: "Testada",
             condicao: "Pronta",
-            precoFinal: "10",
+            precoFinal: "",
           });
         assert.equal(
           (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].fase,
@@ -850,6 +850,8 @@ test(
           /Confirme o destino/,
         );
         const osColeta = await obter(q, redeOS.id);
+        assert.equal(osColeta.dados.precoFinal, undefined);
+        assert.equal(osColeta.dados.faturamento, "Aguardando faturamento");
         const destino = { versao: osColeta.versao, unidadeId: outra.id, numero: "0081" };
         assert.equal((await consultarPedidoDestino(q, osColeta, destino)).pedido, null);
         await assert.rejects(

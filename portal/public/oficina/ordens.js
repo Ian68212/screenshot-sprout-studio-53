@@ -618,8 +618,7 @@ function transicao(o) {
   const campos = el("div");
   m.append(campos);
   const resultado = campo(campos, "Resultado do teste"),
-    condicao = campo(campos, "Condição final"),
-    preco = campo(campos, "Preço final a cobrar (R$)");
+    condicao = campo(campos, "Condição final");
   const alternar = () => {
     campos.hidden = f.value !== "Concluída";
   };
@@ -634,7 +633,6 @@ function transicao(o) {
           espera: esp.value,
           resultado: resultado.value,
           condicao: condicao.value,
-          precoFinal: preco.value,
         });
         fecha();
         await atualizar(o.id);
