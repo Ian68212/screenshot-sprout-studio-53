@@ -333,7 +333,7 @@ with sync_playwright() as pw:
         os["dados"].update(canal="rede",unidade="Restaurante ROM")
         page.goto(url.replace("index.html","ordens.html"))
         page.get_by_role("button",name="Avançar etapa →",exact=True).click()
-        expect(dialog.get_by_label("Etapa",exact=True)).to_have_value("Concluída")
+        expect(dialog.get_by_role("combobox",name="Etapa",exact=True)).to_have_value("Concluída")
         expect(dialog.get_by_label("Preço final a cobrar (R$)")).to_have_count(0)
         dialog.get_by_label("Resultado do teste").fill("Testada")
         dialog.get_by_label("Condição final").fill("Pronta")
