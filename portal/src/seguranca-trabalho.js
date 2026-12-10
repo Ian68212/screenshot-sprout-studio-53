@@ -136,9 +136,11 @@ router.post("/",requireAction("seguranca","criar"),wrap(async(req,res)=>{
 if(!manager(req.usuario))return res.sendStatus(403);
 const {titulo,categoria,corpo}=req.body||{};
 if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||typeof categoria!=="string"||categoria.length>80||typeof corpo!=="string"||!corpo.trim()||corpo.length>50000)return res.sendStatus(400);
-if(Buffer.byteLength(corpo)>65000 || (modelo(corpo)&&!validarModelo(modelo(corpo))))return res.status(400).json({erro:"Confira os campos e o tamanho do modelo."});
+const digital=modelo(corpo);
+const corpoSalvo=digital?JSON.stringify({...digital,layout:"sst-institucional-v1"}):corpo;
+if(Buffer.byteLength(corpoSalvo)>65000 || (digital&&!validarModelo(digital)))return res.status(400).json({erro:"Confira os campos e o tamanho do modelo."});
 try{if(JSON.parse(corpo)?.tipo==="sst-anexo-v1")return res.sendStatus(400);}catch{}
-const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpo,req.usuario.id]);res.status(201).json({id:result.insertId});
+const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpoSalvo,req.usuario.id]);res.status(201).json({id:result.insertId});
 }));
 router.post("/:id/solicitar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
 if(!manager(req.usuario))return res.sendStatus(403);

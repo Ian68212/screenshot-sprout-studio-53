@@ -1,4 +1,5 @@
 import {PDFDocument, StandardFonts, rgb} from "pdf-lib";
+import {gerarPdfInstitucional} from "./sst-layout-institucional.mjs";
 import {createHash} from "node:crypto";
 
 export const formato = "sst-modelo-v1";
@@ -25,10 +26,11 @@ export function personalizar(doc, m, p, instrutor) {
     if(!String(dados[k]??"").trim())throw Error("Complete "+k+" no cadastro de "+p.nome+".");
     return dados[k];
   })}));
-  return {titulo:doc.titulo,nome:p.nome,cpf:dados.cpf,blocos,instrutor};
+  return {layout:"sst-institucional-v1",titulo:doc.titulo,nome:p.nome,cpf:dados.cpf,blocos,instrutor};
 }
 const horario=s=>new Date(s).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília)";
 export async function gerarPdf(via, prova, codigo) {
+  if (via.layout === "sst-institucional-v1") return gerarPdfInstitucional(via, prova, codigo);
   const pdf=await PDFDocument.create();
   pdf.setTitle(via.titulo);
   const regular=await pdf.embedFont(StandardFonts.Helvetica), bold=await pdf.embedFont(StandardFonts.HelveticaBold);
