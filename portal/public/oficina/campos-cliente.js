@@ -1,0 +1,65 @@
+// Coluna original, chave da ficha e rótulo. Campos sem coluna ficam no complemento local.
+export const grupos = {
+  geral: "Identificação",
+  contato: "Contato e endereço",
+  fiscal: "Fiscal e comercial",
+  pessoal: "Dados pessoais",
+  notas: "Observações e arquivos",
+};
+export const camposCliente = [
+  ["nome", "Nome", "Nome / razão social", "geral"],
+  ["fantasia", "Fantasia", "Nome fantasia", "geral"],
+  ["pessoa", "Tipo pessoa", "Tipo de pessoa", "geral"],
+  ["documento", "CNPJ / CPF", "CPF / CNPJ", "geral"],
+  ["ie", "IE / RG", "Inscrição estadual", "geral"],
+  ["ieIsento", "IE isento", "Isenção de inscrição estadual", "geral"],
+  ["im", null, "Inscrição municipal", "geral"],
+  ["codigo", "Código", "Código", "geral"],
+  ["idOrigem", "ID", "ID de origem", "geral"],
+  ["papel", "Tipo contato", "Tipo de contato", "geral"],
+  ["situacao", "Situação", "Situação", "geral"],
+  ["email", "E-mail", "E-mail", "contato"],
+  ["telefone", "Fone", "Telefone", "contato"],
+  ["celular", "Celular", "Celular", "contato"],
+  ["contatos", "Contatos", "Pessoas de contato", "contato"],
+  ["informacoesContato", null, "Informações de contato", "contato"],
+  ["fax", "Fax", "Fax", "contato"],
+  ["website", "Web Site", "Site", "contato"],
+  ["operadora", null, "Operadora", "contato"],
+  ["skype", null, "Skype", "contato"],
+  ["cep", "CEP", "CEP", "contato"],
+  ["endereco", "Endereço", "Endereço", "contato"],
+  ["numero", "Número", "Número", "contato"],
+  ["complemento", "Complemento", "Complemento", "contato"],
+  ["bairro", "Bairro", "Bairro", "contato"],
+  ["cidade", "Cidade", "Cidade", "contato"],
+  ["uf", "UF", "UF", "contato"],
+  ["emailNfe", "E-mail para envio NFe", "E-mail para envio de NF-e", "fiscal"],
+  ["regime", "Regime tributário", "Regime tributário", "fiscal"],
+  ["segmento", "Segmento", "Segmento", "fiscal"],
+  ["vendedor", "Vendedor", "Vendedor", "fiscal"],
+  ["clienteDesde", "Cliente desde", "Cliente desde", "fiscal"],
+  ["proximaVisita", "Próxima visita", "Próxima visita", "fiscal"],
+  ["condicaoPagamento", "Condição de pagamento", "Condição de pagamento", "fiscal"],
+  ["limiteCredito", "Limite de crédito", "Limite de crédito", "fiscal"],
+  ["modoCredito", null, "Modalidade de crédito", "fiscal"],
+  ["naturezaOperacao", null, "Natureza de operação", "fiscal"],
+  ["usoConsumo", null, "Indicador de uso e consumo", "fiscal"],
+  ["dataNascimento", "Data nascimento", "Data de nascimento", "pessoal"],
+  ["naturalidade", "Naturalidade", "Naturalidade", "pessoal"],
+  ["sexo", "Sexo", "Sexo", "pessoal"],
+  ["estadoCivil", "Estado civil", "Estado civil", "pessoal"],
+  ["profissao", "Profissão", "Profissão", "pessoal"],
+  ["nomePai", "Nome pai", "Nome do pai", "pessoal"],
+  ["cpfPai", "CPF pai", "CPF do pai", "pessoal"],
+  ["nomeMae", "Nome mãe", "Nome da mãe", "pessoal"],
+  ["cpfMae", "CPF mãe", "CPF da mãe", "pessoal"],
+  ["observacoes", "Observações", "Observações", "notas"],
+];
+export const controlados = ["idOrigem", "papel", "situacao"];
+export const limite = (k) =>
+  ["observacoes", "informacoesContato", "contatos"].includes(k)
+    ? 10000
+    : ["nome", "endereco", "fantasia"].includes(k)
+      ? 350
+      : 250;

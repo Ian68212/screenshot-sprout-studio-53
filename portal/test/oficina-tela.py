@@ -89,6 +89,11 @@ def conferir_enquadramento(page, largura, altura):
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_visible()
         modulo.get_by_role("button",name="Salvar alterações",exact=True).scroll_into_view_if_needed()
         assert page.evaluate("document.scrollingElement.scrollTop===0")
+        page.evaluate("""()=>document.querySelector('#items > iframe').src='/colaborador/oficina/clientes.html'""")
+        expect(modulo.get_by_role("heading",name="Cadastro de clientes")).to_be_visible()
+        expect(page.locator("#details > .back")).to_be_hidden()
+        expect(page.locator("#sectionTitle")).to_be_hidden()
+        assert modulo.locator("body").evaluate("(b)=>b.scrollWidth<=innerWidth+1")
         page.evaluate("""() => {
           document.querySelector('#items > iframe').remove();
           document.getElementById('sectionTitle').textContent='Estoque';
@@ -119,7 +124,7 @@ with sync_playwright() as pw:
             elif endpoint in ["/busca-clientes","/clientes"]:
                 result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
             elif endpoint == "/clientes/31":
-                result = dict(id=31,nome="Cliente de teste",documento="0001",pessoa="Pessoa Jurídica",papel="Cliente",versao=2)
+                result = dict(id=31,nome="Cliente de teste",documento="0001",pessoa="Pessoa Jurídica",papel="Cliente",versao=2,ie="001234",observacoes="Observação histórica",regime="SN",arquivos=[])
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
@@ -293,6 +298,16 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Abrir Cliente de teste").click()
         expect(page.get_by_label("Nome / razão social")).to_have_value("Cliente de teste")
         expect(page.get_by_role("button",name="Salvar")).to_be_visible()
+        expect(page.get_by_label("Inscrição estadual",exact=True)).to_have_value("001234")
+        page.get_by_role("tab",name="Fiscal e comercial").click()
+        expect(page.get_by_label("Regime tributário")).to_have_value("SN")
+        page.get_by_role("tab",name="Observações e arquivos").click()
+        expect(page.get_by_label("Observações",exact=True)).to_have_value("Observação histórica")
+        page.get_by_label("Escolher imagem").set_input_files({"name":"logo.png","mimeType":"image/png","buffer":pixel})
+        expect(page.get_by_role("img",name="Foto ou logo do cliente")).to_be_visible()
+        expect(page.get_by_role("button",name="Remover foto")).to_be_visible()
+        page.get_by_role("button",name="Remover foto").click()
+        expect(page.get_by_role("button",name="Remover foto")).to_be_hidden()
         expect(page.locator("#excluir")).to_be_hidden()
         page.get_by_role("button",name="Fechar",exact=True).click()
         page.get_by_role("button",name="Novo cliente").click()

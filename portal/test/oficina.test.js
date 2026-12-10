@@ -36,7 +36,12 @@ import {
   fotoPublica,
 } from "../src/oficina/relatorio.js";
 import { acessoExterno, novoAcesso, painelRecebimentos } from "../src/oficina/rede.js";
-import { listarClientes, obterCliente, gravarCliente } from "../src/oficina/clientes.js";
+import {
+  listarClientes,
+  obterCliente,
+  gravarCliente,
+  arquivoCliente,
+} from "../src/oficina/clientes.js";
 import { confirmarDestino, consultarPedidoDestino } from "../src/oficina/destino.js";
 import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
@@ -125,6 +130,11 @@ test(
         "Situação",
         "Código",
         "Coluna preservada",
+        "ID",
+        "IE / RG",
+        "IE isento",
+        "Observações",
+        "Regime tributário",
       ],
       produtos: ["ID", "Código", "Descrição", "Unidade", "Preço de custo"],
       saldos_estoque: [
@@ -169,6 +179,11 @@ test(
           "Ativo",
           "L001",
           "original",
+          "700001",
+          "00001234",
+          "N",
+          "Observação do backup",
+          "SN",
         ],
         ["Fornecedor reservado", "", "Pessoa Jurídica", "", "Fornecedor", "Ativo", "", ""],
         ["Novo contato", "", "Pessoa Física", "", "", "Ativo", "", ""],
@@ -535,7 +550,37 @@ test(
         const gravar = (id, b, excluir = false) =>
           transaction((db) => gravarCliente(db, id, b, u, "127.0.0.1", excluir));
         const cadastrado = await obterCliente(q, registros[0].id);
-        await gravar(cadastrado.id, { ...cadastrado, nome: "Nome corrigido" });
+        assert.equal(cadastrado.ie, "00001234");
+        assert.equal(cadastrado.observacoes, "Observação do backup");
+        assert.equal(cadastrado.regime, "SN");
+        assert.deepEqual(cadastrado.adicionais, [{ nome: "Coluna preservada", valor: "original" }]);
+        await q("INSERT INTO rp_contato_ficha(contato,dados) VALUES(?,?)", [
+          "700001",
+          JSON.stringify({ observacoes: "Anotação complementar", im: "00021" }),
+        ]);
+        const anexo = randomUUID();
+        await q(
+          "INSERT INTO rp_contato_arquivo(id,contato,tipo,nome,conteudo) VALUES(?,?,'foto','Logo.png',?)",
+          [anexo, "700001", png],
+        );
+        const completa = await obterCliente(q, cadastrado.id);
+        assert.equal(completa.im, "00021");
+        assert.equal(completa.arquivos[0].id, anexo);
+        assert.equal(completa.adicionais.at(-1).valor, "Anotação complementar");
+        assert.equal((await arquivoCliente(q, cadastrado.id, anexo)).mime, "image/png");
+        const revisao = (await listarClientes(q, {}, true)).registros[0];
+        await assert.rejects(arquivoCliente(q, revisao.id, anexo), /não encontrado/);
+        const semFoto = await obterCliente(q, cadastrado.id, true);
+        assert.ok(!("observacoes" in semFoto) && !("arquivos" in semFoto));
+        await gravar(cadastrado.id, {
+          versao: cadastrado.versao,
+          nome: "Nome corrigido",
+          observacoes: "Observação atualizada",
+        });
+        const alterada = await obterCliente(q, cadastrado.id);
+        assert.equal(alterada.observacoes, "Observação atualizada");
+        assert.equal(alterada.adicionais.at(-1).valor, "Anotação complementar");
+        assert.equal(alterada.arquivos[0].id, anexo);
         assert.equal(
           JSON.parse(
             (await q("SELECT dados FROM rp_erp_registro WHERE id=?", [cadastrado.id]))[0].dados,
@@ -549,8 +594,21 @@ test(
           documento: "529.982.247-25",
           operacao: randomUUID(),
         };
-        const nova = await gravar(null, pessoa);
-        assert.equal((await gravar(null, pessoa)).id, nova.id);
+        const comFoto = (id, b, foto) =>
+          transaction((db) => gravarCliente(db, id, b, u, "127.0.0.1", false, foto));
+        const imagem = { originalname: "Foto.png", buffer: png };
+        await assert.rejects(
+          comFoto(null, pessoa, { originalname: "falsa.jpg", buffer: Buffer.from("texto") }),
+          /imagem/,
+        );
+        const nova = await comFoto(null, { ...pessoa, im: "008" }, imagem);
+        assert.equal((await comFoto(null, { ...pessoa, im: "008" }, imagem)).id, nova.id);
+        const comLogo = await obterCliente(q, nova.id);
+        assert.equal(comLogo.im, "008");
+        assert.equal((await arquivoCliente(q, nova.id, comLogo.arquivos[0].id)).mime, "image/png");
+        await gravar(nova.id, { versao: 1, removerFoto: true });
+        assert.deepEqual((await obterCliente(q, nova.id)).arquivos, []);
+
         await assert.rejects(gravar(null, { ...pessoa, operacao: randomUUID() }), /Já existe/);
         const alvo = await create();
         await mut(alvo, "ficha", ficha, {
@@ -566,7 +624,7 @@ test(
         assert.equal(vinculo.dados.cliente, pessoa.nome);
         assert.equal(vinculo.dados.cnpj, "52998224725");
         assert.equal(vinculo.dados.conferido, true);
-        await gravar(nova.id, { versao: 1 }, true);
+        await gravar(nova.id, { versao: 2 }, true);
         assert.equal((await listarClientes(q, { busca: pessoa.nome })).registros.length, 0);
         assert.equal((await obter(q, alvo.id)).dados.cliente, pessoa.nome);
         await assert.rejects(obterCliente(q, nova.id, true), /indisponível/);

@@ -32,7 +32,7 @@ import {
   pdfOS,
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
-import { listarClientes, obterCliente, gravarCliente } from "./clientes.js";
+import { listarClientes, obterCliente, gravarCliente, arquivoCliente } from "./clientes.js";
 import { acessoExterno, novoAcesso, painelRecebimentos } from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino } from "./destino.js";
 const wrap = (fn) => (req, res, next) =>
@@ -247,15 +247,50 @@ export function rotasOficina(dir) {
   );
   get("/busca-clientes", ["receber", "executar"], (req) => listarClientes(q, req.query));
   get("/clientes", ["cadastro-clientes"], (req) =>
-    listarClientes(q, req.query, req.query.grupo === "revisao"),
+    listarClientes(q, req.query, req.query.grupo === "revisao", true),
   );
   get("/clientes/:id", ["cadastro-clientes"], (req) => obterCliente(q, req.params.id));
-  post("/clientes", ["criarCliente"], (req) =>
-    transaction((db) => gravarCliente(db, null, req.body, req.usuario, req.ip)),
+  r.get(
+    "/clientes/:id/arquivos/:arquivo",
+    exigir("cadastro-clientes"),
+    wrap(async (req, res) => {
+      const f = await arquivoCliente(q, req.params.id, req.params.arquivo);
+      if (f.tipo !== "foto") res.attachment(f.nome.replace(/[\r\n]/g, " "));
+      res
+        .set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" })
+        .type(f.mime)
+        .send(f.conteudo);
+    }),
   );
-  post("/clientes/:id", ["editarCliente"], (req) =>
-    transaction((db) => gravarCliente(db, natural(req.params.id), req.body, req.usuario, req.ip)),
-  );
+  const imagemCliente = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 1, fieldSize: 256 * 1024 },
+  }).single("foto");
+  for (const editar of [false, true]) {
+    r.post(
+      editar ? "/clientes/:id" : "/clientes",
+      exigir(editar ? "editarCliente" : "criarCliente"),
+      imagemCliente,
+      wrap(async (req, res) => {
+        let dados = req.body;
+        if (req.is("multipart/form-data")) {
+          try {
+            dados = JSON.parse(req.body.cadastro);
+          } catch {
+            falhar(422, "Ficha de cliente inválida.");
+          }
+        }
+        if (!dados || typeof dados !== "object" || Array.isArray(dados))
+          falhar(422, "Ficha de cliente inválida.");
+        const id = editar ? natural(req.params.id) : null;
+        res.json(
+          await transaction((db) =>
+            gravarCliente(db, id, dados, req.usuario, req.ip, false, req.file),
+          ),
+        );
+      }),
+    );
+  }
   post("/clientes/:id/excluir", ["excluirCliente"], (req) =>
     transaction((db) =>
       gravarCliente(db, natural(req.params.id), req.body, req.usuario, req.ip, true),

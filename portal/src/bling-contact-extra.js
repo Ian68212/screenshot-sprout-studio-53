@@ -6,7 +6,7 @@ const upload=multer({storage:multer.memoryStorage(),limits:{files:11,fileSize:5*
  .fields([{name:"foto",maxCount:1},{name:"anexos",maxCount:10}]);
 const allowed=new Set("clienteDesde informacoesContato fax operadora website skype proximaVisita estadoCivil profissao nomePai cpfPai nomeMae cpfMae naturezaOperacao usoConsumo modoCredito observacoes".split(" "));
 let schema;
-function ready(){
+export function prepararComplementosContato(){
  if(!schema)schema=(async()=>{
  await q("CREATE TABLE IF NOT EXISTS rp_contato_ficha (contato VARCHAR(20) PRIMARY KEY, dados JSON NOT NULL)");
  await q("CREATE TABLE IF NOT EXISTS rp_contato_arquivo (id CHAR(36) PRIMARY KEY, contato VARCHAR(20) NOT NULL, tipo VARCHAR(8) NOT NULL, nome VARCHAR(255) NOT NULL, conteudo MEDIUMBLOB NOT NULL, INDEX(contato))");
@@ -25,7 +25,7 @@ export function parseContactForm(req,res,next){
      for(const f of files)if(!f.size||f.fieldname==="foto"&&!["image/png","image/jpeg","image/webp"].includes(f.mimetype))throw Error();
      req.contactExtra={extra,files};req.body=record;
    }catch{return res.status(400).json({erro:"Campos ou arquivos inválidos."})}
-   try{await ready();next()}catch(e){next(e)}
+   try{await prepararComplementosContato();next()}catch(e){next(e)}
  });
 }
 export async function saveExtra(id,{extra,files}){
@@ -39,12 +39,14 @@ export async function saveExtra(id,{extra,files}){
 }
 export function mountContactExtras(router,guard,wrap){
  router.get("/contatos/:id/ficha",guard("bling.cadastros.ver"),wrap(async(req,res)=>{
-   await ready();const [row]=await q("SELECT dados FROM rp_contato_ficha WHERE contato=?",[req.params.id]);
+   if(!/^\d{1,20}$/.test(req.params.id)) return res.sendStatus(404);
+   await prepararComplementosContato();const [row]=await q("SELECT dados FROM rp_contato_ficha WHERE contato=?",[req.params.id]);
    const arquivos=await q("SELECT id,tipo,nome FROM rp_contato_arquivo WHERE contato=? ORDER BY nome",[req.params.id]);
    res.json({dados:typeof row?.dados==="string"?JSON.parse(row.dados):row?.dados||{},arquivos});
  }));
  router.get("/contatos/:id/ficha/:file",guard("bling.cadastros.ver"),wrap(async(req,res)=>{
-   await ready();const [row]=await q("SELECT nome,conteudo FROM rp_contato_arquivo WHERE contato=? AND id=?",[req.params.id,req.params.file]);
+   if(!/^\d{1,20}$/.test(req.params.id)) return res.sendStatus(404);
+   await prepararComplementosContato();const [row]=await q("SELECT nome,conteudo FROM rp_contato_arquivo WHERE contato=? AND id=?",[req.params.id,req.params.file]);
    if(!row)return res.sendStatus(404);
    res.set("X-Content-Type-Options","nosniff").attachment(row.nome.replace(/[\r\n]/g," ")).type("application/octet-stream").send(row.conteudo);
  }));

@@ -1,24 +1,24 @@
 /* O iframe da oficina é a superfície de rolagem. A navegação lateral e o
    cabeçalho móvel continuam nos seus lugares no portal. */
 @media screen {
-  html:has(#details:not([hidden]) > #items > iframe[src^="/colaborador/oficina/ordens.html"]) {
+  html:has(#details:not([hidden]) > #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"])) {
     height: 100%;
     overflow: clip !important;
   }
-  body:has(#details:not([hidden]) > #items > iframe[src^="/colaborador/oficina/ordens.html"]) {
+  body:has(#details:not([hidden]) > #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"])) {
     box-sizing: border-box;
     height: 100vh !important;
     height: 100dvh !important;
     min-height: 0 !important;
     overflow: clip !important;
   }
-  body:has(#details:not([hidden]) > #items > iframe[src^="/colaborador/oficina/ordens.html"])
+  body:has(#details:not([hidden]) > #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"]))
     > .shell {
     height: 100% !important;
     min-height: 0 !important;
     overflow: clip !important;
   }
-  .work:has(#details:not([hidden]) > #items > iframe[src^="/colaborador/oficina/ordens.html"]) {
+  .work:has(#details:not([hidden]) > #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"])) {
     display: flex;
     flex-direction: column;
     padding-bottom: 0;
@@ -26,7 +26,7 @@
     min-height: 0 !important;
     overflow: clip !important;
   }
-  .work:has(#details:not([hidden]) > #items > iframe[src^="/colaborador/oficina/ordens.html"])
+  .work:has(#details:not([hidden]) > #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"]))
     > main {
     flex: 1 1 0;
     min-height: 0 !important;
@@ -35,23 +35,23 @@
     padding: 0 !important;
     overflow: clip !important;
   }
-  #details:not([hidden]):has(> #items > iframe[src^="/colaborador/oficina/ordens.html"]) {
+  #details:not([hidden]):has(> #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"])) {
     height: 100%;
     margin: 0;
     padding: 0;
     overflow: clip;
   }
-  #details:has(> #items > iframe[src^="/colaborador/oficina/ordens.html"])
+  #details:has(> #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"]))
     > :is(.back, #sectionTitle) {
     display: none !important;
   }
-  #details > #items:has(> iframe[src^="/colaborador/oficina/ordens.html"]) {
+  #details > #items:has(> :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"])) {
     display: block;
     height: 100%;
     margin: 0;
     padding: 0;
   }
-  #items > iframe[src^="/colaborador/oficina/ordens.html"] {
+  #items > :is(iframe[src^="/colaborador/oficina/ordens.html"], iframe[src^="/colaborador/oficina/clientes.html"]) {
     display: block;
     width: 100%;
     height: 100% !important;
