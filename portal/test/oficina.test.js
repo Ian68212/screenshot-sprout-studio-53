@@ -13,6 +13,7 @@ import {
   abrir,
   ficha,
   transicao,
+  reabrirEtapa,
   foto,
   item,
   listarOrdens,
@@ -55,7 +56,11 @@ import {
   gravarCliente,
   arquivoCliente,
 } from "../src/oficina/clientes.js";
-import { confirmarDestino, consultarPedidoDestino } from "../src/oficina/destino.js";
+import {
+  confirmarDestino,
+  consultarPedidoDestino,
+  retirarPedidoDestino,
+} from "../src/oficina/destino.js";
 import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
 
@@ -251,8 +256,9 @@ test(
       "CREATE TABLE cp_itens(versao_id BIGINT,ordem INT,codigo VARCHAR(20),descricao VARCHAR(80),quantidade INT)",
     );
     await q("CREATE TABLE cp_ordens_servico(pedido_id BIGINT,bling_id VARCHAR(30))");
+    await q("CREATE TABLE cp_vinculos(pedido_id BIGINT)");
     await q(
-      "CREATE TABLE cp_eventos(pedido_id BIGINT,usuario_id BIGINT,acao VARCHAR(40),detalhe TEXT,criado_em DATETIME)",
+      "CREATE TABLE cp_eventos(id BIGINT AUTO_INCREMENT PRIMARY KEY,pedido_id BIGINT,usuario_id BIGINT,acao VARCHAR(40),detalhe TEXT,criado_em DATETIME)",
     );
     await q("INSERT INTO cp_pedidos VALUES(1,'50','Teste',1,'recebido',0)");
     await q("INSERT INTO cp_versoes VALUES(1,'Unidade de teste','00000000000191')");
@@ -971,6 +977,89 @@ test(
           (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].pedido,
           "0081",
         );
+        await q(
+          "INSERT INTO cp_pedidos(numero,cliente,versao_id,cnpj) VALUES('0089',?,(SELECT versao_id FROM cp_pedidos WHERE id=?),?)",
+          [clienteArcos, localizado.id, "00000000000191"],
+        );
+        const [pedidoCorreto] = (await consultarPedidoDestino(q, definida, { unidadeId: outra.id }))
+          .pedidos;
+        assert.equal(pedidoCorreto.numero, "0089");
+        await mut(redeOS, "etapa", transicao, {
+          fase: "Entregue",
+          finalizacao: "sem-nota",
+          motivo: "Saída de teste",
+        });
+        let entregue = await obter(q, redeOS.id);
+        await assert.rejects(
+          mut(redeOS, "destino", definir, {
+            ...destino,
+            versao: entregue.versao,
+            numero: pedidoCorreto.numero,
+            pedidoId: pedidoCorreto.id,
+            baixar: true,
+          }),
+          /Aguardando coleta/,
+        );
+        await mut(redeOS, "reabrir-etapa", reabrirEtapa, {
+          fase: "Concluída",
+          versao: entregue.versao,
+          motivo: "Corrigir pedido",
+        });
+        definida = await obter(q, redeOS.id);
+        assert.equal(definida.dados.entrega, undefined);
+        assert.equal(definida.dados.finalizacao, undefined);
+        assert.deepEqual(definida.entrada, entregue.entrada);
+        const trocar = {
+          ...destino,
+          versao: definida.versao,
+          numero: pedidoCorreto.numero,
+          pedidoId: pedidoCorreto.id,
+          baixar: true,
+          cancelarAnterior: true,
+        };
+        await mut(redeOS, "destino", definir, trocar);
+        assert.equal(
+          (await q("SELECT status FROM cp_pedidos WHERE id=?", [localizado.id]))[0].status,
+          "cancelado",
+        );
+        assert.equal(
+          (await q("SELECT status FROM cp_pedidos WHERE id=?", [pedidoCorreto.id]))[0].status,
+          "concluido",
+        );
+        definida = await obter(q, redeOS.id);
+        assert.equal(definida.dados.destino.pedido.numero, "0089");
+        const retirar = (db, o, b, u) => retirarPedidoDestino(db, o, b, u, { baixar: true });
+        await assert.rejects(
+          mut(redeOS, "retirar-pedido", retirar, {
+            versao: definida.versao,
+            cancelarAnterior: true,
+          }),
+          /cadastrado nesta coleta/,
+        );
+        await mut(redeOS, "retirar-pedido", retirar, { versao: definida.versao });
+        assert.equal(
+          (await q("SELECT status FROM cp_pedidos WHERE id=?", [pedidoCorreto.id]))[0].status,
+          "novo",
+        );
+        definida = await obter(q, redeOS.id);
+        await mut(redeOS, "reabrir-etapa", reabrirEtapa, {
+          fase: "Em teste",
+          versao: definida.versao,
+          motivo: "Rever teste",
+        });
+        assert.equal((await obter(q, redeOS.id)).fase, "Em teste");
+        await mut(redeOS, "etapa", transicao, {
+          fase: "Concluída",
+          resultado: "Testada",
+          condicao: "Pronta",
+        });
+        definida = await obter(q, redeOS.id);
+        await mut(redeOS, "destino", definir, {
+          ...trocar,
+          versao: definida.versao,
+          cancelarAnterior: false,
+        });
+        definida = await obter(q, redeOS.id);
         const origem = await novoAcesso(
           q,
           { nome: "Unidade de origem", escopo: "unidade", unidade: cad.id },

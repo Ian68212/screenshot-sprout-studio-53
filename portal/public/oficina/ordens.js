@@ -1,3 +1,4 @@
+import { confirmarRetorno } from "./reabrir-etapa.js";
 import { finalizarEntrega } from "./finalizacao-fiscal.js";
 import {
   api,
@@ -15,7 +16,7 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
-import { coleta } from "./destino.js?v=coleta-1";
+import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=finalizacao-fiscal-1";
 import { galeria } from "./fotos.js?v=previsao-lote-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
@@ -42,6 +43,16 @@ const guias = {
   relatorio: "Relatório ao cliente",
   historico: "Histórico da máquina",
 };
+const guiasPorEtapa = {
+  Rascunho: "recebimento",
+  Recebida: "recebimento",
+  "Em orçamento": "orcamento",
+  Concluída: "financeiro",
+  Entregue: "financeiro",
+};
+const tituloEtapa = (fase) => (fase === "Concluída" ? "Aguardando coleta" : fase);
+const faseDoCartao = ({ fase, espera }) =>
+  ["Concluída", "Entregue"].includes(fase) ? fase : espera || fase;
 const indicadores = {
   abertas: "OS em aberto",
   execucao: "Em execução",
@@ -60,6 +71,7 @@ let g,
   grupo = "",
   ordem = null,
   guia = "resumo",
+  inspecionada,
   sequenciaLista = 0,
   sequenciaDetalhe = 0,
   pausaBusca;
@@ -412,7 +424,7 @@ function renderizarOrdens() {
     equipamento.title = equipamento.textContent;
     origem.title = origem.textContent;
     desc.append(el("b", siglaOS(x.id)), equipamento, origem);
-    b.append(desc, etiqueta(x.fase === "Concluída" ? x.fase : x.espera || x.fase));
+    b.append(desc, etiqueta(faseDoCartao(x)));
     if (selecionando) {
       const linha = el("div", null, "ordem-marcavel");
       const check = el("input");
@@ -488,6 +500,7 @@ async function selecionar(id, aba = "resumo", rolar = false) {
   const o = await api("/ordens/" + Number(id));
   if (n !== sequenciaDetalhe) return;
   ordem = o;
+  inspecionada = undefined;
   guia = Object.hasOwn(guias, aba) ? aba : "resumo";
   rota(o.id);
   destacar();
@@ -502,7 +515,8 @@ async function atualizar(id = ordem?.id) {
   if (!id) return;
   await Promise.all([selecionar(id, guia), listar(false)]);
 }
-function mudar(aba) {
+function mudar(aba, etapa) {
+  inspecionada = etapa;
   guia = aba;
   rota(ordem.id);
   return exibir();
@@ -539,7 +553,7 @@ function resumo(p, o) {
   ])
     linha(info, n, v);
   const situ = el("p", "Situação: ");
-  situ.append(etiqueta(o.espera || o.fase));
+  situ.append(etiqueta(faseDoCartao(o)));
   info.append(situ);
   if (o.dados.prazo)
     linha(info, "Previsão para coleta", o.dados.prazo.split("-").reverse().join("/"));
@@ -619,8 +633,8 @@ function transicao(o) {
     );
   const campos = el("div");
   m.append(campos);
-  const resultado = campo(campos, "Resultado do teste"),
-    condicao = campo(campos, "Condição final");
+  const resultado = campo(campos, "Resultado do teste", "text", o.dados.resultado),
+    condicao = campo(campos, "Condição final", "text", o.dados.condicao);
   const alternar = () => {
     campos.hidden = f.value !== "Concluída";
   };
@@ -698,11 +712,13 @@ async function exibir() {
     podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
   fases.forEach((f, i) => {
     const b = botao(
-      i + 1 + ". " + (f === "Concluída" ? "Aguardando coleta" : f),
-      () => transicao(o),
+      i + 1 + ". " + tituloEtapa(f),
+      () =>
+        i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
       i === atual ? "active" : i < atual ? "done" : "",
     );
-    b.disabled = !(i === atual + 1 && podeAvancar);
+    b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
+    if (i === atual) b.setAttribute("aria-current", "step");
     etapas.append(b);
   });
   const abas = el("div", null, "tabs");
@@ -716,6 +732,15 @@ async function exibir() {
   const acoes = el("div", null, "actions");
   det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
   if (["resumo", "financeiro"].includes(guia)) coleta(corpo, o, g, atualizar);
+  if (inspecionada) {
+    const painel = card(corpo, tituloEtapa(inspecionada));
+    if (g.executar && inspecionada !== "Rascunho")
+      painel.append(
+        btn("Voltar para " + tituloEtapa(inspecionada), () =>
+          confirmarRetorno(o, inspecionada, tituloEtapa(inspecionada), atualizar),
+        ),
+      );
+  }
   if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {
     await recebimento(corpo, o, g, atualizar);
@@ -752,7 +777,13 @@ async function exibir() {
     tabela(
       h,
       ["Data", "Ação", "Registrado por"],
-      o.historico.map((e) => [new Date(e.criado_em).toLocaleString("pt-BR"), e.tipo, e.nome]),
+      o.historico.map((e) => {
+        const r = e.retorno ? JSON.parse(e.retorno) : null;
+        const acao = r
+          ? tituloEtapa(r.de) + " → " + tituloEtapa(r.para) + " · " + r.motivo
+          : e.tipo;
+        return [new Date(e.criado_em).toLocaleString("pt-BR"), acao, e.nome];
+      }),
     );
   }
   if (guia === "resumo" && g.receber)
