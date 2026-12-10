@@ -1,7 +1,10 @@
 "use strict";
 
 function rtMineOrFollowing(task) {
-  return [task.ownerId,task.review?.executor.id,task.review?.reviewer.id].some(id=>id != null && String(id)===String(rtCurrentUser?.id));
+  const userId=rtCurrentUser?.id;
+  const assignedToUser=task.ownerId != null && String(task.ownerId)===String(userId);
+  const awaitingThisUser=task.review?.state === "pending" && task.review.reviewer?.id != null && String(task.review.reviewer.id)===String(userId);
+  return assignedToUser || awaitingThisUser;
 }
 function rtPending(task) { return task.review?.state === "pending"; }
 function rtMyStep(task) { return String(task.ownerId)===String(rtCurrentUser?.id); }
