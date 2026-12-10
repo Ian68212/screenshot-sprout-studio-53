@@ -28,9 +28,9 @@
   }
   const termoBox=t=>`<details class="epi-box epi-term" open><summary><strong>Termo de recebimento, ciência e responsabilidade</strong></summary><p>${esc(t)}</p></details>`;
   const eventNames={criacao:"Registro criado",envio:"Enviado ao Meu RH",reenvio:"Reenviado ao Meu RH",assinatura:"Assinado pelo colaborador",contestacao:"Contestado pelo colaborador",substituicao:"Substituído",cancelar:"Cancelado",baixa:"Devolução do EPI registrada",exclusao_assinatura:"Assinatura excluída"};
-  function rowTable(rows,states,base,people=false,podeExcluir=false){
+  function rowTable(rows,states,base,people=false,podeExcluir=false,selecionar=false){
     if(!rows.length)return "<p>Nenhum registro para esta seleção.</p>";
-    return `<div class="epi-scroll"><table><thead><tr>${people?"<th>Colaborador</th>":""}<th>Data</th><th>Qtd.</th><th>EPI / descrição</th><th>C.A.</th><th>Assinatura do colaborador</th><th>Data da baixa do recebimento</th><th>Devolução do EPI</th></tr></thead><tbody>${rows.map(r=>`<tr>${people?`<td>${esc(r.nome)}</td>`:""}<td>${esc(local(r.entrega))}</td><td>${esc(r.item.quantidade)} ${esc(r.item.unidade)}</td><td>${esc(r.item.nome)}<small>${esc(r.item.motivo)} · #${esc(r.id)}</small></td><td>${esc(human(r.item.ca))}</td><td>${btn("registro-"+r.id,states[r.estado]||r.estado)} ${r.pdf_hash?link(base+"/registros/"+r.id+"/pdf","PDF assinado"):""} ${podeExcluir&&r.pdf_hash?btn("excluir-"+r.id,"Excluir assinatura"):""}</td><td>${esc(local(r.assinado_em))}</td><td>${esc(local(r.baixa))}</td></tr>`).join("")}</tbody></table></div>`;
+    return `<div class="epi-scroll"><table><thead><tr>${selecionar?'<th><input type="checkbox" data-todos aria-label="Selecionar todos os registros visíveis"></th>':""}${people?"<th>Colaborador</th>":""}<th>Data</th><th>Qtd.</th><th>EPI / descrição</th><th>C.A.</th><th>Assinatura do colaborador</th><th>Data da baixa do recebimento</th><th>Devolução do EPI</th></tr></thead><tbody>${rows.map(r=>`<tr>${selecionar?`<td><input type="checkbox" data-marcar="${esc(r.id)}" aria-label="Selecionar registro ${esc(r.id)}"></td>`:""}${people?`<td>${esc(r.nome)}</td>`:""}<td>${esc(local(r.entrega))}</td><td>${esc(r.item.quantidade)} ${esc(r.item.unidade)}</td><td>${esc(r.item.nome)}<small>${esc(r.item.motivo)} · #${esc(r.id)}</small></td><td>${esc(human(r.item.ca))}</td><td>${btn("registro-"+r.id,states[r.estado]||r.estado)} ${r.pdf_hash?link(base+"/registros/"+r.id+"/pdf","PDF assinado"):""} ${podeExcluir&&r.pdf_hash?btn("excluir-"+r.id,"Excluir assinatura"):""}</td><td>${esc(local(r.assinado_em))}</td><td>${esc(local(r.baixa))}</td></tr>`).join("")}</tbody></table></div>`;
   }
   function excluirAssinatura(r,atualizar){
     if(!r?.pdf_hash)return;
@@ -298,15 +298,36 @@
         if(view==="entrega"&&data.permissoes.lancar){entrega(data,content,render);return;}
         if(view==="catalogo"){catalogoEpi(content,data,staff,msg=>render(view,msg));return;}
         content.innerHTML=`<section class="epi-box"><label>Abrir ficha de um colaborador<select data-user>${select([["","Selecione o colaborador"],...data.pessoas.map(p=>[p.id,p.nome+(Number(p.ativo)?"":" · Desligado")])])}</select></label><h3>Solicitações e histórico de entregas</h3><div class="epi-grid">
-        <label>Colaborador, setor, função ou EPI<input type="search" data-find></label><label>Situação<select data-status>${select([["","Todas"],...Object.entries(data.situacoes)])}</select></label><label>Motivo<select data-reason>${select([["","Todos"],...data.motivos.map(m=>[m,m])])}</select></label><label>De<input type="date" data-from></label><label>Até<input type="date" data-to></label></div><div class="epi-stats"></div><div data-list></div></section>`;
+        <label>Colaborador, setor, função ou EPI<input type="search" data-find></label><label>Situação<select data-status>${select([["","Todas"],...Object.entries(data.situacoes)])}</select></label><label>Motivo<select data-reason>${select([["","Todos"],...data.motivos.map(m=>[m,m])])}</select></label><label>De<input type="date" data-from></label><label>Até<input type="date" data-to></label></div><div class="epi-stats"></div>${data.permissoes.excluir?'<div class="epi-tools"><button type="button" data-excluir disabled>Excluir selecionados</button><span data-total aria-live="polite"></span></div>':""}<div data-list></div></section>`;
         const get=k=>content.querySelector("[data-"+k+"]");const filters=()=>{const find=get("find").value.toLocaleLowerCase("pt-BR");return data.registros.filter(r=>{
           const date=new Date(r.entrega).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
           return (!get("from").value||date>=get("from").value)&&(!get("to").value||date<=get("to").value)&&(!get("status").value||get("status").value===r.estado)&&(!get("reason").value||get("reason").value===r.item.motivo)&&[r.nome,r.setor,r.funcao,r.item.nome,r.item.ca].join(" ").toLocaleLowerCase("pt-BR").includes(find);
         });};
         function draw(){const rows=filters(),emitidos=rows.filter(r=>r.solicitado_em),signed=emitidos.filter(r=>r.pdf_hash).length;
           const counts=[["Emitidas",emitidos.length],["Assinadas",signed+" ("+(emitidos.length?Math.round(100*signed/emitidos.length):0)+"%)"],...["pendente","contestado","cancelado","substituido"].map(k=>[data.situacoes[k],rows.filter(r=>r.estado===k).length])];
-          content.querySelector(".epi-stats").innerHTML=counts.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");get("list").innerHTML=rowTable(rows,data.situacoes,staff,true,data.permissoes.excluirAssinatura);}
-        content.oninput=draw;draw();
+          content.querySelector(".epi-stats").innerHTML=counts.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");get("list").innerHTML=rowTable(rows,data.situacoes,staff,true,data.permissoes.excluirAssinatura,data.permissoes.excluir);atualizarSelecao();}
+        function marcados(){return [...content.querySelectorAll("[data-marcar]:checked")];}
+        function atualizarSelecao(){
+          if(!data.permissoes.excluir)return;
+          const n=marcados().length,todos=get("todos");
+          get("excluir").disabled=n===0;
+          get("total").textContent=n===1?"1 registro selecionado":n+" registros selecionados";
+          if(todos){todos.checked=n===content.querySelectorAll("[data-marcar]").length;todos.indeterminate=n>0&&!todos.checked;}
+        }
+        content.oninput=e=>{
+          if(e.target.matches("[data-todos]"))content.querySelectorAll("[data-marcar]").forEach(c=>c.checked=e.target.checked);
+          if(e.target.matches("[data-todos],[data-marcar]"))atualizarSelecao();else draw();
+        };
+        if(data.permissoes.excluir)get("excluir").onclick=async()=>{
+          const escolhidos=new Set(marcados().map(c=>c.dataset.marcar));
+          const registros=data.registros.filter(r=>escolhidos.has(String(r.id))).map(({id,estado})=>({id,estado}));
+          if(!registros.length||!confirm("Excluir "+registros.length+" registro(s) do histórico de entregas?"))return;
+          content.inert=true;
+          try{await api(staff+"/registros/excluir",{registros});await render(view,registros.length+" registro(s) excluído(s).");}
+          catch(err){area.querySelector("[role=status]").textContent=err.message;}
+          finally{content.inert=false;}
+        };
+        draw();
         get("user").onchange=async e=>{if(!e.target.value)return;const id=e.target.value;const person=dialog("Ficha individual de EPI");try{await ficha(person.area,id,data.permissoes);}catch(err){note(person.area,err);}person.d.addEventListener("close",()=>render(view),{once:true});get("user").value="";};
         get("list").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(data.permissoes.excluirAssinatura&&k?.startsWith("excluir-"))excluirAssinatura(data.registros.find(r=>String(r.id)===k.slice(8)),()=>render(view,"Assinatura excluída. O comprovante está no histórico."));
           if(k?.startsWith("registro-"))registro(k.slice(9),staff,()=>render(view),data.permissoes);};
