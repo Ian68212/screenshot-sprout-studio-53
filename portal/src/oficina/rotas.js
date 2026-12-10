@@ -52,14 +52,7 @@ import {
   pdfOS,
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
-import {
-  listarClientes,
-  obterCliente,
-  gravarCliente,
-  arquivoCliente,
-  importarClientes,
-} from "./clientes.js";
-import { lerClientesXlsx } from "./planilha-clientes.js";
+import { enderecoParaOrdem, listarClientes, obterCliente, gravarCliente, arquivoCliente } from "./clientes.js";
 import {
   acessoExterno,
   novoAcesso,
@@ -323,36 +316,6 @@ export function rotasOficina(dir) {
   get("/clientes", ["cadastro-clientes"], (req) =>
     listarClientes(q, req.query, req.query.grupo === "revisao", true),
   );
-  r.post(
-    "/clientes/importar",
-    exigir("criarCliente"),
-    exigir("editarCliente"),
-    upload,
-    wrap(async (req, res) => {
-      const planilha = lerClientesXlsx(req.file?.buffer);
-      const digest = hash(req.file.buffer);
-      if (req.body.confirmar) {
-        if (req.body.confirmar !== digest) falhar(409, "O arquivo mudou. Gere uma nova prévia.");
-        return res.json(
-          await importarClientes(planilha, {
-            usuario: req.usuario,
-            ip: req.ip,
-          }),
-        );
-      }
-      res.json({
-        hash: digest,
-        validas: planilha.registros.length,
-        amostra: planilha.registros.slice(0, 8).map(({ dados }) => ({
-          sigla: dados.siglaRestaurante,
-          nome: dados.nome,
-          cidade: dados.cidade,
-          uf: dados.uf,
-        })),
-        pendencias: planilha.pendencias,
-      });
-    }),
-  );
   get("/clientes/:id", ["cadastro-clientes"], (req) => obterCliente(q, req.params.id));
   r.get(
     "/clientes/:id/arquivos/:arquivo",
@@ -492,7 +455,14 @@ export function rotasOficina(dir) {
         if (!f) falhar(404, "Foto indisponível.");
         return readFile(res, f);
       }
-      return enviarLaudo(req, res, await relatorioParaImpressao(q, os), dir);
+      const relatorio = await relatorioParaImpressao(q, os);
+      relatorio.identificacao = {
+        sigla: (os.dados.sigla || os.sigla || "").toUpperCase(),
+        endereco: await enderecoParaOrdem(q, os.dados),
+        romaneio: os.dados.romaneio,
+        modelo: os.dados.modelo,
+      };
+      return enviarLaudo(req, res, relatorio, dir);
     }),
   );
   r.post(

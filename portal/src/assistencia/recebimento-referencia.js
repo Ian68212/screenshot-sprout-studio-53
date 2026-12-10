@@ -38,7 +38,7 @@ export async function desenharRecebimento({
   const etapa = limpar(c.etapaEmissao).replace(/\s+/g, " ") || "Não informada";
   const status = etapa.length > 25 ? etapa.slice(0, 24) + "…" : etapa;
   await rotulosRecebimento(pdf, pagina, normal, negrito, quadros, fotos, email, whatsapp,
-    ordem && { status, compartilhado: d.compartilhado });
+    ordem && { status, compartilhado: d.compartilhado, identificacao: d.identificacao });
   const marca = logo.scaleToFit(x(343), 119 * sy);
   pagina.drawImage(logo, { x: x(214) - marca.width / 2, y: y(60) - marca.height / 2, ...marca });
 
@@ -83,7 +83,24 @@ export async function desenharRecebimento({
   campo("Protocolo", c.protocolo, 146, 288, 255, 30, { fonte: negrito, cor: branco });
   pagina.drawImage(qr, { x: x(446), y: y(334), width: x(83), height: 83 * sy });
   vinculo(439, 247, 694, 337, destino);
-  for (const [nome, valor, esquerda, topo, fim] of [
+  if (ordem && d.identificacao) {
+    const { sigla, endereco, modelo, romaneio } = d.identificacao;
+    const grupos = [
+      [29, 510, [["Empresa", c.empresa], ["CNPJ / CPF", c.documento], ["Sigla", sigla], ["Endereço", endereco]]],
+      [537, 1026, [["Nº de série", c.serie], ["Modelo", modelo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio]]],
+    ];
+    for (const [inicio, fim, campos] of grupos) {
+      pagina.drawRectangle({ x: x(inicio), y: y(522), width: x(fim - inicio), height: 127 * sy, color: branco });
+      for (const [i, [nome, valor]] of campos.entries()) {
+        const topo = 400 + i * 30;
+        const coluna = inicio + 148;
+        campo(nome, nome + ":", inicio + 12, topo + 3, 130, 17, { fonte: negrito });
+        campo(nome, valor, coluna, topo + 2, fim - coluna - 9, nome === "Endereço" ? 14 : 18,
+          { linhas: nome === "Endereço" ? 2 : 1 });
+        if (i < 3) linha(inicio + 10, topo + 25, fim - 10, topo + 25, rgb(.79, .84, .87), 1);
+      }
+    }
+  } else for (const [nome, valor, esquerda, topo, fim] of [
     ["Empresa", c.empresa, 176, 403, 493], ["CNPJ / CPF", c.documento, 177, 435, 493],
     ["Telefone / WhatsApp", c.telefone, 257, 466, 493], ["E-mail", c.email, 132, 496, 493],
     ["Nº de série", c.serie, 749, 404, 1009], ["Modelo", c.modelo, 749, 430, 1009],

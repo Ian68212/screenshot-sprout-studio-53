@@ -126,6 +126,7 @@ export async function pdfOS(db, p, dir, html = false) {
     numero,
     criado_em: p.atualizado,
     dados: {
+      identificacao: p.identificacao,
       cabecalho: {
         protocolo: numero,
         empresa: p.cliente,

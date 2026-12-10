@@ -63,9 +63,9 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
   const inicio = texto(ordem ? "3. CONDIÇÃO NA CHEGADA" : "3. DESCRIÇÃO DO CHAMADO", 102, 569, 20.5, 320, negrito, branco);
   if (!ordem) texto("(Conforme relato do cliente)", 110 + inicio, 569, 16.2, 564 - inicio, normal, branco);
   for (const [s,l,b,limite] of [
-    ["Empresa:",57,418,112], ["CNPJ / CPF:",57,449,113], ["Telefone / WhatsApp:",57,480,193], ["E-mail:",57,510,69],
+    ...(!ordem?.identificacao ? [["Empresa:",57,418,112], ["CNPJ / CPF:",57,449,113], ["Telefone / WhatsApp:",57,480,193], ["E-mail:",57,510,69],
     ["Nº de série:",594,418,147], ["Modelo:",594,443,147], [ordem ? "Plaqueta:" : "Data da compra:",594,467,147],
-    ["Garantia:",594,491,147], [ordem ? "Unidade:" : "Local de instalação:",594,517,148],
+    ["Garantia:",594,491,147], [ordem ? "Unidade:" : "Local de instalação:",594,517,148]] : []),
     ["Chegada:",781,569,82], [ordem ? "Atualizado:" : "Envio:",781,605,80],
     ...(ordem ? [["Etapa:",58,954,155], ["Plaqueta:",58,980,155], ["Unidade:",58,1006,155],
       ["Recebimento:",58,1032,155], ["Atualização:",58,1058,155]] :
