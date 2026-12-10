@@ -53,21 +53,49 @@
     d.addEventListener("close",()=>{if(alterado)atualizar?.();},{once:true});
     try{
       let [dados,{documentos}]=await Promise.all([request("/distribuicao/publicos"),request("")]);
-      const docs=documentos.filter(v=>geral||!["Entrega de EPI","Retirada de EPI","Fichas de EPI"].includes(v.categoria));
-      const inventario='<section class="epi-box" data-inventario><h3>Arquivos da pasta</h3><label>Pesquisar documento<input type="search"></label><div data-arquivos></div></section>';
-      area.innerHTML=(geral?"":inventario)+(geral?"":'<form class="epi-box" data-upload><h3>Anexar documento</h3><label>Arquivo (até 25 MB)<input name="arquivo" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt,.csv"></label><label>Nome do documento<input name="titulo" maxlength="200" required></label><button class="primary">Salvar na pasta</button><p role="status"></p></form>')+
+      const [ids,pastas,config]=geral?[[],[],[]]:await Promise.all([request("/distribuicao/pasta"),request("/pastas"),request("/pastas/config")]);
+      const membros=new Set(ids), docs=geral?documentos:documentos.filter(v=>membros.has(String(v.id)));
+      const rotulo=k=>config.find(p=>p.chave===k)?.rotulo||k;
+      const categorias=[...new Set(["Certificados e CAs","Fiscalização","Para assinatura","Em elaboração","Documentos assinados","Treinamentos","Fichas de EPI","PGR, PCMSO e laudos",...pastas.map(p=>p.nome),...documentos.map(v=>v.categoria)])].filter(k=>k&&!Number(config.find(p=>p.chave===k)?.oculto));
+      function naCategoria(v,k){
+        if(!k)return true;
+        if(k==="Certificados e CAs")return v.categoria===k||/^CA\s*\d/i.test(v.titulo);
+        if(k==="PGR, PCMSO e laudos")return [k,"PGR","PCMSO","Laudos"].includes(v.categoria);
+        if(k==="Fichas de EPI")return [k,"EPI","Entrega de EPI","Retirada de EPI"].includes(v.categoria);
+        if(k==="Para assinatura")return Number(v.pendentes)>0;
+        if(k==="Documentos assinados")return Number(v.assinados)>0;
+        return v.categoria===k;
+      }
+      const inventario='<nav class="epi-tools" aria-label="Documentos para colaboradores"><button data-aba="inventario">Arquivos da pasta</button>'+(dados.criar?'<button data-aba="upload">Adicionar documento</button>':'')+'<button data-aba="envio">Enviar ao Meu RH</button></nav><section class="epi-box" data-inventario><label>Pesquisar na pasta<input type="search" placeholder="Nome do documento ou categoria"></label><div data-arquivos></div></section>';
+      area.innerHTML=(geral?"":inventario)+(geral?"":'<form class="epi-box" data-upload><h3>Adicionar documento</h3><label>Origem<select data-origem><option value="biblioteca">Documentos armazenados</option><option value="local">Arquivo do computador</option></select></label><section data-biblioteca><label>Pasta<select data-pasta></select></label><label>Pesquisar documento<input type="search" data-busca placeholder="Digite parte do nome"></label><div data-resultados></div></section><fieldset data-local><legend>Arquivo do computador</legend><label>Arquivo (até 25 MB)<input name="arquivo" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt,.csv"></label><label>Nome do documento<input name="titulo" maxlength="200" required></label><button type="submit" class="primary">Salvar na pasta</button></fieldset><p role="status"></p></form>')+
         '<form class="epi-box" data-envio><h3>Enviar ao Meu RH</h3><label>Documento<select name="doc" required></select></label><div data-original></div><div class="epi-grid"><label>Enviar para<select name="tipo"><option value="pessoa">Um colaborador</option><option value="todos">Todos os colaboradores</option><option value="categoria">Categoria de colaboradores</option></select></label><label data-destino><span></span><select name="alvo"></select></label></div><details data-publico><summary></summary><ul></ul></details><div class="epi-tools"><button type="button" data-nova>Criar categoria por função</button><button type="button" data-editar>Editar categoria</button></div><button class="primary" type="submit">Solicitar assinatura no Meu RH</button><p role="status" aria-live="polite"></p></form>'+
         (geral&&presencial?'<div class="epi-tools"><button data-presencial>Assinatura presencial de documento</button></div>':'');
       const f=area.querySelector("[data-envio]"),{doc,tipo,alvo}=f.elements,envio=f.querySelector("[type=submit]"),msg=f.querySelector("[role=status]"),u=area.querySelector("[data-upload]");
       const invent=area.querySelector("[data-inventario]");
+      function abrir(aba){
+        if(geral)return;
+        for(const key of ["inventario","upload","envio"]){
+          area.querySelector("[data-"+key+"]").style.display=key===aba?"":"none";
+        }
+        area.querySelectorAll("[data-aba]").forEach(b=>{const ativo=b.dataset.aba===aba;b.classList.toggle("primary",ativo);b.setAttribute("aria-pressed",String(ativo));});
+      }
+      area.querySelectorAll("[data-aba]").forEach(b=>b.onclick=()=>abrir(b.dataset.aba));abrir("inventario");
+      function selecionar(id){doc.value=String(id);doc.onchange();abrir("envio");tipo.focus();}
+      function resultado(host,html){host.style.cssText="overflow:auto;max-height:48vh;overflow-wrap:anywhere";host.innerHTML=html;}
       function arquivos(){
         if(!invent)return;
         const termo=normal(invent.querySelector("input").value);
-        const visiveis=docs.filter(v=>normal(v.titulo).includes(termo));
-        invent.querySelector("[data-arquivos]").innerHTML=visiveis.map(v=>'<div class="epi-row"><span><strong>'+esc(v.titulo)+'</strong><small> · Pendentes '+Number(v.pendentes||0)+' · Assinadas '+Number(v.assinados||0)+'</small></span><button type="button" data-escolher="'+esc(v.id)+'">Usar este documento</button></div>').join("")||"<p>"+(docs.length?"Nenhum documento corresponde à pesquisa.":"A pasta ainda está vazia.")+"</p>";
+        const visiveis=docs.filter(v=>normal(v.titulo+" "+rotulo(v.categoria)).includes(termo));
+        resultado(invent.querySelector("[data-arquivos]"),visiveis.map(v=>'<article class="epi-row"><span><strong>'+esc(v.titulo)+'</strong><br><small>'+esc(rotulo(v.categoria))+' · Pendentes '+Number(v.pendentes||0)+' · Assinadas '+Number(v.assinados||0)+'</small></span><button type="button" data-escolher="'+esc(v.id)+'">Enviar ao Meu RH</button>'+(dados.excluir?'<button type="button" data-remover="'+esc(v.id)+'">Excluir da pasta</button>':'')+'</article>').join("")||"<p>"+(docs.length?"Nenhum documento corresponde à pesquisa.":"A pasta está vazia.")+"</p>");
       }
-      if(invent){invent.querySelector("input").oninput=arquivos;invent.onclick=ev=>{
-        const b=ev.target.closest("[data-escolher]");if(b){doc.value=b.dataset.escolher;doc.onchange();tipo.focus();}
+      if(invent){invent.querySelector("input").oninput=arquivos;invent.onclick=async ev=>{
+        const b=ev.target.closest("[data-escolher]");if(b)return selecionar(b.dataset.escolher);
+        const remover=ev.target.closest("[data-remover]");if(!remover)return;
+        const id=remover.dataset.remover,v=docs.find(x=>String(x.id)===id);
+        if(!v||!confirm("Excluir “"+v.titulo+"” desta pasta? O original e as assinaturas serão preservados."))return;
+        remover.disabled=true;
+        try{await request("/distribuicao/pasta/"+id+"/remover",{});membros.delete(id);docs.splice(docs.indexOf(v),1);alterado=true;lista();original();previa();renderBiblioteca();}
+        catch(e){alert(e.message);remover.disabled=false;}
       };}
       const lista=()=>{arquivos();doc.innerHTML=op("",docs.length?"Selecione um documento":"Nenhum documento na pasta")+docs.map(v=>op(v.id,v.titulo)).join("");};
       function original(){
@@ -101,14 +129,31 @@
           msg.textContent=titulo+" · "+r.enviados+" solicitação(ões) enviada(s) ao Meu RH. "+r.existentes+" já vinculada(s).";
         }catch(e){msg.textContent=e.message;}finally{previa();}
       };
+      let renderBiblioteca=()=>{};
       if(u){
         u.hidden=!dados.criar;
-        const cats=await request("/pastas");const catLabel=document.createElement("label");catLabel.textContent="Categoria do documento";const cat=document.createElement("select");cat.name="categoria";cat.required=true;cat.innerHTML=op(nomePasta,nomePasta)+cats.filter(x=>x.nome!==nomePasta).map(x=>op(x.nome,x.nome)).join("");catLabel.append(cat);u.insertBefore(catLabel,u.querySelector("button[type=submit]"));
+        const origem=u.querySelector("[data-origem]"),local=u.querySelector("[data-local]"),bib=u.querySelector("[data-biblioteca]"),pasta=bib.querySelector("select"),busca=bib.querySelector("input"),result=bib.querySelector("[data-resultados]");
+        pasta.innerHTML=op("","Todas as pastas")+categorias.map(k=>op(k,rotulo(k))).join("");
+        renderBiblioteca=()=>{
+          const registros=documentos.filter(v=>naCategoria(v,pasta.value)&&normal(v.titulo).includes(normal(busca.value.trim())));
+          resultado(result,registros.map(v=>'<article class="epi-row"><span><strong>'+esc(v.titulo)+'</strong><br><small>'+esc(rotulo(v.categoria))+'</small></span><button type="button" data-incluir="'+esc(v.id)+'">'+(membros.has(String(v.id))?"Usar documento":"Adicionar à pasta")+'</button></article>').join("")||"<p>Nenhum documento encontrado.</p>");
+        };
+        pasta.onchange=busca.oninput=renderBiblioteca;
+        origem.onchange=()=>{const computador=origem.value==="local";local.disabled=!computador;local.style.display=computador?"grid":"none";bib.style.display=computador?"none":"grid";u.querySelector("[role=status]").textContent="";};
+        origem.onchange();renderBiblioteca();
+        result.onclick=async ev=>{
+          const b=ev.target.closest("[data-incluir]");if(!b)return;
+          const id=b.dataset.incluir;if(membros.has(id))return selecionar(id);
+          b.disabled=true;
+          try{await request("/distribuicao/pasta/"+id+"/incluir",{});if(!membros.has(id)){membros.add(id);docs.unshift(documentos.find(v=>String(v.id)===id));}alterado=true;lista();renderBiblioteca();selecionar(id);msg.textContent="Documento adicionado à pasta. Escolha quem deve assinar.";}
+          catch(e){u.querySelector("[role=status]").textContent=e.message;b.disabled=false;}
+        };
         u.elements.arquivo.onchange=()=>{if(!u.elements.titulo.value.trim())u.elements.titulo.value=(u.elements.arquivo.files[0]?.name||"").replace(/\.[^.]+$/,"").slice(0,200);};
-        u.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter,m=u.querySelector("[role=status]"),body=new FormData(u);body.set("categoria",u.elements.categoria.value);b.disabled=true;
+        u.onsubmit=async ev=>{ev.preventDefault();if(origem.value!=="local")return;const b=ev.submitter,m=u.querySelector("[role=status]"),body=new FormData(u);body.set("categoria",nomePasta);b.disabled=true;
           try{if(body.get("arquivo").size>25*1024*1024)throw Error("Selecione um arquivo de até 25 MB.");
             const {id}=await request("/upload",body);alterado=true;
-            docs.unshift({id,titulo:body.get("titulo"),categoria:body.get("categoria"),corpo:JSON.stringify({tipo:"sst-anexo-v1"})});lista();doc.value=String(id);original();previa();u.reset();m.textContent="Documento anexado. Selecione quem deve assinar.";tipo.focus();
+            const novo={id,titulo:body.get("titulo"),categoria:nomePasta,corpo:JSON.stringify({tipo:"sst-anexo-v1"})};
+            documentos.unshift(novo);docs.unshift(novo);membros.add(String(id));lista();renderBiblioteca();u.reset();origem.onchange();selecionar(id);msg.textContent="Documento anexado. Selecione quem deve assinar.";
           }catch(e){m.textContent=e.message;}finally{b.disabled=false;}
         };
       }
