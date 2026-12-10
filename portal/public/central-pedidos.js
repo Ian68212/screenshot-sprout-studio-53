@@ -41,6 +41,7 @@
     ordem_servico_enviada: "Ordem de serviço confirmada no ERP",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
+    pedido_cancelado_na_coleta: "Pedido cancelado na coleta", baixa_coleta_desfeita: "Baixa da coleta desfeita",
     encaminhado_pcp: "Encaminhado ao PCP", op_vinculada: "Ordem de produção vinculada", tarefa_criada: "Tarefa criada", anexo_adicionado: "Anexo incluído", comentario: "Comentário", ocorrencia: "Ocorrência" };
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
   const show = value => escape(value ?? "—");
@@ -297,6 +298,9 @@
     }
     if (["destino_os_confirmado","destino_os_desvinculado","pedido_cadastrado_na_coleta","pedido_baixado_na_coleta"].includes(event.acao)) {
       return ["OS RX-" + String(data.os).padStart(6,"0"), data.sigla, data.plaqueta].filter(Boolean).join(" · ");
+    }
+    if (["pedido_cancelado_na_coleta","baixa_coleta_desfeita"].includes(event.acao)) {
+      return "OS RX-" + String(data.os).padStart(6,"0") + " · " + statusNames[data.status.de] + " → " + statusNames[data.status.para];
     }
     if (event.acao === "pedido_alterado") {
       const keys = { status:"Status", tipo:"Classificação", prazo:"Prazo", responsavel_id:"Responsável", arquivado:"Arquivado" };

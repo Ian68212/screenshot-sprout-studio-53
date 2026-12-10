@@ -1,3 +1,4 @@
+import { confirmarRetorno } from "./reabrir-etapa.js";
 import { api, acao, el, btn, campo, sel, bloco, modal, fecha } from "./ui.js";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 
@@ -37,12 +38,42 @@ export function coleta(root, o, g, atualizar) {
           : "Adquirente do atendimento · " + (o.dados.cliente || "A definir"),
       ),
     );
-  if (!(g.receber || g.executar) || (o.fase === "Entregue" && d)) return;
+  if (!(g.receber || g.executar)) return;
+  if (o.fase === "Entregue" && d) {
+    if (g.executar)
+      box.append(
+        btn("Reabrir coleta para editar destino", () =>
+          confirmarRetorno(o, "Concluída", "Aguardando coleta", atualizar),
+        ),
+      );
+    return;
+  }
   const temNota = o.documentos?.some(
     (v) => ["NF-e", "NFS-e"].includes(v.tipo) && v.estado !== "Cancelado",
   );
   if (temNota && d) return;
-  box.append(btn(d ? "Conferir destino e pedido" : "Definir destino da coleta", abrir, !d));
+  box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
+  if (d?.pedido)
+    box.append(
+      btn("Remover pedido vinculado", () => {
+        const m = modal("Remover pedido " + d.pedido.numero + " do destino");
+        const cancelar = campo(m, "Cancelar na Central se foi cadastrado nesta coleta", "checkbox");
+        m.append(
+          btn(
+            "Confirmar remoção do vínculo",
+            async () => {
+              await acao(o.id, "retirar-pedido-destino", {
+                versao: o.versao,
+                cancelarAnterior: cancelar.checked,
+              });
+              fecha();
+              await atualizar(o.id);
+            },
+            true,
+          ),
+        );
+      }),
+    );
 
   function abrir() {
     const m = modal("Destino da coleta e faturamento");
@@ -53,7 +84,7 @@ export function coleta(root, o, g, atualizar) {
       pedido = null,
       consultada = false,
       consulta = 0;
-    let busca, restaurantes, numero, conferir, situacao, emissao, baixar;
+    let busca, restaurantes, numero, conferir, situacao, emissao, baixar, cancelar;
     if (arcos) {
       busca = campo(dados, "Sigla do restaurante de destino", "text", d?.sigla || "");
       restaurantes = sel(dados, "Restaurante de destino", [["", "Selecione o restaurante"]]);
@@ -113,29 +144,71 @@ export function coleta(root, o, g, atualizar) {
       numero.inputMode = "numeric";
       situacao = el("p");
       situacao.setAttribute("role", "status");
-      conferir = btn("Consultar pedido na Central", async () => {
-        if (!unidade || !numero.value.trim())
-          throw Error("Selecione o restaurante e informe o número do pedido.");
-        invalidar();
-        const rodada = consulta;
-        const r = await api(
-          "/ordens/" +
-            o.id +
-            "/pedido-destino?" +
-            new URLSearchParams({ unidadeId: unidade.id, numero: numero.value.trim() }),
-        );
-        if (rodada !== consulta) return;
-        pedido = r.pedido;
+      const existentes = sel(dados, "Pedidos existentes na Central", [["", "Selecione um pedido"]]);
+      const opcoesPedido = new Map();
+      function selecionado(p) {
+        pedido = p;
         consultada = true;
-        situacao.textContent = pedido
-          ? "Pedido " + pedido.numero + " · " + (pedido.restaurante || "") + " · " + pedido.status
+        situacao.textContent = p
+          ? "Pedido " +
+            p.numero +
+            " · " +
+            (p.restaurante || "") +
+            (p.status === "concluido"
+              ? " · Concluído"
+              : " · Será concluído na Central ao confirmar.")
           : "Pedido não encontrado para este restaurante. Informe a data de emissão para cadastrá-lo na Central ao confirmar.";
-        emissao.parentElement.hidden = !!pedido;
-        baixar.parentElement.hidden = pedido?.status === "concluido";
+        emissao.parentElement.hidden = !!p;
+        baixar.parentElement.hidden = !!p;
+        if (cancelar) {
+          cancelar.parentElement.hidden = d.pedido.id === p?.id;
+          cancelar.checked = false;
+        }
+      }
+      async function consultar(termo) {
+        if (!unidade) throw Error("Selecione o restaurante de destino.");
+        const rodada = ++consulta;
+        const params = new URLSearchParams({ unidadeId: unidade.id });
+        if (termo) params.set("numero", termo);
+        const r = await api("/ordens/" + o.id + "/pedido-destino?" + params);
+        return rodada === consulta ? r : null;
+      }
+      async function listarPedidos() {
+        const r = await consultar();
+        if (!r) return;
+        opcoesPedido.clear();
+        for (const p of r.pedidos) opcoesPedido.set(String(p.id), p);
+        existentes.replaceChildren(
+          new Option(
+            r.pedidos.length ? "Selecione um pedido" : "Nenhum pedido ativo para este restaurante",
+            "",
+          ),
+          ...r.pedidos.map((p) => new Option(p.numero + " · " + (p.restaurante || ""), p.id)),
+        );
+      }
+      existentes.onchange = () => {
+        consulta++;
+        const p = opcoesPedido.get(existentes.value);
+        if (p) {
+          numero.value = p.numero;
+          selecionado(p);
+        } else invalidar();
+      };
+      conferir = btn("Consultar pedido na Central", async () => {
+        if (!numero.value.trim()) throw Error("Informe o número do pedido.");
+        invalidar();
+        const r = await consultar(numero.value.trim());
+        if (r) selecionado(r.pedido);
       });
-      dados.append(conferir, situacao);
+      dados.append(btn("Listar pedidos do restaurante", listarPedidos), conferir, situacao);
       emissao = campo(dados, "Data de emissão do pedido informado", "date");
-      baixar = campo(dados, "Dar baixa no pedido inteiro na Central", "checkbox");
+      baixar = campo(dados, "Concluir o novo pedido também na Central", "checkbox");
+      if (d?.pedido)
+        cancelar = campo(
+          dados,
+          "Cancelar o pedido anterior nº " + d.pedido.numero + " se cadastrado nesta coleta",
+          "checkbox",
+        );
       function invalidar() {
         consulta++;
         pedido = null;
@@ -144,6 +217,11 @@ export function coleta(root, o, g, atualizar) {
         emissao.parentElement.hidden = true;
         baixar.parentElement.hidden = true;
         baixar.checked = false;
+        existentes.value = "";
+        if (cancelar) {
+          cancelar.checked = false;
+          cancelar.parentElement.hidden = true;
+        }
       }
       numero.oninput = invalidar;
       let opcoes = [],
@@ -154,6 +232,7 @@ export function coleta(root, o, g, atualizar) {
         unidade = null;
         opcoes = [];
         restaurantes.replaceChildren(new Option("Selecione o restaurante", ""));
+        existentes.replaceChildren(new Option("Selecione um pedido", ""));
         invalidar();
         exibirAdquirente();
       }
@@ -172,6 +251,7 @@ export function coleta(root, o, g, atualizar) {
       }
       restaurantes.onchange = () => {
         unidade = opcoes.find((u) => u.id == restaurantes.value);
+        existentes.replaceChildren(new Option("Selecione um pedido", ""));
         invalidar();
         exibirAdquirente();
       };
@@ -205,7 +285,8 @@ export function coleta(root, o, g, atualizar) {
             pedidoId: pedido?.id,
             cadastrar: arcos && !pedido,
             emissao: emissao?.value,
-            baixar: baixar?.checked,
+            baixar: pedido ? pedido.status !== "concluido" : baixar?.checked,
+            cancelarAnterior: cancelar?.checked,
           });
           fecha();
           await atualizar(o.id);

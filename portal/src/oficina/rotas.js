@@ -22,6 +22,7 @@ import {
   abrir,
   ficha,
   transicao,
+  reabrirEtapa,
   item,
   foto,
   listarOrdens,
@@ -49,7 +50,7 @@ import {
   listarAcessos,
   ordemDoAcesso,
 } from "./rede.js";
-import { confirmarDestino, consultarPedidoDestino } from "./destino.js";
+import { confirmarDestino, consultarPedidoDestino, retirarPedidoDestino } from "./destino.js";
 import { tiposEquipamento, produtosEquipamento, produtoEquipamento } from "./catalogo.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
@@ -345,9 +346,11 @@ export function rotasOficina(dir) {
     ),
   );
   get("/recebimentos", ["ordem-servico"], (req) => painelRecebimentos(q, req.query));
-  get("/ordens/:id/pedido-destino", ["receber", "executar"], async (req) =>
-    consultarPedidoDestino(q, await obter(q, req.params.id), req.query),
-  );
+  get("/ordens/:id/pedido-destino", ["receber", "executar"], async (req) => {
+    if (req.query.numero == null && !(await pedidoPermissions(req.usuario)).visualizar)
+      falhar(403, "A consulta da lista exige acesso à Central de Pedidos.");
+    return consultarPedidoDestino(q, await obter(q, req.params.id), req.query);
+  });
   get("/rede/acessos", ["configurar"], () => listarAcessos(q));
   get("/equipamentos/tipos", ["receber", "estoque-local"], (req) =>
     tiposEquipamento(q, req.query.busca || ""),
@@ -561,7 +564,9 @@ export function rotasOficina(dir) {
       of["contas-receber"] ? titulos(q, os.id, "contas_receber") : [],
       of["contas-pagar"] ? titulos(q, os.id, "contas_pagar") : [],
       oficina
-        ? run("SELECT id,tipo,nome,criado_em FROM of_evento WHERE os=? ORDER BY id DESC LIMIT 200")
+        ? run(
+            "SELECT id,tipo,nome,criado_em,IF(tipo='reabrir-etapa',dados,NULL) AS retorno FROM of_evento WHERE os=? ORDER BY id DESC LIMIT 200",
+          )
         : [],
       oficina
         ? q(
@@ -610,16 +615,21 @@ export function rotasOficina(dir) {
     );
   }
   mut("ficha", ["receber"], ficha);
-  mut("destino", ["receber", "executar"], async (db, o, b, u) => {
-    const direitos = {};
-    if (b.cadastrar || b.baixar) {
-      const permissoes = await pedidoPermissions(u);
-      const acoes = await moduleActions(u, "central-pedidos");
-      direitos.criar = permissoes.visualizar && acoes.criar;
-      direitos.baixar = permissoes.status && acoes.editar;
-    }
-    return confirmarDestino(db, o, b, u, direitos);
-  });
+  const direitosDestino = async (u) => {
+    const permissoes = await pedidoPermissions(u);
+    const acoes = await moduleActions(u, "central-pedidos");
+    return {
+      criar: permissoes.visualizar && acoes.criar,
+      baixar: permissoes.status && acoes.editar,
+    };
+  };
+  mut("destino", ["receber", "executar"], async (db, o, b, u) =>
+    confirmarDestino(db, o, b, u, await direitosDestino(u)),
+  );
+  mut("retirar-pedido-destino", ["receber", "executar"], async (db, o, b, u) =>
+    retirarPedidoDestino(db, o, b, u, await direitosDestino(u)),
+  );
+  mut("reabrir-etapa", ["executar"], reabrirEtapa);
   mut("recebimento", ["receber"], async (db, o, b, u) => {
     if (o.fase !== "Rascunho") falhar(409, "Esta OS já foi recebida.");
     await ficha(db, o, b);

@@ -25,7 +25,9 @@ const grupos = {
   abertas: finais,
   execucao: "fase='Em execução'",
   aprovacao:
-    "(espera='Aguardando aprovação' OR fase IN ('Orçamento','Em orçamento','Aguardando aprovação'))",
+    "(" +
+    finais +
+    " AND (espera='Aguardando aprovação' OR fase IN ('Orçamento','Em orçamento','Aguardando aprovação')))",
   testes: "fase IN ('Em teste','Em testes','Testes')",
   atraso:
     "(" +
@@ -391,9 +393,45 @@ export async function ficha(db, os, b) {
   ]);
   return { campos: d, responsavel: b.responsavel || os.responsavel };
 }
-export async function transicao(db, os, b, u) {
+async function roteiroDaOficina(db) {
   const [c] = await db("SELECT fases FROM of_config WHERE id=1");
-  const roteiro = c ? JSON.parse(c.fases) : fases;
+  return c ? JSON.parse(c.fases) : fases;
+}
+export async function reabrirEtapa(db, os, b) {
+  if (Number(b.versao) !== os.versao)
+    falhar(409, "A OS foi atualizada. Reabra antes de alterar a etapa.");
+  const roteiro = await roteiroDaOficina(db);
+  const destino = roteiro.indexOf(b.fase);
+  if (destino < 1 || !os.entrada || destino >= roteiro.indexOf(os.fase))
+    falhar(422, "Selecione uma etapa anterior após o recebimento.");
+  const motivo = texto(b.motivo, 500);
+  if (!motivo) falhar(422, "Informe o motivo do retorno de etapa.");
+  const [nota] = await db(
+    "SELECT id FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e','Retorno') AND estado<>'Cancelado' AND (chave_oficial IS NOT NULL OR protocolo IS NOT NULL OR estado='Autorizado') LIMIT 1",
+    [os.id],
+  );
+  if (nota)
+    falhar(409, "Há um documento fiscal vinculado. Confira o faturamento antes de reabrir a OS.");
+  const dados = { ...os.dados };
+  delete dados.entrega;
+  delete dados.finalizacao;
+  delete dados.motivoSemNota;
+  if (b.fase === "Concluída") dados.faturamento = "Aguardando faturamento";
+  else delete dados.faturamento;
+  await db("UPDATE of_os SET fase=?,espera='',dados=? WHERE id=?", [
+    b.fase,
+    JSON.stringify(dados),
+    os.id,
+  ]);
+  return {
+    de: os.fase,
+    para: b.fase,
+    motivo,
+    ...(os.dados.entrega ? { entregaAnterior: os.dados.entrega } : {}),
+  };
+}
+export async function transicao(db, os, b, u) {
+  const roteiro = await roteiroDaOficina(db);
   if (!roteiro.includes(b.fase) || !espera.includes(b.espera || "")) falhar(422, "Etapa inválida.");
   if (b.fase !== os.fase && roteiro.indexOf(b.fase) !== roteiro.indexOf(os.fase) + 1)
     falhar(409, "Conclua a etapa atual antes de avançar.");
@@ -455,9 +493,10 @@ export async function transicao(db, os, b, u) {
     d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
     d.finalizacao = b.finalizacao;
   }
+  const esperaAtual = ["Concluída", "Entregue"].includes(b.fase) ? "" : b.espera || "";
   await db("UPDATE of_os SET fase=?,espera=?,entrada=?,dados=? WHERE id=?", [
     b.fase,
-    b.espera || "",
+    esperaAtual,
     original ? JSON.stringify(original) : null,
     JSON.stringify(d),
     os.id,
@@ -465,7 +504,7 @@ export async function transicao(db, os, b, u) {
   return {
     de: os.fase,
     para: b.fase,
-    espera: b.espera || "",
+    espera: esperaAtual,
     resultado: d.resultado || "",
     ...(b.fase === "Entregue" ? { finalizacao: d.finalizacao, motivo: d.motivoSemNota || "" } : {}),
   };

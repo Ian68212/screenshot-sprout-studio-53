@@ -140,16 +140,31 @@ with sync_playwright() as pw:
             elif endpoint == "/unidades":
                 result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
             elif endpoint == "/ordens/22/pedido-destino":
-                assert parse_qs(urlsplit(route.request.url).query) == {"unidadeId":["78"],"numero":["00648"]}
-                result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
+                params = parse_qs(urlsplit(route.request.url).query)
+                assert params["unidadeId"] == ["78"]
+                if "numero" in params:
+                    assert params["numero"] == ["00648"]
+                    result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
+                else:
+                    result = {"pedidos":[dict(id=92,numero="00649",restaurante="Restaurante XYZ",status="novo")]}
+            elif endpoint == "/ordens/22/reabrir-etapa":
+                d = route.request.post_data_json
+                assert os["fase"] == "Entregue" and d["fase"] == "Concluída"
+                assert d["motivo"] == "Corrigir pedido"
+                os.update(fase=d["fase"])
+                cadastro[0]["fase"] = d["fase"]
+                result = {"para":d["fase"]}
             elif endpoint == "/ordens/22/etapa":
                 d = route.request.post_data_json
                 if d["fase"] == "Concluída":
                     assert d["resultado"] == "Testada" and d["condicao"] == "Pronta"
                     assert "precoFinal" not in d
                 else:
-                    assert d["fase"] == "Entregue" and d["finalizacao"] == "com-nota"
-                    assert os["documentos"][0]["estado"] == "Autorizado"
+                    assert d["fase"] == "Entregue"
+                    if d["finalizacao"] == "com-nota":
+                        assert os["documentos"][0]["estado"] == "Autorizado"
+                    else:
+                        assert d["finalizacao"] == "sem-nota" and d["motivo"] == "Teste de reabertura"
                 os.update(fase=d["fase"])
                 cadastro[0]["fase"] = d["fase"]
                 result = {"para": d["fase"]}
@@ -159,8 +174,12 @@ with sync_playwright() as pw:
                 result = {"estado":"Autorizado"}
             elif endpoint == "/ordens/22/destino":
                 d = route.request.post_data_json
-                assert d["unidadeId"] == 78 and d["pedidoId"] == 91 and not d["cadastrar"] and not d["baixar"]
-                os["dados"]["destino"] = dict(sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",documento="12345678000195",pedido=dict(numero="00648"))
+                assert d["unidadeId"] == 78 and not d["cadastrar"] and d["baixar"]
+                if d["pedidoId"] == 92:
+                    assert d["cancelarAnterior"]
+                else:
+                    assert d["pedidoId"] == 91
+                os["dados"]["destino"] = dict(unidadeId=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",documento="12345678000195",pedido=dict(id=d["pedidoId"],numero=d["numero"],baixado=True))
                 result = {"destino":os["dados"]["destino"]}
             elif endpoint == "/recebimentos":
                 result = {"resumo":dict(hoje=0,andamento=0,coleta=0,entregues=0,todos=0),"ordens":[],"proxima":False}
@@ -358,6 +377,24 @@ with sync_playwright() as pw:
         expect(dialog).not_to_be_visible()
         expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
         expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
+        page.get_by_role("button",name="Finalizar entrega",exact=True).click()
+        dialog.get_by_label("Motivo da finalização sem nota").fill("Teste de reabertura")
+        dialog.get_by_role("button",name="Finalizar sem emitir nota").click()
+        expect(page.locator("#title")).to_contain_text("Entregue")
+        page.get_by_role("button",name=re.compile("7. Aguardando coleta")).click()
+        expect(page.locator(".tabs .active")).to_have_text("Notas e financeiro")
+        page.get_by_role("button",name="Voltar para Aguardando coleta",exact=True).click()
+        dialog.get_by_label("Motivo do retorno").fill("Corrigir pedido")
+        dialog.get_by_role("button",name="Confirmar retorno").click()
+        expect(page.locator(".steps .active")).to_have_text(re.compile("7. Aguardando coleta"))
+        page.get_by_role("button",name="Editar destino e pedido").click()
+        expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
+        dialog.get_by_role("button",name="Listar pedidos do restaurante").click()
+        dialog.get_by_role("combobox",name="Pedidos existentes na Central",exact=True).select_option("92")
+        expect(dialog).to_contain_text("Será concluído na Central ao confirmar.")
+        dialog.get_by_role("checkbox",name=re.compile("Cancelar o pedido anterior nº 00648")).check()
+        dialog.get_by_role("button",name="Confirmar destino e faturamento").click()
+        expect(page.get_by_text("Pedido do McDonald’s · 00649 · Baixado na Central")).to_be_visible()
         nf = dict(chave="8"*44, hash="9"*64, serie=1, numero=1, destinatario="Adquirente XYZ", documento="12345678000195", natureza="Venda teste", valor="10.00", itens=["Anel industrial"], estado="rascunho", protocolo=None)
         def emissor(route):
             endpoint = urlsplit(route.request.url).path.split("/producao")[-1]
