@@ -16,7 +16,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=entrada-rapida-2";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=condicao-chegada-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=notas-os-3";
 import { galeria } from "./fotos.js?v=entrada-rapida-2";

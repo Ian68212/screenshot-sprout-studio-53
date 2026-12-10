@@ -147,6 +147,8 @@ with sync_playwright() as pw:
                 assert dados["sigla"] == "XYZ" and dados["serieFabricante"] == "001-A"
                 assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
                 os["dados"].update(canal="rede",serieFabricante="001-A")
+                assert dados["tipo"] == "Cilindro de teste"
+                assert dados["estado"] == "Recebido com cabo partido"
                 assert dados["conferido"]
                 os.update(sigla="XYZ",unidade_id=78,fase="Recebida")
                 cadastro[0]["fase"]="Recebida"
@@ -245,6 +247,15 @@ with sync_playwright() as pw:
             sigla.fill("xyz")
             expect(sigla).to_have_value("XYZ")
             campos.get_by_label("Número de série do fabricante").fill("001-A")
+            campos.get_by_label("Tipo de equipamento",exact=True).fill("Cilindro de teste")
+            condicao=campos.get_by_label("Condição de chegada",exact=True)
+            descricao=campos.get_by_label("Descrição da condição de chegada",exact=True)
+            condicao.select_option(label="Equipamento usado com solicitação de reparo")
+            expect(descricao).to_be_hidden()
+            condicao.select_option(label="Descrever")
+            page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
+            expect(page.locator(".recepcao-rapida")).to_contain_text("Descreva a condição de chegada")
+            descricao.fill("Recebido com cabo partido")
             expect(campos).to_contain_text("Restaurante XYZ")
             expect(page.locator("#tools")).to_be_hidden()
             expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()

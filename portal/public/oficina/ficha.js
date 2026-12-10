@@ -102,6 +102,38 @@ export function mapear() {
     box,
   );
 }
+function condicaoDeChegada(painel, atual) {
+  const opcoes = [
+    "Equipamento usado com solicitação de reparo",
+    "Equipamento usado para avaliação técnica",
+    "Equipamento com avaria aparente",
+    "Equipamento novo para teste",
+    "Equipamento retornando após reparo",
+  ];
+  const personalizada = Boolean(atual) && !opcoes.includes(atual);
+  const escolha = sel(painel, "Condição de chegada", [
+    ["", "Selecione"], ...opcoes, ["descrever", "Descrever"],
+  ], personalizada ? "descrever" : atual);
+  const descricao = campo(painel, "Descrição da condição de chegada", "area", personalizada ? atual : "");
+  descricao.maxLength = 1200;
+  function atualizar() {
+    descricao.parentElement.hidden = escolha.value !== "descrever";
+    descricao.required = escolha.value === "descrever";
+  }
+  escolha.onchange = () => {
+    atualizar();
+    if (descricao.required) descricao.focus();
+  };
+  atualizar();
+  return () => {
+    if (escolha.value !== "descrever") return escolha.value;
+    if (!descricao.value.trim()) {
+      descricao.focus();
+      throw Error("Descreva a condição de chegada do equipamento.");
+    }
+    return descricao.value.trim();
+  };
+}
 export async function recebimento(root, o, g, abrir, rapido = false) {
   const ent = sec(root, rapido ? "Recebimento rápido" : "Recebimento");
   if (rapido) {
@@ -260,9 +292,11 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     };
     mostrarOrigem();
     if (usaRestaurante() && o.sigla) await buscar();
+    let lerCondicao = () => inputs.estado.value;
     const gravar = (confirmar = false) =>
       acao(o.id, confirmar ? "recebimento" : "ficha", {
         ...Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])),
+        estado: lerCondicao(),
         produtoId: produtoSelecionado(),
         clienteId,
         canal: canal.value,
@@ -304,7 +338,9 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     const mensagem = el("p");
     if (rapido) {
       const principais = el("div", null, "recepcao-principal");
-      principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida, inputs.serieFabricante.parentElement);
+      principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
+        inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
+      lerCondicao = condicaoDeChegada(principais, o.dados.estado || "");
       inputs.serieFabricante.autocomplete = "off";
       mensagem.setAttribute("role", "status");
       op.remove();
