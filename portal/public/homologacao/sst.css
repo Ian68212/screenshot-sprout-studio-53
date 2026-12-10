@@ -41,3 +41,5 @@ body.rp-android-attendance:has(#details:not([hidden]) .sst) .work .top {
 body.rp-android-attendance:has(#details:not([hidden]) .sst) .top :is(#menuToggle, #rp-mobile-bell) {
   color: #fff !important;
 }
+
+.sst-actions{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.sst-actions button:nth-child(5){background:linear-gradient(120deg,#174a78,#187db2);color:white}
