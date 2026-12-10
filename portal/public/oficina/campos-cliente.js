@@ -4,6 +4,7 @@ export const grupos = {
   contato: "Contato e endereço",
   fiscal: "Fiscal e comercial",
   pessoal: "Dados pessoais",
+  restaurante: "Restaurante",
   notas: "Observações e arquivos",
 };
 export const camposCliente = [
@@ -54,6 +55,11 @@ export const camposCliente = [
   ["cpfPai", "CPF pai", "CPF do pai", "pessoal"],
   ["nomeMae", "Nome mãe", "Nome da mãe", "pessoal"],
   ["cpfMae", "CPF mãe", "CPF da mãe", "pessoal"],
+  ["siglaRestaurante", null, "Sigla do restaurante", "restaurante"],
+  ["aberturaCia", null, "Data de abertura CIA OP", "restaurante"],
+  ["aberturaLoja", null, "Data de abertura da loja", "restaurante"],
+  ["tipoRestaurante", null, "Tipo de restaurante", "restaurante"],
+  ["areaVenda", null, "Área de venda", "restaurante"],
   ["observacoes", "Observações", "Observações", "notas"],
 ];
 export const controlados = ["idOrigem", "papel", "situacao"];

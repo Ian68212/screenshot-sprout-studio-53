@@ -1,5 +1,5 @@
 import { api, el, raiz } from "./ui.js";
-import { grupos, camposCliente, controlados, limite } from "./campos-cliente.js?v=1";
+import { grupos, camposCliente, controlados, limite } from "./campos-cliente.js?v=2";
 const $ = (id) => document.getElementById(id);
 let direitos = {},
   pagina = 1,
@@ -65,11 +65,15 @@ async function listar(p = 1) {
         ident = el("div", null, "nome-lista"),
         texto = el("div");
       texto.append(el("strong", c.nome));
-      if (c.fantasia || c.codigo)
+      if ((c.fantasia && c.fantasia !== c.nome) || c.codigo || c.siglaRestaurante)
         texto.append(
           el(
             "small",
-            [c.fantasia !== c.nome && c.fantasia, c.codigo && "Cód. " + c.codigo]
+            [
+              c.fantasia !== c.nome && c.fantasia,
+              c.siglaRestaurante && "Sigla " + c.siglaRestaurante,
+              c.codigo && c.codigo !== c.siglaRestaurante && "Cód. " + c.codigo,
+            ]
               .filter(Boolean)
               .join(" · "),
           ),
@@ -146,6 +150,12 @@ function entrada(chave, nome, dado, editar) {
     }
   }
   f.value = dado || (chave === "pessoa" ? "Pessoa Jurídica" : "");
+  if (chave === "siglaRestaurante") {
+    f.autocapitalize = "characters";
+    f.onchange = () => {
+      f.value = f.value.toUpperCase();
+    };
+  }
   f.required = chave === "nome";
   f.disabled = !editar || controlados.includes(chave);
   l.append(rotulo, f);
@@ -398,11 +408,104 @@ $("editor").onclose = redefinirPrevia;
 $("editor").oncancel = (e) => {
   if (ocupado) e.preventDefault();
 };
+const modalImportacao = $("importacao"),
+  entradaPlanilha = $("planilha"),
+  botaoImportacao = $("confirmar-importacao"),
+  statusImportacao = $("status-importacao");
+let previaImportacao = "",
+  importando = false;
+
+function redefinirImportacao() {
+  previaImportacao = "";
+  statusImportacao.textContent = "";
+  botaoImportacao.textContent = "Gerar prévia";
+  botaoImportacao.hidden = true;
+  $("amostra-importacao").hidden = true;
+  $("pendencias-importacao").hidden = true;
+}
+function mostrarPendencias(pendencias) {
+  $("pendencias-importacao").hidden = !pendencias.length;
+  $("total-pendencias").textContent = pendencias.length + " linhas com pendências";
+  $("linhas-pendentes").replaceChildren(
+    ...pendencias.map(({ linha, motivo }) => el("li", "Linha " + linha + " · " + motivo)),
+  );
+}
+$("importar").onclick = () => {
+  $("form-importacao").reset();
+  redefinirImportacao();
+  modalImportacao.showModal();
+};
+$("fechar-importacao").onclick = () => modalImportacao.close();
+modalImportacao.oncancel = (e) => {
+  if (importando) e.preventDefault();
+};
+entradaPlanilha.onchange = () => {
+  redefinirImportacao();
+  botaoImportacao.hidden = !entradaPlanilha.files.length;
+};
+$("form-importacao").onsubmit = async (e) => {
+  e.preventDefault();
+  if (importando || !entradaPlanilha.files.length) return;
+  const arquivo = entradaPlanilha.files[0];
+  if (!/\.xlsx$/i.test(arquivo.name) || !arquivo.size || arquivo.size > 8 * 1024 * 1024) {
+    statusImportacao.textContent = "Escolha um arquivo .xlsx de até 8 MB.";
+    return;
+  }
+  importando = true;
+  entradaPlanilha.disabled = botaoImportacao.disabled = $("fechar-importacao").disabled = true;
+  statusImportacao.textContent = previaImportacao ? "Gravando clientes…" : "Conferindo a planilha…";
+  try {
+    const form = new FormData();
+    form.append("arquivo", arquivo);
+    if (previaImportacao) form.append("confirmar", previaImportacao);
+    const resposta = await api("/clientes/importar", form);
+    mostrarPendencias(resposta.pendencias);
+    if (previaImportacao) {
+      previaImportacao = "";
+      botaoImportacao.hidden = true;
+      entradaPlanilha.value = "";
+      $("amostra-importacao").hidden = true;
+      statusImportacao.textContent =
+        resposta.inseridos +
+        " novos · " +
+        resposta.atualizados +
+        " atualizados · " +
+        resposta.iguais +
+        " já conferidos.";
+      clearTimeout(timer);
+      $("busca").value = "";
+      $("grupo").value = "clientes";
+      await listar();
+    } else {
+      statusImportacao.textContent = resposta.validas + " cadastros identificados na planilha.";
+      const amostra = $("amostra-importacao");
+      amostra.replaceChildren(
+        ...resposta.amostra.map(({ sigla, nome, cidade, uf }) =>
+          el(
+            "li",
+            [sigla, nome, [cidade, uf].filter(Boolean).join(" / ")].filter(Boolean).join(" · "),
+          ),
+        ),
+      );
+      amostra.hidden = !resposta.amostra.length;
+      if (resposta.validas) {
+        previaImportacao = resposta.hash;
+        botaoImportacao.textContent = "Confirmar importação";
+      } else botaoImportacao.hidden = true;
+    }
+  } catch (erro) {
+    statusImportacao.textContent = erro.message;
+  } finally {
+    importando = false;
+    entradaPlanilha.disabled = botaoImportacao.disabled = $("fechar-importacao").disabled = false;
+  }
+};
 try {
   direitos = (await api("/acesso")).acoes;
   if (!direitos["cadastro-clientes"])
     throw Error("Seu perfil precisa de acesso ao Cadastro de clientes.");
   $("novo").hidden = !direitos.criarCliente;
+  $("importar").hidden = !direitos.criarCliente || !direitos.editarCliente;
   await listar();
 } catch (e) {
   $("status").textContent = e.message;

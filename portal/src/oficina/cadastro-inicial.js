@@ -5,6 +5,8 @@ import { transaction } from "../db.js";
 import { diretoriosDeHistorico } from "../erp-backup.js";
 import { hash, prepararOficina } from "./base.js";
 import { lerPlanilha, mapear, importar } from "./unidades.js";
+import { importarClientes } from "./clientes.js";
+import { lerClientesXlsx } from "./planilha-clientes.js";
 
 // O conteúdo da planilha fica somente na pasta privada da hospedagem.
 const arquivo = "Cadastro-McDonalds.xlsx";
@@ -28,7 +30,7 @@ export async function importarBasePrivada() {
       await fd.close();
     }
     if (hash(bytes) !== esperado) throw Error("O arquivo inicial foi alterado");
-    return transaction(async (db) => {
+    const unidades = await transaction(async (db) => {
       const novo = await db("INSERT IGNORE INTO of_importacao(origem,hash) VALUES(?,?)", [
         arquivo,
         esperado,
@@ -51,6 +53,19 @@ export async function importarBasePrivada() {
       ]);
       return resumo;
     });
+    const clientes = await importarClientes(lerClientesXlsx(bytes), {
+      origem: "clientes:" + arquivo,
+      digest: esperado,
+    });
+    return {
+      ...unidades,
+      clientes: {
+        ...clientes,
+        pendencias: Array.isArray(clientes.pendencias)
+          ? clientes.pendencias.length
+          : clientes.pendencias,
+      },
+    };
   }
   return null;
 }

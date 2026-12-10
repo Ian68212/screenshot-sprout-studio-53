@@ -13,6 +13,7 @@ import { sections } from "../src/erp-backup.js";
 import { ensureHistory, saveBackup } from "../src/erp-historico-db.js";
 import { baseLocal } from "../src/erp-local.js";
 import { workbook } from "../src/planilha.js";
+import { lerClientesXlsx } from "../src/oficina/planilha-clientes.js";
 import { lerPlanilha, mapear, importar } from "../src/oficina/unidades.js";
 import { alterar, obter, prepararOficina, decimal } from "../src/oficina/base.js";
 import {
@@ -62,6 +63,7 @@ import {
   obterCliente,
   gravarCliente,
   arquivoCliente,
+  importarClientes,
 } from "../src/oficina/clientes.js";
 import {
   confirmarDestino,
@@ -97,6 +99,25 @@ test("prévia XLSX respeita zeros, conflitos, repetições e unidades ambíguas"
   assert.deepEqual(a.ambiguas, ["01"]);
   assert.equal(a.pendencias.length, 2);
   assert.equal(a.registros[0].cnpj, "00000000000191");
+});
+test("planilha de clientes preserva campos dos restaurantes e identifica CNPJs divergentes", () => {
+  const planilha = lerClientesXlsx(workbook([
+    ["CNPJ", "SIGLA", "NOME DO RESTAURANTE", "ENDEREÇO", "CEP", "DT ABERTURA CIA OP", "CNPJ", "INSCRIÇÃO ESTADUAL", "TIPO RESTAURANTE", "AREA DE VENDA"],
+    ["191", "r01", "Restaurante 1", "AVENIDA, 12", "4074031", "43831", "00000000000191", "001-23", "Drive-Thru", "Área 1"],
+    ["191", "r02", "Restaurante 2", "", "", "", "12345678000195", "", "", ""],
+  ]));
+  assert.equal(planilha.registros.length, 1);
+  const { dados } = planilha.registros[0];
+  assert.equal(dados.siglaRestaurante, "R01");
+  assert.equal(dados.documento, "00000000000191");
+  assert.equal(dados.cep, "04074031");
+  assert.equal(dados.aberturaCia, "01/01/2020");
+  assert.equal(dados.endereco, "AVENIDA");
+  assert.equal(dados.numero, "12");
+  assert.equal(dados.ie, "001-23");
+  assert.equal(dados.tipoRestaurante, "Drive-Thru");
+  assert.equal(dados.areaVenda, "Área 1");
+  assert.equal(planilha.pendencias[0].linha, 3);
 });
 test("parcelas preservam os centavos", () => {
   assert.deepEqual(
@@ -902,6 +923,24 @@ test(
         await assert.rejects(obterCliente(q, nova.id, true), /indisponível/);
       },
     );
+    await t.test("importar restaurantes cruza CNPJ, preserva a ficha e permite buscar pela sigla", async () => {
+      const planilha = lerClientesXlsx(workbook([
+        ["SIGLA", "NOME DO RESTAURANTE", "CNPJ", "CIDADE", "ESTADO"],
+        ["r102", "Nome no Excel", "12345678000195", "Jundiaí", "SP"],
+        ["r103", "Restaurante de teste", "00000000000191", "São Paulo", "SP"],
+      ]));
+      const importarFicha = () => importarClientes(planilha, { usuario: u, ip: "127.0.0.1" });
+      const primeira = await importarFicha();
+      assert.deepEqual(primeira, { inseridos: 1, atualizados: 1, iguais: 0, pendencias: [] });
+      const [match] = (await listarClientes(q, { busca: "r102" })).registros;
+      const ficha = await obterCliente(q, match.id);
+      assert.equal(ficha.codigo, "L001");
+      assert.equal(ficha.siglaRestaurante, "R102");
+      assert.equal(ficha.cidade, "Jundiaí");
+      assert.equal(ficha.nome, "Nome corrigido");
+      assert.ok(ficha.adicionais.some(({ valor }) => valor === "Nome no Excel"));
+      assert.deepEqual(await importarFicha(), { inseridos: 0, atualizados: 0, iguais: 2, pendencias: [] });
+    });
     await t.test(
       "rede acompanha apenas chegadas confirmadas e preserva o escopo de cada unidade",
       async () => {

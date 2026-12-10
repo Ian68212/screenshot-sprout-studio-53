@@ -36,8 +36,9 @@ export function lerPlanilha(bytes) {
             .join(""),
         )
       : [];
+  const linhas = [];
   const rows = elements(plan, "row")
-    .map((row) => {
+    .map((row, i) => {
       const cells = [];
       for (const c of elements(row, "c")) {
         const ref = /^[A-Z]+/.exec(c.getAttribute("r"))?.[0];
@@ -56,12 +57,14 @@ export function lerPlanilha(bytes) {
               : v,
         );
       }
+      if (cells.some(Boolean)) linhas.push(Number(row.getAttribute("r")) || i + 1);
       return cells;
     })
     .filter((r) => r.some(Boolean));
   if (rows.length < 2 || rows.length > 8001)
     falhar(422, "Confira a primeira aba e o limite de 8.000 linhas.");
-  return { colunas: rows.shift(), rows };
+  linhas.shift();
+  return { colunas: rows.shift(), rows, linhas };
 }
 export function mapear({ colunas, rows }, mapa = {}) {
   const nomes = colunas.map((s) => norm(s).toUpperCase()),

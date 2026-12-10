@@ -459,3 +459,32 @@ dd {
     font-size: 13px;
   }
 }
+
+.cabecalho-acoes {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #193344;
+}
+#importacao {
+  width: min(620px, 94vw);
+}
+#form-importacao {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+.corpo-importacao {
+  padding: 18px 20px;
+  display: grid;
+  gap: 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.corpo-importacao ul,
+.corpo-importacao ol {
+  padding-left: 24px;
+  margin: 0;
+}

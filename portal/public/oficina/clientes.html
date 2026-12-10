@@ -4,14 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Cadastro de clientes · Rodrinox Pro</title>
-    <link rel="stylesheet" href="clientes.css?v=ficha-2" />
-    <script type="module" src="clientes.js?v=ficha-2"></script>
+    <link rel="stylesheet" href="clientes.css?v=importar-clientes-1" />
+    <script type="module" src="clientes.js?v=importar-clientes-1"></script>
   </head>
   <body>
     <main>
       <header class="cabecalho">
         <h1>Cadastro de clientes</h1>
-        <button id="novo" class="principal" hidden>Novo cliente</button>
+        <div class="cabecalho-acoes">
+          <button id="importar" type="button" hidden>Importar Excel</button>
+          <button id="novo" type="button" class="principal" hidden>Novo cliente</button>
+        </div>
       </header>
       <div class="diretorio">
         <form id="filtros" role="search">
@@ -19,7 +22,7 @@
             >Buscar cliente<input
               type="search"
               id="busca"
-              placeholder="Nome, fantasia, CPF, CNPJ ou código"
+              placeholder="Sigla, nome, CPF, CNPJ ou código"
               autocomplete="off"
           /></label>
           <label for="grupo"
@@ -38,6 +41,26 @@
         </nav>
       </div>
     </main>
+    <dialog id="importacao" aria-labelledby="titulo-importacao">
+      <form id="form-importacao">
+        <div class="corpo-importacao">
+          <h2 id="titulo-importacao">Importar clientes do Excel</h2>
+          <label for="planilha">Planilha de restaurantes (.xlsx)</label>
+          <input id="planilha" type="file" accept=".xlsx" required />
+          <p>Use a primeira aba com as colunas CNPJ, Sigla e Nome do restaurante.</p>
+          <p id="status-importacao" role="status"></p>
+          <ul id="amostra-importacao" hidden></ul>
+          <details id="pendencias-importacao" hidden>
+            <summary id="total-pendencias"></summary>
+            <ol id="linhas-pendentes"></ol>
+          </details>
+        </div>
+        <footer>
+          <button id="fechar-importacao" type="button">Fechar</button>
+          <button id="confirmar-importacao" class="principal">Gerar prévia</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog id="editor" aria-labelledby="titulo">
       <form id="formulario">
         <header class="ficha-topo">

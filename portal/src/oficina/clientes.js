@@ -3,13 +3,16 @@ import { fileTypeFromBuffer } from "file-type";
 import { prepararComplementosContato } from "../bling-contact-extra.js";
 import { camposCliente, controlados, limite } from "../../public/oficina/campos-cliente.js";
 import { baseLocal } from "../erp-local.js";
-import { auditar } from "../db.js";
+import { auditar, transaction } from "../db.js";
 import { normalizeCpf, normalizeCnpj } from "../bling-catalog.js";
 import { chave, falhar, natural, texto } from "./base.js";
 
 // Os valores continuam nas posições do CSV importado, inclusive os campos que a oficina não edita.
 const campos = Object.fromEntries(camposCliente.map(([k, coluna]) => [k, coluna]));
 const editaveis = Object.keys(campos).filter((k) => !controlados.includes(k));
+const camposRestaurante = new Set(
+  camposCliente.filter(([, , , grupo]) => grupo === "restaurante").map(([k]) => k),
+);
 export const codigoDocumento = (v) =>
   String(v ?? "")
     .replace(/[.\s/-]/g, "")
@@ -31,7 +34,7 @@ async function esquema() {
 const ler = (cells, pos) =>
   Object.fromEntries(Object.entries(pos).map(([k, i]) => [k, String(cells[i] ?? "").trim()]));
 const valorSql = (i) =>
-  i < 0 ? "''" : "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$[" + i + "]')),'')";
+  i < 0 ? "''" : "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(rp_erp_registro.dados,'$[" + i + "]')),'')";
 const docSql = (pos) =>
   "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(" +
   valorSql(pos.documento) +
@@ -45,6 +48,7 @@ const compacto = (c) => ({
   codigo: c.codigo,
 });
 export async function listarClientes(db, filtros, revisao = false, fichaCompleta = false) {
+  await prepararComplementosContato();
   const { pos } = await esquema(),
     pagina = natural(filtros.pagina || 1);
   if (pagina > 100000) falhar(422, "Página inválida.");
@@ -58,13 +62,17 @@ export async function listarClientes(db, filtros, revisao = false, fichaCompleta
       : papel +
         " COLLATE utf8mb4_unicode_ci REGEXP '(^|[,;/|])[[:space:]]*cliente[[:space:]]*($|[,;/|])'",
   ];
+  const siglaSql = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(f.dados,'$.siglaRestaurante')),'')";
+  const contatos =
+    "rp_erp_registro LEFT JOIN rp_contato_ficha f ON f.contato=CONCAT('L',LOWER(CONV(rp_erp_registro.id,10,36)))";
   const args = [];
   if (termo) {
     const padrao = "%" + termo.replace(/[!_%]/g, (c) => "!" + c) + "%";
     const op = ["nome", "fantasia", "codigo"].map(
       (k) => valorSql(pos[k]) + " COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'",
     );
-    args.push(padrao, padrao, padrao);
+    op.push(siglaSql + " COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'");
+    args.push(padrao, padrao, padrao, padrao);
     const doc = codigoDocumento(termo);
     if (doc && /\d/.test(doc)) {
       op.push("LOCATE(?," + docSql(pos) + ")>0");
@@ -73,7 +81,11 @@ export async function listarClientes(db, filtros, revisao = false, fichaCompleta
     condicoes.push("(" + op.join(" OR ") + ")");
   }
   const rows = await db(
-    "SELECT id,dados FROM rp_erp_registro WHERE " +
+    "SELECT id,rp_erp_registro.dados," +
+      siglaSql +
+      " siglaRestaurante FROM " +
+      contatos +
+      " WHERE " +
       condicoes.join(" AND ") +
       " ORDER BY " +
       valorSql(pos.nome) +
@@ -85,6 +97,7 @@ export async function listarClientes(db, filtros, revisao = false, fichaCompleta
     const c = ler(JSON.parse(r.dados), pos);
     return {
       ...compacto({ id: r.id, ...c }),
+      siglaRestaurante: r.siglaRestaurante,
       ...(fichaCompleta
         ? {
             ie: c.ie,
@@ -100,7 +113,7 @@ export async function listarClientes(db, filtros, revisao = false, fichaCompleta
     ? Number(
         (
           await db(
-            "SELECT COUNT(*) total FROM rp_erp_registro WHERE " + condicoes.join(" AND "),
+            "SELECT COUNT(*) total FROM " + contatos + " WHERE " + condicoes.join(" AND "),
             args,
           )
         )[0].total,
@@ -157,6 +170,14 @@ export async function obterCliente(db, id, paraOs = false) {
   const adicionais = cols.flatMap((nome, i) =>
     Object.values(pos).includes(i) ? [] : [{ nome, valor: String(r.cells[i] ?? "") }],
   );
+  for (const [k, valor] of Object.entries(extra._dadosPlanilhaRestaurante || {})) {
+    const campo = camposCliente.find(([chave]) => chave === k);
+    if (campo && valor && valor !== (r.c[k] || extra[k]))
+      adicionais.push({
+        nome: campo[2] + " (planilha de restaurantes)",
+        valor,
+      });
+  }
   const valores = { ...r.c };
   for (const [k, , nome] of camposCliente) {
     if (pos[k] < 0 && Object.hasOwn(extra, k)) valores[k] = extra[k];
@@ -214,7 +235,8 @@ export async function gravarCliente(db, id, b, usuario, ip, excluir = false, fot
           ? cells[pos[k]] || ""
           : (pos[k] >= 0 ? cells[pos[k]] : "") || extra[k] || "";
       if (b[k] === atual && (atual || !antigo)) continue;
-      const valor = texto(b[k], limite(k));
+      const entrada = texto(b[k], limite(k));
+      const valor = k === "siglaRestaurante" ? entrada.toUpperCase() : entrada;
       if (pos[k] >= 0) cells[pos[k]] = valor;
       if (pos[k] < 0) {
         extra[k] = valor;
@@ -313,4 +335,119 @@ export async function gravarCliente(db, id, b, usuario, ip, excluir = false, fot
     db,
   );
   return { id };
+}
+
+export async function importarClientes(planilha, { usuario, ip, origem, digest }) {
+  const { pos, tamanho } = await esquema();
+  if (pos.pessoa < 0) falhar(409, "A base local precisa ter a coluna Tipo pessoa.");
+  await prepararComplementosContato();
+  return transaction(async (db) => {
+    await db("SELECT id FROM rp_erp_base WHERE id=1 FOR UPDATE");
+    if (origem) {
+      const [anterior] = await db("SELECT resumo FROM of_importacao WHERE origem=?", [origem]);
+      if (anterior) return { ...JSON.parse(anterior.resumo), jaImportado: true };
+    }
+    const { registros } = planilha;
+    const resultado = {
+      inseridos: 0,
+      atualizados: 0,
+      iguais: 0,
+      pendencias: [...planilha.pendencias],
+    };
+    if (registros.length) {
+      const documentos = registros.map(({ dados }) => dados.documento);
+      const encontrados = await db(
+        "SELECT id,dados FROM rp_erp_registro WHERE modulo='contatos' AND " +
+          docSql(pos) +
+          " IN (" +
+          documentos.map(() => "?").join(",") +
+          ") FOR UPDATE",
+        documentos,
+      );
+      const porDocumento = new Map();
+      for (const r of encontrados) {
+        const cells = JSON.parse(r.dados);
+        const c = ler(cells, pos),
+          chaveDoc = codigoDocumento(c.documento);
+        const contatos = porDocumento.get(chaveDoc) || [];
+        contatos.push({ ...r, cells, c });
+        porDocumento.set(chaveDoc, contatos);
+      }
+      for (const { linha, dados } of registros) {
+        const correspondencias = porDocumento.get(dados.documento) || [];
+        const ativos = correspondencias.filter(({ c }) => ativo(c));
+        if (ativos.length > 1 || (!ativos.length && correspondencias.length)) {
+          resultado.pendencias.push({
+            linha,
+            motivo: ativos.length
+              ? "CNPJ associado a vários cadastros ativos."
+              : "CNPJ inativo ou excluído no cadastro.",
+          });
+          continue;
+        }
+        const atual = ativos[0];
+        const cells = atual?.cells || Array(tamanho).fill("");
+        const extra = atual ? await lerExtra(db, chaveLocal(atual.id)) : {};
+        const jsonExtraAnterior = JSON.stringify(extra);
+        const papel = papeis(cells[pos.papel]);
+        if (!cliente(cells[pos.papel])) cells[pos.papel] = [...papel, "Cliente"].join(", ");
+        if (!atual) {
+          cells[pos.pessoa] = "Pessoa Jurídica";
+          cells[pos.situacao] = "Ativo";
+        }
+        const camposImportados = {
+          ...dados,
+          fantasia: dados.nome,
+          codigo: dados.siglaRestaurante,
+        };
+        for (const [k, valor] of Object.entries(camposImportados)) {
+          if (!valor) continue;
+          if (pos[k] >= 0) {
+            if (!String(cells[pos[k]] ?? "").trim()) cells[pos[k]] = valor;
+          } else if (!extra[k] || camposRestaurante.has(k)) {
+            extra[k] = valor;
+          }
+        }
+        // Os dados da planilha permanecem consultáveis quando a ficha já tem outro valor.
+        extra._dadosPlanilhaRestaurante = {
+          ...extra._dadosPlanilhaRestaurante,
+        };
+        for (const [k, valor] of Object.entries(dados)) {
+          if (valor && valor !== (pos[k] >= 0 ? cells[pos[k]] : extra[k]))
+            extra._dadosPlanilhaRestaurante[k] = valor;
+          else if (valor) delete extra._dadosPlanilhaRestaurante[k];
+        }
+        if (!Object.keys(extra._dadosPlanilhaRestaurante).length)
+          delete extra._dadosPlanilhaRestaurante;
+        const json = JSON.stringify(cells),
+          jsonExtra = JSON.stringify(extra);
+        let id = atual?.id;
+        if (!atual) {
+          id = (await db("INSERT INTO rp_erp_registro(modulo,dados) VALUES('contatos',?)", [json]))
+            .insertId;
+          resultado.inseridos++;
+        } else if (json !== atual.dados || jsonExtra !== jsonExtraAnterior) {
+          await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [json, id]);
+          resultado.atualizados++;
+        } else {
+          resultado.iguais++;
+        }
+        if (jsonExtra !== jsonExtraAnterior)
+          await db(
+            "INSERT INTO rp_contato_ficha(contato,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",
+            [chaveLocal(id), jsonExtra],
+          );
+      }
+    }
+    const resumo = { ...resultado, pendencias: resultado.pendencias.length };
+    if (origem)
+      await db("INSERT INTO of_importacao(origem,hash,resumo) VALUES(?,?,?)", [
+        origem,
+        digest,
+        JSON.stringify(resumo),
+      ]);
+    if (usuario)
+      await auditar(usuario.id, "cadastro_clientes_importar", JSON.stringify(resumo), ip, db);
+    return resultado;
+  });
 }
