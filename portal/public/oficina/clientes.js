@@ -1,107 +1,316 @@
-import { api, el } from "./ui.js";
+import { api, el, raiz } from "./ui.js";
+import { grupos, camposCliente, controlados, limite } from "./campos-cliente.js?v=1";
 const $ = (id) => document.getElementById(id);
-const campos = [
-  ["nome", "Nome / razão social"],
-  ["fantasia", "Nome fantasia"],
-  ["pessoa", "Tipo de pessoa"],
-  ["documento", "CPF / CNPJ"],
-  ["email", "E-mail"],
-  ["telefone", "Telefone"],
-  ["celular", "Celular"],
-  ["cep", "CEP"],
-  ["endereco", "Endereço"],
-  ["numero", "Número"],
-  ["complemento", "Complemento"],
-  ["bairro", "Bairro"],
-  ["cidade", "Cidade"],
-  ["uf", "UF"],
-];
 let direitos = {},
   pagina = 1,
   sequencia = 0,
-  selecionado = null,
-  op,
-  ocupado = false;
+  abertura = 0,
+  timer,
+  selecionado,
+  operacao;
+let ocupado = false,
+  foto = null,
+  removerFoto = false,
+  previa = "",
+  salvo = {};
+const iniciais = (nome) =>
+  (nome || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((v) => v[0])
+    .join("")
+    .toUpperCase() || "•";
+const nomeGrupo = (n, grupo) =>
+  grupo === "revisao"
+    ? n === 1
+      ? "contato sem classificação"
+      : "contatos sem classificação"
+    : n === 1
+      ? "cliente"
+      : "clientes";
+
 async function listar(p = 1) {
   const rodada = ++sequencia;
+  ++abertura;
+  const grupo = $("grupo").value;
   $("status").textContent = "Consultando o cadastro…";
   $("lista").replaceChildren();
   $("anterior").hidden = $("proxima").hidden = true;
   $("pagina").textContent = "";
   try {
     const r = await api(
-      "/clientes?" +
-        new URLSearchParams({ busca: $("busca").value.trim(), pagina: p, grupo: $("grupo").value }),
+      "/clientes?" + new URLSearchParams({ busca: $("busca").value.trim(), pagina: p, grupo }),
     );
     if (rodada !== sequencia) return;
+    if (!r.registros.length && p > 1) return listar(p - 1);
     pagina = p;
-    $("anterior").hidden = p <= 1;
+    $("anterior").hidden = p === 1;
     $("proxima").hidden = !r.mais;
-    $("pagina").textContent = "Página " + p;
+    $("pagina").textContent = "Página " + p + (r.total ? " de " + Math.ceil(r.total / 25) : "");
     $("status").textContent = r.registros.length
-      ? $("grupo").value === "revisao"
-        ? "Abra um contato para conferir e cadastrá-lo como cliente."
-        : ""
+      ? r.total === undefined
+        ? ""
+        : r.total + " " + nomeGrupo(r.total, grupo)
       : "Nenhum cadastro encontrado.";
     if (!r.registros.length) return;
-    const t = el("table"),
-      h = t.createTHead().insertRow(),
-      body = t.createTBody();
-    for (const c of ["Nome / razão social", "CPF / CNPJ", "Código", ""]) h.append(el("th", c));
+    const tabela = el("table"),
+      head = tabela.createTHead().insertRow(),
+      body = tabela.createTBody();
+    for (const t of ["Cliente", "CPF / CNPJ", "IE / RG", "Cidade / UF", "Contato", ""])
+      head.append(el("th", t));
     for (const c of r.registros) {
       const row = body.insertRow(),
-        n = row.insertCell();
-      n.append(el("span", c.nome));
-      if (c.fantasia && c.fantasia !== c.nome) n.append(el("small", c.fantasia));
-      row.insertCell().textContent = c.documento || "—";
-      row.insertCell().textContent = c.codigo || "—";
-      const abrir = el("button", "Abrir");
+        n = row.insertCell(),
+        ident = el("div", null, "nome-lista"),
+        texto = el("div");
+      texto.append(el("strong", c.nome));
+      if (c.fantasia || c.codigo)
+        texto.append(
+          el(
+            "small",
+            [c.fantasia !== c.nome && c.fantasia, c.codigo && "Cód. " + c.codigo]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+        );
+      ident.append(el("span", iniciais(c.nome), "iniciais"), texto);
+      n.append(ident);
+      for (const valor of [
+        c.documento,
+        c.ie,
+        [c.cidade, c.uf].filter(Boolean).join(" / "),
+        c.email || c.telefone,
+      ])
+        row.insertCell().textContent = valor || "—";
+      const abrir = el("button", "Abrir", "abrir");
+      abrir.type = "button";
       abrir.setAttribute("aria-label", "Abrir " + c.nome);
       abrir.onclick = async () => {
+        const chamada = ++abertura;
         abrir.disabled = true;
         try {
           const dados = await api("/clientes/" + c.id);
-          if (rodada === sequencia) editor(dados);
+          if (rodada === sequencia && chamada === abertura) editor(dados);
         } catch (e) {
-          $("status").textContent = e.message;
+          if (chamada === abertura) $("status").textContent = e.message;
         } finally {
           abrir.disabled = false;
         }
       };
       row.insertCell().append(abrir);
     }
-    $("lista").append(t);
+    $("lista").append(tabela);
+    $("lista").scrollTop = 0;
   } catch (e) {
     if (rodada === sequencia) $("status").textContent = e.message;
   }
 }
+
+const escolhas = {
+  pessoa: [
+    ["Pessoa Jurídica", "Pessoa Jurídica"],
+    ["Pessoa Física", "Pessoa Física"],
+  ],
+  ieIsento: [
+    ["", "Não informado"],
+    ["S", "Sim"],
+    ["N", "Não"],
+  ],
+  regime: [
+    ["", "Não informado"],
+    ["RN", "Regime normal (RN)"],
+    ["SN", "Simples Nacional (SN)"],
+    ["SIMEI", "SIMEI"],
+  ],
+};
+function entrada(chave, nome, dado, editar) {
+  const l = el("label"),
+    rotulo = el("span", nome);
+  const f = el(
+    escolhas[chave]
+      ? "select"
+      : ["observacoes", "informacoesContato", "contatos"].includes(chave)
+        ? "textarea"
+        : "input",
+  );
+  f.name = chave;
+  if (escolhas[chave]) {
+    for (const [v, s] of escolhas[chave]) f.add(new Option(s, v));
+    if (dado && !escolhas[chave].some(([v]) => v === dado)) f.add(new Option(dado, dado));
+  } else {
+    f.maxLength = limite(chave);
+    if (f.tagName === "TEXTAREA") {
+      l.className = "largo";
+      f.rows = chave === "observacoes" ? 5 : 2;
+    }
+  }
+  f.value = dado || (chave === "pessoa" ? "Pessoa Jurídica" : "");
+  f.required = chave === "nome";
+  f.disabled = !editar || controlados.includes(chave);
+  l.append(rotulo, f);
+  return l;
+}
+function secao(guia) {
+  for (const [k] of Object.entries(grupos)) {
+    const vis = k === guia;
+    $("p-" + k).hidden = !vis;
+    $("a-" + k).setAttribute("aria-selected", String(vis));
+    $("a-" + k).tabIndex = vis ? 0 : -1;
+  }
+  $("campos").scrollTop = 0;
+}
+function redefinirPrevia() {
+  if (previa) URL.revokeObjectURL(previa);
+  previa = "";
+}
+function urlArquivo(f) {
+  return raiz + "/clientes/" + selecionado.id + "/arquivos/" + encodeURIComponent(f.id);
+}
+function exibirFoto() {
+  const anterior = selecionado?.arquivos?.find((a) => a.tipo === "foto");
+  const src = previa || (!removerFoto && anterior ? urlArquivo(anterior) : "");
+  for (const id of ["retrato", "foto-atual"]) {
+    const box = $(id);
+    if (!box) continue;
+    box.textContent = iniciais($("formulario").elements.nome.value);
+    if (src) {
+      const img = el("img");
+      img.alt = id === "retrato" ? "" : "Foto ou logo do cliente";
+      img.src = src;
+      img.onerror = () => {
+        box.textContent = iniciais($("formulario").elements.nome.value);
+      };
+      box.replaceChildren(img);
+    }
+  }
+  if ($("retirar")) $("retirar").hidden = !src;
+}
+function arquivos(p, editar, dados) {
+  const bloco = el("section", null, "arquivo-bloco"),
+    titulo = el("h3", "Foto ou logo");
+  const box = el("span", null, "avatar grande");
+  box.id = "foto-atual";
+  const linha = el("div", null, "foto-linha"),
+    acoes = el("div");
+  linha.append(box, acoes);
+  bloco.append(titulo, linha);
+  p.append(bloco);
+  if (editar) {
+    const l = el("label", "Escolher imagem"),
+      f = el("input");
+    f.type = "file";
+    f.accept = "image/jpeg,image/png,image/webp";
+    f.id = "imagem-cliente";
+    const info = el("small", "JPG, PNG ou WebP, até 5 MB.");
+    const retirar = el("button", "Remover foto");
+    retirar.type = "button";
+    retirar.id = "retirar";
+    f.onchange = () => {
+      const nova = f.files[0];
+      if (!nova) return;
+      if (nova.size > 5 * 1024 * 1024 || !nova.size) {
+        $("mensagem").textContent = "Escolha uma imagem de até 5 MB.";
+        f.value = "";
+        return;
+      }
+      redefinirPrevia();
+      foto = nova;
+      removerFoto = false;
+      previa = URL.createObjectURL(nova);
+      $("mensagem").textContent = "";
+      exibirFoto();
+    };
+    retirar.onclick = () => {
+      redefinirPrevia();
+      foto = null;
+      removerFoto = true;
+      f.value = "";
+      exibirFoto();
+    };
+    l.append(f);
+    acoes.append(l, info, retirar);
+  }
+  const docs = dados?.arquivos?.filter((a) => a.tipo !== "foto") || [];
+  if (docs.length) {
+    p.append(el("h3", "Arquivos do cadastro"));
+    for (const a of docs) {
+      const link = el("a", a.nome);
+      link.href = urlArquivo(a);
+      link.download = "";
+      p.append(link);
+    }
+  }
+  if (dados?.adicionais?.length) {
+    const det = el("details"),
+      dl = el("dl");
+    det.append(el("summary", "Outros dados do cadastro"), dl);
+    for (const a of dados.adicionais) dl.append(el("dt", a.nome), el("dd", a.valor || "—"));
+    p.append(det);
+  }
+}
 function editor(dados) {
+  ++abertura;
   selecionado = dados;
-  op = crypto.randomUUID();
+  operacao = crypto.randomUUID();
+  salvo = {};
+  redefinirPrevia();
+  foto = null;
+  removerFoto = false;
   const editar = dados ? direitos.editarCliente : direitos.criarCliente;
-  $("titulo").textContent = dados ? "Dados do cliente" : "Novo cliente";
+  $("titulo").textContent = dados ? dados.nome : "Novo cliente";
+  $("identidade").textContent = dados
+    ? [dados.pessoa, dados.documento].filter(Boolean).join(" · ")
+    : "Dados do cliente";
+  $("abas").replaceChildren();
   $("campos").replaceChildren();
   $("mensagem").textContent = "";
   $("salvar").hidden = !editar;
   $("salvar").textContent = dados && !dados.papel ? "Cadastrar como cliente" : "Salvar";
   $("excluir").hidden = !dados?.papel || !direitos.excluirCliente;
-  for (const [k, label] of campos) {
-    const l = el("label", label),
-      f = el(k === "pessoa" ? "select" : "input");
-    if (k === "pessoa") {
-      for (const v of ["Pessoa Jurídica", "Pessoa Física"]) f.add(new Option(v, v));
-      f.value = dados?.pessoa || "Pessoa Jurídica";
-    } else {
-      f.type = "text";
-      f.value = dados?.[k] || "";
-      f.maxLength = ["nome", "endereco"].includes(k) ? 350 : 220;
+  const keys = Object.keys(grupos);
+  for (const [k, nome] of Object.entries(grupos)) {
+    const b = el("button", nome),
+      p = el("section", null, "painel");
+    b.type = "button";
+    b.id = "a-" + k;
+    p.id = "p-" + k;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-controls", p.id);
+    p.setAttribute("role", "tabpanel");
+    p.setAttribute("aria-labelledby", b.id);
+    b.onclick = () => secao(k);
+    b.onkeydown = (e) => {
+      let i = keys.indexOf(k);
+      if (e.key === "ArrowRight") i = (i + 1) % keys.length;
+      else if (e.key === "ArrowLeft") i = (i + keys.length - 1) % keys.length;
+      else if (e.key === "Home") i = 0;
+      else if (e.key === "End") i = keys.length - 1;
+      else return;
+      e.preventDefault();
+      secao(keys[i]);
+      $("a-" + keys[i]).focus();
+    };
+    $("abas").append(b);
+    $("campos").append(p);
+    for (const [c, , label, g] of camposCliente) {
+      if (g !== k || (!dados && controlados.includes(c))) continue;
+      const l = entrada(c, label, dados?.[c], editar);
+      p.append(l);
+      salvo[c] = l.lastElementChild.value;
     }
-    f.name = k;
-    f.required = k === "nome";
-    f.disabled = !editar;
-    l.append(f);
-    $("campos").append(l);
+    if (k === "notas") arquivos(p, editar, dados);
   }
+  const f = $("formulario").elements;
+  const rotular = () => {
+    const pf = f.pessoa.value === "Pessoa Física";
+    f.ie.parentElement.firstElementChild.textContent = pf ? "RG" : "Inscrição estadual";
+    f.ieIsento.parentElement.hidden = pf && !f.ieIsento.value;
+  };
+  f.pessoa.onchange = rotular;
+  rotular();
+  exibirFoto();
+  secao("geral");
   $("editor").showModal();
 }
 async function gravar(excluir) {
@@ -117,32 +326,57 @@ async function gravar(excluir) {
     return;
   ocupado = true;
   $("salvar").disabled = $("excluir").disabled = $("fechar").disabled = true;
+  const form = $("formulario");
+  form.inert = true;
   try {
     const id = selecionado?.id,
-      b = Object.fromEntries(new FormData($("formulario")));
-    await api("/clientes" + (id ? "/" + id : "") + (excluir ? "/excluir" : ""), {
-      ...b,
-      versao: selecionado?.versao,
-      operacao: op,
-    });
+      b = { versao: selecionado?.versao, operacao };
+    for (const [c] of camposCliente) {
+      const f = form.elements[c];
+      if (f && !f.disabled && (!id || f.value !== salvo[c])) b[c] = f.value;
+    }
+    if (removerFoto) b.removerFoto = true;
+    let payload = b;
+    if (foto && !excluir) {
+      payload = new FormData();
+      payload.append("cadastro", JSON.stringify(b));
+      payload.append("foto", foto, foto.name);
+    }
+    const buscaNome = b.nome || selecionado?.nome;
+    await api("/clientes" + (id ? "/" + id : "") + (excluir ? "/excluir" : ""), payload);
     $("editor").close();
     if (!excluir && (!id || !selecionado.papel)) {
-      $("busca").value = b.nome;
+      $("busca").value = buscaNome;
       $("grupo").value = "clientes";
     }
-    await listar(1);
+    await listar(id && selecionado.papel ? pagina : 1);
+    $("status").textContent = [
+      excluir ? "Cliente excluído." : "Cadastro salvo.",
+      $("status").textContent,
+    ]
+      .filter(Boolean)
+      .join(" ");
   } catch (e) {
     $("mensagem").textContent = e.message;
   } finally {
     ocupado = false;
+    form.inert = false;
     $("salvar").disabled = $("excluir").disabled = $("fechar").disabled = false;
   }
 }
 $("filtros").onsubmit = (e) => {
   e.preventDefault();
+  clearTimeout(timer);
   listar();
 };
-$("grupo").onchange = () => listar();
+$("busca").oninput = () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => listar(), 240);
+};
+$("grupo").onchange = () => {
+  clearTimeout(timer);
+  listar();
+};
 $("anterior").onclick = () => listar(pagina - 1);
 $("proxima").onclick = () => listar(pagina + 1);
 $("novo").onclick = () => editor(null);
@@ -151,7 +385,16 @@ $("formulario").onsubmit = (e) => {
   e.preventDefault();
   gravar(false);
 };
+$("formulario").addEventListener(
+  "invalid",
+  (e) => {
+    const p = e.target.closest('[role="tabpanel"]');
+    if (p) secao(p.id.slice(2));
+  },
+  true,
+);
 $("excluir").onclick = () => gravar(true);
+$("editor").onclose = redefinirPrevia;
 $("editor").oncancel = (e) => {
   if (ocupado) e.preventDefault();
 };

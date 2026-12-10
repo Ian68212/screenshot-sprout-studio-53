@@ -4,42 +4,51 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Cadastro de clientes · Rodrinox Pro</title>
-    <link rel="stylesheet" href="clientes.css?v=1" />
-    <script type="module" src="clientes.js?v=1"></script>
+    <link rel="stylesheet" href="clientes.css?v=ficha-2" />
+    <script type="module" src="clientes.js?v=ficha-2"></script>
   </head>
   <body>
     <main>
-      <header>
+      <header class="cabecalho">
         <h1>Cadastro de clientes</h1>
         <button id="novo" class="principal" hidden>Novo cliente</button>
       </header>
-      <form id="filtros">
-        <label
-          >Buscar cliente<input
-            type="search"
-            id="busca"
-            placeholder="Nome, fantasia, CPF, CNPJ ou código"
-        /></label>
-        <label
-          >Exibir<select id="grupo">
-            <option value="clientes">Clientes</option>
-            <option value="revisao">Contatos sem classificação</option>
-          </select></label
-        ><button>Buscar</button>
-      </form>
-      <p id="status" role="status"></p>
-      <div id="lista"></div>
-      <nav aria-label="Paginação">
-        <button id="anterior" hidden>Anterior</button><span id="pagina"></span
-        ><button id="proxima" hidden>Próxima</button>
-      </nav>
+      <div class="diretorio">
+        <form id="filtros" role="search">
+          <label for="busca"
+            >Buscar cliente<input
+              type="search"
+              id="busca"
+              placeholder="Nome, fantasia, CPF, CNPJ ou código"
+              autocomplete="off"
+          /></label>
+          <label for="grupo"
+            >Exibir<select id="grupo">
+              <option value="clientes">Clientes</option>
+              <option value="revisao">Contatos sem classificação</option>
+            </select></label
+          >
+          <button>Buscar</button>
+        </form>
+        <p id="status" role="status"></p>
+        <div id="lista"></div>
+        <nav aria-label="Paginação">
+          <button id="anterior" hidden>Anterior</button><span id="pagina"></span
+          ><button id="proxima" hidden>Próxima</button>
+        </nav>
+      </div>
     </main>
     <dialog id="editor" aria-labelledby="titulo">
       <form id="formulario">
-        <header>
-          <h2 id="titulo"></h2>
+        <header class="ficha-topo">
+          <span id="retrato" class="avatar" aria-hidden="true"></span>
+          <div>
+            <h2 id="titulo"></h2>
+            <p id="identidade"></p>
+          </div>
           <button type="button" id="fechar">Fechar</button>
         </header>
+        <div id="abas" role="tablist" aria-label="Seções do cadastro"></div>
         <div id="campos"></div>
         <p id="mensagem" role="status"></p>
         <footer>
