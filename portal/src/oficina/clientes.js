@@ -47,7 +47,9 @@ const ler = (cells, pos) =>
 const valorSql = (i) =>
   i < 0 ? "''" : "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$[" + i + "]')),'')";
 const docSql = (pos) =>
-  "UPPER(REGEXP_REPLACE(" + valorSql(pos.documento) + ",'[.[:space:]/-]',''))";
+  "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(" +
+  valorSql(pos.documento) +
+  ",'.',''),'/',''),'-',''),' ',''))";
 const ativo = (c) => !["excluído", "excluido", "inativo"].includes(c.situacao.toLowerCase());
 const compacto = (c) => ({
   id: c.id,
@@ -72,10 +74,11 @@ export async function listarClientes(db, filtros, revisao = false) {
   ];
   const args = [];
   if (termo) {
+    const padrao = "%" + termo.replace(/[!_%]/g, (c) => "!" + c) + "%";
     const op = ["nome", "fantasia", "codigo"].map(
-      (k) => "LOCATE(?, " + valorSql(pos[k]) + " COLLATE utf8mb4_unicode_ci)>0",
+      (k) => valorSql(pos[k]) + " COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'",
     );
-    args.push(termo, termo, termo);
+    args.push(padrao, padrao, padrao);
     const doc = codigoDocumento(termo);
     if (doc && /\d/.test(doc)) {
       op.push("LOCATE(?," + docSql(pos) + ")>0");

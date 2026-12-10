@@ -530,7 +530,11 @@ test(
           ["Oficina Exemplo"],
         );
         for (const busca of ["12345678000195", "L001", "referencia"])
-          assert.equal((await listarClientes(q, { busca })).registros[0].id, registros[0].id);
+          assert.equal(
+            (await listarClientes(q, { busca })).registros[0]?.id,
+            registros[0].id,
+            "Busca por " + busca,
+          );
         assert.equal((await listarClientes(q, {}, true)).registros[0].nome, "Novo contato");
         const gravar = (id, b, excluir = false) =>
           transaction((db) => gravarCliente(db, id, b, u, "127.0.0.1", excluir));
