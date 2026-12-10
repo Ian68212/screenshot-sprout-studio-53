@@ -382,6 +382,9 @@ with sync_playwright() as pw:
             conferir_enquadramento(page, 1280, 650)
         conferir_enquadramento(page, largura, 660 if largura>850 else 800)
         page.goto(url.replace("index.html","ordens.html"))
+        if largura<=850:
+            page.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
+            page.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
         page.get_by_role("button",name="Selecionar OS",exact=True).click()
         expect(page.get_by_role("checkbox",name="Marcar OS RX-000021")).to_be_visible()
         page.get_by_role("checkbox",name="Marcar todas desta página").check()
@@ -400,6 +403,9 @@ with sync_playwright() as pw:
         os.update(fase="Em teste",sigla="ROM",entrada=True)
         os["dados"].update(canal="rede",unidade="Restaurante ROM")
         page.goto(url.replace("index.html","ordens.html"))
+        if largura<=850:
+            page.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
+            page.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
         page.get_by_role("button",name="Avançar etapa →",exact=True).click()
         expect(dialog.get_by_role("combobox",name="Etapa",exact=True)).to_have_value("Concluída")
         expect(dialog.get_by_label("Preço final a cobrar (R$)")).to_have_count(0)
