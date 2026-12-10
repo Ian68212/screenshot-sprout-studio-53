@@ -158,6 +158,7 @@ export async function documento(db, os, b) {
   return { id: r.insertId, tipo, total, parcelas: parcelas.length };
 }
 import { hash } from "./base.js";
+import { codigoDocumento } from "./clientes.js";
 const hashCompra = (s, n) => hash(s.trim().toUpperCase() + "|" + n);
 async function conferirXml(db, os, r, dados, source, key, protocolado) {
   const xml = parseXml(source),
@@ -170,7 +171,8 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
     total = no(xml, "ICMSTot");
   if (
     !os.dados.conferido ||
-    val(dest, "CNPJ") !== String(os.dados.cnpj).replace(/\D/g, "") ||
+    !(val(dest, "CNPJ") || val(dest, "CPF")) ||
+    codigoDocumento(val(dest, "CNPJ") || val(dest, "CPF")) !== codigoDocumento(os.dados.cnpj) ||
     (protocolado
       ? val(prot, "chNFe") !== key
       : no(xml, "infNFe")?.getAttribute("Id") !== "NFe" + key) ||

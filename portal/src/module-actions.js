@@ -4,7 +4,7 @@ import {ensureModuleAccess} from "./module-access.js";
 export const gestorSstAnterior = u => u.perfil==="admin" || String(u.email).toLowerCase()==="eduardo.lazaretti@rodrinoxpro.com.br";
 const all=["criar","editar","excluir"];
 export const ACTION_CATALOG=Object.freeze({
-  "ordem-servico":["receber","executar","orcamento","aprovar","publicar","configurar","excluir"],"emissao-notas":["emitir"],"contas-pagar":["criar","baixar"],"contas-receber":["baixar"],"estoque-local":["movimentar"],almoxarifado:["emprestar"],
+  "cadastro-clientes":all,"ordem-servico":["receber","executar","orcamento","aprovar","publicar","configurar","excluir"],"emissao-notas":["emitir"],"contas-pagar":["criar","baixar"],"contas-receber":["baixar"],"estoque-local":["movimentar"],almoxarifado:["emprestar"],
   "admin.site":all,"gestao-empresarial":all,"chat-interno":all,atendimento:["criar","editar"],"link.email":all,
   "admin.email":["criar","editar"],rh:["criar"],"rh.gerenciar":["criar","editar","excluir"],
   "assistencia-tecnica":["criar","editar","excluir","laudos","garantia","orcamentos","integrar","configurar","exportar"], marketing:all, documentos:all, contratos:all, propostas:all, "projetos-patentes":all,
@@ -31,7 +31,7 @@ export async function moduleActions(user,key){
     if(key==="seguranca" && ["fichas","entregas"].includes(a)) {
       return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : gestorSstAnterior(user)))];
     }
-    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : !["assistencia-tecnica","marketing","rh.gerenciar","ordem-servico","emissao-notas","contas-pagar","contas-receber","estoque-local","almoxarifado"].includes(key)))];
+    return [a,levels[key]!=="none" && (levels[key]==="admin" || (override ? override!=="none" : !["assistencia-tecnica","marketing","rh.gerenciar","cadastro-clientes","ordem-servico","emissao-notas","contas-pagar","contas-receber","estoque-local","almoxarifado"].includes(key)))];
   }));
 }
 

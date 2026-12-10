@@ -14,7 +14,8 @@ import {
   hash,
 } from "./base.js";
 import { evento as eventoPedido } from "../central-pedidos-import.js";
-import { normalizeCnpj } from "../bling-catalog.js";
+import { obterCliente, codigoDocumento } from "./clientes.js";
+import { normalizeCpf, normalizeCnpj } from "../bling-catalog.js";
 import { fileTypeFromBuffer } from "file-type";
 import { prepararReferencia } from "./rede.js";
 import { clienteArcos } from "../central-pedidos-config.js";
@@ -313,11 +314,37 @@ export async function ficha(db, os, b) {
     unidade = r.id;
     Object.assign(d, { unidade: r.unidade, cnpj: r.cnpj, cliente: r.cliente || r.unidade });
   }
+  if (b.clienteId != null && b.clienteId !== "") {
+    const id = natural(b.clienteId);
+    let nome = os.dados.cliente,
+      documento = os.dados.cnpj;
+    if (
+      id !== os.dados.clienteId ||
+      b.cliente !== nome ||
+      codigoDocumento(b.cnpj) !== codigoDocumento(documento)
+    ) {
+      const c = await obterCliente(db, id, true);
+      nome = c.nome;
+      documento = c.documento;
+    }
+    if (unidade && (!documento || codigoDocumento(documento) !== codigoDocumento(d.cnpj)))
+      falhar(
+        422,
+        "O cliente selecionado tem documento diferente da unidade. Confira a unidade do romaneio.",
+      );
+    Object.assign(d, { clienteId: id, cliente: nome, cnpj: codigoDocumento(documento) });
+  } else if (
+    Object.hasOwn(b, "clienteId") ||
+    os.dados.cliente !== d.cliente ||
+    os.dados.cnpj !== d.cnpj
+  )
+    delete d.clienteId;
   await prepararReferencia(db, os, d, unidade, b);
   if (Object.hasOwn(b, "romaneio")) d.romaneio = texto(b.romaneio, 100);
   if (os.unidade_id !== unidade || os.dados.cliente !== d.cliente || os.dados.cnpj !== d.cnpj)
     await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
-  d.conferido = !!b.conferido && !!d.cliente && !!normalizeCnpj(d.cnpj);
+  d.conferido =
+    !!b.conferido && !!d.cliente && !!(normalizeCnpj(d.cnpj) || (!unidade && normalizeCpf(d.cnpj)));
   if (!d.conferido) await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
   await db("UPDATE of_os SET sigla=?,unidade_id=?,dados=?,responsavel=? WHERE id=?", [
     sigla,

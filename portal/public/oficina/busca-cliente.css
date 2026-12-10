@@ -1,0 +1,53 @@
+.busca-cliente {
+  position: relative;
+  min-width: 0;
+}
+.busca-cliente-linha {
+  display: flex;
+  gap: 4px;
+}
+.busca-cliente-linha input {
+  min-width: 0;
+  flex: 1;
+}
+.busca-cliente-linha button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+}
+.busca-cliente-resultados:not([hidden]) {
+  display: grid;
+  position: absolute;
+  top: 100%;
+  z-index: 8;
+  left: 0;
+  width: max(100%, min(320px, 82vw));
+  max-height: 255px;
+  overflow: auto;
+  padding: 5px;
+  background: white;
+  border: 1px solid #b7c7d2;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px #12354a24;
+}
+.busca-cliente-resultados button {
+  display: grid;
+  text-align: left;
+  background: #fff;
+  color: #17354a;
+  gap: 2px;
+  border: 0;
+  border-bottom: 1px solid #dce4e9;
+  border-radius: 0;
+  padding: 8px;
+}
+.busca-cliente-resultados button:is(:hover, :focus-visible) {
+  background: #eaf3f9;
+}
+.busca-cliente-resultados p {
+  margin: 4px;
+  color: #435c69;
+}
+.busca-cliente-resultados small {
+  overflow-wrap: anywhere;
+}
