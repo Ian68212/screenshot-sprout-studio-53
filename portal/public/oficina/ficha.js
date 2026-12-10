@@ -340,7 +340,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     if (rapido) {
       const principais = el("div", null, "recepcao-principal");
       principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
-        inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
+        romaneio.parentElement, inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
       lerCondicao = condicaoDeChegada(principais, o.dados.estado || "");
       inputs.serieFabricante.autocomplete = "off";
       mensagem.setAttribute("role", "status");

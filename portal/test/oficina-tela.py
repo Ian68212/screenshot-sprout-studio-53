@@ -146,7 +146,8 @@ with sync_playwright() as pw:
                 dados = route.request.post_data_json
                 assert dados["sigla"] == "XYZ" and dados["serieFabricante"] == "001-A"
                 assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
-                os["dados"].update(canal="rede",serieFabricante="001-A")
+                assert dados["romaneio"] == "000742-A"
+                os["dados"].update(canal="rede",serieFabricante="001-A",romaneio=dados["romaneio"])
                 assert dados["tipo"] == "Cilindro de teste"
                 assert dados["estado"] == "Recebido com cabo partido"
                 assert dados["conferido"]
@@ -246,6 +247,7 @@ with sync_playwright() as pw:
             sigla=campos.get_by_label("Sigla do restaurante de origem")
             sigla.fill("xyz")
             expect(sigla).to_have_value("XYZ")
+            campos.get_by_label("Número do romaneio",exact=True).fill("000742-A")
             campos.get_by_label("Número de série do fabricante").fill("001-A")
             campos.get_by_label("Tipo de equipamento",exact=True).fill("Cilindro de teste")
             condicao=campos.get_by_label("Condição de chegada",exact=True)
@@ -261,6 +263,8 @@ with sync_playwright() as pw:
             expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()
             page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
             expect(page.locator("#title")).to_contain_text("Recebida")
+            page.get_by_role("button",name="Recebimento",exact=True).click()
+            expect(page.get_by_label("Número do romaneio",exact=True)).to_have_value("000742-A")
             # Abre outra OS completa usando a mesma fixture de equipamento.
             os.update(fase="Rascunho",sigla="",unidade_id=None)
             os["dados"].pop("canal",None)
