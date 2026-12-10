@@ -17,6 +17,19 @@ function rtReviewSummary(task) {
   return '<small class="rt-review-summary">'+esc(text)+'</small>';
 }
 
+function rtReviewHistory(task) {
+  const review=task.review, cutoff=Date.parse(review?.submittedAt);
+  const events=(task.history||[]).filter(entry=>
+    ["Etapa concluída e enviada para revisão","Ajuste solicitado","Revisão aprovada"].includes(entry.event) &&
+    (!Number.isFinite(cutoff) || !Number.isFinite(Date.parse(entry.at)) || Date.parse(entry.at)<cutoff)
+  );
+  if (!events.length) return "";
+  return '<details class="rt-review-history"><summary>Mensagens e decisões anteriores ('+events.length+')</summary>'+
+    events.slice().reverse().map(entry=>'<article class="rt-review-history-entry"><strong>'+esc(entry.event)+'</strong>'+
+      '<small>'+esc(entry.actor||"")+' · '+(entry.at?new Date(entry.at).toLocaleString("pt-BR"):"Sem data")+'</small>'+
+      (entry.details?'<p style="white-space:pre-wrap;margin:4px 0">'+esc(entry.details)+'</p>':"")+
+    '</article>').join("")+'</details>';
+}
 function rtReviewPanel(task) {
   const review=task.review;
   if (!review) return "";
@@ -26,6 +39,7 @@ function rtReviewPanel(task) {
     <small>${esc(new Date(review.submittedAt).toLocaleString("pt-BR"))}</small>
     ${review.message?'<p>'+esc(review.message)+'</p>':""}
     ${review.feedback?'<strong>Ajuste solicitado</strong><p>'+esc(review.feedback)+'</p>':""}
+    ${rtReviewHistory(task)}
     ${canDecide?`<button type="button" data-rt-decision="approve" data-id="${task.id}">Aprovar e concluir</button>
       <button type="button" data-rt-decision="return" data-id="${task.id}">Solicitar ajuste</button>`:""}
   </section>`;
