@@ -9,11 +9,15 @@ import {validarSenhaHostinger} from "../hostinger-auth.js";
 import {moduleActions} from "../module-actions.js";
 import {q, transaction} from "../db.js";
 import {contarPendenciasSst} from "./pendencias.js";
+import {podeAcessarMenu} from "../menu-permissoes.js";
+import {baseLocal} from "../erp-local.js";
+import {buscarMaterial} from "../oficina/materiais.js";
+import {catalogoSQL,catalogoComSaldo,transacaoEstoque,operacaoEstoque,entradaEstoque,atualizarVinculo,baixarEntrega} from "./estoque.js";
 import {iniciarEpi} from "./schema.js";
 import {motivos, situacoes, termo, validarTraco} from "./modelo.js";
 import {comprovantePDF,fichaCompleta} from "./pdf.js";
 
-export const pessoal=express.Router(), gestao=express.Router();
+export const pessoal=express.Router(), gestao=express.Router(), estoque=express.Router();
 const hash=value=>crypto.createHash("sha256").update(value).digest("hex");
 const agora=()=>new Date().toISOString();
 class Falha extends Error {
@@ -21,7 +25,7 @@ class Falha extends Error {
 }
 const recusar=(status,msg)=>{throw new Falha(status,msg);};
 const rota=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(err=>{
-  if(err instanceof Falha)res.status(err.status).json({erro:err.message});else next(err);
+  if(err instanceof Falha||err.oficina)res.status(err.status).json({erro:err.message});else next(err);
 });
 const id=(n)=>/^[1-9]\d{0,14}$/.test(String(n))?Number(n):recusar(400,"Identificador inválido.");
 function texto(value,max,obrigatorio=false){
@@ -38,14 +42,19 @@ const comum=rota(async(req,res,next)=>{res.set("Cache-Control","private, no-stor
 pessoal.use(exigir("painel"),comum);
 gestao.use(exigir("painel"),rota(async(req,res,next)=>{
   const a=await moduleActions(req.usuario,"seguranca");
-  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar, excluirAssinatura:a.excluirassinatura};
+  req.epi={ler:a.fichas || a.entregas, lancar:a.entregas && a.criar, alterar:a.entregas && a.editar, excluirAssinatura:a.excluirassinatura, movimentar:await podeMovimentar(req.usuario)};
   if(!req.epi.ler)return res.sendStatus(403);
   next();
 }),comum);
 const permitir=acao=>(req,res,next)=>req.epi?.[acao]?next():res.sendStatus(403);
-export const catalogoSQL=`SELECT c.id,c.nome,c.ca, COALESCE(p.fabricante,'') fabricante, COALESCE(p.modelo,'') modelo,
-  COALESCE(p.categoria,'') categoria, COALESCE(p.unidade,'un.') unidade, COALESCE(p.ativo,1) ativo
-  FROM sst_epi_catalogo c LEFT JOIN sst_epi_produto p ON p.produto_id=c.id`;
+async function podeMovimentar(u){
+  return await podeAcessarMenu(u,"estoque-local") && (await moduleActions(u,"estoque-local")).movimentar;
+}
+estoque.use(exigir("painel"),comum,rota(async(req,res,next)=>{
+  const movimentar=await podeMovimentar(req.usuario);
+  req.epi={movimentar,alterar:movimentar};next();
+}));
+estoque.get("/",rota(async(req,res)=>res.json({catalogo:await catalogoComSaldo(),permissoes:req.epi})));
 const pessoaSQL=`SELECT u.id,u.nome,u.ativo,s.nome setor,c.nome funcao FROM usuarios u
   LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id`;
 async function dadosPessoa(run,uid){
@@ -92,29 +101,56 @@ gestao.get("/",rota(async(req,res)=>{
   const registros=resumir(await q(resumoSQL+" ORDER BY entrega DESC,id DESC"));
   const ids=new Set(pessoas.map(p=>String(p.id)));
   for(const r of registros)if(!ids.has(String(r.usuario_id))){pessoas.push({id:r.usuario_id,nome:r.nome,ativo:0,setor:r.setor,funcao:r.funcao});ids.add(String(r.usuario_id));}
-  res.json({pessoas,registros,catalogo:await q(catalogoSQL+" ORDER BY c.nome,c.ca"),motivos,situacoes,permissoes:req.epi});
+  res.json({pessoas,registros,catalogo:await catalogoComSaldo(),motivos,situacoes,permissoes:req.epi});
 }));
-gestao.post("/catalogo",permitir("alterar"),rota(async(req,res)=>{
-  const b=req.body, nome=texto(b.nome,160,true),ca=texto(b.ca,40);
-  const produto=await transaction(async run=>{
-    let pid;
-    if(b.id){pid=id(b.id);if(!(await run("SELECT id FROM sst_epi_catalogo WHERE id=? FOR UPDATE",[pid])).length)recusar(404,"EPI não encontrado.");
-      await run("UPDATE sst_epi_catalogo SET nome=?,ca=? WHERE id=?",[nome,ca,pid]);
-    }else{const r=await run("INSERT INTO sst_epi_catalogo(nome,ca) VALUES(?,?)",[nome,ca]);pid=r.insertId;}
-    await run(`INSERT INTO sst_epi_produto(produto_id,fabricante,modelo,categoria,unidade,ativo) VALUES(?,?,?,?,?,?)
-      ON DUPLICATE KEY UPDATE fabricante=VALUES(fabricante),modelo=VALUES(modelo),categoria=VALUES(categoria),unidade=VALUES(unidade),ativo=VALUES(ativo)`,
-      [pid,texto(b.fabricante,120),texto(b.modelo,120),texto(b.categoria,100),texto(b.unidade,30,true),b.ativo===false?0:1]);
-    return pid;
-  }).catch(e=>{if(e.code==="ER_DUP_ENTRY")recusar(409,"Já existe um equipamento com essa descrição e CA.");throw e;});
-  res.json({id:produto});
-}));
-async function enviar(run,r,u){
+for(const router of [gestao,estoque]){
+  router.get("/materiais",permitir("movimentar"),rota(async(req,res)=>{
+    if(!await baseLocal())recusar(409,"A base operacional do Estoque está indisponível.");
+    res.json(await buscarMaterial(q,String(req.query.busca||"").trim()));
+  }));
+  router.get("/catalogo/:id/movimentos",rota(async(req,res)=>res.json(await q(
+    "SELECT id,registro,tipo,quantidade,saldo_apos,autor_nome,observacao,criado_em FROM sst_epi_estoque_movimentos WHERE produto=? ORDER BY id DESC LIMIT 100",[id(req.params.id)]))));
+  router.post("/catalogo/:id/entrada",permitir("movimentar"),rota(async(req,res)=>{
+    const pid=id(req.params.id),b=req.body;
+    if(!await baseLocal())recusar(409,"A base operacional do Estoque está indisponível.");
+    res.json(await transacaoEstoque(run=>operacaoEstoque(run,req.usuario.id,b.chave,["entrada",pid,b],
+      ()=>entradaEstoque(run,pid,b,req.usuario))));
+  }));
+  router.post("/catalogo",permitir("alterar"),rota(async(req,res)=>{
+    const b=req.body,nome=texto(b.nome,160,true),ca=texto(b.ca,40),unidade=texto(b.unidade,30,true);
+    if(b.entrada!=null&&!req.epi.movimentar)recusar(403,"Sem permissão para registrar entrada de estoque.");
+    if(b.id||b.entrada!=null){
+      const base=await baseLocal();
+      if(b.entrada!=null&&!base)recusar(409,"A base operacional do Estoque está indisponível.");
+    }
+    const resultado=await transacaoEstoque(async run=>{
+      async function salvar(){
+        let pid;
+        if(b.id){
+          pid=id(b.id);
+          if(!(await run("SELECT id FROM sst_epi_catalogo WHERE id=? FOR UPDATE",[pid])).length)recusar(404,"EPI não encontrado.");
+          await run("UPDATE sst_epi_catalogo SET nome=?,ca=? WHERE id=?",[nome,ca,pid]);
+          await atualizarVinculo(run,{id:pid,nome,ca,unidade});
+        }else pid=(await run("INSERT INTO sst_epi_catalogo(nome,ca) VALUES(?,?)",[nome,ca])).insertId;
+        await run(`INSERT INTO sst_epi_produto(produto_id,fabricante,modelo,categoria,unidade,ativo) VALUES(?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE fabricante=VALUES(fabricante),modelo=VALUES(modelo),categoria=VALUES(categoria),unidade=VALUES(unidade),ativo=VALUES(ativo)`,
+          [pid,texto(b.fabricante,120),texto(b.modelo,120),texto(b.categoria,100),unidade,b.ativo===false?0:1]);
+        if(b.entrada!=null)await entradaEstoque(run,pid,b.entrada,req.usuario);
+        return {id:pid};
+      }
+      return (b.chave||b.entrada!=null)?operacaoEstoque(run,req.usuario.id,b.chave,["catalogo",b],salvar):salvar();
+    }).catch(e=>{if(e.code==="ER_DUP_ENTRY")recusar(409,"Já existe um equipamento com essa descrição e CA.");throw e;});
+    res.json(resultado);
+  }));
+}
+async function enviar(run,r,u,item){
   if(r.anterior){
     const [orig]=await run("SELECT id,estado,usuario_id FROM sst_epi_registros WHERE id=? FOR UPDATE",[r.anterior]);
     if(!orig||String(orig.usuario_id)!==String(r.usuario_id)||!["assinado","pendente","contestado"].includes(orig.estado))recusar(409,"O registro de origem já foi encerrado. Confira o histórico.");
     await run("UPDATE sst_epi_registros SET estado='substituido' WHERE id=?",[orig.id]);
     await evento(run,orig.id,"substituicao",u,"Novo registro "+r.id);
   }
+  await baixarEntrega(run,r,item,u);
   await run("UPDATE sst_epi_registros SET estado='pendente' WHERE id=?",[r.id]);
   await evento(run,r.id,"envio",u);
 }
@@ -123,7 +159,8 @@ gestao.post("/entregas",permitir("lancar"),rota(async(req,res)=>{
   if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(b.chave)||!Array.isArray(b.itens)||!b.itens.length||b.itens.length>50)recusar(400,"Selecione de 1 a 50 itens.");
   const uid=id(b.usuario), entrega=instante(b.entrega), observacoes=texto(b.observacoes,1500), local=texto(b.local,200);
   const pedido=hash(JSON.stringify([uid,entrega,observacoes,local,b.itens,b.rascunho===true]));
-  const ids=await transaction(async run=>{
+  if(!b.rascunho)await baseLocal();
+  const ids=await transacaoEstoque(async run=>{
     const lote=await run("INSERT INTO sst_epi_lotes(autor_id,chave,pedido_hash) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",[req.usuario.id,b.chave,pedido]);
     const lid=lote.insertId;
     const [l]=await run("SELECT pedido_hash FROM sst_epi_lotes WHERE id=? FOR UPDATE",[lid]);
@@ -144,7 +181,7 @@ gestao.post("/entregas",permitir("lancar"),rota(async(req,res)=>{
       const ficha=JSON.stringify({modelo:1,empresa:"RodrinoxPro",pessoa,item,entrega,local,observacoes,termo,responsavel:{id:req.usuario.id,nome:req.usuario.nome}});
       const r=await run("INSERT INTO sst_epi_registros(lote_id,usuario_id,estado,ficha,versao,anterior,entrega) VALUES(?,?,'rascunho',?,?,?,?)",[lid,uid,ficha,hash(ficha),anterior,entrega]);
       await evento(run,r.insertId,"criacao",req.usuario);
-      if(!b.rascunho)await enviar(run,{id:r.insertId,usuario_id:uid,anterior},req.usuario);
+      if(!b.rascunho)await enviar(run,{id:r.insertId,usuario_id:uid,anterior},req.usuario,item);
       ids.push(r.insertId);
     }
     return ids;
@@ -210,10 +247,11 @@ gestao.post("/registros/:id/excluir-assinatura",permitir("excluirAssinatura"),ro
 }));
 gestao.post("/registros/:id/:acao",permitir("alterar"),rota(async(req,res)=>{
   const acao=req.params.acao;
-  await transaction(async run=>{
-    const [r]=await run("SELECT id,usuario_id,estado,anterior,baixa,entrega,pdf_hash FROM sst_epi_registros WHERE id=? FOR UPDATE",[id(req.params.id)]);
+  if(acao==="enviar")await baseLocal();
+  await transacaoEstoque(async run=>{
+    const [r]=await run("SELECT id,usuario_id,estado,anterior,baixa,entrega,pdf_hash,ficha FROM sst_epi_registros WHERE id=? FOR UPDATE",[id(req.params.id)]);
     if(!r)recusar(404,"Registro não encontrado.");
-    if(acao==="enviar"&&r.estado==="rascunho")return enviar(run,r,req.usuario);
+    if(acao==="enviar"&&r.estado==="rascunho")return enviar(run,r,req.usuario,parse(r.ficha).item);
     if(acao==="reenviar"&&r.estado==="pendente")return evento(run,r.id,"reenvio",req.usuario,"Solicitação reapresentada no Meu RH");
     const detalhe=texto(req.body.justificativa,1500,true);
     if(acao==="cancelar"&&["rascunho","pendente","contestado"].includes(r.estado)){

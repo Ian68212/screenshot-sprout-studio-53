@@ -37,6 +37,25 @@ export async function saldoMaterial(db, id, bloquear = false) {
     indice: sc.indexOf("Movimentação de Estoque*"),
   };
 }
+export async function reservaMaterial(db, id) {
+  try {
+    const [reserva] = await db(
+      "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=? FOR UPDATE",
+      [id],
+    );
+    return Number(reserva.n);
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return 0;
+    throw e;
+  }
+}
+export async function gravarSaldoMaterial(db, s, novo) {
+  s.linha[s.indice] = decimal(novo, 4);
+  await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [
+    JSON.stringify(s.linha),
+    s.id,
+  ]);
+}
 export async function buscarMaterial(db, termo) {
   const rows = await db(
     "SELECT id,dados FROM rp_erp_registro WHERE modulo='saldos_estoque' AND INSTR(LOWER(dados),LOWER(?))>0 ORDER BY id LIMIT 60",
@@ -93,7 +112,10 @@ export async function orcar(db, os, b) {
   );
   if (situacao === "Aprovado" && b.prazo) {
     const prazo = dia(b.prazo);
-    await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify({ ...os.dados, prazo }), os.id]);
+    await db("UPDATE of_os SET dados=? WHERE id=?", [
+      JSON.stringify({ ...os.dados, prazo }),
+      os.id,
+    ]);
   }
   return { id: r.insertId, previsto, preco, situacao };
 }
@@ -140,23 +162,14 @@ export async function movimentar(db, os, b, u) {
     if (qtd > Number(pai.qtd) - Number(usos.n))
       falhar(409, "Quantidade acima da disponível no movimento original.");
   }
-  const [reserva] = await db(
-    "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=?",
-    [s.id],
-  );
+  const reservado = await reservaMaterial(db, s.id);
   if (
     ["Reserva", "Entrega", "Consumo"].includes(tipo) &&
-    qtd > s.saldo - Number(reserva.n) + (pai?.tipo === "Reserva" ? qtd : 0)
+    qtd > s.saldo - reservado + (pai?.tipo === "Reserva" ? qtd : 0)
   )
     falhar(409, "Saldo disponível insuficiente no depósito.");
   const delta = tipo === "Devolução" ? qtd : ["Entrega", "Consumo"].includes(tipo) ? -qtd : 0;
-  if (delta) {
-    s.linha[s.indice] = decimal(s.saldo + delta, 4);
-    await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [
-      JSON.stringify(s.linha),
-      s.id,
-    ]);
-  }
+  if (delta) await gravarSaldoMaterial(db, s, s.saldo + delta);
   const r = await db(
     "INSERT INTO of_movimento(os,estoque,item,origem,tipo,qtd,custo,unidade,finalidade,entrega,retirada,executor,autor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     [

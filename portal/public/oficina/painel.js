@@ -98,6 +98,8 @@ async function lista() {
         saldos.map((x) => [x.codigo, x.nome, x.deposito, x.saldo]),
       );
     }
+    nav.prepend(btn("Catálogo de EPIs", () =>
+      window.fichasEpi.abrirEstoque(() => carregar().catch(e => aviso(e.message))), true));
     p.append(btn("Buscar saldo", carregar), box);
     await carregar();
     await catalogoEstoque(sec(root, "Catálogo de equipamentos"));

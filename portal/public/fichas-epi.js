@@ -179,20 +179,92 @@
     };
   }
   async function pessoal(area,opts={}){try{await ficha(area,null,opts);}catch(err){note(area,err);}}
-  function formCatalogo(p,refresh){
+  const estoqueApi="/colaborador/api/estoque-local/epis";
+  function quantidade(valor){
+    const texto=String(valor??0);
+    const numero=Number(texto.includes(",")?texto.replaceAll(".","").replace(",","."):texto);
+    return Number.isFinite(numero)?numero.toLocaleString("pt-BR",{maximumFractionDigits:4}):"—";
+  }
+  const saldoTexto=p=>p.estoque?quantidade(p.saldo)+" "+p.unidade:"Sem entrada de estoque";
+  function camposEntrada(p,opcional){
+    const modo=p?.estoque?"":`<label>Origem do saldo<select name="modo"><option value="novo">Novo saldo no depósito EPIs</option><option value="existente">Vincular a um saldo já cadastrado</option>${opcional?'<option value="depois">Cadastrar sem saldo inicial</option>':""}</select></label>`;
+    return `<fieldset class="epi-box" data-estoque><legend>Entrada em estoque</legend>${modo}<div data-vincular hidden><label>Buscar produto por nome ou código<input data-busca></label><button type="button" data-pesquisar>Buscar no estoque</button><label>Produto e depósito<select name="estoque"><option value="">Selecione o saldo</option></select></label></div><div class="epi-grid" data-quantia><label>Quantidade recebida<input type="number" name="quantidade" min="${p?.estoque?1:0}" max="999999999" step="1" value="${p?.estoque?"":0}"></label><label>Observação da entrada<input name="observacao" maxlength="300" placeholder="Ex.: número da nota fiscal"></label></div><small data-ajuda></small></fieldset>`;
+  }
+  function configurarEntrada(f,base){
+    const box=f.querySelector("[data-estoque]");if(!box)return ()=>null;
+    const {modo,estoque,quantidade,observacao}=f.elements;
+    const ajuda=box.querySelector("[data-ajuda]"),pesquisar=box.querySelector("[data-pesquisar]");
+    const atualizar=()=>{
+      const existente=modo?.value==="existente",depois=modo?.value==="depois";
+      box.querySelector("[data-vincular]").hidden=!existente;estoque.required=existente;estoque.disabled=!existente;
+      box.querySelector("[data-quantia]").hidden=depois;quantidade.required=!depois;quantidade.disabled=depois;
+      ajuda.textContent=existente?"O saldo atual será preservado. Informe zero para apenas vincular o produto.":depois?"A primeira entrada poderá ser registrada pelo Estoque.":"Informe a quantidade que está entrando no depósito.";
+    };
+    pesquisar.onclick=async()=>{
+      pesquisar.disabled=true;
+      try{const rows=await api(base+"/materiais?busca="+encodeURIComponent(box.querySelector("[data-busca]").value));
+        estoque.innerHTML=select([["",rows.length?"Selecione o saldo":"Nenhum saldo encontrado"],...rows.map(r=>[r.id,r.codigo+" · "+r.nome+" · "+r.deposito+" · "+r.saldo])]);
+      }catch(err){note(ajuda,err);}finally{pesquisar.disabled=false;}
+    };
+    if(modo)modo.onchange=atualizar;atualizar();
+    return ()=>modo?.value==="depois"?null:{quantidade:Number(quantidade.value),observacao:observacao.value.trim(),...(modo?.value==="existente"?{estoque:Number(estoque.value)}:{})};
+  }
+  function receberEstoque(p,base,refresh){
+    const {d,area}=dialog("Registrar entrada de EPI"),chave=crypto.randomUUID();
+    area.innerHTML=`<form class="epi-box"><h3>${esc(p.nome)} · CA ${esc(human(p.ca))}</h3><p>Saldo atual · ${esc(saldoTexto(p))}${p.deposito?" · "+esc(p.deposito):""}</p>${camposEntrada(p,false)}<p role="status"></p><button class="primary">Confirmar entrada</button></form>`;
+    const f=area.querySelector("form"),dados=configurarEntrada(f,base);
+    f.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter;b.disabled=true;
+      try{const r=await api(base+"/catalogo/"+p.id+"/entrada",{chave,...dados()});d.close();await refresh("Saldo atualizado para "+quantidade(r.saldo)+" "+p.unidade);}
+      catch(err){note(f.querySelector("[role=status]"),err);}finally{b.disabled=false;}
+    };
+  }
+  async function historicoEstoque(p,base){
+    const {area}=dialog("Movimentações do EPI");
+    try{
+      const rows=await api(base+"/catalogo/"+p.id+"/movimentos");
+      area.innerHTML=`<h3>${esc(p.nome)} · CA ${esc(human(p.ca))}</h3>${!rows.length?"<p>Nenhuma movimentação de EPI registrada.</p>":'<p>Últimas movimentações do EPI no depósito.</p><div class="epi-scroll"><table><thead><tr><th>Data</th><th>Movimento</th><th>Quantidade</th><th>Saldo após</th><th>Responsável</th><th>Referência</th></tr></thead><tbody>'+rows.map(r=>"<tr><td>"+esc(local(r.criado_em))+"</td><td>"+esc(r.tipo)+"</td><td>"+(r.quantidade>0?"+":"")+esc(quantidade(r.quantidade))+"</td><td>"+esc(quantidade(r.saldo_apos))+"</td><td>"+esc(r.autor_nome)+"</td><td>"+esc([r.registro?"Ficha #"+r.registro:"",r.observacao].filter(Boolean).join(" · ")||"—")+"</td></tr>").join("")+'</tbody></table></div>'}`;
+    }catch(err){note(area,err);}
+  }
+  function catalogoEpi(content,data,base,refresh){
+    const {alterar,movimentar}=data.permissoes;
+    content.innerHTML=`<section class="epi-box"><h3>Catálogo de EPIs e CAs</h3>${alterar?btn("novo","Cadastrar equipamento",true):""}<label>Pesquisar EPI, CA ou código de estoque<input type="search"></label><div data-list></div></section>`;
+    const list=content.querySelector("[data-list]"),search=content.querySelector("input");
+    function draw(){const rows=data.catalogo.filter(p=>[p.nome,p.ca,p.codigo].join(" ").toLocaleLowerCase("pt-BR").includes(search.value.toLocaleLowerCase("pt-BR")));
+      list.innerHTML=rows.map(p=>`<div class="epi-row"><div><strong>${esc(p.nome)}</strong> · CA ${esc(human(p.ca))}<small> · ${Number(p.ativo)?"Ativo":"Inativo"}</small><div>Saldo · <b>${esc(saldoTexto(p))}</b>${esc([p.deposito,p.codigo].filter(Boolean).map(v=>" · "+v).join(""))}</div><small>${esc([p.fabricante,p.modelo,p.categoria].filter(Boolean).join(" · "))}</small></div><div class="epi-tools">${movimentar&&Number(p.ativo)?btn("entrada-"+p.id,"Registrar entrada",true):""}${btn("mov-"+p.id,"Movimentações")}${alterar?btn("edit-"+p.id,"Editar"):""}</div></div>`).join("")||"<p>Nenhum equipamento encontrado.</p>";
+    }
+    search.oninput=draw;draw();
+    content.onclick=ev=>{const k=ev.target.closest("[data-epi]")?.dataset.epi;if(!k)return;
+      if(k==="novo"){formCatalogo(null,refresh,base,movimentar);return;}
+      const [acao,id]=k.split("-"),p=data.catalogo.find(x=>String(x.id)===id);if(!p)return;
+      if(acao==="entrada")receberEstoque(p,base,refresh);
+      if(acao==="mov")historicoEstoque(p,base);
+      if(acao==="edit")formCatalogo(p,refresh,base,movimentar);
+    };
+  }
+  async function abrirEstoque(aoFechar){
+    const {area,d}=dialog("Estoque · Catálogo de EPIs");
+    if(aoFechar)d.addEventListener("close",aoFechar,{once:true});
+    async function carregar(msg=""){try{const data=await api(estoqueApi);if(!d.open)return;
+      area.innerHTML='<p role="status">'+esc(msg)+'</p><div data-catalogo></div>';catalogoEpi(area.querySelector("[data-catalogo]"),data,estoqueApi,carregar);
+    }catch(err){note(area,err);}}
+    await carregar();
+  }
+  function formCatalogo(p,refresh,base,movimentar){
+    const chave=crypto.randomUUID();
     const {d,area}=dialog(p?"Editar EPI":"Cadastrar EPI");
     const fields=[["nome","Descrição",160],["ca","Certificado de Aprovação (CA)",40],["fabricante","Fabricante",120],["modelo","Modelo",120],["categoria","Tipo de proteção",100],["unidade","Unidade de fornecimento",30]];
-    area.innerHTML=`<form class="epi-box"><div class="epi-grid">${fields.map(([k,v,max])=>`<label>${v}<input name="${k}" maxlength="${max}" value="${esc(p?.[k]??(k==="unidade"?"un.":""))}" ${k==="nome"||k==="unidade"?"required":""}></label>`).join("")}</div><label class="epi-check"><input type="checkbox" name="ativo" ${!p||Number(p.ativo)?"checked":""}> Equipamento ativo</label><p role="status"></p><button class="primary">Salvar equipamento</button></form>`;
-    area.querySelector("form").onsubmit=async e=>{e.preventDefault();const f=e.target,b=e.submitter;b.disabled=true;try{await api(staff+"/catalogo",{...Object.fromEntries(new FormData(f)),id:p?.id,ativo:f.elements.ativo.checked});d.close();await refresh();}catch(err){note(f.querySelector("[role=status]"),err);}finally{b.disabled=false;}};
+    area.innerHTML=`<form class="epi-box"><div class="epi-grid">${fields.map(([k,v,max])=>`<label>${v}<input name="${k}" maxlength="${max}" value="${esc(p?.[k]??(k==="unidade"?"un.":""))}" ${k==="nome"||k==="unidade"?"required":""}></label>`).join("")}</div><label class="epi-check"><input type="checkbox" name="ativo" ${!p||Number(p.ativo)?"checked":""}> Equipamento ativo</label>${!p&&movimentar?camposEntrada(null,true):""}<p role="status"></p><button class="primary">Salvar equipamento</button></form>`;
+    const f=area.querySelector("form"),entrada=configurarEntrada(f,base);
+    f.onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{await api(base+"/catalogo",{...Object.fromEntries(fields.map(([k])=>[k,f.elements[k].value])),id:p?.id,chave,entrada:entrada(),ativo:f.elements.ativo.checked});d.close();await refresh("Equipamento salvo.");}catch(err){note(f.querySelector("[role=status]"),err);}finally{b.disabled=false;}};
   }
   function entrega(data,area,refresh){
     const valid=data.catalogo.filter(p=>Number(p.ativo));
-    area.innerHTML=`<form class="epi-box"><h3>Nova entrega de EPI</h3><div class="epi-grid"><label>Colaborador<select name="usuario" required>${select([["","Selecione"],...data.pessoas.filter(p=>Number(p.ativo)).map(p=>[p.id,p.nome])])}</select></label><label>Data e hora da entrega (Brasília)<input name="entrega" required type="datetime-local" value="${nowInput()}"></label><label>Local<input name="local" maxlength="200"></label></div><div data-itens class="epi-box"></div><div class="epi-tools">${btn("adicionar","Adicionar EPI")}</div><label>Observações<textarea maxlength="1500" name="observacoes"></textarea></label><p class="epi-note">Cada item gera uma solicitação individual. A entrega pode ocorrer antes da assinatura.</p><div class="epi-tools"><button type="submit" value="envio" class="primary">Registrar e enviar ao Meu RH</button><button type="submit" value="presencial">Registrar e assinar agora</button><button type="submit" value="rascunho">Salvar rascunho</button></div><p role="status"></p></form>`;
+    area.innerHTML=`<form class="epi-box"><h3>Nova entrega de EPI</h3><div class="epi-grid"><label>Colaborador<select name="usuario" required>${select([["","Selecione"],...data.pessoas.filter(p=>Number(p.ativo)).map(p=>[p.id,p.nome])])}</select></label><label>Data e hora da entrega (Brasília)<input name="entrega" required type="datetime-local" value="${nowInput()}"></label><label>Local<input name="local" maxlength="200"></label></div><div data-itens class="epi-box"></div><div class="epi-tools">${btn("adicionar","Adicionar EPI")}</div><label>Observações<textarea maxlength="1500" name="observacoes"></textarea></label><p class="epi-note">Registrar a entrega dá baixa no estoque. Salvar um rascunho mantém o saldo atual.</p><div class="epi-tools"><button type="submit" value="envio" class="primary">Registrar e enviar ao Meu RH</button><button type="submit" value="presencial">Registrar e assinar agora</button><button type="submit" value="rascunho">Salvar rascunho</button></div><p role="status"></p></form>`;
     const f=area.querySelector("form"),items=f.querySelector("[data-itens]"),chave=crypto.randomUUID();
     const origens=()=>data.registros.filter(r=>String(r.usuario_id)===f.elements.usuario.value&&["pendente","assinado","contestado"].includes(r.estado)).map(r=>[r.id,"#"+r.id+" · "+r.item.nome+" · "+local(r.entrega)]);
     function add(){
       const div=document.createElement("div");div.className="epi-grid";
-      div.innerHTML=`<label>EPI e CA<select data-prod required>${select([["","Selecione"],...valid.map(p=>[p.id,p.nome+" · CA "+human(p.ca)])])}</select></label><label>Quantidade<input type="number" data-qty required min="1" max="10000" value="1"></label><label>Motivo<select data-mot>${select(data.motivos.map(m=>[m,m]))}</select></label><label>Registro de origem<select data-orig>${select([["","Quando aplicável"],...origens()])}</select></label>${btn("remover","Remover item")}`;
+      div.innerHTML=`<label>EPI e CA<select data-prod required>${select([["","Selecione"],...valid.map(p=>[p.id,p.nome+" · CA "+human(p.ca)+" · "+saldoTexto(p)])])}</select></label><label>Quantidade<input type="number" data-qty required min="1" max="10000" value="1"></label><label>Motivo<select data-mot>${select(data.motivos.map(m=>[m,m]))}</select></label><label>Registro de origem<select data-orig>${select([["","Quando aplicável"],...origens()])}</select></label>${btn("remover","Remover item")}`;
       div.querySelector("button").onclick=()=>div.remove();items.append(div);
     }
     f.elements.usuario.onchange=()=>items.querySelectorAll("[data-orig]").forEach(s=>s.innerHTML=select([["","Quando aplicável"],...origens()]));
@@ -224,11 +296,7 @@
         area.querySelector("nav").onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k)render(k);};
         const content=area.querySelector("[data-content]");
         if(view==="entrega"&&data.permissoes.lancar){entrega(data,content,render);return;}
-        if(view==="catalogo"){
-          content.innerHTML=`<section class="epi-box"><h3>Catálogo de EPIs e CAs</h3>${data.permissoes.alterar?btn("novo","Cadastrar equipamento",true):""}<label>Pesquisar EPI ou CA<input type="search"></label><div data-list></div></section>`;
-          const list=content.querySelector("[data-list]"),search=content.querySelector("input");const draw=()=>{const rows=data.catalogo.filter(p=>(p.nome+" "+p.ca).toLowerCase().includes(search.value.toLowerCase()));list.innerHTML=rows.map(p=>`<div class="epi-row"><span><strong>${esc(p.nome)}</strong> · CA ${esc(human(p.ca))} · ${Number(p.ativo)?"Ativo":"Inativo"}<small> ${esc([p.fabricante,p.modelo,p.categoria,p.unidade].filter(Boolean).join(" · "))}</small></span>${data.permissoes.alterar?btn("edit-"+p.id,"Editar"):""}</div>`).join("")||"<p>Nenhum equipamento cadastrado.</p>";};
-          search.oninput=draw;draw();content.onclick=e=>{const k=e.target.closest("button")?.dataset.epi;if(k)formCatalogo(k==="novo"?null:data.catalogo.find(p=>String(p.id)===k.slice(5)),()=>render(view));};return;
-        }
+        if(view==="catalogo"){catalogoEpi(content,data,staff,msg=>render(view,msg));return;}
         content.innerHTML=`<section class="epi-box"><label>Abrir ficha de um colaborador<select data-user>${select([["","Selecione o colaborador"],...data.pessoas.map(p=>[p.id,p.nome+(Number(p.ativo)?"":" · Desligado")])])}</select></label><h3>Solicitações e histórico de entregas</h3><div class="epi-grid">
         <label>Colaborador, setor, função ou EPI<input type="search" data-find></label><label>Situação<select data-status>${select([["","Todas"],...Object.entries(data.situacoes)])}</select></label><label>Motivo<select data-reason>${select([["","Todos"],...data.motivos.map(m=>[m,m])])}</select></label><label>De<input type="date" data-from></label><label>Até<input type="date" data-to></label></div><div class="epi-stats"></div><div data-list></div></section>`;
         const get=k=>content.querySelector("[data-"+k+"]");const filters=()=>{const find=get("find").value.toLocaleLowerCase("pt-BR");return data.registros.filter(r=>{
@@ -246,5 +314,5 @@
     }
     await render(tab);
   }
-  window.fichasEpi={gestao,pessoal,abrirRegistro(id,epi,atualizar){return registro(id,epi.gestao?staff:"/colaborador/api/sst/minha-ficha",atualizar,{lancar:epi.lancar});},abrirPessoal(){const {area}=dialog("Minha ficha de EPI");pessoal(area,{base:"/colaborador/api/sst/minha-ficha",docBase:"/colaborador/api/sst/meus-documentos"});}};
+  window.fichasEpi={gestao,pessoal,abrirEstoque,abrirRegistro(id,epi,atualizar){return registro(id,epi.gestao?staff:"/colaborador/api/sst/minha-ficha",atualizar,{lancar:epi.lancar});},abrirPessoal(){const {area}=dialog("Minha ficha de EPI");pessoal(area,{base:"/colaborador/api/sst/minha-ficha",docBase:"/colaborador/api/sst/meus-documentos"});}};
 })();
