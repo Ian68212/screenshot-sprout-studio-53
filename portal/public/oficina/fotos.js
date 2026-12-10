@@ -44,9 +44,9 @@ export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
   for (const f of os.fotos) if (!etapa || f.item == etapa) mostrar(f);
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
+    "Avaria",
     "Equipamento inteiro",
     "Plaqueta",
-    "Avaria",
     "Execução",
     "Saída",
     "Outra",
@@ -67,13 +67,17 @@ export function galeria(parent, os, pode, { etapa, compacta = false } = {}) {
     i.multiple = !camera && !substituir;
     if (camera) i.setAttribute("capture", "environment");
     i.onchange = async () => {
+      const vista = substituir
+        ? os.fotos.find((f) => f.id == substituir)?.categoria
+        : categoria.value;
       if (substituir) document.querySelector("#modal").close();
+      else if (i.files.length && !etapa) categoria.value = "Avaria";
       for (const f of i.files) {
         const k = crypto.randomUUID(),
           p = {
             file: f,
             chave: k,
-            categoria: categoria.value,
+            categoria: vista || categoria.value,
             item: etapa || item?.value || "",
             os: os.id,
             substituir,

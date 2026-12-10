@@ -17,6 +17,7 @@ import {
   item,
   listarOrdens,
   moverLixeira,
+  excluirEmLote,
 } from "../src/oficina/ordens.js";
 import { movimentar, ferramenta, orcar } from "../src/oficina/materiais.js";
 import {
@@ -56,6 +57,17 @@ import {
 import { confirmarDestino, consultarPedidoDestino } from "../src/oficina/destino.js";
 import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
+
+import { diaDaChegada, somarDiasCorridos } from "../public/oficina/calendario-coleta.js";
+
+test("a previsão de coleta soma dias no calendário da chegada em São Paulo", () => {
+  const chegada = diaDaChegada("2026-12-11T02:59:59Z");
+  assert.equal(chegada, "2026-12-10");
+  assert.equal(somarDiasCorridos(chegada, 40), "2027-01-19");
+  assert.equal(somarDiasCorridos(chegada, 0), chegada);
+  assert.equal(somarDiasCorridos(chegada, -1), "");
+  assert.equal(somarDiasCorridos(chegada, 1.5), "");
+});
 
 test("prévia XLSX respeita zeros, conflitos, repetições e unidades ambíguas", () => {
   const dados = lerPlanilha(
@@ -315,6 +327,16 @@ test(
       materiais: [{ estoque: anel.id, quantidade: "2" }],
     });
     assert.equal(or.previsto, 2000);
+    const desmontagem = await mut(os, "item", item, {
+      etapa: "Desmontagem",
+      descricao: "",
+      executor: "Instalador",
+    });
+    assert.equal(desmontagem.descricao, "Desmontagem");
+    assert.equal(desmontagem.situacao, "Pendente");
+    const [novaEtapa] = await q("SELECT inicio,fim FROM of_item WHERE id=?", [desmontagem.id]);
+    assert.deepEqual(novaEtapa, { inicio: null, fim: null });
+    await mut(os, "item", item, { ...desmontagem, situacao: "Concluído" });
     const i = await mut(os, "item", item, {
       etapa: "Montagem",
       descricao: "Instalar",
@@ -544,6 +566,36 @@ test(
     assert.equal((await listarOrdens(q, {}, true)).total, listaAntes.total);
 
     await t.test(
+      "exclusão em lote é atômica, pode ser repetida e mantém ordens fora da seleção",
+      async () => {
+        const primeira = await create();
+        const segunda = await create();
+        const fora = await create();
+        const ordens = [
+          { id: primeira.id, versao: 1 },
+          { id: segunda.id, versao: 1 },
+        ];
+        const chave = randomUUID();
+        await assert.rejects(
+          transaction((db) =>
+            excluirEmLote(db, { chave, ordens: [ordens[0], { ...ordens[1], versao: 2 }] }, u),
+          ),
+          /ordem mudou/,
+        );
+        assert.equal((await obter(q, primeira.id)).versao, 1);
+        const excluir = () => transaction((db) => excluirEmLote(db, { chave, ordens }, u));
+        const confirmadas = await excluir();
+        assert.deepEqual((await excluir()).ordens, confirmadas.ordens);
+        await assert.rejects(obter(q, primeira.id), /não encontrada/);
+        await assert.rejects(obter(q, segunda.id), /não encontrada/);
+        assert.equal((await obter(q, fora.id)).versao, 1);
+        await transaction((db) =>
+          moverLixeira(db, primeira.id, { chave: randomUUID(), versao: 2 }, u, false),
+        );
+        assert.equal((await obter(q, primeira.id)).versao, 3);
+      },
+    );
+    await t.test(
       "catálogo de equipamentos, produto e saldo sem movimentação de entrada",
       async () => {
         const [tipo] = await tiposEquipamento(q, "sorvete");
@@ -703,6 +755,7 @@ test(
           conferido: true,
           versao: 1,
           romaneio: "R-teste",
+          prazoDias: 40,
         };
         await mut(redeOS, "ficha", ficha, entrada);
         const gestor = await novoAcesso(q, { nome: "Gestor de teste", escopo: "rede" }, u);
@@ -714,6 +767,10 @@ test(
         const interno = (await painelRecebimentos(q, { visao: "andamento" })).ordens.find(
           (o) => o.id === redeOS.id,
         );
+        const recebimento = await obter(q, redeOS.id);
+        const previsto = somarDiasCorridos(diaDaChegada(recebimento.entrada.horario), 40);
+        assert.equal(interno.previsao, previsto);
+        assert.equal(painel.ordens[0].previsao, previsto);
         assert.equal(
           interno.documento,
           "/colaborador/api/oficina/ordens/" + redeOS.id + "/impressao?visualizar=1",
@@ -752,6 +809,7 @@ test(
         const [recebida] = (await painelRecebimentos(q, { visao: "andamento" }, geral)).ordens;
         assert.equal(recebida.pedido, "");
         assert.equal(recebida.previsao, "2027-02-08");
+        assert.equal((await obter(q, redeOS.id)).dados.prazoDias, undefined);
         assert.equal(recebida.plaqueta, (await obter(q, redeOS.id)).plaqueta);
         assert.equal(recebida.destino, "");
         assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=2"))[0].status, "novo");

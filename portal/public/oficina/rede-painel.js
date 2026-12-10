@@ -103,8 +103,8 @@ export function montarPainel(root, consultar, interno = false) {
             "Restaurante de destino",
             "Pedido de destino",
             "Situação",
-            "Previsão",
-            "Entrega",
+            "Previsão para coleta",
+            "Entrega realizada",
           ],
           r.ordens.map((o) => [
             diaLocal(o.recebido),

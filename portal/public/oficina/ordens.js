@@ -13,12 +13,12 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=catalogo-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
 import { coleta } from "./destino.js?v=coleta-1";
-import { operacao } from "./operacao.js?v=coleta-1";
-import { galeria } from "./fotos.js?v=os-painel-3d";
-import { recebidos } from "./rede-interna.js?v=catalogo-1";
-import { canais } from "./rede-painel.js?v=catalogo-1";
+import { operacao } from "./operacao.js?v=previsao-lote-1";
+import { galeria } from "./fotos.js?v=previsao-lote-1";
+import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
+import { canais } from "./rede-painel.js?v=previsao-lote-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
@@ -28,7 +28,7 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { execucao } from "./ordem-execucao.js?v=os-painel-3d";
+import { execucao } from "./ordem-execucao.js?v=previsao-lote-1";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
@@ -49,6 +49,9 @@ const indicadores = {
   atraso: "Em atraso",
   concluidas: "Concluídas",
 };
+const marcadas = new Map();
+let selecionando = false;
+let ordensDaPagina = [];
 let g,
   fases,
   usuario,
@@ -94,6 +97,7 @@ function rota(id) {
 async function criar(dados = {}) {
   const r = await api("/ordens", { chave: crypto.randomUUID(), ...dados });
   if ($("modal").open) fecha();
+  modoSelecao(false);
   pagina = 1;
   grupo = "";
   $("q").value = "";
@@ -272,6 +276,7 @@ function metricas(d) {
       const b = botao(
         "",
         async () => {
+          modoSelecao(false);
           expandirLista(true);
           grupo = grupo === k ? "" : k;
           pagina = 1;
@@ -293,36 +298,96 @@ function metricas(d) {
   );
 }
 function destacar() {
-  for (const b of $("list").children)
-    if (b.dataset.os) {
-      const ativo = b.dataset.os == ordem?.id;
-      b.classList.toggle("selected", ativo);
-      b.setAttribute("aria-current", String(ativo));
-    }
-}
-async function listar(automatico = false) {
-  const n = ++sequenciaLista;
-  const r = await api(
-    "/painel?" +
-      new URLSearchParams({
-        pagina,
-        busca: $("q").value.trim(),
-        fase: $("filter").value,
-        prioridade: $("priority").value,
-        grupo,
-      }),
-  );
-  if (n !== sequenciaLista) return;
-  if (pagina > Math.max(1, r.paginas)) {
-    pagina = Math.max(1, r.paginas);
-    return listar(automatico);
+  for (const b of $("list").querySelectorAll(".ticket")) {
+    const ativo = !selecionando && Number(b.dataset.os) === ordem?.id;
+    b.classList.toggle("selected", ativo);
+    b.setAttribute("aria-current", String(ativo));
   }
-  metricas(r.indicadores);
-  $("count").textContent = "(" + r.total + ")";
+}
+function modoSelecao(ativo) {
+  selecionando = ativo;
+  marcadas.clear();
+  if (ativo) expandirLista(true);
+  const botao = $("selecionarOrdens");
+  botao.textContent = ativo ? "Cancelar seleção" : "Selecionar OS";
+  botao.setAttribute("aria-pressed", String(ativo));
+  $("selecaoOrdens").hidden = !ativo;
+  renderizarOrdens();
+}
+function marcar(os, incluir) {
+  if (incluir) {
+    if (!marcadas.has(os.id)) marcadas.set(os.id, { id: os.id, versao: os.versao });
+  } else marcadas.delete(os.id);
+}
+function exibirMarcadas() {
+  if (!selecionando) return;
+  let visiveis = 0;
+  for (const check of $("list").querySelectorAll("[data-marcar-os]")) {
+    check.checked = marcadas.has(Number(check.dataset.marcarOs));
+    check.parentElement.classList.toggle("marcada", check.checked);
+    check.nextElementSibling.setAttribute("aria-pressed", String(check.checked));
+    if (check.checked) visiveis++;
+  }
+  const todas = $("marcarPagina");
+  todas.disabled = !ordensDaPagina.length;
+  todas.checked = visiveis > 0 && visiveis === ordensDaPagina.length;
+  todas.indeterminate = visiveis > 0 && !todas.checked;
+  $("totalMarcadas").textContent =
+    marcadas.size + " " + (marcadas.size === 1 ? "OS selecionada" : "OS selecionadas");
+  $("excluirMarcadas").disabled = !marcadas.size;
+}
+function confirmarExclusaoEmLote() {
+  const ordens = [...marcadas.values()];
+  if (!ordens.length) return;
+  const m = modal(
+    "Mover " + ordens.length + (ordens.length === 1 ? " OS" : " ordens") + " para a lixeira?",
+  );
+  m.append(
+    el(
+      "p",
+      "Você poderá restaurar estas ordens pela Lixeira. Links de acompanhamento individuais serão desativados.",
+    ),
+  );
+  const lista = el("ul", null, "confirmacao-lista");
+  for (const os of ordens) lista.append(el("li", siglaOS(os.id)));
+  const acoes = el("div", null, "confirmacao-os");
+  const cancelar = btn("Cancelar", fecha);
+  const chave = crypto.randomUUID();
+  acoes.append(
+    cancelar,
+    botao(
+      "Confirmar envio à lixeira",
+      async () => {
+        await api("/ordens/excluir-lote", { chave, ordens });
+        fecha();
+        if (ordens.some((os) => os.id === ordem?.id)) fechar();
+        modoSelecao(false);
+        await listar(true);
+        aviso(
+          ordens.length +
+            (ordens.length === 1 ? " ordem movida" : " ordens movidas") +
+            " para a lixeira.",
+        );
+      },
+      "confirmar-exclusao",
+    ),
+  );
+  m.append(lista, acoes);
+  cancelar.focus();
+}
+function renderizarOrdens() {
   const out = $("list");
   out.replaceChildren();
-  for (const x of r.ordens) {
-    const b = botao("", () => selecionar(x.id, "resumo", true), "ticket");
+  for (const x of ordensDaPagina) {
+    const b = botao(
+      "",
+      () => {
+        if (!selecionando) return selecionar(x.id, "resumo", true);
+        marcar(x, !marcadas.has(x.id));
+        exibirMarcadas();
+      },
+      "ticket",
+    );
     b.dataset.os = x.id;
     if (x.foto) {
       const img = el("img");
@@ -347,9 +412,45 @@ async function listar(automatico = false) {
     origem.title = origem.textContent;
     desc.append(el("b", siglaOS(x.id)), equipamento, origem);
     b.append(desc, etiqueta(x.fase === "Concluída" ? x.fase : x.espera || x.fase));
-    out.append(b);
+    if (selecionando) {
+      const linha = el("div", null, "ordem-marcavel");
+      const check = el("input");
+      check.type = "checkbox";
+      check.dataset.marcarOs = x.id;
+      check.setAttribute("aria-label", "Marcar " + siglaOS(x.id));
+      check.onchange = () => {
+        marcar(x, check.checked);
+        exibirMarcadas();
+      };
+      linha.append(check, b);
+      out.append(linha);
+    } else out.append(b);
   }
-  if (!r.ordens.length) out.append(el("p", "Nenhuma ordem encontrada."));
+  if (!ordensDaPagina.length) out.append(el("p", "Nenhuma ordem encontrada."));
+  destacar();
+  exibirMarcadas();
+}
+async function listar(automatico = false) {
+  const n = ++sequenciaLista;
+  const r = await api(
+    "/painel?" +
+      new URLSearchParams({
+        pagina,
+        busca: $("q").value.trim(),
+        fase: $("filter").value,
+        prioridade: $("priority").value,
+        grupo,
+      }),
+  );
+  if (n !== sequenciaLista) return;
+  if (pagina > Math.max(1, r.paginas)) {
+    pagina = Math.max(1, r.paginas);
+    return listar(automatico);
+  }
+  metricas(r.indicadores);
+  $("count").textContent = "(" + r.total + ")";
+  ordensDaPagina = r.ordens;
+  renderizarOrdens();
   const p = $("pager");
   p.replaceChildren();
   const mover = async (v) => {
@@ -362,7 +463,7 @@ async function listar(automatico = false) {
     if (pagina < r.paginas) p.append(btn("Próxima ›", () => mover(pagina + 1)));
   }
   destacar();
-  if (automatico && !r.ordens.some((x) => x.id == ordem?.id)) {
+  if (automatico && !selecionando && !r.ordens.some((x) => x.id == ordem?.id)) {
     if (r.ordens.length) await selecionar(r.ordens[0].id);
     else fechar();
   }
@@ -439,6 +540,8 @@ function resumo(p, o) {
   const situ = el("p", "Situação: ");
   situ.append(etiqueta(o.espera || o.fase));
   info.append(situ);
+  if (o.dados.prazo)
+    linha(info, "Previsão para coleta", o.dados.prazo.split("-").reverse().join("/"));
   if (o.chamado)
     info.append(
       link(
@@ -680,12 +783,22 @@ async function iniciar() {
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
+  $("selecionarOrdens").hidden = !g.excluir;
+  $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
+  $("marcarPagina").onchange = (e) => {
+    const incluir = e.currentTarget.checked;
+    for (const os of ordensDaPagina) marcar(os, incluir);
+    exibirMarcadas();
+  };
+  $("excluirMarcadas").onclick = confirmarExclusaoEmLote;
   const filtrar = () => {
+    if (selecionando) modoSelecao(false);
     expandirLista(true);
     pagina = 1;
     listar(true).catch((e) => aviso(e.message));
   };
   $("q").oninput = () => {
+    if (selecionando) modoSelecao(false);
     clearTimeout(pausaBusca);
     pausaBusca = setTimeout(filtrar, 220);
   };

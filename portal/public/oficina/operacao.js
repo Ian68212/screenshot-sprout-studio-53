@@ -1,3 +1,4 @@
+import { camposPrazo } from "./prazo.js";
 import {
   api,
   raiz,
@@ -115,9 +116,9 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
           g.aprovar ? ["Em orçamento", "Aprovado", "Recusado"] : ["Em orçamento", "Recusado"],
         ),
         linhas = el("div");
-      const prazo = campo(m, "Previsão de entrega após aprovação", "date", o.dados.prazo);
+      const prazo = camposPrazo(m, o);
       const mostrarPrazo = () => {
-        prazo.parentElement.hidden = modelo || sit.value !== "Aprovado";
+        prazo.box.hidden = modelo || sit.value !== "Aprovado";
       };
       sit.onchange = mostrarPrazo;
       mostrarPrazo();
@@ -161,7 +162,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
               modelo: mod.value || null,
               preco: preco.value,
               situacao: sit.value,
-              prazo: sit.value === "Aprovado" ? prazo.value : "",
+              ...(sit.value === "Aprovado" ? prazo.valores() : {}),
               materiais: rows.map((x) => ({
                 estoque: x.r.estoque,
                 quantidade: x.quant.value,
