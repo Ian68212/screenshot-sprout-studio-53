@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { imagensSst } from './sst-imagens.mjs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const navy = rgb(.025, .13, .25);
@@ -7,7 +7,6 @@ const white = rgb(1, 1, 1);
 const pale = rgb(.94, .96, .98);
 const margin = 28, width = 595, height = 842;
 const available = width - 2 * margin;
-const asset = name => readFile(new URL(name, import.meta.url));
 
 export async function gerarPdfInstitucional(via, prova, codigo) {
   const pdf = await PDFDocument.create();
@@ -16,7 +15,7 @@ export async function gerarPdfInstitucional(via, prova, codigo) {
     [StandardFonts.Helvetica, StandardFonts.HelveticaBold].map(font => pdf.embedFont(font))
   );
   const [header, footer, icon] = await Promise.all(
-    ['sst-cabecalho.jpg', 'sst-rodape.jpg', 'sst-documento.jpg'].map(async name => pdf.embedJpg(Uint8Array.from(await asset(name))))
+    imagensSst.map(base64 => pdf.embedJpg(Uint8Array.from(Buffer.from(base64, 'base64'))))
   );
   const charset = new Set(regular.getCharacterSet());
   let page, y, section = 0;
