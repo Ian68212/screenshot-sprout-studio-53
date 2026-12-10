@@ -114,6 +114,7 @@ function condicaoDeChegada(painel, atual) {
   const escolha = sel(painel, "Condição de chegada", [
     ["", "Selecione"], ...opcoes, ["descrever", "Descrever"],
   ], personalizada ? "descrever" : atual);
+  escolha.setAttribute("aria-label", "Condição de chegada");
   const descricao = campo(painel, "Descrição da condição de chegada", "area", personalizada ? atual : "");
   descricao.maxLength = 1200;
   function atualizar() {
