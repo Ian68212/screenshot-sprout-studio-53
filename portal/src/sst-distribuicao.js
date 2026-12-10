@@ -11,6 +11,7 @@ export const pastaColaboradores="Documentos para colaboradores";
 let inicializacao;
 function iniciar(){
   return inicializacao??=(async()=>{
+    await q(`CREATE TABLE IF NOT EXISTS sst_pasta_colaboradores (documento_id BIGINT PRIMARY KEY, incluido TINYINT NOT NULL) ENGINE=InnoDB`);
     await q(`CREATE TABLE IF NOT EXISTS sst_publicos (id INT AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(100) NOT NULL UNIQUE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS sst_publico_cargos (publico_id INT NOT NULL,cargo_id INT NOT NULL,
       PRIMARY KEY(publico_id,cargo_id), FOREIGN KEY(publico_id) REFERENCES sst_publicos(id) ON DELETE CASCADE) ENGINE=InnoDB`);
@@ -37,13 +38,33 @@ router.get("/pendentes",wrap(async(req,res)=>{
   res.json({items:[...documentos,...entregas].sort((x,y)=>x.colaborador.localeCompare(y.colaborador,"pt-BR")||x.titulo.localeCompare(y.titulo,"pt-BR")),podeExcluir:a.excluir});
 }));
 router.use((req,res,next)=>gestorSstAnterior(req.usuario)?next():res.sendStatus(403));
+router.get("/pasta",wrap(async(req,res)=>{
+  const documentos=await q(`SELECT d.id FROM sst_documentos d LEFT JOIN sst_pasta_colaboradores p ON p.documento_id=d.id
+    WHERE d.arquivado_em IS NULL AND COALESCE(p.incluido,d.categoria=?)=1`,[pastaColaboradores]);
+  res.json(documentos.map(d=>String(d.id)));
+}));
+function alterarVinculo(incluir){
+  return wrap(async(req,res)=>{
+    const id=Number(req.params.id);
+    if(!idValido(id))throw new Falha(400,"Documento inválido.");
+    await transaction(async run=>{
+      const [doc]=await run("SELECT titulo FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[id]);
+      if(!doc)throw new Falha(404,"Documento indisponível.");
+      await run("INSERT INTO sst_pasta_colaboradores(documento_id,incluido) VALUES(?,?) ON DUPLICATE KEY UPDATE incluido=?",[id,incluir,incluir]);
+      await auditar(req.usuario.id,incluir?"sst_pasta_incluir":"sst_pasta_remover",id+" · "+doc.titulo,req.ip,run);
+    });
+    res.json({ok:true});
+  });
+}
+router.post("/pasta/:id/incluir",requireAction("seguranca","criar"),alterarVinculo(1));
+router.post("/pasta/:id/remover",requireAction("seguranca","excluir"),alterarVinculo(0));
 router.get("/publicos",wrap(async(req,res)=>{
   const [pessoas,cargos,grupos,associacoes,acoes]=await Promise.all([
     q("SELECT id,nome,email,cargo_id FROM usuarios WHERE ativo=1 ORDER BY nome,id"),
     q("SELECT id,nome FROM cargos ORDER BY nome"),q("SELECT id,nome FROM sst_publicos ORDER BY nome"),
     q("SELECT publico_id,cargo_id FROM sst_publico_cargos ORDER BY cargo_id"),moduleActions(req.usuario,"seguranca")
   ]);
-  res.json({pessoas,cargos,grupos:grupos.map(g=>({...g,cargos:associacoes.filter(v=>v.publico_id===g.id).map(v=>v.cargo_id)})),criar:acoes.criar,editar:acoes.editar});
+  res.json({pessoas,cargos,grupos:grupos.map(g=>({...g,cargos:associacoes.filter(v=>v.publico_id===g.id).map(v=>v.cargo_id)})),criar:acoes.criar,editar:acoes.editar,excluir:acoes.excluir});
 }));
 async function gravarGrupo(req,res){
   const nome=typeof req.body?.nome==="string"?req.body.nome.trim():"", lista=req.body?.cargos;
