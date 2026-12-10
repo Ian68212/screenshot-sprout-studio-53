@@ -15,8 +15,9 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=cadastro-clientes-1";
-import { operacao } from "./operacao.js?v=recebimentos-rede-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=coleta-1";
+import { coleta } from "./destino.js?v=coleta-1";
+import { operacao } from "./operacao.js?v=coleta-1";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",
   root = document.querySelector("#tela"),
@@ -209,7 +210,8 @@ async function abrir(id) {
         .join(" · "),
     ),
   );
-  if (o.pedido) s.append(el("p", "Pedido " + (o.dados.pedidoNumero || o.pedido)));
+  if (o.pedido)
+    s.append(el("p", "Pedido que originou a OS · " + (o.dados.pedidoNumero || o.pedido)));
   if (o.chamado)
     s.append(
       link(
@@ -224,6 +226,7 @@ async function abrir(id) {
       ),
     );
   if (g["ordem-servico"]) {
+    coleta(root, o, g, abrir);
     await recebimento(root, o, g, abrir);
   }
   if (g.executar && o.fase !== "Entregue" && o.fase !== "Rascunho") {

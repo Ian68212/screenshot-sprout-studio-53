@@ -35,13 +35,9 @@ import {
   pdfOS,
   fotoPublica,
 } from "../src/oficina/relatorio.js";
-import {
-  acessoExterno,
-  novoAcesso,
-  painelRecebimentos,
-  pedidosDaUnidade,
-} from "../src/oficina/rede.js";
+import { acessoExterno, novoAcesso, painelRecebimentos } from "../src/oficina/rede.js";
 import { listarClientes, obterCliente, gravarCliente } from "../src/oficina/clientes.js";
+import { confirmarDestino, consultarPedidoDestino } from "../src/oficina/destino.js";
 import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
 
@@ -261,8 +257,8 @@ test(
         alterar(db, o.id, { chave: b.chave || randomUUID() }, who, k, (row) => fn(db, row, b, who)),
       );
     await mut(os, "ficha", ficha, {
-      sigla: "EX",
-      unidadeId: cad.id,
+      cliente: unidade.cliente,
+      cnpj: unidade.cnpj,
       canal: "direto",
       conferido: true,
       versao: 1,
@@ -604,11 +600,6 @@ test(
         await q("INSERT INTO cp_pedidos VALUES(5,'0084',?,3,'novo',0,'12345678000195',NOW())", [
           clienteArcos,
         ]);
-        const candidatas = await pedidosDaUnidade(q, cad.id);
-        assert.deepEqual(
-          candidatas.map((p) => p.numero),
-          ["0082", "0081"],
-        );
         const redeOS = await create();
         const entrada = {
           canal: "rede",
@@ -627,7 +618,7 @@ test(
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
         assert.equal(Number(painel.resumo.hoje), 1);
         assert.equal(painel.ordens[0].pedido, "");
-        assert.deepEqual(painel.ordens[0].sugestoes, ["0082", "0081"]);
+        assert.equal(painel.ordens[0].destino, "");
         assert.ok(!("observacoes" in painel.ordens[0]));
         await mut(redeOS, "ficha", ficha, { ...entrada, versao: 3, pedidoRomaneio: 2 });
         await mut(redeOS, "orcamento", orcar, {
@@ -638,10 +629,10 @@ test(
           prazo: "2027-02-08",
         });
         const [recebida] = (await painelRecebimentos(q, { visao: "andamento" }, geral)).ordens;
-        assert.equal(recebida.pedido, "0081");
+        assert.equal(recebida.pedido, "");
         assert.equal(recebida.previsao, "2027-02-08");
         assert.equal(recebida.plaqueta, (await obter(q, redeOS.id)).plaqueta);
-        assert.deepEqual(recebida.sugestoes, []);
+        assert.equal(recebida.destino, "");
         assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=2"))[0].status, "novo");
         await importar(q, [{ ...unidade, sigla: "XX", cnpj: "00000000000191" }]);
         const [outra] = await q("SELECT id FROM of_unidade WHERE sigla='XX'");
@@ -673,6 +664,89 @@ test(
           (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].fase,
           "Concluída · aguardando coleta",
         );
+        await assert.rejects(mut(redeOS, "etapa", transicao, { fase: "Entregue" }), /destino/);
+        await assert.rejects(
+          mut(redeOS, "doc", documento, { ...info, tipo: "NF-e" }),
+          /Confirme o destino/,
+        );
+        const osColeta = await obter(q, redeOS.id);
+        const destino = { versao: osColeta.versao, unidadeId: outra.id, numero: "0081" };
+        assert.equal((await consultarPedidoDestino(q, osColeta, destino)).pedido, null);
+        await assert.rejects(
+          mut(redeOS, "destino", confirmarDestino, { ...destino, pedidoId: 2 }),
+          /Consulte/,
+        );
+        await q(
+          "ALTER TABLE cp_pedidos MODIFY id BIGINT AUTO_INCREMENT, MODIFY status VARCHAR(40) DEFAULT 'novo', MODIFY arquivado INT DEFAULT 0, ADD UNIQUE KEY(cliente,cnpj,numero)",
+        );
+        await q(
+          "ALTER TABLE cp_versoes MODIFY id BIGINT AUTO_INCREMENT, ADD pedido_id BIGINT, ADD hash BINARY(32), ADD emissao DATE, ADD recebido_em DATETIME",
+        );
+        await assert.rejects(
+          mut(redeOS, "destino", confirmarDestino, {
+            ...destino,
+            cadastrar: true,
+            emissao: "2026-12-10",
+          }),
+          /permissão/,
+        );
+        const definir = (db, o, b, u) =>
+          confirmarDestino(db, o, b, u, { criar: true, baixar: true });
+        await mut(redeOS, "destino", definir, {
+          ...destino,
+          cadastrar: true,
+          emissao: "2026-12-10",
+        });
+        let definida = await obter(q, redeOS.id);
+        const localizado = (await consultarPedidoDestino(q, definida, destino)).pedido;
+        assert.equal(localizado.numero, "0081");
+        assert.notEqual(localizado.id, 2);
+        await mut(redeOS, "destino", definir, {
+          ...destino,
+          versao: definida.versao,
+          pedidoId: localizado.id,
+          baixar: true,
+        });
+        definida = await obter(q, redeOS.id);
+        assert.equal(definida.entrada.sigla, "EX");
+        assert.equal(definida.dados.destino.sigla, "XX");
+        assert.equal(definida.dados.destino.documento, "00000000000191");
+        assert.equal(
+          (await q("SELECT status FROM cp_pedidos WHERE id=?", [localizado.id]))[0].status,
+          "concluido",
+        );
+        assert.equal((await q("SELECT status FROM cp_pedidos WHERE id=2"))[0].status, "novo");
+        assert.equal(
+          (await painelRecebimentos(q, { visao: "coleta" }, { unidade: cad.id })).ordens[0].pedido,
+          "",
+        );
+        assert.equal(
+          (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].pedido,
+          "0081",
+        );
+        const notaDestino = await mut(redeOS, "doc", documento, {
+          ...info,
+          tipo: "NF-e",
+          pessoa: "Origem incorreta",
+        });
+        const payload = JSON.parse(
+          (await q("SELECT dados FROM of_documento WHERE id=?", [notaDestino.id]))[0].dados,
+        );
+        assert.equal(payload.destinatario, definida.dados.destino.documento);
+        assert.equal(payload.pessoa, definida.dados.destino.cliente);
+        const chaveDestino = "7".repeat(44);
+        const xmlDestino = rascunho.replaceAll(fiscal, chaveDestino);
+        await q("INSERT INTO rp_nfe_producao(chave,estado,valor,xml) VALUES(?,'rascunho',3000,?)", [
+          chaveDestino,
+          xmlDestino,
+        ]);
+        const docDestino = { doc: notaDestino.id, chaveFiscal: chaveDestino };
+        await assert.rejects(revisarDocumento(q, definida, docDestino), /Confira cliente/);
+        await q("UPDATE rp_nfe_producao SET xml=? WHERE chave=?", [
+          xmlDestino.replace(unidade.cnpj, payload.destinatario),
+          chaveDestino,
+        ]);
+        assert.equal((await revisarDocumento(q, definida, docDestino)).id, notaDestino.id);
         await mut(redeOS, "etapa", transicao, { fase: "Entregue" });
         assert.equal((await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens.length, 0);
         assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);

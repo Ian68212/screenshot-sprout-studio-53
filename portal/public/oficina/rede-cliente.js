@@ -1,4 +1,4 @@
-import { montarPainel } from "./rede-painel.js?v=1";
+import { montarPainel } from "./rede-painel.js?v=coleta-1";
 const root = document.getElementById("painel");
 const segredo = location.hash.slice(1);
 if (!/^[a-f0-9]{64}$/.test(segredo))

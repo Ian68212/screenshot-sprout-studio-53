@@ -13,11 +13,12 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=cadastro-clientes-1";
-import { operacao } from "./operacao.js?v=recebimentos-rede-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=coleta-1";
+import { coleta } from "./destino.js?v=coleta-1";
+import { operacao } from "./operacao.js?v=coleta-1";
 import { galeria } from "./fotos.js?v=os-painel-3d";
-import { recebidos } from "./rede-interna.js?v=1";
-import { canais } from "./rede-painel.js?v=1";
+import { recebidos } from "./rede-interna.js?v=coleta-1";
+import { canais } from "./rede-painel.js?v=coleta-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
@@ -445,7 +446,7 @@ function resumo(p, o) {
         "/colaborador/assistencia-tecnica?chamado=" + o.chamado,
       ),
     );
-  if (o.pedido) linha(info, "Pedido", o.dados.pedidoNumero || o.pedido);
+  if (o.pedido) linha(info, "Pedido que originou a OS", o.dados.pedidoNumero || o.pedido);
   if (o.origem_id) info.append(btn("OS anterior " + o.dados.numeroOrigem, () => verOriginal(o)));
   const f = card(esq, "Resumo financeiro");
   if (g["contas-receber"]) {
@@ -611,6 +612,7 @@ async function exibir() {
   corpo.id = "body";
   const acoes = el("div", null, "actions");
   det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
+  if (["resumo", "financeiro"].includes(guia)) coleta(corpo, o, g, atualizar);
   if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {
     await recebimento(corpo, o, g, atualizar);

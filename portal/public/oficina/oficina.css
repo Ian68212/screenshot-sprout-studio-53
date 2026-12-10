@@ -242,3 +242,7 @@ dialog:has(.previa-laudo-os) {
   height: 72dvh;
   border: 0;
 }
+
+[hidden] {
+  display: none !important;
+}
