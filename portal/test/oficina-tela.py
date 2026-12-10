@@ -342,7 +342,7 @@ with sync_playwright() as pw:
         page.route("**/api/acompanhamento-os/rede/painel?**",consultar_rede)
         page.goto(url.replace("index.html","rede.html")+"#"+"a"*64)
         expect(page.get_by_role("cell",name="DEF · Destino de teste")).to_be_visible()
-        expect(page.get_by_role("columnheader",name="Previsão para coleta")).to_be_visible()
+        expect(page.locator("thead th").get_by_text("Previsão para coleta",exact=True)).to_be_visible()
         expect(page.get_by_role("cell",name="19/01/2027")).to_be_visible()
         expect(page.get_by_role("link",name="Cilindro · RX-0000102")).to_have_attribute("href",re.compile("/documentos/7/35/"))
         expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
