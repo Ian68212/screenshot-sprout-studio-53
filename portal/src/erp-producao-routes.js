@@ -172,11 +172,11 @@ export function mountProducao(router,wrap){
       if(!r)return res.sendStatus(404);
       if(r.hash!==hash)return res.status(409).json({erro:"O rascunho mudou. Confira a versão atual."});
       await prepararOficina();
-      const [vinculo]=await run("SELECT id,os FROM of_documento WHERE chave_oficial=?",[chave]);
+      const [vinculo]=await run("SELECT id,os,tipo FROM of_documento WHERE chave_oficial=?",[chave]);
       if(vinculo){
         await exigirOficina(req.usuario);
         const os=await obter(run,vinculo.os);
-        if(op==="autorizar" && os.fase!=="Concluída")
+        if(op==="autorizar" && os.fase!=="Concluída" && !(os.fase==="Entregue" && vinculo.tipo==="NF-e"))
           falhar(409,"A OS precisa estar em Aguardando coleta para emitir a nota.");
         const doc=await revisarDocumento(run,os,{doc:vinculo.id,chaveFiscal:chave});
         if(op==="autorizar" && doc.tipo==="NF-e")await saldoRemessas(run,os.id);

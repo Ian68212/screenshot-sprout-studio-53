@@ -249,7 +249,7 @@ export async function saldoRemessas(db, os) {
 }
 
 export async function prepararNfeDaOficina(db, os, nota, pedido) {
-  if (os.fase !== "Concluída") falhar(409, "A OS precisa estar em Aguardando coleta.");
+  if (os.fase !== "Concluída" && !(os.fase === "Entregue" && pedido.retorno == null)) falhar(409, "A OS precisa estar em Aguardando coleta.");
   const retorno = pedido.retorno == null ? null : natural(pedido.retorno);
   if (!retorno) await saldoRemessas(db, os.id);
   const [vinculo] = await db(
@@ -294,7 +294,7 @@ export async function prepararNfeDaOficina(db, os, nota, pedido) {
     valor: nota.valor,
     forma: pedido.forma,
     parcelas: pedido.parcelas,
-  });
+  }, true);
   const [registro] = await db("SELECT dados FROM of_documento WHERE id=?", [doc.id]);
   const dados = { ...JSON.parse(registro.dados), produtos };
   await conferirXml(db, os, { tipo: "NF-e" }, dados, nota.xml, nota.chave, false);
@@ -334,8 +334,6 @@ export async function conciliar(db, os, b) {
   if (r.estado === "Cancelado") return { id, estado: r.estado };
   if (r.tipo === "NF-e" && !["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "A OS precisa estar em Aguardando coleta para conciliar a nota.");
-  if (os.dados.finalizacao === "sem-nota" && r.tipo !== "Retorno")
-    falhar(409, "Esta entrega foi finalizada sem nota fiscal.");
   if (r.tipo === "NFS-e")
     falhar(409, "Aguardando configuração e validação do emissor de serviços.");
   const key = texto(r.chave_oficial || b.chaveFiscal, 44);

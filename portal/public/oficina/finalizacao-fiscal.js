@@ -1,4 +1,4 @@
-import { anexarNota } from "./anexar-nota.js";
+import { anexarNota } from "./anexar-nota.js?v=2";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 
 const emissor = "/colaborador/api/erp-historico/fiscal/producao";
@@ -85,7 +85,8 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
     return;
   }
   parent.append(btn("Anexar nota principal já emitida", () => anexarNota(o, atualizar)));
-  if (o.fase === "Entregue") return;
+
+  parent.append(btn("Emitir nota de serviço (NFS-e)", () => anexarNota(o, atualizar, false, true), true));
   if (!g.emissorAdministrativo) {
     parent.append(el("p", "Um administrador com permissão de emissão pode autorizar a NF-e."));
     return;
@@ -107,8 +108,7 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
     );
   else
     parent.append(
-      btn("Emitir NF-e oficial · produtos", () => prepararNfe(o, atualizar), true),
-      el("p", "NFS-e de serviços · Emissão integrada ainda indisponível."),
+      btn("Emitir nota de produto (NF-e)", () => prepararNfe(o, atualizar), true),
     );
 }
 
@@ -259,7 +259,7 @@ export async function revisarNfe(o, doc, atualizar, nota) {
     );
     return;
   }
-  if (o.fase !== "Concluída") return;
+  if (o.fase !== "Concluída" && !(o.fase === "Entregue" && doc.tipo === "NF-e")) return;
   if (["rascunho", "rejeitada"].includes(n.estado))
     m.append(
       btn("Corrigir XML", () =>

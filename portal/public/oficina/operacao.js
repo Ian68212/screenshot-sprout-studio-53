@@ -1,5 +1,5 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js";
-import { faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=notas-os-1";
+import { faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=notas-os-2";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -596,13 +596,6 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       else retornos.append(el("p", "Cadastre a remessa recebida para preparar o retorno."));
     }
     if (g.comprar) f.append(btn("Registrar compra", () => registrar("Compra")));
-    if (g.emitir && g.emissorAdministrativo)
-      f.append(
-        link(
-          "Abrir emissor de NF-e em homologação",
-          "/colaborador/historico-empresarial.html#homologacao",
-        ),
-      );
     for (const [tipo, lista, aut] of [
       ["recebimento", o.receber, g.receberValor],
       ["pagamento", o.pagar, g.pagar],

@@ -15,9 +15,9 @@ export function resumoFiscal(o) {
   return "Nenhuma nota principal emitida registrada";
 }
 
-export function anexarNota(o, atualizar, remessa = false) {
+export function anexarNota(o, atualizar, remessa = false, emitirServico = false) {
   const m = modal(
-    remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
+    emitirServico ? "Emitir e vincular NFS-e à OS " + (o.protocolo || o.id) : remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
   );
   const tipo = remessa
     ? null
@@ -94,6 +94,21 @@ export function anexarNota(o, atualizar, remessa = false) {
       a1.hidden = !servico.hidden;
       arquivo.accept = servico.hidden ? ".xml" : ".xml,.pdf";
     };
+    if (emitirServico) {
+      tipo.value = "NFS-e";
+      tipo.disabled = true;
+      const emitir = link("Abrir emissor de serviço", "https://www.nfse.gov.br/EmissorNacional/");
+      emitir.target = "_blank";
+      emitir.rel = "noopener noreferrer";
+      const atualizarConsulta = campos.emissor.onchange;
+      campos.emissor.onchange = () => {
+        atualizarConsulta();
+        emitir.href = campos.emissor.value === "giss" ? "https://jundiai.sp.gov.br/financas/issqn/" : "https://www.nfse.gov.br/EmissorNacional/";
+      };
+      campos.tomador.value = o.dados.destino?.documento || o.dados.cnpj || "";
+      servico.insertBefore(emitir, consulta);
+      m.prepend(el("p", "Escolha o emissor, emita a nota e volte a esta OS para anexar o XML ou PDF e confirmar o vínculo."));
+    }
     tipo.onchange();
   }
   m.append(
