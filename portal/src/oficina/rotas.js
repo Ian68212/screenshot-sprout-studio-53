@@ -498,7 +498,7 @@ export function rotasOficina(dir) {
         sigla: (os.dados.sigla || os.sigla || "").toUpperCase(),
         endereco: await enderecoParaOrdem(q, os.dados),
         romaneio: os.dados.romaneio,
-        modelo: os.dados.modelo,
+        tipo: os.dados.tipo,
       };
       return enviarLaudo(req, res, relatorio, dir);
     }),

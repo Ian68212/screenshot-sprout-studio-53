@@ -84,17 +84,18 @@ export async function desenharRecebimento({
   pagina.drawImage(qr, { x: x(446), y: y(334), width: x(83), height: 83 * sy });
   vinculo(439, 247, 694, 337, destino);
   if (ordem && d.identificacao) {
-    const { sigla, endereco, modelo, romaneio } = d.identificacao;
+    const { sigla, endereco, tipo, romaneio } = d.identificacao;
     const grupos = [
       [29, 510, [["Empresa", c.empresa], ["CNPJ / CPF", c.documento], ["Sigla", sigla], ["Endereço", endereco]]],
-      [537, 1026, [["Nº de série", c.serie], ["Modelo", modelo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio]]],
+      [537, 1026, [["Nº de série", c.serie], ["Tipo de equipamento", tipo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio]]],
     ];
     for (const [inicio, fim, campos] of grupos) {
       pagina.drawRectangle({ x: x(inicio), y: y(522), width: x(fim - inicio), height: 127 * sy, color: branco });
       for (const [i, [nome, valor]] of campos.entries()) {
         const topo = 400 + i * 30;
-        const coluna = inicio + 148;
-        campo(nome, nome + ":", inicio + 12, topo + 3, 130, 17, { fonte: negrito });
+        const larguraRotulo = nome === "Tipo de equipamento" ? 182 : 130;
+        const coluna = inicio + larguraRotulo + 18;
+        campo(nome, nome + ":", inicio + 12, topo + 3, larguraRotulo, 17, { fonte: negrito });
         campo(nome, valor, coluna, topo + 2, fim - coluna - 9, nome === "Endereço" ? 14 : 18,
           { linhas: nome === "Endereço" ? 2 : 1 });
         if (i < 3) linha(inicio + 10, topo + 25, fim - 10, topo + 25, rgb(.79, .84, .87), 1);
