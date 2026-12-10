@@ -39,7 +39,7 @@ function total(x,pattern){
  const valores=x.colunas.flatMap((c,i)=>pattern.test(String(c).trim())?[minutos(x.totais[i])]:[]).filter(v=>v!==null);
  return valores.length?valores.reduce((a,b)=>a+b,0):null;
 }
-let filaPonto=null;
+let filaPonto=null, filaSync=[];
 function resumir(x){
  const normais=total(x,/^Normais$/i),extra=total(x,/^(Ex|Extra[s]?\s*)\s*\d+%$/i);
  const saldo=total(x,/^(saldo( do)? banco( de horas)?|BSaldo|saldo banco horas)$/i);
@@ -117,7 +117,7 @@ async function carregar(){
  const periodo=inicio+"/"+fim;
  if(periodoExibido!==periodo){carregado=false;controleOk=false;acoes={};lista=[];registros=[];ajustes=[];periodoExibido=periodo;}
  mostrarConfirmados();render();
- const pill=document.querySelector(".right .pill");pill.textContent="Consultando";pill.className="pill amber";$("syncTime").textContent="Lendo a Secullum…";
+ const pill=document.querySelector(".right .pill");pill.textContent="Consultando";pill.className="pill amber";$("syncTime").textContent="Lendo os dados do portal…";
  try{
  const query="?"+new URLSearchParams({inicio,fim,painel:"1"});
  const [equipe,controle,consulta]=await Promise.allSettled([api("/ponto/equipe"),api("/gestao/registros"+query),api("/ponto/consolidado"+query)]);
@@ -142,9 +142,16 @@ async function carregar(){
    if(!lista.length&&equipe.status==="fulfilled")lista=equipe.value.funcionarios.map(f=>resumir({...f,setor:"",colunas:[],totais:[],marcacoes:[],calculoDisponivel:false}));
  }
  const setor=$("sector").value;$("sector").innerHTML='<option>Todos</option>'+[...new Set(lista.map(x=>x.setor).filter(Boolean))].sort().map(s=>'<option>'+esc(s)+'</option>').join("");if([...$("sector").options].some(o=>o.value===setor))$("sector").value=setor;
- pill.textContent=avisos.length?(lista.length||controleOk?"Consulta parcial":"Falha na consulta"):"Conectada";
- pill.className=avisos.length?"pill amber":"pill green";
- $("syncTime").textContent=avisos.length?avisos.join(" "):"Consultado (cache de até 5 min) em "+new Date().toLocaleString("pt-BR");
+ const sync=consulta.value?.sincronizacao;
+ filaSync=sync?.itens||[];
+ const ultima=sync?.ultimaLeitura;
+ if(sync?.pendentes)avisos.push(sync.pendentes+" alteração(ões) aguardando sincronização ou revisão.");
+ if(sync?.conflitos)avisos.push(sync.conflitos+" alteração(ões) precisam de conferência.");
+ const anterior=ultima&&Date.now()-ultima>300000;
+ pill.textContent=anterior?"Últimos dados salvos":avisos.length?"Consulta parcial":"Dados do portal";
+ pill.className=anterior||avisos.length?"pill amber":"pill green";
+ $("syncTime").textContent=[ultima?"Última leitura de marcações em "+new Date(ultima).toLocaleString("pt-BR")+".":"",...avisos].filter(Boolean).join(" ");
+
  }catch(e){pill.textContent="Falha na consulta";pill.className="pill red";$("syncTime").textContent=e.message;aviso(e.message);}
  finally{ocupado=false;timerRetomada=setTimeout(carregar,301000);render();if(!$("sub").hidden)abrir(pagina);if(periodo!==inicio+"/"+fim)carregar();}
 }
@@ -190,7 +197,12 @@ function abrir(nome){
  }else if(nome==="Relatórios"){
    html='<button data-csv class="primary">Exportar CSV da equipe</button> '+botao("Folha individual","Folha de ponto")+' '+botao("Auditoria do ponto")+' '+botao("Fechamento mensal")+tabela(["Colaborador","Normais","Extras","Saldo"],filtrada().map(x=>[x.nome,fmt(x.normais),fmt(x.extra),fmt(x.saldo)]));
  }else if(nome==="Integração Secullum"){
-   html='<p>Secullum Ponto Web · '+esc($("syncTime").textContent)+'</p><button data-sync>Atualizar dados da Secullum</button>';
+   html='<p>Secullum Ponto Web · '+esc($("syncTime").textContent)+'</p><button data-sync>Atualizar consulta</button>';
+   if(filaSync.length){
+     const nomes={manual:"Ajustar horário",excluir:"Excluir horário",mover:"Remanejar",justificar:"Justificar",afastar:"Cadastrar afastamento",remover:"Excluir afastamento"};
+     html+=tabela(["Colaborador","Data","Alteração","Campo","Valor","Situação"],filaSync.map(o=>[lista.find(x=>Number(x.id)===Number(o.sid))?.nome||o.sid,dataBR(o.dia),nomes[o.tipo],o.coluna,o.valor,o.estado==="conflito"?"Requer conferência":"Aguardando sincronização"]));
+     if(acoes.editar)html+=filaSync.filter(o=>o.estado==="conflito").map(o=>'<p><button data-arquivar="'+esc(o.chave)+'">Revisar '+esc(nomes[o.tipo])+' · '+esc(lista.find(x=>Number(x.id)===Number(o.sid))?.nome||o.sid)+' · '+esc(dataBR(o.dia))+'</button></p>').join("");
+   }
  }else if(nome==="Configurações"){
    html=botao("Vínculos e liberação individual","Equipe")+' '+botao("Caixa de solicitações e documentos","Solicitações");
  }else if(nome==="Alertas e Prazos"){
@@ -219,6 +231,11 @@ document.addEventListener("click",async e=>{
  if(b.hasAttribute("data-new"))return registrar(pagina);
  if(b.hasAttribute("data-csv"))return relatorio();
  if(b.hasAttribute("data-sync")){await carregar();abrir(pagina);return;}
+ if(b.dataset.arquivar){
+   const d=info("Conferir divergência",'<p>Confira a folha da Secullum. Ao arquivar, o portal encerra esta alteração e libera as seguintes. Você pode lançar um novo ajuste com os valores conferidos.</p><button data-ok>Já conferi, arquivar alteração</button>');
+   d.querySelector("[data-ok]").onclick=async e=>{e.target.disabled=true;try{await api("/ponto/sincronizacao/arquivar",{chave:b.dataset.arquivar,confirmado:true});d.close();await carregar();}catch(err){aviso(err.message);e.target.disabled=false;}};
+   return;
+ }
  if(b.dataset.validar){
    const d=info("Validar registro",'<p>Confirma a validação deste registro de '+esc(pagina)+'?</p><button class="primary" data-confirm>Confirmar validação</button>');
    d.querySelector("[data-confirm]").onclick=async event=>{event.target.disabled=true;try{await api("/gestao/validar",{id:b.dataset.validar});d.close();await recarregarRegistros();aviso("Registro validado.");}catch(error){aviso(error.message);event.target.disabled=false;}};

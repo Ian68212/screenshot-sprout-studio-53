@@ -139,7 +139,8 @@ export async function fontesMarcacoes(funcionario,inicio,fim) {
   const id=funcionario.Cpf?{funcionarioCpf:funcionario.Cpf}:{funcionarioPis:funcionario.NumeroPis};
   if(!Object.values(id)[0])return [];
   const rows=await read("/FonteDados?"+new URLSearchParams({dataInicio:inicio,dataFim:fim,...id}));
-  return Array.isArray(rows)?rows:[];
+  if(!Array.isArray(rows))throw new Error("Resposta inesperada da origem das marcações");
+  return rows;
 }
 
 export async function moverMarcacao(funcionario,dia,coluna,diaDestino,destino) {
