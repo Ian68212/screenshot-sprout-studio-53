@@ -61,7 +61,7 @@ router.get("/assinaturas/historico",wrap(async(req,res)=>{
   const u=req.usuario,docs=manager(u),a=await moduleActions(u,"seguranca"),epis=a.fichas||a.entregas;
   const dadosEpi="r.id,r.usuario_id,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.item.nome')) titulo,u.foto_url";
   const [documentos,ativos,excluidos]=await Promise.all([
-    q(`SELECT 'documento' tipo,d.id,d.titulo,d.categoria,d.arquivado_em,a.usuario_id,a.assinado_em,
+    q(`SELECT 'documento' tipo,d.id,d.titulo,d.categoria,d.arquivado_em,a.usuario_id,a.assinado_em,a.evidencia,
       COALESCE(u.nome,CONCAT('Colaborador #',a.usuario_id)) nome,u.foto_url FROM sst_documentos d
       JOIN sst_assinaturas a ON a.documento_id=d.id LEFT JOIN usuarios u ON u.id=a.usuario_id
       WHERE a.assinado_em IS NOT NULL`+(docs?"":" AND a.usuario_id=?"),docs?[]:[u.id]),
@@ -73,6 +73,7 @@ router.get("/assinaturas/historico",wrap(async(req,res)=>{
       FROM sst_epi_assinaturas_excluidas x JOIN sst_epi_registros r ON r.id=x.registro_id LEFT JOIN usuarios u ON u.id=r.usuario_id`+
       (epis?"":" WHERE r.usuario_id=?"),epis?[]:[u.id])
   ]);
+  for(const documento of documentos)documento.podeExcluir=Boolean(docs&&a.excluirassinatura);
   res.json([...documentos,...ativos,...excluidos].sort((x,y)=>new Date(y.assinado_em)-new Date(x.assinado_em)||y.id-x.id));
 }));
 router.get("/pastas",wrap(async(req,res)=>{if(!manager(req.usuario))return res.sendStatus(403);res.json(await q("SELECT nome FROM sst_pastas ORDER BY nome"));}));
