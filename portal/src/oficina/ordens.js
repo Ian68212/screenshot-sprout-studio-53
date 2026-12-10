@@ -434,7 +434,26 @@ export async function transicao(db, os, b, u) {
         409,
         "Confirme o restaurante de destino, a empresa adquirente e o pedido antes da entrega.",
       );
+    const fiscal = await db(
+      "SELECT tipo,estado,protocolo,chave_oficial FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e') AND estado<>'Cancelado'",
+      [os.id],
+    );
+    if (b.finalizacao === "com-nota") {
+      if (
+        !fiscal.some((v) => v.estado === "Autorizado" && v.protocolo) ||
+        fiscal.some((v) => v.chave_oficial && (v.estado !== "Autorizado" || !v.protocolo))
+      )
+        falhar(409, "Confirme a autorização das notas da OS antes de registrar a entrega.");
+      d.faturamento = "Autorizado";
+    } else if (b.finalizacao === "sem-nota") {
+      if (fiscal.some((v) => v.chave_oficial || v.protocolo || v.estado === "Autorizado"))
+        falhar(409, "Já existe uma nota vinculada à OS. Confira o faturamento antes de concluir.");
+      d.motivoSemNota = texto(b.motivo, 500);
+      if (!d.motivoSemNota) falhar(422, "Informe o motivo da finalização sem nota.");
+      d.faturamento = "Finalizado sem nota";
+    } else falhar(422, "Escolha finalizar com nota autorizada ou sem emissão de nota.");
     d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
+    d.finalizacao = b.finalizacao;
   }
   await db("UPDATE of_os SET fase=?,espera=?,entrada=?,dados=? WHERE id=?", [
     b.fase,
@@ -443,7 +462,13 @@ export async function transicao(db, os, b, u) {
     JSON.stringify(d),
     os.id,
   ]);
-  return { de: os.fase, para: b.fase, espera: b.espera || "", resultado: d.resultado || "" };
+  return {
+    de: os.fase,
+    para: b.fase,
+    espera: b.espera || "",
+    resultado: d.resultado || "",
+    ...(b.fase === "Entregue" ? { finalizacao: d.finalizacao, motivo: d.motivoSemNota || "" } : {}),
+  };
 }
 export async function item(db, os, b) {
   if (["Concluída", "Entregue"].includes(os.fase))

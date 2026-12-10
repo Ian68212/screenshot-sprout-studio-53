@@ -27,6 +27,7 @@ import {
   titulos,
   conciliar,
   revisarDocumento,
+  prepararNfeDaOficina,
 } from "../src/oficina/financeiro.js";
 import {
   publicar,
@@ -425,6 +426,12 @@ test(
       forma: "Boleto",
       parcelas: [{ data: "2027-01-10" }, { data: "2027-02-10" }],
     };
+    await assert.rejects(mut(os, "doc", documento, { ...info, tipo: "NF-e" }), /Aguardando coleta/);
+    const concluirOficina = async (ordem) => {
+      for (const fase of ["Em diagnóstico", "Em orçamento", "Em execução", "Em teste", "Concluída"])
+        await mut(ordem, "etapa", transicao, { fase, resultado: "Testada", condicao: "Pronta" });
+    };
+    await concluirOficina(os);
     const nf = await mut(os, "doc", documento, { ...info, tipo: "NF-e" });
     const fiscal = "3".repeat(44);
     await q(
@@ -473,6 +480,63 @@ test(
     await q("UPDATE rp_nfe_producao SET xml=?", [rascunho.replace("3000.00", "2000.00")]);
     await assert.rejects(
       revisarDocumento(q, await obter(q, os.id), { doc: nf.id, chaveFiscal: fiscal }),
+    );
+    await t.test(
+      "NF-e preparada na coleta vincula chave e cadastro com conferência do XML",
+      async () => {
+        const nova = await create();
+        await mut(nova, "ficha", ficha, {
+          cliente: unidade.cliente,
+          cnpj: unidade.cnpj,
+          canal: "direto",
+          conferido: true,
+        });
+        await mut(nova, "receber", transicao, { fase: "Recebida" });
+        await concluirOficina(nova);
+        const [produto] = await produtosEquipamento(q, "", "Anel");
+        const chave = "8".repeat(44);
+        const nota = {
+          chave,
+          numero: 21,
+          destinatario: unidade.cliente,
+          data: info.data,
+          valor: "3000.00",
+          xml: rascunho
+            .replaceAll(fiscal, chave)
+            .replace("<dest>", "<det><prod><cProd>AN</cProd></prod></det><dest>"),
+        };
+        const vincular = (notaXml) =>
+          transaction(async (db) =>
+            prepararNfeDaOficina(
+              db,
+              await obter(db, nova.id, true),
+              { ...nota, xml: notaXml },
+              { forma: info.forma, parcelas: info.parcelas, produtos: [produto.id] },
+            ),
+          );
+        await assert.rejects(vincular(nota.xml.replace("<cProd>AN", "<cProd>ES")), /códigos/);
+        const doc = await vincular(nota.xml);
+        assert.equal(await vincular(nota.xml), doc);
+        await assert.rejects(
+          mut(nova, "etapa", transicao, {
+            fase: "Entregue",
+            finalizacao: "sem-nota",
+            motivo: "Teste",
+          }),
+          /vinculada/,
+        );
+        await assert.rejects(
+          mut(nova, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" }),
+          /autorização/,
+        );
+        await q(
+          "INSERT INTO rp_nfe_producao(chave,estado,valor,xml,autorizada,protocolo,codigo) VALUES(?,'autorizada',3000,?,?,'TESTE','100')",
+          [chave, nota.xml, nota.xml],
+        );
+        await mut(nova, "conciliar", conciliar, { doc });
+        await mut(nova, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" });
+        assert.equal((await obter(q, nova.id)).dados.finalizacao, "com-nota");
+      },
     );
     const rem = await mut(os, "doc", documento, {
       tipo: "Remessa",
@@ -945,7 +1009,16 @@ test(
           chaveDestino,
         ]);
         assert.equal((await revisarDocumento(q, definida, docDestino)).id, notaDestino.id);
-        await mut(redeOS, "etapa", transicao, { fase: "Entregue" });
+        await assert.rejects(
+          mut(redeOS, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" }),
+          /autorização/,
+        );
+        await mut(redeOS, "etapa", transicao, {
+          fase: "Entregue",
+          finalizacao: "sem-nota",
+          motivo: "Entrega de teste sem faturamento",
+        });
+        assert.equal((await obter(q, redeOS.id)).dados.finalizacao, "sem-nota");
         assert.equal((await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens.length, 0);
         assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);
         await q("UPDATE of_rede_acesso SET revogado_em=NOW() WHERE id=?", [gestor.id]);

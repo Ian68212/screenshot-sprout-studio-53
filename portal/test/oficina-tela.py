@@ -121,7 +121,7 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"executar":True,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"executar":True,"configurar":True,"emissorAdministrativo":True,"emitir":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
             elif endpoint in ["/busca-clientes","/clientes"]:
                 result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
             elif endpoint == "/clientes/31":
@@ -144,11 +144,19 @@ with sync_playwright() as pw:
                 result = {"pedido":dict(id=91,numero="00648",restaurante="Restaurante XYZ",status="novo")}
             elif endpoint == "/ordens/22/etapa":
                 d = route.request.post_data_json
-                assert d["fase"] == "Concluída" and d["resultado"] == "Testada" and d["condicao"] == "Pronta"
-                assert "precoFinal" not in d
+                if d["fase"] == "Concluída":
+                    assert d["resultado"] == "Testada" and d["condicao"] == "Pronta"
+                    assert "precoFinal" not in d
+                else:
+                    assert d["fase"] == "Entregue" and d["finalizacao"] == "com-nota"
+                    assert os["documentos"][0]["estado"] == "Autorizado"
                 os.update(fase=d["fase"])
                 cadastro[0]["fase"] = d["fase"]
                 result = {"para": d["fase"]}
+            elif endpoint == "/ordens/22/conciliar":
+                assert route.request.post_data_json["chaveFiscal"] == nf["chave"]
+                os["documentos"][0].update(estado="Autorizado",protocolo=nf["protocolo"])
+                result = {"estado":"Autorizado"}
             elif endpoint == "/ordens/22/destino":
                 d = route.request.post_data_json
                 assert d["unidadeId"] == 78 and d["pedidoId"] == 91 and not d["cadastrar"] and not d["baixar"]
@@ -350,6 +358,39 @@ with sync_playwright() as pw:
         expect(dialog).not_to_be_visible()
         expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
         expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
+        nf = dict(chave="8"*44, hash="9"*64, serie=1, numero=1, destinatario="Adquirente XYZ", documento="12345678000195", natureza="Venda teste", valor="10.00", itens=["Anel industrial"], estado="rascunho", protocolo=None)
+        def emissor(route):
+            endpoint = urlsplit(route.request.url).path.split("/producao")[-1]
+            if endpoint == "/rascunhos":
+                assert b'name="oficina"' in route.request.post_data_buffer
+                os["documentos"][:] = [dict(id=55,estado="Rascunho",tipo="NF-e",dados=dict(numero="1"),chave_oficial=nf["chave"])]
+                result = {"chave":nf["chave"],"documentoOficina":55}
+            elif endpoint == "/operar/autorizar":
+                assert b"name=\"certificado\"" in route.request.post_data_buffer
+                nf.update(estado="autorizada", codigo="100", protocolo="135000000000000")
+                result = {"codigo":"100","mensagem":"Autorizado em teste isolado","protocolo":nf["protocolo"]}
+            else:
+                result = nf
+            route.fulfill(json=result)
+        page.route("**/api/erp-historico/fiscal/producao/**", emissor)
+        page.get_by_role("button",name="Finalizar entrega",exact=True).click()
+        expect(dialog.get_by_role("button",name="Finalizar sem emitir nota")).to_be_visible()
+        dialog.get_by_role("button",name="Emitir nota fiscal",exact=True).click()
+        page.get_by_role("button",name="Emitir NF-e oficial · produtos",exact=True).click()
+        dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
+        dialog.get_by_label("Forma de pagamento").fill("PIX")
+        dialog.get_by_label("Vencimentos",exact=False).fill("2026-12-10")
+        dialog.get_by_role("button",name="Salvar rascunho e revisar").click()
+        expect(dialog).to_contain_text("Anel industrial")
+        dialog.get_by_label("Certificado A1",exact=True).set_input_files({"name":"teste.pfx","mimeType":"application/x-pkcs12","buffer":b"fake"})
+        dialog.get_by_label("Senha do A1").fill("senha-de-teste")
+        page.once("dialog",lambda confirm: confirm.accept())
+        dialog.get_by_role("button",name="Autorizar NF-e em produção").click()
+        expect(dialog).to_contain_text("135000000000000")
+        dialog.get_by_role("button",name="Fechar",exact=True).click()
+        page.get_by_role("button",name="Finalizar entrega",exact=True).click()
+        dialog.get_by_role("button",name="Registrar entrega com nota").click()
+        expect(page.locator("#title")).to_contain_text("Entregue")
         def consultar_rede(route):
             assert route.request.headers["authorization"] == "Bearer " + "a" * 64
             linha = dict(id=35,documento="/colaborador/api/acompanhamento-os/rede/documentos/7/35/"+"f"*64,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="2027-01-19",entregue="",pedido="0051",destino="DEF · Destino de teste")

@@ -352,7 +352,7 @@ export function rotasOficina(dir) {
   get("/equipamentos/tipos", ["receber", "estoque-local"], (req) =>
     tiposEquipamento(q, req.query.busca || ""),
   );
-  get("/equipamentos/produtos", ["receber", "estoque-local"], (req) =>
+  get("/equipamentos/produtos", ["receber", "estoque-local", "emitir"], (req) =>
     produtosEquipamento(q, req.query.tipo || "", req.query.busca || ""),
   );
   get("/equipamentos/produtos/:id", ["receber", "estoque-local"], (req) =>
@@ -550,7 +550,7 @@ export function rotasOficina(dir) {
       ),
       financeiro
         ? q(
-            "SELECT id,tipo,estado,dados,protocolo,(SELECT nome FROM of_documento_arquivo a WHERE a.doc=of_documento.id) arquivo FROM of_documento WHERE os=? AND ((tipo='Compra' AND ?=1) OR (tipo<>'Compra' AND ?=1)) ORDER BY id DESC",
+            "SELECT id,tipo,estado,dados,protocolo,chave_oficial,(SELECT nome FROM of_documento_arquivo a WHERE a.doc=of_documento.id) arquivo FROM of_documento WHERE os=? AND ((tipo='Compra' AND ?=1) OR (tipo<>'Compra' AND ?=1)) ORDER BY id DESC",
             [
               os.id,
               of["contas-pagar"] ? 1 : 0,
