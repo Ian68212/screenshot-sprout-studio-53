@@ -86,7 +86,7 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
   }
   parent.append(btn("Anexar nota principal já emitida", () => anexarNota(o, atualizar)));
 
-  parent.append(btn("Emitir nota de serviço (NFS-e)", () => anexarNota(o, atualizar, false, true), true));
+
   if (!g.emissorAdministrativo) {
     parent.append(el("p", "Um administrador com permissão de emissão pode autorizar a NF-e."));
     return;
@@ -108,6 +108,7 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
     );
   else
     parent.append(
+      btn("Emitir nota de serviço (NFS-e)", () => emitirServico(o, atualizar), true),
       btn("Emitir nota de produto (NF-e)", () => prepararNfe(o, atualizar), true),
     );
 }
@@ -294,4 +295,53 @@ export async function revisarNfe(o, doc, atualizar, nota) {
     m.append(btn("Consultar protocolo na SEFAZ", () => autorizar("consultar")));
   if (["rascunho", "pendente", "em_consulta"].includes(n.estado))
     m.append(btn("Autorizar NF-e em produção", () => autorizar("autorizar"), true));
+}
+
+export function emitirServico(o, atualizar, doc) {
+  const m = modal(doc ? "Consultar NFS-e no GissOnline" : "Emitir NFS-e pelo GissOnline de Jundiaí");
+  const destino = o.dados.destino || {cliente:o.dados.cliente,documento:o.dados.cnpj};
+  m.append(el("p", [o.protocolo, destino.cliente,destino.documento].filter(Boolean).join(" · ")));
+  let lote, forma, datas;
+  if (!doc) {
+    lote = campo(m,"Lote GissOnline 2.04 com um RPS (XML sem assinatura)","file");
+    lote.accept=".xml";
+    forma=campo(m,"Forma de pagamento");
+    datas=campo(m,"Vencimentos (um por linha, AAAA-MM-DD)","area");
+  }
+  const cert=campo(m,"Certificado A1","file"), senha=campo(m,"Senha do A1","password");
+  cert.accept=".pfx,.p12";
+  senha.autocomplete="off";
+  const mensagem=el("p");
+  mensagem.setAttribute("role","status");
+  const enviar = btn(doc ? "Consultar NFS-e" : "Autorizar NFS-e em produção",async()=>{
+    if (!cert.files[0] || !senha.value || (!doc && !lote.files[0])) throw Error("Preencha o certificado, a senha e os arquivos solicitados.");
+    if (!doc && !confirm("Emitir uma NFS-e real em Jundiaí para "+destino.cliente+"?")) return;
+    const consultar = async documento => {
+      const dados=new FormData();
+      dados.append("certificado",cert.files[0]);
+      dados.append("senha",senha.value);
+      if (documento) dados.append("doc",documento);
+      else {
+        dados.append("arquivo",lote.files[0]);
+        dados.append("forma",forma.value);
+        dados.append("vencimentos",datas.value);
+      }
+      return api("/ordens/"+o.id+"/giss",dados);
+    };
+    enviar.disabled=true;
+    try {
+      let resultado=await consultar(doc);
+      if (!doc && resultado.doc && ["Recebido","Aguardando confirmação"].includes(resultado.estado)) {
+        mensagem.textContent="Lote recebido. Consultando a autorização em Jundiaí…";
+        resultado=await consultar(resultado.doc);
+      }
+      mensagem.textContent=resultado.mensagem || resultado.estado;
+      if (resultado.estado!=="Autorizado" && resultado.estado!=="Recusado") mensagem.append(" Consulte este RPS novamente na OS.");
+    } finally {
+      senha.value="";
+      await atualizar(o.id);
+      if (doc) enviar.disabled=false;
+    }
+  },true);
+  m.append(enviar,mensagem);
 }

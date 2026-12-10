@@ -154,7 +154,7 @@ export function conferirServico(bytes, b) {
   return { codigo, prestador, tomador, pdf };
 }
 
-async function arquivoDaNota(db, os, doc, extensao, bytes) {
+export async function arquivoDaNota(db, os, doc, extensao, bytes) {
   await db("INSERT INTO of_documento_arquivo(doc,os,nome,mime,conteudo,sha) VALUES(?,?,?,?,?,?)", [
     doc,
     os,

@@ -1,5 +1,5 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js";
-import { faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=notas-os-2";
+import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=notas-os-3";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -371,7 +371,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             (d.dados.numero || "") +
             " " +
             (d.protocolo || "") +
-            (d.dados.conferencia === "manual"
+            (d.dados.conferencia === "GissOnline" ? " · Autorizada pelo GissOnline" : d.dados.conferencia === "manual"
               ? " · Conferida no portal pelo operador"
               : d.dados.conferencia
                 ? " · Consulta SEFAZ confirmada"
@@ -413,6 +413,11 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
           ),
         );
       if (d.dados.conferencia) continue;
+      if (d.tipo === "NFS-e" && d.dados.giss) {
+        if (d.dados.giss.mensagem) grupo.append(el("p",d.dados.giss.mensagem));
+        if (g.emitir && g.emissorAdministrativo) grupo.append(btn("Consultar RPS " + d.dados.giss.numero, () => emitirServico(o,reabrir,d.id)));
+        continue;
+      }
       if (
         g.emissorAdministrativo &&
         g.emitir &&

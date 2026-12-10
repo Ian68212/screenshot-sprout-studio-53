@@ -31,8 +31,8 @@ async function lerContrato(url, identidade) {
   });
 }
 
-async function* documentosContrato(identidade, ler) {
-  const fila = [endpoint], visitados = new Set();
+async function* documentosContrato(identidade, ler, servico = endpoint) {
+  const fila = [servico], visitados = new Set();
   while (fila.length && visitados.size < 4) {
     const url = fila.shift();
     if (visitados.has(url.href)) continue;
@@ -41,7 +41,7 @@ async function* documentosContrato(identidade, ler) {
     try { xml = await ler(url, identidade); }
     catch (e) {
       if (e instanceof ErroHomologacao) throw e;
-      throw new ErroHomologacao("GISS_CONEXAO", "A conexão segura com o ambiente municipal de homologação falhou. Confira o A1 e a disponibilidade do serviço.", 502);
+      throw new ErroHomologacao("GISS_CONEXAO", "A conexão segura com o serviço municipal falhou. Confira o A1 e a disponibilidade do serviço.", 502);
     }
     let doc;
     try { doc = parseXml(xml); } catch { throw contratoInvalido(); }
@@ -52,7 +52,7 @@ async function* documentosContrato(identidade, ler) {
       if (!loc) continue;
       let destino;
       try { destino = new URL(loc, url); } catch { continue; }
-      if (destino.origin === endpoint.origin && destino.pathname === endpoint.pathname &&
+      if (destino.origin === servico.origin && destino.pathname === servico.pathname &&
           !destino.username && !destino.password && !destino.hash && !visitados.has(destino.href))
         fila.push(destino);
     }
@@ -71,9 +71,9 @@ export async function testarGiss(identidade, ler = lerContrato) {
   throw contratoInvalido();
 }
 
-export async function vinculosSoap(identidade, ler = lerContrato) {
+export async function vinculosSoap(identidade, ler = lerContrato, servico = endpoint) {
   const soap11 = "http://schemas.xmlsoap.org/wsdl/soap/";
-  for await (const doc of documentosContrato(identidade, ler)) {
+  for await (const doc of documentosContrato(identidade, ler, servico)) {
     for (const binding of Array.from(doc.getElementsByTagNameNS(wsdl,"binding"))) {
       const metodosSoap = new Map();
       if (!binding.getElementsByTagNameNS(soap11,"binding").length) continue;

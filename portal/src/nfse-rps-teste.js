@@ -16,7 +16,7 @@ const grupo = (nome, ...filhos) => "<t:" + nome + ">" + filhos.join("") + "</t:"
 export const serie = "HML";
 export const descricao = "SERVICO DE SOLDA - TESTE DE INTEGRACAO - SEM VALOR FISCAL";
 const prestador = (r) => grupo("CpfCnpj", campo("Cnpj", r.cnpj)) + campo("InscricaoMunicipal", r.im);
-const identificacao = (r) => campo("Numero", r.numero) + campo("Serie", serie) + campo("Tipo", "1");
+const identificacao = (r) => campo("Numero", r.numero) + campo("Serie", r.serie || serie) + campo("Tipo", "1");
 function documento(raiz, nome, conteudo) {
   return (
     "<p:" + raiz + ' xmlns:p="' + schema(nome) + '" xmlns:t="' + tipos + '">' + conteudo + "</p:" + raiz + ">"
@@ -90,8 +90,10 @@ export function criarLote(r) {
   return documento("EnviarLoteRpsEnvio", "enviar-lote-rps-envio", lote);
 }
 export function assinarLote(r, identidade) {
-  let xml = criarLote(r);
-  for (const id of ["RPS" + r.numero, "LT" + r.numero]) {
+  return assinarXmlLote(criarLote(r), ["RPS" + r.numero, "LT" + r.numero], identidade);
+}
+export function assinarXmlLote(xml, ids, identidade) {
+  for (const id of ids) {
     const xpath = "//*[@Id='" + id + "']";
     const sig = new SignedXml({
       privateKey: identidade.key,
@@ -165,7 +167,7 @@ export function resultadoMunicipal(op, xml, r) {
   if (op === "RecepcionarLoteRps") {
     const protocolo = valor(raiz, "Protocolo", ns);
     if (mensagens && !protocolo) return recusa;
-    if (!protocolo || protocolo.length > 50 || valor(raiz, "NumeroLote", ns) !== String(r.numero))
+    if (!protocolo || protocolo.length > 50 || valor(raiz, "NumeroLote", ns) !== String(r.lote || r.numero))
       throw xmlErro();
     return { estado: "Recebido", protocolo, mensagem: "Lote recebido pelo GissOnline." };
   }
@@ -192,19 +194,21 @@ export function resultadoMunicipal(op, xml, r) {
     !verificacao ||
     verificacao.length > 30 ||
     valor(id, "Numero") !== String(r.numero) ||
-    valor(id, "Serie") !== serie ||
+    valor(id, "Serie") !== (r.serie || serie) ||
     valor(id, "Tipo") !== "1" ||
     valor(filho(p, "CpfCnpj"), "Cnpj") !== r.cnpj ||
     valor(p, "InscricaoMunicipal") !== r.im ||
-    !/^1(?:\.0{1,2})?$/.test(valor(filho(servico, "Valores"), "ValorServicos")) ||
-    valor(servico, "Discriminacao") !== descricao
+    Number(valor(filho(servico, "Valores"), "ValorServicos")) !== Number(r.valor || 1) ||
+    valor(servico, "Discriminacao") !== (r.descricao || descricao) ||
+    (r.tomador && !["Cpf", "Cnpj"].some(k => valor(filho(filho(filho(declaracao,"TomadorServico"),"IdentificacaoTomador"),"CpfCnpj"),k) === r.tomador)) ||
+    (r.tomador && (filho(comp, "NfseCancelamento") || filho(comp, "NfseSubstituicao")))
   )
     throw xmlErro();
   return {
     estado: "Autorizado",
     nota,
     verificacao,
-    mensagem: "NFS-e de homologação confirmada pelo município.",
+    mensagem: r.tomador ? "NFS-e autorizada em Jundiaí." : "NFS-e de homologação confirmada pelo município.",
     xml: new XMLSerializer().serializeToString(comp),
   };
 }

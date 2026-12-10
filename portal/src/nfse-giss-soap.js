@@ -28,7 +28,7 @@ export function extrairResposta(op, raw) {
   if (elementos[0].localName === operacoes[op][0]) return new XMLSerializer().serializeToString(elementos[0]);
   return elementos[0].textContent.trim();
 }
-export async function chamarGiss(op, xml, identidade, acoes) {
+export async function chamarGiss(op, xml, identidade, acoes, url = destino) {
   if (!Object.hasOwn(operacoes, op) || !acoes.has(op)) throw inesperado();
   const corpo =
     '<s:Envelope xmlns:s="' +
@@ -45,7 +45,7 @@ export async function chamarGiss(op, xml, identidade, acoes) {
     "Request></s:Body></s:Envelope>";
   const raw = await new Promise((resolve, reject) => {
     const req = https.request(
-      destino,
+      url,
       {
         method: "POST",
         agent: false,

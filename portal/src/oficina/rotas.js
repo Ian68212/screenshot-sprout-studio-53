@@ -1,3 +1,4 @@
+import { operarServicoGiss } from "./servico-giss.js";
 import { ErroHomologacao } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
 import {
@@ -761,6 +762,8 @@ export function rotasOficina(dir) {
       readFile(res, f);
     }),
   );
+  r.post("/ordens/:id/giss", exigir("emitir"), exigir("emissorAdministrativo"), uploadFiscal,
+    wrap(async (req, res) => res.json(await operarServicoGiss(req))));
   r.post(
     "/ordens/:id/anexar-nota",
     exigir("emitir"),

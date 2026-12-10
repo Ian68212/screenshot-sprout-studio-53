@@ -437,10 +437,11 @@ with sync_playwright() as pw:
         for titulo in ["1. Remessa recebida", "2. NF-e de retorno", "3. Nota principal · serviço ou produto"]:
             expect(page.get_by_role("heading",name=titulo,exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True)).to_be_visible()
-        expect(page.get_by_role("button",name="Anexar nota principal já emitida",exact=True)).to_be_visible()
         page.get_by_role("button",name="Emitir nota de serviço (NFS-e)",exact=True).click()
-        expect(dialog.get_by_role("link",name="Abrir emissor de serviço")).to_be_visible()
-        expect(dialog.get_by_label("Tipo da nota principal")).to_have_value("NFS-e")
+        expect(dialog.get_by_role("button",name="Autorizar NFS-e em produção")).to_be_visible()
+        dialog.get_by_role("button",name="Fechar",exact=True).click()
+        page.get_by_role("button",name="Anexar nota principal já emitida",exact=True).click()
+        dialog.get_by_role("combobox",name="Tipo da nota principal",exact=True).select_option("NFS-e")
         expect(dialog.get_by_label("Senha do A1")).to_be_hidden()
         dialog.get_by_label("Arquivo da nota já emitida").set_input_files({"name":"servico.pdf","mimeType":"application/pdf","buffer":b"%PDF-teste"})
         for label,value in [
