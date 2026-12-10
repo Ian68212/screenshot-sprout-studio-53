@@ -57,7 +57,7 @@ estoque.use(exigir("painel"),comum,rota(async(req,res,next)=>{
 estoque.get("/",rota(async(req,res)=>res.json({catalogo:await catalogoComSaldo(),permissoes:req.epi})));
 const pessoaSQL=`SELECT u.id,u.nome,u.ativo,s.nome setor,c.nome funcao FROM usuarios u
   LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id`;
-async function dadosPessoa(run,uid){
+export async function dadosPessoa(run,uid){
   const [p]=await run(pessoaSQL+" WHERE u.id=?",[uid]);
   if(!p)return null;
   let d={};

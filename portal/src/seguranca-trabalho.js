@@ -1,3 +1,5 @@
+import {modelo, validarModelo, hash, gerarPdf} from "./sst-via-digital.js";
+import sharp from "sharp";
 import bcrypt from "bcryptjs";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
 import distribuicao,{pastaColaboradores} from "./sst-distribuicao.js";
@@ -34,6 +36,9 @@ await q("CREATE TABLE IF NOT EXISTS academy_matriculas (curso_id BIGINT NOT NULL
 await q("CREATE TABLE IF NOT EXISTS academy_progresso (curso_id BIGINT NOT NULL,usuario_id BIGINT NOT NULL,etapa INT NOT NULL,concluido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(curso_id,usuario_id,etapa))");
 await q("CREATE TABLE IF NOT EXISTS sst_treinamento_destaques (treinamento_id BIGINT PRIMARY KEY, oculto TINYINT NOT NULL DEFAULT 0)");
 const tc=await q("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sst_treinamentos' AND COLUMN_NAME='excluido_em'");if(!tc.length){try{await q("ALTER TABLE sst_treinamentos ADD COLUMN excluido_em DATETIME NULL");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}
+await q("CREATE TABLE IF NOT EXISTS sst_instrutores_modelo (documento_id BIGINT PRIMARY KEY, prova MEDIUMBLOB NOT NULL)");
+const viaCols=await q("SHOW COLUMNS FROM sst_assinaturas LIKE 'via_digital'");
+if(!viaCols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN via_digital MEDIUMTEXT NULL");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}
 const cols=await q("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='sst_assinaturas' AND COLUMN_NAME='provas'");
 if(!cols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN provas MEDIUMBLOB NULL");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}
 })().catch(e=>{schema=null;throw e;});}
@@ -131,17 +136,19 @@ router.post("/",requireAction("seguranca","criar"),wrap(async(req,res)=>{
 if(!manager(req.usuario))return res.sendStatus(403);
 const {titulo,categoria,corpo}=req.body||{};
 if(typeof titulo!=="string"||!titulo.trim()||titulo.length>200||typeof categoria!=="string"||categoria.length>80||typeof corpo!=="string"||!corpo.trim()||corpo.length>50000)return res.sendStatus(400);
+if(Buffer.byteLength(corpo)>65000 || (modelo(corpo)&&!validarModelo(modelo(corpo))))return res.status(400).json({erro:"Confira os campos e o tamanho do modelo."});
 try{if(JSON.parse(corpo)?.tipo==="sst-anexo-v1")return res.sendStatus(400);}catch{}
 const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpo,req.usuario.id]);res.status(201).json({id:result.insertId});
 }));
 router.post("/:id/solicitar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
 if(!manager(req.usuario))return res.sendStatus(403);
-const [d]=await q("SELECT id FROM sst_documentos WHERE id=? AND arquivado_em IS NULL",[req.params.id]);
+const [d]=await q("SELECT id,corpo FROM sst_documentos WHERE id=? AND arquivado_em IS NULL",[req.params.id]);
+if(modelo(d?.corpo))return res.status(409).json({erro:"Envie este modelo por Documentos para colaboradores."});
 const [u]=await q("SELECT id FROM usuarios WHERE email=? AND ativo=1",[String(req.body?.email||"").trim().toLowerCase()]);
 if(!d||!u)return res.sendStatus(404);
 await q("INSERT IGNORE INTO sst_assinaturas(documento_id,usuario_id) VALUES(?,?)",[d.id,u.id]);res.json({ok:true});
 }));
-const provasUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:2*1024*1024,files:2,fields:3,fieldSize:512}}).fields([{name:"foto",maxCount:1},{name:"assinatura",maxCount:1}]);
+const provasUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:2*1024*1024,files:2,fields:4,fieldSize:512}}).fields([{name:"foto",maxCount:1},{name:"assinatura",maxCount:1}]);
 const assinarDocumento=[rateLimit({windowMs:15*60000,limit:5,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>String(req.usuario.id)}),provasUpload,wrap(async(req,res)=>{
 if(req.body?.aceito!=="true")return res.sendStatus(400);
 const foto=req.files?.foto?.[0]?.buffer, assinatura=req.files?.assinatura?.[0]?.buffer;
@@ -153,17 +160,53 @@ if(presencial&&(req.sstPessoal||!manager(req.usuario)))return res.sendStatus(403
 const [signer]=await q("SELECT id,nome,email,senha_hash,senha_provisoria FROM usuarios WHERE ativo=1 AND "+(presencial?"email=?":"id=?"),[presencial?String(req.body.email).trim().toLowerCase():req.usuario.id]);
 if(!signer)return res.sendStatus(404);
 if(!signer.email&&signer.senha_provisoria)return res.sendStatus(403);
-const provas=JSON.stringify({modalidade:presencial?"presencial":"portal",gestor:presencial?req.usuario.id:null,foto:foto.toString("base64"),assinatura:assinatura.toString("base64"),autenticacao:signer.email?"senha Hostinger confirmada":"senha do portal confirmada",usuario:signer.id,nome:signer.nome,ip:req.ip});
-const [d]=await q("SELECT d.* FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.id=? AND a.usuario_id=? AND a.assinado_em IS NULL",[req.params.id,signer.id]);
+const instante=new Date();
+const registro={instante:instante.toISOString(),modalidade:presencial?"presencial":"portal",gestor:presencial?req.usuario.id:null,foto:foto.toString("base64"),assinatura:assinatura.toString("base64"),autenticacao:signer.email?"senha Hostinger confirmada":"senha do portal confirmada",usuario:signer.id,nome:signer.nome,ip:req.ip};
+const [d]=req.instrutor
+  ? await q("SELECT * FROM sst_documentos WHERE id=? AND autor_id=? AND arquivado_em IS NULL",[req.params.id,signer.id])
+  : await q("SELECT d.*,a.via_digital FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.id=? AND a.usuario_id=? AND a.assinado_em IS NULL",[req.params.id,signer.id]);
+if(req.instrutor&&(presencial||!modelo(d?.corpo)?.instrutor))return res.sendStatus(403);
+if(!req.instrutor && modelo(d?.corpo) && (!d.via_digital||req.body?.revisao!==hash(d.via_digital)))return res.status(409).json({erro:"Reabra a via individual antes de assinar."});
 if(!d)return res.sendStatus(404);
 const senha=req.body?.senha;
 if(typeof senha!=="string"||!senha||senha.length>512)return res.status(400).json({erro:"Confirme sua senha"});
 let validada;try{validada=signer.email?await validarSenhaHostinger(signer.email,senha):!!signer.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,signer.senha_hash);}catch{return res.status(503).json({erro:"Autenticação indisponível"});}
 if(!validada)return res.status(401).json({erro:"Senha incorreta"});
-const instante=new Date();const evidencia=crypto.createHash("sha256").update(JSON.stringify([d.id,d.titulo,d.categoria,d.corpo,signer.id,instante.toISOString(),crypto.createHash("sha256").update(provas).digest("hex")])).digest("hex");
-const result=await q("UPDATE sst_assinaturas SET assinado_em=?,evidencia=?,provas=? WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL",[instante,evidencia,provas,d.id,signer.id]);
+if(req.instrutor||d.via_digital){
+  try{
+    const opts={limitInputPixels:12000000};
+    registro.foto=(await sharp(foto,opts).rotate().resize({width:540,withoutEnlargement:true}).jpeg({quality:82}).toBuffer()).toString("base64");
+    registro.assinatura=(await sharp(assinatura,opts).resize({width:720,withoutEnlargement:true}).png().toBuffer()).toString("base64");
+  }catch{return res.status(400).json({erro:"Foto ou assinatura inválida. Capture novamente."});}
+}
+if(req.instrutor){
+  registro.modeloHash=hash(JSON.stringify([d.titulo,d.corpo]));
+  const ins=await q("INSERT IGNORE INTO sst_instrutores_modelo(documento_id,prova) VALUES(?,?)",[d.id,JSON.stringify(registro)]);
+  if(!ins.affectedRows)return res.status(409).json({erro:"O instrutor já assinou este modelo."});
+  return res.json({ok:true});
+}
+let provas=JSON.stringify(registro);
+const evidencia=crypto.createHash("sha256").update(JSON.stringify([d.id,d.titulo,d.categoria,d.via_digital||d.corpo,signer.id,instante.toISOString(),crypto.createHash("sha256").update(provas).digest("hex")])).digest("hex");
+if(d.via_digital){
+  const pdf=await gerarPdf(JSON.parse(d.via_digital),registro,evidencia);
+  provas=JSON.stringify({...registro,pdf:pdf.toString("base64"),hashDocumento:hash(d.via_digital)});
+}
+const result=await q("UPDATE sst_assinaturas SET assinado_em=?,evidencia=?,provas=? WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL AND via_digital <=> ?",[instante,evidencia,provas,d.id,signer.id,d.via_digital??null]);
 if(!result.affectedRows)return res.sendStatus(409);res.json({ok:true,evidencia});
 })];
+router.post("/instrutor/:id/assinar",requireAction("seguranca","criar"),(req,res,next)=>{if(!manager(req.usuario))return res.sendStatus(403);req.instrutor=true;next();},...assinarDocumento);
+const viaIndividual=wrap(async(req,res)=>{
+  const uid=req.query.usuario||req.usuario.id;
+  if(String(uid)!==String(req.usuario.id)&&(req.sstPessoal||!manager(req.usuario)))return res.sendStatus(403);
+  const [row]=await q("SELECT via_digital,provas,assinado_em FROM sst_assinaturas WHERE documento_id=? AND usuario_id=? AND via_digital IS NOT NULL",[req.params.id,uid]);
+  if(!row)return res.sendStatus(404);
+  const signed=row.assinado_em&&JSON.parse(String(row.provas)).pdf;
+  res.set("X-Via-Revisao",hash(row.via_digital));
+  res.set("Content-Disposition",'inline; filename="documento-SST-'+Number(req.params.id)+'.pdf"');
+  res.type("application/pdf").send(signed?Buffer.from(signed,"base64"):await gerarPdf(JSON.parse(row.via_digital)));
+});
+router.get("/:id/via.pdf",viaIndividual);
+documentosPessoais.get("/:id/via.pdf",viaIndividual);
 router.post("/:id/assinar",requireAction("seguranca","editar"),...assinarDocumento);
 documentosPessoais.post("/:id/assinar",...assinarDocumento);
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1,fields:2,fieldSize:1024},fileFilter:(_r,f,cb)=>cb(null,/\.(pdf|docx?|xlsx?|png|jpe?g|webp|txt|csv)$/i.test(f.originalname))}).single("arquivo");
@@ -213,7 +256,8 @@ const [r]=await q("SELECT d.titulo,d.categoria,d.corpo,a.assinado_em,a.evidencia
 if(!r)return res.sendStatus(404);
 let provas=null;try{provas=JSON.parse(String(r.provas));}catch{}
 let hashDocumento;try{const a=JSON.parse(r.corpo);if(a.tipo==="sst-anexo-v1")hashDocumento=a.hash;}catch{}
-res.json({titulo:r.titulo,categoria:r.categoria,nome:provas?.nome||r.nome,assinado_em:r.assinado_em,evidencia:r.evidencia,hashDocumento:hashDocumento||crypto.createHash("sha256").update(r.corpo).digest("hex"),provas});
+const temVia=Boolean(provas?.pdf); if(temVia){hashDocumento=provas.hashDocumento;delete provas.pdf;}
+res.json({temVia,titulo:r.titulo,categoria:r.categoria,nome:provas?.nome||r.nome,assinado_em:r.assinado_em,evidencia:r.evidencia,hashDocumento:hashDocumento||crypto.createHash("sha256").update(r.corpo).digest("hex"),provas});
 });
 router.get("/:id/comprovante/:usuario",comprovanteSst);
 documentosPessoais.get("/:id/comprovante/:usuario",comprovanteSst);

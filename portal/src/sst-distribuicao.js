@@ -1,3 +1,5 @@
+import {modelo,personalizar,hash} from "./sst-via-digital.js";
+import {dadosPessoa} from "./epi/routes.js";
 import {Router} from "express";
 import {q,transaction,auditar} from "./db.js";
 import {gestorSstAnterior,moduleActions,requireAction} from "./module-actions.js";
@@ -123,7 +125,7 @@ router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(asy
   const doc=Number(req.params.id),{tipo,alvo}=req.body||{};
   if(!idValido(doc)||!["pessoa","todos","categoria"].includes(tipo)||(tipo!=="todos"&&!idValido(alvo)))throw new Falha(400,"Selecione o documento e o público.");
   const resultado=await transaction(async run=>{
-    const [d]=await run("SELECT id FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[doc]);
+    const [d]=await run("SELECT id,titulo,corpo FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[doc]);
     if(!d)throw new Falha(404,"Documento indisponível.");
     let filtro="",publico="Todos os colaboradores",args=[doc];
     if(tipo==="pessoa"){filtro=" AND u.id=?";args.push(alvo);publico="Individual";}
@@ -135,9 +137,23 @@ router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(asy
     const pessoas=await run("SELECT u.id,a.usuario_id vinculado FROM usuarios u LEFT JOIN sst_assinaturas a ON a.documento_id=? AND a.usuario_id=u.id WHERE u.ativo=1"+filtro+" ORDER BY u.id",args);
     if(!pessoas.length)throw new Falha(400,"Não há colaboradores ativos nesse público.");
     const novos=pessoas.filter(p=>p.vinculado==null);
+    const m=modelo(d.corpo);
+    let instrutor=null;
+    if(m?.instrutor && novos.length){
+      const [i]=await run("SELECT prova FROM sst_instrutores_modelo WHERE documento_id=?",[doc]);
+      if(!i)throw new Falha(409,"O autor precisa assinar como instrutor antes do envio.");
+      instrutor=JSON.parse(String(i.prova));
+      if(instrutor.modeloHash!==hash(JSON.stringify([d.titulo,d.corpo])))throw new Falha(409,"O modelo mudou. Salve uma nova versão para assinatura do instrutor.");
+    }
     for(let i=0;i<novos.length;i+=250){
       const lote=novos.slice(i,i+250);
       await run("INSERT INTO sst_assinaturas(documento_id,usuario_id) VALUES "+lote.map(()=>"(?,?)").join(",")+" ON DUPLICATE KEY UPDATE documento_id=VALUES(documento_id)",lote.flatMap(p=>[doc,p.id]));
+      if(m)for(const p of lote){
+        const dados=await dadosPessoa(run,p.id);
+        let via;
+        try{via=personalizar(d,m,dados,instrutor);}catch(e){throw new Falha(422,e.message);}
+        await run("UPDATE sst_assinaturas SET via_digital=? WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL",[JSON.stringify(via),doc,p.id]);
+      }
       await run("INSERT INTO sst_envios_documentos(documento_id,usuario_id,autor_id,publico) VALUES "+lote.map(()=>"(?,?,?,?)").join(",")+" ON DUPLICATE KEY UPDATE documento_id=VALUES(documento_id)",lote.flatMap(p=>[doc,p.id,req.usuario.id,publico]));
     }
     if(novos.length)await auditar(req.usuario.id,"sst_envio_documento",doc+" · "+publico+" · "+novos.length+" destinatário(s)",req.ip,run);

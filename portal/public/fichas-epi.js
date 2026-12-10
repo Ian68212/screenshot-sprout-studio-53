@@ -154,8 +154,8 @@
     const box=document.createElement("section");box.className="epi-box";box.innerHTML="<h3>Documentos e solicitações de Segurança do Trabalho</h3>";
     if(!rows.length){box.insertAdjacentHTML("beforeend","<p>Nenhum documento enviado.</p>");return box;}
     for(const doc of rows){
-      const detail=document.createElement("details");let anexo;try{anexo=JSON.parse(doc.corpo).tipo==="sst-anexo-v1";}catch{}
-      detail.innerHTML=`<summary>${esc(doc.titulo)} · ${doc.assinado_em?"Assinado":"Aguardando assinatura"}</summary><div class="epi-box">${anexo?(personal?link(base+"/"+doc.id+"/arquivo","Abrir documento original"):"Documento anexado à biblioteca SST."):"<pre>"+esc(doc.corpo)+"</pre>"}${doc.assinado_em?"<p>Assinatura registrada em "+esc(local(doc.assinado_em))+" · "+esc(human(doc.evidencia))+"</p>":""}${personal&&!doc.assinado_em?btn("legado","Conferir e assinar"): ""}</div>`;
+      const detail=document.createElement("details");let anexo,via;try{const t=JSON.parse(doc.corpo).tipo;anexo=t==="sst-anexo-v1";via=t==="sst-modelo-v1";}catch{}
+      detail.innerHTML=`<summary>${esc(doc.titulo)} · ${doc.assinado_em?"Assinado":"Aguardando assinatura"}</summary><div class="epi-box">${via?link(base+"/"+doc.id+"/via.pdf"+(personal?"":"?usuario="+encodeURIComponent(uid)),doc.assinado_em?"Abrir PDF assinado":"Conferir minha via em PDF"):anexo?(personal?link(base+"/"+doc.id+"/arquivo","Abrir documento original"):"Documento anexado à biblioteca SST."):"<pre>"+esc(doc.corpo)+"</pre>"}${doc.assinado_em?"<p>Assinatura registrada em "+esc(local(doc.assinado_em))+" · "+esc(human(doc.evidencia))+"</p>":""}${personal&&!doc.assinado_em?btn("legado","Conferir e assinar"): ""}</div>`;
       const button=detail.querySelector("button");if(button)button.onclick=()=>window.assinarDocumentoMeuSst(doc,refresh,base);box.append(detail);
     }
     return box;
