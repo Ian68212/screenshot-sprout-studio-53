@@ -19,10 +19,19 @@
   function linksDocumento(r){
     if(r.tipo!=="documento")return "";
     const url=api+"/"+encodeURIComponent(r.id)+"/documento-colaborador?usuario="+encodeURIComponent(r.usuario_id);
-    return '<a class="epi-link" target="_blank" rel="noopener" href="'+url+'">Visualizar</a> <a class="epi-link" href="'+url+'&amp;baixar=1" download>Baixar</a>';
+    return '<div class="sst-arquivo-acoes"><a data-visualizar-sst="'+esc(r.titulo)+'" class="epi-link" href="'+url+'">Visualizar</a><a class="epi-link" href="'+url+'&amp;baixar=1" download>Baixar</a></div>';
+  }
+  function ativarVisualizacao(d){
+    d.addEventListener("click",ev=>{
+      const link=ev.target.closest("a[data-visualizar-sst]");
+      if(!link||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.altKey)return;
+      ev.preventDefault();
+      window.visualizarSst(link.dataset.visualizarSst,fetch(link.href,{cache:"no-store"}),link.dataset.visualizarSst);
+    });
   }
   async function pendentes({epi,atualizar}){
     const d=modal("Assinaturas pendentes"),body=d.querySelector(".epi-body");
+    d.classList.add("sst-pend-list");ativarVisualizacao(d);
     body.innerHTML='<div class="epi-grid"><label>Pesquisar colaborador, função ou item<input type="search"></label><label>Tipo<select><option value="">Todos</option><option value="documento">Documento</option><option value="epi">EPI</option></select></label></div><p role="status">Carregando…</p><div class="epi-scroll"></div>';
     const status=body.querySelector("[role=status]"),lista=body.querySelector(".epi-scroll"),busca=body.querySelector("input"),tipo=body.querySelector("select");
     let rows=[],podeExcluir=false;
@@ -167,7 +176,7 @@
   }
   async function historico({epi,comprovante}){
     const d=modal("Histórico de assinaturas"),body=d.querySelector(".epi-body");
-    d.classList.add("sst-historico");
+    d.classList.add("sst-historico");ativarVisualizacao(d);
     body.innerHTML='<div class="sst-hist-filtros"><label>Buscar por colaborador ou documento<input type="search" placeholder="Nome, documento ou EPI"></label><label>Tipo<select data-tipo><option value="">Todos</option><option value="documento">Documentos</option><option value="epi">EPIs</option></select></label><label>Situação<select data-estado><option value="">Todas</option><option>Assinado</option><option>Arquivado</option><option>Excluída</option></select></label></div><p role="status">Carregando assinaturas…</p><div class="sst-hist-lista"></div>';
     const lista=body.querySelector(".sst-hist-lista"),msg=body.querySelector("[role=status]"),busca=body.querySelector("input");
     const tipo=body.querySelector("[data-tipo]"),estado=body.querySelector("[data-estado]");

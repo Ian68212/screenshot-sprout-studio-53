@@ -70,17 +70,13 @@
     async function previa(baixar){
       const {titulo,corpo}=conteudo();
       const usuario=Number(el("pessoa").value)||null;
-      const r=await fetch("/colaborador/api/sst/previa.pdf",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},cache:"no-store",body:JSON.stringify({titulo,corpo,usuario,documento:Number(id)||null})});
-      if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Não foi possível abrir a prévia.");
+      const resposta=fetch("/colaborador/api/sst/previa.pdf",{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},cache:"no-store",body:JSON.stringify({titulo,corpo,usuario,documento:Number(id)||null})});
+      if(!baixar) return window.visualizarSst(titulo,resposta,titulo+" - prévia.pdf");
+      const r=await resposta;
+      if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Não foi possível baixar a prévia.");
       const url=URL.createObjectURL(await r.blob());
-      const link=document.createElement("a");link.href=url;link.download=titulo+" - prévia.pdf";link.textContent="Baixar PDF";
-      if(baixar){link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);return;}
-      const visor=document.createElement("dialog");
-      visor.innerHTML='<section style="width:min(840px,84vw)"><header><strong>Prévia do documento</strong> <button type="button">Fechar</button></header><iframe title="Prévia do documento em PDF" style="width:100%;height:68vh;border:0"></iframe></section>';
-      visor.querySelector("header").append(link);visor.querySelector("iframe").src=url;
-      visor.querySelector("button").onclick=()=>visor.close();
-      visor.onclose=()=>{visor.remove();URL.revokeObjectURL(url);};
-      document.body.append(visor);visor.showModal();
+      const link=document.createElement("a");link.href=url;link.download=titulo+" - prévia.pdf";
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
     el("preview").onclick=()=>agir(()=>previa(false));
     el("download").onclick=()=>agir(()=>previa(true));
