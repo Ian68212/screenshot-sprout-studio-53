@@ -16,6 +16,7 @@ import {
   aviso,
 } from "./ui.js";
 import { galeria } from "./fotos.js?v=os-painel-3d";
+import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { canais } from "./rede-painel.js?v=1";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
@@ -126,7 +127,7 @@ export async function recebimento(root, o, g, abrir) {
     const nomes = {
       cliente: "Cliente / razão social",
       unidade: "Unidade",
-      cnpj: "CNPJ",
+      cnpj: "CPF / CNPJ",
       tipo: "Tipo de equipamento",
       modelo: "Marca e modelo",
       serieFabricante: "Número de série do fabricante",
@@ -150,8 +151,32 @@ export async function recebimento(root, o, g, abrir) {
     );
     const prazo = campo(campos, "Previsão de entrega", "date", o.dados.prazo);
     const resp = campo(campos, "Responsável atual", "text", o.responsavel),
-      conferido = campo(op, "Conferi o cliente e o CNPJ", "checkbox");
+      conferido = campo(op, "Conferi o cliente e o CPF ou CNPJ", "checkbox");
     conferido.checked = !!o.dados.conferido;
+    let clienteId = o.dados.clienteId || null;
+    const doc = (v) =>
+      String(v || "")
+        .replace(/[.\s/-]/g, "")
+        .toUpperCase();
+    function desvincular() {
+      clienteId = null;
+      conferido.checked = false;
+    }
+    inputs.cliente.addEventListener("input", desvincular);
+    inputs.cnpj.addEventListener("input", desvincular);
+    instalarBuscaCliente(inputs.cliente, (c) => {
+      const u = matches.find((u) => u.id == unidades.value);
+      if (u && doc(u.cnpj) !== doc(c.documento)) {
+        aviso("O documento do cliente difere da unidade. Confira a unidade selecionada.");
+        return false;
+      }
+      clienteId = c.id;
+      inputs.cliente.value = c.nome;
+      inputs.cnpj.value = c.documento;
+      conferido.checked = false;
+      aviso("");
+      return true;
+    });
     const pedidos = sel(campos, "Pedido conferido no romaneio", [["", "Sem pedido confirmado"]]);
     const notaPedido = el("p");
     pedidos.parentElement.append(notaPedido);
@@ -214,7 +239,8 @@ export async function recebimento(root, o, g, abrir) {
       const u = matches.find((u) => u.id == unidades.value);
       if (u) {
         inputs.unidade.value = u.unidade;
-        inputs.cliente.value = u.cliente || u.unidade;
+        if (doc(inputs.cnpj.value) !== doc(u.cnpj)) clienteId = null;
+        if (!clienteId) inputs.cliente.value = u.cliente || u.unidade;
         inputs.cnpj.value = u.cnpj;
       }
     }
@@ -237,6 +263,7 @@ export async function recebimento(root, o, g, abrir) {
     const gravar = () =>
       acao(o.id, "ficha", {
         ...Object.fromEntries(Object.entries(inputs).map(([k, e]) => [k, e.value])),
+        clienteId,
         canal: canal.value,
         romaneio: romaneio.value,
         pedidoRomaneio: pedidos.value || null,

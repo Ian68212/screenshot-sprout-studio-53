@@ -32,6 +32,7 @@ import {
   pdfOS,
 } from "./relatorio.js";
 import { lerPlanilha, mapear, importar, unidades } from "./unidades.js";
+import { listarClientes, obterCliente, gravarCliente } from "./clientes.js";
 import { acessoExterno, novoAcesso, painelRecebimentos, pedidosDaUnidade } from "./rede.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
@@ -42,6 +43,9 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 12, fieldSize: 8192 },
 }).single("arquivo");
 const gates = {
+  criarCliente: ["cadastro-clientes", "criar"],
+  editarCliente: ["cadastro-clientes", "editar"],
+  excluirCliente: ["cadastro-clientes", "excluir"],
   receber: ["ordem-servico", "receber"],
   excluir: ["ordem-servico", "excluir"],
   executar: ["ordem-servico", "executar"],
@@ -239,6 +243,22 @@ export function rotasOficina(dir) {
       }
       res.json(result);
     }),
+  );
+  get("/busca-clientes", ["receber"], (req) => listarClientes(q, req.query));
+  get("/clientes", ["cadastro-clientes"], (req) =>
+    listarClientes(q, req.query, req.query.grupo === "revisao"),
+  );
+  get("/clientes/:id", ["cadastro-clientes"], (req) => obterCliente(q, req.params.id));
+  post("/clientes", ["criarCliente"], (req) =>
+    transaction((db) => gravarCliente(db, null, req.body, req.usuario, req.ip)),
+  );
+  post("/clientes/:id", ["editarCliente"], (req) =>
+    transaction((db) => gravarCliente(db, natural(req.params.id), req.body, req.usuario, req.ip)),
+  );
+  post("/clientes/:id/excluir", ["excluirCliente"], (req) =>
+    transaction((db) =>
+      gravarCliente(db, natural(req.params.id), req.body, req.usuario, req.ip, true),
+    ),
   );
   get("/recebimentos", ["ordem-servico"], (req) => painelRecebimentos(q, req.query));
   get("/pedidos-da-unidade", ["receber"], (req) => pedidosDaUnidade(q, natural(req.query.unidade)));

@@ -41,6 +41,7 @@ import {
   painelRecebimentos,
   pedidosDaUnidade,
 } from "../src/oficina/rede.js";
+import { listarClientes, obterCliente, gravarCliente } from "../src/oficina/clientes.js";
 import { clienteArcos } from "../src/central-pedidos-config.js";
 import { PDFDocument } from "pdf-lib";
 
@@ -119,6 +120,16 @@ test(
       "CREATE TABLE auditoria(usuario_id BIGINT,acao VARCHAR(80),detalhe TEXT,ip VARCHAR(80))",
     );
     const colunas = {
+      contatos: [
+        "Nome",
+        "CNPJ / CPF",
+        "Tipo pessoa",
+        "Fantasia",
+        "Tipo contato",
+        "Situação",
+        "Código",
+        "Coluna preservada",
+      ],
       produtos: ["ID", "Código", "Descrição", "Unidade", "Preço de custo"],
       saldos_estoque: [
         "ID Produto",
@@ -152,6 +163,21 @@ test(
       caixa_bancos: ["Data", "Tipo", "Valor", "Histórico"],
     };
     const amostras = {
+      contatos: [
+        [
+          "Oficina Exemplo",
+          "12.345.678/0001-95",
+          "Pessoa Jurídica",
+          "Referência Exemplo",
+          "Cliente",
+          "Ativo",
+          "L001",
+          "original",
+        ],
+        ["Fornecedor reservado", "", "Pessoa Jurídica", "", "Fornecedor", "Ativo", "", ""],
+        ["Novo contato", "", "Pessoa Física", "", "", "Ativo", "", ""],
+        ["Exemplo excluído", "", "Pessoa Física", "", "Cliente", "Excluído", "", ""],
+      ],
       produtos: [
         ["1", "AN", "Anel", "UN", "10,00"],
         ["2", "ES", "Estanho", "KG", "20,00"],
@@ -495,6 +521,61 @@ test(
     assert.equal((await create({ pedido: 1 })).id, vinculo.id);
     assert.equal((await listarOrdens(q, {}, true)).total, listaAntes.total);
 
+    await t.test(
+      "clientes migrados, CPF, seleção na OS e exclusão preservam o histórico",
+      async () => {
+        const registros = (await listarClientes(q, {})).registros;
+        assert.deepEqual(
+          registros.map((c) => c.nome),
+          ["Oficina Exemplo"],
+        );
+        for (const busca of ["12345678000195", "L001", "referencia"])
+          assert.equal(
+            (await listarClientes(q, { busca })).registros[0]?.id,
+            registros[0].id,
+            "Busca por " + busca,
+          );
+        assert.equal((await listarClientes(q, {}, true)).registros[0].nome, "Novo contato");
+        const gravar = (id, b, excluir = false) =>
+          transaction((db) => gravarCliente(db, id, b, u, "127.0.0.1", excluir));
+        const cadastrado = await obterCliente(q, registros[0].id);
+        await gravar(cadastrado.id, { ...cadastrado, nome: "Nome corrigido" });
+        assert.equal(
+          JSON.parse(
+            (await q("SELECT dados FROM rp_erp_registro WHERE id=?", [cadastrado.id]))[0].dados,
+          )[7],
+          "original",
+        );
+        await assert.rejects(gravar(cadastrado.id, cadastrado), /mudou/);
+        const pessoa = {
+          nome: "Pessoa de teste",
+          pessoa: "Pessoa Física",
+          documento: "529.982.247-25",
+          operacao: randomUUID(),
+        };
+        const nova = await gravar(null, pessoa);
+        assert.equal((await gravar(null, pessoa)).id, nova.id);
+        await assert.rejects(gravar(null, { ...pessoa, operacao: randomUUID() }), /Já existe/);
+        const alvo = await create();
+        await mut(alvo, "ficha", ficha, {
+          clienteId: nova.id,
+          canal: "direto",
+          versao: 1,
+          conferido: true,
+          cliente: "Digitado",
+          cnpj: "",
+        });
+        const vinculo = await obter(q, alvo.id);
+        assert.equal(vinculo.dados.clienteId, nova.id);
+        assert.equal(vinculo.dados.cliente, pessoa.nome);
+        assert.equal(vinculo.dados.cnpj, "52998224725");
+        assert.equal(vinculo.dados.conferido, true);
+        await gravar(nova.id, { versao: 1 }, true);
+        assert.equal((await listarClientes(q, { busca: pessoa.nome })).registros.length, 0);
+        assert.equal((await obter(q, alvo.id)).dados.cliente, pessoa.nome);
+        await assert.rejects(obterCliente(q, nova.id, true), /indisponível/);
+      },
+    );
     await t.test(
       "rede acompanha apenas chegadas confirmadas e preserva o escopo de cada unidade",
       async () => {

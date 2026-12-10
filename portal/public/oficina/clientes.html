@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Cadastro de clientes · Rodrinox Pro</title>
+    <link rel="stylesheet" href="clientes.css?v=1" />
+    <script type="module" src="clientes.js?v=1"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Cadastro de clientes</h1>
+        <button id="novo" class="principal" hidden>Novo cliente</button>
+      </header>
+      <form id="filtros">
+        <label
+          >Buscar cliente<input
+            type="search"
+            id="busca"
+            placeholder="Nome, fantasia, CPF, CNPJ ou código"
+        /></label>
+        <label
+          >Exibir<select id="grupo">
+            <option value="clientes">Clientes</option>
+            <option value="revisao">Contatos sem classificação</option>
+          </select></label
+        ><button>Buscar</button>
+      </form>
+      <p id="status" role="status"></p>
+      <div id="lista"></div>
+      <nav aria-label="Paginação">
+        <button id="anterior" hidden>Anterior</button><span id="pagina"></span
+        ><button id="proxima" hidden>Próxima</button>
+      </nav>
+    </main>
+    <dialog id="editor" aria-labelledby="titulo">
+      <form id="formulario">
+        <header>
+          <h2 id="titulo"></h2>
+          <button type="button" id="fechar">Fechar</button>
+        </header>
+        <div id="campos"></div>
+        <p id="mensagem" role="status"></p>
+        <footer>
+          <button type="button" id="excluir" hidden>Excluir cliente</button
+          ><button class="principal" id="salvar" hidden>Salvar</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -113,7 +113,11 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"ordem-servico":True,"receber": True,"excluir":pode_excluir,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"configurar":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+            elif endpoint in ["/busca-clientes","/clientes"]:
+                result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
+            elif endpoint == "/clientes/31":
+                result = dict(id=31,nome="Cliente de teste",documento="0001",pessoa="Pessoa Jurídica",papel="Cliente",versao=2)
             elif endpoint == "/painel":
                 pagina = int(parse_qs(urlsplit(route.request.url).query).get("pagina", ["1"])[0])
                 result = {"ordens":cadastro[(pagina-1)*8:pagina*8],"indicadores":{"abertas":len(cadastro)},"total":len(cadastro),"paginas":(len(cadastro)+7)//8}
@@ -153,6 +157,14 @@ with sync_playwright() as pw:
         expect(page.get_by_label("Sigla da unidade")).to_be_visible()
         expect(page.get_by_label("Tipo de equipamento",exact=True)).to_have_value("Máquina de sorvete")
         expect(page.get_by_label("Marca e modelo",exact=True)).to_have_value("A3")
+        campo_cliente = page.get_by_label("Cliente / razão social",exact=True)
+        campo_cliente.fill("Cliente")
+        page.locator(".busca-cliente-resultados").get_by_role("button",name=re.compile("Cliente de teste")).click()
+        expect(campo_cliente).to_have_value("Cliente de teste")
+        expect(page.get_by_label("CPF / CNPJ",exact=True)).to_have_value("0001")
+        page.get_by_role("button",name="Buscar cliente cadastrado").click()
+        expect(page.locator(".busca-cliente-resultados")).to_contain_text("Cliente de teste")
+        page.get_by_role("button",name="Buscar cliente cadastrado").click()
         tipo = page.locator(".identity small").filter(has_text=re.compile("^Tipo de equipamento$"))
         cliente = page.locator(".identity small").filter(has_text=re.compile("^Cliente$"))
         nome = page.locator(".identity h2")
@@ -247,6 +259,15 @@ with sync_playwright() as pw:
         expect(page.get_by_role("cell",name="Possíveis · a conferir: 0051, 0052")).to_be_visible()
         expect(page.get_by_role("button",name="Recebidos hoje (1)")).to_be_visible()
         expect(page.get_by_role("button",name="Gerenciar acessos da rede")).to_have_count(0)
+        page.goto(url.replace("index.html","clientes.html"))
+        page.get_by_role("button",name="Abrir Cliente de teste").click()
+        expect(page.get_by_label("Nome / razão social")).to_have_value("Cliente de teste")
+        expect(page.get_by_role("button",name="Salvar")).to_be_visible()
+        expect(page.locator("#excluir")).to_be_hidden()
+        page.get_by_role("button",name="Fechar",exact=True).click()
+        page.get_by_role("button",name="Novo cliente").click()
+        expect(page.get_by_label("Nome / razão social")).to_have_value("")
+        assert not erros, erros
         ctx.close()
     browser.close()
 server.shutdown()

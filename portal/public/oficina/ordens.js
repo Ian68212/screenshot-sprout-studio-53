@@ -13,7 +13,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimentos-rede-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=cadastro-clientes-1";
 import { operacao } from "./operacao.js?v=recebimentos-rede-1";
 import { galeria } from "./fotos.js?v=os-painel-3d";
 import { recebidos } from "./rede-interna.js?v=1";
@@ -580,7 +580,7 @@ async function exibir() {
   ident.append(wrap);
   for (const [n, v] of [
     ["Cliente", o.dados.cliente],
-    ["CNPJ", o.dados.cnpj],
+    ["CPF / CNPJ", o.dados.cnpj],
     ["Marca e modelo", o.dados.modelo],
     ["Nº de série", o.dados.serieFabricante],
     ["Prioridade", o.dados.prioridade || "Normal"],
