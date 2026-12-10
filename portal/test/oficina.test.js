@@ -650,9 +650,9 @@ test(
               cnpjRodrinox,
             ),
           );
-        const fiscal = await anexar();
-        assert.equal((await anexar()).id, fiscal.id);
-        assert.equal(fiscal.conferencia, "manual");
+        const anexada = await anexar();
+        assert.equal((await anexar()).id, anexada.id);
+        assert.equal(anexada.conferencia, "manual");
         assert.equal((await obter(q, ordem.id)).dados.finalizacao, "com-nota");
         assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 1);
       },
