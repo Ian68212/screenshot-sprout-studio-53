@@ -1,3 +1,12 @@
+import { ErroHomologacao } from "../nfe-a1.js";
+import { emitenteProducao } from "../emitente-producao.js";
+import {
+  anexarFaturamento,
+  conferirServico,
+  importarRemessa,
+  lerNfeProtocolada,
+  validarNfeAnexada,
+} from "./notas-anexadas.js";
 import { parseXml } from "../nfe-homologacao.js";
 import { Router } from "express";
 import multer from "multer";
@@ -60,6 +69,13 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 12, fieldSize: 8192 },
 }).single("arquivo");
+const uploadFiscal = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 14, fieldSize: 4096 },
+}).fields([
+  { name: "arquivo", maxCount: 1 },
+  { name: "certificado", maxCount: 1 },
+]);
 const gates = {
   criarCliente: ["cadastro-clientes", "criar"],
   editarCliente: ["cadastro-clientes", "editar"],
@@ -86,7 +102,8 @@ function exigir(...nomes) {
       : res.status(403).json({ erro: "Ação não autorizada neste módulo." });
 }
 function erro(err, _req, res, next) {
-  if (err.oficina) return res.status(err.status).json({ erro: err.message });
+  if (err.oficina || err instanceof ErroHomologacao)
+    return res.status(err.status).json({ erro: err.message });
   if (err instanceof multer.MulterError)
     return res.status(422).json({ erro: "Arquivo grande demais ou formulário inválido." });
   if (err.code === "ER_DUP_ENTRY")
@@ -526,6 +543,13 @@ export function rotasOficina(dir) {
       dados,
     };
     const run = (sql) => q(sql, [os.id]);
+    const [situacaoFiscal] = await run(
+      "SELECT COUNT(CASE WHEN estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e')",
+    );
+    base.situacaoFiscal = {
+      emitidas: Number(situacaoFiscal.emitidas),
+      pendentes: Number(situacaoFiscal.pendentes),
+    };
     const [
       fotos,
       itens,
@@ -738,6 +762,41 @@ export function rotasOficina(dir) {
     }),
   );
   r.post(
+    "/ordens/:id/anexar-nota",
+    exigir("emitir"),
+    uploadFiscal,
+    wrap(async (req, res) => {
+      const b = req.body,
+        bytes = req.files?.arquivo?.[0]?.buffer;
+      const pfx = req.files?.certificado?.[0]?.buffer;
+      try {
+        if (!bytes?.length || !["Remessa", "NF-e", "NFS-e"].includes(b.tipo))
+          falhar(422, "Escolha o arquivo e o tipo de nota.");
+        chave(b.chave);
+        await obter(q, req.params.id);
+        const cnpj = await emitenteProducao();
+        const nota =
+          b.tipo === "Remessa"
+            ? lerNfeProtocolada(bytes)
+            : b.tipo === "NF-e"
+              ? await validarNfeAnexada(bytes, pfx, b.senha)
+              : conferirServico(bytes, b);
+        res.json(
+          await transaction((db) =>
+            alterar(db, req.params.id, b, req.usuario, "anexar-nota", (os) =>
+              b.tipo === "Remessa"
+                ? importarRemessa(db, os, nota, bytes, cnpj)
+                : anexarFaturamento(db, os, b, nota, bytes, req.usuario, cnpj),
+            ),
+          ),
+        );
+      } finally {
+        pfx?.fill(0);
+        delete b.senha;
+      }
+    }),
+  );
+  r.post(
     "/ordens/:id/remessas/:doc/arquivo",
     exigir("emitir"),
     upload,
@@ -780,7 +839,7 @@ export function rotasOficina(dir) {
     }),
   );
   r.get(
-    "/ordens/:id/remessas/:doc/arquivo",
+    ["/ordens/:id/remessas/:doc/arquivo", "/ordens/:id/notas/:doc/arquivo"],
     exigir("emissao-notas"),
     wrap(async (req, res) => {
       const [f] = await q(

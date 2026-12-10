@@ -1,3 +1,9 @@
+import {
+  anexarFaturamento,
+  conferirServico,
+  importarRemessa,
+  lerNfeProtocolada,
+} from "../src/oficina/notas-anexadas.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -29,6 +35,7 @@ import {
   conciliar,
   revisarDocumento,
   prepararNfeDaOficina,
+  saldoRemessas,
 } from "../src/oficina/financeiro.js";
 import {
   publicar,
@@ -543,6 +550,111 @@ test(
         await mut(nova, "conciliar", conciliar, { doc });
         await mut(nova, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" });
         assert.equal((await obter(q, nova.id)).dados.finalizacao, "com-nota");
+      },
+    );
+    await t.test(
+      "remessa importada, retorno autorizado e NFS-e conferida permanecem distintos",
+      async () => {
+        const ordem = await create();
+        await mut(ordem, "ficha", ficha, {
+          cliente: unidade.cliente,
+          cnpj: unidade.cnpj,
+          canal: "direto",
+          conferido: true,
+          versao: 1,
+        });
+        const cnpjRodrinox = "00000000000191",
+          chaveEntrada = "6".repeat(44);
+        const bytes = Buffer.from("<xml-teste/>");
+        assert.throws(() => lerNfeProtocolada(bytes), /produção com assinatura/);
+        const entrada = {
+          emitente: unidade.cnpj,
+          destinatario: cnpjRodrinox,
+          chave: chaveEntrada,
+          protocolo: "123456789012345",
+          pessoa: unidade.cliente,
+          numero: "70",
+          data: info.data,
+          itens: [{ codigo: "AN", qtd: 20000 }],
+        };
+        const importar = () =>
+          transaction(async (db) =>
+            importarRemessa(db, await obter(db, ordem.id, true), entrada, bytes, cnpjRodrinox),
+          );
+        const remessa = await importar();
+        assert.equal((await importar()).id, remessa.id);
+        await mut(ordem, "receber", transicao, { fase: "Recebida" });
+        await concluirOficina(ordem);
+        await assert.rejects(saldoRemessas(q, ordem.id), /Autorize o retorno/);
+        const retorno = await mut(ordem, "doc", documento, {
+          tipo: "Retorno",
+          origem: remessa.id,
+          data: info.data,
+          itens: [{ codigo: "AN", quantidade: "2" }],
+        });
+        const chaveRetorno = "5".repeat(44);
+        const xmlRetorno = rascunho
+          .replaceAll(fiscal, chaveRetorno)
+          .replace("</ide>", "<NFref><refNFe>" + chaveEntrada + "</refNFe></NFref></ide>")
+          .replace("<dest>", "<det><prod><cProd>AN</cProd><qCom>2.0000</qCom></prod></det><dest>");
+        const preparar = (xml) =>
+          transaction(async (db) =>
+            prepararNfeDaOficina(
+              db,
+              await obter(db, ordem.id, true),
+              { xml, chave: chaveRetorno, numero: 71, data: info.data },
+              { retorno: retorno.id },
+            ),
+          );
+        await assert.rejects(
+          preparar(xmlRetorno.replace(chaveEntrada, "4".repeat(44))),
+          /remessa original/,
+        );
+        assert.equal(await preparar(xmlRetorno), retorno.id);
+        await q(
+          "INSERT INTO rp_nfe_producao(chave,estado,autorizada,protocolo,codigo) VALUES(?,'autorizada',?,'TESTE-RETORNO','100')",
+          [chaveRetorno, xmlRetorno],
+        );
+        await mut(ordem, "conciliar", conciliar, { doc: retorno.id });
+        await saldoRemessas(q, ordem.id);
+        assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 0);
+        await mut(ordem, "etapa", transicao, {
+          fase: "Entregue",
+          finalizacao: "sem-nota",
+          motivo: "Faturamento externo",
+        });
+        const pdf = Buffer.from("%PDF-teste");
+        const conferencia = {
+          tipo: "NFS-e",
+          numero: "NFS-70",
+          codigo: "VERIFICA70",
+          emissor: "giss",
+          prestador: cnpjRodrinox,
+          tomador: unidade.cnpj,
+          valor: info.valor,
+          data: info.data,
+          forma: info.forma,
+          vencimentos: "2027-01-10",
+        };
+        assert.throws(() => conferirServico(pdf, conferencia), /Confira a NFS-e/);
+        const validada = conferirServico(pdf, { ...conferencia, conferida: "1" });
+        const anexar = () =>
+          transaction(async (db) =>
+            anexarFaturamento(
+              db,
+              await obter(db, ordem.id, true),
+              conferencia,
+              validada,
+              pdf,
+              u,
+              cnpjRodrinox,
+            ),
+          );
+        const anexada = await anexar();
+        assert.equal((await anexar()).id, anexada.id);
+        assert.equal(anexada.conferencia, "manual");
+        assert.equal((await obter(q, ordem.id)).dados.finalizacao, "com-nota");
+        assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 1);
       },
     );
     const rem = await mut(os, "doc", documento, {

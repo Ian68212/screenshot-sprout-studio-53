@@ -1,3 +1,4 @@
+import { resumoFiscal } from "./anexar-nota.js";
 import { confirmarRetorno } from "./reabrir-etapa.js";
 import { finalizarEntrega } from "./finalizacao-fiscal.js";
 import {
@@ -17,7 +18,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=finalizacao-fiscal-1";
+import { operacao } from "./operacao.js?v=notas-os-1";
 import { galeria } from "./fotos.js?v=previsao-lote-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -672,6 +673,7 @@ async function exibir() {
   botoes.setAttribute("aria-label", "Ações da ordem");
   leg.append(etiqueta(o.fase));
   if (canais[o.dados.canal]) leg.append(el("span", canais[o.dados.canal], "tag"));
+  if (["Concluída", "Entregue"].includes(o.fase)) leg.append(el("span", resumoFiscal(o), "tag"));
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
   botoes.append(btn("Imprimir", () => baixarImpressao(o.id)));

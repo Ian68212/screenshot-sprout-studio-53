@@ -1,3 +1,4 @@
+import { lerNfeProtocolada } from "../src/oficina/notas-anexadas.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -28,6 +29,16 @@ test("PKCS#12 moderno e legado permitem autenticação mútua e assinatura com o
     try{
       const signed=signInvoice({xml:'<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe Id="NFe123"><ide/></infNFe></NFe>'},id);
       assert.equal(parseXml(signed).getElementsByTagName("Signature").length,1);
+      const ns="http://www.portalfiscal.inf.br/nfe", cnpj="12345678000195";
+      const chave="352612"+cnpj+"550010000000101234567890";
+      assert.equal(chave.length,44);
+      const xml='<NFe xmlns="'+ns+'"><infNFe Id="NFe'+chave+'" versao="4.00"><ide><mod>55</mod><tpNF>1</tpNF><tpAmb>1</tpAmb><nNF>10</nNF><dhEmi>2026-12-10T09:00:00-03:00</dhEmi></ide><emit><CNPJ>'+cnpj+'</CNPJ><xNome>Oficina de teste</xNome></emit><dest><CNPJ>00000000000191</CNPJ></dest><det><prod><cProd>AN</cProd><qCom>1.0000</qCom></prod></det><total><ICMSTot><vNF>10.00</vNF></ICMSTot></total></infNFe></NFe>';
+      const nfeAssinada=signInvoice({xml},id);
+      const digest=parseXml(nfeAssinada).getElementsByTagNameNS("http://www.w3.org/2000/09/xmldsig#","DigestValue")[0].textContent;
+      const protocolada='<nfeProc xmlns="'+ns+'" versao="4.00">'+nfeAssinada+'<protNFe><infProt Id="ID135000000000000"><tpAmb>1</tpAmb><chNFe>'+chave+'</chNFe><nProt>135000000000000</nProt><digVal>'+digest+'</digVal><cStat>100</cStat></infProt></protNFe></nfeProc>';
+      assert.equal(lerNfeProtocolada(Buffer.from(protocolada)).chave,chave);
+      assert.throws(()=>lerNfeProtocolada(Buffer.from(protocolada.replace("10.00","11.00"))),/assinatura/);
+
       const result=await new Promise((resolve,reject)=>{
         const req=https.get({hostname:"127.0.0.1",port:server.address().port,ca:cert,cert:id.cert,key:id.key,agent:false},
           res=>{let text="";res.on("data",c=>text+=c);res.on("end",()=>resolve(text));});

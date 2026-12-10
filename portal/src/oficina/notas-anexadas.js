@@ -1,0 +1,259 @@
+import { X509Certificate } from "node:crypto";
+import { XMLSerializer } from "@xmldom/xmldom";
+import { SignedXml } from "xml-crypto";
+import { abrirA1 } from "../nfe-a1.js";
+import { parseXml, processProduction, transportError } from "../nfe-homologacao.js";
+import { emitenteProducao } from "../emitente-producao.js";
+import { dia, falhar, hash, numero, texto } from "./base.js";
+import { documento, autorizarDocumento } from "./financeiro.js";
+import { codigoDocumento } from "./clientes.js";
+
+const nfe = "http://www.portalfiscal.inf.br/nfe";
+const ds = "http://www.w3.org/2000/09/xmldsig#";
+const filhos = (p, nome, ns = nfe) =>
+  Array.from(p?.childNodes || []).filter((e) => e.namespaceURI === ns && e.localName === nome);
+const unico = (p, nome, ns) => {
+  const lista = filhos(p, nome, ns);
+  return lista.length === 1 ? lista[0] : null;
+};
+const valor = (p, nome) => unico(p, nome)?.textContent;
+const xmlTexto = (node) => new XMLSerializer().serializeToString(node);
+
+export function lerNfeProtocolada(bytes) {
+  let doc;
+  try {
+    doc = parseXml(bytes.toString("utf8"));
+  } catch {
+    falhar(422, "Escolha o XML processado da NF-e.");
+  }
+  const raiz = doc.documentElement;
+  const nota = unico(raiz, "NFe");
+  const info = unico(nota, "infNFe");
+  const chave = info?.getAttribute("Id")?.match(/^NFe(\d{44})$/)?.[1];
+  const ide = unico(info, "ide");
+  const prot = unico(unico(raiz, "protNFe"), "infProt");
+  const assinatura = unico(nota, "Signature", ds);
+  const ref = unico(unico(assinatura, "SignedInfo", ds), "Reference", ds);
+  const digest = unico(ref, "DigestValue", ds)?.textContent;
+  const cert = unico(
+    unico(unico(assinatura, "KeyInfo", ds), "X509Data", ds),
+    "X509Certificate",
+    ds,
+  );
+  const ids = Array.from(doc.getElementsByTagName("*")).filter((e) => e.getAttribute("Id") === "NFe" + chave);
+  if (
+    raiz.namespaceURI !== nfe ||
+    raiz.localName !== "nfeProc" ||
+    info?.getAttribute("versao") !== "4.00" ||
+    !chave ||
+    ids.length !== 1 ||
+    ids[0] !== info ||
+    doc.getElementsByTagNameNS(ds, "Signature").length !== 1 ||
+    !cert ||
+    valor(ide, "tpAmb") !== "1" ||
+    valor(ide, "mod") !== "55" ||
+    valor(ide, "tpNF") !== "1" ||
+    valor(prot, "tpAmb") !== "1" ||
+    valor(prot, "chNFe") !== chave ||
+    !["100", "150"].includes(valor(prot, "cStat")) ||
+    !/^\d{15}$/.test(valor(prot, "nProt") || "") ||
+    ref?.getAttribute("URI") !== "#NFe" + chave ||
+    !digest ||
+    valor(prot, "digVal") !== digest
+  )
+    falhar(422, "Selecione uma NF-e de produção com assinatura e protocolo compatíveis.");
+  const emit = unico(info, "emit"),
+    dest = unico(info, "dest");
+  const emitente = valor(emit, "CNPJ");
+  if (!emitente || chave.slice(6, 20) !== emitente || chave.slice(20, 22) !== "55")
+    falhar(422, "A chave não confere com o emitente da NF-e.");
+  const assinada = xmlTexto(nota);
+  try {
+    const verifier = new SignedXml({
+      publicCert: new X509Certificate(Buffer.from(cert.textContent, "base64")).toString(),
+      getCertFromKeyInfo: () => null,
+    });
+    verifier.loadSignature(assinatura);
+    if (!verifier.checkSignature(assinada)) throw Error();
+  } catch {
+    falhar(422, "A assinatura do XML fiscal não pôde ser validada.");
+  }
+  const itens = new Map();
+  for (const det of filhos(info, "det")) {
+    const p = unico(det, "prod");
+    const codigo = texto(valor(p, "cProd"), 80);
+    const qtd = numero(valor(p, "qCom"), 4);
+    if (!codigo || !qtd) falhar(422, "Confira os itens da NF-e.");
+    itens.set(codigo, (itens.get(codigo) || 0) + qtd);
+  }
+  if (!itens.size || itens.size > 200) falhar(422, "Confira os itens da NF-e.");
+  const total = unico(info, "total");
+  return {
+    chave,
+    assinada,
+    emitente,
+    pessoa: valor(emit, "xNome"),
+    destinatario: valor(dest, "CNPJ") || valor(dest, "CPF"),
+    numero: valor(ide, "nNF"),
+    data: dia(valor(ide, "dhEmi")?.slice(0, 10)),
+    protocolo: valor(prot, "nProt"),
+    itens: [...itens].map(([codigo, qtd]) => ({ codigo, qtd })),
+    valor: valor(total, "vNFTot") || valor(unico(total, "ICMSTot"), "vNF"),
+  };
+}
+
+export async function validarNfeAnexada(bytes, pfx, senha) {
+  const nota = lerNfeProtocolada(bytes);
+  if (nota.emitente !== (await emitenteProducao()))
+    falhar(422, "O XML precisa ter sido emitido pelo CNPJ da Rodrinoxpro configurado no portal.");
+  if (!pfx || !senha) falhar(422, "Informe o certificado A1 e a senha para consultar a SEFAZ.");
+  const identidade = abrirA1(pfx, senha);
+  let result;
+  try {
+    result = await processProduction(nota.assinada, nota.chave, identidade, false);
+  } catch (e) {
+    throw transportError(e);
+  } finally {
+    identidade.key.fill(0);
+  }
+  if (!result.autorizada || result.protocolo !== nota.protocolo)
+    falhar(409, "A SEFAZ não confirmou a autorização vigente desta NF-e.");
+  return { ...nota, xml: result.xml };
+}
+
+export function conferirServico(bytes, b) {
+  const pdf = bytes.subarray(0, 5).toString() === "%PDF-";
+  if (!pdf) {
+    let xml;
+    try {
+      xml = parseXml(bytes.toString("utf8"));
+    } catch {
+      falhar(422, "Envie o XML ou PDF da NFS-e.");
+    }
+    if (
+      !["NFSe", "Nfse", "CompNfse", "ConsultarNfseResposta"].includes(xml.documentElement.localName)
+    )
+      falhar(422, "Selecione o XML da NFS-e emitida.");
+  }
+  const codigo = texto(b.codigo, 70);
+  const prestador = codigoDocumento(texto(b.prestador, 25));
+  const tomador = codigoDocumento(texto(b.tomador, 25));
+  if (
+    b.conferida !== "1" ||
+    !["nacional", "giss"].includes(b.emissor) ||
+    !codigo ||
+    !/^[a-z0-9-]+$/i.test(codigo) ||
+    !texto(b.numero, 100) ||
+    !/^\d{14}$/.test(prestador) ||
+    !/^(\d{11}|\d{14})$/.test(tomador)
+  )
+    falhar(
+      422,
+      "Confira a NFS-e no portal oficial e preencha número, código de verificação e documentos.",
+    );
+  return { codigo, prestador, tomador, pdf };
+}
+
+async function arquivoDaNota(db, os, doc, extensao, bytes) {
+  await db("INSERT INTO of_documento_arquivo(doc,os,nome,mime,conteudo,sha) VALUES(?,?,?,?,?,?)", [
+    doc,
+    os,
+    "nota-os-" + doc + "." + extensao,
+    extensao === "pdf" ? "application/pdf" : "application/xml",
+    bytes,
+    hash(bytes),
+  ]);
+}
+
+export async function importarRemessa(db, os, nota, bytes, emitente) {
+  if (nota.destinatario !== emitente || nota.emitente === emitente)
+    falhar(422, "A remessa precisa ter a Rodrinoxpro como destinatária.");
+  const chave = "REMESSA:" + nota.chave;
+  const [anterior] = await db("SELECT id,os FROM of_documento WHERE chave_oficial=? FOR UPDATE", [
+    chave,
+  ]);
+  if (anterior) {
+    if (anterior.os !== os.id) falhar(409, "O XML completo desta remessa já está em outra OS.");
+    return { id: anterior.id };
+  }
+  const [legado] = await db(
+    "SELECT id FROM of_documento WHERE os=? AND tipo='Remessa' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=? LIMIT 1",
+    [os.id, nota.chave],
+  );
+  if (legado)
+    falhar(409, "A remessa já foi registrada manualmente. Anexe o XML no registro existente.");
+  const doc = await documento(db, os, {
+    tipo: "Remessa",
+    numero: nota.numero,
+    data: nota.data,
+    pessoa: nota.pessoa,
+    chaveEntrada: nota.chave,
+    itens: nota.itens.map(({ codigo, qtd }) => ({ codigo, quantidade: (qtd / 10000).toFixed(4) })),
+  });
+  const [r] = await db("SELECT dados FROM of_documento WHERE id=?", [doc.id]);
+  const dados = { ...JSON.parse(r.dados), remetente: nota.emitente };
+  await db("UPDATE of_documento SET chave_oficial=?,protocolo=?,dados=? WHERE id=?", [
+    chave,
+    nota.protocolo,
+    JSON.stringify(dados),
+    doc.id,
+  ]);
+  await arquivoDaNota(db, os.id, doc.id, "xml", bytes);
+  return { id: doc.id };
+}
+
+export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
+  const tipo = b.tipo;
+  const fiscal = os.dados.destino?.documento || os.dados.cnpj;
+  const cliente = os.dados.destino?.cliente || os.dados.cliente;
+  if (!fiscal || (!os.dados.destino && !os.dados.conferido))
+    falhar(409, "Confira os dados fiscais do adquirente da OS.");
+  if (tipo === "NFS-e" && nota.prestador !== cnpj)
+    falhar(422, "A NFS-e precisa ter sido emitida pelo CNPJ da Rodrinoxpro.");
+  if (
+    codigoDocumento(tipo === "NF-e" ? nota.destinatario : nota.tomador) !== codigoDocumento(fiscal)
+  )
+    falhar(422, "O destinatário ou tomador da nota difere do adquirente da OS.");
+  const chave = tipo === "NF-e" ? nota.chave : ["NFSE", cnpj, b.emissor, nota.codigo].join(":");
+  const [ja] = await db(
+    "SELECT id,os,estado,tipo FROM of_documento WHERE chave_oficial=? FOR UPDATE",
+    [chave],
+  );
+  if (ja) {
+    if (ja.os === os.id && ja.tipo === tipo && ja.estado === "Autorizado")
+      return { id: ja.id, estado: ja.estado };
+    falhar(409, "A nota já está vinculada a outro documento. Confira o registro existente.");
+  }
+  const doc = await documento(
+    db,
+    os,
+    {
+      tipo,
+      numero: tipo === "NF-e" ? nota.numero : b.numero,
+      data: tipo === "NF-e" ? nota.data : b.data,
+      valor: tipo === "NF-e" ? nota.valor : b.valor,
+      pessoa: cliente,
+      forma: b.forma,
+      parcelas: String(b.vencimentos ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((data) => ({ data })),
+    },
+    true,
+  );
+  const [r] = await db("SELECT * FROM of_documento WHERE id=?", [doc.id]);
+  const dados = {
+    ...JSON.parse(r.dados),
+    conferencia: tipo === "NF-e" ? "SEFAZ-SP" : "manual",
+    ...(tipo === "NFS-e" ? { emissor: b.emissor, autorConferencia: usuario.nome } : {}),
+  };
+  await arquivoDaNota(
+    db,
+    os.id,
+    doc.id,
+    nota.pdf ? "pdf" : "xml",
+    tipo === "NF-e" ? Buffer.from(nota.xml) : bytes,
+  );
+  await autorizarDocumento(db, os, r, dados, chave, tipo === "NF-e" ? nota.protocolo : nota.codigo);
+  return { id: doc.id, estado: "Autorizado", conferencia: dados.conferencia };
+}

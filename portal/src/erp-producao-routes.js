@@ -1,3 +1,4 @@
+import { emitenteProducao as emitente } from "./emitente-producao.js";
 import { randomInt, randomUUID } from "node:crypto";
 import multer from "multer";
 import { q, pool, transaction, auditar } from "./db.js";
@@ -6,7 +7,7 @@ import { signInvoice, processProduction, exchangeProduction, statusResult, trans
 import { notaProducao, cancelamentoConsultado, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
 
 import { alterar, falhar, obter, prepararOficina } from "./oficina/base.js";
-import { prepararNfeDaOficina, revisarDocumento } from "./oficina/financeiro.js";
+import { prepararNfeDaOficina, revisarDocumento, saldoRemessas } from "./oficina/financeiro.js";
 import { podeAcessarMenu } from "./menu-permissoes.js";
 import { moduleActions } from "./module-actions.js";
 
@@ -35,14 +36,6 @@ async function tabela(){
     chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, protocolo VARCHAR(20) NOT NULL, evento MEDIUMTEXT NOT NULL,
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).catch(e=>{schema=undefined;throw e;});
-}
-async function emitente(){
-  if(/^\d{14}$/.test(process.env.SEFAZ_CNPJ || ""))return process.env.SEFAZ_CNPJ;
-  let rows=[];
-  try { rows=await q("SELECT DISTINCT SUBSTRING(chave,7,14) cnpj FROM rp_nfe_teste WHERE protocolo IS NOT NULL LIMIT 2"); }
-  catch(error){if(error.code!=="ER_NO_SUCH_TABLE")throw error;}
-  if(rows.length===1)return rows[0].cnpj;
-  throw new ErroHomologacao("EMITENTE","Configure o CNPJ do emitente no servidor para a emissão em produção.",409);
 }
 async function historico(cnpj){
   const [top]=await q("SELECT COALESCE(MAX(id),0) id FROM rp_hist_documento WHERE modulo='nfe'");
@@ -185,7 +178,8 @@ export function mountProducao(router,wrap){
         const os=await obter(run,vinculo.os);
         if(op==="autorizar" && os.fase!=="Concluída")
           falhar(409,"A OS precisa estar em Aguardando coleta para emitir a nota.");
-        await revisarDocumento(run,os,{doc:vinculo.id,chaveFiscal:chave});
+        const doc=await revisarDocumento(run,os,{doc:vinculo.id,chaveFiscal:chave});
+        if(op==="autorizar" && doc.tipo==="NF-e")await saldoRemessas(run,os.id);
       }
       if (r.protocolo && r.estado!=="cancelada" && op==="consultar") {
         const resposta = await call("consulta",'<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>1</tpAmb><xServ>CONSULTAR</xServ><chNFe>'+chave+'</chNFe></consSitNFe>');
