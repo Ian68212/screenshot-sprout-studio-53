@@ -1,3 +1,4 @@
+import { anexarNota } from "./anexar-nota.js";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 
 const emissor = "/colaborador/api/erp-historico/fiscal/producao";
@@ -71,9 +72,10 @@ export function finalizarEntrega(o, abrirFinanceiro, atualizar) {
 
 export function faturamentoDaColeta(parent, o, g, atualizar) {
   if (!g.emitir) return;
-  if (o.fase !== "Concluída") {
-    if (o.fase !== "Entregue")
-      parent.append(el("p", "A emissão fiscal da OS fica disponível em Aguardando coleta."));
+  if (!["Concluída", "Entregue"].includes(o.fase)) {
+    parent.append(
+      el("p", "A emissão e a vinculação da nota principal ficam disponíveis em Aguardando coleta."),
+    );
     return;
   }
   if (arcos(o) && !o.dados.destino?.pedido) {
@@ -82,23 +84,60 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
     );
     return;
   }
+  parent.append(btn("Anexar nota principal já emitida", () => anexarNota(o, atualizar)));
+  if (o.fase === "Entregue") return;
   if (!g.emissorAdministrativo) {
     parent.append(el("p", "Um administrador com permissão de emissão pode autorizar a NF-e."));
     return;
   }
-  parent.append(
-    btn("Emitir NF-e oficial · produtos", () => prepararNfe(o, atualizar), true),
-    el("p", "NFS-e de serviços · Emissão integrada ainda indisponível."),
+  const saldo = new Map(
+    o.documentos
+      .filter((d) => d.tipo === "Remessa" && d.estado !== "Cancelado")
+      .map((d) => [d.id, new Map(d.dados.itens.map((i) => [i.codigo, i.qtd]))]),
   );
+  for (const d of o.documentos.filter((d) => d.tipo === "Retorno" && autorizada(d))) {
+    const rem = saldo.get(d.dados.origem);
+    if (rem)
+      for (const item of d.dados.itens)
+        rem.set(item.codigo, (rem.get(item.codigo) || 0) - item.qtd);
+  }
+  if ([...saldo.values()].some((rem) => [...rem.values()].some((qtd) => qtd > 0)))
+    parent.append(
+      el("p", "Autorize o retorno das remessas registradas antes de emitir a nota principal."),
+    );
+  else
+    parent.append(
+      btn("Emitir NF-e oficial · produtos", () => prepararNfe(o, atualizar), true),
+      el("p", "NFS-e de serviços · Emissão integrada ainda indisponível."),
+    );
 }
 
-function prepararNfe(o, atualizar, anterior) {
-  const m = modal(anterior ? "Corrigir XML da NF-e" : "Preparar NF-e oficial"),
+export function prepararNfe(o, atualizar, anterior, retorno) {
+  const m = modal(
+      anterior
+        ? "Corrigir XML da NF-e"
+        : retorno
+          ? "Emitir NF-e de retorno"
+          : "Preparar NF-e oficial",
+    ),
     adquirente = o.dados.destino || { cliente: o.dados.cliente, documento: o.dados.cnpj };
-  m.append(el("p", [adquirente.cliente, adquirente.documento].filter(Boolean).join(" · ")));
+  if (retorno) {
+    const r = o.documentos.find((doc) => doc.id === retorno);
+    const entrada = o.documentos.find((doc) => doc.id === r?.dados.origem);
+    m.append(
+      el(
+        "p",
+        ["Remessa", entrada?.dados.numero, entrada?.dados.pessoa, entrada?.dados.remetente]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    if (entrada?.dados.chaveEntrada)
+      m.append(el("p", "Chave da remessa " + entrada.dados.chaveEntrada));
+  } else m.append(el("p", [adquirente.cliente, adquirente.documento].filter(Boolean).join(" · ")));
   const produtos = new Map(),
     chave = crypto.randomUUID();
-  if (!anterior) {
+  if (!anterior && !retorno) {
     const grupo = el("div"),
       escolhidos = el("ul");
     m.append(grupo);
@@ -133,8 +172,9 @@ function prepararNfe(o, atualizar, anterior) {
   }
   const xml = campo(m, "XML fiscal da operação (NF-e 4.00 sem assinatura)", "file");
   xml.accept = ".xml";
-  const forma = anterior ? null : campo(m, "Forma de pagamento");
-  const datas = anterior ? null : campo(m, "Vencimentos (um por linha, AAAA-MM-DD)", "area");
+  const forma = anterior || retorno ? null : campo(m, "Forma de pagamento");
+  const datas =
+    anterior || retorno ? null : campo(m, "Vencimentos (um por linha, AAAA-MM-DD)", "area");
   m.append(
     btn(
       "Salvar rascunho e revisar",
@@ -142,9 +182,9 @@ function prepararNfe(o, atualizar, anterior) {
         if (!xml.files[0]) throw Error("Selecione o XML fiscal conferido da operação.");
         const body = new FormData();
         body.append("nota", xml.files[0]);
-        const pedido = { os: o.id, chave };
+        const pedido = { os: o.id, chave, retorno };
         if (anterior) body.append("substituir", anterior.hash);
-        else {
+        else if (!retorno) {
           pedido.forma = forma.value;
           pedido.parcelas = datas.value
             .split(/\n/)
@@ -157,7 +197,12 @@ function prepararNfe(o, atualizar, anterior) {
         const r = await nfe("/rascunhos", body);
         const nota = await nfe("/notas/" + r.chave);
         await atualizar(o.id);
-        revisarNfe(o, { id: r.documentoOficina, chave_oficial: r.chave }, atualizar, nota);
+        revisarNfe(
+          o,
+          { id: r.documentoOficina, chave_oficial: r.chave, tipo: retorno ? "Retorno" : "NF-e" },
+          atualizar,
+          nota,
+        );
       },
       true,
     ),
@@ -216,7 +261,11 @@ export async function revisarNfe(o, doc, atualizar, nota) {
   }
   if (o.fase !== "Concluída") return;
   if (["rascunho", "rejeitada"].includes(n.estado))
-    m.append(btn("Corrigir XML", () => prepararNfe(o, atualizar, n)));
+    m.append(
+      btn("Corrigir XML", () =>
+        prepararNfe(o, atualizar, n, doc.tipo === "Retorno" ? doc.id : undefined),
+      ),
+    );
   const cert = campo(m, "Certificado A1", "file"),
     senha = campo(m, "Senha do A1", "password");
   cert.accept = ".pfx,.p12";

@@ -48,13 +48,13 @@ async function criarTitulo(db, os, doc, tipo, parte, n, info) {
   );
   return r.insertId;
 }
-export async function documento(db, os, b) {
+export async function documento(db, os, b, externa = false) {
   const tipo = b.tipo;
   if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
     falhar(422, "Documento inválido.");
   const faturar = ["NF-e", "NFS-e"].includes(tipo);
   const destino = faturar ? os.dados.destino : null;
-  if (faturar && os.fase !== "Concluída")
+  if (faturar && os.fase !== "Concluída" && !(externa && os.fase === "Entregue"))
     falhar(409, "Prepare o faturamento quando a OS estiver em Aguardando coleta.");
   if (faturar && usaRestaurante(os.dados.canal) && !destino?.pedido)
     falhar(409, "Confirme o destino e o pedido na etapa Aguardando coleta antes de faturar.");
@@ -181,11 +181,20 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
     ide = no(xml, "ide"),
     prot = no(xml, "infProt"),
     total = no(xml, "ICMSTot");
+  const [remessa] =
+    r.tipo === "Retorno"
+      ? await db("SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa'", [
+          dados.origem,
+          os.id,
+        ])
+      : [];
+  const entrada = remessa ? JSON.parse(remessa.dados) : null;
+  const destinatario = entrada?.remetente || dados.destinatario;
   if (
-    (!dados.destinatario && !os.dados.conferido) ||
+    (!destinatario && !os.dados.conferido) ||
     !(val(dest, "CNPJ") || val(dest, "CPF")) ||
     codigoDocumento(val(dest, "CNPJ") || val(dest, "CPF")) !==
-      codigoDocumento(dados.destinatario || os.dados.cnpj) ||
+      codigoDocumento(destinatario || os.dados.cnpj) ||
     (protocolado
       ? val(prot, "chNFe") !== key
       : no(xml, "infNFe")?.getAttribute("Id") !== "NFe" + key) ||
@@ -200,11 +209,7 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
       falhar(409, "Confira os códigos dos produtos selecionados no XML da NF-e.");
   }
   if (r.tipo === "Retorno") {
-    const [rem] = await db("SELECT dados FROM of_documento WHERE id=? AND os=?", [
-      dados.origem,
-      os.id,
-    ]);
-    const ref = JSON.parse(rem.dados).chaveEntrada;
+    const ref = entrada?.chaveEntrada;
     if (
       !ref ||
       !Array.from(xml.getElementsByTagNameNS(ns, "refNFe")).some((e) => e.textContent === ref)
@@ -225,17 +230,56 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
       falhar(409, "Valor ou direção incompatível com o faturamento.");
   }
 }
+export async function saldoRemessas(db, os) {
+  const rows = await db(
+    "SELECT id,tipo,dados FROM of_documento WHERE os=? AND (tipo='Remessa' AND estado<>'Cancelado' OR tipo='Retorno' AND estado='Autorizado')",
+    [os],
+  );
+  const remessas = new Map();
+  for (const r of rows.filter((v) => v.tipo === "Remessa"))
+    remessas.set(r.id, new Map(JSON.parse(r.dados).itens.map(({ codigo, qtd }) => [codigo, qtd])));
+  for (const r of rows.filter((v) => v.tipo === "Retorno")) {
+    const d = JSON.parse(r.dados);
+    const remessa = remessas.get(d.origem);
+    if (!remessa) continue;
+    for (const i of d.itens) remessa.set(i.codigo, (remessa.get(i.codigo) || 0) - i.qtd);
+  }
+  if ([...remessas.values()].some((saldo) => [...saldo.values()].some((qtd) => qtd > 0)))
+    falhar(409, "Autorize o retorno das remessas registradas antes de emitir a nota principal.");
+}
+
 export async function prepararNfeDaOficina(db, os, nota, pedido) {
   if (os.fase !== "Concluída") falhar(409, "A OS precisa estar em Aguardando coleta.");
+  const retorno = pedido.retorno == null ? null : natural(pedido.retorno);
+  if (!retorno) await saldoRemessas(db, os.id);
   const [vinculo] = await db(
     "SELECT id,os,tipo,estado,dados FROM of_documento WHERE chave_oficial=? FOR UPDATE",
     [nota.chave],
   );
   if (vinculo) {
-    if (vinculo.os !== os.id || vinculo.tipo !== "NF-e")
+    if (
+      vinculo.os !== os.id ||
+      (retorno ? vinculo.tipo !== "Retorno" || vinculo.id !== retorno : vinculo.tipo !== "NF-e")
+    )
       falhar(409, "A chave já está vinculada a outro documento.");
     await conferirXml(db, os, vinculo, JSON.parse(vinculo.dados), nota.xml, nota.chave, false);
     return vinculo.id;
+  }
+  if (retorno) {
+    const [r] = await db(
+      "SELECT id,tipo,estado,dados,chave_oficial FROM of_documento WHERE id=? AND os=? FOR UPDATE",
+      [retorno, os.id],
+    );
+    if (!r || r.tipo !== "Retorno" || r.estado !== "Rascunho" || r.chave_oficial)
+      falhar(409, "Selecione um rascunho de retorno da OS sem outra chave vinculada.");
+    const dados = { ...JSON.parse(r.dados), numero: String(nota.numero), data: nota.data };
+    await conferirXml(db, os, r, dados, nota.xml, nota.chave, false);
+    await db("UPDATE of_documento SET chave_oficial=?,dados=? WHERE id=?", [
+      nota.chave,
+      JSON.stringify(dados),
+      r.id,
+    ]);
+    return r.id;
   }
   const ids = pedido.produtos ?? [];
   if (!Array.isArray(ids) || ids.length > 60 || new Set(ids).size !== ids.length)
@@ -332,19 +376,28 @@ export async function conciliar(db, os, b) {
     return { id, estado, codigo: f.codigo };
   }
   await conferirXml(db, os, r, dados, f.autorizada, key, true);
+  await autorizarDocumento(db, os, r, dados, key, f.protocolo);
+  return { id, estado: "Autorizado", protocolo: f.protocolo };
+}
+
+export async function autorizarDocumento(db, os, r, dados, chave, protocolo) {
   if (r.tipo !== "Retorno") {
     for (const [j, p] of dados.parcelas.entries())
-      await criarTitulo(db, os, id, "contas_receber", p, j + 1, {
+      await criarTitulo(db, os, r.id, "contas_receber", p, j + 1, {
         ...dados,
-        numero: dados.numero || key,
+        numero: dados.numero || chave,
       });
+    const dadosOs = { ...os.dados, faturamento: "Autorizado" };
+    if (os.fase === "Entregue") {
+      dadosOs.finalizacao = "com-nota";
+      delete dadosOs.motivoSemNota;
+    }
+    await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify(dadosOs), os.id]);
   }
-  await db("UPDATE of_documento SET estado='Autorizado',chave_oficial=?,protocolo=? WHERE id=?", [
-    key,
-    f.protocolo,
-    id,
-  ]);
-  return { id, estado: "Autorizado", protocolo: f.protocolo };
+  await db(
+    "UPDATE of_documento SET estado='Autorizado',chave_oficial=?,protocolo=?,dados=? WHERE id=?",
+    [chave, protocolo, JSON.stringify(dados), r.id],
+  );
 }
 export async function titulos(db, os, tipo) {
   const base = await baseLocal();

@@ -168,6 +168,11 @@ with sync_playwright() as pw:
                 os.update(fase=d["fase"])
                 cadastro[0]["fase"] = d["fase"]
                 result = {"para": d["fase"]}
+            elif endpoint == "/ordens/22/anexar-nota":
+                dados = route.request.post_data_buffer
+                assert b'NFS-e' in dados and b'VERIFICA70' in dados and b'%PDF-' in dados
+                os["documentos"].append(dict(id=57,estado="Autorizado",tipo="NFS-e",dados=dict(numero="70",conferencia="manual"),chave_oficial="NFSE:TESTE",protocolo="VERIFICA70",arquivo="nota-os-57.pdf"))
+                result = {"id":57,"estado":"Autorizado","conferencia":"manual"}
             elif endpoint == "/ordens/22/conciliar":
                 assert route.request.post_data_json["chaveFiscal"] == nf["chave"]
                 os["documentos"][0].update(estado="Autorizado",protocolo=nf["protocolo"])
@@ -428,6 +433,24 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         dialog.get_by_role("button",name="Registrar entrega com nota").click()
         expect(page.locator("#title")).to_contain_text("Entregue")
+        page.get_by_role("button",name="Notas e financeiro",exact=True).click()
+        for titulo in ["1. Remessa recebida", "2. NF-e de retorno", "3. Nota principal · serviço ou produto"]:
+            expect(page.get_by_role("heading",name=titulo,exact=True)).to_be_visible()
+        page.get_by_role("button",name="Anexar nota principal já emitida",exact=True).click()
+        dialog.get_by_role("combobox",name="Tipo da nota principal",exact=True).select_option("NFS-e")
+        expect(dialog.get_by_label("Senha do A1")).to_be_hidden()
+        dialog.get_by_label("Arquivo da nota já emitida").set_input_files({"name":"servico.pdf","mimeType":"application/pdf","buffer":b"%PDF-teste"})
+        for label,value in [
+            ("Número da NFS-e","70"),("Chave ou código de verificação","VERIFICA70"),
+            ("CNPJ do prestador na nota","00000000000191"),("CPF ou CNPJ do tomador na nota","12345678000195"),
+            ("Valor da nota (R$)","10,00"),("Data de emissão","2026-12-10"),
+            ("Forma de pagamento","PIX"),("Vencimentos (um por linha, AAAA-MM-DD)","2026-12-10")
+        ]:
+            dialog.get_by_label(label,exact=True).fill(value)
+        dialog.get_by_role("checkbox",name="Conferi a autenticidade, o tomador e o valor no portal oficial").check()
+        dialog.get_by_role("button",name="Conferir e vincular nota",exact=True).click()
+        expect(page.get_by_text(re.compile("Conferida no portal pelo operador"))).to_be_visible()
+        expect(page.locator("#title")).to_contain_text("2 notas principais emitidas")
         def consultar_rede(route):
             assert route.request.headers["authorization"] == "Bearer " + "a" * 64
             linha = dict(id=35,documento="/colaborador/api/acompanhamento-os/rede/documentos/7/35/"+"f"*64,plaqueta="RX-0000102",sigla="ABC",unidade="Unidade teste",tipo="Cilindro",modelo="",recebido="2026-12-09T12:00:00Z",fase="Em diagnóstico",previsao="2027-01-19",entregue="",pedido="0051",destino="DEF · Destino de teste")
