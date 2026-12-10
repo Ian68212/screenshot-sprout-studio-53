@@ -350,7 +350,7 @@ export async function ficha(db, os, b) {
     os.entrada &&
     os.dados.canal &&
     (os.dados.canal !== d.canal ||
-      (restaurante && (os.unidade_id != unidade || os.sigla !== sigla)))
+      (restaurante && os.unidade_id && (os.unidade_id != unidade || os.sigla !== sigla)))
   )
     falhar(409, "A origem já foi registrada no recebimento.");
   if (Object.hasOwn(b, "romaneio")) d.romaneio = texto(b.romaneio, 100);

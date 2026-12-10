@@ -665,6 +665,10 @@ test(
           "Concluída · aguardando coleta",
         );
         await assert.rejects(mut(redeOS, "etapa", transicao, { fase: "Entregue" }), /destino/);
+        await assert.rejects(
+          mut(redeOS, "doc", documento, { ...info, tipo: "NF-e" }),
+          /Confirme o destino/,
+        );
         const osColeta = await obter(q, redeOS.id);
         const destino = { versao: osColeta.versao, unidadeId: outra.id, numero: "0081" };
         assert.equal((await consultarPedidoDestino(q, osColeta, destino)).pedido, null);
@@ -730,6 +734,19 @@ test(
         );
         assert.equal(payload.destinatario, definida.dados.destino.documento);
         assert.equal(payload.pessoa, definida.dados.destino.cliente);
+        const chaveDestino = "7".repeat(44);
+        const xmlDestino = rascunho.replaceAll(fiscal, chaveDestino);
+        await q("INSERT INTO rp_nfe_producao(chave,estado,valor,xml) VALUES(?,'rascunho',3000,?)", [
+          chaveDestino,
+          xmlDestino,
+        ]);
+        const docDestino = { doc: notaDestino.id, chaveFiscal: chaveDestino };
+        await assert.rejects(revisarDocumento(q, definida, docDestino), /Confira cliente/);
+        await q("UPDATE rp_nfe_producao SET xml=? WHERE chave=?", [
+          xmlDestino.replace(unidade.cnpj, payload.destinatario),
+          chaveDestino,
+        ]);
+        assert.equal((await revisarDocumento(q, definida, docDestino)).id, notaDestino.id);
         await mut(redeOS, "etapa", transicao, { fase: "Entregue" });
         assert.equal((await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens.length, 0);
         assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);

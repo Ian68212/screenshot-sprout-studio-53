@@ -272,7 +272,7 @@ with sync_playwright() as pw:
         page.goto(url)
         page.get_by_role("button",name="Definir destino da coleta").click()
         dialog.get_by_label("Sigla do restaurante de destino").fill("XYZ")
-        expect(dialog.get_by_label("Restaurante de destino",exact=True)).to_have_value("78")
+        expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
         dialog.get_by_label("Número do pedido informado pela Arcos Dourados").fill("00648")
         dialog.get_by_role("button",name="Consultar pedido na Central").click()
         expect(dialog).to_contain_text("Pedido 00648")

@@ -108,7 +108,7 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
     if (p.status === "enviado_os" || emTransferencia)
       falhar(409, "Este pedido já tem um encaminhamento. Vincule sem dar baixa.");
     await db("UPDATE cp_pedidos SET status='concluido' WHERE id=?", [p.id]);
-    await eventoPedido(db, p.id, usuario.id, "pedido_alterado", {
+    await eventoPedido(db, p.id, usuario.id, "pedido_baixado_na_coleta", {
       status: { de: p.status, para: "concluido" },
       os: os.id,
     });

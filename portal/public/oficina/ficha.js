@@ -181,7 +181,7 @@ export async function recebimento(root, o, g, abrir) {
     function mostrarOrigem() {
       for (const e of [sigla, unidades]) {
         e.parentElement.hidden = !usaRestaurante();
-        e.disabled = !usaRestaurante() || Boolean(o.entrada && o.dados.canal);
+        e.disabled = !usaRestaurante() || Boolean(o.entrada && o.dados.canal && o.unidade_id);
       }
       inputs.unidade.parentElement.hidden = !usaRestaurante();
     }
