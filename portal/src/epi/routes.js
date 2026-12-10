@@ -80,7 +80,7 @@ const parse=v=>typeof v==="string"?JSON.parse(v):v;
 const resumir=rows=>rows.map(r=>({...r,item:parse(r.item)}));
 async function fichaPessoa(uid,privado){
   const pessoa=await dadosPessoa(q,uid);
-  const registros=resumir(await q(resumoSQL+" WHERE usuario_id=?"+(privado?" AND estado<>'rascunho' AND EXISTS(SELECT 1 FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento='envio')":"")+" ORDER BY entrega DESC,id DESC",[uid]));
+  const registros=resumir(await q(resumoSQL+" WHERE estado<>'excluido' AND usuario_id=?"+(privado?" AND estado<>'rascunho' AND EXISTS(SELECT 1 FROM sst_epi_eventos e WHERE e.registro_id=sst_epi_registros.id AND e.evento='envio')":"")+" ORDER BY entrega DESC,id DESC",[uid]));
   if(!pessoa&&!registros.length)recusar(404,"Ficha não encontrada.");
   const titular=pessoa||parse((await q("SELECT ficha FROM sst_epi_registros WHERE id=?",[registros[0].id]))[0].ficha).pessoa;
   let documentos=[];
@@ -98,7 +98,7 @@ pessoal.get("/",rota(async(req,res)=>res.json(await fichaPessoa(req.usuario.id,t
 gestao.get("/pessoas/:id",rota(async(req,res)=>res.json(await fichaPessoa(id(req.params.id),false))));
 gestao.get("/",rota(async(req,res)=>{
   const pessoas=await q(pessoaSQL+" ORDER BY u.nome");
-  const registros=resumir(await q(resumoSQL+" ORDER BY entrega DESC,id DESC"));
+  const registros=resumir(await q(resumoSQL+" WHERE estado<>'excluido' ORDER BY entrega DESC,id DESC"));
   const ids=new Set(pessoas.map(p=>String(p.id)));
   for(const r of registros)if(!ids.has(String(r.usuario_id))){pessoas.push({id:r.usuario_id,nome:r.nome,ativo:0,setor:r.setor,funcao:r.funcao});ids.add(String(r.usuario_id));}
   res.json({pessoas,registros,catalogo:await catalogoComSaldo(),motivos,situacoes,permissoes:req.epi});
@@ -227,12 +227,31 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     res.attachment("Ficha-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
   }));
 }
+gestao.post("/registros/excluir",permitir("excluir"),rota(async(req,res)=>{
+  const itens=req.body?.registros;
+  if(!Array.isArray(itens)||!itens.length)recusar(400,"Selecione os registros para excluir.");
+  const esperados=new Map(itens.map(item=>[id(item?.id),item?.estado]));
+  const ids=[...esperados.keys()].sort((a,b)=>a-b);
+  const marcadores=ids.map(()=>"?").join(",");
+  await transaction(async run=>{
+    const registros=await run("SELECT id,estado FROM sst_epi_registros WHERE id IN ("+marcadores+") ORDER BY id FOR UPDATE",ids);
+    if(registros.length!==ids.length||registros.some(r=>r.estado!=="excluido"&&r.estado!==esperados.get(Number(r.id)))){
+      recusar(409,"Um registro mudou desde a seleção. Reabra a lista antes de excluir.");
+    }
+    for(const registro of registros){
+      if(registro.estado==="excluido")continue;
+      await run("UPDATE sst_epi_registros SET estado='excluido' WHERE id=?",[registro.id]);
+      await evento(run,registro.id,"exclusao_registro",req.usuario,"Situação anterior: "+registro.estado);
+    }
+  });
+  res.json({ok:true});
+}));
 gestao.post("/registros/:id/excluir-assinatura",permitir("excluirAssinatura"),rota(async(req,res)=>{
   const rid=id(req.params.id), motivo=texto(req.body?.motivo,1500,true), esperado=texto(req.body?.pdf_hash,64,true);
   const estado=await transaction(async run=>{
     const [r]=await run("SELECT estado,baixa,pdf_hash FROM sst_epi_registros WHERE id=? FOR UPDATE",[rid]);
     if(!r)recusar(404,"Registro não encontrado.");
-    if(!r.pdf_hash||r.pdf_hash!==esperado)recusar(409,"A assinatura já foi alterada. Atualize a ficha.");
+    if(r.estado==="excluido"||!r.pdf_hash||r.pdf_hash!==esperado)recusar(409,"A assinatura já foi alterada. Atualize a ficha.");
     await run(`INSERT INTO sst_epi_assinaturas_excluidas(registro_id,prova,pdf,pdf_hash,selfie,excluida_em,autor_id,autor_nome,motivo)
       SELECT r.id,r.prova,r.pdf,r.pdf_hash,s.imagem,?,?,?,? FROM sst_epi_registros r
       LEFT JOIN sst_epi_selfies s ON s.registro_id=r.id WHERE r.id=?`,[agora(),req.usuario.id,req.usuario.nome,motivo,rid]);
@@ -267,7 +286,7 @@ gestao.post("/registros/:id/:acao",permitir("alterar"),rota(async(req,res)=>{
     const detalhe=texto(req.body.justificativa,1500,true);
     if(acao==="cancelar"&&["rascunho","pendente","contestado"].includes(r.estado)){
       await run("UPDATE sst_epi_registros SET estado='cancelado' WHERE id=?",[r.id]);
-    }else if(acao==="baixa"&&r.pdf_hash&&!r.baixa){
+    }else if(acao==="baixa"&&r.estado!=="excluido"&&r.pdf_hash&&!r.baixa){
       const data=instante(req.body.data);
       if(data<r.entrega||data>agora())recusar(400,"Confira a data da baixa.");
       await run("UPDATE sst_epi_registros SET baixa=? WHERE id=?",[data,r.id]);

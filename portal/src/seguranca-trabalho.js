@@ -44,7 +44,7 @@ router.get("/epi/resumo",wrap(async(req,res)=>{
   const a=await moduleActions(req.usuario,"seguranca"),gestao=a.fichas||a.entregas;
   const mes=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}).slice(0,7);
   const inicio=new Date(mes+"-01T00:00:00-03:00"),fim=new Date(inicio);fim.setUTCMonth(fim.getUTCMonth()+1);
-  const [stats]=await q(`SELECT COUNT(DISTINCT CASE WHEN entrega>=? AND entrega<? AND estado NOT IN ('rascunho','cancelado') THEN lote_id END) mes,
+  const [stats]=await q(`SELECT COUNT(DISTINCT CASE WHEN entrega>=? AND entrega<? AND estado NOT IN ('rascunho','cancelado','excluido') THEN lote_id END) mes,
     COUNT(CASE WHEN estado='pendente' THEN 1 END) pendentes FROM sst_epi_registros`+(gestao?"":" WHERE usuario_id=?"),
     [inicio.toISOString(),fim.toISOString(),...(gestao?[]:[req.usuario.id])]);
   const [legado]=await q("SELECT COUNT(DISTINCT d.id) n FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE d.categoria='Entrega de EPI' AND d.criado_em>=? AND d.criado_em<?"+(gestao?"":" AND a.usuario_id=?"),[inicio,fim,...(gestao?[]:[req.usuario.id])]);
