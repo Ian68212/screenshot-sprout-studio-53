@@ -519,6 +519,10 @@ test(
             num,
             cliente,
           ]);
+        await q("INSERT INTO cp_versoes VALUES(3,'Outro restaurante','12345678000195')");
+        await q("INSERT INTO cp_pedidos VALUES(5,'0084',?,3,'novo',0,'12345678000195',NOW())", [
+          clienteArcos,
+        ]);
         const candidatas = await pedidosDaUnidade(q, cad.id);
         assert.deepEqual(
           candidatas.map((p) => p.numero),

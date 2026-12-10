@@ -7,16 +7,15 @@ export const canais = ["rede", "franquia", "direto"];
 export async function pedidosDaUnidade(db, unidadeId, pedidoId = null) {
   if (!unidadeId) return [];
   const id = natural(unidadeId);
-  // O mesmo CNPJ pode atender mais de uma loja. Nesse caso também exigimos o
-  // nome cadastrado ou a sigla como palavra inteira no restaurante do pedido.
+  // Uma empresa pode operar várias lojas com o mesmo CNPJ. O romaneio
+  // identifica a loja pela sigla ou pelo nome cadastrado do restaurante.
   const porSigla = `LOCATE(CONCAT(' ',UPPER(u.sigla),' '),
     CONCAT(' ',UPPER(REGEXP_REPLACE(v.restaurante,'[^[:alnum:]]+',' ')),' '))>0`;
   const sql = `SELECT p.id,p.numero FROM of_unidade u
     JOIN cp_pedidos p ON p.cliente=?
     JOIN cp_versoes v ON v.id=p.versao_id
     WHERE u.id=? AND p.arquivado=0 AND p.status NOT IN ('cancelado','concluido')
-    AND ((p.cnpj=u.cnpj AND (TRIM(v.restaurante)=u.unidade OR ${porSigla} OR
-      NOT EXISTS(SELECT 1 FROM of_unidade outra WHERE outra.cnpj=u.cnpj AND outra.id<>u.id))) OR
+    AND ((p.cnpj=u.cnpj AND (TRIM(v.restaurante)=u.unidade OR ${porSigla})) OR
       (${porSigla} AND NOT EXISTS(SELECT 1 FROM of_unidade outra
         WHERE outra.id<>u.id AND (outra.sigla=u.sigla OR outra.cnpj=p.cnpj))))`;
   return db(
