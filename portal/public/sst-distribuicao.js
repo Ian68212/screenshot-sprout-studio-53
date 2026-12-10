@@ -177,12 +177,21 @@
         const foto=String(r.foto_url||""),imagem=foto.startsWith("/colaborador/")?'<img src="'+esc(foto)+'" loading="lazy" alt="">':"";
         const estado=situacao(r),base=epi.gestao?"/colaborador/api/sst/fichas-epi":"/colaborador/api/sst/minha-ficha";
         const acao=r.arquivo?'<a class="epi-link" href="'+base+'/registros/'+encodeURIComponent(r.id)+'/excluidas/'+encodeURIComponent(r.arquivo)+'/pdf" target="_blank" rel="noopener">PDF arquivado</a>':'<button data-recibo="'+i+'">Ver comprovante</button>';
-        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+acao+'</article>';
+        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+acao+(r.podeExcluir?'<button type="button" data-excluir-doc="'+i+'">Excluir da ficha</button>':'')+'</article>';
       }).join("")||'<p class="sst-hist-vazio">'+(registros.length?"Nenhuma assinatura corresponde aos filtros.":"O histórico ainda está vazio.")+'</p>';
     }
     lista.addEventListener("error",e=>{if(e.target.tagName==="IMG")e.target.remove();},true);
     async function carregar(){try{registros=await request("/assinaturas/historico");desenhar();}catch(e){msg.textContent=e.message;}}
-    lista.onclick=ev=>{
+    lista.onclick=async ev=>{
+      const excluir=ev.target.closest("[data-excluir-doc]");
+      if(excluir){
+        const r=visiveis[Number(excluir.dataset.excluirDoc)];
+        if(!r?.podeExcluir||!confirm("Excluir o documento assinado “"+r.titulo+"” da ficha de "+r.nome+"? O comprovante será preservado para auditoria."))return;
+        excluir.disabled=true;
+        try{await request("/distribuicao/assinaturas/"+r.id+"/"+r.usuario_id+"/excluir",{evidencia:r.evidencia||""});await carregar();}
+        catch(e){msg.textContent=e.message;excluir.disabled=false;}
+        return;
+      }
       const b=ev.target.closest("[data-recibo]");if(!b)return;
       const r=visiveis[Number(b.dataset.recibo)];
       if(r.tipo==="epi")window.fichasEpi.abrirRegistro(r.id,epi,carregar);

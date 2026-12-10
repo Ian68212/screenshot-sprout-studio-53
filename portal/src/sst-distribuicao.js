@@ -12,6 +12,11 @@ let inicializacao;
 function iniciar(){
   return inicializacao??=(async()=>{
     await q(`CREATE TABLE IF NOT EXISTS sst_pasta_colaboradores (documento_id BIGINT PRIMARY KEY, incluido TINYINT NOT NULL) ENGINE=InnoDB`);
+    await q(`CREATE TABLE IF NOT EXISTS sst_documento_assinaturas_excluidas (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY, documento_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL,
+      assinado_em DATETIME NOT NULL, evidencia CHAR(64), provas MEDIUMBLOB, titulo VARCHAR(200) NOT NULL,
+      excluida_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, excluida_por BIGINT NOT NULL, INDEX(documento_id,usuario_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS sst_publicos (id INT AUTO_INCREMENT PRIMARY KEY,nome VARCHAR(100) NOT NULL UNIQUE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS sst_publico_cargos (publico_id INT NOT NULL,cargo_id INT NOT NULL,
       PRIMARY KEY(publico_id,cargo_id), FOREIGN KEY(publico_id) REFERENCES sst_publicos(id) ON DELETE CASCADE) ENGINE=InnoDB`);
@@ -87,6 +92,21 @@ async function gravarGrupo(req,res){
 }
 router.post("/publicos",requireAction("seguranca","criar"),wrap(gravarGrupo));
 router.post("/publicos/:id",requireAction("seguranca","editar"),wrap(gravarGrupo));
+router.post("/assinaturas/:documento/:usuario/excluir",requireAction("seguranca","excluirassinatura"),wrap(async(req,res)=>{
+  const doc=Number(req.params.documento),usuario=Number(req.params.usuario),esperada=req.body?.evidencia;
+  if(!idValido(doc)||!idValido(usuario)||typeof esperada!=="string")throw new Falha(400,"Assinatura inválida.");
+  await transaction(async run=>{
+    const [d]=await run("SELECT titulo FROM sst_documentos WHERE id=? FOR UPDATE",[doc]);
+    const [a]=await run("SELECT evidencia,assinado_em FROM sst_assinaturas WHERE documento_id=? AND usuario_id=? FOR UPDATE",[doc,usuario]);
+    if(!d||!a?.assinado_em||(a.evidencia||"")!==esperada)throw new Falha(409,"A assinatura mudou. Reabra o histórico.");
+    await run(`INSERT INTO sst_documento_assinaturas_excluidas(documento_id,usuario_id,assinado_em,evidencia,provas,titulo,excluida_por)
+      SELECT documento_id,usuario_id,assinado_em,evidencia,provas,?,? FROM sst_assinaturas WHERE documento_id=? AND usuario_id=?`,[d.titulo,req.usuario.id,doc,usuario]);
+    await run("DELETE FROM sst_envios_documentos WHERE documento_id=? AND usuario_id=?",[doc,usuario]);
+    await run("DELETE FROM sst_assinaturas WHERE documento_id=? AND usuario_id=?",[doc,usuario]);
+    await auditar(req.usuario.id,"sst_exclusao_assinatura_documento",doc+" · colaborador "+usuario+" · "+d.titulo,req.ip,run);
+  });
+  res.json({ok:true});
+}));
 router.post("/solicitacoes/:documento/:usuario/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
   const documento=Number(req.params.documento),usuario=Number(req.params.usuario);
   if(!idValido(documento)||!idValido(usuario))throw new Falha(400,"Solicitação inválida.");
