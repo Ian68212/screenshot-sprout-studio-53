@@ -97,3 +97,6 @@ canvas{display:block;width:100%;height:132px;touch-action:none;cursor:crosshair}
 }
 
 #preview{width:min(800px,90vw);max-width:90vw;padding:14px}#preview header,#preview footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}#preview h2{font-size:18px;margin:0}#preview iframe{display:block;width:100%;height:62dvh;border:1px solid var(--line);margin:10px 0}#preview a{text-decoration:none}
+
+/* Compatibilidade com o formulário anterior ainda aberto no WebView. */
+.page > .topline, .side > .mini-brand { display: none !important; }

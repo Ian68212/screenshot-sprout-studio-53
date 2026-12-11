@@ -16,6 +16,8 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler,
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 def assinar_retirada(dialog):
+    expect(dialog.locator(".page > :first-child > :first-child")).to_have_class("hero")
+    expect(dialog.locator(".topline:visible, .hero-art:visible")).to_have_count(0)
     if dialog.page.viewport_size["width"] >= 1000:
         expect(dialog.locator(".machine")).to_have_count(2)
         expect(dialog.locator(".topline, .mini-brand")).to_have_count(0)

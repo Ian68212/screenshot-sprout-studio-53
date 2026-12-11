@@ -30,7 +30,7 @@ export async function retirar(o, atualizar) {
   const view = host.attachShadow({mode:"open"});
   const folha = el("link");
   folha.rel = "stylesheet";
-  folha.href = new URL("./retirada.css?v=termo-a4-1", import.meta.url);
+  folha.href = new URL("./retirada.css?v=retirada-cabecalho-1", import.meta.url);
   view.append(folha);
   const surface = el("div", null, "surface");
   view.append(surface);
@@ -169,7 +169,6 @@ const layout = `<div class="page">
   <main class="panel">
     <header class="hero">
       <div class="hero-copy"><div class="hero-icon">♙</div><div><h1>Registrar Retirada de Equipamentos</h1><p>Preencha as informações abaixo para registrar a retirada</p></div></div>
-      <div class="hero-art">⚙</div>
       <button class="close" id="closeTop" aria-label="Fechar">×</button>
     </header>
     <div class="body">
