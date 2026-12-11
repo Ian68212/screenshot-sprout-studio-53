@@ -80,6 +80,18 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     el.setAttribute("aria-label",text); el.disabled = locked(key); return el;
   }
   const actionNames={configurardocumentos:"Configurar documentos digitais",excluirassinatura:"Excluir assinatura de EPI",fichas:"Consultar fichas individuais de EPI",entregas:"Gerenciar entregas e catálogo de EPI",laudos:"Emitir laudos",garantia:"Decidir garantia",orcamentos:"Autorizar orçamentos",integrar:"Vincular integrações",configurar:"Configurar assistência",exportar:"Exportar relatórios",criar:"Criar",editar:"Editar",excluir:"Excluir"};
+  const nomesOS = {
+    receber: "Receber equipamentos e abrir OS",
+    executar: "Executar serviços e registrar entrega com assinatura",
+    orcamento: "Preparar orçamento",
+    aprovar: "Aprovar orçamento",
+    publicar: "Publicar relatório para o cliente",
+    configurar: "Configurar etapas da OS",
+    excluir: "Excluir ordem de serviço"
+  };
+  function nomeAcao(module, action) {
+    return (module === "ordem-servico" && nomesOS[action]) || actionNames[action] || action;
+  }
   function actionSwitch(module,action){
     if(module==="tarefas" && snapshot.taskActions?.length){
       const groups={
@@ -96,7 +108,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
         return available && (parent==="admin" || (value?value!=="none":snapshot.taskDefaults?.[a]===true));
       }).length;
       const on=enabled===actions.length;
-      const toggle=switchFor(module,on,actionNames[action]+" · "+title(module),()=>{
+      const toggle=switchFor(module,on,nomeAcao(module,action)+" · "+title(module),()=>{
         focus=module;
         for(const a of actions)set("tarefa."+a,on?"none":"colaborador");
         draw();
@@ -111,8 +123,8 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     const available=parent?parent!=="none":snapshot.herdados?.[module]===true;
     const override=level(key);
     const exclusaoEpi=module==="seguranca" && ["excluirassinatura","configurardocumentos"].includes(action);
-    const on=available && (exclusaoEpi ? (override?override!=="none":parent==="admin") : parent==="admin" || (override?override!=="none":module==="seguranca"&&["fichas","entregas"].includes(action)?snapshot.gestorSstAnterior:!["assistencia-tecnica","marketing","rh.gerenciar"].includes(module)));
-    const toggle=switchFor(key,on,actionNames[action]+" · "+title(module),()=>{
+    const on=available && (exclusaoEpi ? (override?override!=="none":parent==="admin") : parent==="admin" || (override?override!=="none":module==="seguranca"&&["fichas","entregas"].includes(action)?snapshot.gestorSstAnterior:!["assistencia-tecnica","marketing","rh.gerenciar","ordem-servico"].includes(module)));
+    const toggle=switchFor(key,on,nomeAcao(module,action)+" · "+title(module),()=>{
       focus=module;
       set(key,on?"none":"colaborador");
       draw();
@@ -184,7 +196,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     }
     for(const action of snapshot.actionCatalog?.[focus] || []){
       const row=node("div",undefined,"permission");
-      row.append(node("span",actionNames[action]),actionSwitch(focus,action));
+      row.append(node("span",nomeAcao(focus,action)),actionSwitch(focus,action));
       $("detail").append(row);
     }
     if(focus==="tarefas"){
