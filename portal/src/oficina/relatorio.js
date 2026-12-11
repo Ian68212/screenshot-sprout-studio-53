@@ -62,6 +62,21 @@ export async function prepararRelatorio(db, os, b) {
   };
 }
 
+async function evidenciasDoCliente(db, os, entrada) {
+  const ids = (entrada?.fotos || []).slice(0, 4).map(f => natural(f.id));
+  const recebimento = ids.length
+    ? await db(`SELECT id,legenda FROM of_foto WHERE os=? AND id IN (${ids.map(() => "?").join(",")})`, [os, ...ids])
+    : [];
+  const porId = new Map(recebimento.map(f => [Number(f.id), f]));
+  const finais = await db("SELECT id,legenda,categoria FROM of_foto WHERE os=? AND categoria=? ORDER BY id LIMIT 2", [os, ETPM]);
+  return [...ids.filter(id => porId.has(id)).map(id => ({...porId.get(id), categoria: ETR})), ...finais];
+}
+
+async function dadosDoCliente(db, registro) {
+  const entrada = JSON.parse(registro.entrada || "null");
+  return {...JSON.parse(registro.dados), fotos: await evidenciasDoCliente(db, registro.os, entrada)};
+}
+
 // A assinatura deriva do acesso vigente. Substituir ou revogar o link invalida também o QR impresso.
 const portal = "https://rodrinoxpro.com.br/colaborador";
 function assinatura(os, digest) {
@@ -75,7 +90,7 @@ export function urlPublicada(os, digest) {
 export async function consultarLaudo(db, id, chave) {
   if (!/^[a-f0-9]{64}$/.test(chave)) falhar(404, "Acompanhamento indisponível.");
   const [r] = await db(
-    "SELECT os,dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL",
+    "SELECT p.os,p.dados,p.token,o.entrada FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND p.token IS NOT NULL",
     [natural(id)],
   );
   if (
@@ -83,13 +98,13 @@ export async function consultarLaudo(db, id, chave) {
     !timingSafeEqual(Buffer.from(assinatura(r.os, r.token), "hex"), Buffer.from(chave, "hex"))
   )
     falhar(404, "Acompanhamento indisponível.");
-  return { ...JSON.parse(r.dados), os: r.os, url: urlPublicada(r.os, r.token) };
+  return { ...await dadosDoCliente(db, r), os: r.os, url: urlPublicada(r.os, r.token) };
 }
 export async function publicado(db, token) {
   if (!/^[a-f0-9]{64}$/.test(token)) falhar(404, "Acompanhamento indisponível.");
-  const [r] = await db("SELECT os,dados FROM of_publicacao WHERE token=?", [hash(token)]);
+  const [r] = await db("SELECT p.os,p.dados,o.entrada FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.token=?", [hash(token)]);
   if (!r) falhar(404, "Acompanhamento indisponível.");
-  return { ...JSON.parse(r.dados), os: r.os, url: urlPublicada(r.os, hash(token)) };
+  return { ...await dadosDoCliente(db, r), os: r.os, url: urlPublicada(r.os, hash(token)) };
 }
 export async function fotoPublica(db, p, id) {
   if (!p.fotos.some((f) => f.id === natural(id))) falhar(404, "Foto indisponível.");
@@ -102,7 +117,11 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     "SELECT os,dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL",
     [os.id],
   );
-  if (p) return { ...JSON.parse(p.dados), os: os.id, url: urlPublicada(os.id, p.token) };
+  if (p) {
+    const dados = JSON.parse(p.dados);
+    if (paraRede) dados.fotos = await evidenciasDoCliente(db, os.id, os.entrada);
+    return { ...dados, os: os.id, url: urlPublicada(os.id, p.token) };
+  }
   const fotos = paraRede
     ? []
     : await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [os.id]);
