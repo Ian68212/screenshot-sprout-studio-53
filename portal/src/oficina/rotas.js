@@ -50,6 +50,7 @@ import {
   publicado,
   consultarLaudo,
   prepararRelatorio,
+  fotosParaImpressao,
   identificacaoDaOrdem,
   relatorioParaImpressao,
   urlPublicada,
@@ -517,14 +518,14 @@ export function rotasOficina(dir) {
     exigir("publicar"),
     wrap(async (req, res) => {
       const [v] = await q(
-        "SELECT p.os,p.dados,p.token,o.dados AS dados_os FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
+        "SELECT p.os,p.dados,p.token,o.entrada,o.dados AS dados_os FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
         [natural(req.params.id)],
       );
       if (!v) falhar(404, "Publique a versão do relatório antes de baixar.");
       return enviarLaudo(
         req,
         res,
-        { ...JSON.parse(v.dados), identificacao: await identificacaoDaOrdem(q, JSON.parse(v.dados_os)), os: v.os, url: v.token && urlPublicada(v.os, v.token) },
+        { ...JSON.parse(v.dados), fotos: await fotosParaImpressao(q, {id:v.os, entrada:JSON.parse(v.entrada || "null")}, JSON.parse(v.dados).fotos), identificacao: await identificacaoDaOrdem(q, JSON.parse(v.dados_os)), os: v.os, url: v.token && urlPublicada(v.os, v.token) },
         dir,
         true,
       );
@@ -574,7 +575,7 @@ export function rotasOficina(dir) {
     if (oficina) Object.assign(dados, os.dados);
     const base = {
       entrada: !!os.entrada,
-      ...(oficina ? { recebidoEm: os.entrada?.horario || null } : {}),
+      ...(oficina ? { recebidoEm: os.entrada?.horario || null, desmontagemId: os.entrada?.desmontagemId || null } : {}),
       id: os.id,
       maquina: os.maquina,
       plaqueta: os.plaqueta,
@@ -821,7 +822,7 @@ export function rotasOficina(dir) {
       const b = req.body;
       const result = await transaction(async (db) => {
         const os = await obter(db, req.params.id, true);
-        if (b.categoria === ETPM && !req.of.executar) falhar(403,"Permissão de execução necessária.");
+        if ((b.categoria === ETPM || (b.item && Number(b.item) === Number(os.entrada?.desmontagemId))) && !req.of.executar) falhar(403,"Permissão de execução necessária.");
         const f = await foto(db, os, b, req.usuario, req.file);
         const [ev] = await db("SELECT id FROM of_evento WHERE os=? AND chave=?", [
           os.id,

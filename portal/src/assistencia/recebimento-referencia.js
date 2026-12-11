@@ -30,7 +30,7 @@ export async function desenharRecebimento({
   const sx = pagina.getWidth() / 1055, sy = pagina.getHeight() / 1491;
   const x = v => v * sx, y = v => (1491 - v) * sy;
   const d = reg.dados, c = d.cabecalho;
-  const fotos = (d.fotos || []).filter(fid => fid && (reg.tipo !== "ordem-servico" || d.fotoCategorias?.[fid] !== ETPM));
+  const fotos = (d.fotos || []).filter(fid => fid && (reg.tipo !== "ordem-servico" || d.fotoCategorias?.[fid] === ETR));
   const local = path.join(publicDir, "assistencia", "previa");
   const formulario = await pdf.embedPng(await readFile(path.join(local, "formulario.png")));
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });

@@ -17,10 +17,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=camera-recebimento-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-desmontagem-1";
 import { coleta } from "./destino.js?v=iud-1";
 import { operacao } from "./operacao.js?v=dispensa-fiscal-2";
-import { galeria } from "./fotos.js?v=camera-recebimento-1";
+import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
@@ -33,7 +33,7 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
 import { configurarExecucao, escolherProcessos } from "./processos.js";
-import { execucao } from "./ordem-execucao.js?v=roteiro-execucao-1";
+import { execucao } from "./ordem-execucao.js?v=etr-desmontagem-1";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {

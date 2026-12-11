@@ -1,4 +1,4 @@
-import { ETPM } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM } from "../../public/oficina/evidencias.js";
 import { criarLaudoHtml } from "./laudo-html.js";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
@@ -249,7 +249,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   }
   // Além dos quatro quadros da capa, mantenha toda a seleção em páginas A4 com legendas.
   if (ordem) {
-    const adicionais = fotos.filter(fid=>d.fotoCategorias?.[fid]!==ETPM).slice(4);
+    const adicionais = fotos.filter(fid=>![ETR,ETPM].includes(d.fotoCategorias?.[fid]));
     const totalFinais = fotos.filter(fid=>d.fotoCategorias?.[fid]===ETPM).length;
     for (const [n, fid] of adicionais.entries()) {
       const i = 4 + totalFinais + n, pos = n % 4;

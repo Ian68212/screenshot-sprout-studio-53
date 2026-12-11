@@ -47,17 +47,13 @@ export async function prepararRelatorio(db, os, b) {
     new Set(fotos.map(natural)).size !== fotos.length
   )
     falhar(422, "Seleção de fotos inválida.");
-  const chegada = (os.entrada?.fotos || []).slice(0,4).map(f=>f.id);
-  const finais = await db("SELECT id FROM of_foto WHERE os=? AND categoria=? ORDER BY id", [os.id,ETPM]);
-  const obrigatorias = [...chegada,...finais.map(f=>f.id)];
-  const selecao = [];
-  for (const fid of new Set([...obrigatorias,...fotos])) {
-    const [f] = await db("SELECT id,legenda,categoria FROM of_foto WHERE id=? AND os=?", [
-      natural(fid),
-      os.id,
-    ]);
+  const evidencias = await evidenciasDoCliente(db, os.id, os.entrada);
+  const selecao = [...evidencias];
+  for (const id of fotos.map(natural)) {
+    if (evidencias.some(f => Number(f.id) === id)) continue;
+    const [f] = await db("SELECT id,legenda,categoria FROM of_foto WHERE id=? AND os=?", [id, os.id]);
     if (!f) falhar(422, "Foto indisponível nesta OS.");
-    selecao.push(chegada.includes(f.id) ? {...f,categoria:ETR} : f);
+    selecao.push(f.categoria === ETR && os.entrada ? {...f, categoria: "Complementar"} : f);
   }
   return {
     identificacao: await identificacaoDaOrdem(db, os.dados),
@@ -85,7 +81,11 @@ async function evidenciasDoCliente(db, os, entrada) {
     : [];
   const porId = new Map(recebimento.map(f => [Number(f.id), f]));
   const finais = await db("SELECT id,legenda,categoria FROM of_foto WHERE os=? AND categoria=? ORDER BY id LIMIT 2", [os, ETPM]);
-  return [...ids.filter(id => porId.has(id)).map(id => ({...porId.get(id), categoria: ETR})), ...finais];
+  const chegada = ids.filter(id => porId.has(id)).map(id => ({...porId.get(id), categoria: ETR, origem: "Recebimento"}));
+  const desmontagem = entrada?.desmontagemId
+    ? await db("SELECT id,legenda,categoria FROM of_foto WHERE os=? AND item=? AND categoria=? ORDER BY id LIMIT 2", [os, entrada.desmontagemId, ETR])
+    : [];
+  return [...chegada, ...desmontagem.map(f => ({...f, origem: "Desmontagem"})), ...finais];
 }
 
 async function dadosDoCliente(db, registro) {
@@ -128,6 +128,12 @@ export async function fotoPublica(db, p, id) {
   if (!foto) falhar(404, "Foto indisponível.");
   return foto;
 }
+export async function fotosParaImpressao(db, os, fotos, paraRede = false) {
+  const obrigatorias = await evidenciasDoCliente(db, os.id, os.entrada);
+  if (paraRede) return obrigatorias;
+  const ids = new Set(obrigatorias.map(f => Number(f.id)));
+  return [...obrigatorias, ...fotos.filter(f => !ids.has(Number(f.id))).map(f => f.categoria === ETR && os.entrada ? {...f, categoria: "Complementar"} : f)];
+}
 export async function relatorioParaImpressao(db, os, paraRede = false) {
   const [p] = await db(
     "SELECT os,dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL",
@@ -136,7 +142,7 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
   const identificacao = await identificacaoDaOrdem(db, os.dados);
   if (p) {
     const dados = JSON.parse(p.dados);
-    if (paraRede) dados.fotos = await evidenciasDoCliente(db, os.id, os.entrada);
+    dados.fotos = await fotosParaImpressao(db, os, dados.fotos, paraRede);
     return { ...dados, identificacao, os: os.id, url: urlPublicada(os.id, p.token) };
   }
   const fotos = paraRede
@@ -156,7 +162,7 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     chegada: os.dados.estado,
     etapa: os.fase,
     conclusao: os.dados.condicao,
-    fotos: fotos.map(f => os.entrada?.fotos?.slice(0,4).some(v=>v.id===f.id) ? {...f,categoria:ETR} : f),
+    fotos: paraRede ? fotos : await fotosParaImpressao(db, os, fotos),
   };
 }
 export async function pdfOS(db, p, dir, html = false) {
@@ -186,7 +192,7 @@ export async function pdfOS(db, p, dir, html = false) {
       conclusao: p.conclusao,
       compartilhado: !!p.url,
       fotos: fotosOrdenadas.map((f) => f.id),
-      fotoLegendas: Object.fromEntries(p.fotos.map((f) => [f.id, f.legenda])),
+      fotoLegendas: Object.fromEntries(p.fotos.map((f) => [f.id, [f.origem, f.legenda].filter(Boolean).join(" · ")])),
       fotoCategorias: Object.fromEntries(p.fotos.map((f) => [f.id, f.categoria])),
     },
   };

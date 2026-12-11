@@ -44,12 +44,14 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
   }
   for (const f of os.fotos) if (pos ? f.categoria === ETPM : (!etapa || f.item == etapa) && f.categoria !== ETPM) mostrar(f);
   const entrada = os.fase === "Rascunho" && !etapa;
+  const desmontagem = etapa && etapa == os.desmontagemId;
   const contador = el("p");
   function contar() {
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
-    else if (entrada) contador.textContent = os.fotos.length + " de no mínimo 4 fotos de recebimento";
+    else if (entrada) contador.textContent = Math.min(2, os.fotos.length) + " de 2 fotos obrigatórias do recebimento";
+    else if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
   }
-  if ((!compacta && entrada) || pos) { parent.insertBefore(contador, acoes); contar(); }
+  if ((!compacta && entrada) || pos || desmontagem) { parent.insertBefore(contador, acoes); contar(); }
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
     ...(pos ? [ETPM] : entrada ? [ETR] : []),
@@ -63,7 +65,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
   if (etapa) categoria.value = "Execução";
   if (pos || etapa || compacta || rapido) categoria.parentElement.hidden = true;
   const item =
-    !pos && !etapa && !compacta && !rapido && os.itens.length
+    !entrada && !pos && !etapa && !compacta && !rapido && os.itens.length
       ? sel(parent, "Associar a item da execução", [
           ["", "Sem item"],
           ...os.itens.map((i) => [i.id, i.descricao]),
@@ -98,7 +100,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
           p = {
             file: f,
             chave: k,
-            categoria: entrada && os.fotos.length < 4 ? ETR : vista || categoria.value,
+            categoria: entrada && os.fotos.length < 2 ? ETR : vista || categoria.value,
             item: etapa || item?.value || "",
             os: os.id,
             substituir,

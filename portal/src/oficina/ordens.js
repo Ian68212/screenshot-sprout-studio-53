@@ -448,17 +448,19 @@ export async function transicao(db, os, b, u) {
         422,
         "Confira a sigla, selecione a unidade da rede e confirme o cliente antes de registrar a chegada.",
       );
-    const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? ORDER BY id", [
+    const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? AND item IS NULL ORDER BY id", [
       os.id,
     ]);
-    if (fotos.length < 4) falhar(422, "Salve pelo menos quatro fotos do recebimento antes de confirmar.");
-    for (const f of fotos.slice(0,4)) {
+    if (fotos.length < 2) falhar(422, "Salve as duas fotos do recebimento antes de confirmar.");
+    for (const f of fotos.slice(0,2)) {
       if (f.categoria !== ETR) await db("UPDATE of_foto SET categoria=? WHERE os=? AND id=?", [ETR, os.id, f.id]);
       f.categoria = ETR;
     }
     const horario = new Date().toISOString();
     atualizarPrazo(d, { prazoDias: d.prazoDias }, horario);
-    original = { ...d, sigla: os.sigla, fotos, autor: u.nome, horario };
+    const [etapa] = await db("SELECT id FROM of_item WHERE os=? AND LOWER(TRIM(etapa))='desmontagem' ORDER BY id LIMIT 1", [os.id]);
+    const desmontagemId = etapa?.id || (await db("INSERT INTO of_item(os,etapa,descricao,executor,situacao,obs) VALUES(?,'Desmontagem','Desmontagem','','Pendente','')", [os.id])).insertId;
+    original = { ...d, sigla: os.sigla, fotos: fotos.slice(0,2), desmontagemId, autor: u.nome, horario };
   }
   if (os.fase === ETPM && b.fase !== os.fase) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
@@ -471,6 +473,8 @@ export async function transicao(db, os, b, u) {
       await db("UPDATE of_publicacao SET dados=? WHERE os=?",[JSON.stringify(relatorio),os.id]);
     }
   }
+  if (os.entrada?.desmontagemId && b.fase !== os.fase && ["Em teste", "Concluída"].includes(b.fase))
+    await validarFotosDesmontagem(db, os);
   if (b.fase === "Concluída" && os.fase !== b.fase) {
     const [p] = await db(
       "SELECT COUNT(*) n FROM of_item WHERE os=? AND situacao NOT IN ('Concluído','Dispensado')",
@@ -508,6 +512,10 @@ export async function transicao(db, os, b, u) {
     resultado: d.resultado || "",
   };
 }
+async function validarFotosDesmontagem(db, os) {
+  const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item=? AND categoria=?", [os.id, os.entrada.desmontagemId, ETR]);
+  if (Number(r.n) < 2) falhar(422, "Salve as duas fotos da desmontagem antes de finalizar a etapa.");
+}
 export async function item(db, os, b) {
   if (["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "A execução desta ordem já foi encerrada.");
@@ -526,6 +534,7 @@ export async function item(db, os, b) {
   const executando = situacao === "Em execução";
   const iniciar = executando || situacao === "Concluído";
   const finalizar = ["Concluído", "Dispensado"].includes(situacao);
+  if (finalizar && b.id && Number(b.id) === Number(os.entrada?.desmontagemId)) await validarFotosDesmontagem(db, os);
   if (b.id) {
     const [i] = await db("SELECT id,situacao FROM of_item WHERE os=? AND id=?", [
       os.id,
@@ -574,10 +583,10 @@ export async function foto(db, os, b, u, file) {
     if (!i) falhar(422, "Item de execução inválido.");
   }
   const digest = hash(file.buffer);
-  const [old] = await db("SELECT id,hash FROM of_foto WHERE os=? AND chave=?", [os.id, key]);
+  const [old] = await db("SELECT id,hash,categoria,legenda FROM of_foto WHERE os=? AND chave=?", [os.id, key]);
   if (old) {
     if (old.hash !== digest) falhar(409, "Captura divergente.");
-    return { id: old.id };
+    return { id: old.id, categoria: old.categoria, legenda: old.legenda };
   }
   if (categoria === ETPM) {
     if (os.fase !== ETPM || b.item) falhar(422,"Use a etapa ETPM para registrar a máquina finalizada.");
@@ -585,7 +594,11 @@ export async function foto(db, os, b, u, file) {
     if (Number(r.n) >= 2) falhar(409,"As duas fotos pós-manutenção já foram registradas.");
   } else if (os.fase === "Rascunho") {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=?", [os.id]);
-    if (Number(r.n) < 4) categoria = ETR;
+    if (Number(r.n) < 2 || b.substituir) categoria = ETR;
+    else if (categoria === ETR) categoria = "Complementar";
+  } else if (b.item && Number(b.item) === Number(os.entrada?.desmontagemId)) {
+    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item=? AND categoria=?", [os.id, b.item, ETR]);
+    categoria = Number(r.n) < 2 ? ETR : "Execução";
   } else if (categoria === ETR) falhar(422,"As evidências de recebimento são registradas na entrada.");
   if (b.substituir) {
     const r = await db("DELETE FROM of_foto WHERE os=? AND id=?", [os.id, natural(b.substituir)]);
@@ -593,7 +606,7 @@ export async function foto(db, os, b, u, file) {
   }
   const r = await db(
     "INSERT INTO of_foto(os,chave,mime,arquivo,legenda,categoria,item,hash,autor) VALUES(?,?,?,?,?,?,?,?,?)",
-    [os.id, key, mime, file.buffer, legenda, categoria, b.item || null, digest, u.id],
+    [os.id, key, mime, file.buffer, legenda, categoria, os.fase === "Rascunho" ? null : b.item || null, digest, u.id],
   );
   return { id: r.insertId, legenda, categoria };
 }

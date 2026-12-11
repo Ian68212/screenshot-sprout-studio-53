@@ -1,5 +1,5 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
-import { galeria } from "./fotos.js?v=previsao-lote-1";
+import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { equipe, linhas } from "./processos.js";
 let cronometro;
 export function execucao(p, o, g, usuario, atualizar) {
