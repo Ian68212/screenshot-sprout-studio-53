@@ -20,7 +20,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=coleta-fiscal-1";
+import { operacao } from "./operacao.js?v=dispensa-fiscal-2";
 import { catalogoEstoque } from "./catalogo.js";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",

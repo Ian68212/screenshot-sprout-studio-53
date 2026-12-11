@@ -1,4 +1,4 @@
-import { anexarNota, resumoFiscal } from "./anexar-nota.js";
+import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=iud-1";
 import { camposPrazo } from "./prazo.js";
 import {
@@ -343,7 +343,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (!document.querySelector("link[data-fiscal-compacto]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("fiscal-compacto.css", import.meta.url).href;
+      css.href = new URL("fiscal-compacto.css?v=dispensa-fiscal-2", import.meta.url).href;
       css.dataset.fiscalCompacto = "1";
       document.head.append(css);
     }

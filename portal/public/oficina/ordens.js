@@ -1,6 +1,6 @@
 import { ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=retirada-cabecalho-1";
-import { resumoFiscal } from "./anexar-nota.js";
+import { resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { confirmarRetorno } from "./reabrir-etapa.js";
 import {
   api,
@@ -19,10 +19,10 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
 import { coleta } from "./destino.js?v=iud-1";
-import { operacao } from "./operacao.js?v=iud-1";
+import { operacao } from "./operacao.js?v=dispensa-fiscal-2";
 import { galeria } from "./fotos.js?v=evidencias-2";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
-import { canais } from "./rede-painel.js?v=previsao-lote-1";
+import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
