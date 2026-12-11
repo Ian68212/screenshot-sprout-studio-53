@@ -1,5 +1,5 @@
 import { ETPM } from "./evidencias.js";
-import { comprovantes, retirar } from "./entregas.js?v=retirada-cabecalho-1";
+import { comprovantes, retirar } from "./entregas.js?v=atalho-assinatura-1";
 import { resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { confirmarRetorno } from "./reabrir-etapa.js";
 import {
@@ -120,12 +120,18 @@ function escolherEntrada() {
   $("novaMobile").hidden = true;
   opcoes.hidden = false;
   opcoes.replaceChildren(
-    btn("Recebimento rápido", () => criar({}, true), true),
-    btn("Nova OS completa", () => criar()),
+    ...(g.receber ? [
+      btn("Recebimento rápido", () => criar({}, true), true),
+      btn("Nova OS completa", () => criar()),
+    ] : []),
     btn("Consultar ordens de serviço", async () => {
       await listar(true);
       mostrarEntrada(false);
-    })
+    }),
+    ...(g.executar ? [btn("Entrega com assinatura", () => retirar(null, async id => {
+      mostrarEntrada(false);
+      await Promise.all([listar(false), selecionar(id, "resumo")]);
+    }))] : [])
   );
 }
 async function criar(dados = {}, exclusivo = false) {
@@ -918,7 +924,8 @@ async function iniciar() {
   const id = url.searchParams.get("os");
   if (id) {
     await Promise.all([listar(false), selecionar(id, url.searchParams.get("aba"))]);
-  } else if (g.receber && matchMedia("(max-width:850px)").matches) {
+  } else if ((g.receber || g.executar) && matchMedia("(max-width:850px)").matches) {
+    if (!g.receber) $("novaMobile").textContent = "Ações da ordem de serviço";
     $("novaMobile").onclick = escolherEntrada;
     mostrarEntrada(true);
   } else await listar(true);

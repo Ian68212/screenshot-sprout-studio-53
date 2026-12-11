@@ -11,8 +11,12 @@ export function comprovantes(parent, o) {
 }
 export async function retirar(o, atualizar) {
   const rows = await api("/entregas/pendentes");
-  if (!rows.some(r => r.id == o.id)) throw Error("Esta OS já saiu da fila de coleta.");
+  if (o && !rows.some(r => r.id == o.id)) throw Error("Esta OS já saiu da fila de coleta.");
   const m = modal("Registrar retirada de equipamentos");
+  if (!rows.length) {
+    m.append(el("p", "Nenhum equipamento aguardando coleta."));
+    return;
+  }
   const dialog = m.closest("dialog");
   const fecharPadrao = dialog.querySelector("form");
   fecharPadrao.hidden = true;
@@ -43,7 +47,7 @@ export async function retirar(o, atualizar) {
     const card = el("label", null, "machine");
     const box = el("input");
     box.type = "checkbox";
-    box.checked = r.id == o.id;
+    box.checked = r.id == o?.id;
     box.setAttribute("aria-label", descricao(r));
     const info = el("div", null, "machine-info");
     const titulo = "OS RX-" + String(r.id).padStart(6,"0") + " · " + (r.tipo || "Equipamento");
@@ -149,7 +153,7 @@ export async function retirar(o, atualizar) {
         assinatura:JSON.stringify(assinatura), itens:JSON.stringify(itens) })) form.append(k,v);
       if (motorista.files[0]) form.append("motorista",motorista.files[0]);
       await api("/entregas",form);
-      fecha(); await atualizar(itens.some(v=>v.id == o.id) ? o.id : itens[0].id);
+      fecha(); await atualizar(itens.find(v=>v.id == o?.id)?.id ?? itens[0].id);
     } catch (err) {
       get("erro").textContent = err.message;
     } finally {
