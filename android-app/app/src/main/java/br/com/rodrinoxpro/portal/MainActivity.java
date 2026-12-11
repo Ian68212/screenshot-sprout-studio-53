@@ -237,24 +237,24 @@ public class MainActivity extends Activity {
                             && ("rodrinoxpro.com.br".equalsIgnoreCase(origin.getHost())
                                 || "www.rodrinoxpro.com.br".equalsIgnoreCase(origin.getHost()));
                         boolean audioRequested = false;
+                        boolean videoRequested = false;
                         boolean unsupportedResource = false;
                         for (String resource : request.getResources()) {
                             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audioRequested = true;
+                            else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) videoRequested = true;
                             else unsupportedResource = true;
                         }
-                        if (!trustedOrigin || !audioRequested || unsupportedResource) {
+                        if (!trustedOrigin || (!audioRequested && !videoRequested) || unsupportedResource) {
                             request.deny();
                             return;
                         }
                         if (pendingMicrophoneRequest != null) pendingMicrophoneRequest.deny();
                         pendingMicrophoneRequest = request;
-                        if (Build.VERSION.SDK_INT >= 23
-                            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION_REQUEST);
-                        } else {
-                            pendingMicrophoneRequest = null;
-                            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                        }
+                        java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+                        if (audioRequested && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.RECORD_AUDIO);
+                        if (videoRequested && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.CAMERA);
+                        if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), MICROPHONE_PERMISSION_REQUEST);
+                        else { pendingMicrophoneRequest = null; request.grant(request.getResources()); }
                     });
                 }
 
@@ -384,11 +384,16 @@ public class MainActivity extends Activity {
         if (requestCode == MICROPHONE_PERMISSION_REQUEST && pendingMicrophoneRequest != null) {
             PermissionRequest request = pendingMicrophoneRequest;
             pendingMicrophoneRequest = null;
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            boolean allowed = grantResults.length > 0;
+            for (String resource : request.getResources()) {
+                String permission = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource) ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+                allowed = allowed && checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+            }
+            if (allowed) {
+                request.grant(request.getResources());
             } else {
                 request.deny();
-                Toast.makeText(this, "Permita o microfone para gravar áudios.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Permita a câmera ou o microfone solicitado nas configurações do aplicativo.", Toast.LENGTH_LONG).show();
             }
         }
     }

@@ -264,9 +264,9 @@ const viaIndividual=wrap(async(req,res)=>{
   res.set("Content-Disposition",'inline; filename="documento-SST-'+Number(req.params.id)+'.pdf"');
   res.type("application/pdf").send(signed?Buffer.from(signed,"base64"):await gerarPdf(JSON.parse(row.via_digital)));
 });
-router.get("/:id/documento-colaborador",wrap(async(req,res,next)=>{
+const documentoColaborador=wrap(async(req,res,next)=>{
   const uid=String(req.query.usuario||req.usuario.id);
-  if(uid!==String(req.usuario.id)&&!req.gestorDocumentosSst)return res.sendStatus(403);
+  if(uid!==String(req.usuario.id)&&(req.sstPessoal||!req.gestorDocumentosSst))return res.sendStatus(403);
   const [row]=await q("SELECT d.titulo,d.corpo,a.via_digital,a.assinado_em,a.provas,a.evidencia,u.nome FROM sst_assinaturas a JOIN sst_documentos d ON d.id=a.documento_id LEFT JOIN usuarios u ON u.id=a.usuario_id WHERE d.id=? AND a.usuario_id=?",[req.params.id,uid]);
   if(!row)return res.sendStatus(404);
   let anexo;try{anexo=JSON.parse(row.corpo);}catch{}
@@ -300,7 +300,9 @@ router.get("/:id/documento-colaborador",wrap(async(req,res,next)=>{
   const via={layout:"sst-institucional-v1",titulo:row.titulo,nome:prova?.nome||row.nome||uid,cpf:"—",blocos:[{texto:row.corpo,estilo:"texto",alinhar:"esquerda"}]};
   if(row.assinado_em&&!prova?.assinatura)return res.status(409).send("Consulte o comprovante no histórico.");
   return pdf(await gerarPdf(via,prova,row.evidencia));
-}));
+});
+router.get("/:id/documento-colaborador",documentoColaborador);
+documentosPessoais.get("/:id/documento-colaborador",documentoColaborador);
 router.get("/:id/via.pdf",viaIndividual);
 documentosPessoais.get("/:id/via.pdf",viaIndividual);
 router.post("/:id/assinar",requireAction("seguranca","editar"),...assinarDocumento);
