@@ -494,7 +494,7 @@ with sync_playwright() as pw:
                 result = nf
             route.fulfill(json=result)
         page.route("**/api/erp-historico/fiscal/producao/**", emissor)
-        page.get_by_role("button",name="8. Nota fiscal",exact=True).click()
+        page.get_by_role("button",name=re.compile(r"8\. Nota fiscal$")).click()
         page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True).click()
         dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
         dialog.get_by_label("Forma de pagamento").fill("PIX")
