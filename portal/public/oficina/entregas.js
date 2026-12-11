@@ -6,7 +6,8 @@ export function comprovantes(parent, o) {
     const a = link("Ver comprovante de retirada · " + c.coletor, raiz + "/ordens/" + o.id + "/entregas/" + c.protocolo);
     a.target = "_blank"; a.rel = "noopener";
     const baixar = link("Baixar termo assinado em PDF", a.href + "?baixar=1");
-    parent.append(a, baixar);
+    const original=link("PDF original arquivado",a.href+"?original=1&baixar=1");
+    parent.append(a, baixar, original);
   }
 }
 export async function retirar(o, atualizar) {

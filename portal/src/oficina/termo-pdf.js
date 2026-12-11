@@ -1,21 +1,22 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, PDFArray, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { descricao } from "../../public/oficina/termo-retirada.js";
 
 const navy=rgb(.025,.13,.27), blue=rgb(.045,.24,.46), ink=rgb(.06,.15,.28), white=rgb(1,1,1);
 const gray=rgb(.32,.40,.51), line=rgb(.77,.82,.88), pale=rgb(.94,.96,.99), orange=rgb(.97,.41,.035);
 const green=rgb(.02,.49,.20), greenBg=rgb(.89,.97,.93), greenLine=rgb(.49,.76,.61);
 
-export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operador, foto, previa=false, publicDir) {
+export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operador, foto, previa=false, publicDir, historico=null) {
   const pdf=await PDFDocument.create();
   pdf.setTitle("Termo de retirada de equipamentos");
   pdf.setAuthor("Rodrinox Pro");
+  pdf.setSubject("Rodrinox Pro | retirada-layout-v2");
   const regular=await pdf.embedFont(StandardFonts.Helvetica), bold=await pdf.embedFont(StandardFonts.HelveticaBold);
   const chars=new Set(regular.getCharacterSet()), W=595.28,H=841.89,M=18,CW=W-2*M;
   const clean=v=>Array.from(String(v??"").replace(/[\r\n\t]/g," "),c=>chars.has(c.codePointAt(0))?c:" ").join("");
-  const when=new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
+  const when=new Date(historico?.data||Date.now()).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
   const documento=String(cpf||"").replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,"$1.$2.$3-$4")||"Não informado";
   let page,y;
   function text(v,x,yy,size=10,font=regular,color=ink){page.drawText(clean(v),{x,y:yy,size,font,color});}
@@ -33,7 +34,11 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     if(type==="calendar"){P(.1,.15,.9,.15);P(.9,.15,.9,.82);P(.9,.82,.1,.82);P(.1,.82,.1,.15);P(.1,.62,.9,.62);P(.3,.72,.3,.95);P(.7,.72,.7,.95);P(.3,.4,.4,.4);P(.6,.4,.7,.4);}
     if(type==="pen"){P(.15,.15,.23,.43);P(.23,.43,.75,.95);P(.75,.95,.95,.75);P(.95,.75,.43,.23);P(.43,.23,.15,.15);P(.61,.81,.81,.61);}
   }
-  let logo,industrial,photo;
+  let logo,industrial,photo,cpfOriginal,assinaturaOriginal;
+  if(historico?.pagina){
+    cpfOriginal=await pdf.embedPage(historico.pagina,{left:43,bottom:593,right:550,top:612});
+    assinaturaOriginal=await pdf.embedPage(historico.pagina,{left:43,bottom:59,right:554,top:136});
+  }
   try{const file=publicDir?join(publicDir,"assistencia","previa","logo.png"):new URL("../../public/assistencia/previa/logo.png",import.meta.url);logo=await pdf.embedPng(await sharp(await readFile(file)).resize({width:480,withoutEnlargement:true}).png().toBuffer());}catch(err){console.warn("Marca do termo indisponível:",err.code||err.name);}
   try{const file=publicDir?join(publicDir,"assets","retirada-solda.jpg"):new URL("../../public/assets/retirada-solda.jpg",import.meta.url);industrial=await pdf.embedJpg(await sharp(await readFile(file)).resize(440,220,{fit:"cover",position:"attention"}).jpeg({quality:88}).toBuffer());}catch(err){console.warn("Imagem industrial indisponível:",err.code||err.name);}
   if(foto?.length)photo=await pdf.embedJpg(foto);
@@ -73,7 +78,8 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     page.drawCircle({x:M+32,y:y-52,size:19,color:rgb(.88,.93,.98)});
     glyph("person",M+20,y-64,24,navy);
     n.forEach((v,i)=>text(v,M+64,y-51-i*20,17,bold));
-    text("CPF: "+documento,M+64,y-67-(n.length-1)*20,11,regular,gray);
+    if(cpfOriginal){const d=cpfOriginal.scale(.86);page.drawImage(cpfOriginal,{x:M+64,y:y-73-(n.length-1)*20,...d});}
+    else text("CPF: "+documento,M+64,y-67-(n.length-1)*20,11,regular,gray);
     y-=h+18;
   }
   function itemHeight(item){return 53+Math.max(0,lines(item.tipo||"Equipamento não identificado",CW-90,13,bold).length-1)*15+Math.max(0,lines([item.plaqueta,item.serie&&"Série "+item.serie,item.cliente].filter(Boolean).join(" · "),CW-90,10).length-1)*13;}
@@ -102,10 +108,11 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     glyph("pen",bx+10,by+bh-21,15,navy);
     text("ASSINATURA DO MOTORISTA OU RESPONSÁVEL",bx+33,by+bh-17,10,bold);
     const scale=Math.min((bw-(photo?109:28))/640,64/180),sx=bx+16,sy=by+71;
+    if(assinaturaOriginal){const d=assinaturaOriginal.scale(Math.min((bw-24)/assinaturaOriginal.width,67/assinaturaOriginal.height));page.drawImage(assinaturaOriginal,{x:bx+12,y:by+6,...d});}
     for(const l of assinatura||[])for(let i=1;i<l.length;i++){
       const p=l[i-1],q=l[i];stroke(sx+p[0]*scale,sy-p[1]*scale,sx+q[0]*scale,sy-q[1]*scale,navy,1.3);
     }
-    if(photo){const d=photo.scaleToFit(80,68);page.drawImage(photo,{x:bx+bw-12-d.width,y:by+7,...d});}
+    if(photo&&!assinaturaOriginal){const d=photo.scaleToFit(80,68);page.drawImage(photo,{x:bx+bw-12-d.width,y:by+7,...d});}
     y-=h+10;
   }
   folha();responsavel();equipmentHeading();
@@ -117,15 +124,28 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
   y-=10;
   if(y<235){folha();}
   termo();
+  if(historico?.original){await pdf.attach(Uint8Array.from(historico.original),"comprovante-original.pdf",{mimeType:"application/pdf",description:"Documento original preservado, com assinatura registrada"});}
   if(itens.length)await pdf.attach(Buffer.from(itens.map(descricao).join("\n")),"equipamentos.txt",{mimeType:"text/plain",description:"Identificação completa dos equipamentos"});
   const pages=pdf.getPages();
   for(const [i,p] of pages.entries()){
     page=p;rect(0,0,W,9,navy);rect(0,9,W,3,orange);rect(0,12,W,48,pale);
     stroke(0,60,W,60,line,.8);
     page.drawCircle({x:36,y:36,size:13,color:navy});glyph("check",27,27,18);
-    text("Registrado por",57,42,8.5,regular,gray);text(fit(operador||"Não informado",365,11,bold),57,26,11,bold);
+    text(historico?"Segunda via visual · original preservado":"Registrado por",57,42,8.5,regular,gray);text(fit(operador||"Não informado",365,11,bold),57,26,11,bold);
     page.drawSvgPath("M 34 0 H 124 V 48 H 0 Z",{x:W-124,y:60,color:navy});
     text((i+1)+" / "+pages.length,W-62,31,12,bold,white);
   }
   return Buffer.from(await pdf.save());
+}
+
+// Reconhece apenas o modelo antigo conhecido, pelos textos e geometria originais.
+// Não tenta reconstruir traços, CPF ou provas que não estejam disponíveis no PDF.
+export function paginaTermoAntigo(pdf){
+  if(pdf.getTitle()!=="Termo de retirada de equipamentos"||pdf.getPageCount()!==1)return null;
+  const page=pdf.getPage(0),{width,height}=page.getSize();
+  if(Math.abs(width-595.28)>.1||Math.abs(height-841.89)>.1)return null;
+  const contents=page.node.Contents(), streams=contents instanceof PDFArray?contents.asArray().map(ref=>pdf.context.lookup(ref)): [contents];
+  const raw=streams.filter(s=>s instanceof PDFRawStream).map(s=>Buffer.from(decodePDFRawStream(s).decode()).toString("latin1")).join("\n");
+  const has=t=>raw.toUpperCase().includes(Buffer.from(t,"latin1").toString("hex").toUpperCase());
+  return has("RESPONSÁVEL PELA RETIRADA")&&has("ASSINATURA DO MOTORISTA OU RESPONSÁVEL")&&has("COMPROVANTE DE RETIRADA")&&has("CPF   ")?page:null;
 }

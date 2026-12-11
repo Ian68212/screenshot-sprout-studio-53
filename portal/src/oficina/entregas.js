@@ -1,4 +1,4 @@
-import { gerarTermo } from "./termo-pdf.js";
+import { gerarTermo, paginaTermoAntigo } from "./termo-pdf.js";
 import { normalizeCpf } from "../bling-catalog.js";
 import multer from "multer";
 import sharp from "sharp";
@@ -94,6 +94,14 @@ export function rotasEntrega(r, exigir, wrap, publicDir) {
       [natural(req.params.id), chave(req.params.protocolo)]);
     if (!reg) falhar(404, "Comprovante não encontrado.");
     const pdf = await PDFDocument.load(reg.assinado);
+    res.set("Cache-Control","private, no-store");
+    const enviar=bytes=>res.type("application/pdf").set("Content-Disposition",(req.query.baixar==="1"?"attachment":"inline")+'; filename="Retirada-'+reg.protocolo+'.pdf"').send(bytes);
+    if(req.query.original==="1")return enviar(reg.assinado);
+    const antiga=paginaTermoAntigo(pdf);
+    if(antiga){
+      const bytes=await gerarTermo(reg.coletor,"",JSON.parse(reg.itens),[],reg.protocolo,reg.nome,reg.foto,false,publicDir,{pagina:antiga,original:reg.assinado,data:reg.criado_em});
+      return enviar(bytes);
+    }
     if (pdf.getTitle() === "Termo de retirada de equipamentos") {
       return res.type("application/pdf").set("Content-Disposition", (req.query.baixar === "1" ? "attachment" : "inline")+'; filename="Retirada-'+reg.protocolo+'.pdf"').send(reg.assinado);
     }
