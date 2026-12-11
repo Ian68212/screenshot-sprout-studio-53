@@ -1090,10 +1090,7 @@ test(
           "Concluída · aguardando coleta",
         );
         await assert.rejects(mut(redeOS, "etapa", transicao, { fase: "Entregue" }), /destino/);
-        await assert.rejects(
-          mut(redeOS, "doc", documento, { ...info, tipo: "NF-e" }),
-          /Confirme o destino/,
-        );
+
         const osColeta = await obter(q, redeOS.id);
         assert.equal(osColeta.dados.precoFinal, undefined);
         assert.equal(osColeta.dados.faturamento, "Aguardando faturamento");
@@ -1257,13 +1254,13 @@ test(
         const payload = JSON.parse(
           (await q("SELECT dados FROM of_documento WHERE id=?", [notaDestino.id]))[0].dados,
         );
-        assert.equal(payload.destinatario, definida.dados.destino.documento);
-        assert.equal(payload.pessoa, definida.dados.destino.cliente);
+        assert.equal(payload.destinatario, definida.dados.cnpj);
+        assert.equal(payload.pessoa, definida.dados.cliente);
         const chaveDestino = "7".repeat(44);
         const xmlDestino = rascunho.replaceAll(fiscal, chaveDestino);
         await q("INSERT INTO rp_nfe_producao(chave,estado,valor,xml) VALUES(?,'rascunho',3000,?)", [
           chaveDestino,
-          xmlDestino,
+          xmlDestino.replace(unidade.cnpj, definida.dados.destino.documento),
         ]);
         const docDestino = { doc: notaDestino.id, chaveFiscal: chaveDestino };
         await assert.rejects(revisarDocumento(q, definida, docDestino), /Confira cliente/);

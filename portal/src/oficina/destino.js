@@ -132,21 +132,17 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
   return { id: p.id, numero: p.numero, baixado };
 }
 
-async function conferirEdicao(db, os, b) {
+function destinatarioFiscal(os) {
+  const anterior = os.dados.destinatarioFiscal || os.dados.destino;
+  return anterior ? {cliente: anterior.cliente, documento: anterior.documento} : {cliente: os.dados.cliente, documento: os.dados.cnpj};
+}
+
+function conferirEdicao(os, b) {
   const anterior = os.dados.destino;
   if (os.fase !== "Concluída" && !(os.fase === "Entregue" && !anterior))
     falhar(409, "Defina o destino na etapa Aguardando coleta.");
   if (Number(b.versao) !== os.versao)
     falhar(409, "A OS foi atualizada. Reabra antes de confirmar o destino.");
-  const [doc] = await db(
-    "SELECT id FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e') AND estado<>'Cancelado' LIMIT 1",
-    [os.id],
-  );
-  if (doc && anterior)
-    falhar(
-      409,
-      "Já há um documento de faturamento vinculado a esta OS. Confira o documento antes de alterar o destino.",
-    );
 }
 
 async function desvincularPedido(db, os, b, usuario, direitos) {
@@ -212,20 +208,20 @@ async function desvincularPedido(db, os, b, usuario, direitos) {
 }
 
 export async function retirarPedidoDestino(db, os, b, usuario, direitos) {
-  await conferirEdicao(db, os, b);
+  conferirEdicao(os, b);
   const anterior = os.dados.destino;
   if (!anterior?.pedido) falhar(409, "Esta OS não tem um pedido vinculado ao destino.");
   await desvincularPedido(db, os, b, usuario, direitos);
   const destino = { ...anterior, pedido: null };
   await db("UPDATE of_os SET dados=? WHERE id=?", [
-    JSON.stringify({ ...os.dados, destino }),
+    JSON.stringify({ ...os.dados, destinatarioFiscal: destinatarioFiscal(os), destino }),
     os.id,
   ]);
   return { anterior: anterior.pedido, destino, cancelado: b.cancelarAnterior === true };
 }
 
 export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
-  await conferirEdicao(db, os, b);
+  conferirEdicao(os, b);
   const anterior = os.dados.destino;
   const rede = usaRestaurante(os.dados.canal);
   const u = rede ? await restaurante(db, b.unidadeId) : null;
@@ -233,13 +229,13 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
   const nome = c?.nome || u?.cliente || u?.unidade || os.dados.cliente;
   const documento = c?.documento || u?.cnpj || os.dados.cnpj;
   if (!nome || (!normalizeCnpj(documento) && !normalizeCpf(documento)))
-    falhar(422, "Selecione a empresa ou pessoa adquirente com CPF ou CNPJ válido.");
+    falhar(422, "Selecione a unidade ou pessoa destinatária com CPF ou CNPJ válido.");
   if (rede && anterior?.pedido && b.pedidoId)
     await db("SELECT id FROM cp_pedidos WHERE id IN (?,?) ORDER BY id FOR UPDATE", [
       anterior.pedido.id,
       natural(b.pedidoId),
     ]);
-  const pedido = rede ? await confirmarPedido(db, os, u, b, usuario, direitos) : null;
+  const pedido = rede && (b.numero || b.pedidoId || b.cadastrar) ? await confirmarPedido(db, os, u, b, usuario, direitos) : null;
   if (b.cancelarAnterior === true && (!anterior?.pedido || anterior.pedido.id === pedido?.id))
     falhar(422, "Selecione outro pedido antes de cancelar o anterior.");
   if (anterior?.pedido && anterior.pedido.id !== pedido?.id)
@@ -256,7 +252,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     responsavel: usuario.nome,
   };
   await db("UPDATE of_os SET dados=? WHERE id=?", [
-    JSON.stringify({ ...os.dados, destino }),
+    JSON.stringify({ ...os.dados, destinatarioFiscal: destinatarioFiscal(os), destino }),
     os.id,
   ]);
   if (pedido)

@@ -3,7 +3,7 @@ import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { parseXml } from "../nfe-homologacao.js";
 
-import { usaRestaurante } from "./rede.js";
+
 import { produtoEquipamento } from "./catalogo.js";
 
 export function parcelar(total, lista) {
@@ -53,11 +53,9 @@ export async function documento(db, os, b, externa = false) {
   if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
     falhar(422, "Documento inválido.");
   const faturar = ["NF-e", "NFS-e"].includes(tipo);
-  const destino = faturar ? os.dados.destino : null;
+  const destino = faturar ? (os.dados.destinatarioFiscal || os.dados.destino || {cliente: os.dados.cliente, documento: os.dados.cnpj}) : null;
   if (faturar && !["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Prepare o faturamento quando a OS estiver em Aguardando coleta.");
-  if (faturar && usaRestaurante(os.dados.canal) && !destino?.pedido)
-    falhar(409, "Confirme o destino e o pedido na etapa Aguardando coleta antes de faturar.");
   const data = dia(b.data),
     numeroDoc = texto(b.numero, 100),
     forma = texto(b.forma, 100),
@@ -121,7 +119,7 @@ export async function documento(db, os, b, externa = false) {
     itens,
     origem,
     ...(destino
-      ? { destinatario: destino.documento, pedidoDestino: destino.pedido?.numero || "" }
+      ? { destinatario: destino.documento, pedidoDestino: os.dados.destino?.pedido?.numero || "" }
       : {}),
     chaveEntrada: texto(b.chaveEntrada, 50),
   };

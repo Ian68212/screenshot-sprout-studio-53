@@ -204,8 +204,8 @@ export async function importarRemessa(db, os, nota, bytes, emitente) {
 
 export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
   const tipo = b.tipo;
-  const fiscal = os.dados.destino?.documento || os.dados.cnpj;
-  const cliente = os.dados.destino?.cliente || os.dados.cliente;
+  const fiscal = os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj;
+  const cliente = os.dados.destinatarioFiscal?.cliente || os.dados.destino?.cliente || os.dados.cliente;
   if (!fiscal || (!os.dados.destino && !os.dados.conferido))
     falhar(409, "Confira os dados fiscais do adquirente da OS.");
   if (tipo === "NFS-e" && nota.prestador !== cnpj)

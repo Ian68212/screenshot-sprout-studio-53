@@ -484,10 +484,10 @@ export async function transicao(db, os, b, u) {
     d.faturamento = "Aguardando faturamento";
   }
   if (b.fase === "Entregue" && os.fase !== b.fase) {
-    if (usaRestaurante(d.canal) && !d.destino?.pedido)
+    if (usaRestaurante(d.canal) && !d.destino)
       falhar(
         409,
-        "Confirme o restaurante de destino, a empresa adquirente e o pedido antes da entrega.",
+        "Confirme o destino da coleta antes da entrega.",
       );
     d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
   }

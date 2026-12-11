@@ -1,5 +1,5 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js";
-import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=coleta-fiscal-1";
+import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=iud-1";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -342,13 +342,14 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     f.classList.add("finalizar-faturamento");
     f.append(el("p", resumoFiscal(o)));
     const remessas = sec(f, "1. Remessa recebida"),
-      retornos = sec(f, "2. NF-e de retorno"),
-      principal = sec(f, "3. Nota principal · serviço ou produto");
+      retornos = sec(f, "2. Nota fiscal de retorno"),
+      servicos = sec(f, "3. Nota fiscal de serviço"),
+      produtos = sec(f, "4. Nota fiscal de produto");
     if (g.emitir)
       remessas.append(
         btn("Importar XML da remessa recebida", () => anexarNota(o, reabrir, true), true),
       );
-    faturamentoDaColeta(principal, o, g, reabrir);
+    faturamentoDaColeta(servicos, produtos, o, g, reabrir);
     for (const d of o.documentos) {
       const grupo =
         d.tipo === "Remessa"
@@ -357,7 +358,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             ? retornos
             : d.tipo === "Compra"
               ? f
-              : principal;
+              : d.tipo === "NFS-e" ? servicos : produtos;
       grupo.append(
         el(
           "p",

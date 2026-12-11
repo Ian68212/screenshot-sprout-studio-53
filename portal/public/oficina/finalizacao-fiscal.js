@@ -1,9 +1,9 @@
-import { anexarNota } from "./anexar-nota.js?v=2";
+import { anexarNota } from "./anexar-nota.js?v=iud-1";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 
 const emissor = "/colaborador/api/erp-historico/fiscal/producao";
 const autorizada = (d) => d.estado === "Autorizado" && !!d.protocolo;
-const arcos = (o) => ["rede", "franquia"].includes(o.dados.canal);
+
 
 async function nfe(path, body) {
   const r = await fetch(emissor + path, {
@@ -18,25 +18,20 @@ async function nfe(path, body) {
   return d;
 }
 
-export function faturamentoDaColeta(parent, o, g, atualizar) {
+export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
   if (!g.emitir) return;
   if (!["Concluída", "Entregue"].includes(o.fase)) {
-    parent.append(
+    servicos.append(
       el("p", "A emissão e a vinculação da nota principal ficam disponíveis em Aguardando coleta."),
     );
     return;
   }
-  if (arcos(o) && !o.dados.destino?.pedido) {
-    parent.append(
-      el("p", "Confirme o adquirente e o pedido na seção Destino da coleta e faturamento."),
-    );
-    return;
-  }
-  parent.append(btn("Anexar nota principal já emitida", () => anexarNota(o, atualizar)));
+  servicos.append(btn("Anexar nota de serviço já emitida", () => anexarNota(o, atualizar, false, "NFS-e")));
+  produtos.append(btn("Anexar nota de produto já emitida", () => anexarNota(o, atualizar, false, "NF-e")));
 
 
   if (!g.emissorAdministrativo) {
-    parent.append(el("p", "Um administrador com permissão de emissão pode autorizar a NF-e."));
+    servicos.append(el("p", "Um administrador com permissão de emissão pode autorizar a NF-e."));
     return;
   }
   const saldo = new Map(
@@ -51,14 +46,15 @@ export function faturamentoDaColeta(parent, o, g, atualizar) {
         rem.set(item.codigo, (rem.get(item.codigo) || 0) - item.qtd);
   }
   if ([...saldo.values()].some((rem) => [...rem.values()].some((qtd) => qtd > 0)))
-    parent.append(
+    servicos.append(
       el("p", "Autorize o retorno das remessas registradas antes de emitir a nota principal."),
     );
-  else
-    parent.append(
-      btn("Emitir nota de serviço (NFS-e)", () => emitirServico(o, atualizar), true),
-      btn("Emitir nota de produto (NF-e)", () => prepararNfe(o, atualizar), true),
+  else {
+    servicos.append(
+      btn("Emitir nota de serviço (NFS-e)", () => emitirServico(o, atualizar), true));
+    produtos.append(btn("Emitir nota de produto (NF-e)", () => prepararNfe(o, atualizar), true),
     );
+  }
 }
 
 export function prepararNfe(o, atualizar, anterior, retorno) {
@@ -69,7 +65,7 @@ export function prepararNfe(o, atualizar, anterior, retorno) {
           ? "Emitir NF-e de retorno"
           : "Preparar NF-e oficial",
     ),
-    adquirente = o.dados.destino || { cliente: o.dados.cliente, documento: o.dados.cnpj };
+    adquirente = o.dados.destinatarioFiscal || o.dados.destino || { cliente: o.dados.cliente, documento: o.dados.cnpj };
   if (retorno) {
     const r = o.documentos.find((doc) => doc.id === retorno);
     const entrada = o.documentos.find((doc) => doc.id === r?.dados.origem);
@@ -247,7 +243,7 @@ export async function revisarNfe(o, doc, atualizar, nota) {
 
 export function emitirServico(o, atualizar, doc) {
   const m = modal(doc ? "Consultar NFS-e no GissOnline" : "Emitir NFS-e pelo GissOnline de Jundiaí");
-  const destino = o.dados.destino || {cliente:o.dados.cliente,documento:o.dados.cnpj};
+  const destino = o.dados.destinatarioFiscal || o.dados.destino || {cliente:o.dados.cliente,documento:o.dados.cnpj};
   m.append(el("p", [o.protocolo, destino.cliente,destino.documento].filter(Boolean).join(" · ")));
   let lote, forma, datas;
   if (!doc) {

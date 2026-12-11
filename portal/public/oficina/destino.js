@@ -6,7 +6,7 @@ export function coleta(root, o, g, atualizar) {
   if (!["Concluída", "Entregue"].includes(o.fase)) return;
   const d = o.dados.destino,
     arcos = ["rede", "franquia"].includes(o.dados.canal);
-  const box = bloco(root, "Destino da coleta e faturamento", true);
+  const box = bloco(root, "Identificação da Unidade Destinatária (IUD)", true);
   if (o.sigla && arcos)
     box.append(
       el(
@@ -19,7 +19,7 @@ export function coleta(root, o, g, atualizar) {
     );
   if (d) {
     if (d.unidade) box.append(el("p", "Restaurante de destino · " + d.sigla + " · " + d.unidade));
-    box.append(el("p", "Faturar para · " + d.cliente + " · " + d.documento));
+    box.append(el("p", "Destinatário · " + d.cliente + " · " + d.documento));
     if (d.pedido)
       box.append(
         el(
@@ -34,8 +34,8 @@ export function coleta(root, o, g, atualizar) {
       el(
         "p",
         arcos
-          ? "Aguardando definição do restaurante, do pedido e da empresa adquirente."
-          : "Adquirente do atendimento · " + (o.dados.cliente || "A definir"),
+          ? "Aguardando identificação da unidade que receberá o equipamento."
+          : "Destino da coleta · " + (o.dados.cliente || "A definir"),
       ),
     );
   if (!(g.receber || g.executar)) return;
@@ -48,10 +48,6 @@ export function coleta(root, o, g, atualizar) {
       );
     return;
   }
-  const temNota = o.documentos?.some(
-    (v) => ["NF-e", "NFS-e"].includes(v.tipo) && v.estado !== "Cancelado",
-  );
-  if (temNota && d) return;
   box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
   if (d?.pedido)
     box.append(
@@ -76,7 +72,7 @@ export function coleta(root, o, g, atualizar) {
     );
 
   function abrir() {
-    const m = modal("Destino da coleta e faturamento");
+    const m = modal("Destino da coleta");
     const dados = el("div");
     m.append(dados);
     let unidade = null,
@@ -91,7 +87,7 @@ export function coleta(root, o, g, atualizar) {
     }
     const alternativa = sel(
       dados,
-      "Empresa ou pessoa a faturar",
+      "Unidade ou pessoa destinatária",
       [
         [
           "padrao",
@@ -105,7 +101,7 @@ export function coleta(root, o, g, atualizar) {
     dados.append(area);
     const adquirente = campo(
       area,
-      "Buscar adquirente no cadastro",
+      "Buscar destinatário no cadastro",
       "text",
       d?.clienteId ? d.cliente : "",
     );
@@ -269,21 +265,23 @@ export function coleta(root, o, g, atualizar) {
     }
     m.append(
       btn(
-        "Confirmar destino e faturamento",
+        "Confirmar destino",
         async () => {
-          if (arcos && (!unidade || !consultada))
+          if (arcos && !unidade) throw Error("Selecione o restaurante de destino.");
+          const manterPedido = d?.pedido && String(d.unidadeId) === String(unidade?.id) && numero?.value.trim() === d.pedido.numero;
+          if (numero?.value.trim() && !consultada && !manterPedido)
             throw Error("Consulte o pedido do restaurante de destino antes de confirmar.");
           if (alternativa.value === "cadastro" && !cliente)
-            throw Error("Selecione o adquirente nos resultados da busca.");
-          if (arcos && !pedido && !emissao.value)
+            throw Error("Selecione o destinatário nos resultados da busca.");
+          if (numero?.value.trim() && !pedido && !manterPedido && !emissao.value)
             throw Error("Informe a data de emissão do pedido para cadastrá-lo na Central.");
           await acao(o.id, "destino", {
             versao: o.versao,
             unidadeId: unidade?.id,
             clienteId: alternativa.value === "cadastro" ? cliente.id : null,
             numero: numero?.value.trim(),
-            pedidoId: pedido?.id,
-            cadastrar: arcos && !pedido,
+            pedidoId: pedido?.id || (manterPedido ? d.pedido.id : undefined),
+            cadastrar: !!numero?.value.trim() && !pedido && !manterPedido,
             emissao: emissao?.value,
             baixar: pedido ? pedido.status !== "concluido" : baixar?.checked,
             cancelarAnterior: cancelar?.checked,

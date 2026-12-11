@@ -18,8 +18,8 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
-import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=coleta-fiscal-1";
+import { coleta } from "./destino.js?v=iud-1";
+import { operacao } from "./operacao.js?v=iud-1";
 import { galeria } from "./fotos.js?v=evidencias-2";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -41,7 +41,8 @@ const guias = {
   orcamento: "Orçamentos e serviços",
   execucao: "Etapas e execução",
   materiais: "Materiais e ferramentas",
-  financeiro: "Notas e financeiro",
+  coleta: "Destino da coleta",
+  financeiro: "Nota fiscal e financeiro",
   relatorio: "Relatório ao cliente",
   historico: "Histórico da máquina",
 };
@@ -49,8 +50,8 @@ const guiasPorEtapa = {
   Rascunho: "recebimento",
   Recebida: "recebimento",
   "Em orçamento": "orcamento",
-  Concluída: "financeiro",
-  Entregue: "financeiro",
+  Concluída: "coleta",
+  Entregue: "coleta",
 };
 const tituloEtapa = (fase) => (fase === "Concluída" ? "Aguardando coleta" : fase);
 const faseDoCartao = ({ fase, espera }) =>
@@ -756,15 +757,15 @@ async function exibir() {
   const corFiscal = o.situacaoFiscal?.emitidas ? "done" : o.situacaoFiscal?.remessas ? "fiscal-parcial" : "fiscal-aberto";
   fases.forEach((f, i) => {
     if (f === "Entregue") {
-      const nota = botao((i + 1) + ". Nota fiscal", () => mudar("financeiro"), corFiscal);
+      const nota = botao((i + 1) + ". Nota fiscal e financeiro", () => mudar("financeiro"), corFiscal);
       nota.title = o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
       etapas.append(nota);
     }
     const b = botao(
-      (f === "Entregue" ? i + 2 : i + 1) + ". " + (f === ETPM ? "ETPM" : tituloEtapa(f)),
+      (f === "Entregue" ? i + 2 : i + 1) + ". " + (f === ETPM ? "ETPM" : f === "Concluída" ? "Aguardando coleta · IUD" : tituloEtapa(f)),
       () =>
         i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
-      f === "Concluída" && i <= atual ? corFiscal : i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
+      i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
     );
     if (f === ETPM) b.title = ETPM;
     b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
@@ -773,6 +774,7 @@ async function exibir() {
   });
   const abas = el("div", null, "tabs");
   for (const [k, n] of Object.entries(guias)) {
+    if (k === "financeiro") continue;
     const b = botao(n, () => mudar(k), guia === k ? "active" : "");
     b.setAttribute("aria-pressed", guia === k);
     abas.append(b);
@@ -782,7 +784,10 @@ async function exibir() {
   const acoes = el("div", null, "actions");
   comprovantes(acoes, o);
   det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
-  if (["resumo", "financeiro"].includes(guia)) coleta(corpo, o, g, atualizar);
+  if (["resumo", "coleta"].includes(guia)) {
+    coleta(corpo, o, g, atualizar);
+    if (guia === "coleta" && !["Concluída", "Entregue"].includes(o.fase)) corpo.append(el("p", "O destino da coleta pode ser confirmado após a etapa ETPM."));
+  }
   if (inspecionada) {
     const painel = card(corpo, tituloEtapa(inspecionada));
     if (g.executar && inspecionada !== "Rascunho")
@@ -792,7 +797,7 @@ async function exibir() {
         ),
       );
   }
-  if (o.fase === ETPM || inspecionada === ETPM) {
+  if (guia !== "financeiro" && (o.fase === ETPM || inspecionada === ETPM)) {
     const fotosFinais = el("section");
     fotosFinais.append(el("h3", ETPM));
     corpo.append(fotosFinais);

@@ -51,7 +51,7 @@ export function lerLote(xml) {
     falhar(422,"Confira a identificação, prestador, tomador, valor e data do RPS.");
   return { r, ids };
 }
-const adquirente = os => codigoDocumento(os.dados.destino?.documento || os.dados.cnpj);
+const adquirente = os => codigoDocumento(os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj);
 export async function operarServicoGiss(req) {
   const pfx = req.files?.certificado?.[0]?.buffer;
   let identidade;

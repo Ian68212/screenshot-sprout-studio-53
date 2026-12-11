@@ -363,7 +363,7 @@ with sync_playwright() as pw:
         with page.expect_file_chooser() as event:
             page.get_by_role("button",name="Anexar foto",exact=True).click()
         assert event.value.element.get_attribute("capture") == "environment"
-        for aba in ["Etapas e execução","Materiais e ferramentas","Notas e financeiro","Relatório ao cliente","Histórico da máquina","Orçamentos e serviços","Resumo da OS"]:
+        for aba in ["Etapas e execução","Materiais e ferramentas","Destino da coleta","Relatório ao cliente","Histórico da máquina","Orçamentos e serviços","Resumo da OS"]:
             page.get_by_role("button",name=aba,exact=True).click()
             expect(page.locator(".tabs .active")).to_have_text(aba)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -457,16 +457,17 @@ with sync_playwright() as pw:
         dialog.get_by_label("Número do pedido informado pela Arcos Dourados").fill("00648")
         dialog.get_by_role("button",name="Consultar pedido na Central").click()
         expect(dialog).to_contain_text("Pedido 00648")
-        dialog.get_by_role("button",name="Confirmar destino e faturamento").click()
+        dialog.get_by_role("button",name="Confirmar destino").click()
         expect(dialog).not_to_be_visible()
         expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
-        expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
+        expect(page.get_by_text("Destinatário · Adquirente XYZ · 12345678000195")).to_be_visible()
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         expect(dialog.get_by_label("Nome do motorista ou responsável pela retirada")).to_be_visible()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.get_by_role("button",name=re.compile("8. Aguardando coleta")).click()
-        expect(page.locator(".tabs .active")).to_have_text("Notas e financeiro")
+        expect(page.locator(".tabs .active")).to_have_text("Destino da coleta")
+        expect(page.get_by_text("Emissão de notas e financeiro", exact=True)).to_have_count(0)
         page.get_by_role("button",name="Voltar para Aguardando coleta",exact=True).click()
         dialog.get_by_label("Motivo do retorno").fill("Corrigir pedido")
         dialog.get_by_role("button",name="Confirmar retorno").click()
@@ -477,7 +478,7 @@ with sync_playwright() as pw:
         dialog.get_by_role("combobox",name="Pedidos existentes na Central",exact=True).select_option("92")
         expect(dialog).to_contain_text("Será concluído na Central ao confirmar.")
         dialog.get_by_role("checkbox",name=re.compile("Cancelar o pedido anterior nº 00648")).check()
-        dialog.get_by_role("button",name="Confirmar destino e faturamento").click()
+        dialog.get_by_role("button",name="Confirmar destino").click()
         expect(page.get_by_text("Pedido do McDonald’s · 00649 · Baixado na Central")).to_be_visible()
         nf = dict(chave="8"*44, hash="9"*64, serie=1, numero=1, destinatario="Adquirente XYZ", documento="12345678000195", natureza="Venda teste", valor="10.00", itens=["Anel industrial"], estado="rascunho", protocolo=None)
         def emissor(route):
@@ -494,7 +495,7 @@ with sync_playwright() as pw:
                 result = nf
             route.fulfill(json=result)
         page.route("**/api/erp-historico/fiscal/producao/**", emissor)
-        page.get_by_role("button",name=re.compile(r"9\. Nota fiscal$")).click()
+        page.get_by_role("button",name=re.compile(r"9\. Nota fiscal e financeiro$")).click()
         page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True).click()
         dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
         dialog.get_by_label("Forma de pagamento").fill("PIX")
@@ -510,15 +511,15 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
-        page.get_by_role("button",name="Notas e financeiro",exact=True).click()
-        for titulo in ["1. Remessa recebida", "2. NF-e de retorno", "3. Nota principal · serviço ou produto"]:
+        page.get_by_role("button",name="9. Nota fiscal e financeiro",exact=True).click()
+        for titulo in ["1. Remessa recebida", "2. Nota fiscal de retorno", "3. Nota fiscal de serviço", "4. Nota fiscal de produto"]:
             expect(page.get_by_role("heading",name=titulo,exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True)).to_be_visible()
         page.get_by_role("button",name="Emitir nota de serviço (NFS-e)",exact=True).click()
         expect(dialog.get_by_role("button",name="Autorizar NFS-e em produção")).to_be_visible()
         dialog.get_by_role("button",name="Fechar",exact=True).click()
-        page.get_by_role("button",name="Anexar nota principal já emitida",exact=True).click()
-        dialog.get_by_role("combobox",name="Tipo da nota principal",exact=True).select_option("NFS-e")
+        page.get_by_role("button",name="Anexar nota de serviço já emitida",exact=True).click()
+        expect(dialog.get_by_role("combobox",name="Tipo da nota principal",exact=True)).to_have_value("NFS-e")
         expect(dialog.get_by_label("Senha do A1")).to_be_hidden()
         dialog.get_by_label("Arquivo da nota já emitida").set_input_files({"name":"servico.pdf","mimeType":"application/pdf","buffer":b"%PDF-teste"})
         for label,value in [

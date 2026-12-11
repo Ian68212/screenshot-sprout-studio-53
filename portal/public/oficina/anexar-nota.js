@@ -15,7 +15,7 @@ export function resumoFiscal(o) {
   return "Nenhuma nota principal emitida registrada";
 }
 
-export function anexarNota(o, atualizar, remessa = false) {
+export function anexarNota(o, atualizar, remessa = false, tipoInicial) {
   const m = modal(
     remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
   );
@@ -24,7 +24,8 @@ export function anexarNota(o, atualizar, remessa = false) {
     : sel(m, "Tipo da nota principal", [
         ["NF-e", "NF-e de produto"],
         ["NFS-e", "NFS-e de serviço"],
-      ]);
+      ], tipoInicial);
+  if (tipoInicial) tipo.disabled = true;
   const arquivo = campo(
     m,
     remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",
