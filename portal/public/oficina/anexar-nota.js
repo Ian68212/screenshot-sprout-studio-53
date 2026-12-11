@@ -11,26 +11,30 @@ export function resumoFiscal(o) {
     return status.emitidas === 1
       ? "Nota principal emitida"
       : status.emitidas + " notas principais emitidas";
+  if (status.externas) return "Nota emitida fora da Rodrinox Pro registrada";
   if (status.pendentes) return "Nota principal pendente de confirmação";
   return "Nenhuma nota principal emitida registrada";
 }
 
-export function anexarNota(o, atualizar, remessa = false, tipoInicial) {
+export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa = false) {
   const m = modal(
-    remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
+    externa ? "Nota emitida fora da Rodrinox Pro · " + (tipoInicial || "Remessa") : remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
   );
   const tipo = remessa
     ? null
     : sel(m, "Tipo da nota principal", [
+        ...(tipoInicial === "Retorno" ? [["Retorno","NF-e de retorno"]] : []),
         ["NF-e", "NF-e de produto"],
         ["NFS-e", "NFS-e de serviço"],
       ], tipoInicial);
   if (tipoInicial) tipo.disabled = true;
   const arquivo = campo(
     m,
-    remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",
+    externa ? "XML autorizado da nota" : remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",
     "file",
   );
+  const pdf = externa && campo(m,"PDF da mesma nota","file");
+  if (pdf) pdf.accept=".pdf";
   const a1 = el("div"),
     servico = el("div"),
     financeiro = el("div");
@@ -49,7 +53,7 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial) {
         "Para NF-e, use o XML autorizado. O A1 é usado para consultar a situação na SEFAZ-SP.",
       ),
     );
-    campos.certificado = campo(a1, "Certificado A1", "file");
+    campos.certificado = campo(a1, externa ? "Certificado A1 (opcional se configurado no servidor)" : "Certificado A1", "file");
     campos.certificado.accept = ".pfx,.p12";
     campos.senha = campo(a1, "Senha do A1", "password");
     campos.senha.autocomplete = "off";
@@ -93,22 +97,30 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial) {
     tipo.onchange = () => {
       servico.hidden = tipo.value !== "NFS-e";
       a1.hidden = !servico.hidden;
-      arquivo.accept = servico.hidden ? ".xml" : ".xml,.pdf";
+      financeiro.hidden = tipo.value === "Retorno";
+      arquivo.accept = externa || servico.hidden ? ".xml" : ".xml,.pdf";
     };
     tipo.onchange();
   }
-  m.append(
-    btn(
-      remessa ? "Importar remessa" : "Conferir e vincular nota",
+  const confirmar = externa && campo(m,"Confirmo que esta nota foi autorizada em produção pelo emissor externo e que os dois arquivos correspondem à nota.","checkbox");
+  const salvar = btn(
+      externa ? "Registrar nota autorizada externamente" : remessa ? "Importar remessa" : "Conferir e vincular nota",
       async () => {
         if (!arquivo.files[0]) throw Error("Selecione o arquivo da nota.");
         const body = new FormData();
         body.append("arquivo", arquivo.files[0]);
         body.append("chave", chave);
+        if (externa) {
+          if (!pdf.files[0] || !confirmar.checked) throw Error("Selecione o PDF e confirme a autorização externa.");
+          body.append("pdf",pdf.files[0]);
+          body.append("externa","1");
+          body.append("confirmada","1");
+        }
         body.append("tipo", tipo?.value || "Remessa");
         for (const [k, entrada] of Object.entries(campos)) {
           if (entrada.closest("[hidden]")) continue;
           if (entrada.type === "file") {
+            if (!entrada.files[0] && externa) continue;
             if (!entrada.files[0]) throw Error("Selecione o certificado A1.");
             body.append(k, entrada.files[0]);
           } else
@@ -123,6 +135,7 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial) {
         await atualizar(o.id);
       },
       true,
-    ),
-  );
+    );
+  if (externa) salvar.style.backgroundColor="#177245";
+  m.append(salvar);
 }

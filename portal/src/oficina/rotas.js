@@ -5,6 +5,7 @@ import { ErroHomologacao } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
 import {
   anexarFaturamento,
+  anexarRetorno,
   conferirServico,
   importarRemessa,
   lerNfeProtocolada,
@@ -82,10 +83,11 @@ const upload = multer({
 }).single("arquivo");
 const uploadFiscal = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 14, fieldSize: 4096 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 20, fieldSize: 4096 },
 }).fields([
   { name: "arquivo", maxCount: 1 },
   { name: "certificado", maxCount: 1 },
+  { name: "pdf", maxCount: 1 },
 ]);
 const gates = {
   criarCliente: ["cadastro-clientes", "criar"],
@@ -591,10 +593,11 @@ export function rotasOficina(dir) {
     const run = (sql) => q(sql, [os.id]);
     if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
     const [situacaoFiscal] = await run(
-      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas FROM of_documento WHERE os=? AND estado<>'Cancelado'",
+      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
     base.situacaoFiscal = {
       emitidas: Number(situacaoFiscal.emitidas),
+      externas: Number(situacaoFiscal.externas),
       remessas: Number(situacaoFiscal.remessas),
       pendentes: Number(situacaoFiscal.pendentes),
     };
@@ -818,30 +821,35 @@ export function rotasOficina(dir) {
     exigir("emitir"),
     uploadFiscal,
     wrap(async (req, res) => {
-      const b = req.body,
-        bytes = req.files?.arquivo?.[0]?.buffer;
-      const pfx = req.files?.certificado?.[0]?.buffer;
+      const b = req.body, bytes = req.files?.arquivo?.[0]?.buffer;
+      const externa = b.externa === "1", pdf = req.files?.pdf?.[0]?.buffer;
+      const enviado = req.files?.certificado?.[0]?.buffer;
+      const consulta = ["NF-e","Retorno"].includes(b.tipo);
+      const pfx = enviado || (externa && consulta ? Buffer.from(process.env.SEFAZ_PFX_BASE64 || "", "base64") : null);
       try {
-        if (!bytes?.length || !["Remessa", "NF-e", "NFS-e"].includes(b.tipo))
-          falhar(422, "Escolha o arquivo e o tipo de nota.");
+        if (!bytes?.length || !["Remessa","NF-e","NFS-e",...(externa ? ["Retorno"] : [])].includes(b.tipo))
+          falhar(422,"Escolha o arquivo e o tipo de nota.");
+        if (externa && (b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-" || bytes.subarray(0,5).toString() === "%PDF-"))
+          falhar(422,"Selecione o XML e o PDF da mesma nota e confirme a emissão externa.");
         chave(b.chave);
         await obter(q, req.params.id);
         const cnpj = await emitenteProducao();
-        const nota =
-          b.tipo === "Remessa"
-            ? lerNfeProtocolada(bytes)
-            : b.tipo === "NF-e"
-              ? await validarNfeAnexada(bytes, pfx, b.senha)
-              : conferirServico(bytes, b);
-        res.json(
-          await transaction((db) =>
-            alterar(db, req.params.id, b, req.usuario, "anexar-nota", (os) =>
-              b.tipo === "Remessa"
-                ? importarRemessa(db, os, nota, bytes, cnpj)
-                : anexarFaturamento(db, os, b, nota, bytes, req.usuario, cnpj),
-            ),
-          ),
-        );
+        const nota = b.tipo === "Remessa" ? lerNfeProtocolada(bytes) : consulta
+          ? await validarNfeAnexada(bytes,pfx,enviado ? b.senha : process.env.SEFAZ_PFX_PASSWORD)
+          : conferirServico(bytes,b);
+        if (externa) await q("CREATE TABLE IF NOT EXISTS of_nota_externa (doc BIGINT UNSIGNED PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, xml MEDIUMBLOB NOT NULL, pdf MEDIUMBLOB NOT NULL, autor BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB");
+        res.json(await transaction(db => alterar(db,req.params.id,b,req.usuario,"anexar-nota",async os => {
+          const doc = b.tipo === "Remessa" ? await importarRemessa(db,os,nota,bytes,cnpj) :
+            b.tipo === "Retorno" ? await anexarRetorno(db,os,nota,bytes) :
+            await anexarFaturamento(db,os,b,nota,bytes,req.usuario,cnpj);
+          if (externa) {
+            const [ja] = await db("SELECT SHA2(xml,256) x, SHA2(pdf,256) p FROM of_nota_externa WHERE doc=? FOR UPDATE",[doc.id]);
+            if (ja && (ja.x !== hash(bytes) || ja.p !== hash(pdf))) falhar(409,"Esta nota já possui outro conjunto de anexos.");
+            if (!ja) await db("INSERT INTO of_nota_externa(doc,os,xml,pdf,autor) VALUES(?,?,?,?,?)",[doc.id,os.id,bytes,pdf,req.usuario.id]);
+            await db("UPDATE of_documento SET dados=JSON_SET(dados,'$.externa',1) WHERE os=? AND id=?",[os.id,doc.id]);
+          }
+          return doc;
+        })));
       } finally {
         pfx?.fill(0);
         delete b.senha;
@@ -890,6 +898,14 @@ export function rotasOficina(dir) {
       res.json({ doc });
     }),
   );
+  r.get("/ordens/:id/notas/:doc/externa/:formato", exigir("emissao-notas"), wrap(async(req,res)=>{
+    const formato=req.params.formato;
+    if (!["pdf","xml"].includes(formato)) falhar(404,"Formato inválido.");
+    const [f]=await q("SELECT a."+formato+" AS arquivo FROM of_nota_externa a JOIN of_os o ON o.id=a.os WHERE a.os=? AND a.doc=? AND o.excluida_em IS NULL",[natural(req.params.id),natural(req.params.doc)]);
+    if (!f) falhar(404,"Arquivo não encontrado.");
+    res.attachment("nota-"+req.params.doc+"."+formato);
+    readFile(res,{...f,mime:formato==="pdf"?"application/pdf":"application/xml"});
+  }));
   r.get(
     ["/ordens/:id/remessas/:doc/arquivo", "/ordens/:id/notas/:doc/arquivo"],
     exigir("emissao-notas"),

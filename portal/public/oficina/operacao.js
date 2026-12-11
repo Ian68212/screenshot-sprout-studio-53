@@ -349,6 +349,14 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       remessas.append(
         btn("Importar XML da remessa recebida", () => anexarNota(o, reabrir, true), true),
       );
+    if (g.emitir) {
+      for (const [grupo,tipo] of [[remessas,"Remessa"],[retornos,"Retorno"],[servicos,"NFS-e"],[produtos,"NF-e"]]) {
+        const externo = btn("Nota emitida fora da Rodrinox Pro · Anexar XML e PDF",
+          () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true);
+        externo.style.backgroundColor="#177245";
+        grupo.append(externo);
+      }
+    }
     faturamentoDaColeta(servicos, produtos, o, g, reabrir);
     for (const d of o.documentos) {
       const grupo =
@@ -379,6 +387,11 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
                 : ""),
         ),
       );
+      if (d.dados.externa && g["emissao-notas"]) {
+        const url=raiz+"/ordens/"+o.id+"/notas/"+d.id+"/externa/";
+        grupo.append(el("p","Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
+        continue;
+      }
       if (d.tipo === "Remessa" && g["emissao-notas"]) {
         const path = "/ordens/" + o.id + "/remessas/" + d.id + "/arquivo";
         if (d.arquivo) grupo.append(link("Baixar arquivo da remessa " + d.id, raiz + path));

@@ -754,13 +754,13 @@ async function exibir() {
   const etapas = el("div", null, "steps"),
     atual = fases.indexOf(o.fase),
     podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
-  const corFiscal = o.situacaoFiscal?.emitidas ? "done" : o.situacaoFiscal?.remessas ? "fiscal-parcial" : "fiscal-aberto";
+  const corFiscal = (o.situacaoFiscal?.externas || o.situacaoFiscal?.emitidas) ? "done" : o.situacaoFiscal?.remessas ? "fiscal-parcial" : "fiscal-aberto";
   fases.forEach((f, i) => {
     if (f === "Entregue") {
       const nota = botao((i + 1) + ". Nota fiscal e financeiro", () => mudar("financeiro"), corFiscal);
       nota.setAttribute("aria-label", nota.textContent);
       nota.setAttribute("aria-pressed", String(guia === "financeiro"));
-      nota.title = o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
+      nota.title = o.situacaoFiscal?.externas ? "Nota autorizada fora da Rodrinox Pro" : o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
       etapas.append(nota);
     }
     const b = botao(

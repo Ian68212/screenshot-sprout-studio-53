@@ -91,6 +91,7 @@ export function lerNfeProtocolada(bytes) {
   return {
     chave,
     assinada,
+    referencias: filhos(ide,"NFref").map(ref=>valor(ref,"refNFe")),
     emitente,
     pessoa: valor(emit, "xNome"),
     destinatario: valor(dest, "CNPJ") || valor(dest, "CPF"),
@@ -130,6 +131,8 @@ export function conferirServico(bytes, b) {
     } catch {
       falhar(422, "Envie o XML ou PDF da NFS-e.");
     }
+    if (b.externa === "1" && Array.from(xml.getElementsByTagNameNS("*","tpAmb")).some(n => n.textContent.trim() !== "1"))
+      falhar(422, "Selecione uma NFS-e emitida em produção.");
     if (
       !["NFSe", "Nfse", "CompNfse", "ConsultarNfseResposta"].includes(xml.documentElement.localName)
     )
@@ -256,4 +259,29 @@ export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
   );
   await autorizarDocumento(db, os, r, dados, chave, tipo === "NF-e" ? nota.protocolo : nota.codigo);
   return { id: doc.id, estado: "Autorizado", conferencia: dados.conferencia };
+}
+
+export async function anexarRetorno(db, os, nota, bytes) {
+  const [existente] = await db("SELECT id,os,tipo,estado FROM of_documento WHERE chave_oficial=? FOR UPDATE", [nota.chave]);
+  if (existente) {
+    if (existente.os === os.id && existente.tipo === "Retorno" && existente.estado === "Autorizado") return existente;
+    falhar(409, "Esta chave já está vinculada a outro documento.");
+  }
+  if (nota.referencias.length !== 1) falhar(422, "O retorno deve referenciar uma única remessa desta OS.");
+  const [origem] = await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Remessa' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=? FOR UPDATE", [os.id, nota.referencias[0]]);
+  if (!origem || nota.destinatario !== nota.referencias[0].slice(6,20))
+    falhar(422, "Confira a remessa de origem e o destinatário do retorno.");
+  const rascunhos = await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado='Rascunho' AND chave_oficial IS NULL AND JSON_EXTRACT(dados,'$.origem')=? FOR UPDATE",[os.id,origem.id]);
+  const iguais = rascunhos.filter(row => {
+    const itens=JSON.parse(row.dados).itens;
+    return itens.length===nota.itens.length && itens.every(item=>nota.itens.some(n=>n.codigo===item.codigo && n.qtd===item.qtd));
+  });
+  if (iguais.length>1) falhar(409,"Há mais de um retorno em rascunho com os mesmos itens. Confira a remessa.");
+  const doc = iguais[0] || await documento(db, os, { tipo:"Retorno", origem:origem.id, numero:nota.numero, data:nota.data, pessoa:JSON.parse(origem.dados).pessoa,
+    itens:nota.itens.map(i=>({codigo:i.codigo,quantidade:(i.qtd/10000).toFixed(4)})) });
+  const [r] = await db("SELECT * FROM of_documento WHERE id=?", [doc.id]);
+  const dados = {...JSON.parse(r.dados), numero:nota.numero, data:nota.data, conferencia:"SEFAZ-SP"};
+  await arquivoDaNota(db,os.id,doc.id,"xml",bytes);
+  await autorizarDocumento(db,os,r,dados,nota.chave,nota.protocolo);
+  return doc;
 }
