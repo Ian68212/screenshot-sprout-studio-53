@@ -185,24 +185,23 @@ function referenciaFolha(folha){
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
     const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
-    const atualizarPendenciasSst=async()=>{
-      const botao=root.querySelector('[data-rh-view="seguranca"]:not(.rh-quick)');
-      if(!botao)return;
-      try{
-        const resp=await fetch("/colaborador/api/meu-sst/pendencias",{cache:"no-store",credentials:"same-origin"});
-        if(!resp.ok)return;
-        const {total}=await resp.json();
-        botao.textContent=total?"Segurança do Trabalho ("+total+")":"Segurança do Trabalho";
-      }catch{}
-    };
-    root.addEventListener("epi-pendencias",()=>{atualizarPendenciasSst();verificarAvisos();});
-    function atualizarSinoFolhas(){
-      for(const btn of root.querySelectorAll('[data-rh-view="folhasAssinar"]')){
-        let badge=btn.querySelector("[data-folhas-pendentes]");
-        if(!badge){badge=document.createElement("span");badge.dataset.folhasPendentes="";badge.style.cssText="display:inline-flex;align-items:center;gap:4px;background:#b42335;color:white;border-radius:12px;padding:3px 7px;font-size:12px;font-weight:700;line-height:1.2;width:max-content;max-width:100%;";badge.innerHTML=icon("sino")+"<span></span>";badge.querySelector("svg").style.cssText="width:14px;height:14px;flex:none";if(btn.classList.contains("rh-quick"))btn.querySelector("strong").after(badge);else btn.append(badge);}
-        badge.style.display=counts.folhas?"inline-flex":"none";badge.lastElementChild.textContent=contagem(counts.folhas);btn.setAttribute("aria-label", "Assinatura de folha de ponto"+(counts.folhas?", "+counts.folhas+" pendente(s)":""));
+    function atualizarBadgeAssinaturas(chave,nome,total){
+      total=Number(total)||0;
+      for(const btn of root.querySelectorAll('[data-rh-view="'+chave+'"]')){
+        let badge=btn.querySelector("[data-assinaturas-pendentes]");
+        if(!badge){
+          badge=document.createElement("span");badge.dataset.assinaturasPendentes="";
+          badge.style.cssText="display:inline-flex;align-items:center;gap:4px;background:#b42335;color:white;border-radius:12px;padding:3px 7px;font-size:12px;font-weight:700;line-height:1.2;width:max-content;max-width:100%;";
+          badge.innerHTML=icon("sino")+"<span></span>";badge.querySelector("svg").style.cssText="width:14px;height:14px;flex:none";
+          if(btn.classList.contains("rh-quick"))btn.querySelector("strong").after(badge);else btn.append(badge);
+        }
+        badge.style.display=total?"inline-flex":"none";badge.lastElementChild.textContent=contagem(total);
+        btn.setAttribute("aria-label",nome+(total?", "+total+" pendente(s)":""));
       }
     }
+    function atualizarPendenciasSst(){atualizarBadgeAssinaturas("seguranca","Segurança do Trabalho",counts.seguranca);}
+    function atualizarSinoFolhas(){atualizarBadgeAssinaturas("folhasAssinar","Assinatura de folha de ponto",counts.folhas);}
+    root.addEventListener("epi-pendencias",()=>{verificarAvisos();});
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
