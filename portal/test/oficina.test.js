@@ -1,5 +1,6 @@
 import { ETR, ETPM } from "../public/oficina/evidencias.js";
 import express from "express";
+import { rotasPublicas } from "../src/oficina/rotas.js";
 import sharp from "sharp";
 import { rotasEntrega } from "../src/oficina/entregas.js";
 import {
@@ -1245,7 +1246,26 @@ test(
           linha.documento.split("/").at(-1),
         );
         assert.equal(laudo.dados.unidade, unidade.unidade);
-        assert.deepEqual((await relatorioParaImpressao(q, laudo, true)).fotos, []);
+        const externas = (await relatorioParaImpressao(q, laudo, true)).fotos;
+        assert.deepEqual(externas.map(f => f.categoria), [ETR,ETR,ETR,ETR,ETPM,ETPM]);
+        const appRede = express();
+        appRede.use("/colaborador/api/acompanhamento-os", rotasPublicas(new URL("../public/", import.meta.url).pathname));
+        const servidorRede = await new Promise(resolve => {
+          const srv = appRede.listen(0,"127.0.0.1",()=>resolve(srv));
+        });
+        try {
+          const url = "http://127.0.0.1:" + servidorRede.address().port + linha.documento;
+          const resposta = await fetch(url);
+          assert.equal(resposta.status,200);
+          const pdf = await PDFDocument.load(await resposta.arrayBuffer());
+          assert.equal(pdf.getPageCount(),1);
+          for (const f of externas) {
+            const foto = await fetch(url+"?foto="+f.id);
+            assert.equal(foto.status,200);
+            assert.match(foto.headers.get("content-type"),/^image\//);
+          }
+          assert.equal((await fetch(url+"?foto=9999999")).status,404);
+        } finally { await new Promise(resolve => servidorRede.close(resolve)); }
         const notaDestino = await mut(redeOS, "doc", documento, {
           ...info,
           tipo: "NF-e",

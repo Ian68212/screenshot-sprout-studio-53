@@ -123,7 +123,7 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     return { ...dados, os: os.id, url: urlPublicada(os.id, p.token) };
   }
   const fotos = paraRede
-    ? []
+    ? await evidenciasDoCliente(db, os.id, os.entrada)
     : await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [os.id]);
   return {
     os: os.id,
