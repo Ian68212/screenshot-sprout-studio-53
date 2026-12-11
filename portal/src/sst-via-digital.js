@@ -3,6 +3,11 @@ import {gerarPdfInstitucional} from "./sst-layout-institucional.mjs";
 import {createHash} from "node:crypto";
 
 export const formato = "sst-modelo-v1";
+export const identityLabels={nome:"Colaborador",cpf:"CPF",matricula:"Matrícula",funcao:"Função",setor:"Setor",admissao:"Data de admissão",rg:"RG"};
+export const identityDefault=["nome","cpf","matricula"];
+export function validIdentity(v){return Array.isArray(v)&&v.length<=7&&new Set(v).size===v.length&&v.every(k=>typeof k==="string"&&Object.hasOwn(identityLabels,k));}
+export async function readIdentity(run){const [r]=await run("SELECT config_json,revisao FROM sst_config_documentos_digitais WHERE chave='identificacao'");const campos=r?(typeof r.config_json==="string"?JSON.parse(r.config_json):r.config_json):identityDefault;if(!validIdentity(campos))throw Error("Identificação inválida");return {campos,revisao:Number(r?.revisao||0)};}
+export function identityFields(keys,data){return keys.map(k=>({rotulo:identityLabels[k],valor:String(data[k]??"")}));}
 export function modelo(corpo) {
   try {
     const value = JSON.parse(corpo);
@@ -15,22 +20,23 @@ export function validarModelo(m) {
       ["esquerda","centro","direita"].includes(b.alinhar) && typeof b.texto === "string" &&
       b.texto.trim() && !Array.from(b.texto.matchAll(/\{\{([^{}]*)\}\}/g)).some(x =>
         !["nome","cpf","matricula","funcao","setor"].includes(x[1]))) &&
-    typeof m.instrutor === "boolean";
+    typeof m.instrutor === "boolean" && (m.identificacao==null||validIdentity(m.identificacao));
 }
 export const hash = s => createHash("sha256").update(s).digest("hex");
-export function personalizar(doc, m, p, instrutor) {
+export function personalizar(doc, m, p, instrutor, keys=m.identificacao??identityDefault) {
   const cpf=String(p.cpf||"").replace(/\D/g,"");
-  if(cpf.length!==11) throw Error("Complete o CPF no prontuário de "+p.nome+".");
+  if((keys.includes("cpf")||m.blocos.some(b=>b.texto.includes("{{cpf}}")))&&cpf.length!==11) throw Error("Complete o CPF no prontuário de "+p.nome+".");
   const dados={...p,cpf:cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,"$1.$2.$3-$4")};
-  const blocos=m.blocos.map(b=>({...b,texto:b.texto.replace(/\{\{(\w+)\}\}/g,(_,k)=>{
+  for(const k of keys)if(!String(dados[k]??"").trim())throw Error("Complete "+identityLabels[k]+" no cadastro de "+p.nome+".");
+   const blocos=m.blocos.map(b=>({...b,texto:b.texto.replace(/\{\{(\w+)\}\}/g,(_,k)=>{
     if(!String(dados[k]??"").trim())throw Error("Complete "+k+" no cadastro de "+p.nome+".");
     return dados[k];
   })}));
-  return {layout:"sst-institucional-v1",titulo:doc.titulo,nome:p.nome,cpf:dados.cpf,blocos,instrutor};
+  return {layout:"sst-institucional-v2",titulo:doc.titulo,nome:p.nome,cpf:dados.cpf,blocos,instrutor,identificacao:identityFields(keys,dados)};
 }
 const horario=s=>new Date(s).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília)";
 export async function gerarPdf(via, prova, codigo) {
-  if (via.layout === "sst-institucional-v1") return gerarPdfInstitucional(via, prova, codigo);
+  if (["sst-institucional-v1","sst-institucional-v2"].includes(via.layout)) return gerarPdfInstitucional(via, prova, codigo);
   const pdf=await PDFDocument.create();
   pdf.setTitle(via.titulo);
   const regular=await pdf.embedFont(StandardFonts.Helvetica), bold=await pdf.embedFont(StandardFonts.HelveticaBold);

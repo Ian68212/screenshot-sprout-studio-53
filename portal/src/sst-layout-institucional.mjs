@@ -93,11 +93,13 @@ export async function gerarPdfInstitucional(via, prova, codigo) {
   page.drawRectangle({x:margin+43,y:y-42,width:2,height:42,color:orange});
   write(via.titulo,{font:bold,size:21,left:margin+57,max:available-57});
   y=Math.min(y,titleTop-42)-12;
-  const identity='Colaborador: '+via.nome+'   |   CPF: '+via.cpf;
+  const identity=via.layout==='sst-institucional-v2'?via.identificacao.map(x=>x.rotulo+': '+x.valor).join('   |   '):'Colaborador: '+via.nome+'   |   CPF: '+via.cpf;
+  if(identity){
   const identityHeight=lines(identity,bold,10,available-16).length*15+12;
   space(identityHeight);
   page.drawRectangle({x:margin,y:y-identityHeight,width:available,height:identityHeight,color:pale});
   y-=6; write(identity,{font:bold,size:10,left:margin+8,max:available-16}); y-=18;
+  }
   for (const block of via.blocos) {
     if (block.estilo==='titulo') heading(block.texto,block.alinhar);
     else {
