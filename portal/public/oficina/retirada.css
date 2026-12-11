@@ -81,3 +81,17 @@ canvas{display:block;width:100%;height:132px;touch-action:none;cursor:crosshair}
   .canvasbox canvas { height: clamp(88px, 13vh, 132px); }
   #machines { max-height: max(108px, 20dvh); overflow-y: auto; }
 }
+
+@media (min-width: 1050px) and (max-height: 780px) {
+  #machines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  #machines .machine { margin: 0; }
+  .machine:only-child { grid-column: 1 / -1; }
+  .machine .available { font-size: 10px; padding: 4px; }
+  .hero { min-height: 48px; padding-block: 6px; }
+  .field label .ico { font-size: 15px; }
+  .field input { height: 34px; }
+  .ident, .body { padding-block: 6px; }
+  .termtext { padding-block: 5px; }
+  .inforow { margin-bottom: 6px; }
+  .ready, .tips, .infobody { padding-block: 9px; }
+}

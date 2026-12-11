@@ -29,7 +29,7 @@ export async function retirar(o, atualizar) {
   const view = host.attachShadow({mode:"open"});
   const folha = el("link");
   folha.rel = "stylesheet";
-  folha.href = new URL("./retirada.css?v=compacta-1", import.meta.url);
+  folha.href = new URL("./retirada.css?v=compacta-2", import.meta.url);
   view.append(folha);
   const surface = el("div", null, "surface");
   view.append(surface);
