@@ -36,21 +36,26 @@ export async function aplicarModelo(db,os) {
 export async function gravarProcesso(db,id,processo) {
   await db("INSERT INTO of_item_processo(item,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[id,JSON.stringify(processo)]);
 }
-export async function prepararProcesso(db,b) {
+export async function prepararProcesso(db,b,usuario) {
   const [row]=b.id ? await db("SELECT dados FROM of_item_processo WHERE item=?",[natural(b.id)]) : [];
   const novo=!b.id && b.passos;
   const passos=novo ? validarModelo([{nome:b.etapa,passos:b.passos}])[0].passos.map(nome=>({nome,feito:false})) : [];
   const processo=row ? JSON.parse(row.dados) : {passos,responsaveis:[]};
   if (b.feitos !== undefined) {
     if (!Array.isArray(b.feitos) || b.feitos.length!==processo.passos.length || b.feitos.some(v=>typeof v!=="boolean")) falhar(422,"Checklist inválido.");
-    processo.passos.forEach((p,i)=>p.feito=b.feitos[i]);
+    processo.passos.forEach((p,i) => {
+      if (p.feito === b.feitos[i]) return;
+      p.feito = b.feitos[i];
+      if (p.feito) p.autor = {id:usuario.id, nome:usuario.nome};
+      else delete p.autor;
+    });
   }
   if (["Concluído","Dispensado"].includes(b.situacao) && processo.passos.some(p=>!p.feito)) falhar(409,"Complete todos os passos antes de finalizar a etapa.");
   if (b.responsaveis !== undefined) {
     if (!Array.isArray(b.responsaveis) || b.responsaveis.length>100) falhar(422,"Selecione colaboradores válidos.");
     const ids=[...new Set(b.responsaveis.map(natural))];
     const atuais=new Map(processo.responsaveis.map(p=>[Number(p.id),p]));
-    const ativos=ids.length ? await db("SELECT id,nome FROM usuarios WHERE ativo=1 AND id IN ("+ids.map(()=>"?").join(",")+")",ids) : [];
+    const ativos=ids.length ? await db("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 AND id IN ("+ids.map(()=>"?").join(",")+")",ids) : [];
     for (const p of ativos) atuais.set(Number(p.id),p);
     if (ids.some(id=>!atuais.has(id))) falhar(422,"Um responsável está indisponível.");
     processo.responsaveis=ids.map(id=>atuais.get(id));

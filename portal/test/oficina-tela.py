@@ -211,7 +211,7 @@ with sync_playwright() as pw:
             elif endpoint == "/ordens/22/etapa":
                 d = route.request.post_data_json
                 if d["fase"] == "Concluída":
-                    assert d["resultado"] == "Testada" and d["condicao"] == "Pronta"
+                    assert d["resultado"] == "Aprovado" and d["condicao"] == "Reprovado"
                     assert "precoFinal" not in d
                 else:
                     assert d["fase"] == "Entregue"
@@ -463,8 +463,8 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Avançar etapa →",exact=True).click()
         expect(dialog.get_by_role("combobox",name="Etapa",exact=True)).to_have_value("Concluída")
         expect(dialog.get_by_label("Preço final a cobrar (R$)")).to_have_count(0)
-        dialog.get_by_label("Resultado do teste").fill("Testada")
-        dialog.get_by_label("Condição final").fill("Pronta")
+        dialog.get_by_label("Resultado do teste").select_option("Aprovado")
+        dialog.get_by_label("Condição final").select_option("Reprovado")
         dialog.get_by_role("button",name="Registrar andamento").click()
         expect(dialog).not_to_be_visible()
         expect(page.locator("#title")).to_contain_text("Concluída · aguardando coleta")

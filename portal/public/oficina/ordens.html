@@ -6,7 +6,7 @@
     <title>Ordem de Serviço · Rodrinox Pro</title>
     <link rel="stylesheet" href="ordens.css?v=coleta-fiscal-1" />
     <link rel="stylesheet" href="rede.css?v=catalogo-1" />
-    <script type="module" src="ordens.js?v=etr-desmontagem-1"></script>
+    <script type="module" src="ordens.js?v=equipe-2"></script>
     <link rel="stylesheet" href="busca-cliente.css?v=1" />
   <style>label.processo-opcao{display:flex;align-items:center;gap:.6rem;padding:.45rem 0}label.processo-opcao input{width:auto;flex:none}label.processo-opcao img{width:2rem;height:2rem;border-radius:50%;object-fit:cover}
     @media screen and (min-width:851px) and (max-height:710px) {
@@ -20,6 +20,17 @@
       #detail:has(.overview) #body {min-height:0;overflow-y:auto}
       #detail:has(.overview) > .actions {flex-shrink:0}
     }
+  
+    label.passo-feito {color:#166447;background:#eaf7f0;border-radius:6px}
+    label.passo-feito > span {text-decoration:line-through}
+    label.processo-opcao small {font-size:.76rem;color:#456452;margin-inline-start:auto}
+    .equipe-etapa {border:1px solid #cbdce7;border-radius:9px;padding:10px;margin:8px 0;background:#f8fbfd}
+    .equipe-etapa h3 {margin:0 0 6px}
+    .equipe-selecionada {display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+    .pessoa-chip {display:inline-flex;align-items:center;gap:6px;border-radius:16px;background:#e8f1f9;color:#173b59;padding:3px 9px 3px 4px}
+    .pessoa-chip i,.pessoa-chip img {width:26px;height:26px;border-radius:50%;object-fit:cover}
+    .pessoa-chip i {display:grid;place-items:center;background:#d1e2f2;font-size:.72rem;font-style:normal}
+    .equipe-lista {max-height:230px;overflow:auto;background:white;padding:5px 8px;margin-top:6px}
   </style>
   </head>
   <body>

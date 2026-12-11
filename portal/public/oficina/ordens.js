@@ -32,8 +32,8 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { configurarExecucao, escolherProcessos } from "./processos.js";
-import { execucao } from "./ordem-execucao.js?v=etr-desmontagem-1";
+import { configurarExecucao, escolherProcessos } from "./processos.js?v=equipe-2";
+import { execucao } from "./ordem-execucao.js?v=equipe-2";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
@@ -304,7 +304,7 @@ function ferramentas() {
   }
   if (g.configurar)
     ferramentas.append(btn("▤ Importar siglas", mapear), btn("⚙ Configurar etapas", configurar));
-  if (g.configurar) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem)));
+  if (g.configurarExecucao) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem, atualizar)));
   if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false))));
   ferramentas.append(
     btn("▥ Relatórios", () => {
@@ -674,8 +674,9 @@ function transicao(o) {
     );
   const campos = el("div");
   m.append(campos);
-  const resultado = campo(campos, "Resultado do teste", "text", o.dados.resultado),
-    condicao = campo(campos, "Condição final", "text", o.dados.condicao);
+  const opcoes = [["","Selecione"], "Aprovado", "Reprovado"];
+  const resultado = sel(campos, "Resultado do teste", opcoes, o.dados.resultado),
+    condicao = sel(campos, "Condição final", opcoes, o.dados.condicao);
   const alternar = () => {
     campos.hidden = f.value !== "Concluída";
   };
@@ -685,6 +686,7 @@ function transicao(o) {
     btn(
       "Registrar andamento",
       async () => {
+        if (f.value === "Concluída" && (!resultado.value || !condicao.value)) throw Error("Selecione o resultado do teste e a condição final.");
         await acao(o.id, "etapa", {
           fase: f.value,
           espera: esp.value,

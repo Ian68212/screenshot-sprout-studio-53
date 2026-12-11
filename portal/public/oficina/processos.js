@@ -2,9 +2,28 @@ import { api, el, btn, campo, sel, modal, fecha, acao } from "./ui.js";
 
 export const linhas = texto => texto.split("\n").map(s => s.trim()).filter(Boolean);
 
-export async function configurarExecucao(os) {
+export async function configurarExecucao(os, atualizar) {
   const modelo = await api("/processos/modelo");
   const painel = modal("Configurar etapas de execução");
+  if (os && !["Concluída","Entregue"].includes(os.fase)) {
+    painel.append(btn("Editar etapas desta OS", () => {
+      const m = modal("Etapas da OS RX-" + String(os.id).padStart(6,"0"));
+      const abertas = os.itens.filter(i => !["Concluído","Dispensado"].includes(i.situacao));
+      const etapa = sel(m,"Etapa", [["","Criar nova etapa"],...abertas.map(i => [i.id,i.etapa])]);
+      const nome = campo(m,"Nome da nova etapa"), passos = campo(m,"Checklist (um passo por linha)","area");
+      etapa.onchange = () => {
+        nome.parentElement.hidden = !!etapa.value;
+        const item = abertas.find(i => String(i.id)===etapa.value);
+        passos.value = (item?.processo?.passos || []).map(p => p.nome).join("\n");
+      };
+      m.append(btn("Salvar etapa",async () => {
+        const dados = {versao:os.versao,passos:linhas(passos.value)};
+        if (etapa.value) await acao(os.id,"configurar-checklist",{...dados,id:Number(etapa.value)});
+        else await acao(os.id,"item",{...dados,etapa:nome.value});
+        fecha(); await atualizar(os.id);
+      },true));
+    }));
+  }
   painel.append(el("p", "O roteiro salvo será aplicado às novas ordens de serviço."));
   const lista = el("div");
   painel.append(lista);
@@ -29,44 +48,49 @@ export async function configurarExecucao(os) {
 }
 
 export function equipe(painel, atuais, legado, editar) {
-  const resumo = el("p");
-  const selecionados = new Map(atuais.map(p => [Number(p.id), p]));
-  let mudou = false;
+  const caixa = el("section", null, "equipe-etapa"), resumo = el("div", null, "equipe-selecionada");
+  const selecionados = new Map(atuais.map(p => [Number(p.id),p]));
+  let mudou = false, pessoas;
+  function identidade(p) {
+    const chip = el("span", null, "pessoa-chip");
+    if (p.foto_url) {
+      const img = el("img"); img.src = p.foto_url; img.alt = ""; chip.append(img);
+    } else {
+      const partes = p.nome.trim().split(/\s+/);
+      chip.append(el("i", partes[0][0] + (partes.length > 1 ? partes.at(-1)[0] : "")));
+    }
+    chip.append(el("span",p.nome));
+    return chip;
+  }
   function mostrar() {
-    resumo.textContent = "Responsáveis · " + ([...selecionados.values()].map(p => p.nome).join(", ") || (!mudou && legado) || "Nenhum selecionado");
+    resumo.replaceChildren(...Array.from(selecionados.values(),identidade));
+    if (!selecionados.size) resumo.textContent = (!mudou && legado) || "Nenhum selecionado";
   }
-  mostrar();
-  painel.append(resumo);
+  caixa.append(el("h3","Responsáveis"),resumo); painel.append(caixa); mostrar();
   if (editar) {
-    const lista = el("div");
-    painel.append(btn("Selecionar responsáveis", async () => {
-      if (lista.childElementCount) { lista.hidden = !lista.hidden; return; }
-      const pessoas = await api("/processos/equipe");
-      const opcoes = new Map([...selecionados]);
-      pessoas.forEach(p => opcoes.set(Number(p.id), p));
-      for (const [id, pessoa] of opcoes) {
-        const label = el("label", null, "processo-opcao");
-        const check = el("input");
-        check.type = "checkbox";
-        check.checked = selecionados.has(id);
-        if (pessoa.foto_url) {
-          const foto = el("img");
-          foto.alt = ""; foto.src = pessoa.foto_url; foto.loading = "lazy";
-          label.append(foto);
+    const lista = el("div",null,"equipe-lista");
+    lista.hidden = true;
+    const alternar = btn("Selecionar responsáveis", async () => {
+      if (lista.hidden) {
+        pessoas ??= await api("/processos/equipe");
+        lista.replaceChildren();
+        for (const [id,p] of new Map([...selecionados,...pessoas.map(p=>[Number(p.id),p])])) {
+          const l = el("label",null,"processo-opcao"), c = el("input");
+          c.type = "checkbox"; c.checked = selecionados.has(id);
+          l.append(c,identidade(p)); lista.append(l);
+          c.onchange = () => {
+            mudou = true;
+            if (c.checked) selecionados.set(id,p); else selecionados.delete(id);
+            mostrar(); lista.hidden = true;
+            alternar.setAttribute("aria-expanded","false"); alternar.focus();
+          };
         }
-        label.prepend(check);
-        label.append(el("span", pessoa.nome));
-        check.onchange = () => {
-          mudou = true;
-          if (check.checked) selecionados.set(id,pessoa);
-          else selecionados.delete(id);
-          mostrar();
-        };
-        lista.append(label);
       }
-    }), lista);
+      lista.hidden = !lista.hidden; alternar.setAttribute("aria-expanded",String(!lista.hidden));
+    });
+    alternar.setAttribute("aria-expanded","false"); caixa.append(alternar,lista);
   }
-  return () => mudou ? {responsaveis: [...selecionados.keys()]} : {};
+  return () => mudou ? {responsaveis:[...selecionados.keys()]} : {};
 }
 
 export async function escolherProcessos(abrir, atualizar) {

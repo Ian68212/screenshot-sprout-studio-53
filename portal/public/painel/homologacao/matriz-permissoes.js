@@ -87,6 +87,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     aprovar: "Aprovar orçamento",
     publicar: "Publicar relatório para o cliente",
     configurar: "Configurar etapas da OS",
+    configurarexecucao: "Configurar e criar etapas de execução",
     excluir: "Excluir ordem de serviço"
   };
   function nomeAcao(module, action) {

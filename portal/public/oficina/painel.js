@@ -254,8 +254,9 @@ async function abrir(id) {
         [["", "Em andamento"], "Aguardando peça", "Aguardando aprovação"],
         o.espera,
       );
-    const result = campo(t, "Resultado do teste (na conclusão)"),
-      cond = campo(t, "Condição final");
+    const opcoes = [["","Selecione"], "Aprovado", "Reprovado"];
+    const result = sel(t, "Resultado do teste (na conclusão)", opcoes, o.dados.resultado),
+      cond = sel(t, "Condição final", opcoes, o.dados.condicao);
     t.append(
       btn(
         "Registrar andamento",

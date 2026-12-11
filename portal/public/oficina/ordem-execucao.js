@@ -1,6 +1,6 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
-import { equipe, linhas } from "./processos.js";
+import { equipe } from "./processos.js?v=equipe-2";
 let cronometro;
 export function execucao(p, o, g, usuario, atualizar) {
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
@@ -28,39 +28,6 @@ export function execucao(p, o, g, usuario, atualizar) {
     local.searchParams.set("item", id);
     history.replaceState(null, "", local);
   }
-  if (anda)
-    esq.append(
-      btn(
-        "＋ Nova etapa",
-        () => {
-          const m = modal("Nova etapa"),
-            t = campo(m, "Nome da etapa"),
-            d = campo(m, "Descrição da atividade (opcional)", "area"),
-            passos = campo(m, "Checklist obrigatório (um passo por linha)", "area"),
-            responsaveis = equipe(m, [], usuario, true);
-          m.append(
-            btn(
-              "Criar etapa",
-              async () => {
-                const x = await acao(o.id, "item", {
-                  etapa: t.value,
-                  descricao: d.value || t.value,
-                  executor: usuario,
-                  passos: linhas(passos.value),
-                  ...responsaveis(),
-                  versao: o.versao,
-                });
-                fecha();
-                focar(x.id);
-                await atualizar();
-              },
-              true,
-            ),
-          );
-        },
-        true,
-      ),
-    );
   esq.append(el("h3", "Etapas de execução (" + lista.length + ")"));
   if (!lista.length) {
     dir.append(el("p", "Nenhuma etapa de execução registrada."));
@@ -80,21 +47,19 @@ export function execucao(p, o, g, usuario, atualizar) {
     const obs = campo(dir, "Observações", "area", i.obs);
     const processo = i.processo || {passos: [], responsaveis: []};
     const responsaveis = equipe(dir, processo.responsaveis, i.executor, anda);
-    if (g.configurar && !["Concluído","Dispensado"].includes(i.situacao) && !["Concluída","Entregue"].includes(o.fase))
-      dir.append(btn("Configurar checklist desta etapa", () => {
-        const m = modal("Checklist · " + i.etapa);
-        const editor = campo(m,"Um passo obrigatório por linha","area",processo.passos.map(p => p.nome).join("\n"));
-        m.append(btn("Salvar checklist",async () => {
-          await acao(o.id,"configurar-checklist",{id:i.id,versao:o.versao,passos:linhas(editor.value)});
-          fecha(); focar(i.id); await atualizar();
-        },true));
-      }));
     const checks = [];
     if (processo.passos.length) dir.append(el("h3","Checklist da etapa"));
     for (const passo of processo.passos) {
       const linha = el("label", null, "processo-opcao"), check = el("input");
       check.type = "checkbox"; check.checked = passo.feito; check.disabled = !anda;
-      linha.append(check, el("span", passo.nome)); dir.append(linha); checks.push(check);
+      const texto = el("span", passo.nome), autor = el("small");
+      function exibirMarca() {
+        linha.classList.toggle("passo-feito",check.checked);
+        autor.textContent = check.checked ? (passo.feito ? passo.autor?.nome || "Autoria não registrada" : usuario + " · salvar alterações") : "";
+      }
+      check.addEventListener("change",exibirMarca);
+      exibirMarca();
+      linha.append(check, texto, autor); dir.append(linha); checks.push(check);
     }
     for (const f of [descricao, obs]) f.readOnly = !anda;
     const tempo = el("p", "Tempo de execução: "),

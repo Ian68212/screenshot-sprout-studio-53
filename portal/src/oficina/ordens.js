@@ -516,10 +516,10 @@ async function validarFotosDesmontagem(db, os) {
   const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item=? AND categoria=?", [os.id, os.entrada.desmontagemId, ETR]);
   if (Number(r.n) < 2) falhar(422, "Salve as duas fotos da desmontagem antes de finalizar a etapa.");
 }
-export async function item(db, os, b) {
+export async function item(db, os, b, usuario) {
   if (["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "A execução desta ordem já foi encerrada.");
-  const processo = await prepararProcesso(db,b);
+  const processo = await prepararProcesso(db,b,usuario);
   const etapa = texto(b.etapa, 90),
     descricao = texto(b.descricao, 350) || etapa,
     executor = texto(b.executor, 180),
