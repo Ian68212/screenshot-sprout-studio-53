@@ -1,5 +1,6 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
 import { galeria } from "./fotos.js?v=previsao-lote-1";
+import { equipe, linhas } from "./processos.js";
 let cronometro;
 export function execucao(p, o, g, usuario, atualizar) {
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
@@ -35,7 +36,8 @@ export function execucao(p, o, g, usuario, atualizar) {
           const m = modal("Nova etapa"),
             t = campo(m, "Nome da etapa"),
             d = campo(m, "Descrição da atividade (opcional)", "area"),
-            r = campo(m, "Responsável", "text", usuario);
+            passos = campo(m, "Checklist obrigatório (um passo por linha)", "area"),
+            responsaveis = equipe(m, [], usuario, true);
           m.append(
             btn(
               "Criar etapa",
@@ -43,7 +45,9 @@ export function execucao(p, o, g, usuario, atualizar) {
                 const x = await acao(o.id, "item", {
                   etapa: t.value,
                   descricao: d.value || t.value,
-                  executor: r.value,
+                  executor: usuario,
+                  passos: linhas(passos.value),
+                  ...responsaveis(),
                   versao: o.versao,
                 });
                 fecha();
@@ -73,9 +77,26 @@ export function execucao(p, o, g, usuario, atualizar) {
     const fotos = el("div");
     dir.append(fotos);
     galeria(fotos, o, anda, { etapa: i.id });
-    const obs = campo(dir, "Observações", "area", i.obs),
-      responsavel = campo(dir, "Responsável", "text", i.executor);
-    for (const f of [descricao, obs, responsavel]) f.readOnly = !anda;
+    const obs = campo(dir, "Observações", "area", i.obs);
+    const processo = i.processo || {passos: [], responsaveis: []};
+    const responsaveis = equipe(dir, processo.responsaveis, i.executor, anda);
+    if (g.configurar && !["Concluído","Dispensado"].includes(i.situacao) && !["Concluída","Entregue"].includes(o.fase))
+      dir.append(btn("Configurar checklist desta etapa", () => {
+        const m = modal("Checklist · " + i.etapa);
+        const editor = campo(m,"Um passo obrigatório por linha","area",processo.passos.map(p => p.nome).join("\n"));
+        m.append(btn("Salvar checklist",async () => {
+          await acao(o.id,"configurar-checklist",{id:i.id,versao:o.versao,passos:linhas(editor.value)});
+          fecha(); focar(i.id); await atualizar();
+        },true));
+      }));
+    const checks = [];
+    if (processo.passos.length) dir.append(el("h3","Checklist da etapa"));
+    for (const passo of processo.passos) {
+      const linha = el("label", null, "processo-opcao"), check = el("input");
+      check.type = "checkbox"; check.checked = passo.feito; check.disabled = !anda;
+      linha.append(check, el("span", passo.nome)); dir.append(linha); checks.push(check);
+    }
+    for (const f of [descricao, obs]) f.readOnly = !anda;
     const tempo = el("p", "Tempo de execução: "),
       relogio = el("b");
     tempo.append(relogio);
@@ -101,7 +122,9 @@ export function execucao(p, o, g, usuario, atualizar) {
         etapa: i.etapa,
         descricao: descricao.value,
         obs: obs.value,
-        executor: responsavel.value || usuario,
+        executor: i.executor || usuario,
+        ...responsaveis(),
+        feitos: checks.map(check => check.checked),
         situacao: estado,
         versao: o.versao,
       });
@@ -115,6 +138,9 @@ export function execucao(p, o, g, usuario, atualizar) {
     if (i.situacao !== "Concluído") {
       const fim = btn("✓ Concluir etapa", () => salvar("Concluído"));
       fim.className = "green";
+      const validar = () => { fim.disabled = checks.some(c => !c.checked); };
+      checks.forEach(c => c.addEventListener("change", validar));
+      validar();
       a.append(fim);
     }
     a.append(btn("Salvar alterações", () => salvar(i.situacao)));

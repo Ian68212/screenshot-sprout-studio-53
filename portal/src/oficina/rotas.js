@@ -1,3 +1,4 @@
+import { modeloExecucao, salvarModelo, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { operarServicoGiss } from "./servico-giss.js";
@@ -620,7 +621,7 @@ export function rotasOficina(dir) {
         : [],
       oficina || of["estoque-local"] || of.almoxarifado
         ? run(
-            "SELECT i.*,IF(t.item IS NULL,COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,i.inicio,COALESCE(i.fim,IF(i.situacao='Em execução',NOW(),i.inicio)))),0),t.segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,t.retomado,NOW())),0)) AS segundos FROM of_item i LEFT JOIN of_tempo_item t ON t.item=i.id WHERE i.os=? ORDER BY i.id",
+            "SELECT i.*,p.dados AS processo,IF(t.item IS NULL,COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,i.inicio,COALESCE(i.fim,IF(i.situacao='Em execução',NOW(),i.inicio)))),0),t.segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,t.retomado,NOW())),0)) AS segundos FROM of_item i LEFT JOIN of_item_processo p ON p.item=i.id LEFT JOIN of_tempo_item t ON t.item=i.id WHERE i.os=? ORDER BY i.id",
           )
         : [],
       oficina || financeiro ? run("SELECT * FROM of_orcamento WHERE os=? ORDER BY id DESC") : [],
@@ -671,7 +672,7 @@ export function rotasOficina(dir) {
         : [],
       publicacao: pub ? { ...JSON.parse(pub.dados), url: urlPublicada(os.id, pub.token) } : null,
       fotos,
-      itens,
+      itens: itens.map(i=>({...i,processo:i.processo ? JSON.parse(i.processo) : {passos:[],responsaveis:[]}})),
       orcamentos: orcamentos.map((r) => ({ ...r, materiais: JSON.parse(r.materiais) })),
       materiais,
       ferramentas,
@@ -723,6 +724,37 @@ export function rotasOficina(dir) {
     if (o.fase !== "Rascunho" && !req.of.executar) falhar(403, "Permissão de execução necessária.");
     if (b.fase === "Entregue" && o.fase !== "Entregue") falhar(409, "Confirme a entrega pelo termo de retirada assinado.");
     return transicao(db, o, b, u);
+  });
+  get("/processos/modelo",["configurar","executar"],()=>modeloExecucao(q));
+  post("/processos/modelo",["configurar"],req=>transaction(db=>salvarModelo(db,req.body)));
+  get("/processos/etapas",["executar"],async()=>{
+    const modelo=await modeloExecucao(q);
+    const linhas=await q("SELECT DISTINCT i.etapa FROM of_item i JOIN of_os o ON o.id=i.os WHERE o.fase='Em execução' AND o.excluida_em IS NULL ORDER BY i.etapa");
+    return [...new Set([...modelo.etapas.map(e=>e.nome),...linhas.map(i=>i.etapa)])];
+  });
+  get("/processos/equipe",["executar"],()=>q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome"));
+  mut("configurar-checklist", ["configurar"], async (db, os, b) => {
+    if (Number(b.versao) !== os.versao) falhar(409, "Atualize a OS antes de editar o checklist.");
+    const [item] = await db("SELECT i.id,i.etapa,i.situacao,p.dados FROM of_item i LEFT JOIN of_item_processo p ON p.item=i.id WHERE i.os=? AND i.id=?", [os.id, natural(b.id)]);
+    if (!item) falhar(404, "Etapa não encontrada.");
+    if (["Concluída","Entregue"].includes(os.fase) || ["Concluído","Dispensado"].includes(item.situacao)) falhar(409, "Esta etapa já foi encerrada.");
+    const processo = item.dados ? JSON.parse(item.dados) : {passos:[], responsaveis:[]};
+    const feitos = new Set(processo.passos.filter(p => p.feito).map(p => p.nome));
+    processo.passos = validarModelo([{nome:item.etapa, passos:b.passos}])[0].passos.map(nome => ({nome, feito:feitos.has(nome)}));
+    await gravarProcesso(db, item.id, processo);
+    return {id:item.id, passos:processo.passos};
+  });
+  mut("iniciar-processo",["executar"],async(db,os,b,u)=>{
+    if (os.fase !== "Em execução") falhar(409,"A OS precisa estar em execução.");
+    const nome=texto(b.etapa,90);
+    const rows=await db("SELECT * FROM of_item WHERE os=? AND etapa=?",[os.id,nome]);
+    if (rows.length>1) falhar(409,"Etapas com o mesmo nome. Selecione a etapa individualmente.");
+    const i=rows[0];
+    if (i && ["Concluído","Dispensado"].includes(i.situacao)) falhar(409,"Esta etapa já foi encerrada.");
+    if (i?.situacao==="Em execução") return {id:i.id,estado:"Já em execução"};
+    const padrao=(await modeloExecucao(db)).etapas.find(e=>e.nome===nome);
+    if (!i && !padrao) falhar(409,"Etapa ausente do roteiro e desta OS.");
+    return item(db,os,{id:i?.id,etapa:nome,descricao:i?.descricao || nome,obs:i?.obs,executor:i?.executor || u.nome,passos:i ? undefined : padrao.passos,situacao:"Em execução"});
   });
   mut("item", ["executar"], item);
   mut("orcamento", ["orcamento", "aprovar"], (db, o, b, u, req) => {

@@ -1,3 +1,4 @@
+import { aplicarModelo, prepararProcesso, gravarProcesso } from "./processos.js";
 import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { atualizarPrazo } from "./prazo.js";
 import { registrarTipo } from "./catalogo.js";
@@ -315,6 +316,7 @@ export async function abrir(db, b, u) {
     await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
     await eventoPedido(db, pedido, u.id, "ordem_servico_local", { os: r.insertId });
   }
+  await aplicarModelo(db,r.insertId);
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
 }
@@ -509,6 +511,7 @@ export async function transicao(db, os, b, u) {
 export async function item(db, os, b) {
   if (["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "A execução desta ordem já foi encerrada.");
+  const processo = await prepararProcesso(db,b);
   const etapa = texto(b.etapa, 90),
     descricao = texto(b.descricao, 350) || etapa,
     executor = texto(b.executor, 180),
@@ -555,6 +558,7 @@ export async function item(db, os, b) {
       r.insertId,
       executando,
     ]);
+  await gravarProcesso(db,b.id || r.insertId,processo);
   return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
 }
 export async function foto(db, os, b, u, file) {

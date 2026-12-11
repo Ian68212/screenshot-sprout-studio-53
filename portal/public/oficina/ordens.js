@@ -32,7 +32,8 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { execucao } from "./ordem-execucao.js?v=previsao-lote-1";
+import { configurarExecucao, escolherProcessos } from "./processos.js";
+import { execucao } from "./ordem-execucao.js?v=roteiro-execucao-1";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
@@ -128,7 +129,10 @@ function escolherEntrada() {
       await listar(true);
       mostrarEntrada(false);
     }),
-    ...(g.executar ? [btn("Entrega com assinatura", () => retirar(null, async id => {
+    ...(g.executar ? [btn("Progresso da execução", () => escolherProcessos(async id => {
+      mostrarEntrada(false);
+      await Promise.all([listar(false), selecionar(id, "execucao", true)]);
+    })), btn("Entrega com assinatura", () => retirar(null, async id => {
       mostrarEntrada(false);
       await Promise.all([listar(false), selecionar(id, "resumo")]);
     }))] : [])
@@ -300,6 +304,8 @@ function ferramentas() {
   }
   if (g.configurar)
     ferramentas.append(btn("▤ Importar siglas", mapear), btn("⚙ Configurar etapas", configurar));
+  if (g.configurar) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem)));
+  if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false))));
   ferramentas.append(
     btn("▥ Relatórios", () => {
       if (!ordem) throw Error("Selecione uma OS.");
