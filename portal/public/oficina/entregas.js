@@ -1,4 +1,4 @@
-import { api, btn, campo, el, fecha, link, modal, raiz } from "./ui.js";
+import { api, el, fecha, link, modal, raiz } from "./ui.js";
 
 import { declaracao, descricao } from "./termo-retirada.js";
 export function comprovantes(parent, o) {
@@ -12,35 +12,72 @@ export async function retirar(o, atualizar) {
   const rows = await api("/entregas/pendentes");
   if (!rows.some(r => r.id == o.id)) throw Error("Esta OS já saiu da fila de coleta.");
   const m = modal("Registrar retirada de equipamentos");
-  const coletor = campo(m, "Nome do motorista ou responsável pela retirada");
-  coletor.maxLength = 180;
-  const cpf = campo(m,"CPF de quem retira");
-  cpf.inputMode = "numeric"; cpf.maxLength = 14;
-  m.append(el("h3","Máquinas aguardando coleta"));
-  const escolhas = rows.map(r => {
-    const box = campo(m, descricao(r), "checkbox");
-    box.checked = r.id == o.id;
-    return { box, r };
-  });
+  const dialog = m.closest("dialog");
+  const fecharPadrao = dialog.querySelector("form");
+  fecharPadrao.hidden = true;
+  const estiloAnterior = dialog.style.cssText;
+  const estiloConteudo = m.style.cssText;
+  dialog.style.cssText = "width:min(1216px,100vw);max-width:100vw;max-height:95dvh;padding:0;border:0;border-radius:16px;overflow:auto";
+  m.style.cssText = "display:block;padding:0;margin:0;width:auto;max-width:none";
+  dialog.addEventListener("close", () => {
+    dialog.style.cssText = estiloAnterior;
+    m.style.cssText = estiloConteudo;
+    fecharPadrao.hidden = false;
+  }, {once:true});
+  const host = el("div");
+  m.replaceChildren(host);
+  const view = host.attachShadow({mode:"open"});
+  const folha = el("link");
+  folha.rel = "stylesheet";
+  folha.href = new URL("./retirada.css", import.meta.url);
+  view.append(folha);
+  const surface = el("div", null, "surface");
+  view.append(surface);
+  surface.innerHTML = layout;
+  const get = id => view.getElementById(id);
+  const coletor = get("nome"), cpf = get("cpf"), motorista = get("photo");
+  const tela = get("signature"), ctx = tela.getContext("2d");
   const protocolo = crypto.randomUUID();
-  m.append(el("h3","Termo de retirada"));
-  const texto = el("p"), lista = el("ul"), tela = el("canvas");
-  tela.width = 640; tela.height = 180;
-  tela.setAttribute("aria-label","Assinatura de quem retira");
-  tela.style.cssText = "display:block;width:100%;height:auto;background:white;border:1px solid #91a9b5;border-radius:5px;touch-action:none;cursor:crosshair";
-  const ctx = tela.getContext("2d");
-  ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.strokeStyle = "#152d44";
+  const escolhas = rows.map(r => {
+    const card = el("label", null, "machine");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = r.id == o.id;
+    box.setAttribute("aria-label", descricao(r));
+    const info = el("div", null, "machine-info");
+    const titulo = "OS RX-" + String(r.id).padStart(6,"0") + " · " + (r.tipo || "Equipamento");
+    const detalhe = el("p");
+    detalhe.append(el("span", r.plaqueta, "machine-code"), [r.serie && "Série " + r.serie, r.cliente].filter(Boolean).map(v => " · " + v).join(""));
+    info.append(el("strong", titulo), detalhe);
+    card.append(box, el("div","🏭","machine-thumb"), info, el("span","🟢 Disponível","available"));
+    get("machines").append(card);
+    return {box, card, r};
+  });
+  const lista = get("termText").querySelector("ul");
+  const selecionados = () => escolhas.filter(v => v.box.checked).map(v => v.r);
+  function atualizarTermo() {
+    limpar();
+    get("termName").textContent = coletor.value.trim() || "__________________";
+    get("termCpf").textContent = cpf.value || "______________";
+    const selecionadas = selecionados();
+    lista.replaceChildren(...selecionadas.map(r => el("li", descricao(r))));
+    for (const {card, box} of escolhas) card.classList.toggle("selected", box.checked);
+    const valores = view.querySelectorAll(".inforow strong");
+    ["tipo","plaqueta","serie","cliente"].forEach((key,i) => {
+      valores[i].textContent = selecionadas.map(r => r[key] || "—").join(" · ") || "—";
+    });
+    view.querySelector(".ready").hidden = !selecionadas.length;
+  }
+  cpf.addEventListener("input", () => {
+    cpf.value = cpf.value.replace(/\D/g,"").slice(0,11).replace(/^(\d{3})(\d)/,"$1.$2").replace(/\.(\d{3})(\d)/,".$1.$2").replace(/\.(\d{3})(\d)/,".$1-$2");
+  });
+  for (const e of [cpf,coletor,...escolhas.map(v=>v.box)]) e.addEventListener("input",atualizarTermo);
+  ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.strokeStyle = "#123f70";
   let tracos = [], ponteiro = null;
   function limpar() {
     ponteiro = null; tracos = []; ctx.clearRect(0,0,tela.width,tela.height);
+    get("canvasHint").hidden = false;
   }
-  const selecionados = () => escolhas.filter(v=>v.box.checked).map(v=>v.r);
-  function atualizarTermo() {
-    limpar();
-    texto.textContent = declaracao(coletor.value.trim() || "________________",cpf.value || "______________");
-    lista.replaceChildren(...selecionados().map(item=>el("li",descricao(item))));
-  }
-  for (const e of [cpf,coletor,...escolhas.map(v=>v.box)]) e.addEventListener("input",atualizarTermo);
   atualizarTermo();
   function ponto(e) {
     const r=tela.getBoundingClientRect();
@@ -55,22 +92,102 @@ export async function retirar(o, atualizar) {
     if (ponteiro !== e.pointerId) return;
     const linha=tracos.at(-1), anterior=linha.at(-1), atual=ponto(e);
     if (atual[0]===anterior[0] && atual[1]===anterior[1]) return;
+    get("canvasHint").hidden = true;
     linha.push(atual); ctx.beginPath(); ctx.moveTo(...anterior); ctx.lineTo(...atual); ctx.stroke();
   };
   tela.onlostpointercapture = () => { ponteiro = null; };
-  m.append(texto,lista,el("p","Assine abaixo com o dedo, a caneta ou o mouse."),tela,btn("Limpar assinatura",limpar));
-  const motorista = campo(m,"Foto de quem retira (opcional)","file");
-  motorista.accept = "image/jpeg,image/png,image/webp";
-  m.append(btn("Confirmar entrega",async () => {
-    const itens = selecionados().map(({id,versao})=>({id,versao}));
-    const assinatura = tracos.filter(l=>l.length>1);
-    if (!coletor.value.trim() || cpf.value.replace(/\D/g,"").length!==11 || !itens.length || !assinatura.length)
-      throw Error("Informe nome e CPF, selecione os equipamentos e assine o termo.");
-    const form = new FormData();
-    for (const [k,v] of Object.entries({ chave:protocolo, coletor:coletor.value.trim(), cpf:cpf.value,
-      assinatura:JSON.stringify(assinatura), itens:JSON.stringify(itens) })) form.append(k,v);
-    if (motorista.files[0]) form.append("motorista",motorista.files[0]);
-    await api("/entregas",form);
-    fecha(); await atualizar(itens.some(v=>v.id == o.id) ? o.id : itens[0].id);
-  },true));
+  get("clearSig").onclick = limpar;
+  get("closeTop").onclick = get("cancelBtn").onclick = fecha;
+  motorista.onchange = () => { get("fileName").textContent = motorista.files[0]?.name || ""; };
+  get("previewTerm").onclick = () => {
+    const previa = get("preview");
+    previa.querySelector("p").textContent = declaracao(coletor.value.trim() || "__________________", cpf.value || "______________");
+    previa.querySelector("ul").replaceChildren(...selecionados().map(r => el("li", descricao(r))));
+    const assinatura = previa.querySelector("img");
+    assinatura.hidden = !tracos.some(l => l.length > 1);
+    if (!assinatura.hidden) assinatura.src = tela.toDataURL();
+    previa.showModal();
+  };
+  get("closePreview").onclick = () => get("preview").close();
+  const confirmar = get("confirmBtn");
+  confirmar.onclick = async () => {
+    confirmar.disabled = true;
+    get("erro").textContent = "";
+    try {
+      const itens = selecionados().map(({id,versao})=>({id,versao}));
+      const assinatura = tracos.filter(l=>l.length>1);
+      if (!coletor.value.trim() || cpf.value.replace(/\D/g,"").length!==11 || !itens.length || !assinatura.length)
+        throw Error("Informe nome e CPF, selecione os equipamentos e assine o termo.");
+      const form = new FormData();
+      for (const [k,v] of Object.entries({ chave:protocolo, coletor:coletor.value.trim(), cpf:cpf.value,
+        assinatura:JSON.stringify(assinatura), itens:JSON.stringify(itens) })) form.append(k,v);
+      if (motorista.files[0]) form.append("motorista",motorista.files[0]);
+      await api("/entregas",form);
+      fecha(); await atualizar(itens.some(v=>v.id == o.id) ? o.id : itens[0].id);
+    } catch (err) {
+      get("erro").textContent = err.message;
+    } finally {
+      confirmar.disabled = false;
+    }
+  };
 }
+
+const layout = `<div class="page">
+  <div class="topline">
+    <div class="brand"><div class="brandmark">⚙</div><div>Rodrinox<em>pro</em><small>Soluções, Inovação e Resultado</small></div></div>
+    <div class="secure">🔒 &nbsp; PORTAL DO COLABORADOR</div>
+  </div>
+  <main class="panel">
+    <header class="hero">
+      <div class="hero-copy"><div class="hero-icon">♙</div><div><h1>Registrar Retirada de Equipamentos</h1><p>Preencha as informações abaixo para registrar a retirada</p></div></div>
+      <div class="hero-art">⚙</div>
+      <button class="close" id="closeTop" aria-label="Fechar">×</button>
+    </header>
+    <div class="body">
+      <div class="layout">
+        <section class="maincol">
+          <div class="ident">
+            <div class="field"><label for="nome"><span class="ico">👤</span> Nome do Motorista ou Responsável <b class="required">*</b></label><input id="nome" aria-label="Nome do motorista ou responsável pela retirada" maxlength="180" type="text" placeholder="Digite o nome completo..." autocomplete="name"></div>
+            <div class="field"><label for="cpf"><span class="ico">▤</span> CPF de quem retira <b class="required">*</b></label><input id="cpf" type="tel" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></div>
+          </div>
+
+          <div class="sectionbar"><h2><span>⚙</span> Máquinas Aguardando Coleta</h2><div class="hintpill">🟢 &nbsp; Selecione uma ou mais máquinas</div></div>
+          <div id="machines"></div>
+
+          <section class="term">
+            <h2><span>🔄</span> Termo de Retirada</h2>
+            <div class="termtext" id="termText">Eu, <strong id="termName">__________________</strong>, CPF <strong id="termCpf">______________</strong>, confirmo que estou retirando da Rodrinox Pro os equipamentos relacionados abaixo.
+              <ul></ul>
+            </div>
+          </section>
+
+          <div class="sighead"><label>✍️ &nbsp; Assine abaixo com o dedo, a caneta ou o mouse.</label><button class="clear" id="clearSig">↶ &nbsp; Limpar assinatura</button></div>
+          <div class="canvasbox"><canvas id="signature" aria-label="Assinatura de quem retira" width="640" height="180"></canvas><div class="canvas-hint" id="canvasHint"><b>✍</b><strong>Assine aqui</strong><small>Toque, desenhe ou use o mouse</small></div></div>
+
+          <p id="erro" role="alert"></p><div class="actions">
+            <label class="btn" for="photo"><span class="big">📷</span><span>Anexar Foto<br><small>(opcional)</small></span></label><input class="fileinput" id="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><span class="file-name" id="fileName"></span>
+            <button class="btn" id="previewTerm"><span class="big">▤</span> Visualizar Termo</button>
+            <button class="btn cancel" id="cancelBtn"><span class="big">×</span> Cancelar</button>
+            <button class="btn primary" id="confirmBtn" aria-label="Confirmar retirada"><span class="big">✓</span> Confirmar Retirada <span>›</span></button>
+          </div>
+        </section>
+
+        <aside class="side">
+          <div class="infobox">
+            <div class="infohead"><span>ⓘ</span> Informações</div>
+            <div class="infobody">
+              <div class="inforow"><span class="symbol">⚙️</span><div><small>Equipamento</small><strong>—</strong></div></div>
+              <div class="inforow"><span class="symbol">▣</span><div><small>Código</small><strong>—</strong></div></div>
+              <div class="inforow"><span class="symbol">▥</span><div><small>Série</small><strong>—</strong></div></div>
+              <div class="inforow"><span class="symbol">🏭</span><div><small>Setor</small><strong>—</strong></div></div>
+            </div>
+          </div>
+          <div class="ready"><div class="check">✓</div><div><strong>Disponível para retirada</strong><small>Pronto para coleta</small></div></div>
+          <div class="tips"><h3>💡 Dicas Importantes</h3><p><span>🟢</span> Assine corretamente o termo;</p><p><span>🟢</span> Confirme os dados antes de enviar;</p><p><span>🟢</span> Em caso de dúvida, consulte o administrativo.</p></div>
+          <div class="mini-brand"><div class="gear">⚙️</div><strong>Rodrinox<em>pro</em></strong><small>Soluções, Inovação e Resultado</small></div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+<dialog id="preview"><h2>Termo de retirada</h2><p></p><ul></ul><img alt="Assinatura de quem retira"><button class="btn" id="closePreview">Fechar termo</button></dialog>`;

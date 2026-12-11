@@ -18,6 +18,9 @@ url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 def assinar_retirada(dialog):
     dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
     dialog.get_by_label("CPF de quem retira").fill("12345678909")
+    dialog.get_by_role("button",name="Visualizar Termo").click()
+    expect(dialog.get_by_role("dialog")).to_contain_text("Motorista de teste")
+    dialog.get_by_role("button",name="Fechar termo").click()
     canvas = dialog.get_by_label("Assinatura de quem retira")
     canvas.scroll_into_view_if_needed()
     box = canvas.bounding_box()
@@ -26,7 +29,7 @@ def assinar_retirada(dialog):
     mouse.down()
     mouse.move(box["x"]+60,box["y"]+40,steps=8)
     mouse.up()
-    dialog.get_by_role("button",name="Confirmar entrega",exact=True).click()
+    dialog.get_by_role("button",name="Confirmar retirada",exact=True).click()
 
 def conferir_enquadramento(page, largura, altura):
     page.set_viewport_size({"width": largura, "height": altura})
