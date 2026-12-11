@@ -158,7 +158,7 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
     fotos.map((f) => f.id),
   );
   assert.match(html, /Empresa &amp; Filhos/);
-  assert.match(html, /Registro fotográfico da máquina finalizada/);
+  assert.match(html, /5\. REGISTRO FOTOGRÁFICO – EVIDÊNCIA TÉCNICA PÓS-MANUTENÇÃO/);
   assert.match(html, /CONCLUSÃO DA ORDEM DE SERVIÇO/);
   assert.match(html, /ÚLTIMA ETAPA/);
   assert.match(html, /Baixar PDF completo/);
@@ -166,7 +166,15 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
   assert.doesNotMatch(html, /STATUS DO CHAMADO|EM ANÁLISE/);
   const doc = await PDFDocument.load(await pdfOS(db, p, dir));
   assert.equal(doc.getPageCount(), (html.match(/<svg id="pagina-/g) || []).length);
-  assert.ok(doc.getPageCount() >= 3);
+  assert.ok(doc.getPageCount() >= 2);
+  for (const quantidade of [4,6]) {
+    const ordem = {...p, proximos:"A definir.", fotos:fotos.slice(0,quantidade)};
+    const visual = (await pdfOS(db,ordem,dir,true)).toString();
+    assert.equal((visual.match(/<svg id="pagina-/g)||[]).length,1);
+    assert.equal((visual.match(/class="foto"/g)||[]).length,quantidade);
+    assert.match(visual,quantidade===6 ? /7\. PRÓXIMOS PASSOS/ : /6\. PRÓXIMOS PASSOS/);
+    assert.equal((await PDFDocument.load(await pdfOS(db,ordem,dir))).getPageCount(),1);
+  }
   const { width, height } = doc.getPages()[0].getSize();
   assert.deepEqual([width, height], [595.28, 841.89]);
 });

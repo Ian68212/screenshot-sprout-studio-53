@@ -36,10 +36,11 @@ export async function desenharRecebimento({
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });
 
   const ordem = reg.tipo === "ordem-servico";
+  const finais = ordem ? (d.fotos || []).filter(fid => d.fotoCategorias?.[fid] === ETPM).slice(0,2) : [];
   const etapa = limpar(c.etapaEmissao).replace(/\s+/g, " ") || "Não informada";
   const status = etapa.length > 25 ? etapa.slice(0, 24) + "…" : etapa;
   await rotulosRecebimento(pdf, pagina, normal, negrito, quadros, fotos, email, whatsapp,
-    ordem && { status, compartilhado: d.compartilhado, identificacao: d.identificacao });
+    ordem && { comFinais: finais.length > 0, status, compartilhado: d.compartilhado, identificacao: d.identificacao });
   const marca = logo.scaleToFit(x(343), 119 * sy);
   pagina.drawImage(logo, { x: x(214) - marca.width / 2, y: y(60) - marca.height / 2, ...marca });
 
@@ -151,7 +152,40 @@ export async function desenharRecebimento({
     if (legenda) campo("Legenda da " + numero, legenda, l + 4, 856.5, r - l - 8, 12, estilo);
   }
 
-  if (ordem) {
+  if (finais.length) {
+    const azul = rgb(.025,.20,.33), claro = rgb(.94,.96,.98);
+    function caixa(l,t,w,h,color) {
+      pagina.drawRectangle({ x:x(l), y:y(t+h), width:x(w), height:h*sy, color });
+    }
+    function secao(titulo,l,t,w,h,cor=azul) {
+      caixa(l,t,w,h,claro);
+      caixa(l,t,w,29,cor);
+      campo(titulo,titulo,l+12,t+6,w-24,17,{fonte:negrito,cor:branco});
+    }
+    caixa(22,885,1012,422,branco);
+    secao("5. REGISTRO FOTOGRÁFICO – EVIDÊNCIA TÉCNICA PÓS-MANUTENÇÃO (ETPM)",28,889,1000,194);
+    for (const [n,fid] of finais.entries()) {
+      const l = 38 + n*496, w=485, t=922, h=130;
+      const anexo=await carregarFoto(id,fid);
+      const img=anexo.mime==="image/png" ? await pdf.embedPng(anexo.buffer) : await pdf.embedJpg(Uint8Array.from(anexo.buffer));
+      pdf.marcarFoto?.(img,fid,4+n,d);
+      caixa(l,t,w,h,cinzaFoto);
+      const dim=img.scaleToFit(x(w),h*sy);
+      pagina.drawImage(img,{x:x(l)+(x(w)-dim.width)/2,y:y(t+h)+(h*sy-dim.height)/2,...dim});
+      caixa(l,t+h,w,24,azul);
+      const nome="Foto 0"+(5+n)+" · ETPM";
+      campo(nome,[nome,d.fotoLegendas?.[fid]].filter(Boolean).join(" · "),l+6,t+h+4,w-12,15,{cor:branco,centro:true});
+    }
+    secao("6. ANDAMENTO DA ORDEM",28,1090,492,133);
+    secao("7. PRÓXIMOS PASSOS",529,1090,499,133);
+    for (const [n,[rotulo,valor]] of [["Etapa",etapa],["Plaqueta",d.plaqueta],["Unidade",c.local],["Recebimento",recebida],["Atualização",emissao]].entries()) {
+      campo(rotulo,rotulo+":",40,1123+n*19,125,15,{fonte:negrito});
+      campo(rotulo,valor,168,1123+n*19,342,15);
+    }
+    campo("Próximos passos",d.proximos||"A definir.",541,1124,470,16,{linhas:4});
+    secao("CONCLUSÃO DA ORDEM DE SERVIÇO",28,1230,1000,76,rgb(.71,.28,.04));
+    campo("Conclusão",d.conclusao||"A conclusão técnica ainda não foi registrada.",40,1264,970,16,{linhas:2});
+  } else if (ordem) {
     for (const [i, [nome, valor]] of [["Etapa", etapa], ["Plaqueta", d.plaqueta], ["Unidade", c.local],
       ["Recebimento", recebida], ["Atualização", emissao]].entries()) {
       campo(nome, valor, 224, 940 + i * 26, 275, 17);

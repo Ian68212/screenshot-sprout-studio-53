@@ -59,7 +59,7 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
     ["6. PRÓXIMOS PASSOS", 622, 922, 389],
     [ordem ? "CONCLUSÃO DA ORDEM DE SERVIÇO" : "INFORMATIVO – PRÉVIA DE RECEBIMENTO", 115, 1118, 616]
   ];
-  for (const [s, l, b, limite] of secoes) texto(s, l, b, 21, limite, negrito, branco);
+  for (const [s, l, b, limite] of secoes) if (!ordem?.comFinais || b<900) texto(s, l, b, 21, limite, negrito, branco);
   const inicio = texto(ordem ? "3. CONDIÇÃO NA CHEGADA" : "3. DESCRIÇÃO DO CHAMADO", 102, 569, 20.5, 320, negrito, branco);
   if (!ordem) texto("(Conforme relato do cliente)", 110 + inicio, 569, 16.2, 564 - inicio, normal, branco);
   for (const [s,l,b,limite] of [
@@ -67,7 +67,7 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
     ["Nº de série:",594,418,147], ["Modelo:",594,443,147], [ordem ? "Plaqueta:" : "Data da compra:",594,467,147],
     ["Garantia:",594,491,147], [ordem ? "Unidade:" : "Local de instalação:",594,517,148]] : []),
     ["Chegada:",781,569,82], [ordem ? "Atualizado:" : "Envio:",781,605,80],
-    ...(ordem ? [["Etapa:",58,954,155], ["Plaqueta:",58,980,155], ["Unidade:",58,1006,155],
+    ...(ordem?.comFinais ? [] : ordem ? [["Etapa:",58,954,155], ["Plaqueta:",58,980,155], ["Unidade:",58,1006,155],
       ["Recebimento:",58,1032,155], ["Atualização:",58,1058,155]] :
       [["Estado geral:",58,954,155], ["Embalagem:",58,980,155], ["Avarias:",58,1006,155],
       ["Acessórios:",58,1032,155], ["Conferência:",58,1058,155]])
@@ -103,7 +103,7 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
   ];
   if (!ordem) for (const [base, s] of informativo) texto(s,215,base,15.5,459);
   pagina.drawCircle({ x: 67*sx, y:y(1112), size:23*sx, color:laranja, borderColor:branco, borderWidth:1.7*sx });
-  texto("i",45,1124,34,44,negrito,branco,true);
+  if (!ordem?.comFinais) texto("i",45,1124,34,44,negrito,branco,true);
   texto("Visualizar e baixar o laudo", 124, 1345, 21, 438, negrito);
   texto(email, 176, 1449, 22, 310, normal, branco);
   texto(whatsapp, 625, 1449, 22, 211, normal, branco);

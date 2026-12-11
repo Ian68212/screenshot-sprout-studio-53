@@ -250,13 +250,13 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   // Além dos quatro quadros da capa, mantenha toda a seleção em páginas A4 com legendas.
   if (ordem) {
     const adicionais = fotos.filter(fid=>d.fotoCategorias?.[fid]!==ETPM).slice(4);
-    const finais = fotos.filter(fid=>d.fotoCategorias?.[fid]===ETPM);
-    for (const grupo of [finais, adicionais]) for (const [n, fid] of grupo.entries()) {
-      const i = fotos.indexOf(fid), pos = n % 4;
+    const totalFinais = fotos.filter(fid=>d.fotoCategorias?.[fid]===ETPM).length;
+    for (const [n, fid] of adicionais.entries()) {
+      const i = 4 + totalFinais + n, pos = n % 4;
       if (!pos) {
         pagina = pdf.addPage(A4);
         cabecalho();
-        escrever(grupo === finais ? "Registro fotográfico da máquina finalizada" : "Registro fotográfico complementar", margem, 100, 20, negrito, azul);
+        escrever("Registro fotográfico complementar", margem, 100, 20, negrito, azul);
         escrever(reg.numero, margem, 132, 10, normal, cinza);
       }
       const anexo = await carregarFoto(id, fid);
