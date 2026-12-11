@@ -157,7 +157,7 @@ function referenciaFolha(folha){
     }
     const views = painelRh
       ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
-      : { minhas: "Minhas solicitações", documentos: "Meus documentos", seguranca: "Segurança do Trabalho" };
+      : { minhas: "Minhas solicitações", documentos: "Meus documentos", seguranca: "Segurança do Trabalho", folhasAssinar:"Assinatura de folha de ponto" };
     function badges(value) {
       if (value === "recebido" || value === "validado") {
         const enviado = value === "recebido";
@@ -183,7 +183,7 @@ function referenciaFolha(folha){
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"]];
+    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
     const atualizarPendenciasSst=async()=>{
       const botao=root.querySelector('[data-rh-view="seguranca"]:not(.rh-quick)');
       if(!botao)return;
@@ -198,7 +198,7 @@ function referenciaFolha(folha){
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
-      const action = view === "seguranca" ? null : manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
+      const action = ["seguranca","folhasAssinar"].includes(view) ? null : manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
@@ -215,10 +215,10 @@ function referenciaFolha(folha){
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" ${key === "seguranca" ? 'data-rh-view="seguranca"' : 'data-rh-do="'+(key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas"})[key]}</small></button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" ${["seguranca","folhasAssinar"].includes(key) ? 'data-rh-view="'+key+'"' : 'data-rh-do="'+(key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" || key==="folhasAssinar" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas",folhasAssinar:"Confira e assine sua jornada"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
-        ${manage || view === "seguranca" ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+        ${manage || ["seguranca","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
       if(!painelRh)atualizarPendenciasSst();
     };
 
@@ -263,6 +263,7 @@ function referenciaFolha(folha){
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
       if (view === "seguranca") return window.fichasEpi.pessoal(area,{layoutMeuRh:true});
+      if(view==="folhasAssinar"){try{const {itens}=await api("/ponto/assinaturas");if(!area.isConnected||seq!==listaEmCurso)return;area.replaceChildren();if(!itens.length){area.textContent="Nenhuma folha disponível.";return;}for(const item of itens){const row=document.createElement("article");row.className="rh-quick";const title=document.createElement("strong");title.textContent=item.titulo;const status=document.createElement("small");status.textContent=item.assinado_em?"Assinada":"Pendente de assinatura";const ver=document.createElement("button");ver.textContent="Visualizar / baixar";const base="/colaborador/api/rh/ponto/assinaturas";ver.onclick=()=>window.abrirDocumentoSst(base+"/"+item.id+"/via.pdf",item.titulo);row.append(title,status,ver);if(!item.assinado_em){const sign=document.createElement("button");sign.textContent="Assinar folha";sign.onclick=()=>window.assinarDocumentoMeuSst({...item,corpo:JSON.stringify({tipo:"sst-modelo-v1"})},carregarLista,base);row.append(sign);}area.append(row);}}catch(e){area.textContent=e.message;}return;}
       const docs = telaDocumentos();
       const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
       area.setAttribute("aria-busy", "true");
@@ -1173,7 +1174,7 @@ function referenciaFolha(folha){
     if (painelRh && atalho === "folha") {
       const frame=document.createElement("iframe");
       frame.title="Painel do RH · Gestão de Ponto e Jornada";
-      frame.src="/colaborador/rh-gestao.html?v=fila-34ed0a5";
+      frame.src="/colaborador/rh-gestao.html?v=assinaturas-1";
       frame.style.cssText="width:100%;height:0;border:0;border-radius:10px;display:block";
       root.replaceChildren(frame);
       let frameObserver;
