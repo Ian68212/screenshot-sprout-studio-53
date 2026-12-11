@@ -340,18 +340,54 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
   ) {
     const f = bloco(p, "Emissão de notas e financeiro");
     f.classList.add("finalizar-faturamento");
-    f.append(el("p", resumoFiscal(o)));
-    const remessas = sec(f, "1. Remessa recebida"),
-      retornos = sec(f, "2. Nota fiscal de retorno"),
-      servicos = sec(f, "3. Nota fiscal de serviço"),
-      produtos = sec(f, "4. Nota fiscal de produto");
+    if (!document.querySelector("link[data-fiscal-compacto]")) {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = new URL("fiscal-compacto.css", import.meta.url).href;
+      css.dataset.fiscalCompacto = "1";
+      document.head.append(css);
+    }
+    const topo = el("div", null, "fiscal-cabecalho");
+    topo.append(el("p", resumoFiscal(o)));
+    const motivo = o.situacaoFiscal?.justificativa;
+    if (motivo || g.emitir) {
+      const controle = el("div", null, "fiscal-dispensa");
+      const ignorar = btn(motivo ? "Etapa das notas ignorada" : "Ignorar esta etapa das notas", () => {
+        const m = modal("Ignorar esta etapa das notas");
+        const campoMotivo = campo(m, "Justificativa obrigatória", "area");
+        campoMotivo.maxLength = 1000;
+        campoMotivo.required = true;
+        m.append(btn("Salvar justificativa", async () => {
+          const justificativa = campoMotivo.value.trim();
+          if (!justificativa) {
+            campoMotivo.focus();
+            throw Error("Informe a justificativa.");
+          }
+          await enviar("ignorar-etapa-fiscal", { justificativa });
+        }, true));
+        campoMotivo.focus();
+      });
+      controle.append(ignorar);
+      if (motivo) {
+        ignorar.disabled = true;
+        controle.append(el("p", "Justificativa: " + motivo));
+      }
+      topo.append(controle);
+    }
+    f.append(topo);
+    const grade = el("div", null, "fiscal-categorias");
+    f.append(grade);
+    const remessas = sec(grade, "1. Remessa recebida"),
+      retornos = sec(grade, "2. Nota fiscal de retorno"),
+      servicos = sec(grade, "3. Nota fiscal de serviço"),
+      produtos = sec(grade, "4. Nota fiscal de produto");
     if (g.emitir)
       remessas.append(
-        btn("Importar XML da remessa recebida", () => anexarNota(o, reabrir, true), true),
+        btn("Importar XML", () => anexarNota(o, reabrir, true), true),
       );
     if (g.emitir) {
       for (const [grupo,tipo] of [[remessas,"Remessa"],[retornos,"Retorno"],[servicos,"NFS-e"],[produtos,"NF-e"]]) {
-        const externo = btn("Nota emitida fora da Rodrinox Pro · Anexar XML e PDF",
+        const externo = btn("Anexar XML e PDF externos",
           () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true);
         externo.style.backgroundColor="#177245";
         grupo.append(externo);
@@ -609,7 +645,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       );
     }
     if (g.emitir) {
-      remessas.append(btn("Registrar remessa manualmente", () => registrar("Remessa")));
+      remessas.append(btn("Registrar manualmente", () => registrar("Remessa")));
       if (o.documentos.some((d) => d.tipo === "Remessa"))
         retornos.append(btn("Preparar retorno da remessa", () => registrar("Retorno")));
       else retornos.append(el("p", "Cadastre a remessa recebida para preparar o retorno."));

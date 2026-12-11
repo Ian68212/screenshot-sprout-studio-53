@@ -12,6 +12,7 @@ export function resumoFiscal(o) {
       ? "Nota principal emitida"
       : status.emitidas + " notas principais emitidas";
   if (status.externas) return "Nota emitida fora da Rodrinox Pro registrada";
+  if (status.justificativa) return "Etapa das notas ignorada com justificativa";
   if (status.pendentes) return "Nota principal pendente de confirmação";
   return "Nenhuma nota principal emitida registrada";
 }

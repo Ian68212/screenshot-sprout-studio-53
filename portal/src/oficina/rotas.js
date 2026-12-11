@@ -595,7 +595,9 @@ export function rotasOficina(dir) {
     const [situacaoFiscal] = await run(
       "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
+    const [dispensa] = await run("SELECT dados FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' ORDER BY id DESC LIMIT 1");
     base.situacaoFiscal = {
+      justificativa: dispensa ? JSON.parse(dispensa.dados).justificativa : "",
       emitidas: Number(situacaoFiscal.emitidas),
       externas: Number(situacaoFiscal.externas),
       remessas: Number(situacaoFiscal.remessas),
@@ -689,6 +691,13 @@ export function rotasOficina(dir) {
       ),
     );
   }
+  mut("ignorar-etapa-fiscal", ["emitir"], async (db, os, b) => {
+    const justificativa = texto(b.justificativa, 1000);
+    if (!justificativa) falhar(422, "Informe a justificativa para ignorar a etapa.");
+    const [registrada] = await db("SELECT id FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' LIMIT 1", [os.id]);
+    if (registrada) falhar(409, "A etapa já foi ignorada nesta OS. Atualize a tela.");
+    return { justificativa };
+  });
   mut("ficha", ["receber"], ficha);
   const direitosDestino = async (u) => {
     const permissoes = await pedidoPermissions(u);
