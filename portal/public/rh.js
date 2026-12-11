@@ -1182,7 +1182,7 @@ function referenciaFolha(folha){
     if (painelRh && atalho === "folha") {
       const frame=document.createElement("iframe");
       frame.title="Painel do RH · Gestão de Ponto e Jornada";
-      frame.src="/colaborador/rh-gestao.html?v=assinaturas-2";
+      frame.src="/colaborador/rh-gestao.html?v=assinaturas-kpi-1";
       frame.style.cssText="width:100%;height:0;border:0;border-radius:10px;display:block";
       root.replaceChildren(frame);
       let frameObserver;
