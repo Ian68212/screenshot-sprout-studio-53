@@ -69,22 +69,31 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
           ...os.itens.map((i) => [i.id, i.descricao]),
         ])
       : null;
-  function escolher(camera, substituir) {
+  async function escolher(camera, substituir) {
+    if (rapido && camera && navigator.mediaDevices?.getUserMedia) {
+      const { fotografar } = await import("./camera-recebimento.js");
+      const foto = await fotografar();
+      if (foto) await processar([foto], substituir);
+      return;
+    }
     const i = el("input");
     i.type = "file";
     i.accept = "image/*";
     i.multiple = !camera && !substituir;
     if (camera) i.setAttribute("capture", "environment");
-    i.onchange = async () => {
+    i.onchange = () => processar(i.files, substituir);
+    i.click();
+  }
+  async function processar(arquivos, substituir) {
       const vista = substituir
         ? os.fotos.find((f) => f.id == substituir)?.categoria
         : categoria.value;
-      if (pos && i.files.length + os.fotos.filter(f=>f.categoria===ETPM).length > 2) {
+      if (pos && arquivos.length + os.fotos.filter(f=>f.categoria===ETPM).length > 2) {
         aviso("Selecione somente as fotos que faltam para completar as duas evidências pós-manutenção."); return;
       }
       if (substituir) document.querySelector("#modal").close();
-      else if (i.files.length && !etapa) categoria.value = entrada ? ETR : pos ? ETPM : "Avaria";
-      for (const f of i.files) {
+      else if (arquivos.length && !etapa) categoria.value = entrada ? ETR : pos ? ETPM : "Avaria";
+      for (const f of arquivos) {
         const k = crypto.randomUUID(),
           p = {
             file: f,
@@ -97,8 +106,6 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
         pendentes.set(k, p);
         await enviar(p);
       }
-    };
-    i.click();
   }
   async function enviar(p) {
     if (p.busy) return;

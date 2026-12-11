@@ -1,4 +1,4 @@
-import { galeria } from "./fotos.js?v=evidencias-1";
+import { galeria } from "./fotos.js?v=camera-recebimento-1";
 import { ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=retirada-cabecalho-1";
 import {
@@ -18,7 +18,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=camera-recebimento-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=dispensa-fiscal-2";
 import { catalogoEstoque } from "./catalogo.js";
