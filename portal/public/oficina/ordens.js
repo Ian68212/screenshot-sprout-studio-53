@@ -758,6 +758,8 @@ async function exibir() {
   fases.forEach((f, i) => {
     if (f === "Entregue") {
       const nota = botao((i + 1) + ". Nota fiscal e financeiro", () => mudar("financeiro"), corFiscal);
+      nota.setAttribute("aria-label", nota.textContent);
+      nota.setAttribute("aria-pressed", String(guia === "financeiro"));
       nota.title = o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
       etapas.append(nota);
     }
