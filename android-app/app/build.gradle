@@ -3,6 +3,9 @@ plugins {
     id "com.google.gms.google-services"
 }
 
+def testKeyFile = System.getenv("RODRINOX_ANDROID_TEST_KEYSTORE")
+def testKeyPassword = System.getenv("RODRINOX_ANDROID_TEST_PASSWORD")
+
 android {
     namespace "br.com.rodrinoxpro.portal"
     compileSdk 36
@@ -11,14 +14,27 @@ android {
         applicationId "br.com.rodrinoxpro.portal"
         minSdk 23
         targetSdk 36
-        versionCode 5
-        versionName "1.0.5"
+        versionCode 98
+        versionName "1.0.38"
+    }
+
+    signingConfigs {
+        if (testKeyFile && testKeyPassword) {
+            rodrinoxTest {
+                storeFile file(testKeyFile)
+                storeType "PKCS12"
+                storePassword testKeyPassword
+                keyAlias "rodrinox-test"
+                keyPassword testKeyPassword
+            }
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix ".teste"
             versionNameSuffix "-teste"
+            if (testKeyFile && testKeyPassword) signingConfig signingConfigs.rodrinoxTest
         }
         release {
             minifyEnabled false
@@ -31,8 +47,8 @@ android {
     }
 }
 
-
 dependencies {
     implementation platform("com.google.firebase:firebase-bom:34.4.0")
     implementation "com.google.firebase:firebase-messaging"
+    implementation "androidx.work:work-runtime:2.10.5"
 }

@@ -73,12 +73,35 @@ jobs:
 
       - name: Build debug APK for direct installation
         working-directory: android-app
-        run: gradle --no-daemon assembleDebug
+        env:
+          TEST_KEYSTORE_BASE64: ${{ secrets.RODRINOX_ANDROID_TEST_KEYSTORE_BASE64 }}
+          RODRINOX_ANDROID_TEST_PASSWORD: ${{ secrets.RODRINOX_ANDROID_TEST_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_REF" == 'refs/heads/main' && "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            test -n "$TEST_KEYSTORE_BASE64"
+            test -n "$RODRINOX_ANDROID_TEST_PASSWORD"
+            umask 077
+            export RODRINOX_ANDROID_TEST_KEYSTORE="$RUNNER_TEMP/rodrinox-test.p12"
+            trap 'rm -f "$RODRINOX_ANDROID_TEST_KEYSTORE"' EXIT
+            base64 --decode <<< "$TEST_KEYSTORE_BASE64" > "$RODRINOX_ANDROID_TEST_KEYSTORE"
+          fi
+          unset TEST_KEYSTORE_BASE64
+          gradle --no-daemon assembleDebug
 
       - name: Rename APK
         run: |
           mkdir -p output
           cp android-app/app/build/outputs/apk/debug/app-debug.apk output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk
+
+      - name: Verify build 98 identity and official signing certificate
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 93c12adda3db9aa988fb497a828a89a3c3fd1428a15bbc4c8d28573622894d96'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='98' versionName='1.0.38-teste'"
+          sha256sum "$apk"
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4

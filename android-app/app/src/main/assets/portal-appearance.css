@@ -1,0 +1,430 @@
+/* Login nativo usa os controles e os recursos do portal. */
+body.rp-android-login {
+  display: block;
+  overflow: auto;
+  color-scheme: dark;
+  background: radial-gradient(ellipse at 50% 5%, #192e4b, #0a1424 56%);
+}
+
+.rp-android-login[data-view="app"] .browser-shell {
+  width: min(100%, 500px);
+  height: auto;
+  min-height: 100dvh;
+  grid-template-rows: auto auto;
+  justify-content: start;
+  align-content: start;
+  padding: clamp(13px, 4vw, 23px);
+  background: transparent;
+}
+
+.rp-android-login[data-view="app"] .hero-panel {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: flex-start;
+  min-height: 205px;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1.65;
+  padding: 16px 20px;
+  border: 1px solid #38506b;
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, #060e1cee 0%, #0c1c2c32 46%, #091425d9 100%),
+    url("/colaborador/assets/login-original.jpeg") center bottom / max(100%, 318px) auto no-repeat;
+}
+
+.rp-android-login .hero-panel::before,
+.rp-android-login .hero-panel::after {
+  display: none;
+}
+
+.rp-android-login[data-view="app"] .brand-lockup {
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.rp-android-login[data-view="app"] .brand-lockup .app-login-logo {
+  width: clamp(125px, 43vw, 175px);
+  height: 58px;
+  object-position: left center;
+}
+
+.rp-android-login[data-view="app"] .login-panel {
+  position: relative;
+  grid-area: 2 / 1;
+  margin: -31px clamp(4px, 1.9vw, 12px) 18px;
+  padding: clamp(16px, 5vw, 27px);
+  overflow: visible;
+  border: 1px solid #334964;
+  border-radius: 23px;
+  background: linear-gradient(145deg, #162840, #101d30 65%);
+  box-shadow: 0 18px 35px #040a15a8;
+}
+
+.rp-android-login[data-view="app"] .welcome {
+  display: block !important;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+.rp-android-login .welcome::before {
+  display: none;
+}
+
+.rp-android-login .welcome .eyebrow {
+  margin: 0 0 7px;
+  color: #ffad72;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .15em;
+}
+
+.rp-android-login .welcome h1 {
+  margin: 0 0 6px;
+  color: #f7f9fd;
+  font-size: clamp(23px, 7vw, 31px);
+  letter-spacing: -.04em;
+}
+
+.rp-android-login .welcome p {
+  color: #b8c9df;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rp-android-login[data-view="app"] .login-form {
+  gap: 13px 0;
+}
+
+.rp-android-login .field label {
+  display: block;
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0 0 7px;
+  overflow: visible;
+  clip: auto;
+  color: #e3ebf7;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.rp-android-login[data-view="app"] .field input {
+  height: 49px;
+  padding: 0 13px 0 40px;
+  border: 1px solid #546a86;
+  border-radius: 12px;
+  background: #0c1829;
+  color: #f7f9fd;
+}
+
+.rp-android-login[data-view="app"] .field input::placeholder {
+  color: #a3b4ca;
+  font-size: 13px;
+}
+
+.rp-android-login[data-view="app"] .field input:focus {
+  border-color: #ffad72;
+  box-shadow: 0 0 0 3px #ffad7229;
+}
+
+.rp-android-login .field .field-icon {
+  inset: auto auto 15px 12px;
+  width: 19px;
+  height: 19px;
+  transform: none;
+  stroke: #9ab4d4;
+}
+
+.rp-android-login[data-view="app"] #senha {
+  padding-right: 46px;
+}
+
+.rp-android-login[data-view="app"] #toggle-password {
+  place-self: end center;
+  margin-bottom: 2px;
+  border-radius: 9px;
+}
+
+.rp-android-login #submit {
+  position: relative;
+  min-height: 49px;
+  margin-top: 1px;
+  padding: 0 36px;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #ffad67, #ff8635);
+  color: #21170d;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.rp-android-login #submit svg {
+  position: absolute;
+  right: 14px;
+}
+
+.rp-android-login[data-view="app"] #forgot-password {
+  min-height: 44px;
+  margin: -4px 0 -8px;
+  color: #d1e1f4;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.rp-android-login #password-dialog {
+  border: 1px solid #546a86;
+  background: #14243a;
+  color: #edf4fd;
+}
+
+.rp-android-login #password-dialog input {
+  background: #0c1829;
+  color: #f7f9fd;
+}
+
+.rp-android-login #password-error {
+  color: #ffd0c8;
+}
+
+/* Tema da Central de Atendimento dentro do aplicativo. */
+@media (max-width: 760px) {
+  .rp-android-attendance {
+    --rp-ca-base: #0a1524;
+    --rp-ca-header: #12263f;
+    --rp-ca-surface: #172c45;
+    --rp-ca-border: #2f4a66;
+    --rp-ca-text: #f3f7fd;
+    --rp-ca-muted: #afc3d8;
+    --rp-ca-accent: #88e3cb;
+  }
+
+  .rp-android-attendance #items.ca-root,
+  .rp-android-attendance #items.ca-root .ca-layout,
+  .rp-android-attendance #items.ca-root :is(.ca-left, .ca-list, .ca-conversation) {
+    background: var(--rp-ca-base) !important;
+    color: var(--rp-ca-text);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-top {
+    height: 60px;
+    min-height: 60px;
+    gap: 7px;
+    padding-inline: 8px;
+    border-bottom: 1px solid var(--rp-ca-border);
+    background: linear-gradient(112deg, #193856, var(--rp-ca-header) 70%);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-top > strong {
+    font-size: clamp(16px, 5vw, 22px);
+    font-weight: 750;
+    letter-spacing: -.018em;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-top button {
+    border-radius: 11px;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-search {
+    min-height: 44px;
+    margin-block: 12px 10px !important;
+    padding: 0 14px;
+    border: 1px solid var(--rp-ca-border);
+    border-radius: 14px;
+    background: var(--rp-ca-surface);
+    color: var(--rp-ca-text);
+    font-size: 14px;
+  }
+
+  .rp-android-attendance #items.ca-root :is(.ca-search, .ca-compose textarea)::placeholder {
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-list {
+    gap: 0;
+    padding: 0 6px !important;
+    border-color: var(--rp-ca-border);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-list .ca-record {
+    padding: 11px 13px !important;
+    border-bottom: 1px solid var(--rp-ca-border) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-list .ca-record[hidden] {
+    position: absolute !important;
+    visibility: hidden !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-list .ca-record:is(:focus-visible, :active) {
+    background: var(--rp-ca-surface) !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-record b {
+    color: var(--rp-ca-text) !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-record small {
+    color: var(--rp-ca-muted) !important;
+    font-size: 12px !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-contact-avatar {
+    background: #224963 !important;
+    color: #c7f3f1 !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-empty {
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance .rp-android-empty-chats {
+    max-width: 265px;
+    margin: clamp(26px, 7dvh, 61px) auto 0;
+  }
+
+  .rp-android-attendance .rp-android-empty-chats strong {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--rp-ca-text);
+    font-size: 17px;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom {
+    gap: 6px;
+    min-height: 62px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rp-ca-border);
+    background: var(--rp-ca-header);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom button {
+    min-height: 54px;
+    padding: 5px 1px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    background: transparent;
+    color: var(--rp-ca-muted);
+    box-shadow: none;
+    font-size: 0;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom button.active {
+    border-color: #376062 !important;
+    background: #214650 !important;
+    color: var(--rp-ca-accent) !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom button span {
+    font-size: 12px;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom button::before {
+    content: "";
+    width: 15px;
+    height: 12px;
+    border: 1.6px solid currentColor;
+    border-radius: 5px 5px 5px 1px;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom [data-ca-mobile-tab="fila"]::before {
+    height: 13px;
+    border-radius: 3px;
+    background: linear-gradient(currentColor, currentColor) center / 7px 1px no-repeat;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-bottom [data-ca-mobile-tab="contatos"]::before {
+    height: 15px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 38%, currentColor 2px, transparent 2.5px),
+      radial-gradient(ellipse at 50% 94%, currentColor 4px, transparent 4.5px);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-menu,
+  .rp-android-attendance #items.ca-root :is(.ca-conversation > header, .ca-compose, .ca-contact) {
+    border-color: var(--rp-ca-border);
+    background: var(--rp-ca-header);
+    color: var(--rp-ca-text);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-mobile-menu button {
+    color: var(--rp-ca-text) !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-messages {
+    border: 0;
+    background: radial-gradient(circle at 2px 2px, #263b54 1px, transparent 1.1px) 0 0 / 21px 21px, #0c1a2c;
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-messages .ca-msg {
+    border-color: #2c4763;
+    background: #1b324c;
+    color: var(--rp-ca-text);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-messages .ca-msg-out {
+    border-color: #397373;
+    background: #204c54;
+  }
+
+  .rp-android-attendance #items.ca-root :is(.ca-messages .ca-msg small, .ca-ticket-meta, .ca-contact p, .ca-assign label) {
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance #items.ca-root :is(.ca-compose textarea, .ca-contact button, .ca-assign select, .ca-assign button),
+  .rp-android-attendance #items.ca-root #caNewContact {
+    border-color: var(--rp-ca-border) !important;
+    background: var(--rp-ca-surface) !important;
+    color: var(--rp-ca-text) !important;
+  }
+
+  .rp-android-attendance #items.ca-root .ca-compose .ca-icon-button {
+    background: transparent;
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance #items.ca-root .ca-compose #caSend {
+    border-radius: 22px;
+    background: #8bdfca;
+    color: #102b29;
+  }
+
+  .rp-android-attendance #ca-action-modal :is(.ca-modal, .ca-modal > header, .ca-modal > footer) {
+    border-color: var(--rp-ca-border);
+    background: var(--rp-ca-header);
+    color: var(--rp-ca-text);
+  }
+
+  .rp-android-attendance #ca-action-modal :is(label, legend, p) {
+    color: var(--rp-ca-muted);
+  }
+
+  .rp-android-attendance #ca-action-modal :is(input:not([type="radio"]), select, textarea) {
+    border-color: var(--rp-ca-border);
+    background: var(--rp-ca-surface);
+    color: var(--rp-ca-text);
+  }
+
+  .rp-android-attendance :is(#items.ca-root, #ca-action-modal) :is(button, input, textarea, select):focus-visible {
+    outline: 2px solid var(--rp-ca-accent);
+    outline-offset: -2px;
+  }
+}
+
+/* O aplicativo marca o painel ao abrir sua WebView. */
+body.rp-android-attendance:has(#details:not([hidden]) .sst) #details > .back {
+  display: none !important;
+}
+body.rp-android-attendance:has(#details:not([hidden]) .sst) .work .top {
+  display: flex !important;
+  background: #031a2c !important;
+  border-bottom: 1px solid #234b66 !important;
+  color: #fff !important;
+}
+body.rp-android-attendance:has(#details:not([hidden]) .sst) .top :is(#menuToggle, #rp-mobile-bell) {
+  color: #fff !important;
+}

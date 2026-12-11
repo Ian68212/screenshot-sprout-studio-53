@@ -1,0 +1,226 @@
+.rp-android-portal-label,
+.rp-android-home .rp-home-heading {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .shell > .work > main:has(> .rp-android-home:not([hidden])) {
+    background: radial-gradient(ellipse at 18% 0, #142741 0, #091321 43%);
+    padding-inline: clamp(12px, 4vw, 28px);
+  }
+
+  .work > main > .rp-android-hero {
+    position: relative;
+    display: block;
+    min-height: 210px;
+    margin: 14px 0 24px;
+    padding: 26px clamp(19px, 5.4vw, 42px);
+    overflow: hidden;
+    border: 1px solid #35465b;
+    border-radius: 22px;
+    color: #f6f8fc;
+    background:
+      linear-gradient(90deg, #070f1ded 0%, #071322b8 43%, #07132212 100%),
+      linear-gradient(0deg, #080f1c94, transparent 67%),
+      url("/colaborador/assets/hero-laser-homologacao.jpg") 56% 55% / cover,
+      #14263c !important;
+    box-shadow: 0 13px 26px #0309156e;
+  }
+
+  .work > main > .rp-android-hero[hidden] {
+    display: none;
+  }
+
+  .rp-android-hero::before {
+    content: "";
+    display: block;
+    width: 33px;
+    height: 3px;
+    margin-bottom: 13px;
+    border-radius: 3px;
+    background: #ff9a4b;
+  }
+
+  .rp-android-hero .heroText {
+    display: flex;
+    flex-direction: column;
+    max-width: 72%;
+    border: 0;
+    padding: 0;
+    gap: 10px;
+  }
+
+  .rp-android-hero .heroText h1 {
+    color: #f6f8fc;
+    margin: 0;
+    font-size: clamp(30px, 9vw, 50px);
+    font-weight: 450;
+    letter-spacing: -.045em;
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+  }
+
+  .rp-android-hero #firstName {
+    display: block;
+    font-weight: 800;
+  }
+
+  .rp-android-hero .rp-android-portal-label {
+    display: block;
+    margin: 0;
+    color: #ffb173;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    line-height: 1.4;
+  }
+
+  .rp-android-hero .heroText h2,
+  .rp-android-hero .heroText p {
+    display: none;
+  }
+
+  .rp-android-home .rp-home-heading {
+    display: block;
+    margin: 0 0 10px;
+    color: #edf2fa;
+    font-size: 17px;
+    font-weight: 750;
+    letter-spacing: -.02em;
+  }
+
+  .rp-android-home > .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0 0 21px;
+  }
+
+  .rp-android-home > .features button {
+    --tile-accent: #92c5ff;
+    --tile-ink: #213a5b;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    align-items: center;
+    min-width: 0;
+    min-height: 114px;
+    height: auto;
+    gap: 5px;
+    padding: 12px;
+    border: 1px solid #35465d;
+    border-radius: 17px;
+    color: #f1f5fc;
+    background: linear-gradient(145deg, #172840, #101d30);
+    box-shadow: 0 5px 11px #040a1452;
+    text-align: left;
+  }
+
+  .rp-android-home > .features button[data-tab="comunicados"] {
+    --tile-accent: #ffb17a;
+    --tile-ink: #49302b;
+  }
+
+  .rp-android-home > .features button[data-tab="treinamentos"] {
+    --tile-accent: #85e0dc;
+    --tile-ink: #1c3c48;
+  }
+
+  .rp-android-home > .features button[data-tab="ferramentas"] {
+    --tile-accent: #d0c3ff;
+    --tile-ink: #363252;
+  }
+
+  .rp-android-home > .features .feature-icon {
+    grid-area: 1 / 1;
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+    margin-bottom: 2px;
+    border-radius: 11px;
+    background: var(--tile-ink);
+    color: var(--tile-accent);
+  }
+
+  .rp-android-home > .features .feature-icon svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .rp-android-home > .features b {
+    grid-column: 1 / -1;
+    font-size: clamp(12px, 3.8vw, 16px);
+    font-weight: 760;
+    overflow-wrap: anywhere;
+  }
+
+  .rp-android-home > .features span {
+    grid-column: 1 / -1;
+    color: #b7c6d8;
+    font-size: 11px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .rp-android-home > .features em {
+    grid-area: 1 / 2;
+    position: static;
+    padding: 0;
+    background: transparent;
+    color: var(--tile-accent);
+    font-size: 14px;
+  }
+
+  .rp-android-home > .features em::before {
+    content: none;
+  }
+
+  .rp-android-home > .two {
+    gap: 10px;
+  }
+
+  .rp-android-home > .two .panel {
+    margin: 0;
+    border: 1px solid #35465d;
+    border-radius: 17px;
+    background: #101d30;
+  }
+
+  .rp-android-home .panelhead {
+    padding: 4px 12px;
+    border-color: #2c3e56;
+  }
+
+  .rp-android-home .panelhead h3 {
+    color: #edf2fa;
+    font-size: clamp(12px, 3.45vw, 16px);
+    line-height: 1.35;
+  }
+
+  .rp-android-home .panelhead button {
+    flex: none;
+    min-height: 44px;
+    padding-inline: 7px;
+    color: #ffb173;
+    font-size: 12px;
+  }
+
+  .rp-android-home .panelbody {
+    min-height: 58px;
+    padding: 10px 12px;
+  }
+
+  .rp-android-home button:focus-visible {
+    outline: 2px solid #ffae73;
+    outline-offset: 3px;
+  }
+}
+
+@media (max-width: 780px) and (prefers-reduced-motion: reduce) {
+  .rp-android-home > .features button {
+    transition: none;
+  }
+}
+
+.top img.rp-mobile-brand { visibility: hidden !important; pointer-events: none; }
