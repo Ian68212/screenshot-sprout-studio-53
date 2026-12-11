@@ -570,7 +570,10 @@ export function rotasOficina(dir) {
     const oficina = of["ordem-servico"],
       financeiro = of["contas-receber"] || of["contas-pagar"] || of["emissao-notas"];
     const dados = { modelo: os.dados.modelo, cliente: os.dados.cliente, unidade: os.dados.unidade };
-    if (financeiro) Object.assign(dados, { canal: os.dados.canal, destino: os.dados.destino });
+    if (financeiro) Object.assign(dados, {
+      canal: os.dados.canal, destino: os.dados.destino,
+      destinatarioFiscal: os.dados.destinatarioFiscal || os.dados.destino || {cliente: os.dados.cliente, documento: os.dados.cnpj},
+    });
     if (oficina) Object.assign(dados, os.dados);
     const base = {
       entrada: !!os.entrada,
