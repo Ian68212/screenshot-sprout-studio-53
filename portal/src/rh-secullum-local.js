@@ -61,20 +61,20 @@ async function atualizar(tipo,alvo,inicio,fim,args){
   })().finally(()=>tarefas.delete(id)));
   return tarefas.get(id);
 }
-async function ler(tipo,alvo="",inicio="",fim="",args=[]){
+async function ler(tipo,alvo="",inicio="",fim="",args=[],estrito=false){
   await preparar();
   const intervaloParcial=["batidas","fontes","afastamentos"].includes(tipo);
   const [r]=await q(`SELECT dados,em,inicio,fim FROM rp_rh_secullum_cache WHERE banco=? AND tipo=? AND alvo=?
     AND inicio${intervaloParcial?"<=":"="}? AND fim${intervaloParcial?">=":"="}? ORDER BY em DESC LIMIT 1`,[banco(),tipo,alvo,inicio,fim]);
   if(!r){
     try{return await atualizar(tipo,alvo,inicio,fim,args);}catch(error){
-      if(tipo!=="batidas" && (tipo!=="calculo"||args[3]))throw error;
+      if(estrito||tipo!=="batidas" && (tipo!=="calculo"||args[3]))throw error;
       const [prev]=await q("SELECT dados,em,fim FROM rp_rh_secullum_cache WHERE banco=? AND tipo=? AND alvo=? AND inicio=? AND fim<? ORDER BY fim DESC,em DESC LIMIT 1",[banco(),tipo,alvo,inicio,fim]);
       if(!prev)throw error;
       return {dados:json(prev.dados),em:Number(prev.em),fim:prev.fim};
     }
   }
-  if(Date.now()-r.em>intervalo)atualizar(tipo,alvo,inicio,fim,args).catch(()=>{});
+  if(!estrito&&Date.now()-r.em>intervalo)atualizar(tipo,alvo,inicio,fim,args).catch(()=>{});
   let dados=json(r.dados);
   if(r.inicio!==inicio||r.fim!==fim)dados=dados.filter(x=>tipo==="afastamentos"?
     dia(x.Inicio??x.inicio)<=fim&&dia(x.Fim??x.fim)>=inicio:dia(x.Data)>=inicio&&dia(x.Data)<=fim);
@@ -123,6 +123,26 @@ export async function listarAfastamentosSecullum(f,i,z){
   }
   return rows;
 }
+
+/* Emissão documental: somente cache de cobertura integral ou consulta compartilhada.
+   Não usa totais de outro período nem aplica alterações locais ainda não confirmadas. */
+export async function dadosEmissaoFolhas(inicio,fim){
+ const r=await ler("batidas","",inicio,fim,[inicio,fim],true);
+ if(!Array.isArray(r.dados)||r.fim!==fim)throw Error("Marcações do período incompletas.");
+ const equipe=(await ler("equipe","","","",[],true)).dados;
+ return {equipe,batidas:r.dados,marcacoesEm:r.em};
+}
+export async function dadosEmissaoIndividual(f,inicio,fim,marcacoesEm){
+ const c=await ler("calculo",String(f.Id),inicio,fim,[f,inicio,fim,false],true);
+ const a=await ler("afastamentos",String(f.Id),inicio,fim,[f,inicio,fim],true);
+ if(c.fim!==fim||a.fim!==fim||!Array.isArray(a.dados))throw Error("Dados do período incompletos.");
+ relatorioOficial(c.dados);
+ const limite=Math.min(marcacoesEm,c.em,a.em);
+ const pend=await q("SELECT id FROM rp_rh_secullum_fila WHERE banco=? AND sid=? AND (estado IN ('pendente','enviando','conflito') OR (estado='confirmado' AND em>=?)) LIMIT 1",[banco(),f.Id,limite]);
+ if(pend.length)throw Error("Há ajustes posteriores aos dados consultados. Sincronize antes de emitir.");
+ return {calc:c.dados,afast:a.dados};
+}
+
 export async function enfileirar(exec,chave,sid,tipo,dados){
   await exec("INSERT INTO rp_rh_secullum_fila (banco,chave,sid,tipo,dados,estado,em) VALUES(?,?,?,?,?,'pendente',?)",
     [banco(),chave,sid,tipo,JSON.stringify(dados),Date.now()]);
