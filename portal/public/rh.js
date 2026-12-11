@@ -13,6 +13,7 @@ function referenciaFolha(folha){
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
   const icons = {
+    seguranca: '<path d="M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM7 12l3 3 7-7"/>',
     atestado: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-6 3v6m-3-3h6"/>',
     ponto: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     documento: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
@@ -182,7 +183,7 @@ function referenciaFolha(folha){
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"]];
+    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"]];
     const atualizarPendenciasSst=async()=>{
       const botao=root.querySelector('[data-rh-view="seguranca"]');
       if(!botao)return;
@@ -214,7 +215,7 @@ function referenciaFolha(folha){
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" data-rh-do="${key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova"}" data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação"})[key]}</small></button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" ${key === "seguranca" ? 'data-rh-view="seguranca"' : 'data-rh-do="'+(key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         ${manage || view === "seguranca" ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;

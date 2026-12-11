@@ -263,3 +263,5 @@
 .rh-grade-ajuste .rh-slot:not(.livre) {cursor:grab;touch-action:none;user-select:none}
 .rh-grade-ajuste .rh-slot.rh-arrastando {cursor:grabbing;opacity:.65}
 .rh-grade-ajuste .rh-slot.rh-destino-ativo {background:#195886;outline:2px solid #7ad3ff;color:white}
+
+.rh-personal-layout .rh-quick[data-rh-view="seguranca"] .rh-service-icon{color:#8be4d3;border-color:#369e91;background:#16463f}
