@@ -38,19 +38,20 @@ function lerAssinatura(raw, previa=false) {
     return assinatura;
 }
 
-export function rotasEntrega(r, exigir, wrap) {
+export function rotasEntrega(r, exigir, wrap, publicDir) {
   r.get("/entregas/pendentes", exigir("executar"), wrap(async (_req, res) => {
     const rows = await q("SELECT id,maquina,versao,dados FROM of_os WHERE fase='Concluída' AND excluida_em IS NULL ORDER BY id DESC");
     res.json(rows.map(o => resumo({ ...o, dados: JSON.parse(o.dados) })));
   }));
   r.post("/entregas/previa", exigir("executar"), upload, wrap(async (req,res) => {
-    const ids = JSON.parse(req.body.itens || "[]");
+    let ids;
+    try { ids = JSON.parse(req.body.itens || "[]"); } catch { falhar(422,"Seleção inválida."); }
     if (!Array.isArray(ids) || ids.length > 100) falhar(422,"Seleção inválida.");
     const itens = [];
     for (const id of [...new Set(ids.map(natural))].sort((a,b)=>a-b)) itens.push(resumo(await obter(q,id)));
     const assinatura = lerAssinatura(req.body.assinatura, true);
     const foto = req.files?.motorista?.length ? await imagem(req.files.motorista[0]) : null;
-    const bytes = await gerarTermo(texto(req.body.coletor,180),texto(req.body.cpf,14),itens,assinatura,chave(req.body.chave),req.usuario.nome,foto,true);
+    const bytes = await gerarTermo(texto(req.body.coletor,180),texto(req.body.cpf,14),itens,assinatura,chave(req.body.chave),req.usuario.nome,foto,true,publicDir);
     res.set("Cache-Control","private, no-store").type("application/pdf").send(bytes);
   }));
   r.post("/entregas", exigir("executar"), upload, wrap(async (req, res) => {
@@ -82,7 +83,7 @@ export function rotasEntrega(r, exigir, wrap) {
         await evento(db, o.id, "entrega", protocolo, { ...mov, protocolo, coletor }, req.usuario);
         await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [o.id]);
       }
-      const assinado = await gerarTermo(coletor, cpf, ordens.map(resumo), assinatura, protocolo, req.usuario.nome, foto);
+      const assinado = await gerarTermo(coletor, cpf, ordens.map(resumo), assinatura, protocolo, req.usuario.nome, foto, false, publicDir);
       await db("INSERT INTO of_entrega(protocolo,autor,coletor,itens,assinado,foto) VALUES(?,?,?,?,?,?)",
         [protocolo, req.usuario.id, coletor, JSON.stringify(ordens.map(resumo)), assinado, foto]);
     });

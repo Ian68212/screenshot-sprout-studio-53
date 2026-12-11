@@ -256,7 +256,7 @@ export function rotasOficina(dir) {
       exigir(...g),
       wrap(async (req, res) => res.json(await fn(req))),
     );
-  rotasEntrega(r, exigir, wrap);
+  rotasEntrega(r, exigir, wrap, dir);
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
     acoes: req.of,

@@ -1297,6 +1297,12 @@ test(
           for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, cpf, assinatura, coletor:"Motorista de teste"})) form.append(k,v);
           return fetch(url+"/entregas",{method:"POST",body:form});
         };
+        const previa = new FormData();
+        for (const [k,v] of Object.entries({itens:JSON.stringify(itens.map(i=>i.id)),chave:protocolo,cpf:"12345678909",coletor:"Teste",assinatura:"[[[10,40],[18,20],[30,42]]]"})) previa.append(k,v);
+        const resposta = await fetch(url+"/entregas/previa",{method:"POST",body:previa});
+        if (!resposta.ok) assert.fail(await resposta.text());
+        assert.equal((await PDFDocument.load(await resposta.arrayBuffer())).getPageCount(),1);
+        assert.equal((await obter(q,primeira.id)).fase,"Concluída");
         assert.equal((await enviar(itens,"00000000000")).status,422);
         assert.equal((await enviar(itens,"12345678909","[]")).status,422);
         assert.equal((await enviar([itens[0],{...itens[1],versao:-1}])).status,409);

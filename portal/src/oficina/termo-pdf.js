@@ -1,12 +1,14 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import sharp from "sharp";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { descricao } from "../../public/oficina/termo-retirada.js";
 
-const logo = new URL("../../public/assistencia/previa/logo.png", import.meta.url);
+
 const azul = rgb(.035,.16,.29), destaque = rgb(.06,.35,.56), claro = rgb(.93,.96,.98);
 const branco = rgb(1,1,1), cinza = rgb(.32,.38,.44);
 
-export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operador, foto, previa = false) {
+export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operador, foto, previa = false, publicDir) {
   const pdf = await PDFDocument.create();
   pdf.setTitle("Termo de retirada de equipamentos");
   pdf.setAuthor("Rodrinox Pro");
@@ -26,10 +28,18 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     while(end && font.widthOfTextAtSize(str.slice(0,end)+"…",size)>width) end--;
     return str.slice(0,end)+"…";
   }
-  const marca=await pdf.embedPng(await readFile(logo));
   box(0,745,596,97,azul);
-  const dim=marca.scaleToFit(124,55);
-  page.drawImage(marca,{x:32,y:792-dim.height/2,...dim});
+  try {
+    const caminho = publicDir ? join(publicDir,"assistencia","previa","logo.png") : new URL("../../public/assistencia/previa/logo.png",import.meta.url);
+    const miniatura = await sharp(await readFile(caminho)).resize({width:360,withoutEnlargement:true}).png().toBuffer();
+    const marca = await pdf.embedPng(miniatura);
+    const dim = marca.scaleToFit(124,55);
+    page.drawImage(marca,{x:32,y:792-dim.height/2,...dim});
+  } catch (erro) {
+    console.warn("Marca do termo de retirada indisponível:", erro.code || erro.name);
+    text("Rodrinox",32,784,22,bold,branco);
+    text("pro",120,784,18,bold,rgb(.96,.47,.09));
+  }
   text("ORDEM DE SERVIÇO",181,805,10,bold,branco);
   text("Retirada de equipamentos",181,776,22,bold,branco);
   box(0,742,596,3,rgb(.96,.47,.09));
