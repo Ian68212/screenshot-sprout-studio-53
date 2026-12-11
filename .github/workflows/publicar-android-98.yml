@@ -1,0 +1,41 @@
+name: Publicar APK 1.0.38 build 98 autorizado
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publicar-android-98.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publicar-android-98
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validar execução de origem e baixar artefato aprovado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/48720306846 | jq -e '.conclusion == "success" and .head_sha == "5ef19898c2af71295d1ec3bbf9702b93a75d860a"'
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/48720306846/jobs | jq -e '[.jobs[].steps[] | select(.name == "Verify build 98 identity and official signing certificate" and .conclusion == "success")] | length == 1'
+          gh run download 48720306846 --repo "$GITHUB_REPOSITORY" --name Rodrinox-Pro-APK-NAO-APROVADO-TESTE --dir output
+          mv output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk output/Rodrinox-Pro-1.0.38-98.apk
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verificar novamente APK e certificado
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0"
+          apk=output/Rodrinox-Pro-1.0.38-98.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 93c12adda3db9aa988fb497a828a89a3c3fd1428a15bbc4c8d28573622894d96'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='98' versionName='1.0.38-teste'"
+          sha256sum "$apk"
+      - name: Publicar versão específica autorizada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create android-v1.0.38-98 output/Rodrinox-Pro-1.0.38-98.apk --repo "$GITHUB_REPOSITORY" --target 5ef19898c2af71295d1ec3bbf9702b93a75d860a --title "Rodrinox Pro 1.0.38 (build 98)" --notes "Correção de câmera para assinatura eletrônica, preservando a identidade e o certificado da versão 97." --latest
