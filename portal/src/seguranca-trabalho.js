@@ -24,6 +24,7 @@ export const documentosPessoais=express.Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 let schema;
 function init(){return schema??=(async()=>{
+await q("CREATE TABLE IF NOT EXISTS sst_modelos_excluidos (modelo VARCHAR(32) PRIMARY KEY, excluido_por BIGINT NOT NULL, excluido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
 await q("CREATE TABLE IF NOT EXISTS sst_config_documentos_digitais (chave VARCHAR(80) PRIMARY KEY, config_json JSON NOT NULL, revisao INT NOT NULL, atualizado_por BIGINT, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB");
  await q("CREATE TABLE IF NOT EXISTS sst_documentos (id BIGINT AUTO_INCREMENT PRIMARY KEY, titulo VARCHAR(200) NOT NULL, categoria VARCHAR(80) NOT NULL, corpo TEXT NOT NULL, autor_id BIGINT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 await q("CREATE TABLE IF NOT EXISTS sst_assinaturas (documento_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL, assinado_em DATETIME NULL, evidencia CHAR(64) NULL, PRIMARY KEY(documento_id,usuario_id))");
@@ -49,6 +50,26 @@ if(!cols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN provas MEDI
 router.use(exigir("painel"),wrap(async(req,res,next)=>{await init();
   req.gestorDocumentosSst = (await moduleLevel(req.usuario,"seguranca",gestorSstAnterior(req.usuario)?"admin":"colaborador"))==="admin";
   res.set("Cache-Control","private, no-store");next();}));
+router.get("/modelos/excluidos",wrap(async(req,res)=>{
+  if(!req.gestorDocumentosSst)return res.sendStatus(403);
+  const a=await moduleActions(req.usuario,"seguranca");
+  const rows=await q("SELECT modelo FROM sst_modelos_excluidos");
+  res.json({excluidos:rows.map(r=>r.modelo),podeExcluir:Boolean(a.excluir)});
+}));
+router.post("/modelos/:modelo/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
+  if(!req.gestorDocumentosSst)return res.sendStatus(403);
+  const chave=req.params.modelo;
+  if(chave!=="epi"){
+    if(!/^[1-9][0-9]{0,18}$/.test(chave))return res.sendStatus(400);
+    const [doc]=await q("SELECT corpo FROM sst_documentos WHERE id=? AND arquivado_em IS NULL",[chave]);
+    if(!modelo(doc?.corpo))return res.status(404).json({erro:"Modelo indisponível."});
+  }
+  await transaction(async run=>{
+    const r=await run("INSERT IGNORE INTO sst_modelos_excluidos(modelo,excluido_por) VALUES(?,?)",[chave,req.usuario.id]);
+    if(r.affectedRows)await auditar(req.usuario.id,"sst_excluir_modelo",chave,req.ip,run);
+  });
+  res.json({ok:true});
+}));
 router.get("/identificacao",wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);res.json({...await readIdentity(q),podeConfigurar:(await moduleActions(req.usuario,"seguranca")).configurardocumentos});}));
 router.post("/identificacao",requireAction("seguranca","configurardocumentos"),wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);const {campos,revisao}=req.body||{};if(!validIdentity(campos)||!Number.isSafeInteger(revisao)||revisao<0)return res.status(400).json({erro:"Campos inválidos."});const result=await transaction(async run=>{await run("INSERT IGNORE INTO sst_config_documentos_digitais(chave,config_json,revisao) VALUES('identificacao',?,0)",[JSON.stringify(["nome","cpf","matricula"])]);const r=await run("UPDATE sst_config_documentos_digitais SET config_json=?,revisao=revisao+1,atualizado_por=? WHERE chave='identificacao' AND revisao=?",[JSON.stringify(campos),req.usuario.id,revisao]);if(!r.affectedRows)return null;await auditar(req.usuario.id,"sst_identificacao_global",JSON.stringify({revisao:revisao+1,campos}),req.ip,run);return {campos,revisao:revisao+1};});if(!result)return res.status(409).json({erro:"Configuração alterada por outro usuário. Reabra a janela."});res.json(result);}));
 router.use("/distribuicao",distribuicao);

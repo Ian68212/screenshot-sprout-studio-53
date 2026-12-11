@@ -106,7 +106,8 @@
     const dialog=document.createElement("dialog");
     dialog.className="sst-editor";
     dialog.innerHTML=`<section><header><h2>Criar documento digital</h2><button data-close aria-label="Fechar">×</button></header>
-      <label>Modelo<select data-modelo><option value="">Documento em branco</option><option value="epi">Declaração de ciência e treinamento de EPI</option></select></label>
+      <label>Modelo<select data-modelo><option value="">Documento em branco</option></select></label>
+      <div class="sst-bar"><button type="button" data-excluir-modelo hidden>Excluir modelo</button></div>
       <label>Título<input maxlength="200" data-titulo></label><div class="sst-bar"><button data-identificacao>Identificação deste modelo</button><button data-global hidden>Configuração global</button></div>
       <div class="sst-paper" data-blocos></div>
       <div class="sst-bar"><button data-add>Adicionar parágrafo</button><select aria-label="Campo do colaborador" data-campo><option value="">Inserir campo…</option></select></div>
@@ -122,9 +123,11 @@
       if(m?.tipo!=="sst-modelo-v1")return;
       modelos.set(String(d.id),{...d,m});el("modelo").add(new Option(d.titulo+" · #"+d.id,d.id));
     }
-    documentos.forEach(incluir);
+    let podeExcluir=false;
     let foco,id,busy=false,identificacao=null;
     function controles(){
+      el("excluir-modelo").hidden=!podeExcluir || !el("modelo").value;
+      el("excluir-modelo").disabled=busy;
       el("save").disabled=busy||Boolean(id);
       el("send").disabled=busy||!id||!el("pessoa").value;
       el("sign").disabled=busy||!id||!el("instrutor").checked;
@@ -152,6 +155,13 @@
     el("identificacao").onclick=()=>window.configurarIdentificacaoSst(request,{campos:identificacao,apply:v=>{identificacao=v;el("identificacao").textContent=v===null?"Identificação: padrão global":"Identificação personalizada";mudou();status.textContent="Identificação alterada. Salve uma nova versão.";}});
     el("global").onclick=()=>window.configurarIdentificacaoSst(request);
     request("/identificacao").then(v=>{el("global").hidden=!v.podeConfigurar;}).catch(()=>{});
+    el("excluir-modelo").onclick=()=>agir(async()=>{
+      const select=el("modelo"), opcao=select.selectedOptions[0];
+      if(!podeExcluir || !opcao?.value)return;
+      if(!confirm('Excluir o modelo “'+opcao.text+'” da lista para todos os usuários? Os documentos já criados e as assinaturas serão preservados.'))return;
+      await request("/modelos/"+encodeURIComponent(opcao.value)+"/excluir",{});
+      modelos.delete(opcao.value);opcao.remove();select.value="";carregar();status.textContent="Modelo excluído da lista.";
+    });
     el("modelo").onchange=carregar;el("titulo").oninput=el("instrutor").onchange=mudou;
     el("pessoa").onchange=controles;el("add").onclick=()=>{bloco().focus();mudou();};
     for(const k of ["nome","cpf","matricula","funcao","setor"])el("campo").add(new Option(k,k));
@@ -188,6 +198,12 @@
       status.textContent=r.enviados+" via(s) enviada(s). "+r.existentes+" já enviada(s).";
     });
     el("close").onclick=()=>dialog.close();dialog.onclose=()=>{dialog.remove();atualizar();};carregar();dialog.showModal();
+    await agir(async()=>{
+      const config=await request("/modelos/excluidos");
+      const ocultos=new Set(config.excluidos);podeExcluir=config.podeExcluir;
+      if(!ocultos.has("epi"))el("modelo").add(new Option("Declaração de ciência e treinamento de EPI","epi"));
+      documentos.filter(d=>!ocultos.has(String(d.id))).forEach(incluir);
+    });
     try{const pub=await request("/distribuicao/publicos");for(const p of pub.pessoas)el("pessoa").add(new Option(p.nome,p.id));}catch(e){status.textContent=e.message;}
   };
 })();
