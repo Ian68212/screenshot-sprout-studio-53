@@ -17,7 +17,7 @@ export async function retirar(o, atualizar) {
   fecharPadrao.hidden = true;
   const estiloAnterior = dialog.style.cssText;
   const estiloConteudo = m.style.cssText;
-  dialog.style.cssText = "width:min(1216px,100vw);max-width:100vw;max-height:95dvh;padding:0;border:0;border-radius:16px;overflow:auto";
+  dialog.style.cssText = "width:min(1240px,calc(100vw - 8px));max-width:100vw;max-height:calc(100dvh - 8px);padding:0;border:0;border-radius:16px;overflow:auto";
   m.style.cssText = "display:block;padding:0;margin:0;width:auto;max-width:none";
   dialog.addEventListener("close", () => {
     dialog.style.cssText = estiloAnterior;
@@ -29,7 +29,7 @@ export async function retirar(o, atualizar) {
   const view = host.attachShadow({mode:"open"});
   const folha = el("link");
   folha.rel = "stylesheet";
-  folha.href = new URL("./retirada.css", import.meta.url);
+  folha.href = new URL("./retirada.css?v=compacta-1", import.meta.url);
   view.append(folha);
   const surface = el("div", null, "surface");
   view.append(surface);
@@ -49,7 +49,7 @@ export async function retirar(o, atualizar) {
     const detalhe = el("p");
     detalhe.append(el("span", r.plaqueta, "machine-code"), [r.serie && "Série " + r.serie, r.cliente].filter(Boolean).map(v => " · " + v).join(""));
     info.append(el("strong", titulo), detalhe);
-    card.append(box, el("div","🏭","machine-thumb"), info, el("span","🟢 Disponível","available"));
+    card.append(box, iconeEquipamento(), info, el("span","🟢 Disponível","available"));
     get("machines").append(card);
     return {box, card, r};
   });
@@ -132,11 +132,14 @@ export async function retirar(o, atualizar) {
   };
 }
 
+const simboloEquipamento = `<svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 11 6.5v13L16 29 5 22.5v-13Z" fill="#e0effc"/><path d="m5 9.5 11 6.4 11-6.4M16 16v13M10.5 6.2l11 6.4v5"/></svg>`;
+function iconeEquipamento() {
+  const icone = el("span", null, "machine-thumb");
+  icone.innerHTML = simboloEquipamento;
+  return icone;
+}
+
 const layout = `<div class="page">
-  <div class="topline">
-    <div class="brand"><div class="brandmark">⚙</div><div>Rodrinox<em>pro</em><small>Soluções, Inovação e Resultado</small></div></div>
-    <div class="secure">🔒 &nbsp; PORTAL DO COLABORADOR</div>
-  </div>
   <main class="panel">
     <header class="hero">
       <div class="hero-copy"><div class="hero-icon">♙</div><div><h1>Registrar Retirada de Equipamentos</h1><p>Preencha as informações abaixo para registrar a retirada</p></div></div>
@@ -179,12 +182,12 @@ const layout = `<div class="page">
               <div class="inforow"><span class="symbol">⚙️</span><div><small>Equipamento</small><strong>—</strong></div></div>
               <div class="inforow"><span class="symbol">▣</span><div><small>Código</small><strong>—</strong></div></div>
               <div class="inforow"><span class="symbol">▥</span><div><small>Série</small><strong>—</strong></div></div>
-              <div class="inforow"><span class="symbol">🏭</span><div><small>Setor</small><strong>—</strong></div></div>
+              <div class="inforow"><span class="symbol" aria-hidden="true">${simboloEquipamento}</span><div><small>Setor</small><strong>—</strong></div></div>
             </div>
           </div>
           <div class="ready"><div class="check">✓</div><div><strong>Disponível para retirada</strong><small>Pronto para coleta</small></div></div>
           <div class="tips"><h3>💡 Dicas Importantes</h3><p><span>🟢</span> Assine corretamente o termo;</p><p><span>🟢</span> Confirme os dados antes de enviar;</p><p><span>🟢</span> Em caso de dúvida, consulte o administrativo.</p></div>
-          <div class="mini-brand"><div class="gear">⚙️</div><strong>Rodrinox<em>pro</em></strong><small>Soluções, Inovação e Resultado</small></div>
+
         </aside>
       </div>
     </div>

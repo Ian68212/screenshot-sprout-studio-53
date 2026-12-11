@@ -16,6 +16,11 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler,
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 def assinar_retirada(dialog):
+    if dialog.page.viewport_size["width"] >= 1000:
+        expect(dialog.locator(".machine")).to_have_count(2)
+        expect(dialog.locator(".topline, .mini-brand")).to_have_count(0)
+        expect(dialog.locator(".machine-thumb svg")).to_have_count(2)
+        assert dialog.evaluate("d => d.scrollHeight <= d.clientHeight + 1")
     dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
     dialog.get_by_label("CPF de quem retira").fill("12345678909")
     dialog.get_by_role("button",name="Visualizar Termo").click()
@@ -179,7 +184,7 @@ with sync_playwright() as pw:
                 else:
                     result = {"pedidos":[dict(id=92,numero="00649",restaurante="Restaurante XYZ",status="novo")]}
             elif endpoint == "/entregas/pendentes":
-                result = [dict(id=22,versao=1,tipo="Cilindro",plaqueta="RX-0000022",cliente="Teste",serie="001-A")]
+                result = [dict(id=22,versao=1,tipo="Cilindro",plaqueta="RX-0000022",cliente="Teste",serie="001-A"), dict(id=23,versao=1,tipo="Máquina de sorvete",plaqueta="RX-0000023",cliente="Teste",serie="002")]
             elif endpoint == "/entregas":
                 dados = route.request.post_data_buffer
                 assert b'Motorista de teste' in dados and b'name="assinatura"' in dados and b'name="cpf"' in dados

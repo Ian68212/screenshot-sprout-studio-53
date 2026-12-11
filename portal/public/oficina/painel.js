@@ -1,6 +1,6 @@
 import { galeria } from "./fotos.js?v=evidencias-1";
 import { ETPM } from "./evidencias.js";
-import { comprovantes, retirar } from "./entregas.js?v=retirada-layout-1";
+import { comprovantes, retirar } from "./entregas.js?v=retirada-compacta-1";
 import {
   api,
   raiz,

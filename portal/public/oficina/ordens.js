@@ -1,5 +1,5 @@
 import { ETPM } from "./evidencias.js";
-import { comprovantes, retirar } from "./entregas.js?v=retirada-layout-1";
+import { comprovantes, retirar } from "./entregas.js?v=retirada-compacta-1";
 import { resumoFiscal } from "./anexar-nota.js";
 import { confirmarRetorno } from "./reabrir-etapa.js";
 import {
