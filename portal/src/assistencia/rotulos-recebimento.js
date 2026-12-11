@@ -52,7 +52,7 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
   pagina.drawSvgPath("M 13 0 H 726 Q 742 0 737 13 L 728 35 H 0 V 14 Q 0 0 13 0 Z",
     { x: 27 * sx, y: y(1093), scale: sx, color: laranja });
   const secoes = [
-    ["1. DADOS DO CLIENTE", 89, 382, 411],
+    [ordem ? "1. ORIGEM DO EQUIPAMENTO" : "1. DADOS DO CLIENTE", 89, 382, 411],
     ["2. DADOS DO EQUIPAMENTO", 602, 382, 411],
     [ordem ? "4. REGISTRO FOTOGRÁFICO – EVIDÊNCIA TÉCNICA DE RECEBIMENTO (ETR)" : "4. REGISTRO FOTOGRÁFICO – CONDIÇÃO DE RECEBIMENTO", 103, 668, 805],
     [ordem ? "5. ANDAMENTO DA ORDEM" : "5. CONDIÇÃO DO EQUIPAMENTO NO RECEBIMENTO", 95, 922, 413],

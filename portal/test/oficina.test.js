@@ -158,6 +158,8 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
     lidas,
     fotos.map((f) => f.id),
   );
+  assert.match(html, /1\. ORIGEM DO EQUIPAMENTO/);
+  assert.doesNotMatch(html, /1\. DADOS DO CLIENTE/);
   assert.match(html, /Empresa &amp; Filhos/);
   assert.match(html, /5\. REGISTRO FOTOGRÁFICO – EVIDÊNCIA TÉCNICA PÓS-MANUTENÇÃO/);
   assert.match(html, /CONCLUSÃO DA ORDEM DE SERVIÇO/);
