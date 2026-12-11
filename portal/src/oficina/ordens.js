@@ -1,3 +1,4 @@
+import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { atualizarPrazo } from "./prazo.js";
 import { registrarTipo } from "./catalogo.js";
 import {
@@ -395,7 +396,7 @@ export async function ficha(db, os, b) {
 }
 async function roteiroDaOficina(db) {
   const [c] = await db("SELECT fases FROM of_config WHERE id=1");
-  return c ? JSON.parse(c.fases) : fases;
+  return c ? roteiroComEvidencias(JSON.parse(c.fases)) : fases;
 }
 export async function reabrirEtapa(db, os, b) {
   if (Number(b.versao) !== os.versao)
@@ -448,9 +449,25 @@ export async function transicao(db, os, b, u) {
     const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? ORDER BY id", [
       os.id,
     ]);
+    if (fotos.length < 4) falhar(422, "Salve pelo menos quatro fotos do recebimento antes de confirmar.");
+    for (const f of fotos.slice(0,4)) {
+      if (f.categoria !== ETR) await db("UPDATE of_foto SET categoria=? WHERE os=? AND id=?", [ETR, os.id, f.id]);
+      f.categoria = ETR;
+    }
     const horario = new Date().toISOString();
     atualizarPrazo(d, { prazoDias: d.prazoDias }, horario);
     original = { ...d, sigla: os.sigla, fotos, autor: u.nome, horario };
+  }
+  if (os.fase === ETPM && b.fase !== os.fase) {
+    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
+    if (Number(r.n) !== 2) falhar(422, "Anexe as duas fotos da máquina finalizada antes de avançar.");
+    const [publicado] = await db("SELECT dados FROM of_publicacao WHERE os=? AND token IS NOT NULL FOR UPDATE",[os.id]);
+    if (publicado) {
+      const relatorio = JSON.parse(publicado.dados);
+      const finais = await db("SELECT id,legenda,categoria FROM of_foto WHERE os=? AND categoria=? ORDER BY id",[os.id,ETPM]);
+      relatorio.fotos = [...relatorio.fotos.filter(f=>f.categoria!==ETPM),...finais];
+      await db("UPDATE of_publicacao SET dados=? WHERE os=?",[JSON.stringify(relatorio),os.id]);
+    }
   }
   if (b.fase === "Concluída" && os.fase !== b.fase) {
     const [p] = await db(
@@ -544,8 +561,8 @@ export async function foto(db, os, b, u, file) {
   const mime = file && (await fileTypeFromBuffer(file.buffer).catch(() => null))?.mime;
   if (!["image/jpeg", "image/png"].includes(mime)) falhar(422, "Selecione uma imagem JPEG ou PNG.");
   const key = chave(b.chave),
-    legenda = texto(b.legenda, 250),
-    categoria = texto(b.categoria || "Recebimento", 80);
+    legenda = texto(b.legenda, 250);
+  let categoria = texto(b.categoria || (os.fase === "Rascunho" ? ETR : "Execução"), 80);
   if (b.substituir && os.fase !== "Rascunho")
     falhar(409, "A foto original do recebimento já foi confirmada.");
   if (b.item) {
@@ -558,6 +575,14 @@ export async function foto(db, os, b, u, file) {
     if (old.hash !== digest) falhar(409, "Captura divergente.");
     return { id: old.id };
   }
+  if (categoria === ETPM) {
+    if (os.fase !== ETPM || b.item) falhar(422,"Use a etapa ETPM para registrar a máquina finalizada.");
+    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
+    if (Number(r.n) >= 2) falhar(409,"As duas fotos pós-manutenção já foram registradas.");
+  } else if (os.fase === "Rascunho") {
+    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=?", [os.id]);
+    if (Number(r.n) < 4) categoria = ETR;
+  } else if (categoria === ETR) falhar(422,"As evidências de recebimento são registradas na entrada.");
   if (b.substituir) {
     const r = await db("DELETE FROM of_foto WHERE os=? AND id=?", [os.id, natural(b.substituir)]);
     if (!r.affectedRows) falhar(409, "Foto substituída por outra sessão.");

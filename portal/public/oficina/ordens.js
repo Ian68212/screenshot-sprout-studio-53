@@ -1,3 +1,4 @@
+import { ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=coleta-fiscal-1";
 import { resumoFiscal } from "./anexar-nota.js";
 import { confirmarRetorno } from "./reabrir-etapa.js";
@@ -16,10 +17,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=romaneio-rapido-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=coleta-fiscal-1";
-import { galeria } from "./fotos.js?v=entrada-rapida-2";
+import { galeria } from "./fotos.js?v=evidencias-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
@@ -789,6 +790,12 @@ async function exibir() {
           confirmarRetorno(o, inspecionada, tituloEtapa(inspecionada), atualizar),
         ),
       );
+  }
+  if (o.fase === ETPM || inspecionada === ETPM) {
+    const fotosFinais = el("section");
+    fotosFinais.append(el("h3", ETPM));
+    corpo.append(fotosFinais);
+    galeria(fotosFinais, o, g.executar && o.fase===ETPM, { pos:true });
   }
   if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {

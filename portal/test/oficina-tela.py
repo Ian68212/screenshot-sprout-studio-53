@@ -137,7 +137,7 @@ with sync_playwright() as pw:
         def responder(route):
             endpoint = urlsplit(route.request.url).path.split("/api/oficina")[-1]
             if endpoint == "/acesso":
-                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"executar":True,"configurar":True,"emissorAdministrativo":True,"emitir":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Concluída","Entregue"]}
+                result = {"acoes":{"cadastro-clientes":True,"criarCliente":True,"editarCliente":True,"ordem-servico":True,"receber": True,"excluir":pode_excluir,"executar":True,"configurar":True,"emissorAdministrativo":True,"emitir":True,"orcamento":True,"contas-receber":True}, "fases":["Rascunho","Recebida","Em diagnóstico","Em orçamento","Em execução","Em teste","Evidência Técnica Pós-Manutenção (ETPM)","Concluída","Entregue"]}
             elif endpoint in ["/busca-clientes","/clientes"]:
                 result = {"registros":[dict(id=31,nome="Cliente de teste",fantasia="",documento="0001",codigo="C1")],"mais":False}
             elif endpoint == "/clientes/31":
@@ -336,8 +336,8 @@ with sync_playwright() as pw:
         previsao.fill("2027-01-20")
         expect(dias).to_have_value("")
         vista = page.get_by_label("Vista da foto")
-        expect(vista.locator("option").first).to_have_text("Avaria")
-        expect(vista).to_have_value("Avaria")
+        expect(vista.locator("option").first).to_have_text("Evidência Técnica de Recebimento (ETR)")
+        expect(vista).to_have_value("Evidência Técnica de Recebimento (ETR)")
         for n in range(4):
             if n == 1:
                 vista.select_option("Plaqueta")
@@ -355,7 +355,7 @@ with sync_playwright() as pw:
         assert event.value.is_multiple()
         page.reload()
         expect(page.locator("figure")).to_have_count(4)
-        assert tentativas == ["Avaria","Avaria","Plaqueta","Avaria","Avaria"],tentativas
+        assert tentativas == ["Evidência Técnica de Recebimento (ETR)"] * 5,tentativas
         page.get_by_role("button",name="Resumo da OS",exact=True).click()
         expect(page.locator(".metrics .metric")).to_have_count(6)
         expect(page.locator(".tabs button")).to_have_count(8)
@@ -437,7 +437,7 @@ with sync_playwright() as pw:
         dialog.get_by_role("button",name="Confirmar envio à lixeira",exact=True).click()
         expect(page.locator(".ticket")).to_have_count(7)
         expect(page.locator(".ticket[data-os='22']")).to_be_visible()
-        os.update(fase="Em teste",sigla="ROM",entrada=True)
+        os.update(fase="Evidência Técnica Pós-Manutenção (ETPM)",sigla="ROM",entrada=True)
         os["dados"].update(canal="rede",unidade="Restaurante ROM")
         page.goto(url.replace("index.html","ordens.html"))
         if largura<=850:
@@ -465,12 +465,12 @@ with sync_playwright() as pw:
         expect(dialog.get_by_label("Nome do motorista ou responsável pela retirada")).to_be_visible()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
-        page.get_by_role("button",name=re.compile("7. Aguardando coleta")).click()
+        page.get_by_role("button",name=re.compile("8. Aguardando coleta")).click()
         expect(page.locator(".tabs .active")).to_have_text("Notas e financeiro")
         page.get_by_role("button",name="Voltar para Aguardando coleta",exact=True).click()
         dialog.get_by_label("Motivo do retorno").fill("Corrigir pedido")
         dialog.get_by_role("button",name="Confirmar retorno").click()
-        expect(page.locator(".steps [aria-current=step]")).to_have_text(re.compile("7. Aguardando coleta"))
+        expect(page.locator(".steps [aria-current=step]")).to_have_text(re.compile("8. Aguardando coleta"))
         page.get_by_role("button",name="Editar destino e pedido").click()
         expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
         dialog.get_by_role("button",name="Listar pedidos do restaurante").click()
@@ -494,7 +494,7 @@ with sync_playwright() as pw:
                 result = nf
             route.fulfill(json=result)
         page.route("**/api/erp-historico/fiscal/producao/**", emissor)
-        page.get_by_role("button",name=re.compile(r"8\. Nota fiscal$")).click()
+        page.get_by_role("button",name=re.compile(r"9\. Nota fiscal$")).click()
         page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True).click()
         dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
         dialog.get_by_label("Forma de pagamento").fill("PIX")

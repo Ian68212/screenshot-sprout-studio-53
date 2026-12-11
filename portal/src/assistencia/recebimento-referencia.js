@@ -1,3 +1,4 @@
+import { ETR, ETPM } from "../../public/oficina/evidencias.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { rotulosRecebimento } from "./rotulos-recebimento.js";
@@ -29,7 +30,7 @@ export async function desenharRecebimento({
   const sx = pagina.getWidth() / 1055, sy = pagina.getHeight() / 1491;
   const x = v => v * sx, y = v => (1491 - v) * sy;
   const d = reg.dados, c = d.cabecalho;
-  const fotos = (d.fotos || []).filter(Boolean);
+  const fotos = (d.fotos || []).filter(fid => fid && (reg.tipo !== "ordem-servico" || d.fotoCategorias?.[fid] !== ETPM));
   const local = path.join(publicDir, "assistencia", "previa");
   const formulario = await pdf.embedPng(await readFile(path.join(local, "formulario.png")));
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });
@@ -131,7 +132,7 @@ export async function desenharRecebimento({
       pdf.marcarFoto?.(foto,fid,i,d);
       const categoria = limpar(d.fotoCategorias?.[fid] || anexo.categoria);
       const desc = limpar(d.fotoLegendas?.[fid] || anexo.legenda);
-      if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + categoria;
+      if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + (categoria === ETR ? "ETR" : categoria);
       if (desc && desc.toLocaleLowerCase("pt-BR") !== categoria.toLocaleLowerCase("pt-BR")) legenda = desc;
       // Janela da foto na matriz. Conservar o enquadramento completo dos anexos recebidos.
       const t = 690, b = 842, raio = 9, k = raio * .552285;

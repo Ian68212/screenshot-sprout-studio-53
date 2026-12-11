@@ -1,3 +1,4 @@
+import { ETR, ETPM } from "./evidencias.js";
 import {
   api,
   raiz,
@@ -15,7 +16,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=entrada-rapida-2";
+import { galeria } from "./fotos.js?v=evidencias-1";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -386,8 +387,11 @@ export function publicacao(root, o) {
     f,
     campo(p, "Publicar foto · " + (f.legenda || f.categoria) + " #" + f.id, "checkbox"),
   ]);
-  for (const [f, controle] of fotos)
-    controle.checked = anterior.fotos?.some((v) => v.id === f.id) || false;
+  const entrada = new Set(o.fotos.filter(f=>f.categoria===ETR).slice(0,4).map(f=>f.id));
+  for (const [f, controle] of fotos) {
+    controle.disabled = entrada.has(f.id) || f.categoria === ETPM;
+    controle.checked = controle.disabled || !!anterior.fotos?.some(v=>v.id===f.id);
+  }
   const dados = () => ({
     equipamento: equip.value,
     chegada: chegada.value,

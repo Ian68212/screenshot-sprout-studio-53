@@ -1,3 +1,5 @@
+import { galeria } from "./fotos.js?v=evidencias-1";
+import { ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=coleta-fiscal-1";
 import {
   api,
@@ -16,7 +18,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=coleta-fiscal-1";
 import { catalogoEstoque } from "./catalogo.js";
@@ -235,6 +237,12 @@ async function abrir(id) {
     await recebimento(root, o, g, abrir);
   }
   comprovantes(root, o);
+  if (o.fase === ETPM) {
+    const fotosFinais = el("section");
+    fotosFinais.append(el("h3", ETPM));
+    root.append(fotosFinais);
+    galeria(fotosFinais, o, g.executar && o.fase===ETPM, { pos:true });
+  }
   if (g.executar && o.fase === "Concluída")
     root.append(btn("Finalizar entrega", () => retirar(o, abrir), true));
   if (g.executar && !["Entregue", "Rascunho", "Concluída"].includes(o.fase)) {

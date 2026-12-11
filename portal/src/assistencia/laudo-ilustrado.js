@@ -1,3 +1,4 @@
+import { ETPM } from "../../public/oficina/evidencias.js";
 import { criarLaudoHtml } from "./laudo-html.js";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
@@ -248,16 +249,18 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   }
   // Além dos quatro quadros da capa, mantenha toda a seleção em páginas A4 com legendas.
   if (ordem) {
-    for (let i = 4; i < fotos.length; i++) {
-      const pos = (i - 4) % 4;
+    const adicionais = fotos.filter(fid=>d.fotoCategorias?.[fid]!==ETPM).slice(4);
+    const finais = fotos.filter(fid=>d.fotoCategorias?.[fid]===ETPM);
+    for (const grupo of [finais, adicionais]) for (const [n, fid] of grupo.entries()) {
+      const i = fotos.indexOf(fid), pos = n % 4;
       if (!pos) {
         pagina = pdf.addPage(A4);
         cabecalho();
-        escrever("Registro fotográfico", margem, 100, 23, negrito, azul);
+        escrever(grupo === finais ? "Registro fotográfico da máquina finalizada" : "Registro fotográfico complementar", margem, 100, 20, negrito, azul);
         escrever(reg.numero, margem, 132, 10, normal, cinza);
       }
-      const fid = fotos[i], anexo = await carregarFoto(id, fid);
-      const foto = await pdf.embedJpg(anexo.buffer);
+      const anexo = await carregarFoto(id, fid);
+      const foto = await pdf.embedJpg(Uint8Array.from(anexo.buffer));
       pdf.marcarFoto?.(foto, fid, i, d);
       const x = pos % 2 ? segunda : margem, topo = 158 + Math.floor(pos / 2) * 290;
       retangulo(x, topo, coluna, 195, fundo);

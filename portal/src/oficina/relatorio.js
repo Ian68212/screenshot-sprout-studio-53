@@ -1,3 +1,4 @@
+import { ETR, ETPM } from "../../public/oficina/evidencias.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { laudoIlustrado } from "../assistencia/laudo-ilustrado.js";
 import sharp from "sharp";
@@ -31,14 +32,17 @@ export async function prepararRelatorio(db, os, b) {
     new Set(fotos.map(natural)).size !== fotos.length
   )
     falhar(422, "Seleção de fotos inválida.");
+  const chegada = (os.entrada?.fotos || []).slice(0,4).map(f=>f.id);
+  const finais = await db("SELECT id FROM of_foto WHERE os=? AND categoria=? ORDER BY id", [os.id,ETPM]);
+  const obrigatorias = [...chegada,...finais.map(f=>f.id)];
   const selecao = [];
-  for (const fid of fotos) {
+  for (const fid of new Set([...obrigatorias,...fotos])) {
     const [f] = await db("SELECT id,legenda,categoria FROM of_foto WHERE id=? AND os=?", [
       natural(fid),
       os.id,
     ]);
     if (!f) falhar(422, "Foto indisponível nesta OS.");
-    selecao.push(f);
+    selecao.push(chegada.includes(f.id) ? {...f,categoria:ETR} : f);
   }
   return {
     numero: "RX-" + os.id,
@@ -115,12 +119,14 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     chegada: os.dados.estado,
     etapa: os.fase,
     conclusao: os.dados.condicao,
-    fotos,
+    fotos: fotos.map(f => os.entrada?.fotos?.slice(0,4).some(v=>v.id===f.id) ? {...f,categoria:ETR} : f),
   };
 }
 export async function pdfOS(db, p, dir, html = false) {
   const numero = "OS RX-" + String(p.os).padStart(6, "0");
   const destino = p.url || portal + "/api/oficina/ordens/" + p.os + "/impressao";
+  const recebimento = p.fotos.filter(f=>f.categoria===ETR).slice(0,4);
+  const fotosOrdenadas = [...recebimento,...p.fotos.filter(f=>!recebimento.includes(f) && f.categoria!==ETPM),...p.fotos.filter(f=>f.categoria===ETPM)];
   const reg = {
     tipo: "ordem-servico",
     numero,
@@ -142,7 +148,7 @@ export async function pdfOS(db, p, dir, html = false) {
       proximos: p.proximos,
       conclusao: p.conclusao,
       compartilhado: !!p.url,
-      fotos: p.fotos.map((f) => f.id),
+      fotos: fotosOrdenadas.map((f) => f.id),
       fotoLegendas: Object.fromEntries(p.fotos.map((f) => [f.id, f.legenda])),
       fotoCategorias: Object.fromEntries(p.fotos.map((f) => [f.id, f.categoria])),
     },

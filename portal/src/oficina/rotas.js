@@ -1,3 +1,4 @@
+import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { operarServicoGiss } from "./servico-giss.js";
 import { ErroHomologacao } from "../nfe-a1.js";
@@ -263,10 +264,10 @@ export function rotasOficina(dir) {
   }));
   async function roteiro() {
     const [r] = await q("SELECT fases FROM of_config WHERE id=1");
-    return r ? JSON.parse(r.fases) : fases;
+    return r ? roteiroComEvidencias(JSON.parse(r.fases)) : fases;
   }
   post("/roteiro", ["configurar"], async (req) => {
-    const v = req.body.fases;
+    const v = Array.isArray(req.body.fases) ? roteiroComEvidencias(req.body.fases) : req.body.fases;
     if (
       !Array.isArray(v) ||
       v.length > 24 ||
@@ -779,6 +780,7 @@ export function rotasOficina(dir) {
       const b = req.body;
       const result = await transaction(async (db) => {
         const os = await obter(db, req.params.id, true);
+        if (b.categoria === ETPM && !req.of.executar) falhar(403,"Permissão de execução necessária.");
         const f = await foto(db, os, b, req.usuario, req.file);
         const [ev] = await db("SELECT id FROM of_evento WHERE os=? AND chave=?", [
           os.id,

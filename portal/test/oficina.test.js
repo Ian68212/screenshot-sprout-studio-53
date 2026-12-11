@@ -1,3 +1,4 @@
+import { ETR, ETPM } from "../public/oficina/evidencias.js";
 import express from "express";
 import sharp from "sharp";
 import { rotasEntrega } from "../src/oficina/entregas.js";
@@ -133,7 +134,7 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
   const arquivo = await readFile(dir + "assistencia/previa/exemplo-1.png");
   const fotos = Array.from({ length: 6 }, (_, i) => ({
     id: i + 1,
-    categoria: "Avaria",
+    categoria: i < 4 ? ETR : ETPM,
     legenda: "Inspeção " + (i + 1),
   }));
   const p = {
@@ -157,6 +158,7 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
     fotos.map((f) => f.id),
   );
   assert.match(html, /Empresa &amp; Filhos/);
+  assert.match(html, /Registro fotográfico da máquina finalizada/);
   assert.match(html, /CONCLUSÃO DA ORDEM DE SERVIÇO/);
   assert.match(html, /ÚLTIMA ETAPA/);
   assert.match(html, /Baixar PDF completo/);
@@ -340,6 +342,11 @@ test(
       versao: 1,
     });
     const png = await readFile(new URL("../public/assistencia/previa/logo.png", import.meta.url));
+    async function evidencias(o, categoria, quantidade) {
+      for (let i=0;i<quantidade;i++) await transaction(async db =>
+        foto(db, await obter(db,o.id,true),{chave:randomUUID(),categoria},u,{buffer:png}));
+    }
+    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/quatro fotos/);
     const ph = await Promise.all(
       Array.from({ length: 4 }, () =>
         transaction(async (db) =>
@@ -465,8 +472,14 @@ test(
     };
     await assert.rejects(mut(os, "doc", documento, { ...info, tipo: "NF-e" }), /Aguardando coleta/);
     const concluirOficina = async (ordem) => {
-      for (const fase of ["Em diagnóstico", "Em orçamento", "Em execução", "Em teste", "Concluída"])
-        await mut(ordem, "etapa", transicao, { fase, resultado: "Testada", condicao: "Pronta" });
+      for (const fase of ["Em diagnóstico","Em orçamento","Em execução","Em teste",ETPM,"Concluída"]) {
+        await mut(ordem, "etapa", transicao, { fase, resultado:"Testada",condicao:"Pronta" });
+        if (fase===ETPM) {
+          await assert.rejects(mut(ordem,"etapa",transicao,{fase:"Concluída"}),/duas fotos/);
+          await evidencias(ordem,ETPM,2);
+          await assert.rejects(evidencias(ordem,ETPM,1),/já foram/);
+        }
+      }
     };
     await concluirOficina(os);
     const nf = await mut(os, "doc", documento, { ...info, tipo: "NF-e" });
@@ -529,6 +542,7 @@ test(
           conferido: true,
           versao: 1,
         });
+        await evidencias(nova, ETR, 4);
         await mut(nova, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(nova);
         const [produto] = await produtosEquipamento(q, "", "Anel");
@@ -596,6 +610,7 @@ test(
           );
         const remessa = await importar();
         assert.equal((await importar()).id, remessa.id);
+        await evidencias(ordem, ETR, 4);
         await mut(ordem, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(ordem);
         await assert.rejects(saldoRemessas(q, ordem.id), /Autorize o retorno/);
@@ -974,6 +989,7 @@ test(
         const token = gestor.caminho.split("#")[1];
         const geral = await acessoExterno(q, token);
         assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
+        await evidencias(redeOS, ETR, 4);
         await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
         const interno = (await painelRecebimentos(q, { visao: "andamento" })).ordens.find(
@@ -1044,14 +1060,16 @@ test(
           "Em orçamento",
           "Em execução",
           "Em teste",
+          ETPM,
           "Concluída",
-        ])
-          await mut(redeOS, "etapa", transicao, {
+        ]) { await mut(redeOS, "etapa", transicao, {
             fase,
             resultado: "Testada",
             condicao: "Pronta",
             precoFinal: "",
           });
+          if (fase===ETPM) await evidencias(redeOS,ETPM,2);
+        }
         assert.equal(
           (await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens[0].fase,
           "Concluída · aguardando coleta",
@@ -1187,6 +1205,7 @@ test(
           motivo: "Rever teste",
         });
         assert.equal((await obter(q, redeOS.id)).fase, "Em teste");
+        await mut(redeOS,"etapa",transicao,{fase:ETPM});
         await mut(redeOS, "etapa", transicao, {
           fase: "Concluída",
           resultado: "Testada",

@@ -1,7 +1,8 @@
+import { ETR, ETPM } from "./evidencias.js";
 import { raiz, btn, el, campo, sel, modal, acao, aviso } from "./ui.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 const pendentes = new Map();
-export function galeria(parent, os, pode, { etapa, compacta = false, rapido = false } = {}) {
+export function galeria(parent, os, pode, { etapa, compacta = false, rapido = false, pos = false } = {}) {
   const raizFoto = raiz + "/ordens/" + os.id + "/fotos",
     box = el("div", null, "fotos"),
     fila = el("div"),
@@ -41,9 +42,17 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     };
     fig.dataset.foto = f.id;
   }
-  for (const f of os.fotos) if (!etapa || f.item == etapa) mostrar(f);
+  for (const f of os.fotos) if (pos ? f.categoria === ETPM : (!etapa || f.item == etapa) && f.categoria !== ETPM) mostrar(f);
+  const entrada = os.fase === "Rascunho" && !etapa;
+  const contador = el("p");
+  function contar() {
+    if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
+    else if (entrada) contador.textContent = os.fotos.length + " de no mínimo 4 fotos de recebimento";
+  }
+  if (entrada || pos) { parent.insertBefore(contador, acoes); contar(); }
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
+    ...(pos ? [ETPM] : entrada ? [ETR] : []),
     "Avaria",
     "Equipamento inteiro",
     "Plaqueta",
@@ -52,9 +61,9 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     "Outra",
   ]);
   if (etapa) categoria.value = "Execução";
-  if (etapa || compacta || rapido) categoria.parentElement.hidden = true;
+  if (pos || etapa || compacta || rapido) categoria.parentElement.hidden = true;
   const item =
-    !etapa && !compacta && !rapido && os.itens.length
+    !pos && !etapa && !compacta && !rapido && os.itens.length
       ? sel(parent, "Associar a item da execução", [
           ["", "Sem item"],
           ...os.itens.map((i) => [i.id, i.descricao]),
@@ -70,14 +79,17 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
       const vista = substituir
         ? os.fotos.find((f) => f.id == substituir)?.categoria
         : categoria.value;
+      if (pos && i.files.length + os.fotos.filter(f=>f.categoria===ETPM).length > 2) {
+        aviso("Selecione somente as fotos que faltam para completar as duas evidências pós-manutenção."); return;
+      }
       if (substituir) document.querySelector("#modal").close();
-      else if (i.files.length && !etapa) categoria.value = "Avaria";
+      else if (i.files.length && !etapa) categoria.value = entrada ? ETR : pos ? ETPM : "Avaria";
       for (const f of i.files) {
         const k = crypto.randomUUID(),
           p = {
             file: f,
             chave: k,
-            categoria: vista || categoria.value,
+            categoria: entrada && os.fotos.length < 4 ? ETR : vista || categoria.value,
             item: etapa || item?.value || "",
             os: os.id,
             substituir,
@@ -123,10 +135,11 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
         x.send(form);
       });
       if (p.substituir) box.querySelector('[data-foto="' + Number(p.substituir) + '"]')?.remove();
-      const nova = { ...f, categoria: p.categoria, item: p.item || null };
+      const nova = { ...f, categoria: f.categoria || p.categoria, item: p.item || null };
       if (p.substituir) os.fotos = os.fotos.filter((v) => v.id != p.substituir);
       if (!os.fotos.some((v) => v.id == f.id)) os.fotos.push(nova);
       if (!box.querySelector('[data-foto="' + Number(f.id) + '"]')) mostrar(nova);
+      contar();
       pendentes.delete(p.chave);
       row.replaceChildren(el("p", "Foto salva na OS."));
       cameraBtn.textContent = "Tirar próxima";

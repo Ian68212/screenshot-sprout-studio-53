@@ -1,3 +1,4 @@
+import { ETPM } from "../../public/oficina/evidencias.js";
 import { createHash } from "node:crypto";
 import { q } from "../db.js";
 
@@ -8,6 +9,7 @@ export const fases = [
   "Em orçamento",
   "Em execução",
   "Em teste",
+  ETPM,
   "Concluída",
   "Entregue",
 ];
