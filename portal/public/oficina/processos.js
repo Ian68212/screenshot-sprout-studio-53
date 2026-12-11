@@ -93,7 +93,7 @@ export function equipe(painel, atuais, legado, editar) {
   return () => mudou ? {responsaveis:[...selecionados.keys()]} : {};
 }
 
-export async function escolherProcessos(abrir, atualizar) {
+export async function escolherProcessos(abrir, atualizar, contexto) {
   const ordens = [];
   for (let pagina = 1; ; pagina++) {
     const rows = await api("/ordens?fase=" + encodeURIComponent("Em execução") + "&pagina=" + pagina);
@@ -101,6 +101,10 @@ export async function escolherProcessos(abrir, atualizar) {
     if (rows.length < 50) break;
   }
   const m = modal(abrir ? "Progresso da execução" : "Execução em lote");
+  if (!abrir) {
+    const {historicoLotes} = await import("./lote-execucao.js");
+    await historicoLotes(m,contexto,atualizar);
+  }
   if (!ordens.length) { m.append(el("p","Nenhuma OS em execução.")); return; }
   const titulo = os => "OS RX-" + String(os.id).padStart(6,"0") + " · " + [os.modelo,os.sigla].filter(Boolean).join(" · ");
   if (abrir) {
@@ -116,20 +120,11 @@ export async function escolherProcessos(abrir, atualizar) {
     linha.append(check,el("span",titulo(os)),resultado); m.append(linha);
     return {os,check,resultado};
   });
-  m.append(btn("Iniciar nas OS selecionadas",async () => {
-    const lote = escolhas.filter(x => x.check.checked && !x.check.disabled);
-    if (!lote.length) throw Error("Selecione pelo menos uma OS.");
-    const nome = etapa.value, chave = crypto.randomUUID();
-    etapa.disabled = true;
-    try {
-      for (const {os,check,resultado} of lote) {
-        try {
-          const r = await acao(os.id,"iniciar-processo",{etapa:nome,chave});
-          resultado.textContent = r.estado || "Em execução";
-          check.checked = false; check.disabled = true;
-        } catch (e) { resultado.textContent = e.message; }
-      }
-      await atualizar();
-    } finally { etapa.disabled = false; }
+  m.append(btn("Abrir painel do lote",async () => {
+    const maquinas = escolhas.filter(x=>x.check.checked).map(x=>x.os);
+    if (!maquinas.length) throw Error("Selecione pelo menos uma OS.");
+    const {painelLote} = await import("./lote-execucao.js");
+    fecha();
+    await painelLote(etapa.value, maquinas, contexto, atualizar);
   },true));
 }

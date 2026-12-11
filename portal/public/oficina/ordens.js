@@ -32,8 +32,8 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { configurarExecucao, escolherProcessos } from "./processos.js?v=equipe-2";
-import { execucao } from "./ordem-execucao.js?v=equipe-2";
+import { configurarExecucao, escolherProcessos } from "./processos.js?v=lote-3";
+import { execucao } from "./ordem-execucao.js?v=lote-3";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
@@ -305,7 +305,7 @@ function ferramentas() {
   if (g.configurar)
     ferramentas.append(btn("▤ Importar siglas", mapear), btn("⚙ Configurar etapas", configurar));
   if (g.configurarExecucao) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem, atualizar)));
-  if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false))));
+  if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false), {g,usuario})));
   ferramentas.append(
     btn("▥ Relatórios", () => {
       if (!ordem) throw Error("Selecione uma OS.");

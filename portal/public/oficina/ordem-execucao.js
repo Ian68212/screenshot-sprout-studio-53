@@ -1,8 +1,9 @@
 import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { equipe } from "./processos.js?v=equipe-2";
-let cronometro;
-export function execucao(p, o, g, usuario, atualizar) {
+
+export function execucao(p, o, g, usuario, atualizar, itemLote) {
+  let cronometro;
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
   const lista = o.itens,
     grid = el("div", null, "execution"),
@@ -24,6 +25,7 @@ export function execucao(p, o, g, usuario, atualizar) {
   esq.append(prog, barra, el("p", completos + " de " + lista.length + " etapas concluídas"));
   let local = new URL(location.href);
   function focar(id) {
+    if (itemLote) return;
     local = new URL(location.href);
     local.searchParams.set("item", id);
     history.replaceState(null, "", local);
@@ -112,6 +114,9 @@ export function execucao(p, o, g, usuario, atualizar) {
     if (!["Concluído", "Dispensado"].includes(i.situacao))
       a.append(btn("Dispensar", () => salvar("Dispensado")));
     dir.append(a);
+  }
+  if (itemLote) {
+    esq.remove(); grid.style.gridTemplateColumns = "1fr"; selecionar(itemLote); return;
   }
   lista.forEach((i, n) => {
     const b = btn("", () => {

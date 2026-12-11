@@ -1,4 +1,4 @@
-import { modeloExecucao, salvarModelo, gravarProcesso, validarModelo } from "./processos.js";
+import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { operarServicoGiss } from "./servico-giss.js";
@@ -729,6 +729,23 @@ export function rotasOficina(dir) {
   });
   get("/processos/modelo",["configurarExecucao","executar"],()=>modeloExecucao(q));
   post("/processos/modelo",["configurarExecucao"],req=>transaction(db=>salvarModelo(db,req.body)));
+  get("/processos/lotes", ["executar"], () => q(
+    "SELECT e.chave,MAX(e.criado_em) criado,COUNT(*) maquinas,MAX(JSON_UNQUOTE(JSON_EXTRACT(e.dados,'$.etapa'))) etapa FROM of_evento e JOIN of_os o ON o.id=e.os WHERE e.tipo='iniciar-processo' AND o.excluida_em IS NULL GROUP BY e.chave ORDER BY criado DESC LIMIT 100"
+  ));
+  get("/processos/lotes/:chave", ["executar"], req => q(
+    "SELECT e.os id,o.sigla,e.dados FROM of_evento e JOIN of_os o ON o.id=e.os WHERE e.tipo='iniciar-processo' AND e.chave=? AND o.excluida_em IS NULL ORDER BY e.os",
+    [chave(req.params.chave)]
+  ));
+  mut("equipe-processo", ["executar"], async (db,os,b) => {
+    if (os.fase !== "Em execução" || Number(b.versao) !== os.versao) falhar(409,"Atualize o painel e confira a situação da OS.");
+    const [i] = await db("SELECT * FROM of_item WHERE id=? AND os=?", [natural(b.id),os.id]);
+    if (!i || ["Concluído","Dispensado"].includes(i.situacao)) falhar(409,"Etapa indisponível para atribuição.");
+    if (!Array.isArray(b.responsaveis) || !b.responsaveis.length) falhar(422,"Selecione a equipe.");
+    const processo = await prepararProcesso(db,{id:i.id,responsaveis:b.responsaveis});
+    await gravarProcesso(db,i.id,processo);
+    await db("UPDATE of_item SET executor=? WHERE id=?",[processo.responsaveis.map(p=>p.nome).join(", ").slice(0,180),i.id]);
+    return {id:i.id,responsaveis:processo.responsaveis.map(p=>p.id)};
+  });
   get("/processos/etapas",["executar"],async()=>{
     const modelo=await modeloExecucao(q);
     const linhas=await q("SELECT DISTINCT i.etapa FROM of_item i JOIN of_os o ON o.id=i.os WHERE o.fase='Em execução' AND o.excluida_em IS NULL ORDER BY i.etapa");
@@ -753,7 +770,7 @@ export function rotasOficina(dir) {
     if (rows.length>1) falhar(409,"Etapas com o mesmo nome. Selecione a etapa individualmente.");
     const i=rows[0];
     if (i && ["Concluído","Dispensado"].includes(i.situacao)) falhar(409,"Esta etapa já foi encerrada.");
-    if (i?.situacao==="Em execução") return {id:i.id,estado:"Já em execução"};
+    if (i?.situacao==="Em execução") return {id:i.id,etapa:i.etapa,estado:"Já em execução"};
     const padrao=(await modeloExecucao(db)).etapas.find(e=>e.nome===nome);
     if (!i && !padrao) falhar(409,"Etapa ausente do roteiro e desta OS.");
     return item(db,os,{id:i?.id,etapa:nome,descricao:i?.descricao || nome,obs:i?.obs,executor:i?.executor || u.nome,passos:i ? undefined : padrao.passos,situacao:"Em execução"});
