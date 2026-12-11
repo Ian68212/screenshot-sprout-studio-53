@@ -160,12 +160,45 @@
     }
     return box;
   }
+  function painelSstRh(area,data,pendentes,prev,base,docBase,refresh,opts){
+    const docs=data.documentos, p=data.pessoa, signed=docs.filter(d=>d.assinado_em), total=pendentes.length+prev.length;
+    const date=new Date(), dateLabel=date.toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"short",year:"numeric",timeZone:"America/Sao_Paulo"}), timeLabel=date.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"});
+    const stat=(key,n,label,icon)=>`<button type="button" class="stat" data-sst-action="${key}"><span class="stat-icon" aria-hidden="true">${icon}</span><span><strong>${n}</strong><span class="stat-label">${label}</span></span><span class="arrow" aria-hidden="true">›</span></button>`;
+    const rows=docs.slice(0,3).map(d=>`<button type="button" class="doc" data-sst-action="document" data-id="${esc(d.id)}"><span class="pdf">PDF</span><span class="docinfo"><b>${esc(d.titulo)}</b><small>${d.assinado_em?"Assinado em "+esc(local(d.assinado_em)):"Aguardando sua assinatura"}</small></span><span class="status ${d.assinado_em?"":"pending"}">${d.assinado_em?"Assinado":"Pendente"}</span><span class="doc-arrow" aria-hidden="true">›</span></button>`).join("");
+    const field=(label,value)=>`<div class="field"><small>${label}</small><b>${esc(human(value))}</b></div>`;
+    const quick=(key,icon,label)=>`<button type="button" class="quick" data-sst-action="${key}"><span aria-hidden="true">${icon}</span><small>${label}</small></button>`;
+    area.classList.add("epi-app");area.innerHTML=`<div class="sst-rh-demo">
+      <header class="top"><div class="top-inner"><div class="hello"><h2>Olá, <span>${esc(String(p.nome||"Colaborador").split(" ")[0])}!</span></h2><p>Bem-vindo à Segurança do Trabalho · Meu RH</p></div><div class="meta"><span>▦ ${esc(dateLabel)}</span><span>◷ ${esc(timeLabel)}</span><button type="button" data-sst-action="pending" aria-label="${total} pendências">♧ <strong>${total}</strong></button></div></div></header>
+      <section class="stats">${stat("pending",total,"Aguardando assinatura","♢")}${stat("signed",signed.length,"Documentos assinados","▤")}${stat("history",data.registros.length,"Registros de EPI","♙")}</section>
+      <section class="main-grid"><article class="panel"><div class="panel-head"><h3>Meus Documentos</h3><button type="button" class="link" data-sst-action="all">Ver todos →</button></div><div class="docs">${rows||"<p>Nenhum documento disponibilizado.</p>"}</div></article>
+      <article class="safety"><div class="safety-content"><span class="shield" aria-hidden="true">⬡</span><h3>Segurança do<br>Trabalho</h3><p>Cuidando de você, sempre!</p><button type="button" class="outline-btn" data-sst-action="pending">Acessar agora →</button></div></article></section>
+      <section class="bottom-grid"><article class="panel"><div class="panel-head"><h3>Minha Ficha de EPI</h3><button type="button" class="link" data-sst-action="profile">Ver detalhes →</button></div><div class="epi-content"><div class="profile"><div class="helmet" aria-hidden="true">⛑</div><div class="fields">${field("Nome do colaborador",p.nome)}${field("Matrícula",p.matricula)}${field("Departamento",p.setor)}${field("Data de início",p.admissao)}</div></div><div class="epi-actions"><button type="button" data-sst-action="pdf"><span>▤</span>Abrir PDF</button><button type="button" data-sst-action="profile"><span>♧</span>Minha área</button><button type="button" data-rh-do="nova" data-rh-subject="atendimento"><span>▦</span>Solicitar EPI ao RH</button><button type="button" data-sst-action="history"><span>▥</span>Histórico</button></div></div></article>
+      <article class="panel"><div class="panel-head"><h3>Atalhos Rápidos</h3></div><div class="quick-wrap"><div class="quick-grid">${quick("all","▤","Meus documentos")}${quick("pending","♢","Pendências")}${quick("history","⛑","Histórico EPI")}<button type="button" class="quick" data-rh-do="nova" data-rh-subject="atendimento"><span>☏</span><small>Fale com RH</small></button><button type="button" class="quick" data-rh-do="cadastro"><span>♙</span><small>Meu cadastro</small></button>${quick("terms","ⓘ","Orientações EPI")}</div></div></article>
+      <article class="panel news"><div class="panel-head"><h3>Informações Importantes</h3><button type="button" class="link" data-sst-action="all">Ver todas →</button></div><div class="news-list"><button type="button" class="news-item" data-sst-action="pending"><span>🟠</span><span><b>Assinaturas pendentes</b><small>${total} solicitações aguardando você</small></span><span>›</span></button><button type="button" class="news-item" data-sst-action="signed"><span>🟢</span><span><b>Documentos assinados</b><small>${signed.length} documentos disponíveis</small></span><span>›</span></button><button type="button" class="news-item" data-sst-action="history"><span>🔵</span><span><b>Equipamentos de proteção</b><small>${data.registros.length} registros na ficha</small></span><span>›</span></button></div></article></section>
+      <footer class="footer"><span><b>Rodrinox Pro</b> · Soluções, Inovação e Resultado</span><span class="secure">🛡 Portal do colaborador</span></footer></div>`;
+    function bindRecords(host){host.addEventListener("click",ev=>{const key=ev.target.closest("[data-epi]")?.dataset.epi||"";if(key.startsWith("registro-"))registro(key.slice(9),base,refresh,opts);if(key.startsWith("doc-")){const doc=docs.find(x=>String(x.id)===key.slice(4));if(doc)window.assinarDocumentoMeuSst(doc,refresh,docBase);}});}
+    function openList(key){
+      const titles={pending:"Aguardando assinatura",signed:"Documentos assinados",all:"Meus documentos",history:"Histórico de EPI",profile:"Minha ficha de EPI",terms:"Orientações de EPI"};
+      const {area:host}=dialog(titles[key]);bindRecords(host);
+      if(key==="pending"){host.innerHTML=`<section class="epi-box"><h3>Solicitações de EPI</h3>${pendentes.map(r=>`<div class="epi-row"><strong>${esc(r.item.nome)}</strong>${btn("registro-"+r.id,"Conferir e assinar",true)}</div>`).join("")||"<p>Nenhuma entrega pendente.</p>"}</section>`;host.append(documentos(prev,true,p.id,refresh,docBase));}
+      else if(key==="all"||key==="signed")host.append(documentos(key==="signed"?signed:docs,true,p.id,refresh,docBase));
+      else if(key==="history")host.innerHTML=`<section class="epi-box">${rowTable(data.registros,data.situacoes,base)}</section>`;
+      else if(key==="profile")host.innerHTML=`<section class="epi-box">${details(p)}${link(base+"/ficha.pdf","Baixar ficha completa")}</section>`;
+      else if(key==="terms")host.innerHTML=termoBox(data.termo);
+    }
+    area.onclick=ev=>{const control=ev.target.closest("[data-sst-action]");if(!control)return;const key=control.dataset.sstAction;
+      if(key==="document"){const doc=docs.find(d=>String(d.id)===control.dataset.id);if(!doc)return;const {area:host}=dialog(doc.titulo);host.append(documentos([doc],true,p.id,refresh,docBase));}
+      else if(key==="pdf")window.abrirDocumentoSst(base+"/ficha.pdf","Minha ficha de EPI");
+      else openList(key);
+    };
+  }
   async function ficha(area,uid,opts={}){
     const personal=!uid,base=personal?(opts.base||self):staff;
     const refresh=async()=>{await ficha(area,uid,opts);if(personal)area.dispatchEvent(new Event("epi-pendencias",{bubbles:true}));};
     const data=await api(personal?base:base+"/pessoas/"+uid);
     const pendentes=data.registros.filter(r=>r.estado==="pendente").sort((a,b)=>String(b.solicitado_em).localeCompare(String(a.solicitado_em))),docs=data.documentos;
     const prev=personal?docs.filter(x=>!x.assinado_em):[];
+    if(personal&&opts.layoutMeuRh)return painelSstRh(area,data,pendentes,prev,base,opts.docBase||self+"/documentos",refresh,opts);
     area.classList.add("epi-app");area.innerHTML=`<div class="epi-body"><section class="epi-box"><h3>${personal?"Minha ficha de EPI":"Ficha individual de EPI"}</h3>${details(data.pessoa)}<div class="epi-tools">${link((personal?base:base+"/pessoas/"+uid)+"/ficha.pdf","Baixar ficha completa")}</div></section>
     ${personal?`<section class="epi-box"><h3>Caixa de solicitações (${pendentes.length+prev.length})</h3>${pendentes.map(r=>`<div class="epi-row"><span><strong>${esc(r.item.nome)}</strong> · ${esc(r.item.quantidade)} ${esc(r.item.unidade)} · CA ${esc(human(r.item.ca))}</span>${btn("registro-"+r.id,"Conferir e assinar",true)}</div>`).join("")}${prev.map(v=>`<div class="epi-row"><strong>${esc(v.titulo)}</strong>${btn("doc-"+v.id,"Conferir documento")}</div>`).join("")}${pendentes.length+prev.length?"":"<p>Nenhuma solicitação aguardando sua assinatura.</p>"}</section>`:""}
     ${termoBox(data.termo)}<section class="epi-box"><h3>Registro de entrega, substituição, reposição e devolução</h3>${rowTable(data.registros,data.situacoes,base,false,!personal&&opts.excluirAssinatura)}</section></div>`;

@@ -261,7 +261,7 @@ function referenciaFolha(folha){
     async function carregarLista() {
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
-      if (view === "seguranca") return window.fichasEpi.pessoal(area);
+      if (view === "seguranca") return window.fichasEpi.pessoal(area,{layoutMeuRh:true});
       const docs = telaDocumentos();
       const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
       area.setAttribute("aria-busy", "true");
