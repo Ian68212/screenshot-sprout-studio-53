@@ -49,7 +49,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
     else if (entrada) contador.textContent = os.fotos.length + " de no mínimo 4 fotos de recebimento";
   }
-  if (entrada || pos) { parent.insertBefore(contador, acoes); contar(); }
+  if ((!compacta && entrada) || pos) { parent.insertBefore(contador, acoes); contar(); }
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
     ...(pos ? [ETPM] : entrada ? [ETR] : []),

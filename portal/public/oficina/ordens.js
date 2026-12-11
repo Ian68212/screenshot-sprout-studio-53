@@ -20,7 +20,7 @@ import {
 import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencias-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=coleta-fiscal-1";
-import { galeria } from "./fotos.js?v=evidencias-1";
+import { galeria } from "./fotos.js?v=evidencias-2";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
 const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
@@ -761,11 +761,12 @@ async function exibir() {
       etapas.append(nota);
     }
     const b = botao(
-      (f === "Entregue" ? i + 2 : i + 1) + ". " + tituloEtapa(f),
+      (f === "Entregue" ? i + 2 : i + 1) + ". " + (f === ETPM ? "ETPM" : tituloEtapa(f)),
       () =>
         i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
       f === "Concluída" && i <= atual ? corFiscal : i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
     );
+    if (f === ETPM) b.title = ETPM;
     b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
     if (i === atual) b.setAttribute("aria-current", "step");
     etapas.append(b);
