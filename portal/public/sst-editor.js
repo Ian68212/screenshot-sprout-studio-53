@@ -80,12 +80,34 @@
     ["titulo","Ciência do empregado"],
     ["texto","Confirmo que recebi as orientações e instruções descritas nesta declaração."]
   ].map(([estilo,texto])=>({estilo,texto,alinhar:"esquerda"}));
+  window.configurarIdentificacaoSst=async function(request,opts={}){
+    const d=document.createElement("dialog");d.className="sst-editor";d.style.width="min(560px,92vw)";
+    d.innerHTML='<section><header><h2>Identificação do colaborador</h2><button data-close>×</button></header><p>Selecione e ordene os campos automáticos.</p><div data-fields></div><b>Prévia</b><div data-preview style="background:#edf3f8;padding:12px"></div><p role="status"></p><div class="sst-bar"><button data-reset>Restaurar padrão</button><button data-save disabled>Salvar configuração</button></div></section>';
+    document.body.append(d);d.onclose=()=>d.remove();d.querySelector("[data-close]").onclick=()=>d.close();d.showModal();
+    const status=d.querySelector("[role=status]"),save=d.querySelector("[data-save]");
+    try{
+      const config=await request("/identificacao");if(!opts.apply&&!config.podeConfigurar)throw Error("Sem permissão para alterar a configuração global.");
+      let keys=[...(opts.campos??config.campos)];
+      const labels={nome:"Nome completo",cpf:"CPF",matricula:"Matrícula",funcao:"Função",setor:"Setor",admissao:"Data de admissão",rg:"RG"},examples={nome:"João da Silva",cpf:"000.000.000-00",matricula:"00125",funcao:"Operador",setor:"Produção",admissao:"01/03/2024",rg:"00.000.000-0"};
+      function render(){const area=d.querySelector("[data-fields]");area.replaceChildren();
+        for(const k of [...keys,...Object.keys(labels).filter(k=>!keys.includes(k))]){
+          const row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;padding:6px 0";
+          const label=document.createElement("label");label.style.flex="1";const check=document.createElement("input");check.type="checkbox";check.checked=keys.includes(k);label.append(check,document.createTextNode(" "+labels[k]));row.append(label);
+          check.onchange=()=>{keys=check.checked?[...keys,k]:keys.filter(x=>x!==k);render();};
+          for(const [dir,t] of [[-1,"↑"],[1,"↓"]]){const b=document.createElement("button");b.textContent=t;b.setAttribute("aria-label",t+" "+labels[k]);const i=keys.indexOf(k);b.disabled=i<0||i+dir<0||i+dir>=keys.length;b.onclick=()=>{[keys[i],keys[i+dir]]=[keys[i+dir],keys[i]];render();};row.append(b);}area.append(row);
+        }d.querySelector("[data-preview]").textContent=keys.map(k=>labels[k]+": "+examples[k]).join(" | ")||"Sem identificação";
+      }
+      d.querySelector("[data-reset]").onclick=()=>{keys=["nome","cpf","matricula"];render();};
+      if(opts.apply){const b=document.createElement("button");b.textContent="Usar padrão global";d.querySelector(".sst-bar").prepend(b);b.onclick=()=>{opts.apply(null);d.close();};}
+      save.disabled=false;save.onclick=async()=>{save.disabled=true;try{if(opts.apply)opts.apply([...keys]);else await request("/identificacao",{campos:keys,revisao:config.revisao});d.close();}catch(e){status.textContent=e.message;save.disabled=false;}};render();
+    }catch(e){status.textContent=e.message;}
+  };
   window.abrirEditorSst=async ({documentos,request,assinar,atualizar})=>{
     const dialog=document.createElement("dialog");
     dialog.className="sst-editor";
     dialog.innerHTML=`<section><header><h2>Criar documento digital</h2><button data-close aria-label="Fechar">×</button></header>
       <label>Modelo<select data-modelo><option value="">Documento em branco</option><option value="epi">Declaração de ciência e treinamento de EPI</option></select></label>
-      <label>Título<input maxlength="200" data-titulo></label>
+      <label>Título<input maxlength="200" data-titulo></label><div class="sst-bar"><button data-identificacao>Identificação deste modelo</button><button data-global hidden>Configuração global</button></div>
       <div class="sst-paper" data-blocos></div>
       <div class="sst-bar"><button data-add>Adicionar parágrafo</button><select aria-label="Campo do colaborador" data-campo><option value="">Inserir campo…</option></select></div>
       <label><span><input type="checkbox" data-instrutor> Solicitar assinatura do autor como instrutor antes do envio</span></label>
@@ -101,7 +123,7 @@
       modelos.set(String(d.id),{...d,m});el("modelo").add(new Option(d.titulo+" · #"+d.id,d.id));
     }
     documentos.forEach(incluir);
-    let foco,id,busy=false;
+    let foco,id,busy=false,identificacao=null;
     function controles(){
       el("save").disabled=busy||Boolean(id);
       el("send").disabled=busy||!id||!el("pessoa").value;
@@ -121,12 +143,15 @@
       const k=el("modelo").value,d=modelos.get(k);
       el("titulo").value=d?.titulo||(k==="epi"?tituloEpi:"");el("instrutor").checked=d?.m.instrutor??(k==="epi");
       el("blocos").replaceChildren();(d?.m.blocos||(k==="epi"?padrao:[{}])).forEach(bloco);
-      id=d?.id;foco=null;status.textContent="";controles();
+      id=d?.id;identificacao=d?.m.identificacao??null;el("identificacao").textContent=identificacao===null?"Identificação: padrão global":"Identificação personalizada";foco=null;status.textContent="";controles();
     }
     async function agir(fn){
       if(busy)return;busy=true;dialog.querySelector("section").inert=true;controles();
       try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;dialog.querySelector("section").inert=false;controles();}
     }
+    el("identificacao").onclick=()=>window.configurarIdentificacaoSst(request,{campos:identificacao,apply:v=>{identificacao=v;el("identificacao").textContent=v===null?"Identificação: padrão global":"Identificação personalizada";mudou();status.textContent="Identificação alterada. Salve uma nova versão.";}});
+    el("global").onclick=()=>window.configurarIdentificacaoSst(request);
+    request("/identificacao").then(v=>{el("global").hidden=!v.podeConfigurar;}).catch(()=>{});
     el("modelo").onchange=carregar;el("titulo").oninput=el("instrutor").onchange=mudou;
     el("pessoa").onchange=controles;el("add").onclick=()=>{bloco().focus();mudou();};
     for(const k of ["nome","cpf","matricula","funcao","setor"])el("campo").add(new Option(k,k));
@@ -134,7 +159,7 @@
     function conteudo(){
       const titulo=el("titulo").value.trim(),blocos=Array.from(el("blocos").children,row=>({texto:row.querySelector("textarea").value.trim(),estilo:row.querySelectorAll("select")[0].value,alinhar:row.querySelectorAll("select")[1].value})).filter(b=>b.texto);
       if(!titulo||!blocos.length)throw Error("Preencha o título e o texto.");
-      return {titulo,blocos,corpo:JSON.stringify({tipo:"sst-modelo-v1",blocos,instrutor:el("instrutor").checked})};
+      return {titulo,blocos,corpo:JSON.stringify({tipo:"sst-modelo-v1",blocos,instrutor:el("instrutor").checked,identificacao})};
     }
     async function previa(baixar){
       const {titulo,corpo}=conteudo();

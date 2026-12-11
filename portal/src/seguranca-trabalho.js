@@ -1,4 +1,4 @@
-import {modelo, validarModelo, personalizar, hash, gerarPdf} from "./sst-via-digital.js";
+import {modelo, validarModelo, personalizar, hash, gerarPdf,readIdentity,validIdentity,identityFields} from "./sst-via-digital.js";
 import {dadosPessoa} from "./epi/routes.js";
 import {PDFDocument} from "pdf-lib";
 import {moduleLevel} from "./module-access.js";
@@ -15,7 +15,7 @@ import rateLimit from "express-rate-limit";
 import { validarSenhaHostinger } from "./hostinger-auth.js";
 import path from "node:path";
 import {uploadDriveFile,readDriveFile,deleteDriveFile} from "./drive-storage.js";
-import { q, auditar, pool } from "./db.js";
+import { q, auditar, pool, transaction } from "./db.js";
 import { exigir } from "./auth.js";
 const router=express.Router();
 const trainingAdmin=u=>u.perfil==="admin"||/^(diretor|diretora)(\s|$)/i.test(String(u.cargo||"").trim());
@@ -24,7 +24,8 @@ export const documentosPessoais=express.Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 let schema;
 function init(){return schema??=(async()=>{
-await q("CREATE TABLE IF NOT EXISTS sst_documentos (id BIGINT AUTO_INCREMENT PRIMARY KEY, titulo VARCHAR(200) NOT NULL, categoria VARCHAR(80) NOT NULL, corpo TEXT NOT NULL, autor_id BIGINT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+await q("CREATE TABLE IF NOT EXISTS sst_config_documentos_digitais (chave VARCHAR(80) PRIMARY KEY, config_json JSON NOT NULL, revisao INT NOT NULL, atualizado_por BIGINT, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB");
+ await q("CREATE TABLE IF NOT EXISTS sst_documentos (id BIGINT AUTO_INCREMENT PRIMARY KEY, titulo VARCHAR(200) NOT NULL, categoria VARCHAR(80) NOT NULL, corpo TEXT NOT NULL, autor_id BIGINT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 await q("CREATE TABLE IF NOT EXISTS sst_assinaturas (documento_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL, assinado_em DATETIME NULL, evidencia CHAR(64) NULL, PRIMARY KEY(documento_id,usuario_id))");
 await q("CREATE TABLE IF NOT EXISTS sst_epi_catalogo (id BIGINT AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(160) NOT NULL, ca VARCHAR(40) NOT NULL DEFAULT '', UNIQUE KEY produto(nome,ca))");
 await q("CREATE TABLE IF NOT EXISTS sst_pastas (nome VARCHAR(80) PRIMARY KEY)");
@@ -48,6 +49,8 @@ if(!cols.length){try{await q("ALTER TABLE sst_assinaturas ADD COLUMN provas MEDI
 router.use(exigir("painel"),wrap(async(req,res,next)=>{await init();
   req.gestorDocumentosSst = (await moduleLevel(req.usuario,"seguranca",gestorSstAnterior(req.usuario)?"admin":"colaborador"))==="admin";
   res.set("Cache-Control","private, no-store");next();}));
+router.get("/identificacao",wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);res.json({...await readIdentity(q),podeConfigurar:(await moduleActions(req.usuario,"seguranca")).configurardocumentos});}));
+router.post("/identificacao",requireAction("seguranca","configurardocumentos"),wrap(async(req,res)=>{if(!req.gestorDocumentosSst)return res.sendStatus(403);const {campos,revisao}=req.body||{};if(!validIdentity(campos)||!Number.isSafeInteger(revisao)||revisao<0)return res.status(400).json({erro:"Campos inválidos."});const result=await transaction(async run=>{await run("INSERT IGNORE INTO sst_config_documentos_digitais(chave,config_json,revisao) VALUES('identificacao',?,0)",[JSON.stringify(["nome","cpf","matricula"])]);const r=await run("UPDATE sst_config_documentos_digitais SET config_json=?,revisao=revisao+1,atualizado_por=? WHERE chave='identificacao' AND revisao=?",[JSON.stringify(campos),req.usuario.id,revisao]);if(!r.affectedRows)return null;await auditar(req.usuario.id,"sst_identificacao_global",JSON.stringify({revisao:revisao+1,campos}),req.ip,run);return {campos,revisao:revisao+1};});if(!result)return res.status(409).json({erro:"Configuração alterada por outro usuário. Reabra a janela."});res.json(result);}));
 router.use("/distribuicao",distribuicao);
 router.get("/epi/resumo",wrap(async(req,res)=>{
   await iniciarEpi();
@@ -215,15 +218,16 @@ router.post("/previa.pdf",requireAction("seguranca","criar"),wrap(async(req,res)
       if(prova.modeloHash===hash(JSON.stringify([row.titulo,row.corpo])))instrutor=prova;
     }
   }
+  const keys=m.identificacao??(await readIdentity(q)).campos;
   let via;
   if(usuario){
     if(!Number.isSafeInteger(usuario)||usuario<=0)return res.sendStatus(400);
     const pessoa=await dadosPessoa(q,usuario);
     if(!pessoa)return res.sendStatus(404);
-    try{via=personalizar({titulo},m,pessoa,instrutor);}catch(e){return res.status(422).json({erro:e.message});}
+    try{via=personalizar({titulo},m,pessoa,instrutor,keys);}catch(e){return res.status(422).json({erro:e.message});}
   }else{
-    const campos={nome:"[Nome do colaborador]",cpf:"[CPF]",matricula:"[Matrícula]",funcao:"[Função]",setor:"[Setor]"};
-    via={layout:"sst-institucional-v1",titulo,nome:campos.nome,cpf:campos.cpf,instrutor,
+    const campos={nome:"[Nome do colaborador]",cpf:"[CPF]",matricula:"[Matrícula]",funcao:"[Função]",setor:"[Setor]",admissao:"[Data de admissão]",rg:"[RG]"};
+    via={layout:"sst-institucional-v2",titulo,nome:campos.nome,cpf:campos.cpf,instrutor,identificacao:identityFields(keys,campos),
       blocos:m.blocos.map(b=>({...b,texto:b.texto.replace(/\{\{(\w+)\}\}/g,(_,k)=>campos[k])}))};
   }
   if(m.instrutor&&!instrutor)via.blocos.push({estilo:"titulo",texto:"Identificação do instrutor",alinhar:"esquerda"},{estilo:"texto",texto:"Aguardando assinatura do instrutor.",alinhar:"esquerda"});

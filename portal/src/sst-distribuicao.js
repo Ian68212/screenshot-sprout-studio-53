@@ -1,4 +1,4 @@
-import {modelo,personalizar,hash} from "./sst-via-digital.js";
+import {modelo,personalizar,hash,readIdentity} from "./sst-via-digital.js";
 import {dadosPessoa} from "./epi/routes.js";
 import {Router} from "express";
 import {q,transaction,auditar} from "./db.js";
@@ -138,6 +138,7 @@ router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(asy
     if(!pessoas.length)throw new Falha(400,"Não há colaboradores ativos nesse público.");
     const novos=pessoas.filter(p=>p.vinculado==null);
     const m=modelo(d.corpo);
+    const keys=m?(m.identificacao??(await readIdentity(run)).campos):null;
     let instrutor=null;
     if(m?.instrutor && novos.length){
       const [i]=await run("SELECT prova FROM sst_instrutores_modelo WHERE documento_id=?",[doc]);
@@ -151,7 +152,7 @@ router.post("/documentos/:id/enviar",requireAction("seguranca","criar"),wrap(asy
       if(m)for(const p of lote){
         const dados=await dadosPessoa(run,p.id);
         let via;
-        try{via=personalizar(d,m,dados,instrutor);}catch(e){throw new Falha(422,e.message);}
+        try{via=personalizar(d,m,dados,instrutor,keys);}catch(e){throw new Falha(422,e.message);}
         await run("UPDATE sst_assinaturas SET via_digital=? WHERE documento_id=? AND usuario_id=? AND assinado_em IS NULL",[JSON.stringify(via),doc,p.id]);
       }
       await run("INSERT INTO sst_envios_documentos(documento_id,usuario_id,autor_id,publico) VALUES "+lote.map(()=>"(?,?,?,?)").join(",")+" ON DUPLICATE KEY UPDATE documento_id=VALUES(documento_id)",lote.flatMap(p=>[doc,p.id,req.usuario.id,publico]));

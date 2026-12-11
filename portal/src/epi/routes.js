@@ -65,7 +65,7 @@ export async function dadosPessoa(run,uid){
     const [r]=await run("SELECT dados FROM rp_prontuarios WHERE usuario_id=?",[uid]);
     if(r)d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados;
   }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
-  return {...p,cpf:d?.cpf||"",matricula:d?.matricula||"",admissao:d?.admissao||""};
+  return {...p,cpf:d?.cpf||"",matricula:d?.matricula||"",admissao:d?.admissao||"",rg:d?.rg||""};
 }
 async function evento(run,rid,acao,u,detalhe=""){
   await run("INSERT INTO sst_epi_eventos(registro_id,evento,autor_id,autor_nome,instante,detalhe) VALUES(?,?,?,?,?,?)",[rid,acao,u.id,u.nome,agora(),detalhe]);
