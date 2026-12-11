@@ -13,7 +13,7 @@ function referenciaFolha(folha){
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
   const icons = {
-    seguranca: '<path d="M12 2 3 6v6q0 7 9 10 9-3 9-10V6zM7 12l3 3 7-7"/>',
+    seguranca: '<path d="M4 15v-2a8 8 0 0 1 5-7.4M15 5.6a8 8 0 0 1 5 7.4v2M9 11V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6"/><rect x="2" y="15" width="20" height="4" rx="1"/>',
     atestado: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-6 3v6m-3-3h6"/>',
     ponto: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     documento: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
@@ -185,7 +185,7 @@ function referenciaFolha(folha){
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
     const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"]];
     const atualizarPendenciasSst=async()=>{
-      const botao=root.querySelector('[data-rh-view="seguranca"]');
+      const botao=root.querySelector('[data-rh-view="seguranca"]:not(.rh-quick)');
       if(!botao)return;
       try{
         const resp=await fetch("/colaborador/api/meu-sst/pendencias",{cache:"no-store",credentials:"same-origin"});
