@@ -20,7 +20,10 @@ def assinar_retirada(dialog):
         expect(dialog.locator(".machine")).to_have_count(2)
         expect(dialog.locator(".topline, .mini-brand")).to_have_count(0)
         expect(dialog.locator(".machine-thumb svg")).to_have_count(2)
-        assert dialog.evaluate("d => d.scrollHeight <= d.clientHeight + 1")
+        expect(dialog.locator(".layout")).to_have_css("display", "grid")
+        dims = dialog.evaluate("""d => ({width:d.clientWidth, height:d.clientHeight, content:d.scrollHeight, viewport:innerHeight,
+            areas:Object.fromEntries(['.hero','.ident','#machines','.term','.sighead','.actions','.side','.canvasbox','.body'].map(sel=>[sel,d.querySelector('#conteudo > div').shadowRoot.querySelector(sel).offsetHeight]))})""")
+        assert dims["content"] <= dims["height"] + 1, dims
     dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
     dialog.get_by_label("CPF de quem retira").fill("12345678909")
     dialog.get_by_role("button",name="Visualizar Termo").click()
