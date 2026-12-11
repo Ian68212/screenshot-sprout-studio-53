@@ -48,6 +48,7 @@ import {
   publicado,
   consultarLaudo,
   prepararRelatorio,
+  identificacaoDaOrdem,
   relatorioParaImpressao,
   urlPublicada,
   fotoPublica,
@@ -59,7 +60,6 @@ import {
   obterCliente,
   gravarCliente,
   arquivoCliente,
-  enderecoParaOrdem,
   importarClientes,
 } from "./clientes.js";
 import { lerClientesXlsx } from "./planilha-clientes.js";
@@ -497,12 +497,6 @@ export function rotasOficina(dir) {
         return readFile(res, f);
       }
       const relatorio = await relatorioParaImpressao(q, os);
-      relatorio.identificacao = {
-        sigla: (os.dados.sigla || os.sigla || "").toUpperCase(),
-        endereco: await enderecoParaOrdem(q, os.dados),
-        romaneio: os.dados.romaneio,
-        tipo: os.dados.tipo,
-      };
       return enviarLaudo(req, res, relatorio, dir);
     }),
   );
@@ -520,14 +514,14 @@ export function rotasOficina(dir) {
     exigir("publicar"),
     wrap(async (req, res) => {
       const [v] = await q(
-        "SELECT p.os,p.dados,p.token FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
+        "SELECT p.os,p.dados,p.token,o.dados AS dados_os FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND o.excluida_em IS NULL",
         [natural(req.params.id)],
       );
       if (!v) falhar(404, "Publique a versão do relatório antes de baixar.");
       return enviarLaudo(
         req,
         res,
-        { ...JSON.parse(v.dados), os: v.os, url: v.token && urlPublicada(v.os, v.token) },
+        { ...JSON.parse(v.dados), identificacao: await identificacaoDaOrdem(q, JSON.parse(v.dados_os)), os: v.os, url: v.token && urlPublicada(v.os, v.token) },
         dir,
         true,
       );

@@ -1246,7 +1246,9 @@ test(
           linha.documento.split("/").at(-1),
         );
         assert.equal(laudo.dados.unidade, unidade.unidade);
-        const externas = (await relatorioParaImpressao(q, laudo, true)).fotos;
+        const relatorioRede = await relatorioParaImpressao(q, laudo, true);
+        assert.ok(relatorioRede.identificacao.restauranteDestino.includes(definida.dados.destino.documento));
+        const externas = relatorioRede.fotos;
         assert.deepEqual(externas.map(f => f.categoria), [ETR,ETR,ETR,ETR,ETPM,ETPM]);
         const appRede = express();
         appRede.use("/colaborador/api/acompanhamento-os", rotasPublicas(new URL("../public/", import.meta.url).pathname));

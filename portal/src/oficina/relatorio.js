@@ -3,6 +3,20 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { laudoIlustrado } from "../assistencia/laudo-ilustrado.js";
 import sharp from "sharp";
 import { hash, texto, falhar, natural } from "./base.js";
+import { enderecoParaOrdem } from "./clientes.js";
+
+export async function identificacaoDaOrdem(db, dados) {
+  const destino = dados.destino;
+  return {
+    endereco: await enderecoParaOrdem(db, dados),
+    tipo: dados.tipo || "",
+    romaneio: dados.romaneio || "",
+    restauranteDestino: destino
+      ? [...new Set([destino.unidade || destino.sigla, destino.cliente, destino.documento].filter(Boolean))].join(" · ")
+      : "",
+  };
+}
+
 export async function publicar(db, os, b) {
   if (b.revogar) {
     await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
@@ -45,6 +59,7 @@ export async function prepararRelatorio(db, os, b) {
     selecao.push(chegada.includes(f.id) ? {...f,categoria:ETR} : f);
   }
   return {
+    identificacao: await identificacaoDaOrdem(db, os.dados),
     numero: "RX-" + os.id,
     cliente: os.dados.cliente,
     unidade: os.dados.unidade || "",
@@ -74,7 +89,7 @@ async function evidenciasDoCliente(db, os, entrada) {
 
 async function dadosDoCliente(db, registro) {
   const entrada = JSON.parse(registro.entrada || "null");
-  return {...JSON.parse(registro.dados), fotos: await evidenciasDoCliente(db, registro.os, entrada)};
+  return {...JSON.parse(registro.dados), identificacao: await identificacaoDaOrdem(db, JSON.parse(registro.dados_os)), fotos: await evidenciasDoCliente(db, registro.os, entrada)};
 }
 
 // A assinatura deriva do acesso vigente. Substituir ou revogar o link invalida também o QR impresso.
@@ -90,7 +105,7 @@ export function urlPublicada(os, digest) {
 export async function consultarLaudo(db, id, chave) {
   if (!/^[a-f0-9]{64}$/.test(chave)) falhar(404, "Acompanhamento indisponível.");
   const [r] = await db(
-    "SELECT p.os,p.dados,p.token,o.entrada FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND p.token IS NOT NULL",
+    "SELECT p.os,p.dados,p.token,o.entrada,o.dados AS dados_os FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.os=? AND p.token IS NOT NULL",
     [natural(id)],
   );
   if (
@@ -102,7 +117,7 @@ export async function consultarLaudo(db, id, chave) {
 }
 export async function publicado(db, token) {
   if (!/^[a-f0-9]{64}$/.test(token)) falhar(404, "Acompanhamento indisponível.");
-  const [r] = await db("SELECT p.os,p.dados,o.entrada FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.token=?", [hash(token)]);
+  const [r] = await db("SELECT p.os,p.dados,o.entrada,o.dados AS dados_os FROM of_publicacao p JOIN of_os o ON o.id=p.os WHERE p.token=?", [hash(token)]);
   if (!r) falhar(404, "Acompanhamento indisponível.");
   return { ...await dadosDoCliente(db, r), os: r.os, url: urlPublicada(r.os, hash(token)) };
 }
@@ -117,15 +132,17 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     "SELECT os,dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL",
     [os.id],
   );
+  const identificacao = await identificacaoDaOrdem(db, os.dados);
   if (p) {
     const dados = JSON.parse(p.dados);
     if (paraRede) dados.fotos = await evidenciasDoCliente(db, os.id, os.entrada);
-    return { ...dados, os: os.id, url: urlPublicada(os.id, p.token) };
+    return { ...dados, identificacao, os: os.id, url: urlPublicada(os.id, p.token) };
   }
   const fotos = paraRede
     ? await evidenciasDoCliente(db, os.id, os.entrada)
     : await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [os.id]);
   return {
+    identificacao,
     os: os.id,
     cliente: os.dados.cliente,
     unidade: os.dados.unidade,
@@ -151,7 +168,7 @@ export async function pdfOS(db, p, dir, html = false) {
     numero,
     criado_em: p.atualizado,
     dados: {
-      identificacao: p.identificacao,
+      identificacao: p.identificacao || {tipo: p.equipamento},
       cabecalho: {
         protocolo: numero,
         empresa: p.cliente,
