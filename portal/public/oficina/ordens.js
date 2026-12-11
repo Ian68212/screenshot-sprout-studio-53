@@ -758,7 +758,7 @@ async function exibir() {
       i + 1 + ". " + tituloEtapa(f),
       () =>
         i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
-      i === atual ? "active" : i < atual ? "done" : "",
+      i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
     );
     b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
     if (i === atual) b.setAttribute("aria-current", "step");
