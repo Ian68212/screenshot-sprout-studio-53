@@ -353,13 +353,13 @@ test(
       versao: 1,
     });
     const png = await readFile(new URL("../public/assistencia/previa/logo.png", import.meta.url));
-    async function evidencias(o, categoria, quantidade) {
+    async function evidencias(o, categoria, quantidade, item) {
       for (let i=0;i<quantidade;i++) await transaction(async db =>
-        foto(db, await obter(db,o.id,true),{chave:randomUUID(),categoria},u,{buffer:png}));
+        foto(db, await obter(db,o.id,true),{chave:randomUUID(),categoria,item},u,{buffer:png}));
     }
-    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/quatro fotos/);
+    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/duas fotos/);
     const ph = await Promise.all(
-      Array.from({ length: 4 }, () =>
+      Array.from({ length: 2 }, () =>
         transaction(async (db) =>
           foto(db, await obter(db, os.id, true), { chave: randomUUID() }, u, { buffer: png }),
         ),
@@ -373,7 +373,7 @@ test(
     assert.equal((await repet()).id, (await repet()).id);
     await mut(os, "receber", transicao, { fase: "Recebida" });
     const atual = await obter(q, os.id);
-    assert.equal(atual.entrada.fotos.length, 5);
+    assert.equal(atual.entrada.fotos.length, 2);
     const [anel, estanho] = await q(
       "SELECT id FROM rp_erp_registro WHERE modulo='saldos_estoque' ORDER BY id",
     );
@@ -384,6 +384,7 @@ test(
     });
     assert.equal(or.previsto, 2000);
     const desmontagem = await mut(os, "item", item, {
+      id: atual.entrada.desmontagemId,
       etapa: "Desmontagem",
       descricao: "",
       executor: "Instalador",
@@ -392,6 +393,13 @@ test(
     assert.equal(desmontagem.situacao, "Pendente");
     const [novaEtapa] = await q("SELECT inicio,fim FROM of_item WHERE id=?", [desmontagem.id]);
     assert.deepEqual(novaEtapa, { inicio: null, fim: null });
+    const inicial = await transaction(db => publicar(db, atual, {etapa:"Recebida"}));
+    assert.equal((await publicado(q,inicial.token)).fotos.length,2);
+    await evidencias(os,"Execução",1,desmontagem.id);
+    assert.equal((await publicado(q,inicial.token)).fotos.length,3);
+    await assert.rejects(mut(os,"item",item,{...desmontagem,situacao:"Concluído"}),/duas fotos da desmontagem/);
+    await evidencias(os,"Execução",1,desmontagem.id);
+    assert.deepEqual((await publicado(q,inicial.token)).fotos.map(f=>f.origem),["Recebimento","Recebimento","Desmontagem","Desmontagem"]);
     await mut(os, "item", item, { ...desmontagem, situacao: "Concluído" });
     const i = await mut(os, "item", item, {
       etapa: "Montagem",
@@ -463,12 +471,12 @@ test(
     const pub = await transaction((db) =>
       publicar(db, atual, { fotos: ph.map((p) => p.id), etapa: "Diagnóstico" }),
     );
-    const complementar = atual.entrada.fotos[4];
+    const complementar = await repet();
     // Uma publicação anterior pode conter fotos complementares no JSON salvo.
     const legado = {...pub.dados, fotos: [...pub.dados.fotos, complementar]};
     await q("UPDATE of_publicacao SET dados=? WHERE os=?", [JSON.stringify(legado), os.id]);
-    const snapshot = await publicado(q, pub.token);
-    assert.deepEqual(snapshot.fotos.map(f => f.id), atual.entrada.fotos.slice(0, 4).map(f => f.id));
+    const snapshot = await publicado(q, inicial.token);
+    assert.deepEqual(snapshot.fotos.map(f => f.id), pub.dados.fotos.map(f => f.id));
     await assert.rejects(fotoPublica(q, snapshot, complementar.id), /indisponível/);
     assert.equal(snapshot.cliente, unidade.cliente);
     const assinatura = pub.url.split("/").at(-1);
@@ -479,7 +487,7 @@ test(
     assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
     await assert.rejects(fotoPublica(q, snapshot, 99999));
     await transaction((db) => publicar(db, atual, { revogar: true }));
-    await assert.rejects(publicado(q, pub.token));
+    await assert.rejects(publicado(q, inicial.token));
     await assert.rejects(consultarLaudo(q, os.id, assinatura));
     const info = {
       numero: "TESTE",
@@ -489,9 +497,17 @@ test(
       parcelas: [{ data: "2027-01-10" }, { data: "2027-02-10" }],
     };
     await assert.rejects(mut(os, "doc", documento, { ...info, tipo: "NF-e" }), /Aguardando coleta/);
+    async function concluirDesmontagem(ordem) {
+      const {entrada} = await obter(q, ordem.id);
+      const [etapa] = await q("SELECT * FROM of_item WHERE os=? AND id=?", [ordem.id,entrada.desmontagemId]);
+      if (etapa.situacao === "Concluído") return;
+      await evidencias(ordem,"Execução",2,etapa.id);
+      await mut(ordem,"item",item,{...etapa,executor:"Instalador",situacao:"Concluído"});
+    }
     const concluirOficina = async (ordem) => {
       for (const fase of ["Em diagnóstico","Em orçamento","Em execução","Em teste",ETPM,"Concluída"]) {
         await mut(ordem, "etapa", transicao, { fase, resultado:"Testada",condicao:"Pronta" });
+        if (fase==="Em execução") await concluirDesmontagem(ordem);
         if (fase===ETPM) {
           await assert.rejects(mut(ordem,"etapa",transicao,{fase:"Concluída"}),/duas fotos/);
           await evidencias(ordem,ETPM,2);
@@ -560,7 +576,7 @@ test(
           conferido: true,
           versao: 1,
         });
-        await evidencias(nova, ETR, 4);
+        await evidencias(nova, ETR, 2);
         await mut(nova, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(nova);
         const [produto] = await produtosEquipamento(q, "", "Anel");
@@ -628,7 +644,7 @@ test(
           );
         const remessa = await importar();
         assert.equal((await importar()).id, remessa.id);
-        await evidencias(ordem, ETR, 4);
+        await evidencias(ordem, ETR, 2);
         await mut(ordem, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(ordem);
         await assert.rejects(saldoRemessas(q, ordem.id), /Autorize o retorno/);
@@ -1007,7 +1023,7 @@ test(
         const token = gestor.caminho.split("#")[1];
         const geral = await acessoExterno(q, token);
         assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
-        await evidencias(redeOS, ETR, 4);
+        await evidencias(redeOS, ETR, 2);
         await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
         const interno = (await painelRecebimentos(q, { visao: "andamento" })).ordens.find(
@@ -1086,6 +1102,7 @@ test(
             condicao: "Pronta",
             precoFinal: "",
           });
+          if (fase==="Em execução") await concluirDesmontagem(redeOS);
           if (fase===ETPM) await evidencias(redeOS,ETPM,2);
         }
         assert.equal(
