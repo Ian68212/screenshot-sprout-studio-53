@@ -445,7 +445,7 @@ router.post("/solicitacoes/:id/excluir",requireAction("rh.gerenciar","excluir"),
 
 router.get("/notificacoes", wrap(async (req, res) => {
   const usuario = req.usuario.id;
-  const [[proprias], [externas], [arquivos], [pendentes], seguranca] = await Promise.all([
+  const [[proprias], [externas], [arquivos], [pendentes], seguranca, folhas] = await Promise.all([
     // Inclui a revisão de protocolos excluídos para atualizar listas já abertas no Meu RH.
     req.acessoRh.pessoal ? q(`SELECT ${totalNaoLido("versao_colaborador")} AS total,
       COALESCE(SUM(p.versao_colaborador),0) AS revisao FROM rp_rh_pedidos p ${juntarLeituras}
@@ -456,8 +456,9 @@ router.get("/notificacoes", wrap(async (req, res) => {
     req.acessoRh.pessoal ? q("SELECT COUNT(*) AS total FROM rp_rh_arquivos WHERE usuario_id=? AND evento_id IS NULL AND lido_em IS NULL", [usuario]) : [],
     req.acessoRh.equipe ? q(`SELECT COUNT(*) AS total FROM rp_rh_pedidos p WHERE ${pedidoAtivo} AND ${pendenciaResposta}`) : [],
     req.acessoRh.pessoal ? contarPendenciasSst(usuario) : 0,
+    req.acessoRh.pessoal ? initFolhas().then(()=>q("SELECT COUNT(*) total FROM rp_rh_folhas_assinatura WHERE usuario_id=? AND assinado_em IS NULL",[usuario])).then(rows=>Number(rows[0]?.total||0)) : 0,
   ]);
-  res.json({ seguranca, minhas: Number(proprias?.total || 0), minhas_revisao: String(proprias?.revisao ?? 0),
+  res.json({ seguranca, folhas, minhas: Number(proprias?.total || 0), minhas_revisao: String(proprias?.revisao ?? 0),
     equipe: Number(externas?.total || 0), equipe_exclusoes: Number(externas?.exclusoes || 0),
     documentos: Number(arquivos?.total || 0), pendentes: Number(pendentes?.total || 0) });
 }));

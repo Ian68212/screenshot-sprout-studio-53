@@ -56,7 +56,7 @@ function referenciaFolha(folha){
       </span><span>${escape(nome)}</span></span>`;
   }
 
-  let counts = { seguranca: 0, minhas: 0, minhas_revisao: "0", equipe: 0, equipe_exclusoes: 0, documentos: 0, pendentes: 0 };
+  let counts = { folhas: 0, seguranca: 0, minhas: 0, minhas_revisao: "0", equipe: 0, equipe_exclusoes: 0, documentos: 0, pendentes: 0 };
   let busyNotification = false;
   let atualizarPainelAberto;
 
@@ -79,11 +79,11 @@ function referenciaFolha(folha){
     try {
       const anteriores = counts;
       const notificacoes = await api("/notificacoes");
-      counts = { seguranca: 0, ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
-      const total = counts.minhas + counts.pendentes + counts.documentos + counts.seguranca;
+      counts = { folhas: 0, seguranca: 0, ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
+      const total = counts.minhas + counts.pendentes + counts.documentos + counts.seguranca + counts.folhas;
       atualizarPainelAberto?.(anteriores);
       window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
-      atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos + counts.seguranca);
+      atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos + counts.seguranca + counts.folhas);
       atualizarSinoMenu("rh.gerenciar", "Painel do RH", counts.pendentes);
     } catch {
       // A sessão pode ter terminado ou o módulo pode estar desabilitado.
@@ -125,6 +125,7 @@ function referenciaFolha(folha){
   };
   window.addEventListener("rp-open-rh", () => {
     if (counts.pendentes) abrirAtalho("rh.gerenciar", "pendentes");
+    else if(counts.folhas) abrirAtalho("rh","folhasAssinar");
     else if(counts.seguranca) abrirAtalho("rh","seguranca");
     else abrirAtalho("rh", counts.documentos && !counts.minhas ? "documentos" : "minhas");
   });
@@ -195,6 +196,13 @@ function referenciaFolha(folha){
       }catch{}
     };
     root.addEventListener("epi-pendencias",()=>{atualizarPendenciasSst();verificarAvisos();});
+    function atualizarSinoFolhas(){
+      for(const btn of root.querySelectorAll('[data-rh-view="folhasAssinar"]')){
+        let badge=btn.querySelector("[data-folhas-pendentes]");
+        if(!badge){badge=document.createElement("span");badge.dataset.folhasPendentes="";badge.style.cssText="display:inline-flex;align-items:center;gap:4px;background:#b42335;color:white;border-radius:12px;padding:3px 7px;font-size:12px;font-weight:700;line-height:1.2;width:max-content;max-width:100%;";badge.innerHTML=icon("sino")+"<span></span>";badge.querySelector("svg").style.cssText="width:14px;height:14px;flex:none";if(btn.classList.contains("rh-quick"))btn.querySelector("strong").after(badge);else btn.append(badge);}
+        badge.style.display=counts.folhas?"inline-flex":"none";badge.lastElementChild.textContent=contagem(counts.folhas);btn.setAttribute("aria-label", "Assinatura de folha de ponto"+(counts.folhas?", "+counts.folhas+" pendente(s)":""));
+      }
+    }
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
@@ -219,7 +227,7 @@ function referenciaFolha(folha){
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         ${manage || ["seguranca","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
-      if(!painelRh)atualizarPendenciasSst();
+      if(!painelRh){atualizarPendenciasSst();atualizarSinoFolhas();}
     };
 
     function paginacao(next) {
@@ -263,7 +271,7 @@ function referenciaFolha(folha){
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
       if (view === "seguranca") return window.fichasEpi.pessoal(area,{layoutMeuRh:true});
-      if(view==="folhasAssinar"){try{const {itens}=await api("/ponto/assinaturas");if(!area.isConnected||seq!==listaEmCurso)return;area.replaceChildren();if(!itens.length){area.textContent="Nenhuma folha disponível.";return;}for(const item of itens){const row=document.createElement("article");row.className="rh-quick";const title=document.createElement("strong");title.textContent=item.titulo;const status=document.createElement("small");status.textContent=item.assinado_em?"Assinada":"Pendente de assinatura";const ver=document.createElement("button");ver.textContent="Visualizar / baixar";const base="/colaborador/api/rh/ponto/assinaturas";ver.onclick=()=>window.abrirDocumentoSst(base+"/"+item.id+"/via.pdf",item.titulo);row.append(title,status,ver);if(!item.assinado_em){const sign=document.createElement("button");sign.textContent="Assinar folha";sign.onclick=()=>window.assinarDocumentoMeuSst({...item,corpo:JSON.stringify({tipo:"sst-modelo-v1"})},carregarLista,base);row.append(sign);}area.append(row);}}catch(e){area.textContent=e.message;}return;}
+      if(view==="folhasAssinar"){try{const {itens}=await api("/ponto/assinaturas");if(!area.isConnected||seq!==listaEmCurso)return;area.replaceChildren();if(!itens.length){area.textContent="Nenhuma folha disponível.";return;}for(const item of itens){const row=document.createElement("article");row.className="rh-quick";const title=document.createElement("strong");title.textContent=item.titulo;const status=document.createElement("small");status.textContent=item.assinado_em?"Assinada":"Pendente de assinatura";const ver=document.createElement("button");ver.textContent="Visualizar / baixar";const base="/colaborador/api/rh/ponto/assinaturas";ver.onclick=()=>window.abrirDocumentoSst(base+"/"+item.id+"/via.pdf",item.titulo);row.append(title,status,ver);if(!item.assinado_em){const sign=document.createElement("button");sign.textContent="Assinar folha";sign.onclick=()=>window.assinarDocumentoMeuSst({...item,corpo:JSON.stringify({tipo:"sst-modelo-v1"})},async()=>{await verificarAvisos();await carregarLista();},base);row.append(sign);}area.append(row);}}catch(e){area.textContent=e.message;}return;}
       const docs = telaDocumentos();
       const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
       area.setAttribute("aria-busy", "true");
@@ -1155,6 +1163,7 @@ function referenciaFolha(folha){
       if (!ativo()) return;
       const sino = root.querySelector(".rh-bell strong");
       if (sino) sino.textContent = contagem(counts.pendentes);
+      if(counts.folhas !== anteriores.folhas){atualizarSinoFolhas();if(view==="folhasAssinar")carregarLista();}
       if(counts.seguranca !== anteriores.seguranca){
         atualizarPendenciasSst();
         if(view === "seguranca") carregarLista();
