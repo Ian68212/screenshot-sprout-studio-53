@@ -241,32 +241,98 @@ export async function revisarNfe(o, doc, atualizar, nota) {
     m.append(btn("Autorizar NF-e em produção", () => autorizar("autorizar"), true));
 }
 
-export function emitirServico(o, atualizar, doc) {
+function formularioSolda(p, destino, modelo) {
+  const campos = {};
+  const digitos = String(destino.documento || "").replace(/\D/g, "");
+  const cadastro = destino;
+  const hoje = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+  const entrada = (chave, rotulo, valor="", tipo="text") => campos[chave] = campo(p,rotulo,tipo,valor);
+  p.append(el("p","Modelo da NFS-e 76 · Serviços de soldas em Jundiaí · 14.05.02 / 449 · NBS 1.2002.90.00 · ISS 4% sem retenção."));
+  entrada("descricao","Descrição do serviço",modelo.descricao,"area");
+  entrada("valor","Valor do novo serviço (R$)",modelo.valor,"number").step="0.01";
+  entrada("emissao","Data de emissão do RPS",hoje,"date");
+  entrada("competencia","Competência da prestação",hoje,"date");
+  entrada("serie","Série de RPS utilizada pelo prestador");
+  entrada("numero","Próximo número disponível do RPS");
+  entrada("documento","CNPJ / CPF do tomador da OS",digitos).readOnly=true;
+  entrada("nome","Razão social do tomador",cadastro.nome || destino.cliente);
+  entrada("inscricao","Inscrição municipal do tomador (se houver)",cadastro.inscricao);
+  for (const [chave, rotulo] of Object.entries({rua:"Logradouro",numeroEndereco:"Número do endereço",bairro:"Bairro",municipio:"Código IBGE do município",uf:"UF",cep:"CEP"}))
+    entrada(chave,rotulo,cadastro[chave]);
+  const importar = campo(p,"Preencher endereço pelo XML da NFS-e anterior (opcional)","file");
+  importar.accept=".xml";
+  const status = el("p");
+  p.append(status);
+  importar.onchange=async()=>{
+    try {
+      const arquivo=importar.files[0];
+      if (!arquivo) return;
+      if (arquivo.size>400000) throw Error("Selecione um XML de até 400 KB.");
+      const xml=new DOMParser().parseFromString(await arquivo.text(),"application/xml");
+      const ns="http://www.giss.com.br/tipos-v2_04.xsd";
+      const tomador=xml.getElementsByTagNameNS(ns,"TomadorServico")[0];
+      const ler=(no,tag)=>no?.getElementsByTagNameNS(ns,tag)[0]?.textContent.trim() || "";
+      if (!tomador || !digitos || (ler(tomador,"Cnpj") || ler(tomador,"Cpf"))!==digitos)
+        throw Error("O tomador do XML deve corresponder ao documento da OS.");
+      const end=tomador.getElementsByTagNameNS(ns,"Endereco")[0];
+      const dados={nome:ler(tomador,"RazaoSocial"),inscricao:ler(tomador,"InscricaoMunicipal"),rua:ler(end,"Endereco"),numeroEndereco:ler(end,"Numero"),bairro:ler(end,"Bairro"),municipio:ler(end,"CodigoMunicipio"),uf:ler(end,"Uf"),cep:ler(end,"Cep")};
+      for (const [chave,valor] of Object.entries(dados)) if (valor) campos[chave].value=valor;
+      status.textContent="Dados do tomador preenchidos. Confira o endereço.";
+    } catch (erro) { status.textContent=erro.message; }
+  };
+  return () => Object.fromEntries(Object.entries(campos).map(([chave,input]) => [chave,input.value.trim()]));
+}
+
+export async function emitirServico(o, atualizar, doc) {
+  const { modeloSolda, loteSolda } = await import("./rps-servico.js");
   const m = modal(doc ? "Consultar NFS-e no GissOnline" : "Emitir NFS-e pelo GissOnline de Jundiaí");
   const destino = o.dados.destinatarioFiscal || o.dados.destino || {cliente:o.dados.cliente,documento:o.dados.cnpj};
   m.append(el("p", [o.protocolo, destino.cliente,destino.documento].filter(Boolean).join(" · ")));
-  let lote, forma, datas;
+  let lote, forma, datas, usarArquivo, lerModelo;
   if (!doc) {
-    lote = campo(m,"Lote GissOnline 2.04 com um RPS (XML sem assinatura)","file");
+    const modo = campo(m,"Preparação do RPS","selecao");
+    modo.add(new Option("Preencher pelo modelo da NFS-e 76","modelo"));
+    modo.add(new Option("Usar lote XML pronto","arquivo"));
+    const modelo = el("div"), arquivo = el("div");
+    m.append(modelo,arquivo);
+    lerModelo=formularioSolda(modelo,destino,modeloSolda);
+    usarArquivo=()=>modo.value==="arquivo";
+    arquivo.hidden=true;
+    modo.onchange=()=>{ modelo.hidden=usarArquivo(); arquivo.hidden=!usarArquivo(); };
+    lote = campo(arquivo,"Lote GissOnline 2.04 com um RPS (XML sem assinatura)","file");
     lote.accept=".xml";
     forma=campo(m,"Forma de pagamento");
     datas=campo(m,"Vencimentos (um por linha, AAAA-MM-DD)","area");
   }
-  const cert=campo(m,"Certificado A1","file"), senha=campo(m,"Senha do A1","password");
+  const cert=campo(m,"Certificado A1 (opcional se configurado no servidor)","file"), senha=campo(m,"Senha do A1","password");
   cert.accept=".pfx,.p12";
   senha.autocomplete="off";
   const mensagem=el("p");
   mensagem.setAttribute("role","status");
   const enviar = btn(doc ? "Consultar NFS-e" : "Autorizar NFS-e em produção",async()=>{
-    if (!cert.files[0] || !senha.value || (!doc && !lote.files[0])) throw Error("Preencha o certificado, a senha e os arquivos solicitados.");
-    if (!doc && !confirm("Emitir uma NFS-e real em Jundiaí para "+destino.cliente+"?")) return;
+    if (cert.files[0] && !senha.value) throw Error("Informe a senha do A1 selecionado.");
+    let arquivo, resumo;
+    if (!doc) {
+      if (usarArquivo()) {
+        arquivo=lote.files[0];
+        if (!arquivo) throw Error("Selecione o XML do lote.");
+        resumo=arquivo.name;
+      } else {
+        const dados=lerModelo();
+        arquivo=new File([loteSolda(dados)],"lote-rps.xml",{type:"application/xml"});
+        resumo="RPS "+dados.serie+" / "+dados.numero+" · R$ "+dados.valor+" · "+dados.descricao;
+      }
+      if (!confirm("Emitir uma NFS-e real para "+destino.cliente+"?\n"+resumo)) return;
+    }
     const consultar = async documento => {
       const dados=new FormData();
-      dados.append("certificado",cert.files[0]);
-      dados.append("senha",senha.value);
+      if (cert.files[0]) {
+        dados.append("certificado",cert.files[0]);
+        dados.append("senha",senha.value);
+      }
       if (documento) dados.append("doc",documento);
       else {
-        dados.append("arquivo",lote.files[0]);
+        dados.append("arquivo",arquivo);
         dados.append("forma",forma.value);
         dados.append("vencimentos",datas.value);
       }

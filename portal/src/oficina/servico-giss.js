@@ -53,11 +53,13 @@ export function lerLote(xml) {
 }
 const adquirente = os => codigoDocumento(os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj);
 export async function operarServicoGiss(req) {
-  const pfx = req.files?.certificado?.[0]?.buffer;
+  const enviado = req.files?.certificado?.[0]?.buffer;
+  const pfx = enviado || Buffer.from(process.env.SEFAZ_PFX_BASE64 || "", "base64");
+  const senha = enviado ? req.body.senha : process.env.SEFAZ_PFX_PASSWORD;
   let identidade;
   try {
-    if (!pfx || !req.body.senha) falhar(422,"Selecione o certificado A1 e informe a senha.");
-    identidade = abrirA1(pfx,req.body.senha);
+    if (!pfx.length || !senha) falhar(422,"Selecione o certificado A1 e informe a senha.");
+    identidade = abrirA1(pfx,senha);
     const cnpj = await emitenteProducao();
     const osId = natural(req.params.id);
     const acoes = await vinculosSoap(identidade, undefined, new URL(servico+"?wsdl"));
