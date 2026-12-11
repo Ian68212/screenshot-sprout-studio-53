@@ -11,6 +11,7 @@ export async function identificacaoDaOrdem(db, dados) {
     endereco: await enderecoParaOrdem(db, dados),
     tipo: dados.tipo || "",
     romaneio: dados.romaneio || "",
+    pedidoDestino: String(destino?.pedido?.numero ?? "").trim(),
     restauranteDestino: destino
       ? [...new Set([destino.unidade || destino.sigla, destino.cliente, destino.documento].filter(Boolean))].join(" · ")
       : "",

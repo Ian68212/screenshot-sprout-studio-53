@@ -86,19 +86,20 @@ export async function desenharRecebimento({
   pagina.drawImage(qr, { x: x(446), y: y(334), width: x(83), height: 83 * sy });
   vinculo(439, 247, 694, 337, destino);
   if (ordem && d.identificacao) {
-    const { endereco, tipo, romaneio, restauranteDestino } = d.identificacao;
+    const { endereco, tipo, romaneio, pedidoDestino, restauranteDestino } = d.identificacao;
     const grupos = [
       [29, 510, [["Empresa", c.empresa], ["CNPJ / CPF", c.documento], ["Endereço", endereco]]],
-      [537, 1026, [["Nº de série", c.serie], ["Tipo de equipamento", tipo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio], ...(restauranteDestino ? [["Restaurante de destino", restauranteDestino]] : [])]],
+      [537, 1026, [["Nº de série", c.serie], ["Tipo de equipamento", tipo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio], ...(pedidoDestino ? [["Número pedido Rede Arcos Dourados", pedidoDestino]] : []), ...(restauranteDestino ? [["Restaurante de destino", restauranteDestino]] : [])]],
     ];
     for (const [inicio, fim, campos] of grupos) {
       pagina.drawRectangle({ x: x(inicio), y: y(522), width: x(fim - inicio), height: 127 * sy, color: branco });
       for (const [i, [nome, valor]] of campos.entries()) {
-        const passo = campos.length === 5 ? 22 : 30;
+        const passo = Math.min(30, Math.floor(110 / campos.length));
         const topo = 397 + i * passo;
-        const larguraRotulo = nome === "Restaurante de destino" ? 184 : nome === "Tipo de equipamento" ? 182 : 130;
+        const ehPedido = nome === "Número pedido Rede Arcos Dourados";
+        const larguraRotulo = ehPedido ? 268 : nome === "Restaurante de destino" ? 184 : nome === "Tipo de equipamento" ? 182 : 130;
         const coluna = inicio + larguraRotulo + 18;
-        campo(nome, nome + ":", inicio + 12, topo + 3, larguraRotulo, nome === "Restaurante de destino" ? 15 : 17, { fonte: negrito });
+        campo(nome, nome + ":", inicio + 12, topo + 3, larguraRotulo, ehPedido ? 14 : nome === "Restaurante de destino" ? 15 : 17, { fonte: negrito });
         campo(nome, valor, coluna, topo + 2, fim - coluna - 9, nome === "Endereço" || nome === "Restaurante de destino" ? 14 : 17,
           { linhas: nome === "Endereço" ? 3 : nome === "Restaurante de destino" ? 2 : 1 });
         if (i + 1 < campos.length) linha(inicio + 10, topo + passo, fim - 10, topo + passo, rgb(.79, .84, .87), 1);

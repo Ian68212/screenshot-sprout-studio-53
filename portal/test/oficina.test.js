@@ -1248,6 +1248,10 @@ test(
         assert.equal(laudo.dados.unidade, unidade.unidade);
         const relatorioRede = await relatorioParaImpressao(q, laudo, true);
         assert.ok(relatorioRede.identificacao.restauranteDestino.includes(definida.dados.destino.documento));
+        assert.equal(relatorioRede.identificacao.pedidoDestino, "0089");
+        const htmlRede = (await pdfOS(q, relatorioRede, new URL("../public/", import.meta.url).pathname, true)).toString();
+        assert.match(htmlRede, /Número pedido Rede Arcos Dourados/);
+        assert.match(htmlRede, /0089/);
         const externas = relatorioRede.fotos;
         assert.deepEqual(externas.map(f => f.categoria), [ETR,ETR,ETR,ETR,ETPM,ETPM]);
         const appRede = express();
