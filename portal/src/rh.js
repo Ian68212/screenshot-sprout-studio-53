@@ -1,3 +1,7 @@
+import {createHash} from "node:crypto";
+import sharp from "sharp";
+import bcrypt from "bcryptjs";
+import {validarSenhaHostinger} from "./hostinger-auth.js";
 import {contarPendenciasSst} from "./epi/pendencias.js";
 import { fontesMarcacoes, listarFuncionariosSecullum, listarBatidasSecullum, calcularSecullum, listarJustificativasSecullum, listarAfastamentosSecullum, listarHorariosSecullum, enfileirar, sincronizarFila, estadoLocal, arquivarConflito, manuaisLocais } from "./rh-secullum-local.js";
 import * as secullumOnline from "./secullum-client.js";
@@ -1176,6 +1180,57 @@ router.get("/ponto/auditoria", exigirEquipe, wrap(async (req, res) => {
   registros.sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
   res.json({ registros });
 }));
+
+let schemaFolhas;
+function initFolhas(){return schemaFolhas??=q("CREATE TABLE IF NOT EXISTS rp_rh_folhas_assinatura (id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, inicio CHAR(10) NOT NULL, fim CHAR(10) NOT NULL, titulo VARCHAR(200) NOT NULL, via MEDIUMTEXT NOT NULL, revisao CHAR(64) NOT NULL, autor_id INT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, assinado_em DATETIME NULL, provas MEDIUMBLOB NULL, evidencia CHAR(64) NULL, UNIQUE KEY folha_revisao(usuario_id,inicio,fim,revisao)) ENGINE=InnoDB").catch(e=>{schemaFolhas=null;throw e;});}
+const hashFolha=v=>createHash("sha256").update(v).digest("hex");
+function periodoFolhas(i,f){if(!dataRhValida(i)||!dataRhValida(f)||f<i||Date.parse(f)-Date.parse(i)>31*86400000||f>=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"}))throw new ErroRh(400,"Selecione um período encerrado de até 32 dias.");}
+const brFolha=d=>String(d).slice(0,10).split("-").reverse().join("/");
+function montarFolha(f,u,i,z,batidas,calc,afast){
+ const rel=relatorioOficial(calc),dias=new Map(),marcas=new Map();
+ for(const l of calc.Linhas){const d=String(l.Key??"").slice(0,10);if(dataRhValida(d)&&d>=i&&d<=z){if(dias.has(d))throw Error("Cálculo duplicado.");dias.set(d,l.Value);}}
+ for(const b of batidas){if(Number(b.FuncionarioId)!==Number(f.Id))continue;const d=String(b.Data).slice(0,10);if(d<i||d>z)continue;if(marcas.has(d))throw Error("Marcações duplicadas.");marcas.set(d,b);}
+ const linhas=[];for(let t=Date.parse(i);t<=Date.parse(z);t+=86400000){const d=new Date(t).toISOString().slice(0,10),v=dias.get(d),b=marcas.get(d);if(!v)throw Error("Cálculo indisponível: "+brFolha(d));linhas.push({dia:d,marcacoes:colunasPonto.map(k=>String(b?.[k]??"")),calculos:rel.colunas.map((nome,j)=>({nome:String(nome),valor:String(v[j]??"")}))});}
+ return {nome:u.nome,numeroFolha:String(f.NumeroFolha??""),inicio:i,fim:z,linhas,totais:rel.colunas.map((nome,j)=>({nome:String(nome),valor:String(rel.totais[j]??"")})),afastamentos:afast.map(a=>({inicio:String(a.Inicio??a.inicio??"").slice(0,10),fim:String(a.Fim??a.fim??"").slice(0,10),tipo:String(a.JustificativaNome??a.justificativaNome??"")}))};
+}
+async function pdfFolha(v,prova,codigo){
+ const {PDFDocument,StandardFonts,rgb}=await import("pdf-lib");const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold),navy=rgb(.04,.16,.27),pale=rgb(.93,.96,.98),white=rgb(1,1,1);
+ const chars=new Set(font.getCharacterSet()),clean=s=>Array.from(String(s??""),x=>chars.has(x.codePointAt(0))?x:"?").join("");let page,y;
+ function draw(s,x,yy,size=10,f=font,color=navy){page.drawText(clean(s),{x,y:yy,size,font:f,color});}
+ function nova(){page=pdf.addPage([842,595]);page.drawRectangle({x:0,y:535,width:842,height:60,color:navy});draw("RODRINOXPRO | RECURSOS HUMANOS",24,565,17,bold,white);draw("ESPELHO INDIVIDUAL DE FOLHA DE PONTO",24,545,11,bold,white);y=512;texto(v.nome+" | Nº folha: "+(v.numeroFolha||"—")+" | "+brFolha(v.inicio)+" a "+brFolha(v.fim),bold,12);}
+ function texto(s,f=font,size=10){let line="";for(const ch of clean(s)){if(f.widthOfTextAtSize(line+ch,size)>790){if(y<40)nova();draw(line,24,y,size,f);y-=size+5;line="";}line+=ch;}if(y<40)nova();draw(line,24,y,size,f);y-=size+5;}
+ function cab(){if(y<80)nova();page.drawRectangle({x:24,y:y-14,width:794,height:22,color:navy});draw("DATA",28,y-6,9,bold,white);for(let j=0;j<10;j++)draw((j%2?"SAÍDA ":"ENTRADA ")+(Math.floor(j/2)+1),115+j*70,y-6,8,bold,white);y-=32;}
+ nova();cab();for(const l of v.linhas){if(y<105){nova();cab();}page.drawRectangle({x:24,y:y-5,width:794,height:19,color:pale});draw(brFolha(l.dia),28,y,9,bold);l.marcacoes.forEach((m,j)=>{let z=clean(m||"—"),sz=9;while(sz>5&&font.widthOfTextAtSize(z,sz)>65)sz-=.5;draw(z,115+j*70,y,sz);});y-=19;texto(l.calculos.map(x=>x.nome+": "+(x.valor||"—")).join(" | "),font,9);y-=4;}
+ texto("Totais do período",bold,13);for(const t of v.totais)texto(t.nome+": "+(t.valor||"—"));
+ if(v.afastamentos.length){texto("Afastamentos",bold,12);for(const a of v.afastamentos)texto(brFolha(a.inicio)+" a "+brFolha(a.fim)+" | "+a.tipo);}
+ texto("Ciência: confirmo que tive acesso aos registros de jornada deste período.",bold,10);
+ if(prova){if(y<130)nova();const foto=await pdf.embedJpg(Buffer.from(prova.foto,"base64")),sig=await pdf.embedPng(Buffer.from(prova.assinatura,"base64"));page.drawImage(foto,{x:24,y:y-60,...foto.scaleToFit(80,60)});page.drawImage(sig,{x:120,y:y-60,...sig.scaleToFit(250,60)});y-=75;texto(prova.nome+" | "+prova.instante);texto("Código: "+codigo);}else texto("Aguardando assinatura eletrônica.");
+ for(const [j,p] of pdf.getPages().entries())p.drawText("Rodrinoxpro | "+(j+1)+"/"+pdf.getPageCount(),{x:24,y:18,size:8,font,color:navy});return Buffer.from(await pdf.save());
+}
+router.get("/ponto/assinaturas/colaboradores",exigirEquipe,wrap(async(req,res)=>{await initPonto();const {inicio,fim}=req.query;periodoFolhas(inicio,fim);const [fs,links]=await Promise.all([listarFuncionariosSecullum(),q("SELECT v.secullum_id,u.id,u.nome FROM rp_rh_ponto_vinculos v JOIN usuarios u ON u.id=v.usuario_id WHERE u.ativo=1 AND v.liberado=1")]);res.json({colaboradores:fs.filter(f=>(!f.Admissao||String(f.Admissao).slice(0,10)<=inicio)&&(!f.Demissao||String(f.Demissao).slice(0,10)>=fim)).map(f=>({id:String(f.Id),nome:f.Nome,vinculado:links.some(u=>Number(u.secullum_id)===Number(f.Id))}))});}));
+router.post("/ponto/assinaturas/enviar",exigirEquipe,requireAction("rh.gerenciar","criar"),limiteEscrita,wrap(async(req,res)=>{
+ await initPonto();await initFolhas();const {inicio,fim,colaboradores}=req.body||{};periodoFolhas(inicio,fim);if(!Array.isArray(colaboradores)||!colaboradores.length||colaboradores.length>100)throw new ErroRh(400,"Seleção inválida.");const ids=[...new Set(colaboradores.map(identificador))];
+ await listarFuncionariosSecullum();const fs=await secullumOnline.listarFuncionariosSecullum(),batidas=await secullumOnline.listarBatidasSecullum(inicio,fim);
+ if(!Array.isArray(batidas)||batidas.some(b=>!b.FuncionarioId||!dataRhValida(String(b.Data).slice(0,10))))throw new ErroRh(503,"Marcações incompletas.");
+ const preparados=[];
+ for(const sid of ids){const f=fs.find(f=>Number(f.Id)===sid),[u]=await q("SELECT u.id,u.nome FROM rp_rh_ponto_vinculos v JOIN usuarios u ON u.id=v.usuario_id WHERE v.secullum_id=? AND v.liberado=1 AND u.ativo=1",[sid]);if(!f||!u||f.Admissao&&String(f.Admissao).slice(0,10)>inicio||f.Demissao&&String(f.Demissao).slice(0,10)<fim)throw new ErroRh(422,"Colaborador sem vínculo ativo ou período fora do vínculo: "+(f?.Nome??sid));
+ const pend=await q("SELECT id FROM rp_rh_secullum_fila WHERE banco=? AND sid=? AND estado IN ('pendente','enviando','conflito') LIMIT 1",[String(process.env.SECULLUM_DATABASE_ID||""),sid]);if(pend.length)throw new ErroRh(409,"Existem ajustes não sincronizados de "+u.nome+".");
+ try{const [calc,afast]=await Promise.all([secullumOnline.calcularSecullum(f,inicio,fim),secullumOnline.listarAfastamentosSecullum(f,inicio,fim)]);const via=montarFolha(f,u,inicio,fim,batidas,calc,afast);await pdfFolha(via);preparados.push({sid,u,via:JSON.stringify(via)});}catch(e){throw new ErroRh(422,"Não foi possível emitir a jornada completa de "+u.nome+".");}}
+ const enviados=await transaction(async run=>{let n=0;for(const x of preparados){const [link]=await run("SELECT usuario_id FROM rp_rh_ponto_vinculos WHERE secullum_id=? AND liberado=1 FOR UPDATE",[x.sid]);if(Number(link?.usuario_id)!==Number(x.u.id))throw new ErroRh(409,"Vínculo alterado. Reabra a seleção.");const r=await run("INSERT IGNORE INTO rp_rh_folhas_assinatura(usuario_id,inicio,fim,titulo,via,revisao,autor_id) VALUES(?,?,?,?,?,?,?)",[x.u.id,inicio,fim,"Folha de ponto — "+brFolha(inicio)+" a "+brFolha(fim),x.via,hashFolha(x.via),req.usuario.id]);n+=r.affectedRows;}await auditar(req.usuario.id,"rh_folhas_enviadas",inicio+" a "+fim+" | "+n+" novas",req.ip,run);return n;});res.json({enviados,existentes:preparados.length-enviados});
+}));
+router.get("/ponto/assinaturas",wrap(async(req,res)=>{await initFolhas();const admin=req.query.visao==="equipe";equipe(req,admin?"equipe":"colaborador");res.json({itens:await q("SELECT a.id,a.titulo,a.inicio,a.fim,a.criado_em,a.assinado_em,u.nome FROM rp_rh_folhas_assinatura a JOIN usuarios u ON u.id=a.usuario_id"+(admin?"":" WHERE a.usuario_id=?")+" ORDER BY a.id DESC LIMIT 500",admin?[]:[req.usuario.id])});}));
+router.get("/ponto/assinaturas/:id/via.pdf",wrap(async(req,res)=>{await initFolhas();const admin=req.query.visao==="equipe";equipe(req,admin?"equipe":"colaborador");const [a]=await q("SELECT * FROM rp_rh_folhas_assinatura WHERE id=?"+(admin?"":" AND usuario_id=?"),admin?[identificador(req.params.id)]:[identificador(req.params.id),req.usuario.id]);if(!a)throw new ErroRh(404,"Folha indisponível.");res.set("X-Via-Revisao",a.revisao);res.type("application/pdf").send(a.assinado_em?Buffer.from(JSON.parse(String(a.provas)).pdf,"base64"):await pdfFolha(JSON.parse(a.via)));}));
+const uploadFolha=multer({storage:multer.memoryStorage(),limits:{fileSize:2*1024*1024,files:2,fields:4,fieldSize:512}}).fields([{name:"foto",maxCount:1},{name:"assinatura",maxCount:1}]);
+const limiteAssinarFolha=rateLimit({windowMs:15*60000,limit:5,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>String(req.usuario.id)});
+router.post("/ponto/assinaturas/:id/assinar",limiteAssinarFolha,uploadFolha,wrap(async(req,res)=>{
+ equipe(req,"colaborador");await initFolhas();const [a]=await q("SELECT * FROM rp_rh_folhas_assinatura WHERE id=? AND usuario_id=? AND assinado_em IS NULL",[identificador(req.params.id),req.usuario.id]);if(!a||req.body.revisao!==a.revisao||req.body.aceito!=="true")throw new ErroRh(409,"Reabra a folha antes de assinar.");
+ const [u]=await q("SELECT id,nome,email,senha_hash,senha_provisoria FROM usuarios WHERE id=? AND ativo=1",[req.usuario.id]);const senha=req.body.senha;if(!u||typeof senha!=="string"||!senha||senha.length>512||(!u.email&&u.senha_provisoria))throw new ErroRh(400,"Confirme sua senha.");
+ const valid=u.email?await validarSenhaHostinger(u.email,senha):!!u.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,u.senha_hash);if(!valid)throw new ErroRh(401,"Senha incorreta.");
+ let foto,assinatura;try{const f=req.files?.foto?.[0]?.buffer,s=req.files?.assinatura?.[0]?.buffer;if(!f||!s||f[0]!==255||f[1]!==216||s.subarray(0,8).toString("hex")!=="89504e470d0a1a0a")throw Error();foto=(await sharp(f,{limitInputPixels:12000000}).rotate().resize({width:540,withoutEnlargement:true}).jpeg().toBuffer()).toString("base64");assinatura=(await sharp(s,{limitInputPixels:12000000}).resize({width:720,withoutEnlargement:true}).png().toBuffer()).toString("base64");}catch{throw new ErroRh(400,"Foto e assinatura obrigatórias.");}
+ const instante=new Date(),prova={nome:u.nome,usuario:u.id,instante:instante.toISOString(),foto,assinatura,ip:req.ip},evidencia=hashFolha(JSON.stringify([a.id,a.revisao,prova])),pdf=await pdfFolha(JSON.parse(a.via),prova,evidencia);
+ await transaction(async run=>{const r=await run("UPDATE rp_rh_folhas_assinatura SET assinado_em=?,provas=?,evidencia=? WHERE id=? AND usuario_id=? AND revisao=? AND assinado_em IS NULL",[instante,JSON.stringify({...prova,pdf:pdf.toString("base64")}),evidencia,a.id,u.id,a.revisao]);if(!r.affectedRows)throw new ErroRh(409,"Folha já assinada.");await auditar(u.id,"rh_folha_assinada",String(a.id),req.ip,run);});res.json({ok:true,evidencia});
+}));
+
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
   if (error instanceof multer.MulterError) {
