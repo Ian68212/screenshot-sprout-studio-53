@@ -44,7 +44,7 @@ export function rotasEntrega(r, exigir, wrap) {
     const foto = await imagem(req.files?.motorista?.[0]);
     const termo = await PDFDocument.create();
     for (const folha of folhas) {
-      const img = await termo.embedJpg(await imagem(folha));
+      const img = await termo.embedJpg(Uint8Array.from(await imagem(folha)));
       const p = termo.addPage([595,842]), dim = img.scaleToFit(555,802);
       p.drawImage(img, { ...dim, x: (595-dim.width)/2, y: (842-dim.height)/2 });
     }
@@ -108,7 +108,7 @@ export function rotasEntrega(r, exigir, wrap) {
     }
     {
       const titulo = "Foto de quem retirou", bytes = reg.foto;
-      const p = pdf.addPage([595,842]), imagem = await pdf.embedJpg(bytes), dim = imagem.scaleToFit(535,725);
+      const p = pdf.addPage([595,842]), imagem = await pdf.embedJpg(Uint8Array.from(bytes)), dim = imagem.scaleToFit(535,725);
       p.drawText(titulo, { x: 30, y: 800, size: 18 });
       p.drawText("Rodrinox Pro | " + reg.protocolo, { x: 30, y: 775, size: 10 });
       p.drawImage(imagem, { ...dim, x: (595-dim.width)/2, y: 30+(725-dim.height)/2 });

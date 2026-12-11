@@ -1298,7 +1298,7 @@ test(
         for (const {id} of itens) {
           assert.equal((await obter(q,id)).fase,"Entregue");
           const r=await fetch(url+"/ordens/"+id+"/entregas/"+protocolo);
-          assert.equal(r.status,200);
+          if (!r.ok) assert.fail(await r.text());
           assert.equal((await PDFDocument.load(await r.arrayBuffer())).getPageCount(),3);
         }
       } finally { await new Promise(resolve=>server.close(resolve)); }
