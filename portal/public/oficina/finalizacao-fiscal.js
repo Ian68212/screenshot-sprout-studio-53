@@ -1,4 +1,4 @@
-import { retirar } from "./entregas.js";
+import { retirar } from "./entregas.js?v=assinatura-1";
 import { anexarNota } from "./anexar-nota.js?v=2";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 

@@ -710,6 +710,7 @@ export function rotasOficina(dir) {
   });
   mut("etapa", ["executar", "receber"], (db, o, b, u, req) => {
     if (o.fase !== "Rascunho" && !req.of.executar) falhar(403, "Permissão de execução necessária.");
+    if (b.fase === "Entregue" && o.fase !== "Entregue") falhar(409, "Confirme a entrega pelo termo de retirada assinado.");
     return transicao(db, o, b, u);
   });
   mut("item", ["executar"], item);

@@ -17,10 +17,16 @@ Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 def assinar_retirada(dialog):
     dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
-    imagem = {"name":"foto.png","mimeType":"image/png","buffer":pixel}
-    dialog.get_by_label("Fotos do termo assinado",exact=False).set_input_files(imagem)
-    dialog.get_by_label("Foto do motorista",exact=False).set_input_files(imagem)
-    dialog.get_by_role("button",name="Confirmar entrega das máquinas selecionadas").click()
+    dialog.get_by_label("CPF de quem retira").fill("12345678909")
+    canvas = dialog.get_by_label("Assinatura de quem retira")
+    canvas.scroll_into_view_if_needed()
+    box = canvas.bounding_box()
+    mouse = dialog.page.mouse
+    mouse.move(box["x"]+10,box["y"]+20)
+    mouse.down()
+    mouse.move(box["x"]+60,box["y"]+40,steps=8)
+    mouse.up()
+    dialog.get_by_role("button",name="Confirmar entrega",exact=True).click()
 
 def conferir_enquadramento(page, largura, altura):
     page.set_viewport_size({"width": largura, "height": altura})
@@ -173,7 +179,7 @@ with sync_playwright() as pw:
                 result = [dict(id=22,versao=1,tipo="Cilindro",plaqueta="RX-0000022",cliente="Teste",serie="001-A")]
             elif endpoint == "/entregas":
                 dados = route.request.post_data_buffer
-                assert b'Motorista de teste' in dados and b'name="assinado"' in dados and b'name="motorista"' in dados
+                assert b'Motorista de teste' in dados and b'name="assinatura"' in dados and b'name="cpf"' in dados
                 assert b'"id":22' in dados
                 if not os["documentos"] or not any(d.get("estado") == "Autorizado" for d in os["documentos"]):
                     assert b'Teste de reabertura' in dados

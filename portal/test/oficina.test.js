@@ -1282,13 +1282,13 @@ test(
       const server = await new Promise(resolve => { const srv=app.listen(0,"127.0.0.1",()=>resolve(srv)); });
       try {
         const url="http://127.0.0.1:"+server.address().port, protocolo=randomUUID();
-        const img=new Blob([await sharp({create:{width:30,height:30,channels:3,background:"white"}}).png().toBuffer()],{type:"image/png"});
-        const enviar = async (lista) => {
+        const enviar = async (lista, cpf = '12345678909', assinatura = '[[[10,40],[18,20],[30,42]]]') => {
           const form=new FormData();
-          for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, coletor:"Motorista de teste", motivo:"Retirada de teste"})) form.append(k,v);
-          form.append("assinado",img,"termo.png"); form.append("motorista",img,"foto.png");
+          for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, cpf, assinatura, coletor:"Motorista de teste", motivo:"Retirada de teste"})) form.append(k,v);
           return fetch(url+"/entregas",{method:"POST",body:form});
         };
+        assert.equal((await enviar(itens,"00000000000")).status,422);
+        assert.equal((await enviar(itens,"12345678909","[]")).status,422);
         assert.equal((await enviar([itens[0],{...itens[1],versao:-1}])).status,409);
         assert.equal((await obter(q,primeira.id)).fase,"Concluída");
         for (let n=0;n<2;n++) {
@@ -1299,7 +1299,7 @@ test(
           assert.equal((await obter(q,id)).fase,"Entregue");
           const r=await fetch(url+"/ordens/"+id+"/entregas/"+protocolo);
           if (!r.ok) assert.fail(await r.text());
-          assert.equal((await PDFDocument.load(await r.arrayBuffer())).getPageCount(),3);
+          assert.equal((await PDFDocument.load(await r.arrayBuffer())).getPageCount(),2);
         }
       } finally { await new Promise(resolve=>server.close(resolve)); }
     });

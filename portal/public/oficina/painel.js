@@ -1,5 +1,5 @@
-import { comprovantes } from "./entregas.js";
-import { finalizarEntrega } from "./finalizacao-fiscal.js";
+import { comprovantes } from "./entregas.js?v=assinatura-1";
+import { finalizarEntrega } from "./finalizacao-fiscal.js?v=assinatura-1";
 import {
   api,
   raiz,
