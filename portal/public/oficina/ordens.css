@@ -1931,3 +1931,8 @@ dialog:has(.previa-laudo-os) {
 .os-rapida-mobile .layout > aside, .os-rapida-mobile #title { display: none; }
 .os-rapida-mobile .layout { display: block; }
 .os-rapida-mobile .recepcao-rapida > h2 { margin-top: 0; }
+
+.steps button.fiscal-aberto { background:#e7f3ff; color:#125784; }
+.steps button.fiscal-aberto:before { content:"○"; background:#147cb7; color:white; }
+.steps button.fiscal-parcial { background:#fff2c7; color:#664600; }
+.steps button.fiscal-parcial:before { content:"•"; background:#ffca38; color:#523b00; }

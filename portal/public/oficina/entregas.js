@@ -8,7 +8,7 @@ export function comprovantes(parent, o) {
     parent.append(a);
   }
 }
-export async function retirar(o, atualizar, motivoInicial) {
+export async function retirar(o, atualizar) {
   const rows = await api("/entregas/pendentes");
   if (!rows.some(r => r.id == o.id)) throw Error("Esta OS já saiu da fila de coleta.");
   const m = modal("Registrar retirada de equipamentos");
@@ -22,8 +22,6 @@ export async function retirar(o, atualizar, motivoInicial) {
     box.checked = r.id == o.id;
     return { box, r };
   });
-  const motivo = campo(m,"Motivo para as ordens entregues sem nota fiscal","area",motivoInicial);
-  motivo.maxLength = 500;
   const protocolo = crypto.randomUUID();
   m.append(el("h3","Termo de retirada"));
   const texto = el("p"), lista = el("ul"), tela = el("canvas");
@@ -70,7 +68,7 @@ export async function retirar(o, atualizar, motivoInicial) {
       throw Error("Informe nome e CPF, selecione os equipamentos e assine o termo.");
     const form = new FormData();
     for (const [k,v] of Object.entries({ chave:protocolo, coletor:coletor.value.trim(), cpf:cpf.value,
-      assinatura:JSON.stringify(assinatura), motivo:motivo.value, itens:JSON.stringify(itens) })) form.append(k,v);
+      assinatura:JSON.stringify(assinatura), itens:JSON.stringify(itens) })) form.append(k,v);
     if (motorista.files[0]) form.append("motorista",motorista.files[0]);
     await api("/entregas",form);
     fecha(); await atualizar(itens.some(v=>v.id == o.id) ? o.id : itens[0].id);

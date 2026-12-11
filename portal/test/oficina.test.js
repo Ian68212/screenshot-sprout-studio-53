@@ -555,24 +555,13 @@ test(
         await assert.rejects(vincular(nota.xml.replace("<cProd>AN", "<cProd>ES")), /códigos/);
         const doc = await vincular(nota.xml);
         assert.equal(await vincular(nota.xml), doc);
-        await assert.rejects(
-          mut(nova, "etapa", transicao, {
-            fase: "Entregue",
-            finalizacao: "sem-nota",
-            motivo: "Teste",
-          }),
-          /vinculada/,
-        );
-        await assert.rejects(
-          mut(nova, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" }),
-          /autorização/,
-        );
+        await mut(nova, "etapa", transicao, { fase: "Entregue" });
+        assert.equal((await obter(q, nova.id)).fase, "Entregue");
         await q(
           "INSERT INTO rp_nfe_producao(chave,estado,valor,xml,autorizada,protocolo,codigo) VALUES(?,'autorizada',3000,?,?,'TESTE','100')",
           [chave, nota.xml, nota.xml],
         );
         await mut(nova, "conciliar", conciliar, { doc });
-        await mut(nova, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" });
         assert.equal((await obter(q, nova.id)).dados.finalizacao, "com-nota");
       },
     );
@@ -644,8 +633,6 @@ test(
         assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 0);
         await mut(ordem, "etapa", transicao, {
           fase: "Entregue",
-          finalizacao: "sem-nota",
-          motivo: "Faturamento externo",
         });
         const pdf = Buffer.from("%PDF-teste");
         const conferencia = {
@@ -1140,8 +1127,6 @@ test(
         assert.equal(pedidoCorreto.numero, "0089");
         await mut(redeOS, "etapa", transicao, {
           fase: "Entregue",
-          finalizacao: "sem-nota",
-          motivo: "Saída de teste",
         });
         let entregue = await obter(q, redeOS.id);
         await assert.rejects(
@@ -1253,16 +1238,10 @@ test(
           chaveDestino,
         ]);
         assert.equal((await revisarDocumento(q, definida, docDestino)).id, notaDestino.id);
-        await assert.rejects(
-          mut(redeOS, "etapa", transicao, { fase: "Entregue", finalizacao: "com-nota" }),
-          /autorização/,
-        );
         await mut(redeOS, "etapa", transicao, {
           fase: "Entregue",
-          finalizacao: "sem-nota",
-          motivo: "Entrega de teste sem faturamento",
         });
-        assert.equal((await obter(q, redeOS.id)).dados.finalizacao, "sem-nota");
+        assert.equal((await obter(q, redeOS.id)).fase, "Entregue");
         assert.equal((await painelRecebimentos(q, { visao: "coleta" }, geral)).ordens.length, 0);
         assert.ok((await painelRecebimentos(q, { visao: "entregues" }, geral)).ordens[0].entregue);
         await q("UPDATE of_rede_acesso SET revogado_em=NOW() WHERE id=?", [gestor.id]);
@@ -1284,7 +1263,7 @@ test(
         const url="http://127.0.0.1:"+server.address().port, protocolo=randomUUID();
         const enviar = async (lista, cpf = '12345678909', assinatura = '[[[10,40],[18,20],[30,42]]]') => {
           const form=new FormData();
-          for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, cpf, assinatura, coletor:"Motorista de teste", motivo:"Retirada de teste"})) form.append(k,v);
+          for (const [k,v] of Object.entries({itens:JSON.stringify(lista), chave:protocolo, cpf, assinatura, coletor:"Motorista de teste"})) form.append(k,v);
           return fetch(url+"/entregas",{method:"POST",body:form});
         };
         assert.equal((await enviar(itens,"00000000000")).status,422);

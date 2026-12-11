@@ -1,5 +1,4 @@
-import { comprovantes } from "./entregas.js?v=assinatura-1";
-import { finalizarEntrega } from "./finalizacao-fiscal.js?v=assinatura-1";
+import { comprovantes, retirar } from "./entregas.js?v=coleta-fiscal-1";
 import {
   api,
   raiz,
@@ -19,7 +18,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=previsao-lote-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=notas-os-1";
+import { operacao } from "./operacao.js?v=coleta-fiscal-1";
 import { catalogoEstoque } from "./catalogo.js";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",
@@ -237,7 +236,7 @@ async function abrir(id) {
   }
   comprovantes(root, o);
   if (g.executar && o.fase === "Concluída")
-    root.append(btn("Finalizar entrega", () => finalizarEntrega(o, () => { const financeiro = root.querySelector(".finalizar-faturamento"); if (financeiro) { financeiro.open = true; financeiro.scrollIntoView(); } }, abrir), true));
+    root.append(btn("Finalizar entrega", () => retirar(o, abrir), true));
   if (g.executar && !["Entregue", "Rascunho", "Concluída"].includes(o.fase)) {
     const t = bloco(root, "Atualizar etapa da oficina"),
       p = sel(t, "Etapa", [o.fase, roteiro[roteiro.indexOf(o.fase) + 1]].filter(Boolean)),

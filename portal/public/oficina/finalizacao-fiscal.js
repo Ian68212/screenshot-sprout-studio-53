@@ -1,10 +1,7 @@
-import { retirar } from "./entregas.js?v=assinatura-1";
 import { anexarNota } from "./anexar-nota.js?v=2";
 import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
 
 const emissor = "/colaborador/api/erp-historico/fiscal/producao";
-const notas = (o) =>
-  o.documentos.filter((d) => ["NF-e", "NFS-e"].includes(d.tipo) && d.estado !== "Cancelado");
 const autorizada = (d) => d.estado === "Autorizado" && !!d.protocolo;
 const arcos = (o) => ["rede", "franquia"].includes(o.dados.canal);
 
@@ -19,52 +16,6 @@ async function nfe(path, body) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(d.erro || "O emissor fiscal respondeu com HTTP " + r.status + ".");
   return d;
-}
-
-export function finalizarEntrega(o, abrirFinanceiro, atualizar) {
-  const m = modal("Finalizar entrega"),
-    docs = notas(o);
-  const concluir = (motivo = "") => retirar(o, atualizar, motivo);
-  if (arcos(o) && !o.dados.destino?.pedido) {
-    m.append(el("p", "Confirme o destino, o adquirente e o pedido antes de finalizar a entrega."));
-    return m.append(
-      btn(
-        "Conferir destino da coleta",
-        () => {
-          fecha();
-          return abrirFinanceiro();
-        },
-        true,
-      ),
-    );
-  }
-  if (docs.some(autorizada) && docs.filter((d) => d.chave_oficial).every(autorizada)) {
-    m.append(el("p", "Nota fiscal autorizada. Confirme a saída do equipamento."));
-    m.append(btn("Registrar entrega com nota", () => concluir(), true));
-    return;
-  }
-  m.append(
-    btn(
-      docs.some((d) => d.chave_oficial) ? "Conferir nota fiscal" : "Emitir nota fiscal",
-      () => {
-        fecha();
-        return abrirFinanceiro();
-      },
-      true,
-    ),
-  );
-  if (docs.some((d) => d.chave_oficial || autorizada(d))) {
-    m.append(el("p", "Consulte a autorização da nota vinculada antes de registrar a saída."));
-    return;
-  }
-  const motivo = campo(m, "Motivo da finalização sem nota", "area");
-  motivo.maxLength = 500;
-  m.append(
-    btn("Finalizar sem emitir nota", async () => {
-      if (!motivo.value.trim()) throw Error("Informe o motivo da finalização sem nota.");
-      await concluir(motivo.value.trim());
-    }),
-  );
 }
 
 export function faturamentoDaColeta(parent, o, g, atualizar) {
@@ -257,7 +208,7 @@ export async function revisarNfe(o, doc, atualizar, nota) {
     );
     return;
   }
-  if (o.fase !== "Concluída" && !(o.fase === "Entregue" && doc.tipo === "NF-e")) return;
+  if (!["Concluída", "Entregue"].includes(o.fase)) return;
   if (["rascunho", "rejeitada"].includes(n.estado))
     m.append(
       btn("Corrigir XML", () =>

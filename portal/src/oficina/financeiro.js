@@ -54,7 +54,7 @@ export async function documento(db, os, b, externa = false) {
     falhar(422, "Documento inválido.");
   const faturar = ["NF-e", "NFS-e"].includes(tipo);
   const destino = faturar ? os.dados.destino : null;
-  if (faturar && os.fase !== "Concluída" && !(externa && os.fase === "Entregue"))
+  if (faturar && !["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Prepare o faturamento quando a OS estiver em Aguardando coleta.");
   if (faturar && usaRestaurante(os.dados.canal) && !destino?.pedido)
     falhar(409, "Confirme o destino e o pedido na etapa Aguardando coleta antes de faturar.");
@@ -249,7 +249,7 @@ export async function saldoRemessas(db, os) {
 }
 
 export async function prepararNfeDaOficina(db, os, nota, pedido) {
-  if (os.fase !== "Concluída" && !(os.fase === "Entregue" && pedido.retorno == null)) falhar(409, "A OS precisa estar em Aguardando coleta.");
+  if (!["Concluída", "Entregue"].includes(os.fase)) falhar(409, "A OS precisa estar em Aguardando coleta.");
   const retorno = pedido.retorno == null ? null : natural(pedido.retorno);
   if (!retorno) await saldoRemessas(db, os.id);
   const [vinculo] = await db(

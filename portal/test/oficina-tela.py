@@ -181,8 +181,7 @@ with sync_playwright() as pw:
                 dados = route.request.post_data_buffer
                 assert b'Motorista de teste' in dados and b'name="assinatura"' in dados and b'name="cpf"' in dados
                 assert b'"id":22' in dados
-                if not os["documentos"] or not any(d.get("estado") == "Autorizado" for d in os["documentos"]):
-                    assert b'Teste de reabertura' in dados
+                assert b'name="motivo"' not in dados
                 os["fase"] = cadastro[0]["fase"] = "Entregue"
                 result = {"ok":True}
             elif endpoint == "/ordens/22/reabrir-etapa":
@@ -463,8 +462,7 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
         expect(page.get_by_text("Faturar para · Adquirente XYZ · 12345678000195")).to_be_visible()
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
-        dialog.get_by_label("Motivo da finalização sem nota").fill("Teste de reabertura")
-        dialog.get_by_role("button",name="Finalizar sem emitir nota").click()
+        expect(dialog.get_by_label("Nome do motorista ou responsável pela retirada")).to_be_visible()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.get_by_role("button",name=re.compile("7. Aguardando coleta")).click()
@@ -472,7 +470,7 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Voltar para Aguardando coleta",exact=True).click()
         dialog.get_by_label("Motivo do retorno").fill("Corrigir pedido")
         dialog.get_by_role("button",name="Confirmar retorno").click()
-        expect(page.locator(".steps .active")).to_have_text(re.compile("7. Aguardando coleta"))
+        expect(page.locator(".steps [aria-current=step]")).to_have_text(re.compile("7. Aguardando coleta"))
         page.get_by_role("button",name="Editar destino e pedido").click()
         expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
         dialog.get_by_role("button",name="Listar pedidos do restaurante").click()
@@ -496,9 +494,7 @@ with sync_playwright() as pw:
                 result = nf
             route.fulfill(json=result)
         page.route("**/api/erp-historico/fiscal/producao/**", emissor)
-        page.get_by_role("button",name="Finalizar entrega",exact=True).click()
-        expect(dialog.get_by_role("button",name="Finalizar sem emitir nota")).to_be_visible()
-        dialog.get_by_role("button",name="Emitir nota fiscal",exact=True).click()
+        page.get_by_role("button",name="8. Nota fiscal",exact=True).click()
         page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True).click()
         dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
         dialog.get_by_label("Forma de pagamento").fill("PIX")
@@ -512,7 +508,6 @@ with sync_playwright() as pw:
         expect(dialog).to_contain_text("135000000000000")
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
-        dialog.get_by_role("button",name="Registrar entrega com nota").click()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.get_by_role("button",name="Notas e financeiro",exact=True).click()

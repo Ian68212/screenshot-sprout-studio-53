@@ -63,8 +63,7 @@ export function rotasEntrega(r, exigir, wrap) {
     res.json(rows.map(o => resumo({ ...o, dados: JSON.parse(o.dados) })));
   }));
   r.post("/entregas", exigir("executar"), upload, wrap(async (req, res) => {
-    const protocolo = chave(req.body.chave), coletor = texto(req.body.coletor, 180),
-      motivo = texto(req.body.motivo, 500);
+    const protocolo = chave(req.body.chave), coletor = texto(req.body.coletor, 180);
     let itens;
     try { itens = JSON.parse(req.body.itens); } catch { falhar(422, "Seleção de máquinas inválida."); }
     if (!coletor || !Array.isArray(itens) || !itens.length || itens.length > 100)
@@ -94,8 +93,7 @@ export function rotasEntrega(r, exigir, wrap) {
       for (const [i,o] of ordens.entries()) {
         if (o.fase !== "Concluída" || Number(o.versao) !== itens[i].versao)
           falhar(409, "A OS " + o.id + " mudou. Confira a seleção novamente.");
-        const [nota] = await db("SELECT id FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL LIMIT 1", [o.id]);
-        const mov = await transicao(db, o, { fase: "Entregue", finalizacao: nota ? "com-nota" : "sem-nota", motivo }, req.usuario);
+        const mov = await transicao(db, o, { fase: "Entregue" }, req.usuario);
         await evento(db, o.id, "entrega", protocolo, { ...mov, protocolo, coletor }, req.usuario);
         await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [o.id]);
       }

@@ -1,7 +1,6 @@
-import { comprovantes } from "./entregas.js?v=assinatura-1";
+import { comprovantes, retirar } from "./entregas.js?v=coleta-fiscal-1";
 import { resumoFiscal } from "./anexar-nota.js";
 import { confirmarRetorno } from "./reabrir-etapa.js";
-import { finalizarEntrega } from "./finalizacao-fiscal.js?v=assinatura-1";
 import {
   api,
   raiz,
@@ -19,7 +18,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=romaneio-rapido-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=notas-os-3";
+import { operacao } from "./operacao.js?v=coleta-fiscal-1";
 import { galeria } from "./fotos.js?v=entrada-rapida-2";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -644,7 +643,7 @@ async function verOriginal(o) {
 }
 function transicao(o) {
   if (o.fase === "Rascunho") return mudar("recebimento");
-  if (o.fase === "Concluída") return finalizarEntrega(o, () => mudar("financeiro"), atualizar);
+  if (o.fase === "Concluída") return retirar(o, atualizar);
   const m = modal("Registrar andamento"),
     i = fases.indexOf(o.fase),
     f = sel(
@@ -753,12 +752,18 @@ async function exibir() {
   const etapas = el("div", null, "steps"),
     atual = fases.indexOf(o.fase),
     podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
+  const corFiscal = o.situacaoFiscal?.emitidas ? "done" : o.situacaoFiscal?.remessas ? "fiscal-parcial" : "fiscal-aberto";
   fases.forEach((f, i) => {
+    if (f === "Entregue") {
+      const nota = botao((i + 1) + ". Nota fiscal", () => mudar("financeiro"), corFiscal);
+      nota.title = o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
+      etapas.append(nota);
+    }
     const b = botao(
-      i + 1 + ". " + tituloEtapa(f),
+      (f === "Entregue" ? i + 2 : i + 1) + ". " + tituloEtapa(f),
       () =>
         i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
-      i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
+      f === "Concluída" && i <= atual ? corFiscal : i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
     );
     b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
     if (i === atual) b.setAttribute("aria-current", "step");

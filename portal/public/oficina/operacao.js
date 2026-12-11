@@ -1,5 +1,5 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js";
-import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=notas-os-3";
+import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=coleta-fiscal-1";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -433,7 +433,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         !d.chave_oficial &&
         g.emissorAdministrativo &&
         g.emitir &&
-        o.fase === "Concluída"
+        ["Concluída", "Entregue"].includes(o.fase)
       ) {
         grupo.append(
           btn(
