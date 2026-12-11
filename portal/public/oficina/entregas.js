@@ -5,7 +5,8 @@ export function comprovantes(parent, o) {
   for (const c of o.comprovantes || []) {
     const a = link("Ver comprovante de retirada · " + c.coletor, raiz + "/ordens/" + o.id + "/entregas/" + c.protocolo);
     a.target = "_blank"; a.rel = "noopener";
-    parent.append(a);
+    const baixar = link("Baixar termo assinado em PDF", a.href + "?baixar=1");
+    parent.append(a, baixar);
   }
 }
 export async function retirar(o, atualizar) {
@@ -29,7 +30,7 @@ export async function retirar(o, atualizar) {
   const view = host.attachShadow({mode:"open"});
   const folha = el("link");
   folha.rel = "stylesheet";
-  folha.href = new URL("./retirada.css?v=compacta-2", import.meta.url);
+  folha.href = new URL("./retirada.css?v=termo-a4-1", import.meta.url);
   view.append(folha);
   const surface = el("div", null, "surface");
   view.append(surface);
@@ -99,16 +100,41 @@ export async function retirar(o, atualizar) {
   get("clearSig").onclick = limpar;
   get("closeTop").onclick = get("cancelBtn").onclick = fecha;
   motorista.onchange = () => { get("fileName").textContent = motorista.files[0]?.name || ""; };
-  get("previewTerm").onclick = () => {
-    const previa = get("preview");
-    previa.querySelector("p").textContent = declaracao(coletor.value.trim() || "__________________", cpf.value || "______________");
-    previa.querySelector("ul").replaceChildren(...selecionados().map(r => el("li", descricao(r))));
-    const assinatura = previa.querySelector("img");
-    assinatura.hidden = !tracos.some(l => l.length > 1);
-    if (!assinatura.hidden) assinatura.src = tela.toDataURL();
-    previa.showModal();
+  const previa = get("preview");
+  let pdfUrl;
+  const liberar = () => {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = null;
+    get("previewPage").removeAttribute("src");
   };
-  get("closePreview").onclick = () => get("preview").close();
+  previa.addEventListener("close", liberar);
+  dialog.addEventListener("close", liberar, {once:true});
+  get("previewTerm").onclick = async () => {
+    const botao = get("previewTerm");
+    botao.disabled = true;
+    get("erro").textContent = "";
+    try {
+      const form = new FormData();
+      form.append("chave",protocolo);
+      form.append("coletor",coletor.value.trim());
+      form.append("cpf",cpf.value);
+      form.append("itens",JSON.stringify(selecionados().map(r=>r.id)));
+      form.append("assinatura",JSON.stringify(tracos.filter(l=>l.length>1)));
+      if (motorista.files[0]) form.append("motorista",motorista.files[0]);
+      const r = await fetch(raiz+"/entregas/previa",{method:"POST",body:form,headers:{"X-Portal":"1"}});
+      if (!r.ok) throw Error((await r.json()).erro || "Falha ao gerar o termo.");
+      const bytes=await r.blob();
+      if (!dialog.open || !previa.isConnected) return;
+      pdfUrl = URL.createObjectURL(bytes);
+      get("previewPage").src = pdfUrl+"#view=Fit";
+      get("previewOpen").href = pdfUrl;
+      get("previewDownload").href = pdfUrl;
+      previa.showModal();
+    } catch (err) {
+      get("erro").textContent = err.message;
+    } finally { botao.disabled=false; }
+  };
+  get("closePreview").onclick = () => previa.close();
   const confirmar = get("confirmBtn");
   confirmar.onclick = async () => {
     confirmar.disabled = true;
@@ -193,4 +219,4 @@ const layout = `<div class="page">
     </div>
   </main>
 </div>
-<dialog id="preview"><h2>Termo de retirada</h2><p></p><ul></ul><img alt="Assinatura de quem retira"><button class="btn" id="closePreview">Fechar termo</button></dialog>`;
+<dialog id="preview" aria-label="Prévia do termo de retirada"><header><h2>Termo de retirada</h2><button class="btn" id="closePreview">Fechar termo</button></header><iframe id="previewPage" title="Termo de retirada em PDF"></iframe><footer><a class="btn" id="previewOpen" target="_blank" rel="noopener">Abrir para imprimir</a><a class="btn" id="previewDownload" download="Previa-retirada.pdf">Baixar prévia</a></footer></dialog>`;

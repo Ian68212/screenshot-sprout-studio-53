@@ -1309,7 +1309,9 @@ test(
           assert.equal((await obter(q,id)).fase,"Entregue");
           const r=await fetch(url+"/ordens/"+id+"/entregas/"+protocolo);
           if (!r.ok) assert.fail(await r.text());
-          assert.equal((await PDFDocument.load(await r.arrayBuffer())).getPageCount(),2);
+          const pdf = await PDFDocument.load(await r.arrayBuffer());
+          assert.equal(pdf.getPageCount(),1);
+          assert.deepEqual(pdf.getPages()[0].getSize(),{width:595.28,height:841.89});
         }
       } finally { await new Promise(resolve=>server.close(resolve)); }
     });

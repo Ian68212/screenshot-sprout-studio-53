@@ -27,7 +27,7 @@ def assinar_retirada(dialog):
     dialog.get_by_label("Nome do motorista ou responsável pela retirada").fill("Motorista de teste")
     dialog.get_by_label("CPF de quem retira").fill("12345678909")
     dialog.get_by_role("button",name="Visualizar Termo").click()
-    expect(dialog.get_by_role("dialog")).to_contain_text("Motorista de teste")
+    expect(dialog.get_by_role("link", name="Baixar prévia")).to_have_attribute("href", re.compile("^blob:"))
     dialog.get_by_role("button",name="Fechar termo").click()
     canvas = dialog.get_by_label("Assinatura de quem retira")
     canvas.scroll_into_view_if_needed()
@@ -188,6 +188,10 @@ with sync_playwright() as pw:
                     result = {"pedidos":[dict(id=92,numero="00649",restaurante="Restaurante XYZ",status="novo")]}
             elif endpoint == "/entregas/pendentes":
                 result = [dict(id=22,versao=1,tipo="Cilindro",plaqueta="RX-0000022",cliente="Teste",serie="001-A"), dict(id=23,versao=1,tipo="Máquina de sorvete",plaqueta="RX-0000023",cliente="Teste",serie="002")]
+            elif endpoint == "/entregas/previa":
+                assert b'Motorista de teste' in route.request.post_data_buffer
+                route.fulfill(body=b"%PDF-1.4", content_type="application/pdf")
+                return
             elif endpoint == "/entregas":
                 dados = route.request.post_data_buffer
                 assert b'Motorista de teste' in dados and b'name="assinatura"' in dados and b'name="cpf"' in dados

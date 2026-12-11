@@ -1,4 +1,4 @@
-import { declaracao, descricao } from "../../public/oficina/termo-retirada.js";
+import { gerarTermo } from "./termo-pdf.js";
 import { normalizeCpf } from "../bling-catalog.js";
 import multer from "multer";
 import sharp from "sharp";
@@ -27,40 +27,31 @@ function resumo(os) {
     tipo: os.dados.tipo || "", serie: os.dados.serieFabricante || "", cliente: os.dados.cliente || "" };
 }
 
-async function gerarTermo(nome, cpf, itens, assinatura, protocolo) {
-  const pdf = await PDFDocument.create(), fonte = await pdf.embedFont(StandardFonts.Helvetica);
-  const chars = new Set(fonte.getCharacterSet());
-  let pagina = pdf.addPage([595,842]), y=800;
-  function espaco(h) {
-    if (y-h<35) { pagina = pdf.addPage([595,842]); y=800; }
-  }
-  function escrever(valor,tamanho=12) {
-    let linha="";
-    function imprimir() {
-      espaco(20); pagina.drawText(linha,{x:32,y,size:tamanho,font:fonte}); y-=tamanho+7;
-    }
-    for (const letra of valor) {
-      const c=chars.has(letra.codePointAt(0)) ? letra : " ";
-      if (fonte.widthOfTextAtSize(linha+c,tamanho)>530) { imprimir(); linha=""; }
-      linha+=c;
-    }
-    imprimir();
-  }
-  escrever("Rodrinox Pro | Termo de retirada de equipamentos",18);
-  escrever("Protocolo "+protocolo,10);
-  escrever(declaracao(nome,cpf.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,"$1.$2.$3-$4")));
-  for (const item of itens) escrever(descricao(item));
-  espaco(160); escrever("Assinatura de quem retira");
-  const ponto=([x,h])=>({x:32+x*0.8,y:y-h*0.8});
-  for (const linha of assinatura) for (let i=1;i<linha.length;i++)
-    pagina.drawLine({start:ponto(linha[i-1]),end:ponto(linha[i]),thickness:1.8});
-  return Buffer.from(await pdf.save());
+function lerAssinatura(raw, previa=false) {
+    let assinatura;
+    try { assinatura = JSON.parse(raw); } catch { falhar(422,"Assine o termo na tela."); }
+    if (!Array.isArray(assinatura) || (!previa && !assinatura.length) || assinatura.some(l =>
+      !Array.isArray(l) || l.length < 2 || l.some(p => !Array.isArray(p) || p.length !== 2 ||
+        !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0]<0 || p[0]>640 || p[1]<0 || p[1]>180)) ||
+      (!previa && !assinatura.some(l=>l.some(([x,y])=>x!==l[0][0] || y!==l[0][1]))))
+      falhar(422,"Assine o termo na tela.");
+    return assinatura;
 }
 
 export function rotasEntrega(r, exigir, wrap) {
   r.get("/entregas/pendentes", exigir("executar"), wrap(async (_req, res) => {
     const rows = await q("SELECT id,maquina,versao,dados FROM of_os WHERE fase='Concluída' AND excluida_em IS NULL ORDER BY id DESC");
     res.json(rows.map(o => resumo({ ...o, dados: JSON.parse(o.dados) })));
+  }));
+  r.post("/entregas/previa", exigir("executar"), upload, wrap(async (req,res) => {
+    const ids = JSON.parse(req.body.itens || "[]");
+    if (!Array.isArray(ids) || ids.length > 100) falhar(422,"Seleção inválida.");
+    const itens = [];
+    for (const id of [...new Set(ids.map(natural))].sort((a,b)=>a-b)) itens.push(resumo(await obter(q,id)));
+    const assinatura = lerAssinatura(req.body.assinatura, true);
+    const foto = req.files?.motorista?.length ? await imagem(req.files.motorista[0]) : null;
+    const bytes = await gerarTermo(texto(req.body.coletor,180),texto(req.body.cpf,14),itens,assinatura,chave(req.body.chave),req.usuario.nome,foto,true);
+    res.set("Cache-Control","private, no-store").type("application/pdf").send(bytes);
   }));
   r.post("/entregas", exigir("executar"), upload, wrap(async (req, res) => {
     const protocolo = chave(req.body.chave), coletor = texto(req.body.coletor, 180);
@@ -72,13 +63,7 @@ export function rotasEntrega(r, exigir, wrap) {
     if (new Set(itens.map(i => i.id)).size !== itens.length) falhar(422, "Máquina repetida na seleção.");
     const cpf = normalizeCpf(req.body.cpf);
     if (!cpf) falhar(422,"Informe um CPF válido.");
-    let assinatura;
-    try { assinatura = JSON.parse(req.body.assinatura); } catch { falhar(422,"Assine o termo na tela."); }
-    if (!Array.isArray(assinatura) || !assinatura.length || assinatura.some(l =>
-      !Array.isArray(l) || l.length < 2 || l.some(p => !Array.isArray(p) || p.length !== 2 ||
-        !Number.isInteger(p[0]) || !Number.isInteger(p[1]) || p[0]<0 || p[0]>640 || p[1]<0 || p[1]>180)) ||
-      !assinatura.some(l=>l.some(([x,y])=>x!==l[0][0] || y!==l[0][1])))
-      falhar(422,"Assine o termo na tela.");
+    const assinatura = lerAssinatura(req.body.assinatura);
     const foto = req.files?.motorista?.length ? await imagem(req.files.motorista[0]) : Buffer.alloc(0);
     await transaction(async db => {
       const ordens = [];
@@ -97,7 +82,7 @@ export function rotasEntrega(r, exigir, wrap) {
         await evento(db, o.id, "entrega", protocolo, { ...mov, protocolo, coletor }, req.usuario);
         await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [o.id]);
       }
-      const assinado = await gerarTermo(coletor, cpf, ordens.map(resumo), assinatura, protocolo);
+      const assinado = await gerarTermo(coletor, cpf, ordens.map(resumo), assinatura, protocolo, req.usuario.nome, foto);
       await db("INSERT INTO of_entrega(protocolo,autor,coletor,itens,assinado,foto) VALUES(?,?,?,?,?,?)",
         [protocolo, req.usuario.id, coletor, JSON.stringify(ordens.map(resumo)), assinado, foto]);
     });
@@ -108,6 +93,9 @@ export function rotasEntrega(r, exigir, wrap) {
       [natural(req.params.id), chave(req.params.protocolo)]);
     if (!reg) falhar(404, "Comprovante não encontrado.");
     const pdf = await PDFDocument.load(reg.assinado);
+    if (pdf.getTitle() === "Termo de retirada de equipamentos") {
+      return res.type("application/pdf").set("Content-Disposition", (req.query.baixar === "1" ? "attachment" : "inline")+'; filename="Retirada-'+reg.protocolo+'.pdf"').send(reg.assinado);
+    }
     pdf.setTitle("Comprovante de retirada de equipamentos");
     const fonte = await pdf.embedFont(StandardFonts.Helvetica);
     const chars = new Set(fonte.getCharacterSet());
