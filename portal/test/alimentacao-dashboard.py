@@ -12,7 +12,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 server = ThreadingHTTPServer(("127.0.0.1",0), functools.partial(Handler,directory=str(PUBLIC)))
 Thread(target=server.serve_forever,daemon=True).start()
-data={"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[],"mimos":[],"fechamentos":[]}
+data={"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[{"id":11,"usuario_id":2,"refeicao":"Pedido teste","colaborador":"Colaborador teste","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":None},{"id":12,"usuario_id":3,"refeicao":"Pedido fechado","colaborador":"Outro","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":1}],"mimos":[],"fechamentos":[]}
 calls=[]
 def mock(route):
     req=route.request
@@ -22,7 +22,10 @@ def mock(route):
     elif p.endswith("/credencial/9"): response={"token":"a"*64}
     elif p.endswith("/visibilidade"): response={"ok":True}; data["restaurantes"][0]["pode_financeiro"]=1
     elif p.endswith("/fornecedores"): response={"registros":[{"id":7,"nome":"Fornecedor de teste","documento":"123","versao":1}],"mais":False}
-    elif p.endswith("/pedidos"): response={"pedidos":[],"mais":False}
+    elif p.endswith("/pedidos/11/excluir"):
+        assert req.post_data_json["motivo"] == "Pedido incorreto"
+        data["pedidos"]=[o for o in data["pedidos"] if o["id"]!=11]; response={"ok":True}
+    elif p.endswith("/pedidos"): response={"pedidos":data["pedidos"],"mais":False}
     elif p.endswith("/refeicoes/10/editar"): response={"ok":True}; data["refeicoes"][0]["nome"]="Refeição alterada"
     elif p.endswith("/gestao"): response=data
     else: route.fulfill(status=404,body="{}"); return
@@ -40,7 +43,13 @@ try:
         assert page.locator(".panel").count()==9
         expect(page.locator("#hero")).to_have_js_property("complete", True)
         assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
-        assert page.locator(".kpi strong").first.inner_text()=="0"
+        assert page.locator(".kpi strong").first.inner_text()=="2"
+        expect(page.get_by_role("button",name="Exclusão bloqueada: pedido vinculado a fechamento financeiro")).to_be_disabled()
+        page.get_by_role("button",name="Excluir pedido #11").click()
+        page.locator("#excludeReason").fill("Pedido incorreto")
+        page.get_by_role("button",name="Confirmar exclusão").click()
+        expect(page.locator("#toast")).to_contain_text("Pedido excluído com sucesso")
+        expect(page.locator(".kpi strong").first).to_have_text("1")
         page.get_by_role("button",name="Visualizar link e credencial").click()
         page.locator("#accessCredential").wait_for()
         assert page.locator("#accessCredential").input_value()=="a"*64
