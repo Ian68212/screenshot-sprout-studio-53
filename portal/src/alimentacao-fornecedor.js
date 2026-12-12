@@ -1,3 +1,4 @@
+import {moduleLevel} from "./module-access.js";
 import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
 import crypto from "node:crypto";
@@ -16,7 +17,7 @@ const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(e=>{if(e.
 router.use(rateLimit({windowMs:60000,limit:120,standardHeaders:true,legacyHeaders:false}));
 router.use(wrap(async(req,res,next)=>{res.set("Cache-Control","private, no-store");await init();next();}));
 router.post("/credencial/:id",wrap(async(req,res)=>{
- if(req.usuario?.perfil!=="admin"||req.usuario.senha_provisoria)return res.sendStatus(403);
+ if(!req.usuario||req.usuario.senha_provisoria||await moduleLevel(req.usuario,"gestao-alimentacao")!=="admin")return res.sendStatus(403);
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
  const token=crypto.randomBytes(32).toString("hex");
  const ok=await transaction(async run=>{
@@ -28,22 +29,24 @@ router.post("/credencial/:id",wrap(async(req,res)=>{
  res.json({token,validadeDias:30});
 }));
 router.post("/revogar/:id",wrap(async(req,res)=>{
- if(req.usuario?.perfil!=="admin"||req.usuario.senha_provisoria)return res.sendStatus(403);
+ if(!req.usuario||req.usuario.senha_provisoria||await moduleLevel(req.usuario,"gestao-alimentacao")!=="admin")return res.sendStatus(403);
  await q("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[req.params.id]);res.json({ok:true});
 }));
 router.use(wrap(async(req,res,next)=>{
  const token=req.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
  if(!token)return res.sendStatus(401);
- const [f]=await q("SELECT r.id,r.nome FROM alimentacao_credenciais c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id WHERE c.token_hash=? AND c.expira_em>NOW() AND r.ativo=1",[hash(token)]);
+ const [f]=await q("SELECT r.id,r.nome,COALESCE(v.pedidos,1) pode_pedidos,COALESCE(v.financeiro,1) pode_financeiro FROM alimentacao_credenciais c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id LEFT JOIN alimentacao_visibilidade_fornecedor v ON v.restaurante_id=r.id WHERE c.token_hash=? AND c.expira_em>NOW() AND r.ativo=1",[hash(token)]);
  if(!f)return res.sendStatus(401);req.restaurante=f;next();
 }));
 router.get("/",wrap(async(req,res)=>{
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
- const pedidos=await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[req.restaurante.id,dia]);
- const fechamentos=await q("SELECT id,inicio,fim,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? ORDER BY id DESC LIMIT 100",[req.restaurante.id]);
+ const pedidos=req.restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[req.restaurante.id,dia]):[];
+ const fechamentos=req.restaurante.pode_financeiro?await q("SELECT id,inicio,fim,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? ORDER BY id DESC LIMIT 100",[req.restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[req.restaurante.id]);
- res.json({restaurante:req.restaurante.nome,dia,pedidos,fechamentos,podeFechar:Boolean(p?.fechar)});
+ res.json({restaurante:req.restaurante.nome,dia,pedidos,fechamentos,podeFechar:Boolean(p?.fechar&&req.restaurante.pode_financeiro),podePedidos:Boolean(req.restaurante.pode_pedidos),podeFinanceiro:Boolean(req.restaurante.pode_financeiro)});
 }));
+router.use("/pedidos",(req,res,next)=>req.restaurante.pode_pedidos?next():res.sendStatus(403));
+router.use("/fechamentos",(req,res,next)=>req.restaurante.pode_financeiro?next():res.sendStatus(403));
 router.post("/pedidos/:id/status",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id)||!["visualizado","producao","pronto","transporte"].includes(req.body?.status))return res.sendStatus(400);
  res.json(await avancarPedido({id:req.params.id,status:req.body.status,ator:"restaurante:"+req.restaurante.id,restauranteId:req.restaurante.id}));
