@@ -312,8 +312,25 @@ async function iniciar() {
         s.append(btn("Receber equipamento deste " + origem, () => novo({ [origem]: id }), true));
       return;
     }
-  return lista();
+  await lista();
+  if (mod === "estoque-local" && params.get("classic")==="1") {
+    const action=params.get("painelAcao");
+    if (action==="receive" && g.receber) {
+      const m=modal("Receber equipamento");
+      m.append(el("p","Confirme a criação de uma ordem de recebimento na base oficial."),btn("Abrir recebimento",()=>novo({}),true));
+    } else if (action==="plate" && g.receber) receber();
+    else if (action==="import" && g.configurar) await mapear();
+    else if (action==="epi") {
+      if(window.fichasEpi?.abrirEstoque) window.fichasEpi.abrirEstoque(()=>lista().catch(e=>aviso(e.message)));
+    } else if (action==="history" || action==="settings") {
+      const target=action==="history"?"Ordens anteriores importadas":"Configurar acompanhamento";
+      const detail=[...root.querySelectorAll("details")].find(d=>d.querySelector("summary")?.textContent===target);
+      if(detail){detail.open=true;detail.scrollIntoView({block:"start"});}
+    }
+  }
 }
-if (mod === "ordem-servico") {
+if (mod === "estoque-local" && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")) {
+  location.replace("./estoque-dashboard.html");
+} else if (mod === "ordem-servico") {
   location.replace("./ordens.html" + location.search + location.hash);
 } else iniciar().catch((e) => aviso(e.message));
