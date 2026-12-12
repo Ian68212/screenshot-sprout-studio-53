@@ -414,16 +414,38 @@ export async function operar(db, s, u, b, anexo) {
     case "qualidade": {
       ok(o && o.produto && ["Em teste", "Parcial"].includes(o.status));
       const serie = nome(b.serie, 100).toUpperCase(),
-        obs = nome(b.obs, 500);
+        obs = texto(b.obs, 500);
       ok(!Object.values(s.series).some((x) => x.serie === serie), "Série já registrada.");
+      const criterios = o.criterios ?? [o.teste];
+      ok(
+        criterios.length && Array.isArray(b.respostas) && b.respostas.length === criterios.length,
+        "Responda todos os critérios da inspeção.",
+      );
+      const resultados = criterios.map((criterio, i) => {
+        const r = b.respostas[i];
+        ok(
+          r && r.criterio === criterio && typeof r.conforme === "boolean",
+          "Confira o resultado de cada critério.",
+        );
+        return { criterio, conforme: r.conforme, obs: texto(r.obs, 500) };
+      });
+      const aprovado = resultados.every((r) => r.conforme);
+      ok(b.aprovado === aprovado, "O resultado não corresponde ao checklist.");
+      let indice = 0;
+      for (const [i, r] of resultados.entries())
+        if (b.respostas[i].anexo === true)
+          r.arquivo = ok(await anexo("foto", id, indice++), "Anexo não recebido.");
       (o.testes ??= []).push({
         ...log,
+        usuario: u.id,
+        rev: o.rev,
         serie,
         obs,
-        aprovado: !!b.aprovado,
-        foto: await anexo("foto", id),
+        aprovado,
+        resultados,
+        foto: b.laudo === true ? ok(await anexo("foto", id, indice), "Laudo não recebido.") : null,
       });
-      if (!b.aprovado) {
+      if (!aprovado) {
         o.status = "Retrabalho";
         o.etapas.at(-1).status = "Retrabalho";
         break;

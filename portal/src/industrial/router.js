@@ -164,8 +164,8 @@ router.get(
 );
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { files: 1, fileSize: 5 * 1024 * 1024, fields: 1, fieldSize: 102400 },
-}).single("arquivo");
+  limits: { files: 5, fileSize: 5 * 1024 * 1024, fields: 1, fieldSize: 102400 },
+}).array("arquivo", 5);
 export async function executar(db, u, g, b, file) {
   chave(b.chave);
   const s = await carregar(db);
@@ -190,7 +190,15 @@ export async function executar(db, u, g, b, file) {
     return { repetido: true };
   }
   ok(s.versao === b.versao, "Outro lançamento alterou o painel. Atualize e confira novamente.");
-  const anexo = async (tipo, origem) => {
+  const arquivos = Array.isArray(file) ? file : file ? [file] : [];
+  if (b.acao === "qualidade") {
+    const previstas = Array.isArray(b.respostas)
+      ? b.respostas.filter((r) => r?.anexo === true).length
+      : 0;
+    ok(arquivos.length === previstas + Number(b.laudo === true), "Confira os anexos da inspeção.");
+  } else ok(arquivos.length <= 1, "Selecione apenas um arquivo.");
+  const anexo = async (tipo, origem, indice = 0) => {
+    const file = arquivos[indice];
     if (!file) return null;
     const mime = (await fileTypeFromBuffer(file.buffer))?.mime;
     ok(
@@ -225,13 +233,15 @@ router.post(
       }
     }
     ok(b && typeof b.acao === "string");
-    res.json(await transaction((db) => executar(db, req.usuario, req.ind, b, req.file)));
+    res.json(await transaction((db) => executar(db, req.usuario, req.ind, b, req.files)));
   }),
 );
 router.use((e, req, res, next) => {
   if (e.oficina) return res.status(e.status).json({ erro: e.message });
   if (e instanceof multer.MulterError)
-    return res.status(422).json({ erro: "Confira o anexo de até 5 MB." });
+    return res
+      .status(422)
+      .json({ erro: "Confira os anexos. Limite de 5 arquivos de até 5 MB cada." });
   if (e.code === "ER_DUP_ENTRY") return res.status(409).json({ erro: "Registro já existente." });
   console.error("[industrial]", e.code || e.name);
   res.status(500).json({ erro: "Falha na operação. Atualize o painel para conferir." });

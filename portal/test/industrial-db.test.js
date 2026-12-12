@@ -82,7 +82,7 @@ test(
     const line = (item, uso) => ({ item, uso, etapa: "Montagem" });
     await run("ficha", {
       id: maquina,
-      teste: "Teste",
+      criterios: ["Dimensões", "Acabamento"],
       linhas: [line(cilindro, 2), line(parafuso, 10)],
     });
     await run("ficha", { id: cilindro, teste: "Teste", linhas: [line(tubo, 1)] });
@@ -153,6 +153,37 @@ test(
         linhas: ordem.linhas.map((l, i) => ({ linha: i + 1, quantidade: l.total / 10000 })),
       });
       for (const comando of ["Iniciar", "Concluir"]) await run("etapa", { id, etapa: 1, comando });
+      const respostas = ordem.criterios.map((criterio) => ({ criterio, conforme: true }));
+      if (id === op.id) {
+        assert.equal(respostas.length, 2);
+        const dados = { id, serie: id + "-0", aprovado: true, local: "PA", horas: 0 };
+        await assert.rejects(run("qualidade", dados), /critérios/);
+        await assert.rejects(
+          run("qualidade", { ...dados, respostas: respostas.slice(1) }),
+          /critérios/,
+        );
+        const falha = [
+          respostas[0],
+          { ...respostas[1], conforme: false, obs: "Revisar", anexo: true },
+        ];
+        await assert.rejects(
+          run("qualidade", { ...dados, respostas: falha }, arquivo),
+          /resultado/,
+        );
+        await run("qualidade", { ...dados, respostas: falha, aprovado: false, laudo: true }, [
+          arquivo,
+          arquivo,
+        ]);
+        const estado = await get(),
+          t = estado.ordens[id].testes[0];
+        assert.equal(estado.ordens[id].status, "Retrabalho");
+        assert.equal(estado.itens[maquina].fisico, 0);
+        assert.equal(t.usuario, u.id);
+        assert.equal(t.autor, u.nome);
+        assert.ok(t.foto && t.resultados[1].arquivo && t.foto !== t.resultados[1].arquivo);
+        for (const comando of ["Iniciar", "Concluir"])
+          await run("etapa", { id, etapa: 1, comando });
+      }
       for (let i = 0; i < ordem.quantidade; i++)
         await run("qualidade", {
           id,
@@ -160,6 +191,7 @@ test(
           local: "PA",
           obs: "Ok",
           aprovado: true,
+          respostas,
           horas: 0,
         });
     }

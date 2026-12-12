@@ -66,6 +66,7 @@ test("Piloto • três evaporadores, cotação, recebimento, produção, finance
         serie: id + "-" + i,
         obs: "Teste",
         aprovado: true,
+        respostas: [{ criterio: o.teste, conforme: true }],
         local: "A",
         horas: 0,
       });

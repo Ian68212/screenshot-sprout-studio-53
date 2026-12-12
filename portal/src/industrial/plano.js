@@ -44,13 +44,24 @@ export function ficha(itens, id, b) {
     caminho.delete(k);
   }
   visitar(id);
+  const lista = b.criterios ?? [b.teste];
+  ok(
+    Array.isArray(lista) && lista.length > 0 && lista.length <= 40,
+    "Informe de 1 a 40 critérios de aprovação.",
+  );
+  const criterios = lista.map((x) => nome(x, 450));
+  ok(
+    new Set(criterios.map((t) => t.toLowerCase())).size === criterios.length,
+    "Remova critérios repetidos.",
+  );
   return {
     linhas,
     rev: (m.ficha?.rev || 0) + 1,
     horas: numero(b.horas || 0, 2),
     taxa: numero(b.taxa || 0),
     indireto: numero(b.indireto || 0),
-    teste: nome(b.teste, 450),
+    teste: criterios[0],
+    criterios,
   };
 }
 // Melhor encaixe: consumir primeiro o menor retalho que comporte o segmento.
@@ -112,6 +123,7 @@ export function nova(s, produto, quantidade, dados = {}, pai = null) {
     pai,
     rev: f?.rev,
     teste: f?.teste,
+    criterios: f?.criterios ?? (f?.teste ? [f.teste] : undefined),
     horas: f?.horas || 0,
     taxa: f?.taxa || 0,
     indireto: f?.indireto || 0,

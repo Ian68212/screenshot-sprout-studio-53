@@ -118,10 +118,11 @@ async function api(path = "", b, file) {
   const options = { cache: "no-store" };
   if (b) {
     options.method = "POST";
-    if (file?.size) {
+    const arquivos = Array.isArray(file) ? file : file?.size ? [file] : [];
+    if (arquivos.length) {
       options.body = new FormData();
       options.body.set("dados", JSON.stringify(b));
-      options.body.set("arquivo", file);
+      for (const f of arquivos) options.body.append("arquivo", f);
     } else {
       options.headers = { "Content-Type": "application/json" };
       options.body = JSON.stringify(b);
@@ -310,6 +311,170 @@ function estoque() {
     )
   );
 }
+const criteriosDe = (f) => f?.criterios ?? (f?.teste ? [f.teste] : []);
+function incluirCriterio(texto = "") {
+  const lista = $("#criterios");
+  if (lista.children.length >= 40) throw Error("Limite de 40 critérios.");
+  const linha = document.createElement("div");
+  linha.className = "criterio";
+  linha.innerHTML =
+    '<input type="text" aria-label="Critério de aprovação" placeholder="Descreva o que conferir e o resultado esperado" maxlength="450" required>' +
+    button("Remover", () => {
+      if (lista.children.length === 1) {
+        linha.querySelector("input").value = "";
+        linha.querySelector("input").focus();
+      } else linha.remove();
+    });
+  linha.querySelector("input").value = texto;
+  lista.append(linha);
+}
+function inspecionar(o) {
+  const criterios = criteriosDe(o);
+  const anexar = (rotulo) =>
+    "<label>" +
+    rotulo +
+    '<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label>';
+  modal(
+    "Inspeção de qualidade • " + ord(o),
+    item(o.produto) +
+      hint(
+        "Revisão " +
+          o.rev +
+          " • O sistema registra seu usuário, a data e a hora. Até 5 anexos de 5 MB cada, em JPG, PNG, WebP ou PDF.",
+      ) +
+      fields([["serie", "Série ou plaqueta"]]) +
+      '<div id="check">' +
+      criterios
+        .map(
+          (c, i) =>
+            '<section class="verificacao"><b>' +
+            (i + 1) +
+            ". " +
+            esc(c) +
+            '</b><div class="respostas">' +
+            ["Conforme", "Não conforme"]
+              .map(
+                (v, j) =>
+                  '<label><input required type="radio" name="q' +
+                  i +
+                  '" value="' +
+                  j +
+                  '"><span>' +
+                  v +
+                  "</span></label>",
+              )
+              .join("") +
+            '</div><div class="grid"><label>Observação<input maxlength="500" placeholder="Opcional"></label>' +
+            anexar("Foto ou laudo opcional") +
+            "</div></section>",
+        )
+        .join("") +
+      "</div>" +
+      '<div class="grid"><label>Observações gerais<textarea name="obs" maxlength="500" rows="2"></textarea></label><div id="laudo">' +
+      anexar("Anexo geral opcional") +
+      "</div></div>" +
+      '<div id="entradaQ" hidden>' +
+      fields([
+        ["horas", "Horas desta unidade", "text", o.horas / 100],
+        ["local", "Localização no estoque"],
+      ]) +
+      '</div><p id="progressoQ" aria-live="polite"></p>',
+    async (b) => {
+      const arquivos = [];
+      const respostas = linhas.map((linha, i) => {
+        const f = linha.querySelector("input[type=file]").files[0];
+        if (f) arquivos.push(f);
+        return {
+          criterio: criterios[i],
+          conforme: b["q" + i] === "0",
+          obs: linha.querySelector("input:not([type])").value,
+          anexo: !!f,
+        };
+      });
+      const laudo = $("#laudo input").files[0];
+      if (laudo) arquivos.push(laudo);
+      if (arquivos.length > 5 || arquivos.some((f) => !f.size || f.size > 5242880))
+        throw Error("Envie até 5 arquivos válidos de no máximo 5 MB cada.");
+      await execute(
+        "qualidade",
+        {
+          id: o.id,
+          serie: b.serie,
+          respostas,
+          aprovado: respostas.every((x) => x.conforme),
+          obs: b.obs,
+          local: b.local,
+          horas: b.horas,
+          laudo: !!laudo,
+        },
+        arquivos,
+      );
+    },
+    "Concluir inspeção",
+  );
+  const linhas = [...document.querySelectorAll("#check section")];
+  function atualizar() {
+    const marcados = [...document.querySelectorAll("#check input:checked")];
+    const falhas = marcados.filter((x) => x.value === "1").length;
+    const completo = marcados.length === linhas.length;
+    const entrada = completo && !falhas;
+    $("#entradaQ").hidden = !entrada;
+    $("#entradaQ")
+      .querySelectorAll("input")
+      .forEach((x) => (x.disabled = !entrada));
+    $("#progressoQ").textContent =
+      marcados.length +
+      " de " +
+      linhas.length +
+      " avaliados" +
+      (falhas
+        ? " • " +
+          falhas +
+          " não conforme(s). A unidade volta para retrabalho sem entrada no estoque."
+        : entrada
+          ? " • Todos conformes. Confira os dados de entrada."
+          : "");
+    $("#send").textContent = falhas
+      ? "Enviar para retrabalho"
+      : entrada
+        ? "Aprovar e dar entrada"
+        : "Concluir inspeção";
+  }
+  $("#check").onchange = atualizar;
+  atualizar();
+}
+function historicoInspecoes(o) {
+  return [...(o.testes || [])]
+    .reverse()
+    .map(
+      (t) =>
+        '<details class="inspecao"><summary>' +
+        esc(t.serie) +
+        " • " +
+        (t.aprovado ? "Aprovada" : "Retrabalho") +
+        " • " +
+        esc(t.autor || "Responsável não registrado") +
+        " • " +
+        esc(new Date(t.em).toLocaleString("pt-BR")) +
+        "</summary>" +
+        (t.resultados
+          ? table(
+              "Critério|Resultado|Observação|Evidência",
+              t.resultados.map((r) => [
+                esc(r.criterio),
+                r.conforme ? tag("Conforme") : "<mark>Não conforme</mark>",
+                esc(r.obs),
+                link(r.arquivo),
+              ]),
+            )
+          : "") +
+        (t.obs ? "<p>" + esc(t.obs) + "</p>" : "") +
+        link(t.foto, "Abrir anexo geral") +
+        "</details>",
+    )
+    .join("");
+}
+
 function editar(m) {
   const add = (l = {}) => {
     const box = document.createElement("div");
@@ -326,12 +491,21 @@ function editar(m) {
   const f = m.ficha;
   modal(
     "Ficha técnica • " + m.nome,
-    fields([
-      ["teste", "Critério de aprovação", "text", f?.teste],
-      ["horas", "Horas previstas por unidade", "text", f?.horas / 100 || 0],
-      ["taxa", "Valor da hora (R$)", "text", f?.taxa / 100 || 0],
-      ["indireto", "Indiretos por unidade (R$)", "text", f?.indireto / 100 || 0],
-    ]) +
+    '<div class="top"><h2>Checklist de qualidade</h2>' +
+      button("+ Adicionar critério", () => {
+        incluirCriterio();
+        $("#criterios").lastElementChild.querySelector("input").focus();
+      }) +
+      "</div>" +
+      hint(
+        "Inclua uma verificação por linha. A aprovação exige que todos os itens estejam conformes. As alterações valem para novas ordens.",
+      ) +
+      '<div id="criterios"></div><h2>Tempo e custos</h2>' +
+      fields([
+        ["horas", "Horas previstas por unidade", "text", f?.horas / 100 || 0],
+        ["taxa", "Valor da hora (R$)", "text", f?.taxa / 100 || 0],
+        ["indireto", "Indiretos por unidade (R$)", "text", f?.indireto / 100 || 0],
+      ]) +
       '<div id="linhas"></div>' +
       button("+ Material", () => add()) +
       '<details><summary>Importar linhas de planilha</summary><p>Cole colunas separadas por tabulação ou ponto e vírgula, sem cabeçalho. Use código, consumo, perda, etapa e depósito opcional.</p><textarea id="planilha" rows="5" style="width:100%"></textarea>' +
@@ -356,7 +530,7 @@ function editar(m) {
     (b) =>
       execute("ficha", {
         id: m.id,
-        teste: b.teste,
+        criterios: [...document.querySelectorAll("#criterios input")].map((x) => x.value.trim()),
         horas: b.horas,
         taxa: b.taxa,
         indireto: b.indireto,
@@ -366,6 +540,8 @@ function editar(m) {
       }),
     "Salvar revisão",
   );
+  const criterios = criteriosDe(f);
+  (criterios.length ? criterios : [""]).forEach(incluirCriterio);
   (f?.linhas || [{}]).forEach(add);
 }
 function fichas() {
@@ -380,7 +556,7 @@ function fichas() {
         .filter((m) => m.fabricar)
         .map((m) => [
           item(m.id),
-          m.ficha?.rev || "Pendente",
+          m.ficha ? m.ficha.rev + hint(criteriosDe(m.ficha).length + " critério(s)") : "Pendente",
           m.ficha?.linhas
             .map(
               (l) =>
@@ -738,7 +914,11 @@ function detalhe(o) {
   if (o.produto) {
     html +=
       "<section><h2>Qualidade e custo</h2>" +
-      esc(o.teste) +
+      "<ol>" +
+      criteriosDe(o)
+        .map((c) => "<li>" + esc(c) + "</li>")
+        .join("") +
+      "</ol>" +
       hint(
         "Previsão " +
           cash(o.previsto) +
@@ -751,36 +931,9 @@ function detalhe(o) {
               .reduce((a, x) => a + x.valor, 0),
           ),
       );
-    if (["Em teste", "Parcial"].includes(o.status))
-      for (const aprovado of [true, false])
-        html += action(
-          "qualidade",
-          aprovado ? "Aprovar e dar entrada" : "Reprovar e corrigir",
-          id,
-          [
-            ["serie", "Série ou plaqueta"],
-            ["obs", "Resultado"],
-            ...(aprovado
-              ? [
-                  ["horas", "Horas desta unidade", "text", o.horas / 100],
-                  ["local", "Localização"],
-                ]
-              : []),
-            file("Foto ou laudo", true),
-          ],
-          { aprovado },
-        );
-    html +=
-      (o.testes || [])
-        .map(
-          (t) =>
-            "<p>" +
-            esc(t.serie + " • " + (t.aprovado ? "Aprovada" : "Retrabalho") + " • " + t.obs) +
-            " " +
-            link(t.foto) +
-            "</p>",
-        )
-        .join("") + "</section>";
+    if (g.qualidade && ["Em teste", "Parcial"].includes(o.status))
+      html += button("Inspecionar unidade", () => inspecionar(o), "primary");
+    html += historicoInspecoes(o) + "</section>";
     if (!o.pai && o.status === "Concluída" && !o.documento) html += documento("faturar", id);
   }
   if (aberta(o) && !o.os && !o.pai)

@@ -342,3 +342,78 @@ progress {
 .salva .top button {
   margin-left: 0;
 }
+#criterios {
+  counter-reset: criterio;
+  margin: 12px 0 18px;
+}
+.criterio {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 8px 0;
+  counter-increment: criterio;
+}
+.criterio:before {
+  content: counter(criterio);
+  font-weight: 700;
+  color: #07569b;
+}
+.criterio input {
+  flex: 1;
+}
+.verificacao {
+  border-left: 4px solid #9bb4ca;
+  overflow-wrap: anywhere;
+}
+.verificacao:has(input[value="0"]:checked) {
+  border-color: #138262;
+}
+.verificacao:has(input[value="1"]:checked) {
+  border-color: #be481d;
+}
+.respostas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0;
+}
+.respostas label {
+  align-items: center;
+  flex-direction: row;
+  border: 1px solid #cddce9;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.respostas label:first-child:has(:checked) {
+  background: #e6f6ee;
+  color: #08563c;
+  border-color: #138262;
+}
+.respostas label:last-child:has(:checked) {
+  background: #fff0e9;
+  color: #8a3010;
+  border-color: #be481d;
+}
+.respostas input {
+  margin: 0 4px 0 0;
+}
+#fields textarea {
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  border-radius: 7px;
+  border: 1px solid #cedbe8;
+  padding: 8px;
+  resize: vertical;
+}
+#progressoQ {
+  color: #104f80;
+  font-weight: 600;
+}
+.inspecao {
+  padding: 12px;
+  background: #f2f7fb;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
