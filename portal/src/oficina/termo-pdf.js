@@ -40,11 +40,17 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     assinaturaOriginal=await pdf.embedPage(historico.pagina,{left:43,bottom:59,right:554,top:136});
   }
   try{const file=publicDir?join(publicDir,"assistencia","previa","logo.png"):new URL("../../public/assistencia/previa/logo.png",import.meta.url);logo=await pdf.embedPng(await sharp(await readFile(file)).resize({width:480,withoutEnlargement:true}).png().toBuffer());}catch(err){console.warn("Marca do termo indisponível:",err.code||err.name);}
-  try{const file=publicDir?join(publicDir,"assets","retirada-solda.jpg"):new URL("../../public/assets/retirada-solda.jpg",import.meta.url);industrial=await pdf.embedJpg(await sharp(await readFile(file)).resize(440,220,{fit:"cover",position:"attention"}).jpeg({quality:88}).toBuffer());}catch(err){console.warn("Imagem industrial indisponível:",err.code||err.name);}
+  try {
+    const file=publicDir?join(publicDir,"assets","retirada-logistica.png"):new URL("../../public/assets/retirada-logistica.png",import.meta.url);
+    const width=1500,height=560;
+    const mask=Buffer.from('<svg width="1500" height="560"><defs><linearGradient id="fade"><stop offset="0" stop-color="white" stop-opacity="0"/><stop offset=".25" stop-color="white" stop-opacity="0.13"/><stop offset=".57" stop-color="white" stop-opacity=".78"/><stop offset="1" stop-color="white"/></linearGradient></defs><rect width="1500" height="560" fill="url(#fade)"/></svg>');
+    const pixels=await sharp(await readFile(file)).resize(width,height,{fit:"cover",position:"right"}).ensureAlpha().png().toBuffer();
+    industrial=await pdf.embedPng(await sharp(pixels).composite([{input:mask,blend:"dest-in"}]).png().toBuffer());
+  } catch(err){console.warn("Imagem de logística indisponível:",err.code||err.name);}
   if(foto?.length&&!assinaturaOriginal)photo=await pdf.embedJpg(Uint8Array.from(foto));
   function folha(){
     page=pdf.addPage([W,H]);rect(0,H-112,W,112,navy);
-    if(industrial){page.drawImage(industrial,{x:W-190,y:H-112,width:190,height:112});page.drawRectangle({x:W-190,y:H-112,width:190,height:112,color:navy,opacity:.37});}
+    if(industrial){page.drawImage(industrial,{x:W-300,y:H-112,width:300,height:112});}
     if(logo){const d=logo.scaleToFit(166,65);page.drawImage(logo,{x:23,y:H-56-d.height/2,...d});}
     else{text("Rodrinox",24,H-60,24,bold,white);text("pro",130,H-60,19,bold,orange);}
     stroke(207,H-92,207,H-22,rgb(.79,.86,.94),.8);
