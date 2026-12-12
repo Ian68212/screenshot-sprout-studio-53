@@ -49,9 +49,15 @@ export function ensureAlimentacaoSchema() {
       `CREATE TABLE IF NOT EXISTS alimentacao_fechamentos (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurante_id BIGINT NOT NULL,
         inicio DATE NOT NULL, fim DATE NOT NULL, total DECIMAL(14,2) NOT NULL,
-        status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago') NOT NULL DEFAULT 'revisao',
+        status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago','estornado') NOT NULL DEFAULT 'revisao',
         criado_por BIGINT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_fechamentos_estornos (
+        fechamento_id BIGINT PRIMARY KEY, usuario_id BIGINT NOT NULL, motivo VARCHAR(500) NOT NULL,
+        status_anterior VARCHAR(30) NOT NULL, titulo_id BIGINT UNSIGNED NULL,
+        pedidos JSON NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_pedidos (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id BIGINT NOT NULL,
@@ -85,5 +91,8 @@ export function ensureAlimentacaoSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of tables) await q(sql);
+    // Existing installations need the additional status; avoid repeated DDL on every restart.
+    const [status]=await q("SELECT COLUMN_TYPE tipo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_fechamentos' AND COLUMN_NAME='status'");
+    if(status && !status.tipo.includes("'estornado'"))await q("ALTER TABLE alimentacao_fechamentos MODIFY status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago','estornado') NOT NULL DEFAULT 'revisao'");
   })().catch(e => { ready = null; throw e; });
 }
