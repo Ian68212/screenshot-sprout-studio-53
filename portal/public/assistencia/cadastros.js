@@ -30,7 +30,7 @@ export async function registrarNaOs(http, ordem, chamado, nota) {
 
 export function historicoEquipamento(area, serie, {api, abrir, carregar, contato, anotar, atual}) {
   const titulo = criar("h3","Histórico do equipamento");
-  const msg = criar("p","Consultando o portal e o Bling…","muted");
+  const msg = criar("p","Consultando o histórico local…","muted");
   const lista = criar("div");
   area.replaceChildren(titulo,msg,lista);
   const visto = new Set();
@@ -56,14 +56,11 @@ export function historicoEquipamento(area, serie, {api, abrir, carregar, contato
         if (visto.has("os"+os.id)) continue;
         visto.add("os"+os.id);
         const card = criar("details",null,"record");
-        card.append(criar("summary","Bling · OS "+os.numero+ (os.conclusao ? " · Concluída em "+dataCurta(os.conclusao) : os.abertura ? " · Aberta em "+dataCurta(os.abertura) : "")));
+        card.append(criar("summary","Histórico Bling · OS "+os.numero+ (os.conclusao ? " · Concluída em "+dataCurta(os.conclusao) : os.abertura ? " · Aberta em "+dataCurta(os.abertura) : "")));
         if (os.verificadoEm) card.append(criar("small","Última consulta confirmada · "+new Date(os.verificadoEm).toLocaleString("pt-BR")));
         for (const [titulo,valor] of [["Equipamento",os.modelo],["Situação",os.situacao],["Relato",os.relato],["Registro de serviço",os.servico],["Fabricação",os.fabricacao.join(" · ")]]) {
           if (valor) card.append(criar("p",titulo+" · "+valor));
         }
-        const link=criar("a","Abrir OS completa no Bling","link");
-        link.href="https://www.bling.com.br/ordem.servicos.php#edit/"+encodeURIComponent(os.id);
-        link.target="_blank";link.rel="noopener noreferrer";card.append(link);
         if (contato && os.contatoId && r.lerContato) card.append(botao("Usar cliente desta OS",()=>contato(os.contatoId)));
         if (anotar && r.editar && !os.verificadoEm) card.append(botao("Adicionar informação à OS",()=>anotar(os)));
         lista.append(card);
@@ -114,7 +111,7 @@ export function conectarCadastros(form, {api, cadastro}) {
   caixa.append(lista,aviso);
   lista.id="clientesBlingSugestoes"; lista.setAttribute("role","listbox"); lista.hidden=true;
   aviso.setAttribute("role","status");
-  nome.autocomplete="off";nome.placeholder="Digite a razão social para buscar no Bling";
+  nome.autocomplete="off";nome.placeholder="Digite a razão social para buscar na Rodrinox";
   nome.setAttribute("role","combobox");nome.setAttribute("aria-controls",lista.id);nome.setAttribute("aria-autocomplete","list");
   let clienteDaSerie=false;
   let versao=0, timer, ativo=-1, itens=[], pendente=null, selecionando=false, associado=!!original.bling;
@@ -123,17 +120,17 @@ export function conectarCadastros(form, {api, cadastro}) {
   function selecionar(id, daSerie=false) {
     clienteDaSerie=daSerie;
     clearTimeout(timer);const seq=++versao;
-    fechar();aviso.textContent="Carregando o cadastro do Bling…";selecionando=true;
+    fechar();aviso.textContent="Carregando o cadastro da Rodrinox…";selecionando=true;
     pendente=(async()=>{
       try {
-        const c=await api("/clientes-bling/"+id);
+        const c=await api("/clientes-locais/"+id);
         if (seq!==versao || !nome.isConnected) return;
         limpar("cliente"); nome.value="";
         // A empresa, o documento e o código devem pertencer ao mesmo contato.
         for (const k of ["documento","bling","fantasia","email","telefone","local"]) f[k].value="";
         for (const k of camposCliente) aplicar("cliente",k,c[k],k==="empresa");
         associado=true;
-        aviso.textContent="Cadastro carregado do Bling."+ (c.local ? " Confira se o endereço corresponde ao local de instalação." : "");
+        aviso.textContent="Cadastro carregado da Rodrinox."+ (c.local ? " Confira se o endereço corresponde ao local de instalação." : "");
       } catch(e) {if(seq===versao && nome.isConnected) aviso.textContent=e.message;}
       finally {if(seq===versao){selecionando=false;pendente=null;}}
     })();
@@ -144,11 +141,11 @@ export function conectarCadastros(form, {api, cadastro}) {
     const atual=()=>seq===versao && nome.isConnected;
     fechar();aviso.textContent="";
     if (!doc && termo.length<2) return;
-    aviso.textContent="Buscando clientes no Bling…";
+    aviso.textContent="Buscando clientes na Rodrinox…";
     try {
-      const rows=await api("/clientes-bling?"+new URLSearchParams(doc?{documento:termo}:{nome:termo}));
+      const rows=await api("/clientes-locais?"+new URLSearchParams(doc?{documento:termo}:{nome:termo}));
       if (!atual()) return;
-      if (!rows.length) {aviso.textContent="Nenhum cadastro encontrado no Bling.";return;}
+      if (!rows.length) {aviso.textContent="Nenhum cadastro encontrado na Rodrinox.";return;}
       if (rows.length===1 && (doc || rows[0].empresa.localeCompare(termo,"pt-BR",{sensitivity:"base"})===0)) return selecionar(rows[0].id);
       itens=rows;
       lista.replaceChildren(...rows.map((c,i)=>{
@@ -158,7 +155,7 @@ export function conectarCadastros(form, {api, cadastro}) {
         return opt;
       }));
       lista.hidden=false;nome.setAttribute("aria-expanded","true");
-      aviso.textContent="Selecione o cadastro do Bling.";
+      aviso.textContent="Selecione o cadastro da Rodrinox.";
     } catch(e) {if(atual()) aviso.textContent=e.message;}
   }
   nome.oninput=()=>{

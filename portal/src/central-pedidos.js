@@ -15,8 +15,8 @@ import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { evento, guardarArquivo, nomeArquivo, sincronizarPedidos } from "./central-pedidos-import.js";
 import { decodificarPedidos } from "./pedidos-mcd.js";
 import { resolverAcessoBling } from "./menu-permissoes.js";
-import { blingServiceOrders } from "./bling-oauth.js";
-import { enviarOrdemServico, permissaoCriarOS, podeEnviarOS, statusEnviadoOS } from "./central-pedidos-ordem-servico.js";
+
+import { permissaoCriarOS, podeEnviarOS, statusEnviadoOS } from "./central-pedidos-ordem-servico.js";
 
 const router = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } });
@@ -158,7 +158,7 @@ router.get("/resumo", handle(async (req, res) => {
     ${orderJoins} JOIN cp_notificacoes n ON n.pedido_id=p.id AND n.usuario_id=?
     LEFT JOIN cp_visualizacoes m ON m.pedido_id=p.id AND m.usuario_id=n.usuario_id
     WHERE ${archived} AND ${unread} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 10`, [req.usuario.id]) : [];
-  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!req.pedidoAccess.status && !!(await moduleActions(req.usuario,"ordem-servico")).receber, verificarEnvioAnterior: !!await serviceOrderAccess(req) } });
+  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!req.pedidoAccess.status && !!(await moduleActions(req.usuario,"ordem-servico")).receber, verificarEnvioAnterior: false } });
 }));
 
 router.get("/pedidos", handle(async (req, res) => {
@@ -376,21 +376,8 @@ router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(
     Object.fromEntries(changes.map(([key, value]) => [key, { de: order[key], para: value }])));
 }));
 
-router.post("/pedidos/:id/ordem-servico",requireAction("central-pedidos","criar"), handle(async (req, res) => {
-  if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
-  if (req.get("origin") !== "https://rodrinoxpro.com.br" || !req.is("application/json")) fail(403, "Origem do envio inválida.");
-  const permissions = await serviceOrderAccess(req);
-  if (!permissions) fail(403, "Envio ao ERP disponível no painel oficial para colaboradores autorizados.");
-  const { tipo = null, prazo = null, razaoSocial = "" } = req.body || {};
-  if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
-  if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");
-  if (typeof razaoSocial !== "string" || razaoSocial.length > 250) fail(400, "Razão social inválida.");
-  const ordem = await enviarOrdemServico({
-    bling: blingServiceOrders, orderId: req.params.id, userId: req.usuario.id,
-    canCreateContact: permissions["bling.cadastros.criar"], today: hoje(), tipo, prazo, razaoSocial: razaoSocial.trim()
-  });
-  res.json(ordem);
-}));
+router.post("/pedidos/:id/ordem-servico",requireAction("central-pedidos","criar"),
+  (_req,res) => res.status(410).json({erro:"Integração encerrada. Use Enviar para OS na oficina local."}));
 
 router.post("/pedidos/:id/comentarios",requireAction("central-pedidos","criar"), mutation(async (req, order, execute) => {
   action(req, "comentar");

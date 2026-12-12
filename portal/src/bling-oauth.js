@@ -27,6 +27,10 @@ export const blingRouter = Router();
 const admin=exigir("admin.usuarios");
 blingRouter.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
+  // Only the local archive remains accessible, with its original permission checks.
+  if (req.method !== "GET" || !/^\/ordens-servico\/[1-9]\d{0,17}\/anexos\/[1-9]\d{0,17}$/.test(req.path)) {
+    return res.status(410).json({erro:"Integração Bling desativada."});
+  }
   if (req.usuario?.senha_provisoria) return res.status(403).json({ erro: "Atualize sua senha para acessar a integração." });
   next();
 });
@@ -55,7 +59,8 @@ function guardBlingResource(req, res, next) {
 
 blingRouter.get("/acessos", guardBling(), (req, res) => res.json(req.blingAccess));
 
-const configured=()=>!!(process.env.BLING_CLIENT_ID && process.env.BLING_CLIENT_SECRET && process.env.BLING_REDIRECT_URI && process.env.BLING_TOKEN_KEY);
+// Credentials left on an existing installation cannot enable the retired integration.
+const configured=()=>false;
 const hash=s=>crypto.createHash("sha256").update(s).digest("hex");
 const key=()=>crypto.createHash("sha256").update(process.env.BLING_TOKEN_KEY).digest();
 function encrypt(value){const iv=crypto.randomBytes(12),c=crypto.createCipheriv("aes-256-gcm",key(),iv);return Buffer.concat([iv,Buffer.concat([c.update(JSON.stringify(value)),c.final()]),c.getAuthTag()]).toString("base64")}
@@ -1275,22 +1280,6 @@ async function refreshScheduledFinance() {
     return;
   }
 }
-const financeTimer=setInterval(()=>refreshScheduledFinance().catch(()=>{}),60000);
-financeTimer.unref();
-
-async function warmProductCatalog() {
-  if (!configured()) return;
-  await schema();
-  const [authorized] = await q("SELECT id FROM rp_bling_tokens WHERE id=1");
-  if (authorized) await productSync.warm();
-}
-setTimeout(() => warmProductCatalog().catch(() => {}), 1000).unref();
-setInterval(() => warmProductCatalog().catch(() => {}), productSync.tickMs).unref();
-
-
-
-
-
 blingRouter.get("/estoque/reposicao", guardBling("bling.estoque.ver"), wrap(async (_req,res) => {
   const snapshot = await productSync.getCatalog();
   if (!snapshot) return res.status(503).json({erro:"O catálogo ainda está sincronizando."});

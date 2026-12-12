@@ -83,6 +83,7 @@ async function carregarAtendimentoDoPortal(usuario) {
 }
 
 export async function podeAcessarMenu(usuario, botao) {
+  if (botao==="gestao-empresarial" || botao==="link.bling") return false;
   if (chavesAtendimento.includes(botao)) {
     if (!usuario?.ativo) return false;
     return (await carregarAtendimentoDoPortal(usuario))[botao];
@@ -140,7 +141,7 @@ export async function exigirAtendimento(req,res,next) {
   catch(e) { next(e); }
 }
 router.get("/minhas", exigir("painel"), async (req,res,next) => {
-  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;await ensureModuleAccess();
+  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"]=false;botoes["link.bling"]=false;await ensureModuleAccess();
  const linhasNiveis = await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[req.usuario.id]);
  const niveis = Object.fromEntries(linhasNiveis.map(r=>[r.modulo,r.nivel]));
  // During rollout only explicit denials affect existing navigation.
@@ -272,8 +273,12 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
 
 export function normalizeOrder(value){
  const config=Array.isArray(value)?{ordem:value}:value;
- const ordem=[...(config.ordem||[])];
- // Preserve the saved sequence; the client appends new catalog entries.
+ const ativo=k=>k!=="gestao-empresarial" && k!=="link.bling";
+ const ordem=(config.ordem||[]).filter(ativo);
+ // Only legacy layouts pre-dating the workshop need the assistance shortcut.
+ if(ordem.includes("central-pedidos") && !ordem.some(k=>["assistencia-tecnica","ordem-servico","cadastro-clientes"].includes(k))){
+   ordem.splice(ordem.indexOf("central-pedidos")+1,0,"assistencia-tecnica");
+ }
  return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{}};
 }
 let orderSchema;
