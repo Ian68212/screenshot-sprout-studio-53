@@ -23,13 +23,18 @@ calls=[]
 def portal_shell(route):
     admin="/painel/" in route.request.url
     source=PUBLIC/("painel/homologacao/index.html" if admin else "homologacao/index.html")
-    # Use the actual portal shell and styles; unrelated module scripts are outside this test.
+    # Load the real navigation and mobile header; skip unrelated module bootstraps.
     html=re.sub(r"<script\b[^>]*>.*?</script>","",source.read_text(),flags=re.S)
-    html=html.replace("</body>",'<script src="/colaborador/rh.js"></script></body>')
+    # acesso.js normally reveals the authenticated administrator shell.
+    html=html.replace('<body style="visibility:hidden">','<body>')
+    navigation="/colaborador/painel/homologacao/colaborador-base.js" if admin else "/colaborador/homologacao/homologacao.js"
+    html=html.replace("</body>",f'<script src="/colaborador/rh.js"></script><script src="{navigation}"></script><script src="/colaborador/mobile-shell.js"></script></body>')
     route.fulfill(status=200,content_type="text/html",body=html)
 
-def portal_navigation(browser,admin):
-    page=browser.new_page(viewport={"width":1366,"height":768})
+def portal_navigation(browser,admin,mobile=False):
+    options={"viewport":{"width":390,"height":844} if mobile else {"width":1366,"height":768}}
+    if mobile:options["user_agent"]="Mozilla/5.0 Android RodrinoxAndroid/1.0"
+    page=browser.new_page(**options)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     pending=[]
@@ -45,28 +50,32 @@ def portal_navigation(browser,admin):
             result={"itens":[],"proxima":False}
         else:result={}
         route.fulfill(status=200,content_type="application/json",body=json.dumps(result))
+    def shell_mock(route):
+        path=urlparse(route.request.url).path
+        if path.endswith("/eu"):result={"nome":"Colaborador de teste","perfil":"admin" if admin else "colaborador"}
+        elif path.endswith("/ferramentas"):result=[]
+        elif path.endswith("/email-corporativo/notificacoes"):result={"naoLidas":0}
+        else:result={}
+        route.fulfill(status=200,content_type="application/json",body=json.dumps(result))
+    page.route(re.compile(r"/colaborador/api/"),shell_mock)
     page.route(re.compile(r"/api/alimentacao/minha(?:/|$)"),mock)
     page.route(re.compile(r"/colaborador/api/rh/"),rh_mock)
-    page.route(re.compile(r"/colaborador/(?:painel/)?oficial/$"),portal_shell)
+    page.route(re.compile(r"/colaborador/(?:painel/)?oficial/(?:\?.*)?$"),portal_shell)
     url=f"http://127.0.0.1:{server.server_port}/colaborador/"+("painel/" if admin else "")+"oficial/"
     page.goto(url)
-    page.evaluate("""async () => {
-      // acesso.js normally reveals the authenticated administrator shell.
-      document.body.style.visibility='visible';
-      document.querySelector('#hero').hidden=true;
-      document.querySelector('#home').hidden=true;
-      document.querySelector('#details').hidden=false;
-      await window.renderRh(document.querySelector('#items'),false,'minhas');
-    }""")
-    if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
+    expect(page.locator("#user")).to_have_text("Colaborador de teste")
+    if mobile:page.locator("#menuToggle").click()
+    page.locator('#menu [data-tab="rh"]').click()
+    if not mobile and (folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR")):
         Path(folder).mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(Path(folder)/("rh-admin-before.png" if admin else "rh-before.png")),full_page=True)
     page.get_by_role("button",name="Minha Refeição",exact=False).click()
     frame=page.frame_locator(".rh-meal-frame")
     expect(frame.locator(".meal")).to_have_count(2)
     expect(page.locator(".rh-personal-services")).to_have_count(0)
-    expect(page.locator(".side")).to_be_visible()
-    expect(page.get_by_role("button",name="‹ Voltar ao Meu RH",exact=True)).to_be_visible()
+    if not mobile:expect(page.locator(".side")).to_be_visible()
+    expect(page.get_by_role("button",name="‹ Voltar ao Meu RH",exact=True)).to_have_count(0)
+    expect(frame.locator("#back-rh")).to_have_count(0)
     # A slow RH request and a notification must not replace the meal screen.
     hold_list[0]=False
     for route in pending:route.fulfill(status=200,content_type="application/json",body='{"itens":[],"proxima":false}')
@@ -83,7 +92,7 @@ def portal_navigation(browser,admin):
     assert page.locator(".rh-meal-frame").bounding_box()["y"]<120
     assert frame.locator("h1").evaluate("e=>parseFloat(getComputedStyle(e).fontSize)")<=32
     assert frame.locator(".meal h3").first.evaluate("e=>parseFloat(getComputedStyle(e).fontSize)")<=22
-    if admin:
+    if admin and not mobile:
         extra=[{**rows[-1],"id":100+i} for i in range(18)]
         rows.extend(extra)
         height=page.locator(".rh-meal-frame").bounding_box()["height"]
@@ -108,10 +117,37 @@ def portal_navigation(browser,admin):
         if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
             Path(folder).mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(Path(folder)/"minha-refeicao-desktop.png"),full_page=True)
-    page.get_by_role("button",name="‹ Voltar ao Meu RH",exact=True).click()
+    if mobile:
+        expect(page.locator("#menuToggle")).to_be_visible()
+        expect(page.locator("#rp-mobile-bell")).to_be_visible()
+        page.evaluate("window.dispatchEvent(new CustomEvent('rp-notification-state',{detail:{source:'chat',count:3}}))")
+        expect(page.locator("#rp-mobile-bell .rp-bell-count")).to_have_text("3")
+        page.locator("#rp-mobile-bell").click()
+        expect(page.locator("#rp-mobile-notifications")).to_be_visible()
+        expect(page.locator("#rp-mobile-bell")).to_have_attribute("aria-expanded","true")
+        page.locator("#rp-mobile-bell").click()
+        expect(page.locator("#rp-mobile-notifications")).to_be_hidden()
+        if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
+            Path(folder).mkdir(parents=True,exist_ok=True)
+            page.screenshot(path=str(Path(folder)/"minha-refeicao-app.png"),full_page=True)
+        page.locator("#menuToggle").click()
+        expect(page.locator(".side")).to_have_class(re.compile(r"\bopen\b"))
+        expect(page.locator("#menuToggle")).to_have_attribute("aria-expanded","true")
+    # The existing menu is the way back to RH; no separate back button is needed.
+    page.locator('#menu [data-tab="rh"]').click()
     expect(page.locator(".rh-personal-services")).to_be_visible()
     expect(page.locator(".rh-meal-frame")).to_have_count(0)
-    expect(page.locator('[data-rh-do="refeicao"]')).to_be_focused()
+    if mobile:
+        expect(page.locator("#menuToggle")).to_have_attribute("aria-expanded","false")
+        # Previously-opened standalone Android URLs must recover the same shell.
+        for target,path in [("admin","/colaborador/painel/oficial/"),("colaborador","/colaborador/oficial/")]:
+            page.goto(f"http://127.0.0.1:{server.server_port}/colaborador/alimentacao-minha.html?app=1&retorno={target}")
+            expect(page.frame_locator(".rh-meal-frame").locator(".meal")).to_have_count(2)
+            assert urlparse(page.url).path==path
+            expect(page.locator("#menuToggle")).to_be_visible()
+            expect(page.locator("#rp-mobile-bell")).to_be_visible()
+            expect(page.get_by_role("button",name="‹ Voltar ao Meu RH",exact=True)).to_have_count(0)
+            fitted()
     assert not errors,errors
     page.close()
 
@@ -164,19 +200,10 @@ try:
         assert any(q.get("periodo")==["30"] for _,_,q in calls)
         assert sum(p.endswith("/minha/pedido") and m=="POST" for m,p,_ in calls)==1
         assert not errors,errors
-        mobile=browser.new_page(viewport={"width":390,"height":844},user_agent="Mozilla/5.0 Android RodrinoxAndroid/1.0")
-        mobile.route(re.compile(r"/api/alimentacao/minha(?:/|$)"),mock)
-        mobile.goto(f"http://127.0.0.1:{server.server_port}/alimentacao-minha.html?app=1&retorno=admin")
-        expect(mobile.locator("#back-rh")).to_be_visible()
-        expect(mobile.locator("#back-rh")).to_have_attribute("href",re.compile(r"/colaborador/painel/oficial/\?rh=minhas$"))
-        expect(mobile.locator("#success")).to_be_visible()
-        assert mobile.locator("body").evaluate("el=>el.scrollWidth")<=390
-        expect(page.locator("#back-rh")).to_be_hidden()
+        expect(page.locator("#back-rh")).to_have_count(0)
         portal_navigation(browser,True)
         portal_navigation(browser,False)
-        if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
-            Path(folder).mkdir(parents=True,exist_ok=True)
-            mobile.screenshot(path=str(Path(folder)/"minha-refeicao-app.png"),full_page=True)
+        portal_navigation(browser,True,mobile=True)
         browser.close()
 finally:
     server.shutdown()

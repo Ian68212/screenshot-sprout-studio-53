@@ -45,9 +45,8 @@ $("cancel").onclick=()=>{if(confirmed||busy)return;chosen=null;renderMeals();ren
 $("confirm").onclick=()=>{if(confirmed||busy||!getMeal(chosen)?.available)return;mutate("minha/pedido",{cardapioId:chosen},"Pedido confirmado.");};
 const appParams=new URLSearchParams(location.search);
 if(window.top===window.self&&appParams.get("app")==="1"&&/RodrinoxAndroid\//i.test(navigator.userAgent)){
- const back=$("back-rh");
- back.href=appParams.get("retorno")==="admin"?"/colaborador/painel/oficial/?rh=minhas":"/colaborador/oficial/?rh=minhas";
- back.hidden=false;
- window.scrollTo(0,0);
+ const portal=appParams.get("retorno")==="admin"?"/colaborador/painel/oficial/":"/colaborador/oficial/";
+ location.replace(portal+"?rh=refeicao");
+}else{
+ $("period").onchange=()=>history();$("more").onclick=()=>history(false);$("refresh").onclick=refresh;refresh();
 }
-$("period").onchange=()=>history();$("more").onclick=()=>history(false);$("refresh").onclick=refresh;refresh();

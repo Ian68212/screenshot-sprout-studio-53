@@ -99,7 +99,6 @@ svg{width:1em;height:1em;flex:none;vertical-align:middle;fill:none;stroke:curren
 .status.pending svg{background:#246aa0}
 .success.cancelled-banner{background:linear-gradient(105deg,#ffe0df,#d88282);border-color:#e38c8c;color:#4d1414;box-shadow:none}
 .success.cancelled-banner .success-circle{background:#9d3838;border-color:#e9a5a5}
-.back-rh{display:inline-flex;text-decoration:none;color:var(--white);margin:4px 0 10px;min-height:40px;padding:8px 15px;font-size:14px;border-radius:10px}
 
 @media(max-width:1000px){
   .hero{padding:14px 16px;gap:14px}

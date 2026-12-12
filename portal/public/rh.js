@@ -116,7 +116,7 @@ function referenciaFolha(folha){
   window.iniciarAtalhoRh = () => {
     const url = new URL(location.href);
     const modo = url.searchParams.get("rh");
-    if (modo === "nova" || modo === "painel" || modo === "minhas") {
+    if (modo === "nova" || modo === "painel" || modo === "minhas" || modo === "refeicao") {
       url.searchParams.delete("rh");
       history.replaceState(history.state, "", url);
       abrirAtalho(modo === "painel" ? "rh.gerenciar" : "rh", modo);
@@ -1110,14 +1110,10 @@ function referenciaFolha(folha){
       refeicaoObserver?.disconnect();
       root.classList.add("rh-meal-layout");
 
-      const voltar = document.createElement("button");
-      voltar.type = "button";
-      voltar.dataset.rhView = "minhas";
-      voltar.textContent = "‹ Voltar ao Meu RH";
       const frame = document.createElement("iframe");
       frame.className = "rh-meal-frame";
       frame.title = "Minha Refeição";
-      frame.src = "/colaborador/alimentacao-minha.html?v=responsive-2";
+      frame.src = "/colaborador/alimentacao-minha.html?v=portal-menu-3";
       frame.addEventListener("load", () => {
         refeicaoObserver?.disconnect();
         const app = frame.contentDocument?.querySelector(".app");
@@ -1132,10 +1128,11 @@ function referenciaFolha(folha){
         observer.observe(app);
         frame.contentWindow.addEventListener("pagehide", () => observer.disconnect(), { once: true });
         resize();
+        const title = app.querySelector("h1");
+        if (title && ativo()) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
       });
-      root.replaceChildren(voltar, frame);
+      root.replaceChildren(frame);
       mostrarTopoRh();
-      voltar.focus({ preventScroll: true });
     }
 
     function trocarVisao(next, pendentes = false) {
@@ -1176,14 +1173,6 @@ function referenciaFolha(folha){
         }
       }
       if (rhDo === "refeicao") {
-        if (/RodrinoxAndroid\//i.test(navigator.userAgent)) {
-          const destino = new URL("/colaborador/alimentacao-minha.html", location.origin);
-          destino.searchParams.set("app", "1");
-          destino.searchParams.set("retorno", location.pathname.startsWith("/colaborador/painel/") ? "admin" : "colaborador");
-          destino.searchParams.set("v", "responsive-2");
-          location.assign(destino.href);
-          return;
-        }
         abrirMinhaRefeicao();
         return;
       }
@@ -1283,6 +1272,11 @@ function referenciaFolha(folha){
       };
       window.addEventListener("message",navigate);
       frame.addEventListener("load",()=>frame.contentWindow?.postMessage({tipo:"rh-pronto"},location.origin));
+      return;
+    }
+    if (!painelRh && atalho === "refeicao") {
+      abrirMinhaRefeicao();
+      verificarAvisos();
       return;
     }
     head();

@@ -112,6 +112,11 @@ document.addEventListener("click", e => {
     e.preventDefault();
     const tab = button.dataset.tab;
     const selected = button.closest("#menu") && button.classList.contains("active") && !$("details").hidden;
+    if (selected && tab === "rh" && $("items").querySelector(".rh-meal-layout")) {
+      openTab("rh", "minhas");
+      setPortalMenu(false);
+      return;
+    }
     if (selected && mobileDrawer.matches && (tab === "rh" || tab === "rh.gerenciar")) {
       setPortalMenu(false);
       return;
