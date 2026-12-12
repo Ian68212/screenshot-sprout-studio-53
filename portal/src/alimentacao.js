@@ -1,4 +1,4 @@
-import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
+import {aprovar,anexar,baixar,receberPdf,estornar} from "./alimentacao-financeiro.js";
 import express from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -66,7 +66,7 @@ router.get("/gestao",wrap(async(req,res)=>{
     q("SELECT *,DATE_FORMAT(dia,'%Y-%m-%d') data,DATE_FORMAT(limite,'%H:%i') hora FROM alimentacao_cardapios WHERE dia=? AND publicado=1",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
-    q("SELECT * FROM alimentacao_fechamentos ORDER BY id DESC LIMIT 200")
+    q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id ORDER BY f.id DESC LIMIT 200")
   ]);
   res.json({dia,restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos});
 }));
@@ -141,6 +141,8 @@ router.post("/gestao/pedidos/:id/excluir",wrap(async(req,res)=>res.json(await ex
 router.post("/gestao/pedidos/:id/status",wrap(async(req,res)=>res.json(await avancarPedido({id:id(req.params.id),status:str(req.body?.status,30),ator:"usuario:"+req.usuario.id}))));
 router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(await criarFechamento({restauranteId:id(req.body?.restauranteId),inicio:day(req.body?.inicio),fim:day(req.body?.fim),usuarioId:req.usuario.id,ip:req.ip}))));
 router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip,req.body?.vencimento))));
+router.get("/gestao/estornos",wrap(async(req,res)=>res.json({registros:await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.titulo_id,e.criado_em,e.usuario_id,u.nome responsavel,f.total,f.restaurante_id,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id ORDER BY e.criado_em DESC,e.fechamento_id DESC LIMIT 200")})));
+router.post("/gestao/fechamentos/:id/estornar",wrap(async(req,res)=>res.json(await estornar({id:id(req.params.id),usuario:req.usuario.id,motivo:str(req.body?.motivo,500),notaRegularizada:req.body?.notaRegularizada,ip:req.ip}))));
 router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip,info:req.body}))));
 router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo},res)));
 router.post("/gestao/restaurantes/:id/permissoes",wrap(async(req,res)=>{
@@ -242,7 +244,7 @@ router.post("/gestao/restaurantes/:id/desvincular",wrap(async(req,res)=>{
  await transaction(async run=>{
   const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[ref]);if(!r)conflito("Restaurante não encontrado.");
   const [p]=await run("SELECT p.id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND (p.status NOT IN ('entregue','cancelado') OR (p.status='entregue' AND p.fechamento_id IS NULL)) LIMIT 1",[ref]);if(p)conflito("Existem pedidos em andamento ou não fechados.");
-  const [f]=await run("SELECT id FROM alimentacao_fechamentos WHERE restaurante_id=? AND status<>'pago' LIMIT 1",[ref]);if(f)conflito("Existem fechamentos pendentes.");
+  const [f]=await run("SELECT id FROM alimentacao_fechamentos WHERE restaurante_id=? AND status NOT IN ('pago','estornado') LIMIT 1",[ref]);if(f)conflito("Existem fechamentos pendentes.");
   await run("UPDATE alimentacao_restaurantes SET ativo=0 WHERE id=?",[ref]);await run("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[ref]);await auditar(req.usuario.id,"alimentacao_desvincular_restaurante",ref,req.ip,run);
  });res.json({ok:true});
 }));
