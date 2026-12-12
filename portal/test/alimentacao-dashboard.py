@@ -1,0 +1,63 @@
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+import json, functools, re
+from urllib.parse import urlparse
+
+PUBLIC = Path(__file__).resolve().parents[1] / "public"
+class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:")
+        super().end_headers()
+server = ThreadingHTTPServer(("127.0.0.1",0), functools.partial(Handler,directory=str(PUBLIC)))
+Thread(target=server.serve_forever,daemon=True).start()
+data={"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[],"mimos":[],"fechamentos":[]}
+calls=[]
+def mock(route):
+    req=route.request
+    p=urlparse(req.url).path
+    calls.append((req.method,p))
+    if p.endswith("/indicadores"): response={"status":[],"custos":[]}
+    elif p.endswith("/credencial/9"): response={"token":"a"*64}
+    elif p.endswith("/visibilidade"): response={"ok":True}; data["restaurantes"][0]["pode_financeiro"]=1
+    elif p.endswith("/fornecedores"): response={"registros":[{"id":7,"nome":"Fornecedor de teste","documento":"123","versao":1}],"mais":False}
+    elif p.endswith("/pedidos"): response={"pedidos":[],"mais":False}
+    elif p.endswith("/refeicoes/10/editar"): response={"ok":True}; data["refeicoes"][0]["nome"]="Refeição alterada"
+    elif p.endswith("/gestao"): response=data
+    else: route.fulfill(status=404,body="{}"); return
+    route.fulfill(status=200,content_type="application/json",body=json.dumps(response))
+try:
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True)
+        page=browser.new_page(viewport={"width":1500,"height":950})
+        errors=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.route(re.compile(r"/api/alimentacao(?:-fornecedor)?(?:/|$)"),mock)
+        page.goto(f"http://127.0.0.1:{server.server_port}/alimentacao-gestao.html")
+        page.locator(".kpi").first.wait_for()
+        assert page.locator(".kpi").count()==6
+        assert page.locator(".panel").count()==9
+        expect(page.locator("#hero")).to_have_js_property("complete", True)
+        assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
+        assert page.locator(".kpi strong").first.inner_text()=="0"
+        page.get_by_role("button",name="Visualizar link e credencial").click()
+        page.locator("#accessCredential").wait_for()
+        assert page.locator("#accessCredential").input_value()=="a"*64
+        page.get_by_role("button",name="Fechar",exact=True).click()
+        page.get_by_label("Ver financeiro, notas e comprovantes").check()
+        page.get_by_role("button",name="Salvar permissões").click()
+        expect(page.locator("#toast")).to_contain_text("Permissões salvas")
+        assert any(method=="POST" and p.endswith("/visibilidade") for method,p in calls)
+        page.get_by_role("button",name="Editar refeição").click()
+        page.locator("#editMealName").fill("Refeição alterada")
+        page.get_by_role("button",name="Salvar refeição").click()
+        page.locator("#mealRows").get_by_text("Refeição alterada").wait_for()
+        expect(page.locator("#modalBack")).to_be_hidden()
+        page.get_by_role("button",name="Cadastro de Fornecedores",exact=True).click()
+        page.locator("#supList").get_by_text("Fornecedor de teste").wait_for()
+        assert not errors, errors
+        assert any(p.endswith("/refeicoes/10/editar") for _,p in calls)
+        browser.close()
+finally:
+    server.shutdown()

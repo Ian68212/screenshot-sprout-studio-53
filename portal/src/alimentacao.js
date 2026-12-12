@@ -51,7 +51,7 @@ router.get("/gestao",wrap(async(req,res)=>{
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
     q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
     q("SELECT r.*,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto FROM alimentacao_refeicoes r ORDER BY nome"),
-    q("SELECT * FROM alimentacao_cardapios WHERE dia=?",[dia]),
+    q("SELECT *,DATE_FORMAT(dia,'%Y-%m-%d') data,DATE_FORMAT(limite,'%H:%i') hora FROM alimentacao_cardapios WHERE dia=? AND publicado=1",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
     q("SELECT * FROM alimentacao_fechamentos ORDER BY id DESC LIMIT 200")
@@ -66,7 +66,7 @@ router.post("/gestao/restaurantes",wrap(async(req,res)=>{
   const [contato]=await run("SELECT id FROM rp_erp_registro WHERE id=? AND modulo='contatos' FOR UPDATE",[contatoId]);
   if(!contato)return null;
   const [existing]=await run("SELECT restaurante_id FROM alimentacao_fornecedor_vinculo WHERE contato_id=?",[contatoId]);
-  if(existing)return {id:existing.restaurante_id,existente:true};
+  if(existing){await run("UPDATE alimentacao_restaurantes SET ativo=1 WHERE id=?",[existing.restaurante_id]);return {id:existing.restaurante_id,existente:true};}
   const doc=f.documento.replace(/[.\s/-]/g,"").toUpperCase();
   const rows=doc?await run("SELECT id FROM alimentacao_restaurantes WHERE UPPER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''))=? FOR UPDATE",[doc]):[];
   if(rows.length>1)throw Object.assign(Error("Mais de um restaurante possui esse documento. Revise os registros existentes."),{status:409});
@@ -104,9 +104,20 @@ router.get("/gestao/restaurantes/:id/previa",wrap(async(req,res)=>{
 router.post("/gestao/cardapios",wrap(async(req,res)=>{
   const b=req.body||{},dia=day(b.dia);
   if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.hora))invalid();
-  const r=await q("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) SELECT id,?,?,1,preco FROM alimentacao_refeicoes WHERE id=? AND ativo=1",[dia,dia+" "+b.hora+":00",id(b.refeicaoId)]);
-  if(!r.affectedRows)return res.status(404).json({erro:"Refeição indisponível."});
-  res.status(201).json({id:r.insertId});
+  const result=await transaction(async run=>{
+    const ref=id(b.refeicaoId);
+    const [m]=await run("SELECT r.id,r.preco FROM alimentacao_refeicoes r JOIN alimentacao_restaurantes t ON t.id=r.restaurante_id WHERE r.id=? AND r.ativo=1 AND t.ativo=1 FOR UPDATE",[ref]);
+    if(!m)throw Object.assign(Error("Refeição indisponível."),{status:404});
+    const [c]=await run("SELECT id,publicado FROM alimentacao_cardapios WHERE refeicao_id=? AND dia=? FOR UPDATE",[ref,dia]);
+    if(c){
+      if(c.publicado)throw Object.assign(Error("Essa refeição já está publicada nesta data."),{status:409});
+      const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? LIMIT 1",[c.id]);
+      if(p)throw Object.assign(Error("Esta opção tem histórico de pedidos; publique uma nova refeição."),{status:409});
+      await run("UPDATE alimentacao_cardapios SET limite=?,publicado=1,preco=? WHERE id=?",[dia+" "+b.hora+":00",m.preco,c.id]);return c.id;
+    }
+    return (await run("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) VALUES(?,?,?,1,?)",[ref,dia,dia+" "+b.hora+":00",m.preco])).insertId;
+  });
+  res.status(201).json({id:result});
 }));
 router.post("/gestao/mimos",wrap(async(req,res)=>{
   const b=req.body||{};
@@ -142,5 +153,84 @@ router.post("/gestao/restaurantes/:id/visibilidade",wrap(async(req,res)=>{
   await auditar(req.usuario.id,"alimentacao_visibilidade",restauranteId+":"+JSON.stringify(b),req.ip,run);
  });
  res.json({ok:true});
+}));
+
+const conflito=message=>{throw Object.assign(Error(message),{status:409});};
+const hoje=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+const horaValida=h=>typeof h==="string"&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(h);
+router.get("/gestao/indicadores",wrap(async(req,res)=>{
+ const dia=day(req.query.dia||hoje());
+ const [status,custos]=await Promise.all([
+ q("SELECT status,COUNT(*) total,SUM(dia=?) hoje,SUM(dia>=DATE_SUB(?,INTERVAL 6 DAY)) semana FROM alimentacao_pedidos WHERE dia<=? GROUP BY status",[dia,dia,dia]),
+ q("SELECT DATE_FORMAT(dia,'%Y-%m-%d') dia,SUM(preco) total FROM alimentacao_pedidos WHERE dia BETWEEN DATE_SUB(?,INTERVAL 29 DAY) AND ? AND status<>'cancelado' GROUP BY dia ORDER BY dia",[dia,dia])
+ ]);res.json({status,custos});
+}));
+router.get("/gestao/pedidos",wrap(async(req,res)=>{
+ const dia=day(req.query.dia||hoje()),periodo=req.query.periodo||"today";
+ if(!["today","week","all"].includes(periodo))invalid();
+ const where=periodo==="today"?"p.dia=?":periodo==="week"?"p.dia BETWEEN DATE_SUB(?,INTERVAL 6 DAY) AND ?":"p.dia<=?";
+ const params=periodo==="week"?[dia,dia]:[dia];
+ const rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE "+where+" ORDER BY p.dia DESC,p.id DESC LIMIT 501",params);
+ res.json({pedidos:rows.slice(0,500),mais:rows.length>500});
+}));
+router.get("/gestao/colaboradores",wrap(async(req,res)=>{
+ const busca=typeof req.query.busca==="string"?req.query.busca.trim().slice(0,160):"";
+ res.json({registros:await q("SELECT id,nome FROM usuarios WHERE ativo=1 AND LOCATE(?,LOWER(nome))>0 ORDER BY nome LIMIT 100",[busca.toLowerCase()])});
+}));
+router.post("/gestao/pedidos",wrap(async(req,res)=>{
+ const u=id(req.body?.usuarioId),c=id(req.body?.cardapioId);
+ const [p]=await q("SELECT id FROM usuarios WHERE id=? AND ativo=1",[u]);if(!p)return res.sendStatus(404);
+ res.status(201).json(await confirmarPedido(u,c,req.ip,req.usuario.id));
+}));
+router.post("/gestao/refeicoes/:id/editar",receberFoto,wrap(async(req,res)=>{
+ const ref=id(req.params.id),b=req.body||{},foto=await normalizarFoto(req.file),rest=id(b.restauranteId);
+ await transaction(async run=>{
+  const [m]=await run("SELECT * FROM alimentacao_refeicoes WHERE id=? AND ativo=1 FOR UPDATE",[ref]);if(!m)conflito("Refeição indisponível.");
+  const [t]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1",[rest]);if(!t)conflito("Restaurante indisponível.");
+  if(String(m.restaurante_id)!==rest){const [c]=await run("SELECT id FROM alimentacao_cardapios WHERE refeicao_id=? LIMIT 1",[ref]);if(c)conflito("Não é possível trocar o restaurante de uma refeição que já possui cardápio. Cadastre outra refeição.");}
+  await run("UPDATE alimentacao_refeicoes SET restaurante_id=?,nome=?,descricao=?,preco=? WHERE id=?",[rest,str(b.nome),b.descricao?str(b.descricao,4000):null,money(b.preco),ref]);
+  await guardarFoto(run,ref,foto);await auditar(req.usuario.id,"alimentacao_editar_refeicao",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.post("/gestao/refeicoes/:id/excluir",wrap(async(req,res)=>{
+ const ref=id(req.params.id);
+ await transaction(async run=>{
+  const [r]=await run("SELECT id FROM alimentacao_refeicoes WHERE id=? FOR UPDATE",[ref]);if(!r)conflito("Refeição não encontrada.");
+  const [p]=await run("SELECT p.id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id WHERE c.refeicao_id=? AND p.status NOT IN ('entregue','cancelado') LIMIT 1",[ref]);if(p)conflito("Existem pedidos em andamento. Conclua-os antes de desativar.");
+  await run("UPDATE alimentacao_refeicoes SET ativo=0 WHERE id=?",[ref]);await run("UPDATE alimentacao_cardapios SET publicado=0 WHERE refeicao_id=? AND dia>=?",[ref,hoje()]);await auditar(req.usuario.id,"alimentacao_desativar_refeicao",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.post("/gestao/cardapios/:id/editar",wrap(async(req,res)=>{
+ const ref=id(req.params.id),dia=day(req.body?.dia),hora=req.body?.hora;if(!horaValida(hora))invalid();
+ await transaction(async run=>{
+  const [c]=await run("SELECT id FROM alimentacao_cardapios WHERE id=? AND publicado=1 FOR UPDATE",[ref]);if(!c)conflito("Publicação indisponível.");
+  const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? LIMIT 1",[ref]);if(p)conflito("Já existem pedidos neste cardápio; não é possível alterar a publicação.");
+  await run("UPDATE alimentacao_cardapios SET dia=?,limite=? WHERE id=?",[dia,dia+" "+hora+":00",ref]);await auditar(req.usuario.id,"alimentacao_editar_cardapio",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.post("/gestao/cardapios/:id/remover",wrap(async(req,res)=>{
+ const ref=id(req.params.id);
+ await transaction(async run=>{
+  const [c]=await run("SELECT id FROM alimentacao_cardapios WHERE id=? FOR UPDATE",[ref]);if(!c)conflito("Publicação indisponível.");
+  const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? AND status<>'cancelado' LIMIT 1",[ref]);if(p)conflito("Já existem pedidos nesta opção. Não é possível removê-la.");
+  await run("UPDATE alimentacao_cardapios SET publicado=0 WHERE id=?",[ref]);await auditar(req.usuario.id,"alimentacao_remover_cardapio",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.post("/gestao/mimos/:id/excluir",wrap(async(req,res)=>{
+ const ref=id(req.params.id);
+ await transaction(async run=>{
+  const [m]=await run("SELECT id FROM alimentacao_mimos WHERE id=? FOR UPDATE",[ref]);if(!m)conflito("Cortesia não encontrada.");
+  const [p]=await run("SELECT usuario_id FROM alimentacao_mimo_respostas WHERE mimo_id=? AND aceitou=1 LIMIT 1",[ref]);if(p)conflito("Esta cortesia já foi aceita por colaboradores.");
+  await run("UPDATE alimentacao_mimos SET ativo=0 WHERE id=?",[ref]);await auditar(req.usuario.id,"alimentacao_desativar_mimo",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.post("/gestao/restaurantes/:id/desvincular",wrap(async(req,res)=>{
+ const ref=id(req.params.id);
+ await transaction(async run=>{
+  const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[ref]);if(!r)conflito("Restaurante não encontrado.");
+  const [p]=await run("SELECT p.id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND (p.status NOT IN ('entregue','cancelado') OR (p.status='entregue' AND p.fechamento_id IS NULL)) LIMIT 1",[ref]);if(p)conflito("Existem pedidos em andamento ou não fechados.");
+  const [f]=await run("SELECT id FROM alimentacao_fechamentos WHERE restaurante_id=? AND status<>'pago' LIMIT 1",[ref]);if(f)conflito("Existem fechamentos pendentes.");
+  await run("UPDATE alimentacao_restaurantes SET ativo=0 WHERE id=?",[ref]);await run("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[ref]);await auditar(req.usuario.id,"alimentacao_desvincular_restaurante",ref,req.ip,run);
+ });res.json({ok:true});
 }));
 export default router;

@@ -14,7 +14,7 @@ export async function cardapioHoje(usuarioId) {
   ]);
   return {dia,cardapio,pedido:pedido[0]??null,mimos};
 }
-export async function confirmarPedido(usuarioId,cardapioId,ip) {
+export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=null) {
   await ensureAlimentacaoSchema();
   return transaction(async run=>{
     const dia=date();
@@ -23,14 +23,15 @@ export async function confirmarPedido(usuarioId,cardapioId,ip) {
     const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
     let id;
     if(old){
+      if(administradorId)fail("Já existe um pedido para este colaborador hoje.",409);
       if(old.status!=="registrado")fail("Pedido já processado pelo restaurante.",409);
       if(String(old.cardapio_id)===String(menu.id))return {id:old.id,status:"registrado"};
       await run("UPDATE alimentacao_pedidos SET cardapio_id=?,preco=? WHERE id=?",[menu.id,menu.preco,old.id]);id=old.id;
     }else{
       const result=await run("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco) VALUES(?,?,?,?)",[usuarioId,menu.id,dia,menu.preco]);id=result.insertId;
     }
-    await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,"usuario:"+usuarioId,"registrado"]);
-    await auditar(usuarioId,"alimentacao_pedido",String(id),ip,run);
+    await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,"usuario:"+(administradorId||usuarioId),"registrado"]);
+    await auditar(administradorId||usuarioId,"alimentacao_pedido",String(id)+(administradorId?" colaborador:"+usuarioId:""),ip,run);
     return {id,status:"registrado"};
   });
 }

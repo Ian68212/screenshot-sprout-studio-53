@@ -60,4 +60,16 @@ const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(e=>
 router.use(exigir("painel"),requireModule("cadastro-fornecedores","admin"),(req,res,next)=>{res.set("Cache-Control","private, no-store");next();});
 router.get("/",wrap(async(req,res)=>res.json(await listarFornecedores(req.query.busca||"",req.query.pagina||1))));
 router.post("/",wrap(async(req,res)=>res.json(await salvarFornecedor(req.body,req.usuario,req.ip))));
+router.post("/:id/editar",wrap(async(req,res)=>{
+ const ref=req.params.id,b=req.body||{},c=await cols();if(!validId(ref))fail("Fornecedor inválido.");
+ const nome=typeof b.nome==="string"?b.nome.trim():"";if(!nome||nome.length>350)fail("Informe o nome.");
+ await transaction(async run=>{
+  const [r]=await run("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo='contatos' AND id=? FOR UPDATE",[ref]);const f=r&&read(r,c);
+  if(!f||!active(f.situacao)||!isSupplier(f.papel))fail("Fornecedor indisponível.",404);
+  if(String(b.versao)!==String(r.versao))fail("Cadastro alterado. Reabra a ficha.",409);
+  const cells=JSON.parse(r.dados);
+  for(const k of ["nome","fantasia","email","telefone","celular","endereco","cidade","uf"]){if(!Object.hasOwn(b,k))continue;const i=c.indexOf(fields[k]);if(i>=0){if(typeof b[k]!=="string"||b[k].length>350)fail("Dados inválidos.");cells[i]=b[k].trim();}}
+  await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(cells),ref]);await auditar(req.usuario.id,"cadastro_fornecedor_editar",ref,req.ip,run);
+ });res.json({ok:true});
+}));
 export default router;
