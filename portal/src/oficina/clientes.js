@@ -272,7 +272,18 @@ export async function gravarCliente(db, id, b, usuario, ip, excluir = false, fot
       !(antigo && c.documento === antigo.c.documento && c.pessoa === antigo.c.pessoa)
     )
       falhar(422, "Confira o CPF ou CNPJ e o tipo de pessoa.");
-    if (!cliente(c.papel)) cells[pos.papel] = "Cliente";
+    // Only explicit classification changes replace the Cliente/Fornecedor roles.
+    // Other roles, original contact ID, complementary data and files are preserved.
+    if (Object.hasOwn(b,"classificacao")) {
+      const options=["Cliente","Fornecedor","Cliente, Fornecedor"];
+      if(!antigo||!options.includes(b.classificacao))falhar(422,"Selecione uma classificação válida para o contato existente.");
+      const outros=papeis(antigo.c.papel).filter(p=>!["cliente","fornecedor"].includes(p.toLowerCase()));
+      cells[pos.papel]=[...papeis(b.classificacao),...outros].join(", ");
+      if(cells[pos.papel]!==antigo.c.papel)
+        await auditar(usuario.id,"cadastro_contato_reclassificar",JSON.stringify({id:antigo.id,anterior:antigo.c.papel,novo:cells[pos.papel]}),ip,db);
+    } else if (!cliente(c.papel)) {
+      cells[pos.papel] = [...papeis(c.papel),"Cliente"].join(", ");
+    }
     if (!antigo) cells[pos.situacao] = "Ativo";
     if (!id) {
       const op = chave(b.operacao);

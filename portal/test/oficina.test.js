@@ -960,6 +960,16 @@ test(
         assert.equal((await listarClientes(q, { busca: pessoa.nome })).registros.length, 0);
         assert.equal((await obter(q, alvo.id)).dados.cliente, pessoa.nome);
         await assert.rejects(obterCliente(q, nova.id, true), /indisponível/);
+        const paraFornecedor=await gravar(null,{...pessoa,documento:"11222333000181",pessoa:"Pessoa Jurídica",nome:"Contato para reclassificar",operacao:randomUUID()});
+        const inicial=await obterCliente(q,paraFornecedor.id);
+        await assert.rejects(gravar(paraFornecedor.id,{versao:inicial.versao,classificacao:"Outro"}),/classificação válida/);
+        await gravar(paraFornecedor.id,{versao:inicial.versao,classificacao:"Cliente, Fornecedor"});
+        const duplo=await obterCliente(q,paraFornecedor.id);assert.equal(duplo.papel,"Cliente, Fornecedor");
+        await gravar(paraFornecedor.id,{versao:duplo.versao,classificacao:"Fornecedor"});
+        const raw=(await q("SELECT dados FROM rp_erp_registro WHERE id=?",[paraFornecedor.id]))[0];
+        const vals=JSON.parse(raw.dados);assert.ok(vals.includes("Fornecedor"));assert.ok(!vals.includes("Cliente, Fornecedor"));assert.ok(vals.includes("Ativo"));
+        assert.equal((await listarClientes(q,{busca:"Contato para reclassificar"})).registros.length,0);
+
       },
     );
     await t.test("importar restaurantes cruza CNPJ, preserva a ficha e permite buscar pela sigla", async () => {
