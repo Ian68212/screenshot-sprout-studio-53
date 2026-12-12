@@ -174,6 +174,7 @@ function referenciaFolha(folha){
     let pagina = 1;
     let listaEmCurso = 0;
     let detalhesEmCurso = 0;
+    let refeicaoObserver;
     let selected = null;
     let pessoas;
     let filter = {};
@@ -267,6 +268,7 @@ function referenciaFolha(folha){
     }
 
     async function carregarLista() {
+      if (view === "refeicao") return;
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
       if (view === "seguranca") return window.fichasEpi.pessoal(area,{layoutMeuRh:true});
@@ -1094,7 +1096,53 @@ function referenciaFolha(folha){
       if(!painelRh) el("read").click();
       }catch(e){area.textContent=e.message;}
     }
+    function mostrarTopoRh() {
+      root.closest("#details")?.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      root.closest("main")?.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+
+    function abrirMinhaRefeicao() {
+      view = "refeicao";
+      listaEmCurso++;
+      detalhesEmCurso++;
+      selected = null;
+      refeicaoObserver?.disconnect();
+      root.classList.add("rh-meal-layout");
+
+      const voltar = document.createElement("button");
+      voltar.type = "button";
+      voltar.dataset.rhView = "minhas";
+      voltar.textContent = "‹ Voltar ao Meu RH";
+      const frame = document.createElement("iframe");
+      frame.className = "rh-meal-frame";
+      frame.title = "Minha Refeição";
+      frame.src = "/colaborador/alimentacao-minha.html?v=responsive-2";
+      frame.addEventListener("load", () => {
+        refeicaoObserver?.disconnect();
+        const app = frame.contentDocument?.querySelector(".app");
+        if (!frame.isConnected || !app) return;
+        const resize = () => {
+          if (!frame.isConnected) { refeicaoObserver?.disconnect(); return; }
+          // Measure the content, not the body's viewport-dependent min-height.
+          frame.style.height = Math.ceil(app.getBoundingClientRect().height) + "px";
+        };
+        const observer = new ResizeObserver(resize);
+        refeicaoObserver = observer;
+        observer.observe(app);
+        frame.contentWindow.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+        resize();
+      });
+      root.replaceChildren(voltar, frame);
+      mostrarTopoRh();
+      voltar.focus({ preventScroll: true });
+    }
+
     function trocarVisao(next, pendentes = false) {
+      const voltandoDaRefeicao = view === "refeicao";
+      refeicaoObserver?.disconnect();
+      refeicaoObserver = null;
+      root.classList.remove("rh-meal-layout");
       view = next;
       somentePendentes = pendentes;
       filter = {};
@@ -1104,6 +1152,10 @@ function referenciaFolha(folha){
       head();
       montarFiltros();
       carregarLista();
+      if (voltandoDaRefeicao) {
+        mostrarTopoRh();
+        root.querySelector('[data-rh-do="refeicao"]')?.focus({ preventScroll: true });
+      }
     }
 
     root.addEventListener("click", event => {
@@ -1128,11 +1180,13 @@ function referenciaFolha(folha){
           const destino = new URL("/colaborador/alimentacao-minha.html", location.origin);
           destino.searchParams.set("app", "1");
           destino.searchParams.set("retorno", location.pathname.startsWith("/colaborador/painel/") ? "admin" : "colaborador");
-          destino.searchParams.set("v", "mobile-1");
+          destino.searchParams.set("v", "responsive-2");
           location.assign(destino.href);
           return;
         }
-        const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
+        abrirMinhaRefeicao();
+        return;
+      }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();

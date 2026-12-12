@@ -10,6 +10,9 @@
 .rh-app *, .rh-dialog * { box-sizing: border-box; }
 .rh-app [hidden], .rh-count[hidden] { display: none !important; }
 .rh-app { display: grid; gap: 18px; padding: 6px 0 28px; font-size: 14px; }
+.rh-app.rh-meal-layout { min-width: 0; gap: 10px; }
+.rh-meal-layout > button { justify-self: start; }
+.rh-meal-frame { display: block; width: 100%; height: 0; border: 0; border-radius: 14px; background: #031326; }
 .rh-app h2, .rh-app h3, .rh-app h4, .rh-dialog h3 { margin: 0; color: inherit; }
 .rh-heading, .rh-detail header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rh-heading { flex-wrap: wrap; }

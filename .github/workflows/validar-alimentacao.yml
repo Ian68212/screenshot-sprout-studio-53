@@ -61,3 +61,12 @@ jobs:
       - run: python portal/test/alimentacao-dashboard.py
       - run: python portal/test/alimentacao-restaurante.py
       - run: python portal/test/alimentacao-minha.py
+        env:
+          ALIMENTACAO_SCREENSHOT_DIR: artifacts/alimentacao
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minha-refeicao-layout
+          path: artifacts/alimentacao
+          if-no-files-found: ignore
+          retention-days: 7
