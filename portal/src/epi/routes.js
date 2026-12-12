@@ -235,6 +235,7 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
       if(prova.selfie?.sha256&&(!imagem||hash(imagem)!==prova.selfie.sha256))throw new Error("Evidência fotográfica indisponível ou divergente");
       const bytes=await comprovantePDF(ficha,rid,prova,req.app.locals.portalPublicDir,imagem,{segundaVia:true});
       res.set("X-EPI-Layout","corporativo-v2");
+      if(req.query.visualizar==="1")return res.set("Content-Disposition",`inline; filename="Ficha-EPI-${rid}-atualizada.pdf"`).type("application/pdf").send(bytes);
       return res.attachment("Ficha-EPI-"+rid+"-atualizada.pdf").type("application/pdf").send(bytes);
     }catch(err){
       console.error("[EPI] segunda via",rid,err.name,err.code||"",err.message);
