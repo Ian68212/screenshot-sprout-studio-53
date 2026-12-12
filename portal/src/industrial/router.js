@@ -9,6 +9,8 @@ import { baseLocal } from "../erp-local.js";
 import { buscarMaterial } from "../oficina/materiais.js";
 import { preparar, carregar, salvar } from "./base.js";
 import { classificarMaterial, gerenciarCategoria } from "./categorias.js";
+import { iniciarEpi } from "../epi/schema.js";
+import { listarEpisIndustriais } from "./epis.js";
 import { disponivel, ok, prever } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
 import { comprar, titulos } from "./compras.js";
@@ -115,10 +117,18 @@ router.get(
 router.get(
   "/",
   wrap(async (req, res) => {
+    let epiDisponivel = true;
+    try { await iniciarEpi(); } catch (e) { epiDisponivel = false; console.warn("[industrial] Catálogo SST indisponível",e.code||e.name); }
     const s = await transaction(async (db) => {
       const s = await carregar(db, false),
         g = req.ind;
       const pool = disponivel(s);
+      s.epis = null;
+      if(epiDisponivel) {
+        try { s.epis = await listarEpisIndustriais(db,s,pool,g); }
+        catch(e) { console.warn("[industrial] Falha na leitura do catálogo SST",e.code||e.name); }
+      }
+      if(s.epis===null) s.epiErro="Não foi possível consultar o catálogo SST. Atualize para conferir os EPIs.";
       for (const m of Object.values(s.itens)) {
         m.livre = pool[m.id].livre;
         if (!g.prever && !g.material && !g.proposta && !g.os) {
