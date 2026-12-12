@@ -62,6 +62,23 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
     return {id,status};
   });
 }
+// Arquiva pedido e eventos antes de removê-los, atomicamente.
+export async function excluirPedido({id,usuarioId,motivo,ip}){
+  if(!usuarioId)fail("Acesso não autorizado.",403);
+  if(typeof motivo!=="string"||!motivo.trim()||motivo.length>500)fail("Informe o motivo da exclusão (até 500 caracteres).");
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const [pedido]=await run("SELECT * FROM alimentacao_pedidos WHERE id=? FOR UPDATE",[id]);
+    if(!pedido)fail("Pedido não encontrado.",404);
+    if(pedido.fechamento_id!==null)fail("Pedido vinculado a um fechamento financeiro. A exclusão está bloqueada para preservar os valores.",409);
+    const eventos=await run("SELECT * FROM alimentacao_eventos WHERE pedido_id=? ORDER BY id FOR UPDATE",[id]);
+    await run("INSERT INTO alimentacao_pedidos_excluidos(pedido_id,usuario_id,excluido_por,motivo,registro,eventos) VALUES(?,?,?,?,?,?)",[id,pedido.usuario_id,usuarioId,motivo.trim(),JSON.stringify(pedido),JSON.stringify(eventos)]);
+    await run("DELETE FROM alimentacao_eventos WHERE pedido_id=?",[id]);
+    await run("DELETE FROM alimentacao_pedidos WHERE id=?",[id]);
+    await auditar(usuarioId,"alimentacao_excluir_pedido",JSON.stringify({pedido_id:id,usuario_id:pedido.usuario_id,status:pedido.status,preco:pedido.preco,motivo:motivo.trim().slice(0,250)}),ip,run);
+    return {ok:true,id};
+  });
+}
 export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||fim>date())fail("Período inválido.");
   await ensureAlimentacaoSchema();
