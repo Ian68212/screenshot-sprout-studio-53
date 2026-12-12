@@ -12,6 +12,7 @@ import {pessoal as epiPessoal, gestao as epiGestao, estoque as epiEstoque} from 
 import sstRouter,{documentosPessoais} from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import alimentacaoRouter from "./alimentacao.js";
+import fornecedoresRouter from "./fornecedores.js";
 import alimentacaoFornecedorRouter from "./alimentacao-fornecedor.js";
 import prontuariosRouter from "./prontuarios.js";
 import { iniciarSincronizacao } from "./assistencia/digisac.js";
@@ -965,6 +966,7 @@ r.use("/api/central-pedidos/:ambiente", centralPedidosRouter);
 r.use("/api/monitoramento", monitoramentoRouter);
 r.use("/api/alimentacao-fornecedor", alimentacaoFornecedorRouter);
 r.use("/api/alimentacao", alimentacaoRouter);
+r.use("/api/fornecedores", fornecedoresRouter);
 r.use("/api/rh", rhRouter);
 r.use("/api/prontuarios", prontuariosRouter);
 r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {
