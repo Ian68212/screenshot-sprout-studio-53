@@ -51,6 +51,8 @@ def portal_navigation(browser,admin):
     url=f"http://127.0.0.1:{server.server_port}/colaborador/"+("painel/" if admin else "")+"oficial/"
     page.goto(url)
     page.evaluate("""async () => {
+      // acesso.js normally reveals the authenticated administrator shell.
+      document.body.style.visibility='visible';
       document.querySelector('#hero').hidden=true;
       document.querySelector('#home').hidden=true;
       document.querySelector('#details').hidden=false;
@@ -59,7 +61,6 @@ def portal_navigation(browser,admin):
     if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
         Path(folder).mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(Path(folder)/("rh-admin-before.png" if admin else "rh-before.png")),full_page=True)
-    print("RH shell:",page.locator("#items").inner_text(),"errors:",errors,flush=True)
     page.get_by_role("button",name="Minha Refeição",exact=False).click()
     frame=page.frame_locator(".rh-meal-frame")
     expect(frame.locator(".meal")).to_have_count(2)
@@ -99,6 +100,11 @@ def portal_navigation(browser,admin):
             fitted()
         page.set_viewport_size({"width":1366,"height":768})
         fitted()
+        page.evaluate("""() => {
+          document.querySelector('#details').scrollTop=0;
+          document.querySelector('main').scrollTop=0;
+          window.scrollTo(0,0);
+        }""")
         if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
             Path(folder).mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(Path(folder)/"minha-refeicao-desktop.png"),full_page=True)
