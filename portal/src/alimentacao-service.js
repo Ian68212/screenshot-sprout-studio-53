@@ -8,7 +8,7 @@ export async function cardapioHoje(usuarioId) {
   await ensureAlimentacaoSchema();
   const dia=date();
   const [cardapio,pedido,mimos]=await Promise.all([
-    q("SELECT c.id,c.preco,c.limite,r.nome,r.descricao,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1",[dia]),
+    q("SELECT c.id,c.preco,c.limite,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1",[dia]),
     q("SELECT id,cardapio_id,status FROM alimentacao_pedidos WHERE usuario_id=? AND dia=?",[usuarioId,dia]),
     q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
   ]);

@@ -1,5 +1,8 @@
 import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
+import multer from "multer";
+import sharp from "sharp";
+import {painelFornecedor} from "./alimentacao-fornecedor.js";
 import { requireModule } from "./module-access.js";
 import { exigir } from "./auth.js";
 import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
@@ -13,6 +16,19 @@ const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catc
   if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Registro já existente."});
   next(e);
 });
+const uploadFoto=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:6,fieldSize:16000}}).single("foto");
+function receberFoto(req,res,next){uploadFoto(req,res,e=>e?res.status(400).json({erro:"Envie uma foto de até 5 MB."}):next());}
+async function normalizarFoto(file){
+ if(!file)return null;
+ try{
+  const image=sharp(file.buffer,{limitInputPixels:20000000,failOn:"error"});
+  const meta=await image.metadata();
+  if(!["jpeg","png","webp"].includes(meta.format))throw Error("Formato");
+  return await image.rotate().resize({width:1000,height:750,fit:"inside",withoutEnlargement:true}).flatten({background:"#ffffff"}).jpeg({quality:82}).toBuffer();
+ }catch{throw Object.assign(Error("Foto inválida. Utilize JPG, PNG ou WebP."),{status:400});}
+}
+async function guardarFoto(run,ref,imagem){if(imagem)await run("INSERT INTO alimentacao_refeicao_fotos(refeicao_id,imagem) VALUES(?,?) ON DUPLICATE KEY UPDATE imagem=VALUES(imagem)",[ref,imagem]);}
+function enviarFoto(res,rows){if(!rows.length)return res.sendStatus(404);res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).type("image/jpeg").send(rows[0].imagem);}
 const invalid=()=>{throw Object.assign(new Error("Dados inválidos."),{status:400});};
 const id=v=>{if(!/^[1-9][0-9]{0,18}$/.test(String(v)))invalid();return String(v);};
 const str=(v,max=180)=>{if(typeof v!=="string"||!v.trim()||v.length>max)invalid();return v.trim();};
@@ -25,12 +41,16 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
 router.get("/minha",wrap(async(req,res)=>res.json(await cardapioHoje(req.usuario.id))));
 router.post("/minha/pedido",wrap(async(req,res)=>res.json(await confirmarPedido(req.usuario.id,id(req.body?.cardapioId),req.ip))));
 router.post("/minha/mimos/:id",wrap(async(req,res)=>res.json(await responderMimo(req.usuario.id,id(req.params.id),req.body?.aceitou))));
+router.get("/minha/foto/:id",wrap(async(req,res)=>{
+ const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+ enviarFoto(res,await q("SELECT f.imagem FROM alimentacao_refeicao_fotos f JOIN alimentacao_refeicoes r ON r.id=f.refeicao_id JOIN alimentacao_restaurantes t ON t.id=r.restaurante_id WHERE f.refeicao_id=? AND r.ativo=1 AND t.ativo=1 AND EXISTS(SELECT 1 FROM alimentacao_cardapios c WHERE c.refeicao_id=r.id AND c.dia=? AND c.publicado=1)",[id(req.params.id),dia]));
+}));
 router.use("/gestao",requireModule("gestao-alimentacao","admin"));
 router.get("/gestao",wrap(async(req,res)=>{
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
-    q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
-    q("SELECT * FROM alimentacao_refeicoes ORDER BY nome"),
+    q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
+    q("SELECT r.*,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto FROM alimentacao_refeicoes r ORDER BY nome"),
     q("SELECT * FROM alimentacao_cardapios WHERE dia=?",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
@@ -60,10 +80,26 @@ router.post("/gestao/restaurantes",wrap(async(req,res)=>{
  if(!result)return res.sendStatus(404);
  res.status(result.existente?200:201).json(result);
 }));
-router.post("/gestao/refeicoes",wrap(async(req,res)=>{
-  const b=req.body||{};
-  const r=await q("INSERT INTO alimentacao_refeicoes(restaurante_id,nome,descricao,preco) VALUES(?,?,?,?)",[id(b.restauranteId),str(b.nome),b.descricao?str(b.descricao,4000):null,money(b.preco)]);
-  res.status(201).json({id:r.insertId});
+router.post("/gestao/refeicoes",receberFoto,wrap(async(req,res)=>{
+ const b=req.body||{},foto=await normalizarFoto(req.file);
+ const r=await transaction(async run=>{
+  const result=await run("INSERT INTO alimentacao_refeicoes(restaurante_id,nome,descricao,preco) VALUES(?,?,?,?)",[id(b.restauranteId),str(b.nome),b.descricao?str(b.descricao,4000):null,money(b.preco)]);
+  await guardarFoto(run,result.insertId,foto);return result;
+ });
+ res.status(201).json({id:r.insertId});
+}));
+router.get("/gestao/refeicoes/:id/foto",wrap(async(req,res)=>enviarFoto(res,await q("SELECT imagem FROM alimentacao_refeicao_fotos WHERE refeicao_id=?",[id(req.params.id)]))));
+router.post("/gestao/refeicoes/:id/foto",receberFoto,wrap(async(req,res)=>{
+ const ref=id(req.params.id),foto=await normalizarFoto(req.file);if(!foto)invalid();
+ await transaction(async run=>{
+  const [r]=await run("SELECT id FROM alimentacao_refeicoes WHERE id=? FOR UPDATE",[ref]);if(!r)throw Object.assign(Error("Refeição não encontrada."),{status:404});
+  await guardarFoto(run,ref,foto);await auditar(req.usuario.id,"alimentacao_foto_refeicao",ref,req.ip,run);
+ });res.json({ok:true});
+}));
+router.get("/gestao/restaurantes/:id/previa",wrap(async(req,res)=>{
+ const [r]=await q("SELECT r.id,r.nome,r.ativo,COALESCE(v.pedidos,1) pode_pedidos,COALESCE(v.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_visibilidade_fornecedor v ON v.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id WHERE r.id=?",[id(req.params.id)]);
+ if(!r)return res.sendStatus(404);
+ res.json({...await painelFornecedor(r),acessoAtivo:Boolean(r.acesso_ativo),expiraEm:r.expira_em});
 }));
 router.post("/gestao/cardapios",wrap(async(req,res)=>{
   const b=req.body||{},dia=day(b.dia);

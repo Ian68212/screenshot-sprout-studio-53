@@ -30,6 +30,11 @@ export function ensureAlimentacaoSchema() {
         ativo BOOLEAN NOT NULL DEFAULT TRUE,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+       `CREATE TABLE IF NOT EXISTS alimentacao_refeicao_fotos (
+        refeicao_id BIGINT PRIMARY KEY, imagem MEDIUMBLOB NOT NULL,
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_cardapios (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, refeicao_id BIGINT NOT NULL,
         dia DATE NOT NULL, limite DATETIME NOT NULL, publicado BOOLEAN DEFAULT FALSE,
