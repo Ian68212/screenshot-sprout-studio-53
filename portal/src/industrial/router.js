@@ -15,6 +15,7 @@ import { disponivel, ok, prever } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
 import { comprar, titulos } from "./compras.js";
 import { createHash } from "node:crypto";
+import { prepararCadastroEstoque, detalheCadastro, salvarCadastroEstoque } from "./estoque-cadastro.js";
 const router = Router(),
   wrap = (f) => (req, res, next) => Promise.resolve(f(req, res, next)).catch(next);
 async function direitos(u) {
@@ -34,6 +35,8 @@ async function direitos(u) {
   return {
     admin: a,
     material: e,
+    estoqueCadastro:e,
+    estoqueMovimento:e,
     classificar: e,
     categoriaMaterial: a,
     produto: e,
@@ -80,7 +83,7 @@ router.get("/estoque-resumo", wrap(async (req,res) => {
     const itens=Object.values(s.itens).map(m=>({id:m.id,codigo:m.codigo,nome:m.nome,deposito:m.deposito,unidade:m.unidade,fisico:m.fisico,livre:pool[m.id].livre,minimo:m.minimo,categoria:m.categoria,subcategoria:m.subcategoria,custo:custo?m.custo:null}));
     let epis=null;
     if(epiDisponivel)try{epis=await listarEpisIndustriais(db,s,pool,{material:custo});}catch(e){console.warn("[estoque] Falha na leitura dos EPIs",e.code||e.name);}
-    return {itens,epis,categorias:s.categorias};
+    return {itens,epis,categorias:s.categorias,versao:Number(s.versao),movimentar:!!custo};
   });
   res.json(data);
 }));
@@ -93,11 +96,28 @@ router.use(
         .status(410)
         .json({ erro: "Abra a Ordem de Produção atualizada para usar o cadastro oficial." });
     await preparar();
+    if(req.path.startsWith("/estoque-ficha"))await prepararCadastroEstoque();
     await transaction((db) => revisarReservas(db, req.usuario));
     ok(await baseLocal(), "Base local indisponível.");
     next();
   }),
 );
+router.get("/estoque-ficha/:id",wrap(async(req,res)=>{
+ if(!req.ind.estoqueCadastro)falhar(403,"Sem permissão para editar estoque.");
+ const id=natural(req.params.id);
+ const data=await transaction(async db=>{
+  const s=await carregar(db,false),d=await detalheCadastro(db,s,id);
+  d.series=Object.values(s.series).filter(x=>x.item===id&&!x.saiu&&!x.reservada).map(x=>({id:x.id,serie:x.serie}));
+  d.temSeries=Object.values(s.series).some(x=>x.item===id&&!x.saiu);
+  return d;
+ });res.json(data);
+}));
+router.get("/estoque-historico",wrap(async(req,res)=>{
+ if(!req.ind.estoqueMovimento)falhar(403,"Sem permissão para consultar movimentos.");
+ const id=req.query.id?natural(req.query.id):null;
+ const rows=await q("SELECT id,nome,acao,criado,dados FROM ind_evento WHERE acao IN ('estoqueMovimento','entrada')"+(id?" AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.id'))=?":"")+" ORDER BY id DESC LIMIT 100",id?[String(id)]:[]);
+ res.json(rows.map(x=>{const d=JSON.parse(x.dados);return {id:x.id,nome:x.nome,acao:x.acao,criado:x.criado,item:d.id,tipo:d.tipo||"Entrada",delta:d.delta??null,quantidade:d.quantidade??null,referencia:d.referencia||d.documento||"",saldoApos:d.saldoApos??null};}));
+}));
 router.get(
   "/buscar",
   wrap(async (req, res) => {
@@ -114,7 +134,7 @@ router.get(
       !f ||
       !(
         g.admin ||
-        (f.tipo === "proposta"
+        (f.tipo === "produto_imagem" ? g.estoqueCadastro : f.tipo === "proposta"
           ? g.proposta
           : ["baixa", "documento"].some((k) => f.tipo.startsWith(k + "_"))
             ? f.tipo.endsWith("receber")
@@ -249,11 +269,15 @@ export async function executar(db, u, g, b, file) {
       ])
     ).insertId;
   };
-  if (b.acao === "categoriaMaterial") gerenciarCategoria(s, b);
+  if(b.acao==="estoqueCadastro"){
+    if(b.foto===true){ok(arquivos.length===1,"Selecione uma imagem.");const mime=(await fileTypeFromBuffer(arquivos[0].buffer))?.mime;ok(["image/jpeg","image/webp","image/png"].includes(mime),"Use JPG, PNG ou WebP.");}else ok(!arquivos.length,"Anexo inesperado.");
+    await salvarCadastroEstoque(db,s,b,anexo);
+  }
+  else if (b.acao === "categoriaMaterial") gerenciarCategoria(s, b);
   else if (b.acao === "classificar") classificarMaterial(s, ok(s.itens[Number(b.id)], "Material não localizado."), b);
   else if (!(await operar(db, s, u, b, anexo))) await comprar(db, s, u, b, anexo);
   await salvar(db, s, u, b);
-  return { ok: true, ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
+  return { ok: true, ...(b.acao === "estoqueCadastro" ? { id:b.id } : {}), ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
 }
 router.post(
   "/",
@@ -268,6 +292,8 @@ router.post(
       }
     }
     ok(b && typeof b.acao === "string");
+    if(b.acao==="estoqueCadastro"){if(!req.ind.estoqueCadastro)falhar(403,"Sem permissão.");await prepararCadastroEstoque();}
+    if(b.acao==="estoqueMovimento"){if(!req.ind.estoqueMovimento)falhar(403,"Sem permissão.");await iniciarEpi();}
     res.json(await transaction((db) => executar(db, req.usuario, req.ind, b, req.files)));
   }),
 );
