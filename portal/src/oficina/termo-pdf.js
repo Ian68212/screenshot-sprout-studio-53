@@ -41,7 +41,7 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
   }
   try{const file=publicDir?join(publicDir,"assistencia","previa","logo.png"):new URL("../../public/assistencia/previa/logo.png",import.meta.url);logo=await pdf.embedPng(await sharp(await readFile(file)).resize({width:480,withoutEnlargement:true}).png().toBuffer());}catch(err){console.warn("Marca do termo indisponível:",err.code||err.name);}
   try{const file=publicDir?join(publicDir,"assets","retirada-solda.jpg"):new URL("../../public/assets/retirada-solda.jpg",import.meta.url);industrial=await pdf.embedJpg(await sharp(await readFile(file)).resize(440,220,{fit:"cover",position:"attention"}).jpeg({quality:88}).toBuffer());}catch(err){console.warn("Imagem industrial indisponível:",err.code||err.name);}
-  if(foto?.length)photo=await pdf.embedJpg(foto);
+  if(foto?.length&&!assinaturaOriginal)photo=await pdf.embedJpg(Uint8Array.from(foto));
   function folha(){
     page=pdf.addPage([W,H]);rect(0,H-112,W,112,navy);
     if(industrial){page.drawImage(industrial,{x:W-190,y:H-112,width:190,height:112});page.drawRectangle({x:W-190,y:H-112,width:190,height:112,color:navy,opacity:.37});}
@@ -78,7 +78,7 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     page.drawCircle({x:M+32,y:y-52,size:19,color:rgb(.88,.93,.98)});
     glyph("person",M+20,y-64,24,navy);
     n.forEach((v,i)=>text(v,M+64,y-51-i*20,17,bold));
-    if(cpfOriginal){const d=cpfOriginal.scale(.86);page.drawImage(cpfOriginal,{x:M+64,y:y-73-(n.length-1)*20,...d});}
+    if(cpfOriginal){const d=cpfOriginal.scale(.86);page.drawPage(cpfOriginal,{x:M+64,y:y-73-(n.length-1)*20,...d});}
     else text("CPF: "+documento,M+64,y-67-(n.length-1)*20,11,regular,gray);
     y-=h+18;
   }
@@ -108,7 +108,7 @@ export async function gerarTermo(nome, cpf, itens, assinatura, protocolo, operad
     glyph("pen",bx+10,by+bh-21,15,navy);
     text("ASSINATURA DO MOTORISTA OU RESPONSÁVEL",bx+33,by+bh-17,10,bold);
     const scale=Math.min((bw-(photo?109:28))/640,64/180),sx=bx+16,sy=by+71;
-    if(assinaturaOriginal){const d=assinaturaOriginal.scale(Math.min((bw-24)/assinaturaOriginal.width,67/assinaturaOriginal.height));page.drawImage(assinaturaOriginal,{x:bx+12,y:by+6,...d});}
+    if(assinaturaOriginal){const d=assinaturaOriginal.scale(Math.min((bw-24)/assinaturaOriginal.width,67/assinaturaOriginal.height));page.drawPage(assinaturaOriginal,{x:bx+12,y:by+6,...d});}
     for(const l of assinatura||[])for(let i=1;i<l.length;i++){
       const p=l[i-1],q=l[i];stroke(sx+p[0]*scale,sy-p[1]*scale,sx+q[0]*scale,sy-q[1]*scale,navy,1.3);
     }

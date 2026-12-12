@@ -97,10 +97,15 @@ export function rotasEntrega(r, exigir, wrap, publicDir) {
     res.set("Cache-Control","private, no-store");
     const enviar=bytes=>res.type("application/pdf").set("Content-Disposition",(req.query.baixar==="1"?"attachment":"inline")+'; filename="Retirada-'+reg.protocolo+'.pdf"').send(bytes);
     if(req.query.original==="1")return enviar(reg.assinado);
-    const antiga=paginaTermoAntigo(pdf);
-    if(antiga){
-      const bytes=await gerarTermo(reg.coletor,"",JSON.parse(reg.itens),[],reg.protocolo,reg.nome,reg.foto,false,publicDir,{pagina:antiga,original:reg.assinado,data:reg.criado_em});
-      return enviar(bytes);
+    try {
+      const antiga=paginaTermoAntigo(pdf);
+      if(antiga){
+        const bytes=await gerarTermo(reg.coletor,"",JSON.parse(reg.itens),[],reg.protocolo,reg.nome,reg.foto,false,publicDir,{pagina:antiga,original:reg.assinado,data:reg.criado_em});
+        return enviar(bytes);
+      }
+    } catch (erro) {
+      console.error("Falha na segunda via de retirada:",erro.name,erro.message);
+      return enviar(reg.assinado);
     }
     if (pdf.getTitle() === "Termo de retirada de equipamentos") {
       return res.type("application/pdf").set("Content-Disposition", (req.query.baixar === "1" ? "attachment" : "inline")+'; filename="Retirada-'+reg.protocolo+'.pdf"').send(reg.assinado);
