@@ -160,14 +160,16 @@ svg{width:1em;height:1em;flex:none;vertical-align:middle;fill:none;stroke:curren
   .history-table th{font-size:11px;padding:8px 6px}
   .history-table td{padding:9px 6px;font-size:12px}
   .history-table th:first-child{width:23%}
-  .history-table th:last-child{width:26%}
+  .history-table th:last-child{width:30%}
   .row-date,.row-meal{gap:5px}
   .row-date svg{display:none}
   .row-meal img{width:33px;height:25px}
   .status{font-size:11px;padding:4px 6px;gap:3px}
-  .status svg{font-size:15px;padding:2px}
+  .status svg{display:none}
+  .status span{overflow-wrap:normal}
   .note{font-size:10px;text-align:center}
   .gift{padding:10px 0}
+  .gift-copy{flex-basis:100%;min-width:0}
   .gift .btn{flex:1}
   .meal-photo-placeholder{font-size:42px}
   .meal-info .illustrative,.meal-info .deadline{font-size:11px}
