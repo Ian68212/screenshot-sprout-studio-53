@@ -29,7 +29,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await q("CREATE TABLE IF NOT EXISTS usuarios (id BIGINT PRIMARY KEY,nome VARCHAR(180) NOT NULL, ativo BOOLEAN DEFAULT TRUE)");
  await q("INSERT INTO usuarios(id,nome) VALUES(2,'Colaborador teste')");
  const app=express();
- app.use(express.json(),(req,res,next)=>{req.usuario={id:1,ativo:true,perfil:"admin"};next();});
+ app.use(express.json(),(req,res,next)=>{req.usuario={id:req.get("X-Test-Employee")==="2"?2:1,ativo:true,perfil:req.get("X-Test-Employee")==="2"?"colaborador":"admin"};next();});
  app.use("/api/alimentacao",alimentacaoRouter);
  app.use("/api/alimentacao-fornecedor",fornecedorRouter);
  app.use((err,req,res,next)=>res.status(500).json({erro:err.message}));
@@ -72,6 +72,16 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await post("/gestao/pedidos",{usuarioId:2,cardapioId:chosen.id})).status,409);
   assert.equal((await post("/gestao/cardapios/"+chosen.id+"/remover",{})).status,409);
   const metrics=await (await fetch(url+"/gestao/indicadores?dia="+diaFoto)).json();assert.equal(Number(metrics.status.find(x=>x.status==="registrado").hoje),1);assert.equal(Number(metrics.custos[0].total),20);
+  const mine=await fetch(url+"/minha/historico?periodo=7");assert.equal(mine.status,200);assert.equal((await mine.json()).registros.length,0);
+  const ownHeaders={"X-Test-Employee":"2","Content-Type":"application/json"};
+  const ownHistory=await fetch(url+"/minha/historico?periodo=all",{headers:ownHeaders});assert.equal(ownHistory.status,200);const hist=(await ownHistory.json()).registros;assert.equal(hist.length,1);assert.equal(String(hist[0].id),String(pid));
+  assert.equal((await fetch(url+"/minha/historico/foto/"+pid)).status,404);
+  assert.equal((await fetch(url+"/minha/historico/foto/"+pid,{headers:ownHeaders})).status,200);
+  assert.equal((await fetch(url+"/minha/historico?periodo=bad")).status,400);
+  const otherOption=(await q("INSERT INTO alimentacao_refeicoes(restaurante_id,nome,preco) VALUES(?,'Outra opção',30)",[restaurante])).insertId;
+  const otherMenu=(await q("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) VALUES(?,?,?,1,30)",[otherOption,diaFoto,diaFoto+" 23:59:59"])).insertId;
+  const attempt=await fetch(url+"/minha/pedido",{method:"POST",headers:ownHeaders,body:JSON.stringify({cardapioId:otherMenu})});assert.equal(attempt.status,409);
+  const current=await (await fetch(url+"/minha",{headers:ownHeaders})).json();assert.equal(String(current.pedido.cardapio_id),String(chosen.id));
   const external=url+"-fornecedor";
   const auth=await fetch(external+"/credencial/"+restaurante,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});assert.equal(auth.status,200);const {token}=await auth.json();
   const getCred=()=>fetch(external+"/credencial/"+restaurante);

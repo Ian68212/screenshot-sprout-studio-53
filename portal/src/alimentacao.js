@@ -39,6 +39,18 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
   await ensureAlimentacaoSchema();next();
 }));
 router.get("/minha",wrap(async(req,res)=>res.json(await cardapioHoje(req.usuario.id))));
+router.get("/minha/historico",wrap(async(req,res)=>{
+ const periodo=String(req.query.periodo||"7"),pagina=Number(req.query.pagina||1);
+ if(!["7","15","30","all"].includes(periodo)||!Number.isSafeInteger(pagina)||pagina<1||pagina>10000)invalid();
+ const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+ const args=[req.usuario.id,dia];let where="p.usuario_id=? AND p.dia<=?";
+ if(periodo!=="all"){where+=" AND p.dia>=DATE_SUB(?,INTERVAL ? DAY)";args.push(dia,Number(periodo)-1);}
+ const rows=await q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,p.status,p.cardapio_id,r.nome,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE "+where+" ORDER BY p.dia DESC,p.id DESC LIMIT 101 OFFSET "+((pagina-1)*100),args);
+ res.json({registros:rows.slice(0,100),mais:rows.length>100});
+}));
+router.get("/minha/historico/foto/:id",wrap(async(req,res)=>{
+ enviarFoto(res,await q("SELECT f.imagem FROM alimentacao_refeicao_fotos f JOIN alimentacao_cardapios c ON c.refeicao_id=f.refeicao_id JOIN alimentacao_pedidos p ON p.cardapio_id=c.id WHERE p.id=? AND p.usuario_id=?",[id(req.params.id),req.usuario.id]));
+}));
 router.post("/minha/pedido",wrap(async(req,res)=>res.json(await confirmarPedido(req.usuario.id,id(req.body?.cardapioId),req.ip))));
 router.post("/minha/mimos/:id",wrap(async(req,res)=>res.json(await responderMimo(req.usuario.id,id(req.params.id),req.body?.aceitou))));
 router.get("/minha/foto/:id",wrap(async(req,res)=>{
