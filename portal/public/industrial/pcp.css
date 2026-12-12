@@ -265,3 +265,55 @@ progress {
     white-space: nowrap;
   }
 }
+.abrir {
+  margin-bottom: 14px;
+  border-color: #99c4ed;
+}
+.aviso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #fff2d6;
+  border: 1px solid #e7bd70;
+  color: #69400a;
+  padding: 8px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+.aviso a {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+}
+.evap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 22px 26px;
+  background: #0c365c;
+  color: white;
+  border-radius: 14px;
+}
+.evap small {
+  color: #9ad8ff;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.evap h2 {
+  font-size: 24px;
+  color: white;
+  margin: 4px 0;
+}
+.evap p {
+  margin: 4px 0 14px;
+}
+.evap > div + div {
+  border-left: 2px solid #49b7ec;
+  padding-left: 22px;
+}
+.passo {
+  margin: 12px 0 22px;
+}

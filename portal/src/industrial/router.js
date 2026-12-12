@@ -1,3 +1,4 @@
+import { iniciar, painel, simular } from "./evaporador.js";
 import { Router } from "express";
 import multer from "multer";
 import { fileTypeFromBuffer } from "file-type";
@@ -60,6 +61,7 @@ router.use(
   wrap(async (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     req.ind = await direitos(req.usuario);
+    if (req.path === "/piloto" || req.path.startsWith("/piloto/")) return next();
     await preparar();
     await transaction((db) => revisarReservas(db, req.usuario));
     ok(await baseLocal(), "Base local indisponível.");
@@ -159,6 +161,114 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { files: 1, fileSize: 5 * 1024 * 1024, fields: 1, fieldSize: 102400 },
 }).single("arquivo");
+let preparandoPiloto;
+async function tabelasPiloto() {
+  return (preparandoPiloto ??= (async () => {
+    await q(
+      "CREATE TABLE IF NOT EXISTS ind_treino (usuario BIGINT PRIMARY KEY, dados LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    );
+    await q(
+      "CREATE TABLE IF NOT EXISTS ind_treino_anexo (id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario BIGINT NOT NULL, mime VARCHAR(50), corpo MEDIUMBLOB, INDEX(usuario)) ENGINE=InnoDB",
+    );
+  })().catch((e) => {
+    preparandoPiloto = null;
+    throw e;
+  }));
+}
+router.use(
+  "/piloto",
+  wrap(async (req, res, next) => {
+    if (!req.ind.prever) falhar(403, "Acesso reservado ao PCP.");
+    await tabelasPiloto();
+    next();
+  }),
+);
+router.get(
+  "/piloto",
+  wrap(async (req, res) => {
+    const [r] = await q("SELECT dados FROM ind_treino WHERE usuario=?", [req.usuario.id]);
+    const s = painel(r ? JSON.parse(r.dados) : iniciar());
+    s.g = Object.fromEntries(Object.keys(req.ind).map((k) => [k, !["material", "os"].includes(k)]));
+    res.json(s);
+  }),
+);
+router.get(
+  "/piloto/arquivos/:id",
+  wrap(async (req, res) => {
+    const [r] = await q("SELECT mime,corpo FROM ind_treino_anexo WHERE usuario=? AND id=?", [
+      req.usuario.id,
+      natural(req.params.id),
+    ]);
+    if (!r) return res.sendStatus(404);
+    res
+      .set({
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+      })
+      .attachment("piloto-" + req.params.id + "." + r.mime.split("/")[1].replace("plain", "txt"))
+      .type(r.mime)
+      .send(r.corpo);
+  }),
+);
+router.post(
+  "/piloto",
+  upload,
+  wrap(async (req, res) => {
+    const u = req.usuario;
+    let b = req.body;
+    if (req.is("multipart/form-data")) {
+      try {
+        b = JSON.parse(b.dados);
+      } catch {
+        falhar(422, "Dados inválidos.");
+      }
+    }
+    ok(b && typeof b.acao === "string");
+    const r = await transaction(async (db) => {
+      await db("INSERT IGNORE INTO ind_treino(usuario,dados) VALUES(?,?)", [
+        u.id,
+        JSON.stringify(iniciar()),
+      ]);
+      const [row] = await db("SELECT dados FROM ind_treino WHERE usuario=? FOR UPDATE", [u.id]);
+      let s = JSON.parse(row.dados);
+      const anexo = async (tipo, id, exemplo) => {
+        if (!exemplo && !req.file && (tipo.startsWith("documento_") || tipo === "comprovante"))
+          exemplo =
+            "TREINAMENTO • SEM VALOR FISCAL OU COMERCIAL\n" +
+            tipo +
+            " • " +
+            id +
+            " • " +
+            (b.numero || "Retirada de treinamento");
+        if (!exemplo && !req.file) return null;
+        const mime = exemplo ? "text/plain" : (await fileTypeFromBuffer(req.file.buffer))?.mime;
+        ok(
+          exemplo || ["image/jpeg", "image/webp", "image/png", "application/pdf"].includes(mime),
+          "Use uma imagem ou PDF.",
+        );
+        return (
+          await db("INSERT INTO ind_treino_anexo(usuario,mime,corpo) VALUES(?,?,?)", [
+            u.id,
+            mime,
+            exemplo ? Buffer.from(exemplo) : req.file.buffer,
+          ])
+        ).insertId;
+      };
+      let result = { ok: true };
+      if (b.acao === "reiniciar") {
+        chave(b.chave);
+        ok(s.versao === b.versao, "Atualize o piloto.");
+        s = { ...iniciar(), versao: s.versao + 1 };
+        await db("DELETE FROM ind_treino_anexo WHERE usuario=?", [u.id]);
+      } else result = await simular(s, u, b, anexo);
+      if (b.acao !== "prever")
+        await db("UPDATE ind_treino SET dados=? WHERE usuario=?", [JSON.stringify(s), u.id]);
+      return result;
+    });
+    res.json(r);
+  }),
+);
+
 export async function executar(db, u, g, b, file) {
   chave(b.chave);
   const s = await carregar(db);

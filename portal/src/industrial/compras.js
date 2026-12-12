@@ -24,7 +24,7 @@ export async function titulos(db, s, lock = false) {
     t.versao = r.versao;
   }
 }
-export async function comprar(db, s, u, b, anexo) {
+export async function comprar(db, s, u, b, anexo, piloto = false) {
   const id = natural(b.id),
     c = s.compras[id],
     m = s.itens[c?.item],
@@ -198,12 +198,13 @@ export async function comprar(db, s, u, b, anexo) {
           .map((x) => ({ data: x.trim() })),
       );
       const arquivo = ok(await anexo("documento_" + tipo, id), "Anexe o documento conferido.");
-      await db("INSERT INTO ind_documento(tipo,pessoa,numero,origem) VALUES(?,?,?,?)", [
-        tipo,
-        pessoa,
-        numeroDoc,
-        id,
-      ]);
+      if (!piloto)
+        await db("INSERT INTO ind_documento(tipo,pessoa,numero,origem) VALUES(?,?,?,?)", [
+          tipo,
+          pessoa,
+          numeroDoc,
+          id,
+        ]);
       referencia.documento = { ...log, numero: numeroDoc, pessoa, forma, arquivo, total, data };
       for (const [i, parte] of lista.entries()) {
         const numeroParcela = numeroDoc + "/" + (i + 1);
@@ -218,8 +219,9 @@ export async function comprar(db, s, u, b, anexo) {
           Histórico: (pagar ? "PC " + c.pedido : "OP " + id) + " · " + numeroDoc,
           "Forma pagamento": forma,
         };
-        const registro = await inserir(db, tipo, dados);
+        const registro = piloto ? ++s.seq : await inserir(db, tipo, dados);
         s.titulos[registro] = {
+          ...(piloto ? { pago: 0, versao: 1, situacao: "Aberto" } : {}),
           id: registro,
           registro,
           tipo,
