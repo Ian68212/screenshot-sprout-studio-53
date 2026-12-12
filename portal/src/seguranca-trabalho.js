@@ -58,16 +58,23 @@ router.get("/modelos/excluidos",wrap(async(req,res)=>{
 }));
 router.post("/modelos/:modelo/atualizar",requireAction("seguranca","editar"),wrap(async(req,res)=>{
   if(!req.gestorDocumentosSst)return res.sendStatus(403);
-  const chave=req.params.modelo,{titulo,corpo,anterior}=req.body||{};
+  const chave=req.params.modelo,{titulo,corpo,anterior,tituloAnterior}=req.body||{};
   const m=typeof corpo==="string"&&corpo.length<=50000&&modelo(corpo);
-  if(!/^[1-9][0-9]{0,18}$/.test(chave)||typeof titulo!=="string"||!titulo.trim()||titulo.length>200||!m||!validarModelo(m)||typeof anterior!=="string")return res.status(400).json({erro:"Modelo inválido."});
+  if((chave!=="epi"&&!/^[1-9][0-9]{0,18}$/.test(chave))||typeof titulo!=="string"||!titulo.trim()||titulo.length>200||!m||!validarModelo(m)||typeof anterior!=="string")return res.status(400).json({erro:"Modelo inválido."});
   const novo=JSON.stringify({...m,layout:"sst-institucional-v1"});
   if(Buffer.byteLength(novo)>65000)return res.status(400).json({erro:"Modelo muito grande."});
   const resultado=await transaction(async run=>{
+    if(chave==="epi"){
+      const claim=await run("INSERT IGNORE INTO sst_modelos_excluidos(modelo,excluido_por) VALUES('epi',?)",[req.usuario.id]);
+      if(!claim.affectedRows)return null;
+      const n=await run("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,"Documentos para colaboradores",novo,req.usuario.id]);
+      await auditar(req.usuario.id,"sst_atualizar_modelo","epi -> "+n.insertId,req.ip,run);
+      return {id:n.insertId,corpo:novo};
+    }
     const [d]=await run("SELECT * FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[chave]);
     if(!d||!modelo(d.corpo))return null;
     const [oculto]=await run("SELECT modelo FROM sst_modelos_excluidos WHERE modelo=?",[chave]);
-    if(oculto||d.corpo!==anterior)return null;
+    if(oculto||d.corpo!==anterior||(typeof tituloAnterior==="string"&&d.titulo!==tituloAnterior))return null;
     if(d.titulo===titulo&&d.corpo===novo)return {id:d.id,corpo:d.corpo};
     const [a]=await run("SELECT documento_id FROM sst_assinaturas WHERE documento_id=? LIMIT 1",[chave]);
     const [instrutor]=await run("SELECT documento_id FROM sst_instrutores_modelo WHERE documento_id=?",[chave]);
