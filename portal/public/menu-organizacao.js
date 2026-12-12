@@ -127,7 +127,12 @@ function renderCategories(){
   const allowed=eligible(e);
   e.classList.toggle("rp-category-item",!isTop&&!isQuick);
   e.classList.toggle("rp-menu-top",isTop);
-  e.classList.toggle("rp-menu-communication",isQuick);
+  e.classList.toggle("rp-menu-communication",isQuick&&k!=="shortcut.email");
+  if(k==="shortcut.email"){
+   // Preserve the original clickable anchor for the upper E-mails proxy and the real unread counter.
+   // Inline important also defeats the older high-specificity dock display rules.
+   if(e.style.getPropertyValue("display")!=="none"||e.style.getPropertyPriority("display")!=="important")e.style.setProperty("display","none","important");
+  }
   if(isTop){
    if(allowed){if(k==="agenda")hasAgenda=true;else hasHome=true;}
    e.style.setProperty("order",k==="inicio"?"1":"4","important");e.classList.remove("rp-category-closed");
@@ -212,7 +217,7 @@ categoryStyle.textContent+=
  "#menu.rp-category-menu .rp-quick-title{margin-top:5px;margin-bottom:2px;padding:7px 6px 2px}"+
  "@media(max-width:780px){#menu.rp-category-menu .rp-category-head{min-height:42px}#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication{min-height:82px!important}}";
 // O atalho superior encaminha ao elemento original, mantido no DOM para navegação, permissões e notificações.
-categoryStyle.textContent += "#menu.rp-category-menu [data-sidebar-email]{display:none!important}"+
+categoryStyle.textContent += "#menu.rp-category-menu [data-sidebar-email],#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a)[data-sidebar-email]{display:none!important}"+
  "#menu.rp-category-menu .rp-menu-communication{grid-column:span var(--rp-quick-span,4)}";
 document.head.append(categoryStyle);
 let renderPending=false;
