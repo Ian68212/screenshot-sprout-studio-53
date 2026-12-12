@@ -569,7 +569,7 @@ function fichas() {
                 esc(l.etapa),
             )
             .join("<br>"),
-          g.ficha ? button("Editar ficha", () => editar(m)) : "",
+          (g.ficha ? button("Editar ficha", () => editar(m)) : "") + botaoConsumoGas(m),
         ]),
     )
   );
@@ -1397,18 +1397,11 @@ function financeiro() {
     )
   );
 }
-function cabecalhoCatalogo() {
-  const el = $("#catalogo");
-  el.replaceChildren();
-  if (page !== "Ordens" || detail || !g.prever) return;
-  const buscar = (k) => all(s.itens).find((m) => m.origemEvaporador === k);
-  const produto = buscar(1),
-    cilindro = buscar(3),
-    m = buscar(8);
-  if (!produto?.ficha) return;
-  const gas = cilindro?.ficha?.gas;
-  const linha = cilindro?.ficha?.linhas.find((l) => l.item === m?.id);
-  const uso = linha?.uso || 0;
+function botaoConsumoGas(cilindro) {
+  if (!g.prever || cilindro.origemEvaporador !== 3 || !cilindro.ficha) return "";
+  const m = all(s.itens).find((item) => item.origemEvaporador === 8);
+  if (!m || !cilindro.ficha.linhas.some((l) => l.item === m.id)) return "";
+  const gas = cilindro.ficha.gas;
   const ajustar = () =>
     modal(
       "Argônio por cilindro",
@@ -1435,32 +1428,11 @@ function cabecalhoCatalogo() {
     };
     a.oninput();
   };
-  el.innerHTML =
-    '<section class="evap"><div><small>' +
-    esc(produto.codigo) +
-    " • FICHA TÉCNICA</small><h2>" +
-    esc(produto.nome) +
-    '</h2><p>O asterisco identifica os cadastros do piloto. Confira os custos e saldos antes de confirmar uma OP real.</p><div class="row">' +
-    button("Prever 1 unidade", () => previsao(1, produto.id), "primary") +
-    button("Prever 3 unidades", () => previsao(3, produto.id)) +
-    button("Ver fichas", () => go("Fichas")) +
-    "</div></div>" +
-    (linha
-      ? "<div><b>Argônio por cilindro</b><p>" +
-        (gas ? gas.vazao + " L/min × " + gas.minutos + " min = " : "") +
-        n(uso) +
-        " L • " +
-        cash((uso * m.custo) / 10000) +
-        "</p>" +
-        button("Ajustar consumo", gasModal) +
-        "</div>"
-      : "") +
-    "</section>";
+  return button("Ajustar consumo", gasModal);
 }
 
 function render() {
   actions = [];
-  cabecalhoCatalogo();
   const tabs = {
     Ordens: ordens,
     Materiais: estoque,
