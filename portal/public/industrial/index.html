@@ -5,17 +5,21 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Ordem de produção | Rodrinox Pro</title>
     <link rel="stylesheet" href="./pcp.css?v=qual4" />
+    <link rel="stylesheet" href="./dashboard.css?v=1" />
   </head>
   <body>
-    <header>
-      <span style="display:block;font-size:17px;font-weight:650;line-height:1.3">Ordem de Produção</span>
+    <header class="header" id="header">
+      <div class="brand"><h1>Ordem de Produção</h1></div>
       <button id="reload">Atualizar</button>
     </header>
-    <main>
-      <nav></nav>
+    <div class="shell">
+      <nav class="tabs" id="tabs"></nav>
       <p role="alert" id="notice"></p>
-      <div id="app">Consultando o estoque…</div>
-    </main>
+      <div class="layout">
+        <main class="main" id="main"><div id="app">Consultando o estoque…</div></main>
+        <aside class="side" id="side"></aside>
+      </div>
+    </div>
     <dialog>
       <div class="top">
         <h2 id="title"></h2>
@@ -27,6 +31,6 @@
         <button id="send" class="primary">Confirmar</button>
       </form>
     </dialog>
-    <script type="module" src="pcp.js?v=qual5"></script>
+    <script type="module" src="pcp.js?v=dashboard1"></script>
   </body>
 </html>
