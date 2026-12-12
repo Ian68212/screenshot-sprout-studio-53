@@ -160,7 +160,7 @@ router.get("/gestao/historico",historicoPrivado,wrap(async(req,res)=>{
 }));
 router.post("/gestao/fechamentos/:id/excluir",historicoPrivado,wrap(async(req,res)=>res.json(await arquivarFechamento({id:id(req.params.id),usuario:req.usuario.id,motivo:str(req.body?.motivo,500),ip:req.ip}))));
 router.get("/gestao/historico/fechamentos/:id/nf",historicoPrivado,wrap(async(req,res)=>{
- const ref=id(req.params.id);const [x]=await q("SELECT fechamento_id FROM alimentacao_fechamentos_excluidos WHERE fechamento_id=?",[ref]);if(!x)return res.sendStatus(404);return baixar({id:ref,tipo:"nf"},res);
+ const ref=id(req.params.id);const [x]=await q("SELECT fechamento_id FROM alimentacao_fechamentos_excluidos WHERE fechamento_id=?",[ref]);if(!x)return res.sendStatus(404);return baixar({id:ref,tipo:"nf",privado:true},res);
 }));
 router.get("/gestao/estornos",historicoPrivado,wrap(async(req,res)=>res.json({registros:await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.titulo_id,e.criado_em,e.usuario_id,u.nome responsavel,f.total,f.restaurante_id,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY e.criado_em DESC,e.fechamento_id DESC LIMIT 200")})));
 router.post("/gestao/fechamentos/:id/estornar",wrap(async(req,res)=>res.json(await estornar({id:id(req.params.id),usuario:req.usuario.id,motivo:str(req.body?.motivo,500),notaRegularizada:req.body?.notaRegularizada,ip:req.ip}))));
