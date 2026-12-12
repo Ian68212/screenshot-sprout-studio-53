@@ -19,7 +19,13 @@ def mock(route):
     path=urlparse(req.url).path
     assert req.headers.get("authorization")=="Bearer "+token
     calls.append((req.method,path))
-    if path.endswith("/pedidos/2/status"):
+    if path.endswith("/resumo"):
+        result={"quantidade":2,"financeiro":{"aberto":20,"pago":40,"pagamentos":{"7":{"valor":40,"data":"11/12/2026"}}}}
+    elif path.endswith("/pedidos/fechar-dia"):
+        assert req.post_data_json["ids"] == [2]
+        data["pedidos"][1]["status"]="transporte"
+        result={"quantidade":1}
+    elif path.endswith("/pedidos/2/status"):
         data["pedidos"][1]["status"]=req.post_data_json["status"]
         result={"ok":True}
     elif path.endswith("/fechamentos/previa"): result={"quantidade":1,"total":"20.00"}
@@ -59,6 +65,12 @@ try:
         page.locator("#search").fill("Pessoa B")
         expect(page.locator("#orderRows tr")).to_have_count(1)
         page.get_by_role("button",name="Limpar").click()
+        expect(page.locator("#summaryPeriodValue")).to_have_text("2")
+        expect(page.locator("#summaryPaidValue")).to_contain_text("40,00")
+        page.get_by_role("button",name="Fechar pedidos",exact=True).click()
+        page.locator("#confirmDaily").click()
+        expect(page.locator("#orderRows")).to_contain_text("Aguardando entrega")
+        expect(page.locator("#closeDaily")).to_be_disabled()
         page.get_by_role("button",name="Gerar fechamento",exact=True).click()
         expect(page.locator("#confirmClosing")).to_be_visible()
         page.locator("#confirmClosing").click()
