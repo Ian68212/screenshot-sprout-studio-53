@@ -1,0 +1,84 @@
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+import json, functools, re
+from urllib.parse import urlparse
+PUBLIC=Path(__file__).resolve().parents[1]/"public"
+class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:")
+        super().end_headers()
+server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(PUBLIC)))
+Thread(target=server.serve_forever,daemon=True).start()
+token="a"*64
+data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago"}]}
+calls=[]
+def mock(route):
+    req=route.request
+    path=urlparse(req.url).path
+    assert req.headers.get("authorization")=="Bearer "+token
+    calls.append((req.method,path))
+    if path.endswith("/pedidos/2/status"):
+        data["pedidos"][1]["status"]=req.post_data_json["status"]
+        result={"ok":True}
+    elif path.endswith("/fechamentos/previa"): result={"quantidade":1,"total":"20.00"}
+    elif path.endswith("/fechamentos") and req.method=="POST":
+        data["fechamentos"].insert(0,{"id":8,"inicio":"2026-12-12","fim":"2026-12-12","total":"20.00","status":"revisao"})
+        result={"id":8}
+    elif path.endswith("/fechamentos/7/pagamento"):
+        route.fulfill(status=200,content_type="application/pdf",body="%PDF-1.4\n%%EOF");return
+    elif path.endswith("/api/alimentacao-fornecedor"):
+        result=dict(data)
+        if not data["podePedidos"]:result.update(pedidos=[],eventos=[])
+        if not data["podeFinanceiro"]:result.update(fechamentos=[],podeFechar=False)
+    else:route.fulfill(status=404,body="{}");return
+    route.fulfill(status=200,content_type="application/json",body=json.dumps(result))
+try:
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True)
+        page=browser.new_page(viewport={"width":1500,"height":950})
+        errors=[]
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.route(re.compile(r"/api/alimentacao-fornecedor(?:/|$)"),mock)
+        base=f"http://127.0.0.1:{server.server_port}/alimentacao-restaurante.html"
+        page.goto(base+"#acesso="+token)
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.locator("#restaurantName")).to_have_text("RESTAURANTE DE TESTE")
+        expect(page.locator(".metric")).to_have_count(4)
+        expect(page.locator("#pct")).to_have_text("50%")
+        expect(page.locator("#mealList .meal")).to_have_count(2)
+        expect(page.locator("#activities .activity")).to_have_count(2)
+        assert page.locator(".hero-photo").evaluate("el => el.naturalWidth")>0
+        page.get_by_role("button",name="Marcar como visualizado").click()
+        expect(page.get_by_role("button",name="Iniciar produção")).to_be_visible()
+        page.reload()
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.get_by_role("button",name="Iniciar produção")).to_be_visible()
+        page.get_by_role("button",name="Ver pedidos do dia").click()
+        page.locator("#search").fill("Pessoa B")
+        expect(page.locator("#orderRows tr")).to_have_count(1)
+        page.get_by_role("button",name="Limpar").click()
+        page.get_by_role("button",name="Gerar fechamento",exact=True).click()
+        expect(page.locator("#confirmClosing")).to_be_visible()
+        page.locator("#confirmClosing").click()
+        expect(page.locator("#closingList")).to_contain_text("Fechamento #8")
+        expect(page.locator("#closingList")).to_contain_text("Em revisão")
+        with page.expect_download() as event:
+            page.get_by_role("button",name="Baixar comprovante").click()
+        assert event.value.suggested_filename=="pagamento-7.pdf"
+        data.update(podePedidos=False,podeFinanceiro=False,podeFechar=False)
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        expect(page.locator("#metrics")).to_be_hidden()
+        expect(page.locator(".finance")).to_be_hidden()
+        expect(page.locator("#orderRows")).to_be_empty()
+        page.get_by_role("button",name="Sair",exact=True).click()
+        page.locator("[data-confirm-logout]").click()
+        expect(page.locator("#loginForm")).to_be_visible()
+        page.locator("#credential").fill(token)
+        page.get_by_role("button",name="Acessar portal").click()
+        expect(page.locator("#dashboard")).to_be_visible()
+        assert not errors,errors
+        browser.close()
+finally:
+    server.shutdown()
