@@ -16,10 +16,11 @@
     d.innerHTML='<header class="epi-head"><h2>'+esc(nome)+'</h2><button type="button" data-close>Fechar</button></header><div class="epi-body"><p role="status">Carregando…</p></div>';
     document.body.append(d);d.querySelector("[data-close]").onclick=()=>d.close();d.addEventListener("close",()=>d.remove(),{once:true});d.showModal();return d;
   }
-  function linksDocumento(r){
+  const olho=(url,titulo)=>'<a class="epi-link sst-hist-preview" data-visualizar-sst="'+esc(titulo)+'" href="'+esc(url)+'" title="Visualizar documento" aria-label="Visualizar documento assinado" style="display:inline-flex;align-items:center;justify-content:center;padding:7px 9px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></a>';
+  function linksDocumento(r,historico=false){
     if(r.tipo!=="documento")return "";
     const url=api+"/"+encodeURIComponent(r.id)+"/documento-colaborador?usuario="+encodeURIComponent(r.usuario_id);
-    return '<div class="sst-arquivo-acoes"><a data-visualizar-sst="'+esc(r.titulo)+'" class="epi-link" href="'+url+'">Visualizar</a><a class="epi-link" href="'+url+'&amp;baixar=1" download>Baixar</a></div>';
+    return '<div class="sst-arquivo-acoes">'+(historico?olho(url,r.titulo):'<a data-visualizar-sst="'+esc(r.titulo)+'" class="epi-link" href="'+url+'">Visualizar</a>')+'<a class="epi-link" href="'+url+'&amp;baixar=1" download>Baixar</a></div>';
   }
   function ativarVisualizacao(d){
     d.addEventListener("click",ev=>{
@@ -190,8 +191,10 @@
       lista.innerHTML=visiveis.map((r,i)=>{
         const foto=String(r.foto_url||""),imagem=foto.startsWith("/colaborador/")?'<img src="'+esc(foto)+'" loading="lazy" alt="">':"";
         const estado=situacao(r),base=epi.gestao?"/colaborador/api/sst/fichas-epi":"/colaborador/api/sst/minha-ficha";
+        const epiUrl=base+'/registros/'+encodeURIComponent(r.id)+(r.arquivo?'/excluidas/'+encodeURIComponent(r.arquivo)+'/pdf':'/pdf');
+        const visualizar=r.tipo==="epi"?olho(epiUrl+"?visualizar=1",r.titulo):"";
         const acao=r.arquivo?'<a class="epi-link" href="'+base+'/registros/'+encodeURIComponent(r.id)+'/excluidas/'+encodeURIComponent(r.arquivo)+'/pdf" target="_blank" rel="noopener">PDF arquivado</a>':'<button data-recibo="'+i+'">Ver comprovante</button>';
-        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+linksDocumento(r)+acao+(r.podeExcluir?'<button type="button" data-excluir-doc="'+i+'">Excluir da ficha</button>':'')+'</article>';
+        return '<article class="sst-hist-item"><div class="sst-hist-avatar" aria-hidden="true"><span>'+esc(inicial(r.nome))+'</span>'+imagem+'</div><div class="sst-hist-info"><strong>'+esc(r.nome)+'</strong><span>'+esc(r.titulo)+'</span><small>'+(r.tipo==="epi"?"EPI · #"+esc(r.id):esc(r.categoria||"Documento"))+' · '+esc(formato.format(new Date(r.assinado_em)))+'</small>'+(r.arquivo?'<small>Excluída em '+esc(formato.format(new Date(r.excluida_em)))+' por '+esc(r.autor_nome)+' · '+esc(r.motivo)+'</small>':'')+'</div><span class="sst-hist-estado" data-situacao="'+estado+'">'+estado+'</span>'+linksDocumento(r,true)+visualizar+acao+(r.podeExcluir?'<button type="button" data-excluir-doc="'+i+'">Excluir da ficha</button>':'')+'</article>';
       }).join("")||'<p class="sst-hist-vazio">'+(registros.length?"Nenhuma assinatura corresponde aos filtros.":"O histórico ainda está vazio.")+'</p>';
     }
     lista.addEventListener("error",e=>{if(e.target.tagName==="IMG")e.target.remove();},true);
