@@ -59,7 +59,7 @@ export function validarFicha(f){
  }
  return result;
 }
-export async function salvarCadastroEstoque(db,s,b){
+export async function salvarCadastroEstoque(db,s,b,anexo){
  const ficha=validarFicha(b.ficha||{});
  let id=b.id==null?null:natural(b.id),m=id?s.itens[id]:null;
  if(!id){
@@ -84,11 +84,13 @@ export async function salvarCadastroEstoque(db,s,b){
   const i=index(d.pc,camposCadastro[key]);if(i>=0)d.line[i]=val;
  }
  await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(d.line),d.p.id]);
- await db("INSERT INTO ind_produto_ficha(produto,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[d.p.id,JSON.stringify({...d.ficha,...ficha})]);
+ const fotos=Array.isArray(d.ficha.fotos)?d.ficha.fotos:[];
+ if(b.foto===true){const f=ok(await anexo("produto_imagem",d.p.id),"Imagem não recebida.");fotos.push(f);ok(fotos.length<=20,"Limite de 20 imagens por produto.");}
+ await db("INSERT INTO ind_produto_ficha(produto,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[d.p.id,JSON.stringify({...d.ficha,...ficha,fotos})]);
  if(!m&&b.configurar===true){
   ok(d.raw.unidade,"Cadastro de origem sem unidade; confira antes de movimentar.");
-  const args={item:id,embalagem:b.embalagem||d.raw.unidade,fator:b.fator||"1",minimo:b.minimo||"0",alvo:b.alvo||"0",local:b.local||"",categoria:b.categoria||0,subcategoria:b.subcategoria||0};
-  await cadastrar(db,s,args);m=s.itens[id];
+  const args={item:id,embalagem:b.embalagem||d.raw.unidade,fator:b.fator||"1",minimo:b.minimo||"0",alvo:b.alvo||"0",local:b.local||"",categoria:b.categoria||0,subcategoria:b.subcategoria||0,fabricar:!!b.fabricar,inteiro:!!b.fabricar};
+  await cadastrar(db,s,args);m=s.itens[id];if(m.fabricar)m.classe=Number(b.categoria)===2?"Componente":"Produto acabado";
  }
  if(m){
   const minimo=numero(b.minimo||"0",4),alvo=numero(b.alvo||"0",4);
