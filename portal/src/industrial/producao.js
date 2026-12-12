@@ -1,0 +1,462 @@
+import { randomUUID, createHash } from "node:crypto";
+import { numero, natural, decimal, texto, dia, obter, evento } from "../oficina/base.js";
+import {
+  Q,
+  ok,
+  nome,
+  qtd,
+  validar,
+  ficha,
+  prever,
+  planejar,
+  nova,
+  cortar,
+  disponivel,
+  custo,
+  aberto,
+} from "./plano.js";
+import { cadastrar, carregar, salvar } from "./base.js";
+function fontes(m) {
+  if (!m.fontes)
+    m.fontes = (m.barra ? m.barras : [m.fisico])
+      .filter(Boolean)
+      .map((n) => ({ n, origem: "Saldo anterior" }));
+  return m.fontes;
+}
+function consumir(m, n, corte, serie) {
+  const lista = fontes(m),
+    usos = [];
+  function debitar(j, q) {
+    const f = lista[j];
+    ok(f && f.n >= q, "Confira os lotes de " + m.nome);
+    usos.push({ ...f, n: q });
+    f.n -= q;
+    if (!f.n) lista.splice(j, 1);
+  }
+  if (corte)
+    ok(!cortar(m.barras, corte, natural(n / corte), undefined, debitar), "Corte indisponível.");
+  else if (serie)
+    debitar(
+      lista.findIndex((f) => f.serie === serie),
+      n,
+    );
+  else
+    while (n > 0) {
+      const q = Math.min(n, ok(lista[0], "Saldo sem origem").n);
+      debitar(0, q);
+      n -= q;
+    }
+  return usos;
+}
+export function entrada(m, n, valor, origem = { origem: "Devolução" }) {
+  const lista = fontes(m);
+  if (!m.barra) lista.push({ ...origem, n });
+  validar(m, n);
+  ok(n > 0 && Number.isSafeInteger(valor) && valor >= 0, "Confira quantidade e custo.");
+  if (m.barra) {
+    const k = natural(n / m.fator);
+    ok(k <= 10000);
+    for (let i = 0; i < k; i++) {
+      m.barras.push(m.fator);
+      lista.push({ ...origem, n: m.fator });
+    }
+  }
+  ok(!m.fisico || m.custo != null, "Informe o custo do saldo existente.");
+  m.media = ((m.media ?? m.custo ?? 0) * m.fisico + valor * Q) / (m.fisico + n);
+  m.custo = Math.round(m.media);
+  m.fisico = validar(m, m.fisico + n);
+}
+function liberar(s, o) {
+  ok(
+    !o.prontas && !o.linhas.some((l) => l.usado),
+    "Há consumo ou produto concluído. Confira devoluções.",
+  );
+  for (const sub of Object.values(s.ordens)) if (sub.pai === o.id && aberto(sub)) liberar(s, sub);
+  for (const c of Object.values(s.compras))
+    if (c.ordem === o.id) {
+      if (["Cotação", "Em análise", "Revisão"].includes(c.status)) c.status = "Cancelada";
+      else if (c.status !== "Recebida") c.rever = true;
+    }
+  o.status = "Cancelada";
+  for (const l of o.linhas) l.reserva = 0;
+}
+export async function vincularOS(db, os, b, u, orc, aprovar = false) {
+  const s = await carregar(db);
+  const anterior = Object.values(s.ordens).find((x) => x.os === os.id && aberto(x));
+  if (!anterior && !b.planejar) return;
+  if (anterior) {
+    ok(
+      anterior.provisoria || aprovar,
+      "A revisão de uma reserva aprovada requer permissão de aprovação.",
+    );
+    ok(
+      orc.situacao !== "Em orçamento" || anterior.provisoria,
+      "A OS já possui uma versão aprovada. Revise com a aprovação do responsável.",
+    );
+    liberar(s, anterior);
+  }
+  if (orc.situacao !== "Recusado" && b.planejar) {
+    const linhas = [];
+    for (const l of b.materiais) {
+      const item = natural(l.estoque);
+      const [uso] = await db(
+        "SELECT id FROM of_movimento WHERE os=? AND estoque=? AND tipo IN ('Entrega','Consumo','Reserva') AND qtd>COALESCE((SELECT SUM(f.qtd) FROM of_movimento f WHERE f.origem=of_movimento.id AND f.tipo IN ('Devolução','Liberar reserva','Entrega','Consumo')),0) LIMIT 1 FOR UPDATE",
+        [os.id, item],
+      );
+      ok(!uso, "Já há reserva ou consumo manual deste material na OS. Confira antes de planejar.");
+      if (!s.itens[item]) {
+        const { saldoMaterial } = await import("../oficina/materiais.js");
+        const r = await saldoMaterial(db, item, true);
+        await cadastrar(db, s, { item, embalagem: r.unidade, fator: 1 });
+      }
+      linhas.push({ item, uso: qtd(l.quantidade), perda: 0, etapa: "Manutenção" });
+    }
+    ok(linhas.length, "Adicione os materiais do serviço.");
+    const o = nova(s, null, 1, { os: os.id, linhas, responsavel: u.nome });
+    o.orcamento = orc.id;
+    o.provisoria = orc.situacao !== "Aprovado";
+    if (o.provisoria) o.validade = dia(b.validade);
+  }
+  planejar(s);
+  await salvar(db, s, u, { chave: b.chave, acao: "Orçamento OS", os: os.id, orcamento: orc.id });
+}
+async function saidaOS(db, o, m, n, u, b, tipo, origem) {
+  const os = await obter(db, o.os, true);
+  ok(!["Concluída", "Entregue"].includes(os.fase), "OS encerrada.");
+  const r = await db(
+    "INSERT INTO of_movimento(os,estoque,item,origem,tipo,qtd,custo,unidade,finalidade,entrega,retirada,executor,autor) VALUES(?,?,NULL,?,?,?,?,?,?,?,?,?,?)",
+    [
+      o.os,
+      m.id,
+      origem || null,
+      tipo,
+      n,
+      m.custo,
+      m.unidade,
+      "Orçamento " + o.orcamento,
+      u.nome,
+      nome(b.retirada || u.nome),
+      u.nome,
+      u.id,
+    ],
+  );
+  await evento(
+    db,
+    o.os,
+    "movimento",
+    randomUUID(),
+    { id: r.insertId, estoque: m.id, tipo, quantidade: decimal(n, 4) },
+    u,
+  );
+  await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [o.os]);
+  return r.insertId;
+}
+export async function operar(db, s, u, b, anexo) {
+  const id = Number(b.id),
+    o = s.ordens[id],
+    m = s.itens[id],
+    repor = [];
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const log = { autor: u.nome, em: new Date().toISOString(), acao: b.acao };
+  switch (b.acao) {
+    case "material":
+      await cadastrar(db, s, b);
+      break;
+    case "entrada": {
+      const n = validar(
+        m,
+        (Number(b.caixas) ? natural(b.caixas) : 0) * m.fator + numero(b.avulsas || 0, 4),
+      );
+      entrada(m, n, numero(b.valor), { origem: nome(b.documento), lote: texto(b.lote) });
+      m.lotes ??= [];
+      ok(
+        !m.lotes.some((x) => x.documento === nome(b.documento)),
+        "Entrada já registrada para este material.",
+      );
+      m.lotes.push({
+        ...log,
+        n,
+        documento: nome(b.documento),
+        lote: texto(b.lote),
+        fator: m.fator,
+      });
+      break;
+    }
+    case "ficha": {
+      ok(m.fabricar, "Marque o produto para fabricação.");
+      const f = ficha(s.itens, id, b);
+      if (m.ficha) (m.anteriores ??= []).push(m.ficha);
+      m.ficha = { ...f, ...log };
+      break;
+    }
+    case "previsao":
+    case "confirmar": {
+      const { ordens, compras, op, copia } = prever(s, b);
+      if (b.acao === "previsao") {
+        s.previsoes[++s.seq] = { ...log, id: s.seq, ordens, compras };
+        return true;
+      }
+      ok(
+        b.assinatura ===
+          createHash("sha256")
+            .update(JSON.stringify([ordens, compras]))
+            .digest("hex"),
+        "A previsão mudou. Recalcule antes de confirmar.",
+      );
+      s.seq = copia.seq;
+      s.ordens = copia.ordens;
+      s.compras = copia.compras;
+      break;
+    }
+    case "cancelar":
+      ok(o && !o.os && !o.pai && aberto(o), "Revise pela ordem de origem.");
+      liberar(s, o);
+      o.motivo = nome(b.motivo);
+      break;
+    case "retirar": {
+      ok(o && aberto(o) && !o.provisoria && !o.prontas, "Ordem indisponível para retirada.");
+      ok(Array.isArray(b.linhas) && b.linhas.length && b.linhas.length <= 100);
+      for (const x of b.linhas) {
+        const l = ok(o.linhas[natural(x.linha) - 1]),
+          mat = s.itens[l.item],
+          n = validar(mat, qtd(x.quantidade));
+        ok(
+          n <= l.reserva && mat.custo !== null,
+          "Confira a quantidade reservada e o custo de " + mat.nome,
+        );
+        const origens = consumir(mat, n, l.corte);
+        l.usado += n;
+        l.reserva -= n;
+        mat.fisico -= n;
+        const valor = custo(mat, n);
+        l.gasto += valor;
+        const mov = {
+          ...log,
+          origens,
+          n,
+          valor,
+          custo: mat.custo,
+          retirada: nome(b.retirada),
+          devolvido: 0,
+        };
+        if (o.os) mov.origem = await saidaOS(db, o, mat, n, u, b, "Entrega");
+        (l.saidas ??= []).push(mov);
+        repor.push(mat.id);
+      }
+      break;
+    }
+    case "devolver": {
+      ok(o && aberto(o) && !o.prontas);
+      const l = ok(o.linhas[natural(b.linha) - 1]),
+        mat = s.itens[l.item],
+        mov = ok(l.saidas[natural(b.saida) - 1]);
+      const n = validar(mat, qtd(b.quantidade));
+      ok(
+        n <= mov.n - mov.devolvido && !l.corte,
+        "Confira a sobra. Cortes são controlados por retalho.",
+      );
+      const motivo = nome(b.motivo);
+      if (o.os) {
+        const [row] = await db(
+          "SELECT COALESCE(SUM(qtd),0) n FROM of_movimento WHERE origem=? FOR UPDATE",
+          [mov.origem],
+        );
+        ok(Number(row.n) + n <= mov.n, "Movimento já aplicado ou devolvido.");
+        await saidaOS(db, o, { ...mat, custo: mov.custo }, n, u, b, "Devolução", mov.origem);
+      }
+      const v =
+        Math.round(mov.valor * ((mov.devolvido + n) / mov.n)) -
+        Math.round(mov.valor * (mov.devolvido / mov.n));
+      entrada(mat, n, v);
+      mat.fontes.pop();
+      let falta = n;
+      for (const f of [...mov.origens].reverse()) {
+        const q = Math.min(falta, f.n - (f.devolvido || 0));
+        if (!q) continue;
+        mat.fontes.push({ ...f, n: q, devolvido: 0 });
+        f.devolvido = (f.devolvido || 0) + q;
+        falta -= q;
+      }
+      ok(!falta);
+      mov.devolvido += n;
+      l.usado -= n;
+      l.gasto -= v;
+      if (!b.repor) l.total -= n;
+      (l.devolucoes ??= []).push({ ...log, n, motivo });
+      break;
+    }
+    case "etapa": {
+      ok(o && aberto(o) && !o.provisoria);
+      const e = ok(o.etapas[natural(b.etapa) - 1]);
+      const opcoes = {
+        Pendente: ["Iniciar"],
+        "Em execução": ["Pausar", "Concluir"],
+        Pausada: ["Retomar"],
+        Retrabalho: ["Iniciar"],
+      };
+      ok(opcoes[e.status]?.includes(b.comando), "Transição de etapa inválida.");
+      const linhas = o.linhas.filter((l) => l.etapa === e.nome);
+      if (b.comando !== "Pausar")
+        ok(
+          linhas.every((l) => !l.falta),
+          "Faltam materiais para esta etapa.",
+        );
+      if (b.comando === "Concluir")
+        ok(
+          linhas.every((l) => l.usado === l.total),
+          "Confirme primeiro a retirada dos materiais.",
+        );
+      e.status = {
+        Iniciar: "Em execução",
+        Retomar: "Em execução",
+        Pausar: "Pausada",
+        Concluir: "Concluída",
+      }[b.comando];
+      (e.historico ??= []).push({
+        ...log,
+        comando: b.comando,
+        obs: b.comando === "Pausar" ? nome(b.obs) : texto(b.obs, 500),
+        foto: await anexo("foto", id),
+      });
+      o.status = o.etapas.every((x) => x.status === "Concluída")
+        ? "Em teste"
+        : e.status === "Pausada"
+          ? "Pausada"
+          : "Em execução";
+      if (o.os && o.status === "Em teste") o.status = "Concluída";
+      break;
+    }
+    case "qualidade": {
+      ok(o && o.produto && ["Em teste", "Parcial"].includes(o.status));
+      const serie = nome(b.serie, 100).toUpperCase(),
+        obs = nome(b.obs, 500);
+      ok(!Object.values(s.series).some((x) => x.serie === serie), "Série já registrada.");
+      (o.testes ??= []).push({
+        ...log,
+        serie,
+        obs,
+        aprovado: !!b.aprovado,
+        foto: await anexo("foto", id),
+      });
+      if (!b.aprovado) {
+        o.status = "Retrabalho";
+        o.etapas.at(-1).status = "Retrabalho";
+        break;
+      }
+      const horas = numero(b.horas),
+        valor =
+          Math.round((o.linhas.reduce((a, l) => a + l.gasto, 0) * (o.prontas + 1)) / o.quantidade) -
+          Math.round((o.linhas.reduce((a, l) => a + l.gasto, 0) * o.prontas) / o.quantidade) +
+          Math.round((horas * o.taxa) / 100) +
+          o.indireto;
+      entrada(s.itens[o.produto], Q, valor, { origem: "OP-" + id, serie });
+      if (o.pai) {
+        const pai = s.ordens[o.pai],
+          l = pai.linhas[o.indice];
+        if (aberto(pai) && l.total - l.usado - l.reserva >= Q) l.reserva += Q;
+      }
+      const k = ++s.seq;
+      s.series[k] = {
+        id: k,
+        ...log,
+        item: o.produto,
+        op: id,
+        serie,
+        valor,
+        horas,
+        local: nome(b.local),
+        reservada: !!o.pedido,
+        cliente: o.cliente,
+        pedido: o.pedido,
+        componente: !!o.pai,
+      };
+      o.prontas++;
+      o.status = o.prontas === o.quantidade ? "Concluída" : "Parcial";
+      break;
+    }
+    case "expedir": {
+      const unidade = ok(s.series[id]);
+      ok(!unidade.saiu && !unidade.componente, "Unidade indisponível.");
+      const mat = s.itens[unidade.item];
+      ok(unidade.reservada || disponivel(s)[mat.id].livre >= Q, "Estoque reservado.");
+      unidade.saiu = {
+        ...log,
+        retirada: nome(b.retirada),
+        destino: nome(b.destino),
+        comprovante: ok(await anexo("comprovante", id), "Anexe o comprovante de retirada."),
+      };
+      consumir(mat, Q, null, unidade.serie);
+      mat.fisico -= Q;
+      break;
+    }
+    default:
+      return false;
+  }
+  planejar(s, { repor });
+  return true;
+}
+// Encerrar reservas sem cancelar compromissos emitidos nem apagar movimentos.
+export async function revisarReservas(db, u) {
+  const data = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const candidatas = await db(
+    `SELECT r.id FROM ind_registro r LEFT JOIN of_os o ON o.id=JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.os'))
+ WHERE r.grupo='ordens' AND JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.status')) NOT IN ('Cancelada','Concluída')
+ AND (o.excluida_em IS NOT NULL OR o.fase IN ('Concluída','Entregue') OR (JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.provisoria'))='true' AND JSON_UNQUOTE(JSON_EXTRACT(r.dados,'$.validade'))<?))`,
+    [data],
+  );
+  if (!candidatas.length) return;
+  const s = await carregar(db);
+  for (const { id } of candidatas) {
+    const o = s.ordens[id];
+    if (!o || !o.os || !aberto(o)) continue;
+    const [os] = await db("SELECT fase,excluida_em FROM of_os WHERE id=? FOR UPDATE", [o.os]);
+    if (
+      !os?.excluida_em &&
+      !["Concluída", "Entregue"].includes(os?.fase) &&
+      !(o.provisoria && o.validade < data)
+    )
+      continue;
+    for (const l of o.linhas) l.reserva = 0;
+    o.status = o.provisoria || os?.excluida_em ? "Cancelada" : "Concluída";
+    for (const c of Object.values(s.compras)) if (c.ordem === o.id) c.rever = true;
+  }
+  planejar(s);
+  await salvar(db, s, u, { chave: randomUUID(), acao: "Liberar reservas OS", ordens: candidatas });
+}
+export async function avulso(db, os, b, u, fn) {
+  const s = await carregar(db);
+  const [pai] = b.origem
+    ? await db("SELECT estoque,finalidade FROM of_movimento WHERE id=? AND os=?", [
+        natural(b.origem),
+        os.id,
+      ])
+    : [];
+  const id = Number(pai?.estoque || b.estoque),
+    m = s.itens[id];
+  if (!m) return fn(db, os, b, u);
+  if (b.tipo !== "Instalação" && b.tipo !== "Liberar reserva") {
+    ok(!m.barra, "Use o planejamento para cortar barras.");
+    validar(m, qtd(b.quantidade));
+    ok(
+      !(b.tipo === "Devolução" && pai?.finalidade.startsWith("Orçamento ")),
+      "Devolva esta sobra na tela de materiais planejados.",
+    );
+    ok(
+      !Object.values(s.ordens).some(
+        (o) => aberto(o) && o.os === os.id && o.linhas.some((l) => l.item === id),
+      ),
+      "Use a retirada do orçamento na tela de materiais planejados.",
+    );
+  }
+  const r = await fn(db, os, b, u);
+  const atualizado = await carregar(db);
+  const delta = m.fisico - atualizado.itens[id].fisico;
+  if (delta) {
+    if (delta > 0) consumir(m, delta);
+    else fontes(m).push({ origem: "Devolução OS " + os.id, n: -delta });
+    atualizado.itens[id].fontes = m.fontes;
+  }
+  planejar(atualizado, { repor: ["Entrega", "Consumo"].includes(b.tipo) ? [id] : [] });
+  await salvar(db, atualizado, u, { chave: b.chave, acao: "Movimento OS", os: os.id, id });
+  return r;
+}
