@@ -1,7 +1,7 @@
 from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from threading import Thread
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import json, functools, re
 from urllib.parse import urlparse
 
@@ -38,7 +38,8 @@ try:
         page.locator(".kpi").first.wait_for()
         assert page.locator(".kpi").count()==6
         assert page.locator(".panel").count()==9
-        page.wait_for_function("document.getElementById('hero').naturalWidth>0")
+        expect(page.locator("#hero")).to_have_js_property("complete", True)
+        assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
         assert page.locator(".kpi strong").first.inner_text()=="0"
         page.get_by_role("button",name="Visualizar link e credencial").click()
         page.locator("#accessCredential").wait_for()
@@ -46,12 +47,13 @@ try:
         page.get_by_role("button",name="Fechar",exact=True).click()
         page.get_by_label("Ver financeiro, notas e comprovantes").check()
         page.get_by_role("button",name="Salvar permissões").click()
-        page.wait_for_function("document.getElementById('toast').textContent.includes('Permissões salvas')")
+        expect(page.locator("#toast")).to_contain_text("Permissões salvas")
+        assert any(method=="POST" and p.endswith("/visibilidade") for method,p in calls)
         page.get_by_role("button",name="Editar refeição").click()
         page.locator("#editMealName").fill("Refeição alterada")
         page.get_by_role("button",name="Salvar refeição").click()
         page.locator("#mealRows").get_by_text("Refeição alterada").wait_for()
-        page.wait_for_function("!document.querySelector('#modalBack').classList.contains('open')")
+        expect(page.locator("#modalBack")).to_be_hidden()
         page.get_by_role("button",name="Cadastro de Fornecedores",exact=True).click()
         page.locator("#supList").get_by_text("Fornecedor de teste").wait_for()
         assert not errors, errors
