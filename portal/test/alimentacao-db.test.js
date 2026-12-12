@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import express from "express";
+import { once } from "node:events";
+import alimentacaoRouter from "../src/alimentacao.js";
 import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
 import {confirmarPedido,avancarPedido,criarFechamento,responderMimo} from "../src/alimentacao-service.js";
@@ -18,6 +21,20 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  });
  await saveBackup({tables,documents:[],digest:"b".repeat(64)},"teste.zip",1,"127.0.0.1");
  await ensureAlimentacaoSchema();
+ await q("CREATE TABLE IF NOT EXISTS usuarios (id BIGINT PRIMARY KEY,nome VARCHAR(180) NOT NULL)");
+ const app=express();
+ app.use(express.json(),(req,res,next)=>{req.usuario={id:1,ativo:true,perfil:"admin"};next();});
+ app.use("/api/alimentacao",alimentacaoRouter);
+ app.use((err,req,res,next)=>res.status(500).json({erro:err.message}));
+ const server=app.listen(0,"127.0.0.1");await once(server,"listening");
+ try{
+  const url="http://127.0.0.1:"+server.address().port+"/api/alimentacao";
+  for(const route of ["/gestao","/minha"]){
+   const response=await fetch(url+route,{signal:AbortSignal.timeout(10000)});
+   const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));
+   assert.ok(Array.isArray(route==="/gestao"?data.restaurantes:data.cardapio));
+  }
+ }finally{await new Promise(resolve=>server.close(resolve));}
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const f=(await q("INSERT INTO alimentacao_restaurantes(nome) VALUES('Fornecedor A')")).insertId;
  const outro=(await q("INSERT INTO alimentacao_restaurantes(nome) VALUES('Fornecedor B')")).insertId;
