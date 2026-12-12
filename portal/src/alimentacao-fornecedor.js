@@ -88,15 +88,31 @@ router.use(wrap(async(req,res,next)=>{
 }));
 export async function painelFornecedor(restaurante){
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
- const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
+ const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status,p.preco,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto,DATE_FORMAT(p.dia,'%Y-%m-%d') dia FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
+ if(!restaurante.pode_financeiro)for(const pedido of pedidos)delete pedido.preco;
  const fechamentos=restaurante.pode_financeiro?await q("SELECT id,inicio,fim,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? ORDER BY id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
- return {restaurante:restaurante.nome,dia,pedidos,fechamentos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro)};
+ const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
+ return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro)};
 }
 router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaurante))));
 
 router.use("/pedidos",(req,res,next)=>req.restaurante.pode_pedidos?next():res.sendStatus(403));
 router.use("/fechamentos",(req,res,next)=>req.restaurante.pode_financeiro?next():res.sendStatus(403));
+router.get("/pedidos/foto/:id",wrap(async(req,res)=>{
+ if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
+ const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+ const [f]=await q("SELECT f.imagem FROM alimentacao_refeicao_fotos f JOIN alimentacao_refeicoes r ON r.id=f.refeicao_id WHERE r.id=? AND r.restaurante_id=? AND EXISTS(SELECT 1 FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id WHERE c.refeicao_id=r.id AND p.dia=? AND p.status<>'cancelado')",[req.params.id,req.restaurante.id,dia]);
+ if(!f)return res.sendStatus(404);res.set("X-Content-Type-Options","nosniff").type("image/jpeg").send(f.imagem);
+}));
+router.post("/fechamentos/previa",wrap(async(req,res)=>{
+ const {inicio,fim}=req.body||{},valid=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+ if(!valid(inicio)||!valid(fim)||inicio>fim||fim>hoje)return res.status(400).json({erro:"Período inválido."});
+ const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[req.restaurante.id]);if(!p?.fechar)return res.sendStatus(403);
+ const [r]=await q("SELECT COUNT(*) quantidade,COALESCE(SUM(p.preco),0) total FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia BETWEEN ? AND ? AND p.status='entregue' AND p.fechamento_id IS NULL",[req.restaurante.id,inicio,fim]);
+ res.json(r);
+}));
 router.post("/pedidos/:id/status",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id)||!["visualizado","producao","pronto","transporte"].includes(req.body?.status))return res.sendStatus(400);
  res.json(await avancarPedido({id:req.params.id,status:req.body.status,ator:"restaurante:"+req.restaurante.id,restauranteId:req.restaurante.id}));
