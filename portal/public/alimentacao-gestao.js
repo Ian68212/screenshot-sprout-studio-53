@@ -22,14 +22,14 @@ async function load(){
  render("pedidos",d.pedidos,p=>{const c=card(p.refeicao,p.colaborador||"Colaborador #"+p.usuario_id,status[p.status]||p.status,brl(p.preco));if(next[p.status]){const b=node("button","Marcar: "+status[next[p.status]]);b.onclick=()=>operate(()=>request("pedidos/"+p.id+"/status",{status:next[p.status]}));c.append(b);}return c;});
  render("lista-restaurantes",d.restaurantes,x=>card(x.nome,x.cnpj||"",x.contato_id?"Fornecedor central #"+x.contato_id:"Cadastro anterior · selecione o fornecedor para vincular"));
  render("lista-acessos",d.restaurantes,x=>acessoRestaurante(x));
- render("lista-refeicoes",d.refeicoes,x=>card(x.nome,x.descricao||"",brl(x.preco)));
+ render("lista-refeicoes",d.refeicoes,x=>cartaoRefeicao(x));
  render("lista-cardapios",d.cardapios,x=>card(d.refeicoes.find(r=>String(r.id)===String(x.refeicao_id))?.nome||"Refeição",brl(x.preco),String(x.limite)));
  render("lista-mimos",d.mimos,x=>card(x.nome,"Aceitos: "+x.aceitos+" de "+x.quantidade));
  render("lista-fechamentos",d.fechamentos,x=>financeiro(card("Fechamento #"+x.id,d.restaurantes.find(r=>String(r.id)===String(x.restaurante_id))?.nome||"Restaurante",brl(x.total),status[x.status]||x.status),x));
 }
 el("dia").value=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
 for(const input of document.querySelectorAll("form input[type=date]"))input.value=el("dia").value;
-for(const f of document.querySelectorAll("form:not(#busca-fornecedor)"))f.addEventListener("submit",e=>{e.preventDefault();const b=Object.fromEntries(new FormData(f));if(f.id==="mimos")b.quantidade=Number(b.quantidade);operate(()=>request(f.id,b));});
+for(const f of document.querySelectorAll("form:not(#busca-fornecedor)"))f.addEventListener("submit",e=>{e.preventDefault();const b=Object.fromEntries(new FormData(f));if(f.id==="mimos")b.quantidade=Number(b.quantidade);if(f.id==="refeicoes"){operate(async()=>{await enviarImagem("refeicoes",new FormData(f));f.reset();el("previa-foto").hidden=true;el("previa-foto").removeAttribute("src");if(urlPrevia)URL.revokeObjectURL(urlPrevia);urlPrevia="";});}else operate(()=>request(f.id,b));});
 el("atualizar").onclick=()=>operate(async()=>{});
 load().catch(e=>el("mensagem").textContent=e.message);
 
@@ -54,9 +54,42 @@ function acessoRestaurante(x){
  const gerar=node("button","Gerar novo link de acesso");
  gerar.onclick=async()=>{if(x.acesso_ativo&&!confirm("Gerar um novo link invalida o anterior. Continuar?"))return;gerar.disabled=true;try{const r=await fetch(new URL("api/alimentacao-fornecedor/credencial/"+x.id,location.href),{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1","Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error("Não foi possível gerar o acesso.");const d=await r.json();const url=new URL("alimentacao-restaurante.html",location.href);url.hash="acesso="+encodeURIComponent(d.token);link.value=url.href;link.hidden=false;copy.hidden=false;link.select();x.acesso_ativo=1;c.querySelector("p").textContent="Acesso ativo · validade de 30 dias";el("mensagem").textContent="Link privado gerado. Compartilhe apenas com o restaurante.";}catch(e){el("mensagem").textContent=e.message}finally{gerar.disabled=false}};
  const revogar=node("button","Revogar acesso");revogar.onclick=async()=>{if(!confirm("Revogar o acesso deste restaurante?"))return;revogar.disabled=true;try{const r=await fetch(new URL("api/alimentacao-fornecedor/revogar/"+x.id,location.href),{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1","Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error("Não foi possível revogar.");link.value="";link.hidden=true;copy.hidden=true;x.acesso_ativo=0;c.querySelector("p").textContent="Acesso revogado";el("mensagem").textContent="Acesso revogado.";}catch(e){el("mensagem").textContent=e.message}finally{revogar.disabled=false}};
- const perms={};for(const [key,title,value] of [["pedidos","Ver pedidos e atualizar produção",x.pode_pedidos],["financeiro","Ver financeiro, notas e comprovantes",x.pode_financeiro],["fechar","Gerar fechamento",x.pode_fechar]]){const l=node("label","");const b=document.createElement("input");b.type="checkbox";b.checked=Boolean(Number(value));l.append(b,node("span",title));perms[key]=b;c.append(l);}
+ const resumo=node("div","");resumo.className="permissoes-salvas";resumo.append(node("strong","Permissões atualmente salvas"));for(const [label,allowed] of [["Pedidos e produção",x.pode_pedidos],["Financeiro e documentos",x.pode_financeiro],["Gerar fechamento",Number(x.pode_financeiro)&&Number(x.pode_fechar)]]){const line=node("p",(Number(allowed)?"Liberado — ":"Bloqueado — ")+label);line.className=Number(allowed)?"perm-sim":"perm-nao";resumo.append(line);}c.append(resumo,node("strong","Editar permissões"));const perms={};for(const [key,title,value] of [["pedidos","Ver pedidos e atualizar produção",x.pode_pedidos],["financeiro","Ver financeiro, notas e comprovantes",x.pode_financeiro],["fechar","Gerar fechamento",x.pode_fechar]]){const l=node("label","");l.className="permissao-linha";const b=document.createElement("input");b.type="checkbox";b.checked=Boolean(Number(value));l.append(b,node("span",title));perms[key]=b;c.append(l);}
  perms.financeiro.onchange=()=>{if(!perms.financeiro.checked)perms.fechar.checked=false;perms.fechar.disabled=!perms.financeiro.checked;};perms.financeiro.onchange();
  const save=node("button","Salvar permissões");save.onclick=()=>operate(()=>request("restaurantes/"+x.id+"/visibilidade",Object.fromEntries(Object.entries(perms).map(([k,b])=>[k,b.checked]))));
  const contato=node("button","Consultar contato / comunicação");contato.onclick=async()=>{contato.disabled=true;try{const d=await request("restaurantes/"+x.id+"/contato");const area=node("div","");const phone=(d.celular||d.telefone||"").replace(/\D/g,"");if(phone.length===10||phone.length===11||((phone.length===12||phone.length===13)&&phone.startsWith("55"))){const a=node("a","Abrir WhatsApp");a.href="https://wa.me/"+(phone.length<=11?"55":"")+phone;a.target="_blank";a.rel="noopener noreferrer";area.append(a);}if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)){const a=node("a","Enviar e-mail");a.href="mailto:"+encodeURIComponent(d.email);area.append(a);}area.append(node("p",[d.telefone,d.celular,d.email].filter(Boolean).join(" · ")||"Nenhum contato disponível no cadastro central."));c.append(area);}catch(e){el("mensagem").textContent=e.message;contato.disabled=false;}};
- c.append(save,gerar,link,copy,revogar,contato);return c;
+ const ver=node("button","Visualizar como restaurante");ver.onclick=()=>verPrevia(x.id);const acoes=node("div","");acoes.className="acesso-acoes";acoes.append(save,ver,gerar,copy,revogar,contato);c.append(acoes,link);return c;
 }
+
+let urlPrevia="";
+el("refeicoes").elements.foto.onchange=e=>{
+ if(urlPrevia)URL.revokeObjectURL(urlPrevia);urlPrevia="";
+ const f=e.target.files[0],img=el("previa-foto");
+ img.hidden=true;img.removeAttribute("src");
+ if(!f)return;
+ if(f.size>5*1024*1024){e.target.value="";el("mensagem").textContent="Foto acima de 5 MB.";return;}
+ urlPrevia=URL.createObjectURL(f);img.src=urlPrevia;img.hidden=false;
+};
+async function enviarImagem(path,form){
+ const r=await fetch(api.href+"/"+path,{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1"},body:form});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.erro||"Não foi possível salvar a refeição ou foto.");return d;
+}
+function cartaoRefeicao(x){
+ const c=card(x.nome,x.descricao||"",brl(x.preco));
+ if(Number(x.tem_foto)){const img=document.createElement("img");img.src=api.href+"/refeicoes/"+x.id+"/foto?at="+Date.now();img.alt="Foto de "+x.nome;img.loading="lazy";img.className="foto-refeicao";c.prepend(img);}
+ const b=node("button",Number(x.tem_foto)?"Trocar foto":"Anexar foto");
+ b.onclick=()=>{const input=document.createElement("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";input.onchange=()=>{const f=input.files[0];if(!f)return;if(f.size>5*1024*1024){el("mensagem").textContent="Foto acima de 5 MB.";return;}operate(()=>{const form=new FormData();form.append("foto",f);return enviarImagem("refeicoes/"+x.id+"/foto",form);});};input.click();};c.append(b);return c;
+}
+async function verPrevia(id){
+ const modal=el("previa-restaurante"),body=el("previa-conteudo");
+ body.textContent="Consultando permissões salvas…";el("previa-titulo").textContent="Prévia do portal";if(!modal.open)modal.showModal();
+ try{
+  const d=await request("restaurantes/"+id+"/previa");el("previa-titulo").textContent=d.restaurante;
+  body.replaceChildren(node("p","Modo de consulta · nenhum pedido ou pagamento pode ser alterado."),node("p",d.acessoAtivo?"Link ativo · "+new Date(d.expiraEm).toLocaleString("pt-BR"):"Link inativo — esta é uma prévia das permissões configuradas."));
+  function sec(title){const s=node("section","");s.append(node("h3",title));body.append(s);return s;}
+  const p=sec("Permissões salvas");for(const [label,value] of [["Pedidos e produção",d.podePedidos],["Financeiro e documentos",d.podeFinanceiro],["Gerar fechamento",d.podeFechar]]){const line=node("p",(value?"Liberado: ":"Bloqueado: ")+label);line.className=value?"perm-sim":"perm-nao";p.append(line);}
+  if(d.podePedidos){const s=sec("Pedidos do dia · "+d.dia);s.append(node("p",d.pedidos.length+" pedidos"));for(const x of d.pedidos)s.append(card(x.colaborador,x.refeicao,status[x.status]||x.status));}
+  if(d.podeFinanceiro){const s=sec("Fechamentos financeiros");if(d.podeFechar)s.append(node("p","O restaurante pode gerar fechamentos."));if(!d.fechamentos.length)s.append(node("p","Nenhum fechamento."));for(const f of d.fechamentos)s.append(card("Fechamento #"+f.id,brl(f.total),status[f.status]||f.status));}
+ }catch(e){body.textContent=e.message;}
+}
+el("fechar-previa").onclick=()=>el("previa-restaurante").close();
