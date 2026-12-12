@@ -2,94 +2,67 @@ import {PDFDocument, StandardFonts, rgb} from "pdf-lib";
 import path from "node:path";
 import {readFile} from "node:fs/promises";
 
-const navy = rgb(.035,.105,.17), ink = rgb(.09,.15,.20), pale = rgb(.95,.97,.98);
-const white = rgb(1,1,1);
-const local = iso => new Date(iso).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
-export async function comprovantePDF(ficha, id, prova, publicDir, selfie) {
-  const doc = await PDFDocument.create();
-  doc.setTitle("Ficha de EPI "+id+" • "+ficha.pessoa.nome);
-  const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(await readFile(path.join(publicDir,"assets","epi-marca.png")));
-  const supported = new Set(regular.getCharacterSet());
-  const safe = s => [...String(s ?? "—").normalize("NFC")].map(c=>supported.has(c.codePointAt(0))?c:"?").join("");
-  let page, y;
-  function novaPagina() {
-    page=doc.addPage([595.28,841.89]); y=736;
-    page.drawRectangle({x:0,y:763,width:596,height:80,color:navy});
-    page.drawImage(logo,{x:32,y:778,width:110,height:44});
-    page.drawText("FICHA DE ENTREGA E CONTROLE DE EPI",{x:159,y:804,font:bold,size:15,color:white});
-    page.drawText("Registro individual de equipamento de proteção",{x:159,y:782,font:regular,size:10,color:white});
-    page.drawText("RodrinoxPro   /   Segurança do Trabalho     •     Ficha individual     •     Registro "+id,{x:32,y:24,size:8,font:regular,color:ink});
-  }
-  function linhas(value,font,size,width) {
-    const out=[];
-    for(const par of String(value??"—").split(/\r?\n/)) {
-      let line="";
-      for(const word of safe(par).split(/\s+/)) {
-        if(line && font.widthOfTextAtSize(line+" "+word,size)>width){out.push(line);line="";}
-        for(const c of word){if(font.widthOfTextAtSize(line+c,size)>width){out.push(line);line="";}line+=c;}
-        line+=" ";
-      }
-      out.push(line.trimEnd());
-    }
-    return out;
-  }
-  function bloco(label,txt) {
-    if(y<111)novaPagina();
-    page.drawRectangle({x:32,y:y-5,width:531,height:20,color:pale});
-    page.drawText(label,{x:39,y,font:bold,size:10,color:navy});y-=23;
-    for(const l of linhas(txt,regular,10,517)){if(y<53)novaPagina();page.drawText(l,{x:39,y,size:10,font:regular,color:ink});y-=14;}y-=12;
-  }
-  novaPagina();
-  const p=ficha.pessoa, item=ficha.item;
-  bloco("IDENTIFICAÇÃO DO COLABORADOR",p.nome+"   |   ID "+p.id+"   |   CPF "+(p.cpf||"—")+"\nSetor: "+(p.setor||"—")+"   |   Função: "+(p.funcao||"—")+"\nMatrícula: "+(p.matricula||"—")+"   |   Admissão: "+(p.admissao||"—"));
-  bloco("TERMO DE RECEBIMENTO, CIÊNCIA E RESPONSABILIDADE",ficha.termo);
-  const widths=[65,36,137,55,159,79], headers=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
-  const cells=[local(ficha.entrega).split(",")[0],item.quantidade,item.nome,item.ca||"—","",local(prova.instante)];
-  const cols=cells.map((v,i)=>linhas(v,regular,9,widths[i]-10));
-  const height=Math.max(61,...cols.map(l=>l.length*12+12));
-  if(y<height+80)novaPagina();
-  let x=32;
-  for(let i=0;i<widths.length;i++){
-    page.drawRectangle({x,y:y-4,width:widths[i],height:20,color:navy});
-    page.drawText(headers[i],{x:x+5,y:y+2,font:bold,size:8,color:white});
-    page.drawRectangle({x,y:y-4-height,width:widths[i],height,borderWidth:.6,borderColor:rgb(.66,.72,.76)});
-    if(i===4){for(const stroke of prova.tracos){for(let j=1;j<stroke.length;j++){
-      const pos=([px,py])=>({x:x+7+px*.141,y:y-14-py*.038});
-      page.drawLine({start:pos(stroke[j-1]),end:pos(stroke[j]),thickness:.95,color:navy});
-    }}}else cols[i].forEach((l,j)=>page.drawText(l,{x:x+5,y:y-19-j*12,size:9,font:regular,color:ink}));
-    x+=widths[i];
-  }
-  y-=height+32;
-  bloco("ENTREGA E OBSERVAÇÕES",[local(ficha.entrega)+" (Brasília)   |   "+item.motivo,"Responsável: "+ficha.responsavel.nome,
-    [item.fabricante,item.modelo,item.categoria,item.unidade].filter(Boolean).join(" · "),ficha.local&&"Local: "+ficha.local,
-    item.anterior&&"Registro de origem: "+item.anterior, ficha.observacoes].filter(Boolean).join("\n"));
-  bloco("ASSINATURA ELETRÔNICA",prova.nome+"   |   Conta "+prova.usuario+"   |   "+local(prova.instante)+" (Brasília)"+(prova.coletor?"\nColeta presencial por "+prova.coletor.nome+" (conta "+prova.coletor.id+")":"")+"\nAutenticação individual: "+prova.metodo+"\nSHA-256 da ficha: "+prova.versao+"\nIdentificador da evidência: "+prova.evidencia);
-  if(selfie){
-    const foto=await doc.embedJpg(selfie);
-    const tamanho=foto.scaleToFit(150,100);
-    if(y-tamanho.height<70)novaPagina();
-    page.drawText("Selfie da assinatura",{x:39,y,font:bold,size:10,color:navy});
-    page.drawImage(foto,{x:39,y:y-9-tamanho.height,...tamanho});
-  }
-  return Buffer.from(await doc.save());
+const navy=rgb(.025,.13,.24), ink=rgb(.09,.15,.20), pale=rgb(.90,.94,.97), white=rgb(1,1,1), blue=rgb(.035,.32,.57), orange=rgb(1,.39,.02), border=rgb(.78,.84,.89);
+const local=iso=>new Date(iso).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
+const officialLogo=async(doc,dir)=>doc.embedPng(await readFile(path.join(dir,"assets","logo-horizontal-oficial-colorida.png")));
+function header(page,logo,bold,regular,title,subtitle){
+  page.drawRectangle({x:0,y:748,width:595.28,height:94,color:navy});
+  page.drawSvgPath("M 0 0 L 85 0 L 0 -21 Z",{x:0,y:748,color:blue});
+  page.drawSvgPath("M 0 0 L 58 0 L 58 -45 Z",{x:537,y:748,color:blue});
+  page.drawSvgPath("M 0 0 L 33 0 L 33 -20 Z",{x:562,y:748,color:orange});
+  const d=logo.scaleToFit(172,61);page.drawImage(logo,{x:27,y:795-d.height/2,...d});
+  page.drawLine({start:{x:211,y:770},end:{x:211,y:820},color:border,thickness:.7});
+  title.split("\n").forEach((l,i)=>page.drawText(l,{x:225,y:810-i*18,font:bold,size:15,color:white}));
+  page.drawText(subtitle,{x:225,y:766,font:regular,size:9,color:white});
+}
+function footer(doc,bold,regular,id){
+  doc.getPages().forEach((page,i)=>{
+    page.drawLine({start:{x:28,y:39},end:{x:567,y:39},color:border,thickness:.7});
+    page.drawText("Rodrinox Pro  |  Gestão de SST e Controle de EPIs",{x:28,y:24,font:bold,size:8,color:navy});
+    page.drawText((id?"Registro "+id+"  •  ":"")+"Página "+(i+1)+" de "+doc.getPageCount(),{x:405,y:24,font:regular,size:8,color:ink});
+    page.drawRectangle({x:0,y:0,width:595.28,height:7,color:navy});page.drawRectangle({x:0,y:0,width:80,height:7,color:orange});
+  });
+}
+export async function comprovantePDF(ficha,id,prova,publicDir,selfie,opcoes={}){
+  const doc=await PDFDocument.create();doc.setTitle("Ficha de EPI "+id+" • "+ficha.pessoa.nome);
+  const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold),logo=await officialLogo(doc,publicDir);
+  const supported=new Set(regular.getCharacterSet()),safe=s=>[...String(s??"—").normalize("NFC")].map(c=>supported.has(c.codePointAt(0))?c:"?").join("");
+  const p=ficha.pessoa,item=ficha.item;let page,y;
+  const txt=(s,x,yy,size=9,font=regular,color=ink)=>page.drawText(safe(s),{x,y:yy,size,font,color});
+  function nova(){page=doc.addPage([595.28,841.89]);header(page,logo,bold,regular,"FICHA DE ENTREGA E\nCONTROLE DE EPI","Registro individual de equipamento de proteção");y=734;}
+  function wrap(v,w,size=9,font=regular){const out=[];for(const par of safe(v).split(/\r?\n/)){let line="";for(const word of par.split(/\s+/)){if(line&&font.widthOfTextAtSize(line+" "+word,size)>w){out.push(line);line="";}if(line)line+=" ";for(const c of word){if(font.widthOfTextAtSize(line+c,size)>w){out.push(line);line="";}line+=c;}}out.push(line);}return out;}
+  function ensure(h){if(y-h<52)nova();}
+  function section(title,h){ensure(h+24);page.drawRectangle({x:28,y:y-h-24,width:539,height:h+24,borderColor:border,borderWidth:.7,color:white});page.drawRectangle({x:28,y:y-21,width:539,height:21,color:pale});page.drawRectangle({x:35,y:y-16,width:11,height:11,color:blue});txt(title,53,y-14,10,bold,navy);y-=24;}
+  function block(title,value){const ls=wrap(value,519);let first=true;while(ls.length){ensure(47);const n=Math.max(1,Math.floor((y-65)/12));const chunk=ls.splice(0,n);section(title+(first?"":" (continuação)"),chunk.length*12+12);chunk.forEach((l,i)=>txt(l,38,y-12-i*12));y-=chunk.length*12+19;first=false;}}
+  function signature(x,top,w,h){for(const stroke of prova.tracos||[]){for(let j=1;j<stroke.length;j++){const pos=([a,b])=>({x:x+Math.max(0,Math.min(1000,a))*w/1000,y:top-Math.max(0,Math.min(1000,b))*h/1000});page.drawLine({start:pos(stroke[j-1]),end:pos(stroke[j]),thickness:1,color:navy});}}}
+  nova();
+  const dt=local(ficha.entrega).split(",");page.drawRectangle({x:28,y:y-36,width:539,height:36,color:pale,borderColor:border,borderWidth:.6});
+  [["Registro","EPI #"+id],["Data da entrega",dt[0]],["Hora",(dt[1]||"").trim()],["Aceite","Assinado"]].forEach(([k,v],i)=>{const x=39+i*133;txt(k,x,y-12,8,bold,navy);txt(v,x,y-26,10,bold,i===3?rgb(.06,.39,.23):ink);if(i)page.drawLine({start:{x:x-8,y:y-30},end:{x:x-8,y:y-6},color:border,thickness:.6});});y-=45;
+  if(opcoes.segundaVia){txt("Segunda via visual • documento original preservado",30,y-2,8,bold,navy);y-=13;}
+  block("Identificação do colaborador",p.nome+"  |  ID "+p.id+"  |  CPF "+(p.cpf||"—")+"\nSetor: "+(p.setor||"—")+"  |  Função: "+(p.funcao||"—")+"\nMatrícula: "+(p.matricula||"—")+"  |  Admissão: "+(p.admissao||"—"));
+  block("Termo de recebimento, ciência e responsabilidade",ficha.termo);
+  const widths=[65,34,141,48,164,87],headers=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
+  const vals=[dt[0],item.quantidade,item.nome,item.ca||"—","",local(prova.instante)],cols=vals.map((v,i)=>wrap(v,widths[i]-8,8));const h=Math.max(43,...cols.map(l=>l.length*10+8));
+  section("Itens de EPI entregues",h+18);let x=28;
+  widths.forEach((w,i)=>{page.drawRectangle({x,y:y-17,width:w,height:17,color:navy});txt(headers[i],x+4,y-11,7,bold,white);page.drawRectangle({x,y:y-17-h,width:w,height:h,borderColor:border,borderWidth:.5});if(i===4)signature(x+9,y-20,w-18,h-6);else cols[i].forEach((l,j)=>txt(l,x+4,y-29-j*10,8));x+=w;});y-=h+26;
+  block("Entrega e observações",[local(ficha.entrega)+" (Brasília)  |  "+item.motivo,"Responsável: "+ficha.responsavel.nome,[item.fabricante,item.modelo,item.categoria,item.unidade].filter(Boolean).join(" · "),ficha.local&&"Local: "+ficha.local,item.anterior&&"Registro de origem: "+item.anterior,ficha.observacoes].filter(Boolean).join("\n"));
+  const meta=["Assinado por: "+prova.nome+"  |  Conta "+prova.usuario,"Data e hora: "+local(prova.instante)+" (Brasília)",prova.coletor&&"Coleta presencial por "+prova.coletor.nome+" (conta "+prova.coletor.id+")","Autenticação individual: "+prova.metodo,"SHA-256 da ficha: "+prova.versao,"Identificador da evidência: "+prova.evidencia,prova.selfie?.sha256&&"SHA-256 da selfie: "+prova.selfie.sha256].filter(Boolean);
+  const ls=meta.flatMap(l=>wrap(l,369,8)),sh=Math.max(62,ls.length*10+12);
+  section("Assinatura eletrônica",sh);page.drawRectangle({x:36,y:y-sh+6,width:145,height:sh-12,borderColor:border,borderWidth:.6});signature(42,y-10,133,sh-20);ls.forEach((l,i)=>txt(l,189,y-11-i*10,8));y-=sh+9;
+  if(selfie){const foto=await doc.embedJpg(selfie);const d=foto.scaleToFit(100,65);section("Evidência fotográfica da assinatura",d.height+10);page.drawImage(foto,{x:38,y:y-d.height-3,...d});y-=d.height+18;}
+  footer(doc,bold,regular,id);return Buffer.from(await doc.save());
 }
 
 export async function fichaCompleta(dados,assinaturas,publicDir) {
   const doc=await PDFDocument.create(),p=dados.pessoa;
   doc.setTitle("Ficha individual de EPI • "+p.nome);
   const regular=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo=await doc.embedPng(await readFile(path.join(publicDir,"assets","epi-marca.png")));
+  const logo=await officialLogo(doc,publicDir);
   const supported=new Set(regular.getCharacterSet());
   const safe=s=>[...String(s??"—").normalize("NFC")].map(c=>supported.has(c.codePointAt(0))?c:"?").join("");
   let page,y;
   function nova(){
-    page=doc.addPage([595.28,841.89]);page.drawRectangle({x:0,y:773,width:596,height:70,color:navy});
-    page.drawImage(logo,{x:30,y:784,width:100,height:40});
-    page.drawText("Ficha individual de EPI",{x:149,y:806,size:19,font:bold,color:white});
-    page.drawText(safe(p.nome).slice(0,65),{x:149,y:784,size:10,font:regular,color:white});
-    page.drawText("RodrinoxPro   /   Controle individual de EPI     •     Página "+doc.getPageCount(),{x:30,y:25,size:8,font:regular,color:ink});
-    y=747;
+    page=doc.addPage([595.28,841.89]);header(page,logo,bold,regular,"FICHA INDIVIDUAL\nDE EPI","Controle de entrega e histórico");y=734;
   }
   const lines=(s,w,size)=>{const out=[];for(const par of String(s??"—").split(/\r?\n/)){
     let line="";for(const word of safe(par).split(/\s+/)){if(line&&regular.widthOfTextAtSize(line+word,size)>w){out.push(line.trimEnd());line="";}
@@ -136,5 +109,5 @@ export async function fichaCompleta(dados,assinaturas,publicDir) {
   if(docs.length){text("REGISTROS ANTERIORES DO PORTAL",true);
     for(const d of docs){text(d.titulo,true);let anexo=false;try{anexo=JSON.parse(d.corpo).tipo==="sst-anexo-v1";}catch{}
       text(anexo?"Documento original anexado ao portal.":d.corpo);text(d.assinado_em?"Assinatura original em "+local(d.assinado_em)+" · "+d.evidencia:"Aguardando assinatura do documento original.");}}
-  return Buffer.from(await doc.save());
+  footer(doc,bold,regular);return Buffer.from(await doc.save());
 }
