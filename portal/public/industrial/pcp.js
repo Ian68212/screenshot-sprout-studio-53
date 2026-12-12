@@ -342,6 +342,7 @@ function estoque() {
         : ""),
     ) +
     painelCategorias() +
+    (filtroCategoria==="5" ? hint("Para EPIs já cadastrados no SST, vincule o saldo existente pelo código do material. A entrega continua registrada pelo SST no estoque compartilhado.") : "") +
     table(
       "Material|Categoria|Físico|Livre|Embalagem|Reposição|Ações",
       materiaisFiltrados().map((m) => [
@@ -1217,6 +1218,7 @@ function cadastrarProduto(m = {}) {
           ]),
       ["nome", "Nome do produto", "text", m.nome],
       ["classe", "Classificação", ["Produto acabado", "Componente"].map((x) => [x, x]), classe],
+      ...camposClassificacao(m.id?m:{categoria:classe==="Componente"?2:1}),
       ["local", "Localização", "text", m.local, true],
       ...(m.fisico
         ? []
@@ -1230,6 +1232,7 @@ function cadastrarProduto(m = {}) {
     (b) => execute("produto", { ...b, id: m.id }),
     "Salvar produto",
   );
+  vincularCamposCategoria();
 }
 function historicoProduto(m) {
   const ordens = all(s.ordens)
