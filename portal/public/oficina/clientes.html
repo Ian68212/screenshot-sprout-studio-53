@@ -4,19 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Cadastro de clientes · Rodrinox Pro</title>
-    <link rel="stylesheet" href="clientes.css?v=importar-clientes-1" />
-    <script type="module" src="clientes.js?v=reclassificar-contatos-1"></script>
+    <link rel="stylesheet" href="clientes.css?v=dashboard-20261212" />
+    <script type="module" src="clientes.js?v=dashboard-20261212"></script>
   </head>
   <body>
     <main>
       <header class="cabecalho">
-        <h1>Cadastro de clientes</h1>
+        <div class="cl-title"><span class="cl-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-4"/><circle cx="9" cy="7" r="4"/></svg></span><div><h1>Cadastro de Clientes</h1><p>Central de cadastros · Base compartilhada do ERP local</p></div></div>
         <div class="cabecalho-acoes">
-          <button id="importar" type="button" hidden>Importar Excel</button>
-          <button id="novo" type="button" class="principal" hidden>Novo cliente</button>
+          <button id="importar" type="button" hidden>↑ Importar Excel</button>
+          <button id="novo" type="button" class="principal" hidden>＋ Novo cliente</button>
         </div>
       </header>
-      <div class="diretorio">
+      <section class="cl-kpis" aria-label="Indicadores de clientes"><button type="button" class="cl-kpi" data-cl-group="clientes"><span class="cl-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-4"/><circle cx="9" cy="7" r="4"/></svg></span><span>Clientes cadastrados<strong id="k-clientes">—</strong></span></button><button type="button" class="cl-kpi" data-cl-group="revisao"><span class="cl-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3v4l5 5-5 5v4M17 3v4l-5 5 5 5v4"/></svg></span><span>Sem classificação<strong id="k-revisao">—</strong></span></button></section><div class="diretorio"><h2 class="cl-heading">Consultar clientes</h2>
         <form id="filtros" role="search">
           <label for="busca"
             >Buscar cliente<input
@@ -31,10 +31,9 @@
               <option value="revisao">Contatos sem classificação</option>
             </select></label
           >
-          <button>Buscar</button>
+          <button>Pesquisar</button>
         </form>
-        <p id="status" role="status"></p>
-        <div id="lista"></div>
+        <div class="cl-result"><p id="status" role="status"></p><div class="cl-toggle" role="group" aria-label="Visualização"><button type="button" data-cl-view="cards" aria-pressed="true" aria-label="Cartões">▦</button><button type="button" data-cl-view="list" aria-pressed="false" aria-label="Lista">☰</button></div></div><div id="lista" class="cards"></div>
         <nav aria-label="Paginação">
           <button id="anterior" hidden>Anterior</button><span id="pagina"></span
           ><button id="proxima" hidden>Próxima</button>
