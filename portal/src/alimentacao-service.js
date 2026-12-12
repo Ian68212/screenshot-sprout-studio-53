@@ -63,6 +63,38 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
   });
 }
 // Arquiva pedido e eventos antes de removê-los, atomicamente.
+function idsLote(ids){
+ if(!Array.isArray(ids)||!ids.length||ids.length>500||ids.some(i=>!/^[1-9][0-9]{0,18}$/.test(String(i))))fail("Selecione de 1 a 500 pedidos.");
+ const list=ids.map(String);if(new Set(list).size!==list.length)fail("Pedidos repetidos.");
+ return list;
+}
+export async function fecharPedidosDia({restauranteId,ids,ip}){
+ const list=idsLote(ids);await ensureAlimentacaoSchema();
+ return transaction(async run=>{
+  const rows=await run("SELECT p.id,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.fechamento_id IS NULL AND p.status IN ('registrado','visualizado','producao','pronto') AND p.id IN ("+list.map(()=>"?").join(",")+") ORDER BY p.id FOR UPDATE",[restauranteId,date(),...list]);
+  if(rows.length!==list.length)fail("Os pedidos mudaram. Atualize e confira a quantidade.",409);
+  for(const p of rows){await run("UPDATE alimentacao_pedidos SET status='transporte' WHERE id=?",[p.id]);await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,'transporte')",[p.id,"restaurante:"+restauranteId]);}
+  await auditar(null,"alimentacao_fechar_pedidos_dia",JSON.stringify({restauranteId,quantidade:rows.length}),ip,run);
+  return {quantidade:rows.length,status:"transporte"};
+ });
+}
+export async function pedidosParaReceber(){
+ await ensureAlimentacaoSchema();
+ return q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,r.nome refeicao,r.restaurante_id,f.nome restaurante FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? ORDER BY p.dia,r.restaurante_id,p.id LIMIT 501",[date()]);
+}
+export async function receberPedidos({restauranteId,ids,entregador,usuarioId,ip}){
+ const list=idsLote(ids);
+ if(!usuarioId||typeof entregador!=="string"||!entregador.trim()||entregador.length>180)fail("Informe o nome de quem entregou.");
+ await ensureAlimentacaoSchema();
+ return transaction(async run=>{
+  const rows=await run("SELECT p.id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? AND p.id IN ("+list.map(()=>"?").join(",")+") ORDER BY p.id FOR UPDATE",[restauranteId,date(),...list]);
+  if(rows.length!==list.length)fail("Os pedidos mudaram. Atualize e confira a entrega.",409);
+  const result=await run("INSERT INTO alimentacao_recebimentos(restaurante_id,usuario_id,entregador,pedidos,quantidade) VALUES(?,?,?,?,?)",[restauranteId,usuarioId,entregador.trim(),JSON.stringify(list),list.length]);
+  for(const p of rows){await run("UPDATE alimentacao_pedidos SET status='entregue' WHERE id=?",[p.id]);await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,'entregue')",[p.id,"usuario:"+usuarioId]);}
+  await auditar(usuarioId,"alimentacao_receber_pedidos",JSON.stringify({recebimento:result.insertId,restauranteId,quantidade:list.length,entregador:entregador.trim()}),ip,run);
+  return {id:result.insertId,quantidade:list.length,status:"entregue"};
+ });
+}
 export async function excluirPedido({id,usuarioId,motivo,ip}){
   if(!usuarioId)fail("Acesso não autorizado.",403);
   if(typeof motivo!=="string"||!motivo.trim()||motivo.length>500)fail("Informe o motivo da exclusão (até 500 caracteres).");
