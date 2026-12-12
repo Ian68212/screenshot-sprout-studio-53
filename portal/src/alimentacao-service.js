@@ -8,8 +8,8 @@ export async function cardapioHoje(usuarioId) {
   await ensureAlimentacaoSchema();
   const dia=date();
   const [cardapio,pedido,mimos]=await Promise.all([
-    q("SELECT c.id,c.preco,c.limite,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1",[dia]),
-    q("SELECT id,cardapio_id,status FROM alimentacao_pedidos WHERE usuario_id=? AND dia=?",[usuarioId,dia]),
+    q("SELECT c.id,c.preco,c.limite,DATE_FORMAT(c.limite,'%H:%i') hora_limite,(c.limite>=?) disponivel,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 ORDER BY c.id",[localNow(),dia]),
+    q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
     q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
   ]);
   return {dia,cardapio,pedido:pedido[0]??null,mimos};
@@ -26,7 +26,7 @@ export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=nu
       if(administradorId)fail("Já existe um pedido para este colaborador hoje.",409);
       if(old.status!=="registrado")fail("Pedido já processado pelo restaurante.",409);
       if(String(old.cardapio_id)===String(menu.id))return {id:old.id,status:"registrado"};
-      await run("UPDATE alimentacao_pedidos SET cardapio_id=?,preco=? WHERE id=?",[menu.id,menu.preco,old.id]);id=old.id;
+      fail("Sua refeição de hoje já foi confirmada e não pode ser alterada.",409);
     }else{
       const result=await run("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco) VALUES(?,?,?,?)",[usuarioId,menu.id,dia,menu.preco]);id=result.insertId;
     }

@@ -1123,7 +1123,7 @@ function referenciaFolha(folha){
           .finally(() => { target.disabled = false; });
         }
       }
-      if (rhDo === "refeicao") { const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html"; frame.style.cssText="width:100%;height:75vh;border:0"; root.querySelector(".rh-workspace").replaceChildren(frame); }
+      if (rhDo === "refeicao") { const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
