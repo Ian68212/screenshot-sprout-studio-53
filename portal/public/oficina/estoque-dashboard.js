@@ -80,7 +80,7 @@ renderKpis=function(){baseKpis();const cards=$('kpis').querySelectorAll('.kpi');
 renderSide=function(){baseSide();$('ranking').innerHTML='<div class="empty">Histórico de movimentações não integrado a este painel. Consulte o estoque industrial.</div>';$('entries').innerHTML='<div class="empty">Consulte as entradas no estoque industrial oficial.</div>';const alerts=$('alerts').querySelectorAll('b');if(alerts[1]&&!state.items.some(m=>m.min!=null))alerts[1].textContent='—';if(alerts[2])alerts[2].textContent='—';};
 
 const canMove=()=>industrial?.movimentar===true;
-let formSerial=0;
+let formSerial=0;const initialStockForms=new WeakMap();
 const canEditItem=m=>canMove()&&!m?.epiUnlinked;
 const stockTabs=[
  ['Identificação',[['formato','Formato'],['tipo','Tipo'],['situacao','Situação'],['precoVenda','Preço de venda (R$)'],['condicao','Condição']]],
@@ -123,7 +123,7 @@ async function productForm(id){
   return [title,'<div class="formgrid stock-fields">'+body+'</div>'];
  });
  openModal(id?'Editar · '+d.nome:'Cadastrar produto ou material','<form data-stock-form="cadastro" data-id="'+esc(id||'')+'" data-version="'+d.versao+'" data-product-version="'+(d.versaoProduto||0)+'">'+tabsMarkup(sections)+'<p class="stock-error" role="alert"></p><div class="formactions"><button type="button" data-act="close">Cancelar</button><button class="primary" type="submit">Salvar cadastro</button></div></form>');
- const form=$('modalBody').querySelector('form');form.elements.categoria.addEventListener('change',()=>{const selected=cats.find(x=>x.id===Number(form.elements.categoria.value));form.elements.subcategoria.innerHTML=opts([['0','Sem subcategoria'],...(selected?.subs||[]).filter(x=>x.ativo).map(x=>[x.id,x.nome])],'Selecione');form.elements.subcategoria.value='0';});
+ const form=$('modalBody').querySelector('form');initialStockForms.set(form,{...f});form.elements.categoria.addEventListener('change',()=>{const selected=cats.find(x=>x.id===Number(form.elements.categoria.value));form.elements.subcategoria.innerHTML=opts([['0','Sem subcategoria'],...(selected?.subs||[]).filter(x=>x.ativo).map(x=>[x.id,x.nome])],'Selecione');form.elements.subcategoria.value='0';});
  }catch(e){if(token===formSerial)openModal('Cadastro indisponível','<p class="stock-error">'+esc(e.message)+'</p><button data-act="close">Fechar</button>');}
 }
 async function movementForm(id,type='Entrada'){
@@ -141,7 +141,7 @@ async function postStock(body,file){
  if(file){data=new FormData();data.append('dados',JSON.stringify(body));data.append('arquivo',file);}
  else{headers['Content-Type']='application/json';data=JSON.stringify(body);}
  const res=await fetch(ROOT+'/industrial/',{method:'POST',credentials:'same-origin',headers,body:data});
- const json=await res.json().catch(()=>({}));if(!res.ok)throw Error(json.erro||'Falha ao gravar ('+res.status+').');return json;
+ const json=await res.json().catch(()=>({}));if(!res.ok){const err=Error(json.erro||'Falha ao gravar ('+res.status+').');err.confirmedFailure=res.status>=400&&res.status<500;throw err;}return json;
 }
 document.addEventListener('submit',async e=>{
  const form=e.target.closest('form[data-stock-form]');if(!form)return;e.preventDefault();
@@ -153,11 +153,14 @@ document.addEventListener('submit',async e=>{
  const body={chave:form.dataset.chave||(form.dataset.chave=crypto.randomUUID()),versao:Number(form.dataset.version)};
  let file;
  if(kind==='cadastro'){
- Object.assign(body,{acao:'estoqueCadastro',id:form.dataset.id?Number(form.dataset.id):null,versaoProduto:Number(form.dataset.productVersion),nome:values.nome,codigo:values.codigo,unidade:values.unidade,deposito:values.deposito,custo:values.custo,local:values.local,categoria:Number(values.categoria),subcategoria:Number(values.subcategoria),minimo:values.minimo,alvo:values.alvo,embalagem:values.embalagem,fator:values.fator,fabricar:values.fabricar==='1',configurar:true,ficha:Object.fromEntries(Object.entries(values).filter(([k])=>k.startsWith('f_')).map(([k,v])=>[k.slice(2),v]))});
+ Object.assign(body,{acao:'estoqueCadastro',id:form.dataset.id?Number(form.dataset.id):null,versaoProduto:Number(form.dataset.productVersion),nome:values.nome,codigo:values.codigo,unidade:values.unidade,deposito:values.deposito,custo:values.custo,local:values.local,categoria:Number(values.categoria),subcategoria:Number(values.subcategoria),minimo:values.minimo,alvo:values.alvo,embalagem:values.embalagem,fator:values.fator,fabricar:values.fabricar==='1',configurar:true,ficha:Object.fromEntries(Object.entries(values).filter(([k,v])=>k.startsWith('f_')&&(!form.dataset.id||String(initialStockForms.get(form)?.[k.slice(2)]??'')!==v)).map(([k,v])=>[k.slice(2),v]))});
  file=values.foto?.size?values.foto:null;if(file){if(file.size>5*1024*1024)throw Error('Imagem maior que 5 MB.');body.foto=true;}
  }else Object.assign(body,{acao:'estoqueMovimento',id:Number(form.dataset.id),tipo:values.tipo,quantidade:values.quantidade,valor:values.valor,referencia:values.referencia,lote:values.lote,corte:values.corte,serie:Number(values.serie||0)});
+ const signature=JSON.stringify({...body,chave:undefined})+'|'+(file?file.name+':'+file.size+':'+file.lastModified:'');
+ if(form.dataset.pendingSignature&&form.dataset.pendingSignature!==signature)throw Error('O resultado do lançamento anterior ainda não foi confirmado. Confira o saldo ou repita os mesmos dados.');
+ form.dataset.pendingSignature=signature;
  await postStock(body,file);close();toast(kind==='cadastro'?'Cadastro salvo na base oficial.':'Lançamento registrado na base oficial.');refresh();
- }catch(err){showStockError(err);button.disabled=false;}
+ }catch(err){if(err.confirmedFailure){delete form.dataset.pendingSignature;delete form.dataset.chave;}showStockError(err);button.disabled=false;}
 });
 async function historyStock(id){
  if(!canMove()){toast('Sem permissão para consultar movimentos.');return;}
@@ -181,6 +184,7 @@ async function refresh(){
   if(raw.status==='rejected'&&proj.status==='rejected')throw raw.reason;
   const projection=proj.status==='fulfilled'?proj.value:null;
   state.items=mergeStock(raw.status==='fulfilled'?raw.value:[],projection);page=1;render();
+  document.querySelectorAll('[data-act="move"],[data-act="entry"],[data-act="newItem"]').forEach(b=>b.disabled=!canMove());
   const ep=projection?.epis;
   note((raw.status==='fulfilled'?'Base oficial de saldos consultada.':'Consulta parcial: saldos gerais indisponíveis.')+' '+state.items.length+' registros exibidos, incluindo EPIs sem vínculo. '+(projection?'Materiais industriais sincronizados.':'Classificação industrial indisponível.')+' '+(Array.isArray(ep)?'Catálogo SST sincronizado.':'Catálogo SST indisponível.'));
  }catch(e){state.items=[];render();note(e.message);}finally{loading=false}
