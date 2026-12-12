@@ -88,10 +88,10 @@ export async function arquivarFechamento({id,usuario,motivo,ip}){
   return {ok:true,id};
  });
 }
-export async function baixar({id,tipo,restaurante=null},res){
+export async function baixar({id,tipo,restaurante=null,privado=false},res){
  validId(id);if(!["nf","pagamento"].includes(tipo))fail("Documento inválido.");
  await init();
- const [d]=await q("SELECT a.arquivo FROM alimentacao_comprovantes a JOIN alimentacao_fechamentos f ON f.id=a.fechamento_id WHERE a.fechamento_id=? AND a.tipo=?"+(restaurante!==null?" AND f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)":""),restaurante!==null?[id,tipo,restaurante]:[id,tipo]);
+ const [d]=await q("SELECT a.arquivo FROM alimentacao_comprovantes a JOIN alimentacao_fechamentos f ON f.id=a.fechamento_id WHERE a.fechamento_id=? AND a.tipo=?"+(restaurante!==null?" AND f.restaurante_id=?":"")+(privado&&restaurante===null?" AND EXISTS":" AND NOT EXISTS")+"(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",restaurante!==null?[id,tipo,restaurante]:[id,tipo]);
  if(!d)fail("Documento não encontrado.",404);
  res.set({"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=\""+tipo+"-"+id+".pdf\"","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}).send(d.arquivo);
 }
