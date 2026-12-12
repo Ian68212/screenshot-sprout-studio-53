@@ -1,7 +1,7 @@
 import { q } from "../db.js";
 import { baseLocal } from "../erp-local.js";
 import { natural, numero, decimal, texto, falhar } from "../oficina/base.js";
-import { saldoMaterial } from "../oficina/materiais.js";
+import { saldoMaterial, gravarSaldoMaterial, reservaMaterial } from "../oficina/materiais.js";
 import { cadastrar } from "./base.js";
 import { ok, nome, disponivel, validar, Q } from "./plano.js";
 
@@ -71,6 +71,7 @@ export async function salvarCadastroEstoque(db,s,b,anexo){
  const desc=nome(b.nome,180), oldName=d.raw.nome;
  // Preserve identifiers and technical unit of any existing product. Rename all deposits atomically.
  if(desc!==oldName){
+  try{const [epi]=await db("SELECT produto FROM sst_epi_estoque_vinculos WHERE estoque=?",[id]);ok(!epi,"Altere o nome do EPI no catálogo SST para manter a identificação compartilhada.");}catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
   const rows=await db("SELECT id,dados FROM rp_erp_registro WHERE modulo='saldos_estoque' AND JSON_UNQUOTE(JSON_EXTRACT(dados,?))=? FOR UPDATE",["$["+d.sc.indexOf("ID Produto")+"]",String(d.ref)]);
   const j=d.sc.indexOf("Nome do Produto");ok(j>=0,"Coluna de descrição ausente.");
   for(const row of rows){
@@ -87,7 +88,7 @@ export async function salvarCadastroEstoque(db,s,b,anexo){
  const fotos=Array.isArray(d.ficha.fotos)?d.ficha.fotos:[];
  if(b.foto===true){const f=ok(await anexo("produto_imagem",d.p.id),"Imagem não recebida.");fotos.push(f);ok(fotos.length<=20,"Limite de 20 imagens por produto.");}
  await db("INSERT INTO ind_produto_ficha(produto,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[d.p.id,JSON.stringify({...d.ficha,...ficha,fotos})]);
- if(!m&&b.configurar===true){
+ if(!m&&b.configurar===true&&d.raw.unidade){
   ok(d.raw.unidade,"Cadastro de origem sem unidade; confira antes de movimentar.");
   const args={item:id,embalagem:b.embalagem||d.raw.unidade,fator:b.fator||"1",minimo:b.minimo||"0",alvo:b.alvo||"0",local:b.local||"",categoria:b.categoria||0,subcategoria:b.subcategoria||0,fabricar:!!b.fabricar,inteiro:!!b.fabricar};
   await cadastrar(db,s,args);m=s.itens[id];if(m.fabricar)m.classe=Number(b.categoria)===2?"Componente":"Produto acabado";
@@ -110,4 +111,23 @@ export async function registrarEpiMovimento(db,m,delta,u,ref){
  if(!epi)return;
  ok(delta%Q===0,"EPIs exigem quantidade inteira.");
  await db("INSERT INTO sst_epi_estoque_movimentos(produto,estoque,registro,tipo,quantidade,saldo_apos,autor,autor_nome,observacao) VALUES(?,?,NULL,?,?,?,?,?,?)",[epi.produto,m.id,delta>0?"Entrada":"Baixa de estoque",delta/Q,m.fisico/Q,u.id,u.nome,String(ref).slice(0,300)]);
+}
+
+export async function movimentoEpiDireto(db,s,b,u){
+ const id=natural(b.id);
+ const [epi]=await db("SELECT produto FROM sst_epi_estoque_vinculos WHERE estoque=?",[id]);
+ if(!epi)return false;
+ const raw=await saldoMaterial(db,id,true),m=s.itens[id],ref=nome(b.referencia,140);
+ ok(raw.saldo!=null&&raw.unidade,"Confira a unidade e o saldo do EPI.");
+ ok(!m?.barra&&!m?.fabricar&&!m?.fontes,"EPI com rastreabilidade industrial especial: utilize o processo de origem.");
+ ok(["Entrada","Baixa","Ajuste"].includes(b.tipo),"Movimento inválido.");
+ const n=numero(b.quantidade,4),delta=b.tipo==="Ajuste"?n-raw.saldo:b.tipo==="Entrada"?n:-n;
+ ok(delta!==0&&delta%Q===0,"Informe quantidade inteira e diferente de zero.");
+ const livre=m?disponivel(s)[id].livre:raw.saldo-await reservaMaterial(db,id);
+ ok(delta>0||livre>=-delta,"Saldo livre insuficiente.");
+ const novo=raw.saldo+delta;ok(Number.isSafeInteger(novo)&&novo>=0&&novo<1e13,"Saldo fora do limite.");
+ if(m)m.fisico=novo;else await gravarSaldoMaterial(db,raw,novo);
+ await registrarEpiMovimento(db,{id,fisico:novo},delta,u,ref);
+ b.delta=delta;b.saldoApos=novo;b.referencia=ref;
+ return true;
 }
