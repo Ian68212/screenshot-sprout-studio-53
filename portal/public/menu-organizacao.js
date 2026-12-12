@@ -160,7 +160,7 @@ window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Obje
 // Estado visual exclusivo: não altera as classes de navegação usadas pelos módulos.
 function syncSingleSelection(){
  const targets=realTargets();
- const allowed=e=>eligible(e)&&!e.classList.contains("rp-category-closed");
+ const allowed=e=>eligible(e)&&!e.classList.contains("rp-category-closed")&&!e.classList.contains("rp-category-denied");
  const opened=e=>allowed(e)&&(e.classList.contains("active")||e.getAttribute("aria-expanded")==="true");
  const phone=menu.querySelector(".telefonia-atalho");
  const mailOpen=eligible(targets.email)&&(targets.email.getAttribute("aria-current")==="page"||location.hash==="#email");
