@@ -8,7 +8,7 @@
   const toISO=v=>new Date(v+"-03:00").toISOString();
   const btn=(key,title,primary=false)=>`<button type="button" data-epi="${esc(key)}" class="${primary?"primary":""}">${esc(title)}</button>`;
   const link=(url,title)=>`<a class="epi-link" target="_blank" rel="noopener" href="${esc(url)}">${esc(title)}</a>`;
-  const visualizarEpi=url=>`<a class="epi-link epi-preview" target="_blank" rel="noopener" href="${esc(url+"?visualizar=1")}" title="Visualizar documento" aria-label="Visualizar documento assinado" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;padding:7px 8px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></a>`;
+  const visualizarEpi=url=>`<button type="button" class="epi-link epi-preview" data-epi-preview="${esc(url+"?visualizar=1")}" title="Visualizar documento" aria-label="Visualizar documento assinado" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;padding:7px 8px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
 
   const select=(choices,value="")=>choices.map(([v,k])=>`<option value="${esc(v)}" ${String(v)===String(value)?"selected":""}>${esc(k)}</option>`).join("");
   const note=(el,err)=>{el.textContent=err.message||String(err);el.classList.add("epi-error");};
@@ -24,6 +24,20 @@
     d.innerHTML=`<header class="epi-head"><h2>${esc(title)}</h2>${btn("fechar","Fechar")}</header><div class="epi-body"></div>`;
     d.querySelector("button").onclick=()=>d.close();document.body.append(d);d.onclose=()=>d.remove();d.showModal();return {d,area:d.querySelector(".epi-body")};
   }
+  document.addEventListener("click",ev=>{
+    const control=ev.target.closest?.("[data-epi-preview]");
+    if(!control)return;
+    ev.preventDefault();
+    const {d,area}=dialog("Visualizar comprovante de EPI");
+    Object.assign(d.style,{width:"min(55vw, 850px)",minWidth:"min(480px, 94vw)",maxWidth:"94vw",height:"88vh",maxHeight:"88vh",padding:"0",overflow:"hidden"});
+    if(window.innerWidth<700){d.style.width="94vw";d.style.minWidth="0";}
+    Object.assign(area.style,{padding:"0",margin:"0",height:"calc(100% - 58px)",overflow:"hidden",display:"flex",flexDirection:"column"});
+    const frame=document.createElement("iframe");
+    frame.title="Comprovante de EPI em PDF";frame.src=control.dataset.epiPreview+"#view=FitH";
+    Object.assign(frame.style,{width:"100%",flex:"1",minHeight:"0",border:"0",background:"#f1f5f9"});
+    area.append(frame);
+    d.addEventListener("close",()=>{frame.src="about:blank";if(control.isConnected)control.focus();},{once:true});
+  });
   function details(p){
     const vals=[["Nome do colaborador",p.nome],["CPF",p.cpf],["Área / setor",p.setor],["Função",p.funcao],["Data de início",p.admissao],["Matrícula",p.matricula],["Identificador",p.id],["Vínculo",Number(p.ativo)?"Ativo":"Desligado"]];
     return '<dl>'+vals.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(human(v))+'</dd></div>').join("")+'</dl>';
