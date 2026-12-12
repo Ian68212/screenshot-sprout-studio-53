@@ -187,9 +187,10 @@
       const {titulo,corpo,blocos}=conteudo();
       if(blocos.some(b=>b.texto.includes("[preencher antes de enviar]")))throw Error("Informe o local e a data do treinamento.");
       const chave=el("modelo").value,existente=modelos.get(chave);
-      const r=existente?await request("/modelos/"+encodeURIComponent(chave)+"/atualizar",{titulo,corpo,anterior:existente.corpo}):await request("/",{titulo,categoria:"Documentos para colaboradores",corpo});
-      if(existente){modelos.delete(chave);Array.from(el("modelo").options).find(o=>o.value===chave)?.remove();}
-      incluir({id:r.id,titulo,corpo:r.corpo||corpo});el("modelo").value=String(r.id);id=r.id;status.textContent=existente?"Modelo atualizado. Escolha quem deve assinar.":"Modelo salvo. Escolha quem deve assinar.";
+      const atualizarModelo=Boolean(existente)||chave==="epi";
+      const r=atualizarModelo?await request("/modelos/"+encodeURIComponent(chave)+"/atualizar",{titulo,corpo,anterior:existente?.corpo||"",tituloAnterior:existente?.titulo}):await request("/",{titulo,categoria:"Documentos para colaboradores",corpo});
+      if(atualizarModelo){modelos.delete(chave);Array.from(el("modelo").options).find(o=>o.value===chave)?.remove();}
+      incluir({id:r.id,titulo,corpo:r.corpo||corpo});el("modelo").value=String(r.id);id=r.id;status.textContent=atualizarModelo?"Modelo atualizado. Escolha quem deve assinar.":"Modelo salvo. Escolha quem deve assinar.";
     });
     el("sign").onclick=()=>{const d=modelos.get(String(id));assinar({...d,corpo:d.m.blocos.map(b=>b.texto).join("\n\n")},()=>{status.textContent="Assinatura do instrutor registrada.";});};
     el("send").onclick=()=>agir(async()=>{
