@@ -30,7 +30,8 @@ router.post("/credencial/:id",wrap(async(req,res)=>{
 }));
 router.post("/revogar/:id",wrap(async(req,res)=>{
  if(!req.usuario||req.usuario.senha_provisoria||await moduleLevel(req.usuario,"gestao-alimentacao")!=="admin")return res.sendStatus(403);
- await q("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[req.params.id]);res.json({ok:true});
+ if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
+ await transaction(async run=>{await run("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[req.params.id]);await auditar(req.usuario.id,"alimentacao_revogar_acesso",req.params.id,req.ip,run);});res.json({ok:true});
 }));
 router.use(wrap(async(req,res,next)=>{
  const token=req.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];

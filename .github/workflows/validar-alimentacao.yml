@@ -1,9 +1,11 @@
 name: Validar Gestão de Alimentação
 on:
   push:
-    branches: [feature/gestao-alimentacao, main, 'fix/alimentacao-*']
+    branches: [feature/gestao-alimentacao, main, 'fix/alimentacao-*', feature/cadastro-fornecedores-alimentacao]
     paths:
       - 'portal/src/alimentacao*.js'
+      - 'portal/src/fornecedores.js'
+      - 'portal/public/fornecedores*'
       - 'portal/src/server.js'
       - 'portal/src/module-access.js'
       - 'portal/src/menu-permissoes.js'
@@ -43,7 +45,7 @@ jobs:
       - run: npm install --no-audit --no-fund
         working-directory: portal
       - run: |
-          for file in portal/src/alimentacao*.js portal/public/alimentacao*.js portal/src/server.js portal/src/oficina/rotas.js portal/public/oficina/painel.js portal/public/rh.js portal/public/homologacao/homologacao.js portal/public/menu-organizacao.js portal/src/menu-permissoes.js portal/src/module-access.js portal/public/painel/homologacao/acesso.js portal/public/painel/homologacao/colaborador-base.js; do node --check "$file" || exit 1; done
+          for file in portal/src/alimentacao*.js portal/src/fornecedores.js portal/public/fornecedores.js portal/public/alimentacao*.js portal/src/server.js portal/src/oficina/rotas.js portal/public/oficina/painel.js portal/public/rh.js portal/public/homologacao/homologacao.js portal/public/menu-organizacao.js portal/src/menu-permissoes.js portal/src/module-access.js portal/public/painel/homologacao/acesso.js portal/public/painel/homologacao/colaborador-base.js; do node --check "$file" || exit 1; done
           node --test portal/test/alimentacao-db.test.js portal/test/alimentacao-menu.test.js
         env:
           DB_HOST: 127.0.0.1
