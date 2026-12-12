@@ -17,6 +17,7 @@ import {
   aberto,
 } from "./plano.js";
 import { cadastrar, carregar, salvar, renomearProduto } from "./base.js";
+import { materialMovimento, registrarEpiMovimento } from "./estoque-cadastro.js";
 function fontes(m) {
   if (!m.fontes)
     m.fontes = (m.barra ? m.barras : [m.fisico])
@@ -235,6 +236,36 @@ export async function operar(db, s, u, b, anexo) {
         lote: texto(b.lote),
         fator: m.fator,
       });
+      break;
+    }
+    case "estoqueMovimento": {
+      const mat=await materialMovimento(db,s,natural(b.id));
+      const tipo=b.tipo, ref=nome(b.referencia,140);
+      ok(["Entrada","Baixa","Ajuste"].includes(tipo),"Movimento inválido.");
+      const quantidade=validar(mat,numero(b.quantidade,4));
+      const delta=tipo==="Ajuste"?quantidade-mat.fisico:tipo==="Entrada"?quantidade:-quantidade;
+      ok(delta!==0,"Informe uma quantidade diferente do saldo atual.");
+      if(delta>0){
+        entrada(mat,delta,numero(b.valor),{origem:ref,lote:texto(b.lote)});
+      }else{
+        const n=-delta,p=disponivel(s)[mat.id];
+        ok(p.livre>=n,"Saldo livre insuficiente. As reservas e bloqueios são preservados.");
+        const series=Object.values(s.series).filter(x=>x.item===mat.id&&!x.saiu);
+        let serie=null,corte=null;
+        if(series.length){
+          const un=ok(series.find(x=>x.id===Number(b.serie)),"Selecione a unidade de série para a baixa.");
+          ok(n===Q&&!un.reservada,"Baixe uma unidade não reservada por vez.");
+          serie=un.serie;un.saiu={...log,retirada:u.nome,destino:ref,motivo:"Baixa de estoque"};
+        }
+        if(mat.barra){
+          corte=qtd(b.corte);
+          ok(n%corte===0&&!cortar([...p.barras],corte,n/corte),"Comprimento indisponível no saldo livre.");
+        }
+        consumir(mat,n,corte,serie);
+        mat.fisico-=n;
+      }
+      await registrarEpiMovimento(db,mat,delta,u,ref);
+      b.delta=delta;b.saldoApos=mat.fisico;b.referencia=ref;
       break;
     }
     case "gas": {
