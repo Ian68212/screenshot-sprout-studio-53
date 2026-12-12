@@ -15,7 +15,7 @@ import {
   custo,
   aberto,
 } from "./plano.js";
-import { cadastrar, carregar, salvar } from "./base.js";
+import { cadastrar, carregar, salvar, renomearProduto } from "./base.js";
 function fontes(m) {
   if (!m.fontes)
     m.fontes = (m.barra ? m.barras : [m.fisico])
@@ -159,6 +159,58 @@ export async function operar(db, s, u, b, anexo) {
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const log = { autor: u.nome, em: new Date().toISOString(), acao: b.acao };
   switch (b.acao) {
+    case "produto": {
+      const classe = nome(b.classe);
+      ok(["Produto acabado", "Componente"].includes(classe));
+      if (b.id != null) {
+        ok(m?.fabricar, "Produto não localizado.");
+        const descricao = nome(b.nome);
+        if (descricao !== m.nome) await renomearProduto(db, m, descricao);
+        m.local = texto(b.local, 120);
+        if (b.custo !== undefined && b.custo !== "") {
+          const valor = numero(b.custo);
+          ok(!m.fisico || valor === m.custo, "Não altere o custo de um saldo em estoque.");
+          if (m.custo !== valor) m.media = m.custo = valor;
+        }
+        m.classe = classe;
+      } else {
+        const k = await cadastrar(db, s, {
+          codigo: b.codigo,
+          nome: b.nome,
+          local: b.local,
+          deposito: b.deposito,
+          unidade: "UN",
+          fabricar: true,
+          inteiro: true,
+          fator: 1,
+          embalagem: "Unidade",
+          custo: b.custo || 0,
+        });
+        s.itens[k].classe = classe;
+      }
+      return true;
+    }
+    case "excluirProduto": {
+      ok(m?.fabricar, "Produto não localizado.");
+      const usa = (o) => o.produto === id || o.linhas.some((l) => l.item === id);
+      ok(
+        !m.fisico &&
+          !m.externo &&
+          !m.bloqueio &&
+          !m.lotes?.length &&
+          !Object.values(s.ordens).some(usa) &&
+          !Object.values(s.previsoes).some((p) => p.ordens.some(usa)) &&
+          !Object.values(s.compras).some((c) => c.item === id) &&
+          !Object.values(s.series).some((x) => x.item === id) &&
+          !Object.values(s.itens).some((x) => x.ficha?.linhas.some((l) => l.item === id)),
+        "Este produto possui saldo, ficha de outro produto, previsão ou movimentação vinculada.",
+      );
+      if (m.ficha) (m.anteriores ??= []).push(m.ficha);
+      delete m.ficha;
+      m.fabricar = false;
+      m.exclusao = { ...log, motivo: nome(b.motivo) };
+      return true;
+    }
     case "material":
       await cadastrar(db, s, b);
       break;
@@ -212,7 +264,12 @@ export async function operar(db, s, u, b, anexo) {
     case "confirmar": {
       const { ordens, compras, op, copia } = prever(s, b);
       if (b.acao === "previsao") {
-        s.previsoes[++s.seq] = { ...log, id: s.seq, ordens, compras };
+        s.previsoes[++s.seq] = {
+          ...log,
+          id: s.seq,
+          ordens,
+          compras: compras.map((c) => ({ ...c, custoBase: s.itens[c.item].custo })),
+        };
         return true;
       }
       ok(
@@ -222,6 +279,15 @@ export async function operar(db, s, u, b, anexo) {
             .digest("hex"),
         "A previsão mudou. Recalcule antes de confirmar.",
       );
+      if (b.previsao != null) {
+        const p = ok(s.previsoes[natural(b.previsao)], "Previsão não encontrada.");
+        ok(!p.op, "Esta previsão já gerou uma ordem. Atualize o painel.");
+        ok(p.ordens[0].produto === op.produto, "O produto deve ser o da previsão original.");
+        p.op = op.id;
+        p.convertida = log;
+        op.previsao = p.id;
+      }
+      s.opGerada = op.id;
       s.seq = copia.seq;
       s.ordens = copia.ordens;
       s.compras = copia.compras;

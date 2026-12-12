@@ -6,7 +6,7 @@ const $ = (s) => document.querySelector(s),
 let s,
   g,
   loading = false,
-  page = location.hash.slice(1) || "Ordens",
+  page = location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
   filter = "",
   detail,
   actions = [],
@@ -105,6 +105,7 @@ const pick = (test = () => true) => [
     .map((m) => [m.id, m.codigo + " • " + m.nome + " • " + m.deposito + " (" + m.unidade + ")"]),
 ];
 function modal(label, html, fn, submit = "Confirmar") {
+  dlg.scrollTop = 0;
   $("#title").textContent = label;
   $("#fields").innerHTML = html;
   $("#error").textContent = "";
@@ -145,6 +146,8 @@ async function execute(acao, data, file) {
   if (acao === "prever") return result;
   dlg.close();
   await load();
+  if (acao === "confirmar" && result.op) go("Ordens", result.op);
+  if (acao === "previsao") go("Previsões");
 }
 function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
@@ -406,12 +409,13 @@ function resumo(r) {
   }
   return (
     (r.ordens.length
-      ? "<section><b>Custo previsto de materiais • " +
+      ? "<section><b>Custo previsto • " +
         cash(r.ordens[0].previsto) +
         "</b><p>Compra estimada pelas embalagens • " +
         cash(
           r.compras.reduce(
-            (a, c) => a + Math.round((s.itens[c.item].custo * c.quantidade) / 10000),
+            (a, c) =>
+              a + Math.round(((c.custoBase ?? s.itens[c.item].custo) * c.quantidade) / 10000),
             0,
           ),
         ) +
@@ -435,7 +439,7 @@ function resumo(r) {
       .map(
         (o) =>
           "<h3>" +
-          ord(o) +
+          (o.pai ? "Componente" : "Produto previsto") +
           " • " +
           esc(s.itens[o.produto].nome) +
           " × " +
@@ -471,37 +475,57 @@ function resumo(r) {
           " " +
           esc(s.itens[c.item].unidade),
         n(c.quantidade - c.necessidade),
-        cash((s.itens[c.item].custo * c.quantidade) / 10000),
+        cash(((c.custoBase ?? s.itens[c.item].custo) * c.quantidade) / 10000),
       ]),
     )
   );
 }
-function previsao(qtd = 3, produto = "") {
+function previsao(qtd = 3, produto = "", salva = null, fabricar = false) {
+  const original = salva?.ordens[0];
   const pedido = new URLSearchParams(location.search).get("pedido");
   modal(
-    "Previsão de fabricação",
+    salva
+      ? "Usar previsão " + salva.id
+      : fabricar
+        ? "Fabricar • " + s.itens[produto].nome
+        : "Previsão de fabricação",
     fields([
-      ["item", "Produto", pick((m) => m.ficha), produto],
+      [
+        "item",
+        "Produto",
+        pick((m) => m.ficha && (!(salva || fabricar) || m.id === produto)),
+        produto,
+      ],
       ["quantidade", "Unidades", "text", qtd],
       [
         "prazo",
         "Prazo",
         "date",
-        produto ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : "",
+        original?.prazo ||
+          (produto ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : ""),
       ],
-      ["responsavel", "Responsável", "text", ""],
-      ["pedido", "Pedido • vazio para estoque", "text", pedido, true],
-      ["cliente", "Cliente da encomenda", "text", "", true],
+      ["responsavel", "Responsável", "text", original?.responsavel || ""],
+      ["pedido", "Pedido • vazio para estoque", "text", original?.pedido ?? pedido, true],
+      ["cliente", "Cliente da encomenda", "text", original?.cliente || "", true],
     ]),
     async (b) => {
+      if (salva) b.previsao = salva.id;
       const r = await execute("prever", b);
       modal(
-        "Conferir necessidades",
+        salva ? "Conferir previsão atualizada" : "Conferir necessidades",
         hint(
           "Simulação sem movimentação. Ao confirmar, as reservas e ordens vinculadas serão criadas.",
         ) +
+          (salva
+            ? hint(
+                "Recalculada com ficha e estoque atuais. Custo original " +
+                  cash(original.previsto) +
+                  " • Novo custo " +
+                  cash(r.ordens[0].previsto),
+              )
+            : "") +
           resumo(r) +
-          button("Salvar só a previsão", () => execute("previsao", b)),
+          (salva || fabricar ? "" : button("Salvar só a previsão", () => execute("previsao", b))),
         () => execute("confirmar", { ...b, assinatura: r.assinatura }),
         "Confirmar e gerar OP",
       );
@@ -572,6 +596,7 @@ function detalhe(o) {
     button("← Todas as ordens", () => go("Ordens")) +
     title(ord(o) + " • " + (o.os ? "Manutenção" : s.itens[o.produto].nome)) +
     tag(o.status) +
+    (o.previsao ? hint("Origem • Previsão " + o.previsao) : "") +
     (o.provisoria ? " • Reserva antecipada até " + date(o.validade) : "") +
     " • " +
     esc(o.responsavel) +
@@ -953,38 +978,237 @@ function compras() {
       );
   return h;
 }
-function produtos() {
+function classeProduto(m) {
   return (
-    title("Produtos acabados e componentes") +
+    m.classe ||
+    (all(s.itens).some((x) => x.ficha?.linhas.some((l) => l.item === m.id))
+      ? "Componente"
+      : "Produto acabado")
+  );
+}
+function cadastrarProduto(m = {}) {
+  const classe = classeProduto(m);
+  modal(
+    m.id ? "Editar cadastro" : "Novo produto",
+    fields([
+      ...(m.id
+        ? []
+        : [
+            ["codigo", "Código do produto"],
+            ["deposito", "Depósito", "text", "Almoxarifado"],
+          ]),
+      ["nome", "Nome do produto", "text", m.nome],
+      ["classe", "Classificação", ["Produto acabado", "Componente"].map((x) => [x, x]), classe],
+      ["local", "Localização", "text", m.local, true],
+      ...(m.fisico
+        ? []
+        : [["custo", "Custo unitário inicial (R$)", "text", (m.custo || 0) / 100, true]]),
+    ]) +
+      hint(
+        m.id
+          ? "Código e depósito preservados. O nome será atualizado no estoque compartilhado."
+          : "O produto será cadastrado por unidade, com saldo zero. Depois, configure a ficha técnica.",
+      ),
+    (b) => execute("produto", { ...b, id: m.id }),
+    "Salvar produto",
+  );
+}
+function historicoProduto(m) {
+  const ordens = all(s.ordens)
+    .filter((o) => o.produto === m.id)
+    .reverse();
+  modal(
+    "Histórico • " + m.nome,
+    table(
+      "Ordem|Responsável|Prazo|Situação|Prontas",
+      ordens.map((o) => [
+        button(ord(o), () => {
+          dlg.close();
+          go("Ordens", o.id);
+        }),
+        esc(o.responsavel),
+        date(o.prazo),
+        esc(o.status),
+        o.prontas + " de " + o.quantidade,
+      ]),
+    ) +
+      "<h3>Unidades aprovadas</h3>" +
+      table(
+        "Série|OP|Aprovação|Custo",
+        all(s.series)
+          .filter((x) => x.item === m.id)
+          .map((x) => [
+            esc(x.serie),
+            x.op,
+            esc(new Date(x.em).toLocaleString("pt-BR")),
+            cash(x.valor),
+          ]),
+      ),
+  );
+}
+function consultarSaldo(m) {
+  modal(
+    "Estoque • " + m.nome,
+    table("Depósito|Localização|Físico|Reservado|Bloqueado|Livre", [
+      [
+        esc(m.deposito),
+        esc(m.local),
+        n(m.fisico),
+        n(m.fisico - m.livre - m.bloqueio),
+        n(m.bloqueio),
+        n(m.livre),
+      ],
+    ]) + hint("Unidade de controle • " + m.unidade),
+  );
+}
+async function custoProduto(m) {
+  const r = await execute("prever", {
+    item: m.id,
+    quantidade: 1,
+    prazo: today(),
+    responsavel: "Consulta de custo",
+  });
+  modal(
+    "Custo estimado • " + m.nome,
+    hint(
+      "Uma unidade com os saldos atuais, incluindo horas e custos indiretos da ficha. Nenhuma reserva foi criada.",
+    ) + resumo(r),
+  );
+}
+function produtos() {
+  const catalogo = all(s.itens).filter((m) => m.fabricar);
+  const pendente = (m) =>
+    all(s.ordens)
+      .filter((o) => o.produto === m.id && aberta(o))
+      .reduce((a, o) => a + o.quantidade - o.prontas, 0);
+  return (
+    title(
+      "Produtos e componentes",
+      g.produto ? button("+ Novo produto", () => cadastrarProduto(), "primary") : "",
+    ) +
     search() +
     table(
-      "Série|Produto|Origem|Localização|Custo|Situação|Expedição",
-      all(s.series)
-        .reverse()
-        .map((x) => [
-          esc(x.serie),
-          item(x.item),
-          ordemLink(s.ordens[x.op]),
-          esc(x.local),
-          cash(x.valor),
-          x.componente
-            ? "Componente vinculado"
-            : x.saiu
-              ? "Entregue"
-              : x.reservada
-                ? "Reservada • " + esc(x.pedido)
-                : "Disponível",
-          x.saiu
-            ? link(x.saiu.comprovante)
-            : x.componente
-              ? ""
-              : action("expedir", "Expedir", x.id, [
-                  ["retirada", "Retirado por"],
-                  ["destino", "Destino", "text", x.cliente],
-                  file("Comprovante assinado"),
-                ]),
-        ]),
-    )
+      "Produto|Classificação|Estoque|A fabricar|Ações",
+      catalogo.map((m) => [
+        item(m.id),
+        esc(classeProduto(m)) + hint(m.ficha ? "Ficha • revisão " + m.ficha.rev : "Ficha pendente"),
+        tag(n(m.fisico) + " " + m.unidade) + hint(n(m.livre) + " livres"),
+        tag(pendente(m)),
+        (g.prever && m.ficha
+          ? button("Fabricar", () => previsao(1, m.id, null, true), "primary") +
+            button("Fazer previsão", () => previsao(1, m.id))
+          : "") +
+          (g.ficha
+            ? button("Ficha técnica", () => editar(m))
+            : button("Ficha técnica", () => go("Fichas"))) +
+          '<details class="mais"><summary>Mais ações</summary>' +
+          (g.produto ? button("Editar cadastro", () => cadastrarProduto(m)) : "") +
+          (g.prever && m.ficha ? button("Calcular custo", () => custoProduto(m)) : "") +
+          button("Consultar estoque", () => consultarSaldo(m)) +
+          button("Histórico de fabricação", () => historicoProduto(m)) +
+          action(
+            "excluirProduto",
+            "Excluir",
+            m.id,
+            [["motivo", "Motivo"]],
+            {},
+            hint(
+              "Retira " +
+                m.nome +
+                " do catálogo de fabricação se estiver sem vínculos. O registro de material e o histórico são preservados.",
+            ),
+          ) +
+          "</details>",
+      ]),
+    ) +
+    (!catalogo.length
+      ? hint("Cadastre um produto ou marque Fabricar internamente em Materiais.")
+      : "") +
+    "<h2>Unidades fabricadas e expedição</h2>" +
+    (all(s.series).length
+      ? seriesFabricadas()
+      : hint("As séries aparecem aqui após a aprovação da qualidade."))
+  );
+}
+function previsoesSalvas() {
+  const lista = all(s.previsoes).reverse();
+  return (
+    title(
+      "Previsões salvas",
+      g.prever ? button("Fazer previsão", () => previsao(), "primary") : "",
+    ) +
+    (lista.length
+      ? lista
+          .map((p) => {
+            const o = p.ordens[0],
+              op = s.ordens[p.op];
+            return (
+              '<section class="salva"><div class="top"><div><b>Previsão ' +
+              p.id +
+              " • " +
+              esc(s.itens[o.produto].nome) +
+              " × " +
+              o.quantidade +
+              "</b>" +
+              hint(
+                p.autor +
+                  " • " +
+                  new Date(p.em).toLocaleString("pt-BR") +
+                  " • Prazo " +
+                  date(o.prazo),
+              ) +
+              "</div>" +
+              (op
+                ? tag("Convertida • " + op.status) + ordemLink(op)
+                : g.confirmar
+                  ? button(
+                      "Usar previsão",
+                      async () => {
+                        await load();
+                        const salva = s.previsoes[p.id];
+                        if (salva.op) return go("Ordens", salva.op);
+                        previsao(o.quantidade, o.produto, salva);
+                      },
+                      "primary",
+                    )
+                  : "") +
+              "</div><details><summary>Ver previsão original</summary>" +
+              resumo(p) +
+              "</details></section>"
+            );
+          })
+          .join("")
+      : hint("Nenhuma previsão salva."))
+  );
+}
+function seriesFabricadas() {
+  return table(
+    "Série|Produto|Origem|Localização|Custo|Situação|Expedição",
+    all(s.series)
+      .reverse()
+      .map((x) => [
+        esc(x.serie),
+        item(x.item),
+        ordemLink(s.ordens[x.op]),
+        esc(x.local),
+        cash(x.valor),
+        x.componente
+          ? "Componente vinculado"
+          : x.saiu
+            ? "Entregue"
+            : x.reservada
+              ? "Reservada • " + esc(x.pedido)
+              : "Disponível",
+        x.saiu
+          ? link(x.saiu.comprovante)
+          : x.componente
+            ? ""
+            : action("expedir", "Expedir", x.id, [
+                ["retirada", "Retirado por"],
+                ["destino", "Destino", "text", x.cliente],
+                file("Comprovante assinado"),
+              ]),
+      ]),
   );
 }
 function financeiro() {
@@ -1088,19 +1312,7 @@ function render() {
     Ordens: ordens,
     Materiais: estoque,
     Fichas: fichas,
-    Previsões: () =>
-      title("Previsões salvas") +
-      all(s.previsoes)
-        .reverse()
-        .map(
-          (p) =>
-            "<details><summary>" +
-            esc(p.autor + " • " + new Date(p.em).toLocaleString("pt-BR")) +
-            "</summary>" +
-            resumo(p) +
-            "</details>",
-        )
-        .join(""),
+    Previsões: previsoesSalvas,
     Compras: compras,
     Produtos: produtos,
     Financeiro: financeiro,

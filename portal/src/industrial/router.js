@@ -31,6 +31,8 @@ async function direitos(u) {
   return {
     admin: a,
     material: e,
+    produto: e,
+    excluirProduto: a,
     entrada: e,
     ficha: p,
     gas: p,
@@ -208,7 +210,7 @@ export async function executar(db, u, g, b, file) {
   };
   if (!(await operar(db, s, u, b, anexo))) await comprar(db, s, u, b, anexo);
   await salvar(db, s, u, b);
-  return { ok: true };
+  return { ok: true, ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
 }
 router.post(
   "/",

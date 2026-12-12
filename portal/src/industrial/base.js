@@ -207,3 +207,34 @@ export async function salvar(db, s, u, b, detalhe = {}) {
     JSON.stringify({ ...b, ...detalhe }),
   ]);
 }
+
+export async function renomearProduto(db, m, descricao) {
+  const { produtos, saldos_estoque } = (await baseLocal()).resumo;
+  const pc = produtos.colunas,
+    sc = saldos_estoque.colunas;
+  const indice = sc.indexOf("Nome do Produto"),
+    campo = pc.indexOf("Descrição");
+  const cod = m.raw.linha[sc.indexOf("ID Produto")];
+  ok(cod && campo >= 0 && indice >= 0, "Confira o cadastro de origem.");
+  const registros = await db(
+    "SELECT id,modulo,dados FROM rp_erp_registro WHERE (modulo='produtos' AND JSON_UNQUOTE(JSON_EXTRACT(dados,?))=?) OR (modulo='saldos_estoque' AND JSON_UNQUOTE(JSON_EXTRACT(dados,?))=?) FOR UPDATE",
+    ["$[" + pc.indexOf("ID") + "]", cod, "$[" + sc.indexOf("ID Produto") + "]", cod],
+  );
+  const produto = registros.find((x) => x.modulo === "produtos");
+  ok(
+    produto && registros.length === 2 && registros.some((x) => x.id === m.id),
+    "Cadastro compartilhado entre depósitos. Edite o nome na origem.",
+  );
+  const linha = JSON.parse(produto.dados);
+  linha[campo] = descricao;
+  m.raw.linha[indice] = descricao;
+  for (const [id, dados] of [
+    [produto.id, linha],
+    [m.id, m.raw.linha],
+  ])
+    await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?", [
+      JSON.stringify(dados),
+      id,
+    ]);
+  m.nome = descricao;
+}

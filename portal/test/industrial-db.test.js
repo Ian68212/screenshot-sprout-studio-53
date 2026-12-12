@@ -214,5 +214,36 @@ test(
     assert.equal(resultado.compras.length, 25);
     assert.equal(resultado.ordens[0].previsto, 189540);
     assert.ok(resultado.compras.every((c) => apos.itens[c.item].nome.startsWith("* ")));
+
+    const cilindroCatalogo = novos.find((m) => m.origemEvaporador === 3);
+    const sim = { ...dados, item: cilindroCatalogo.id, quantidade: 1 };
+    await run("previsao", sim);
+    const salva = Object.values((await get()).previsoes).at(-1);
+    const converter = async () => {
+      const r = await run("prever", sim);
+      return run("confirmar", { ...sim, previsao: salva.id, assinatura: r.assinatura });
+    };
+    const gerada = await converter();
+    const atual = await get();
+    assert.equal(atual.previsoes[salva.id].op, gerada.op);
+    assert.equal(atual.ordens[gerada.op].previsao, salva.id);
+    assert.equal(atual.ordens[gerada.op].produto, cilindroCatalogo.id);
+    await assert.rejects(converter(), /já gerou/);
+    await assert.rejects(
+      run("excluirProduto", { id: cilindroCatalogo.id, motivo: "Teste" }),
+      /vinculada/,
+    );
+    await run("produto", {
+      codigo: "Teste-1",
+      nome: "Novo produto",
+      deposito: "A",
+      classe: "Produto acabado",
+    });
+    const cadastro = Object.values((await get()).itens).find((m) => m.codigo === "Teste-1");
+    assert.ok(cadastro.fabricar && cadastro.fisico === 0);
+    await run("produto", { id: cadastro.id, nome: "Renomeado", classe: "Componente" });
+    assert.equal((await get()).itens[cadastro.id].nome, "Renomeado");
+    await run("excluirProduto", { id: cadastro.id, motivo: "Teste" });
+    assert.equal((await get()).itens[cadastro.id].fabricar, false);
   },
 );

@@ -317,3 +317,28 @@ progress {
 .passo {
   margin: 12px 0 22px;
 }
+.mais {
+  display: inline-block;
+  vertical-align: top;
+  margin: 2px;
+}
+.mais summary,
+.salva summary {
+  cursor: pointer;
+  color: #07569b;
+  font-weight: 600;
+  padding: 7px 4px;
+}
+.mais[open] {
+  display: block;
+}
+.salva .top {
+  justify-content: space-between;
+}
+.salva details {
+  margin-top: 12px;
+  border-top: 1px solid #dae4ec;
+}
+.salva .top button {
+  margin-left: 0;
+}
