@@ -53,6 +53,7 @@ async function listar(p = 1) {
         ? ""
         : r.total + " " + nomeGrupo(r.total, grupo)
       : "Nenhum cadastro encontrado.";
+    if (!$("busca").value.trim() && r.total !== undefined) { const k = $(grupo === "clientes" ? "k-clientes" : "k-revisao"); if(k) k.textContent = r.total; }
     if (!r.registros.length) return;
     const tabela = el("table"),
       head = tabela.createTHead().insertRow(),
@@ -516,6 +517,20 @@ try {
   $("novo").hidden = !direitos.criarCliente;
   $("importar").hidden = !direitos.criarCliente || !direitos.editarCliente;
   await listar();
+  if ($("k-clientes")) {
+    for (const grupo of ["clientes","revisao"]) {
+      api("/clientes?" + new URLSearchParams({busca:"",pagina:1,grupo})).then(r=>{
+        if(r.total!==undefined) $("k-"+grupo).textContent=r.total;
+      }).catch(()=>{});
+    }
+    document.querySelectorAll("[data-cl-view]").forEach(b=>b.onclick=()=>{
+      $("lista").classList.toggle("cards",b.dataset.clView==="cards");
+      document.querySelectorAll("[data-cl-view]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+    });
+    document.querySelectorAll("[data-cl-group]").forEach(b=>b.onclick=()=>{
+      $("grupo").value=b.dataset.clGroup;$("grupo").dispatchEvent(new Event("change"));
+    });
+  }
 } catch (e) {
   $("status").textContent = e.message;
 }
