@@ -61,19 +61,21 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
     return {id,status};
   });
 }
-export async function criarFechamento({restauranteId,inicio,fim,usuarioId,ip}){
+export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||fim>date())fail("Período inválido.");
   await ensureAlimentacaoSchema();
   return transaction(async run=>{
     const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[restauranteId]);
     if(!f)fail("Restaurante não encontrado.",404);
+    if(fornecedor){const [p]=await run("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=? FOR UPDATE",[restauranteId]);if(!p?.fechar)fail("Fechamento não autorizado.",403);}
+    else if(!usuarioId)fail("Acesso não autorizado.",403);
     const pedidos=await run("SELECT p.id,p.preco FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia BETWEEN ? AND ? AND p.status='entregue' AND p.fechamento_id IS NULL FOR UPDATE",[restauranteId,inicio,fim]);
     if(!pedidos.length)fail("Nenhum pedido entregue disponível para fechamento.",409);
     const cents=pedidos.reduce((sum,p)=>sum+Math.round(Number(p.preco)*100),0);
     const total=(cents/100).toFixed(2);
     const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por) VALUES(?,?,?,?,?)",[restauranteId,inicio,fim,total,usuarioId]);
     for(const p of pedidos)await run("UPDATE alimentacao_pedidos SET fechamento_id=? WHERE id=?",[result.insertId,p.id]);
-    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId),ip,run);
+    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:""),ip,run);
     return {id:result.insertId,total,quantidade:pedidos.length,status:"revisao"};
   });
 }
