@@ -1,3 +1,4 @@
+import { classificarMaterial } from "./categorias.js";
 import { randomUUID, createHash } from "node:crypto";
 import { numero, natural, decimal, texto, dia, obter, evento } from "../oficina/base.js";
 import {
@@ -173,6 +174,7 @@ export async function operar(db, s, u, b, anexo) {
           if (m.custo !== valor) m.media = m.custo = valor;
         }
         m.classe = classe;
+        classificarMaterial(s,m,b);
       } else {
         const k = await cadastrar(db, s, {
           codigo: b.codigo,
@@ -187,6 +189,7 @@ export async function operar(db, s, u, b, anexo) {
           custo: b.custo || 0,
         });
         s.itens[k].classe = classe;
+        classificarMaterial(s,s.itens[k],b);
       }
       return true;
     }
