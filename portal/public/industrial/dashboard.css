@@ -243,3 +243,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .cat-gestao .scroll{margin:8px 0}
 @media(max-width:760px){.material-filtros{grid-template-columns:1fr 1fr}.material-filtros #search{grid-column:1/-1}#app:not(.dashboard) .material-categorias{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:400px){.material-filtros{grid-template-columns:1fr}}
+
+/* Ações de EPI: controles agrupados sem alargar a tabela. */
+#app:not(.dashboard) .epi-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:120px;max-width:240px}
+#app:not(.dashboard) .epi-acoes button{margin:0;padding:6px 9px;font-size:12px;white-space:normal;line-height:1.25;box-shadow:none}
+#app:not(.dashboard) .epi-acoes button.primary{background:#125a96;color:#fff}
+#app:not(.dashboard) .epi-acoes button.primary:hover{background:#0e497a}
+#app:not(.dashboard) .epi-situacao{font-size:12px;line-height:1.3}
