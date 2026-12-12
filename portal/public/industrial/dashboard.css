@@ -51,7 +51,7 @@ dialog>.top button{color:#07365d}
 #side .sideitem strong{color:#c32425}
 #side .sideitem .quantity{color:#18416a}
 #app .kpis{grid-template-columns:repeat(8,minmax(0,1fr))}
-@media(max-width:1450px){#app .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1151px) and (max-width:1450px){#app .kpis{gap:6px;padding:0}#app .kpi{padding:5px;gap:4px}#app .kpi .ic{width:22px;height:22px}#app .kpi span{white-space:normal;font-size:11px}}
 @media(max-width:1150px){header.header{flex-wrap:wrap}.shell{padding-top:0}.side{margin-top:0}#app .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:720px){header.header{padding:12px}header.header span{display:inline}#app:not(.dashboard){padding:12px}#app .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}dialog>.top{margin:-14px -14px 14px;padding:14px}.side{grid-template-columns:1fr}.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:1151px) and (max-width:1450px){.overview{grid-template-columns:minmax(210px,32%) minmax(0,1fr)}.flowsteps{width:100%}.flowpanel:after{opacity:.4}.stage{white-space:normal;text-align:center}.donutpanel{padding:10px;gap:6px}.legend button{white-space:normal}.timelinebody{flex-wrap:wrap}.timesteps{min-width:100%;order:3}}
