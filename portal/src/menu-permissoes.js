@@ -273,8 +273,7 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
 export function normalizeOrder(value){
  const config=Array.isArray(value)?{ordem:value}:value;
  const ordem=[...(config.ordem||[])];
- const pedidos=ordem.indexOf("central-pedidos");
- if(pedidos>=0 && !ordem.includes("assistencia-tecnica"))ordem.splice(pedidos+1,0,"assistencia-tecnica");
+ // Preserve the saved sequence; the client appends new catalog entries.
  return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{}};
 }
 let orderSchema;
