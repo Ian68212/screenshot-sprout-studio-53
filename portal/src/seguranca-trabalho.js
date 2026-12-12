@@ -56,6 +56,39 @@ router.get("/modelos/excluidos",wrap(async(req,res)=>{
   const rows=await q("SELECT modelo FROM sst_modelos_excluidos");
   res.json({excluidos:rows.map(r=>r.modelo),podeExcluir:Boolean(a.excluir)});
 }));
+router.post("/modelos/:modelo/atualizar",requireAction("seguranca","editar"),wrap(async(req,res)=>{
+  if(!req.gestorDocumentosSst)return res.sendStatus(403);
+  const chave=req.params.modelo,{titulo,corpo,anterior}=req.body||{};
+  const m=typeof corpo==="string"&&corpo.length<=50000&&modelo(corpo);
+  if(!/^[1-9][0-9]{0,18}$/.test(chave)||typeof titulo!=="string"||!titulo.trim()||titulo.length>200||!m||!validarModelo(m)||typeof anterior!=="string")return res.status(400).json({erro:"Modelo inválido."});
+  const novo=JSON.stringify({...m,layout:"sst-institucional-v1"});
+  if(Buffer.byteLength(novo)>65000)return res.status(400).json({erro:"Modelo muito grande."});
+  const resultado=await transaction(async run=>{
+    const [d]=await run("SELECT * FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[chave]);
+    if(!d||!modelo(d.corpo))return null;
+    const [oculto]=await run("SELECT modelo FROM sst_modelos_excluidos WHERE modelo=?",[chave]);
+    if(oculto||d.corpo!==anterior)return null;
+    if(d.titulo===titulo&&d.corpo===novo)return {id:d.id,corpo:d.corpo};
+    const [a]=await run("SELECT documento_id FROM sst_assinaturas WHERE documento_id=? LIMIT 1",[chave]);
+    const [instrutor]=await run("SELECT documento_id FROM sst_instrutores_modelo WHERE documento_id=?",[chave]);
+    const [treino]=await run("SELECT id FROM sst_treinamentos WHERE JSON_VALID(documentos) AND (JSON_CONTAINS(documentos,?) OR JSON_CONTAINS(documentos,?)) LIMIT 1",[JSON.stringify(Number(chave)),JSON.stringify(chave)]);
+    let historico=false;
+    const tabelas=await run("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('sst_documento_assinaturas_excluidas','sst_envios_documentos')");
+    for(const t of tabelas){const nome=t.nome;if(!["sst_documento_assinaturas_excluidas","sst_envios_documentos"].includes(nome))continue;const [h]=await run("SELECT documento_id FROM "+nome+" WHERE documento_id=? LIMIT 1",[chave]);if(h)historico=true;}
+    let id=d.id;
+    if(a||instrutor||treino||historico){
+      // Issued material and instructor evidence remain immutable. Only the active template is replaced.
+      const n=await run("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,d.categoria,novo,req.usuario.id]);id=n.insertId;
+      await run("INSERT INTO sst_modelos_excluidos(modelo,excluido_por) VALUES(?,?)",[chave,req.usuario.id]);
+    }else{
+      await run("UPDATE sst_documentos SET titulo=?,corpo=?,autor_id=? WHERE id=?",[titulo,novo,req.usuario.id,chave]);
+    }
+    await auditar(req.usuario.id,"sst_atualizar_modelo",chave+" -> "+id,req.ip,run);
+    return {id,corpo:novo};
+  });
+  if(!resultado)return res.status(409).json({erro:"O modelo foi alterado ou removido. Reabra o editor antes de salvar."});
+  res.json(resultado);
+}));
 router.post("/modelos/:modelo/excluir",requireAction("seguranca","excluir"),wrap(async(req,res)=>{
   if(!req.gestorDocumentosSst)return res.sendStatus(403);
   const chave=req.params.modelo;
@@ -169,7 +202,7 @@ const digital=modelo(corpo);
 const corpoSalvo=digital?JSON.stringify({...digital,layout:"sst-institucional-v1"}):corpo;
 if(Buffer.byteLength(corpoSalvo)>65000 || (digital&&!validarModelo(digital)))return res.status(400).json({erro:"Confira os campos e o tamanho do modelo."});
 try{if(JSON.parse(corpo)?.tipo==="sst-anexo-v1")return res.sendStatus(400);}catch{}
-const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpoSalvo,req.usuario.id]);res.status(201).json({id:result.insertId});
+const result=await q("INSERT INTO sst_documentos(titulo,categoria,corpo,autor_id) VALUES(?,?,?,?)",[titulo,categoria,corpoSalvo,req.usuario.id]);res.status(201).json({id:result.insertId,corpo:corpoSalvo});
 }));
 router.post("/:id/solicitar",requireAction("seguranca","criar"),wrap(async(req,res)=>{
 if(!req.gestorDocumentosSst)return res.sendStatus(403);
@@ -212,7 +245,13 @@ if(req.instrutor||d.via_digital){
 }
 if(req.instrutor){
   registro.modeloHash=hash(JSON.stringify([d.titulo,d.corpo]));
-  const ins=await q("INSERT IGNORE INTO sst_instrutores_modelo(documento_id,prova) VALUES(?,?)",[d.id,JSON.stringify(registro)]);
+  const ins=await transaction(async run=>{
+    const [atual]=await run("SELECT titulo,corpo,autor_id FROM sst_documentos WHERE id=? AND arquivado_em IS NULL FOR UPDATE",[d.id]);
+    if(!atual||String(atual.autor_id)!==String(signer.id)||hash(JSON.stringify([atual.titulo,atual.corpo]))!==registro.modeloHash)return {affectedRows:0};
+    const [oculto]=await run("SELECT modelo FROM sst_modelos_excluidos WHERE modelo=?",[String(d.id)]);
+    if(oculto)return {affectedRows:0};
+    return run("INSERT IGNORE INTO sst_instrutores_modelo(documento_id,prova) VALUES(?,?)",[d.id,JSON.stringify(registro)]);
+  });
   if(!ins.affectedRows)return res.status(409).json({erro:"O instrutor já assinou este modelo."});
   return res.json({ok:true});
 }
