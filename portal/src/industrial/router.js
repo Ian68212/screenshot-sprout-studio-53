@@ -96,7 +96,7 @@ router.use(
         .status(410)
         .json({ erro: "Abra a Ordem de Produção atualizada para usar o cadastro oficial." });
     await preparar();
-    if(req.path.startsWith("/estoque-ficha")||req.method==="POST"){await prepararCadastroEstoque();await iniciarEpi();}
+    if(req.path.startsWith("/estoque-ficha"))await prepararCadastroEstoque();
     await transaction((db) => revisarReservas(db, req.usuario));
     ok(await baseLocal(), "Base local indisponível.");
     next();
@@ -292,6 +292,8 @@ router.post(
       }
     }
     ok(b && typeof b.acao === "string");
+    if(b.acao==="estoqueCadastro"){if(!req.ind.estoqueCadastro)falhar(403,"Sem permissão.");await prepararCadastroEstoque();}
+    if(b.acao==="estoqueMovimento"){if(!req.ind.estoqueMovimento)falhar(403,"Sem permissão.");await iniciarEpi();}
     res.json(await transaction((db) => executar(db, req.usuario, req.ind, b, req.files)));
   }),
 );
