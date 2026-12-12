@@ -176,7 +176,7 @@ export async function entradaEstoque(run, produtoId, entrada, autor) {
   if (typeof obs !== "string" || obs.length > 300)
     falhar(422, "A observação pode ter até 300 caracteres.");
   const [p] = await run(catalogoSQL + " WHERE c.id=? FOR UPDATE", [produtoId]);
-  if (!p?.ativo) falhar(409, "Selecione um EPI ativo.");
+  if (!p || !Number(p.ativo)) falhar(409, "Selecione um EPI ativo.");
   const [v] = await run("SELECT estoque FROM sst_epi_estoque_vinculos WHERE produto=? FOR UPDATE", [
     p.id,
   ]);
@@ -194,7 +194,9 @@ export async function entradaEstoque(run, produtoId, entrada, autor) {
     falhar(409, "Inicialize ou vincule o estoque antes de registrar uma entrada positiva.");
   if (entrada.modo === "inicializar") {
     const base = await baseLocal();
+    if (!base) falhar(409, "Base operacional do estoque indisponível.");
     const pc = base.resumo.produtos.colunas;
+    if (!pc.includes("Descrição")) falhar(409, "Confira as colunas de identificação do cadastro.");
     const nomes = [p.nome, p.nome + (p.ca ? " · CA " + p.ca : ""), p.nome + (p.ca ? " - CA " + p.ca : "")];
     const candidatos = await run(
       "SELECT id FROM rp_erp_registro WHERE modulo='produtos' AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(dados,?)))) IN (?,?,?) LIMIT 1",
