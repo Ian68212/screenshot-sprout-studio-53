@@ -17,7 +17,7 @@ import {
   aberto,
 } from "./plano.js";
 import { cadastrar, carregar, salvar, renomearProduto } from "./base.js";
-import { materialMovimento, registrarEpiMovimento } from "./estoque-cadastro.js";
+import { materialMovimento, movimentoEpiDireto } from "./estoque-cadastro.js";
 function fontes(m) {
   if (!m.fontes)
     m.fontes = (m.barra ? m.barras : [m.fisico])
@@ -239,6 +239,7 @@ export async function operar(db, s, u, b, anexo) {
       break;
     }
     case "estoqueMovimento": {
+      if(await movimentoEpiDireto(db,s,b,u))break;
       const mat=await materialMovimento(db,s,natural(b.id));
       const tipo=b.tipo, ref=nome(b.referencia,140);
       ok(["Entrada","Baixa","Ajuste"].includes(tipo),"Movimento inválido.");
@@ -264,7 +265,6 @@ export async function operar(db, s, u, b, anexo) {
         consumir(mat,n,corte,serie);
         mat.fisico-=n;
       }
-      await registrarEpiMovimento(db,mat,delta,u,ref);
       b.delta=delta;b.saldoApos=mat.fisico;b.referencia=ref;
       break;
     }
