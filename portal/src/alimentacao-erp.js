@@ -1,4 +1,5 @@
 import {q} from "./db.js";
+import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
 import {baseLocal} from "./erp-local.js";
 import {centavos,prepararBaixa} from "./erp-baixas.js";
 import {randomUUID} from "node:crypto";
@@ -9,6 +10,7 @@ const date=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(
 const amount=v=>centavos(String(v).replace(".",","));
 let ready;
 export async function prepararErp(){
+ await ensureAlimentacaoSchema();
  const base=await baseLocal();
  const cols=base?.resumo?.contas_pagar?.colunas, caixa=base?.resumo?.caixa_bancos?.colunas;
  if(!Array.isArray(cols)||!Array.isArray(caixa)||!["Fornecedor","Data emissão","Data vencimento","Valor documento","Valor pago","Situação","Número documento","Data liquidação","Conta financeira"].every(k=>cols.includes(k)))fail("Base de Contas a Pagar indisponível ou incompatível.");
@@ -38,10 +40,17 @@ export async function conciliarPagamento(run,f,base,info){
  if(!date(info?.data)||info.data>today()||typeof info?.conta!=="string"||!info.conta.trim())fail("Informe a data efetiva e a conta financeira do pagamento.",400);
  const restante=total-pago;
  if(restante<=0)fail("Situação financeira divergente.");
+ if(centavos(info?.valor)!==restante)fail("O valor informado deve corresponder ao saldo pendente.",400);
  const valor=Math.floor(restante/100)+","+String(restante%100).padStart(2,"0");
  const baixa=prepararBaixa("contas_pagar",base.cols,dados,valor,info.data,info.conta,base.caixa);
  if(!baixa)fail("Não foi possível conciliar o saldo.");
  await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)",[JSON.stringify(baixa.caixa),randomUUID()]);
  await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(baixa.dados),r.id]);
  return r.id;
+}
+
+export async function titulosAlimentacao(){
+ const base=await prepararErp();
+ const rows=await q("SELECT f.id,f.status,r.dados FROM alimentacao_erp_vinculos v JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id JOIN rp_erp_registro r ON r.id=v.registro_id WHERE r.modulo='contas_pagar' ORDER BY f.id DESC LIMIT 300");
+ return rows.map(r=>{const d=JSON.parse(r.dados),get=k=>d[base.cols.indexOf(k)];return {id:r.id,status:r.status,pessoa:get("Fornecedor"),numero:get("Número documento"),data:get("Data vencimento"),saldo:(centavos(get("Valor documento"))||0)-(centavos(get("Valor pago")||"0")||0)};});
 }
