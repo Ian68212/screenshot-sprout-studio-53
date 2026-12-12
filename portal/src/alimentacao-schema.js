@@ -79,6 +79,11 @@ export function ensureAlimentacaoSchema() {
         registro JSON NOT NULL, eventos JSON NOT NULL,
         excluido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_recebimentos (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurante_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL,
+        entregador VARCHAR(180) NOT NULL, pedidos JSON NOT NULL, quantidade INT NOT NULL,
+        recebido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_mimos (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, dia DATE NOT NULL, nome VARCHAR(180) NOT NULL,
         descricao TEXT, quantidade INT NOT NULL, ativo BOOLEAN DEFAULT TRUE
