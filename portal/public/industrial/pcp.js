@@ -405,7 +405,7 @@ function estoque() {
     (s.epiErro ? '<p class="aviso">' + esc(s.epiErro) + "</p>" : "") +
     (filtroCategoria==="5" ? hint("Catálogo integrado ao SST. O saldo é consultado diretamente no estoque compartilhado. Sem vínculo de estoque não significa saldo zero. Para entradas e entregas, use o Catálogo de EPIs.") : "") +
     table(
-      "Material|Categoria|Físico|Livre|Embalagem|Reposição|Ações",
+      "Material|Categoria|Físico|Livre|Embalagem / unidade|Reposição / situação|Ações",
       materiaisFiltrados().map((m) => m.epiId ? linhaEpi(m) : [
         item(m.id) + hint(m.fabricar ? "Fabricação interna" : "Compra"),
         '<span class="cat-label">' + esc(catNome(m)) + "</span>" + (subDo(m)?hint(subDo(m).nome):"") + (m.estadoFisico?hint(m.estadoFisico):""),
