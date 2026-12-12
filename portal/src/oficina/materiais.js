@@ -39,9 +39,19 @@ export async function saldoMaterial(db, id, bloquear = false) {
   };
 }
 export async function reservaMaterial(db, id) {
+  const legado = await reservaOficina(db, id);
+  try {
+    const [op] = await db("SELECT quantidade FROM ind_reserva WHERE estoque=? FOR UPDATE", [id]);
+    return legado + Number(op?.quantidade || 0);
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return legado;
+    throw e;
+  }
+}
+export async function reservaOficina(db, id, lock=true) {
   try {
     const [reserva] = await db(
-      "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=? FOR UPDATE",
+      "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=?" + (lock ? " FOR UPDATE" : ""),
       [id],
     );
     return Number(reserva.n);

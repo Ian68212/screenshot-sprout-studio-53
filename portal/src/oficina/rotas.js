@@ -1,3 +1,5 @@
+import {preparar as prepararIndustrial} from "../industrial/base.js";
+import {vincularOS,avulso} from "../industrial/producao.js";
 import {titulosAlimentacao} from "../alimentacao-erp.js";
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
@@ -247,6 +249,7 @@ export function rotasOficina(dir) {
         ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
       };
       await prepararOficina();
+      if(req.method==="POST" && /\/(orcamento|movimento)$/.test(req.path))await prepararIndustrial();
       next();
     }),
   );
@@ -787,12 +790,14 @@ export function rotasOficina(dir) {
     }
     return item(db,os,b,u);
   });
-  mut("orcamento", ["orcamento", "aprovar"], (db, o, b, u, req) => {
+  mut("orcamento", ["orcamento", "aprovar"], async (db, o, b, u, req) => {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
-    return orcar(db, o, b);
+    const r = await orcar(db, o, b);
+    await vincularOS(db,o,b,u,r);
+    return r;
   });
-  mut("movimento", ["estoque"], movimentar);
+  mut("movimento", ["estoque"], (db,o,b,u)=>avulso(db,o,b,u,movimentar));
   mut("ferramenta", ["ferramenta"], ferramenta);
   mut("documento", ["emitir", "comprar"], (db, o, b, u, req) => {
     if (!(b.tipo === "Compra" ? req.of.comprar : req.of.emitir))
