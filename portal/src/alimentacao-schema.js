@@ -20,6 +20,10 @@ export function ensureAlimentacaoSchema() {
         restaurante_id BIGINT PRIMARY KEY, token_hash CHAR(64) NOT NULL UNIQUE, expira_em DATETIME NOT NULL,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+       `CREATE TABLE IF NOT EXISTS alimentacao_credenciais_recuperacao (
+        restaurante_id BIGINT PRIMARY KEY, cifrado VARBINARY(128) NOT NULL, iv BINARY(12) NOT NULL, tag BINARY(16) NOT NULL,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_credenciais(restaurante_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_permissoes_fornecedor (
         restaurante_id BIGINT PRIMARY KEY, fechar BOOLEAN NOT NULL DEFAULT FALSE,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)

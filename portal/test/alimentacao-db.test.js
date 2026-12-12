@@ -15,6 +15,7 @@ import {ensureHistory,saveBackup} from "../src/erp-historico-db.js";
 import {sections} from "../src/erp-backup.js";
 test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:process.env.DB_NAME!=="rodrinox_alimentacao_test"||process.env.ALIMENTACAO_TESTE!=="1"},async t=>{
  t.after(()=>pool.end());
+ process.env.ALIMENTACAO_CREDENTIALS_KEY="a".repeat(64);
  await ensureHistory();
  await q("CREATE TABLE IF NOT EXISTS auditoria (usuario_id BIGINT,acao VARCHAR(80),detalhe TEXT,ip VARCHAR(80))");
  const tables=Object.keys(sections).filter(k=>!["nfe","guiasPagamento"].includes(k)).map(module=>{
@@ -64,6 +65,13 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await fetch(url+"/gestao/refeicoes/"+meal+"/foto",{method:"POST",body:replacement})).status,200);
   const external=url+"-fornecedor";
   const auth=await fetch(external+"/credencial/"+restaurante,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});assert.equal(auth.status,200);const {token}=await auth.json();
+  const getCred=()=>fetch(external+"/credencial/"+restaurante);
+  let saved=await getCred();assert.equal(saved.status,200);assert.equal((await saved.json()).token,token);
+  await q("DELETE FROM alimentacao_credenciais_recuperacao WHERE restaurante_id=?",[restaurante]);
+  assert.equal((await getCred()).status,409);
+  const restore=t=>fetch(external+"/credencial/"+restaurante+"/recuperar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:t})});
+  assert.equal((await restore("b".repeat(64))).status,409);assert.equal((await restore(token)).status,200);
+  saved=await getCred();assert.equal((await saved.json()).token,token);
   const permissions=await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:false,financeiro:false,fechar:false});assert.equal(permissions.status,200);
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const own=await fetch(external,{headers});assert.equal(own.status,200);const access=await own.json();assert.equal(access.podePedidos,false);assert.equal(access.podeFinanceiro,false);
@@ -73,6 +81,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await fetch(external+"/fechamentos/1/nf",{headers})).status,403);
   assert.equal((await fetch(external+"/revogar/"+restaurante,{method:"POST"})).status,200);
   assert.equal((await fetch(external,{headers})).status,401);
+  assert.equal((await getCred()).status,404);
  }finally{await new Promise(resolve=>server.close(resolve));}
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const f=(await q("INSERT INTO alimentacao_restaurantes(nome) VALUES('Fornecedor A')")).insertId;
