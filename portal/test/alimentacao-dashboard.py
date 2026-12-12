@@ -2,7 +2,7 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from threading import Thread
 from playwright.sync_api import sync_playwright
-import json, functools
+import json, functools, re
 from urllib.parse import urlparse
 
 PUBLIC = Path(__file__).resolve().parents[1] / "public"
@@ -33,7 +33,7 @@ try:
         page=browser.new_page(viewport={"width":1500,"height":950})
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
-        page.route("**/api/alimentacao**",mock)
+        page.route(re.compile(r"/api/alimentacao(?:-fornecedor)?(?:/|$)"),mock)
         page.goto(f"http://127.0.0.1:{server.server_port}/alimentacao-gestao.html")
         page.locator(".kpi").first.wait_for()
         assert page.locator(".kpi").count()==6
