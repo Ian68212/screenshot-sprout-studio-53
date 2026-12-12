@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
-import {avancarPedido} from "./alimentacao-service.js";
+import {avancarPedido,criarFechamento} from "./alimentacao-service.js";
 const router=express.Router();
 const hash=t=>crypto.createHash("sha256").update(t).digest("hex");
 let ready;
@@ -41,7 +41,8 @@ router.get("/",wrap(async(req,res)=>{
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const pedidos=await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[req.restaurante.id,dia]);
  const fechamentos=await q("SELECT id,inicio,fim,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? ORDER BY id DESC LIMIT 100",[req.restaurante.id]);
- res.json({restaurante:req.restaurante.nome,dia,pedidos,fechamentos});
+ const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[req.restaurante.id]);
+ res.json({restaurante:req.restaurante.nome,dia,pedidos,fechamentos,podeFechar:Boolean(p?.fechar)});
 }));
 router.post("/pedidos/:id/status",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id)||!["visualizado","producao","pronto","transporte"].includes(req.body?.status))return res.sendStatus(400);
@@ -49,4 +50,10 @@ router.post("/pedidos/:id/status",wrap(async(req,res)=>{
 }));
 router.post("/fechamentos/:id/nf",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:"nf",file:req.file,restaurante:req.restaurante.id,ip:req.ip}))));
 router.get("/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo,restaurante:req.restaurante.id},res)));
+router.post("/fechamentos",wrap(async(req,res)=>{
+ const {inicio,fim}=req.body||{};
+ const valid=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ if(!valid(inicio)||!valid(fim))return res.status(400).json({erro:"Período inválido."});
+ res.status(201).json(await criarFechamento({restauranteId:req.restaurante.id,inicio,fim,fornecedor:true,ip:req.ip}));
+}));
 export default router;
