@@ -68,6 +68,17 @@ function proxy(label,icon,order,action){
 }
 const notificationPanel=document.createElement("div");notificationPanel.className="rp-quick-notices";notificationPanel.style.order="90";notificationPanel.hidden=true;menu.append(notificationPanel);
 const realTargets=()=>({email:menu.querySelector("[data-sidebar-email]"),whatsapp:menu.querySelector('[data-open="whatsapp"]'),chat:menu.querySelector('[data-open="chat"]'),pedidos:menu.querySelector("#cp-nav")});
+ // Preserve o ambiente de origem ao abrir o e-mail pelo painel administrativo.
+ function alignEmailEnvironment(){
+  const link=realTargets().email;
+  if(!link||!location.pathname.startsWith("/colaborador/painel/"))return;
+  const environment=location.pathname.startsWith("/colaborador/painel/oficial")?"oficial":location.pathname.startsWith("/colaborador/painel/homologacao")?"homologacao":null;
+  if(!environment)return;
+  const url=new URL(link.href,location.origin);
+  if(url.origin!==location.origin||!/^\/colaborador\/(oficial|homologacao)\/email-corporativo\.html$/.test(url.pathname))return;
+  const expected="/colaborador/"+environment+"/email-corporativo.html";
+  if(url.pathname!==expected){url.pathname=expected;link.href=url.pathname+url.search+url.hash;}
+ }
 const noticeCounts={email:0,whatsapp:0,chat:0,pedidos:0};
 const notif=proxy("Notificações","bell",2,()=>{notificationPanel.hidden=!notificationPanel.hidden;notif.setAttribute("aria-expanded",String(!notificationPanel.hidden));renderNotices()});
 notif.setAttribute("aria-expanded","false");
@@ -105,6 +116,7 @@ function renderNotices(){
 }
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(noticeCounts,d.source)){noticeCounts[d.source]=Math.max(0,Number(d.count)||0);renderNotices()}});
 function renderCategories(){
+ alignEmailEnvironment();
  const visible=categories.map(()=>false);let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
