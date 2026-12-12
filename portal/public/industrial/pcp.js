@@ -356,7 +356,7 @@ function linhaEpi(m){
     tag(saldo(m.livre))+(m.bloqueio==null?"":hint("Bloqueado "+n(m.bloqueio))),
     esc(m.unidade),
     '<span class="epi-situacao">'+esc((m.ativo?"":"Inativo • ")+m.situacao)+'</span>',
-    button("Consultar",()=>consultarEpi(m))+(g.material?button("Histórico",()=>historicoEpi(m)):"")+(g.material&&m.ativo?(!m.estoque?button("Vincular saldo",()=>vincularEpi(m))+button("Inicializar estoque",()=>inicializarEpi(m),"primary"):m.fisico!=null&&m.livre>=0?button("Registrar entrada",()=>entradaEpi(m),"primary"):""):"")
+    '<div class="epi-acoes">'+button("Consultar",()=>consultarEpi(m))+(g.material?button("Histórico",()=>historicoEpi(m)):"")+(g.material&&m.ativo?(!m.estoque?button("Vincular saldo",()=>vincularEpi(m))+button("Inicializar estoque",()=>inicializarEpi(m),"primary"):m.fisico!=null&&m.livre>=0?button("Registrar entrada",()=>entradaEpi(m),"primary"):""):"")+'</div>'
   ];
 }
 
