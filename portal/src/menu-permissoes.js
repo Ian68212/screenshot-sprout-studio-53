@@ -12,8 +12,8 @@ import { setorRh } from "./rh-politicas.js";
 export const MENU_KEYS = Object.freeze(["inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","cadastro-clientes","emissao-notas","contas-pagar","contas-receber","estoque-local","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
-const comunicacao = {"cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","ordem-servico":"Ordem de Serviço","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
-const ROTULOS = { ...comunicacao, "gestao-alimentacao":"Gestão de Alimentação", marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
+const comunicacao = {"gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","ordem-servico":"Ordem de Serviço","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
+const ROTULOS = { ...comunicacao, marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
 const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 const SCOPES = new Set(["perfil","setor","cargo","usuario"]);
@@ -83,6 +83,7 @@ async function carregarAtendimentoDoPortal(usuario) {
 }
 
 export async function podeAcessarMenu(usuario, botao) {
+  if (botao==="gestao-empresarial" || botao==="link.bling") return false;
   if (chavesAtendimento.includes(botao)) {
     if (!usuario?.ativo) return false;
     return (await carregarAtendimentoDoPortal(usuario))[botao];
@@ -140,7 +141,7 @@ export async function exigirAtendimento(req,res,next) {
   catch(e) { next(e); }
 }
 router.get("/minhas", exigir("painel"), async (req,res,next) => {
-  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"] &&= blingAccess(req.usuario,rows).resources.length > 0;await ensureModuleAccess();
+  try { await schema(); const rows = await q("SELECT escopo,alvo,botao,permitido FROM menu_permissoes"); const botoes=resolve(req.usuario,rows);botoes["gestao-empresarial"]=false;botoes["link.bling"]=false;await ensureModuleAccess();
  const linhasNiveis = await q("SELECT modulo,nivel FROM usuario_acesso_modulo WHERE usuario_id=?",[req.usuario.id]);
  const niveis = Object.fromEntries(linhasNiveis.map(r=>[r.modulo,r.nivel]));
  // During rollout only explicit denials affect existing navigation.
@@ -150,6 +151,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
    if(level==="none" && Object.hasOwn(botoes,key) && key!=="seguranca")botoes[key]=false;
   }
   for(const key of CONTROLLED_MENU_MODULES)if(Object.hasOwn(niveis,key))botoes[key]=niveis[key]!=="none";
+ botoes["gestao-alimentacao"]=(await moduleLevel(req.usuario,"gestao-alimentacao"))==="admin";
   if(["admin","colaborador"].includes(niveis.pcp))botoes.pcp=true;
  }
  const acessoAtendimento = resolverAtendimentoDoPortal(req.usuario,rows,linhasNiveis);
@@ -272,8 +274,12 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
 
 export function normalizeOrder(value){
  const config=Array.isArray(value)?{ordem:value}:value;
- const ordem=[...(config.ordem||[])];
- // Preserve the saved sequence; the client appends new catalog entries.
+ const ativo=k=>k!=="gestao-empresarial" && k!=="link.bling";
+ const ordem=(config.ordem||[]).filter(ativo);
+ // Only legacy layouts pre-dating the workshop need the assistance shortcut.
+ if(ordem.includes("central-pedidos") && !ordem.some(k=>["assistencia-tecnica","ordem-servico","cadastro-clientes"].includes(k))){
+   ordem.splice(ordem.indexOf("central-pedidos")+1,0,"assistencia-tecnica");
+ }
  return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{}};
 }
 let orderSchema;

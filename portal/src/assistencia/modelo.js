@@ -26,7 +26,7 @@ export const camposChamado={
  empresa:["Razão social",180,true],fantasia:["Nome fantasia",180],documento:["CNPJ ou CPF",22],solicitante:["Solicitante",160,true],
  cargo:["Cargo / função",120],departamento:["Departamento de atendimento",100],telefone:["Telefone / WhatsApp",40],email:["E-mail",180],local:["Unidade / local de instalação",220],
  serie:["Número de série",120],fabricante:["Fabricante registrado",160],modelo:["Modelo",160],produto:["Código do produto",80],nota:["Nota fiscal",100],pedido:["Número do pedido",100],
- compra:["Data de compra",10],instalacao:["Data de instalação",10],bling:["Código do cliente no Bling",50],
+ compra:["Data de compra",10],instalacao:["Data de instalação",10],bling:["Código do cliente",50],
  problema:["Relato do cliente",4000,true],codigo:["Código de erro",120],sintomas:["Sintomas e condições de operação",2000],
  responsavel:["Técnico responsável",140],prazo:["Prazo interno",10],risco:["Risco / orientação registrada",800]
 };

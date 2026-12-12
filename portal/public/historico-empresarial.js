@@ -61,13 +61,7 @@ async function orders(page=1) {
   pager("orderPages",page,res.mais,orders);
 }
 action("import","notice",async()=>{el("notice").textContent="Importando e conferindo o backup…";const r=await api("/importar",{nome:el("file").value});await refresh();el("batch").value=r.hash;categories();await records();el("notice").textContent=r.repetido?"Este backup já foi importado.":"Backup importado e conferido.";});
-action("orders","progress",async()=>{
-  let errors=0;el("progress").textContent="Consultando as ordens e recuperando arquivos…";
-  for(;;){
-    let p;try{p=await api("/ordens/importar",{});errors=0;}catch(e){if(![409,429].includes(e.status)||++errors>5)throw e;await pause(Math.min(60,e.delay)*1000);continue;}
-    report(p);if(p.enumerada&&p.completas===p.listadas)break;await pause(1800);
-  }await orders();
-});
+el("orders").hidden=true;
 let draftId;
 function showDraft(id,valor){
   draftId=Number(id)||undefined;

@@ -1,5 +1,5 @@
-import {blingServiceOrders} from "../bling-oauth.js";
-import {resolverAcessoBling} from "../menu-permissoes.js";
+import {listarClientes, obterCliente} from "../oficina/clientes.js";
+import {podeAcessarMenu, resolverAcessoBling} from "../menu-permissoes.js";
 import {q} from "../db.js";
 import {erro, json, texto} from "./modelo.js";
 
@@ -9,25 +9,6 @@ const normalizarSerie = s => String(s ?? "").trim().toUpperCase();
 const documento = s => String(s ?? "").replace(/[.\s/-]/g, "").toUpperCase();
 const valor = s => typeof s === "string" || typeof s === "number" ? String(s).trim() : "";
 
-async function ler(path) {
-  if (!blingServiceOrders.configured()) throw erro(503, "A conexão com o Bling precisa ser configurada.");
-  try {
-    await blingServiceOrders.ready();
-    const response = await blingServiceOrders.request(path);
-    if (response.ok) {
-      const payload = await response.json();
-      if (payload.data != null) return payload.data;
-    } else {
-      await response.body?.cancel();
-      if (response.status === 429) throw erro(429, "O Bling atingiu o limite de consultas. Tente novamente em instantes.");
-    }
-  } catch (e) { if (e.operacional) throw e; }
-  throw erro(502, "Não foi possível consultar o Bling agora.");
-}
-async function permissoes(usuario) {
-  if (!usuario?.ativo || usuario.senha_provisoria) return {};
-  return (await resolverAcessoBling(usuario)).permissions;
-}
 function resumoContato(c) {
   return {id:String(c.id), empresa:valor(c.nome), documento:documento(c.numeroDocumento), bling:valor(c.codigo) || String(c.id)};
 }
@@ -58,28 +39,27 @@ export function dadosOrdem(os, serie, campos = []) {
     relato:valor(os.descricaoProblema), servico:valor(os.observacoesServico), fabricacao:[...new Set(evidencias)],
     contatoId:idValido(os.contato?.id) ? String(os.contato.id) : ""};
 }
-async function complementos(id) {
-  try {
-    const [row] = await q("SELECT dados FROM rp_os_dados WHERE ordem_id=?", [id]);
-    return row ? json(row.dados)?.campos || [] : [];
-  } catch (e) { if (e.code === "ER_NO_SUCH_TABLE") return []; throw e; }
+function contatoLocal(c) {
+  return {id:String(c.id), empresa:c.nome, documento:documento(c.documento), bling:c.codigo || "",
+    fantasia:c.fantasia, telefone:c.celular || c.telefone, email:c.email,
+    local:[c.endereco,c.numero,c.complemento,c.bairro,c.cidade,c.uf,c.cep].filter(Boolean).join(", ")};
+}
+async function exigirCadastro(usuario) {
+  if (!await podeAcessarMenu(usuario,"cadastro-clientes")) throw erro(403,"Acesso ao Cadastro de Clientes necessário.");
 }
 export function montarCadastrosBling(router, wrap) {
-  router.get("/clientes-bling", wrap(async (req,res) => {
-    if (!(await permissoes(req.usuario))["bling.cadastros.ver"]) throw erro(403,"Seu perfil precisa de acesso aos cadastros do Bling.");
-    const nome = texto(req.query.nome,180), doc = documento(texto(req.query.documento,22));
+  router.get("/clientes-locais", wrap(async (req,res) => {
+    await exigirCadastro(req.usuario);
+    const nome = texto(req.query.nome,160), doc = documento(texto(req.query.documento,22));
     if (doc ? !/^(?:\d{11}|[A-Z0-9]{12}\d{2})$/.test(doc) : nome.length < 2) throw erro(400,"Digite pelo menos duas letras ou o documento completo.");
-    const query = new URLSearchParams({criterio:"1",pagina:"1",limite:"20",...(doc ? {numeroDocumento:doc} : {pesquisa:nome})});
-    const contatos = await ler("contatos?"+query);
-    if (!Array.isArray(contatos)) throw erro(502,"O Bling retornou um cadastro inesperado.");
-    res.json(contatos.filter(c=>idValido(c.id) && (!doc || doc === documento(c.numeroDocumento))).map(resumoContato));
+    const {registros} = await listarClientes(q,{busca:doc || nome});
+    res.json(registros.filter(c=>!doc || documento(c.documento)===doc).map(contatoLocal));
   }));
-  router.get("/clientes-bling/:id", wrap(async (req,res) => {
-    if (!(await permissoes(req.usuario))["bling.cadastros.ver"]) throw erro(403,"Seu perfil precisa de acesso aos cadastros do Bling.");
+  router.get("/clientes-locais/:id", wrap(async (req,res) => {
+    await exigirCadastro(req.usuario);
     if (!idValido(req.params.id)) throw erro(400,"Código inválido.");
-    const c = await ler("contatos/"+req.params.id);
-    if (String(c.id) !== req.params.id) throw erro(502,"O Bling não confirmou este contato.");
-    res.json(dadosContato(c));
+    await obterCliente(q,req.params.id,true);
+    res.json(contatoLocal(await obterCliente(q,req.params.id)));
   }));
   router.get("/historico-equipamento", wrap(async (req,res) => {
     const serie = normalizarSerie(texto(req.query.serie,120,true));
@@ -92,32 +72,13 @@ export function montarCadastrosBling(router, wrap) {
       return {id:r.id,protocolo:r.protocolo,status:r.status,modelo:d.modelo,produto:d.produto,nota:d.nota,pedido:d.pedido,
         compra:d.compra,instalacao:d.instalacao,fabricante:d.fabricante,empresa:d.empresa,cliente:{empresa:d.empresa,fantasia:d.fantasia,documento:d.documento,local:d.local,bling:d.bling}};
     });
-    const perms = await permissoes(req.usuario);
-    const resultado = {locais,maisLocais:rows.length>limite,ordens:[],maisBling:false,editar:!!perms["bling.vendas.editar_os"],lerContato:!!perms["bling.cadastros.ver"]};
-    if (!perms["bling.vendas.ver"]) return res.json({...resultado,aviso:"Seu perfil precisa de acesso às ordens de serviço do Bling para ver o histórico do ERP."});
-    try {
-      const lista = await ler("ordens/servico?"+new URLSearchParams({numeroSerie:serie,pagina,limite}));
-      if (!Array.isArray(lista)) throw erro(502,"O Bling retornou uma lista inesperada.");
-      resultado.maisBling = lista.length === limite;
-      for (const row of lista) {
-        if (!idValido(row.id)) continue;
-        const os = await ler("ordens/servico/"+row.id);
-        if (String(os.id) !== String(row.id)) throw erro(502,"O Bling não confirmou a ordem solicitada.");
-        const item = dadosOrdem(os, serie, await complementos(os.id));
-        if (!item) {
-          await q("DELETE FROM at_equipamento_os_bling WHERE os_id=? AND serie=?", [os.id,serie]);
-          continue;
-        }
-        await q(`INSERT INTO at_equipamento_os_bling(os_id,serie,dados) VALUES (?,?,?)
-          ON DUPLICATE KEY UPDATE serie=VALUES(serie),dados=VALUES(dados),verificado_em=CURRENT_TIMESTAMP`,[item.id,serie,JSON.stringify(item)]);
-        resultado.ordens.push(item);
-      }
-    } catch (e) {
-      if (!e.operacional) throw e;
+    const resultado = {locais,maisLocais:rows.length>limite,ordens:[],maisBling:false,editar:false,lerContato:false};
+    // Archived contact IDs belong to the external system, never to the local client table.
+    if ((await resolverAcessoBling(req.usuario)).permissions["bling.vendas.ver"]) {
       const salvos = await q("SELECT dados,verificado_em FROM at_equipamento_os_bling WHERE serie=? ORDER BY os_id DESC LIMIT "+(limite+1)+" OFFSET "+offset,[serie]);
       resultado.ordens = salvos.slice(0,limite).map(row=>({...json(row.dados),verificadoEm:row.verificado_em}));
       resultado.maisBling = salvos.length > limite;
-      resultado.aviso = e.message;
+
     }
     res.json(resultado);
   }));
