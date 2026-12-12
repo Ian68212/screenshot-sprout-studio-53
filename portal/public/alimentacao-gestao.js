@@ -7,7 +7,7 @@ const next={registrado:"visualizado",visualizado:"producao",producao:"pronto",pr
 let busy=false;
 async function request(path="",body){
  const u=new URL(api.href+(path?"/"+path:""));if(body===undefined)u.searchParams.set("dia",el("dia").value);
- const r=await fetch(u,{credentials:"same-origin",...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
+ const r=await fetch(u,{credentials:"same-origin",...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)})});
  let data;try{data=await r.json()}catch{}if(!r.ok)throw Error(data?.erro||"Acesso administrativo necessário ou serviço indisponível.");return data;
 }
 function node(tag,value){const n=document.createElement(tag);n.textContent=value;return n;}
