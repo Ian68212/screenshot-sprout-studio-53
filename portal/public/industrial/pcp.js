@@ -297,6 +297,56 @@ function confirmarVinculoEpi(m,x){
       dlg.close();await load();
     },"Vincular sem movimentar");
 }
+function enviarEpi(m){
+  let ultimaCarga="", chave="";
+  return async dados=>{
+    const carga=JSON.stringify(dados);
+    if(carga!==ultimaCarga){ultimaCarga=carga;chave=crypto.randomUUID();}
+    const r=await fetch("/colaborador/api/estoque-local/epis/catalogo/"+encodeURIComponent(m.epiId)+"/entrada",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chave,...dados})
+    });
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j)throw Error(j?.erro||"Não foi possível registrar a operação. Confira as permissões e o estoque.");
+    dlg.close();await load();
+  };
+}
+function inicializarEpi(m){
+  if(!g.material||!m.ativo||m.estoque)return;
+  const enviar=enviarEpi(m);
+  modal("Inicializar estoque • "+m.nome,
+    table("Equipamento|CA|Unidade|Depósito",[[esc(m.nome),esc(m.ca||"—"),esc(m.unidade),"EPIs"]])+
+    hint("Cria apenas o registro de estoque com saldo zero. Se o equipamento já existir no estoque, utilize Vincular saldo. Não representa uma entrada física.")+
+    fields([["confirmacao","Conferi que não existe saldo correspondente","checkbox",false]]),
+    b=>{
+      if(!b.confirmacao)throw Error("Confirme que verificou o cadastro existente.");
+      return enviar({modo:"inicializar",quantidade:0,observacao:"Inicialização de estoque sem movimentação física pelo painel industrial"});
+    },"Inicializar com saldo zero");
+}
+function entradaEpi(m){
+  if(!g.material||!m.ativo||!m.estoque||m.fisico==null||m.livre<0)return;
+  const enviar=enviarEpi(m);
+  modal("Registrar entrada • "+m.nome,
+    table("CA|Depósito|Saldo físico atual|Saldo livre",[[esc(m.ca||"—"),esc(m.deposito),n(m.fisico)+" "+esc(m.unidade),n(m.livre)+" "+esc(m.unidade)]])+
+    fields([["quantidade","Quantidade efetivamente recebida ("+m.unidade+")","number",""],["documento","NF, recibo ou referência da entrada"],["observacao","Observação / lote (opcional)","text","",true]])+
+    hint("A quantidade será registrada no mesmo estoque utilizado pelo SST. Não gera conta a pagar nem altera o custo cadastrado. Para uma entrega já recebida por outro módulo, não registre novamente."),
+    b=>{
+      const quantidade=Number(b.quantidade),doc=String(b.documento||"").trim(),obs=String(b.observacao||"").trim();
+      if(!Number.isSafeInteger(quantidade)||quantidade<=0||quantidade>999999999)throw Error("Informe uma quantidade inteira positiva.");
+      if(!doc||doc.length>120||obs.length>160)throw Error("Informe uma referência de até 120 caracteres e observação de até 160.");
+      return enviar({modo:"receber",estoque:Number(m.estoque),quantidade,observacao:"Ref.: "+doc+(obs?" | "+obs:"")});
+    },"Confirmar entrada");
+  const quantidade=dlg.querySelector('[name="quantidade"]');
+  if(quantidade){quantidade.min="1";quantidade.step="1";quantidade.max="999999999";}
+}
+async function historicoEpi(m){
+  const r=await fetch("/colaborador/api/estoque-local/epis/catalogo/"+encodeURIComponent(m.epiId)+"/movimentos",{cache:"no-store"});
+  const rows=await r.json().catch(()=>null);
+  if(!r.ok||!Array.isArray(rows))throw Error(rows?.erro||"Não foi possível consultar o histórico de EPI.");
+  modal("Movimentações • "+m.nome,table("Data|Operação|Quantidade|Saldo após|Responsável|Referência",rows.map(x=>[
+    esc(new Date(x.criado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})),esc(x.tipo),esc(x.quantidade),esc(x.saldo_apos),esc(x.autor_nome),esc(x.observacao)
+  ])));
+}
+
 function linhaEpi(m){
   const saldo=v=>v==null?"—":n(v)+" "+esc(m.unidade);
   return [
@@ -306,7 +356,7 @@ function linhaEpi(m){
     tag(saldo(m.livre))+(m.bloqueio==null?"":hint("Bloqueado "+n(m.bloqueio))),
     esc(m.unidade),
     '<span class="epi-situacao">'+esc((m.ativo?"":"Inativo • ")+m.situacao)+'</span>',
-    button("Consultar",()=>consultarEpi(m))+(g.material&&m.ativo&&!m.estoque?button("Vincular saldo",()=>vincularEpi(m)):"")
+    button("Consultar",()=>consultarEpi(m))+(g.material?button("Histórico",()=>historicoEpi(m)):"")+(g.material&&m.ativo?(!m.estoque?button("Vincular saldo",()=>vincularEpi(m))+button("Inicializar estoque",()=>inicializarEpi(m),"primary"):m.fisico!=null&&m.livre>=0?button("Registrar entrada",()=>entradaEpi(m),"primary"):""):"")
   ];
 }
 
@@ -403,7 +453,7 @@ function estoque() {
     ) +
     painelCategorias() +
     (s.epiErro ? '<p class="aviso">' + esc(s.epiErro) + "</p>" : "") +
-    (filtroCategoria==="5" ? hint("Catálogo integrado ao SST. O saldo é consultado diretamente no estoque compartilhado. Sem vínculo de estoque não significa saldo zero. Para entradas e entregas, use o Catálogo de EPIs.") : "") +
+    (filtroCategoria==="5" ? hint("Catálogo integrado ao SST. O saldo é consultado diretamente no estoque compartilhado. Sem vínculo de estoque não significa saldo zero. Inicialize ou vincule o saldo e registre entradas por aqui. As entregas aos colaboradores continuam no SST.") : "") +
     table(
       "Material|Categoria|Físico|Livre|Embalagem / unidade|Reposição / situação|Ações",
       materiaisFiltrados().map((m) => m.epiId ? linhaEpi(m) : [
