@@ -49,6 +49,17 @@ export async function conciliarPagamento(run,f,base,info){
  return r.id;
 }
 
+// Archive the unpaid title in a non-operational module; retain ID, original amount and FK.
+export async function estornarTitulo(run,f,base){
+ const [r]=await run("SELECT r.id,r.modulo,r.dados FROM alimentacao_erp_vinculos v JOIN rp_erp_registro r ON r.id=v.registro_id WHERE v.fechamento_id=? FOR UPDATE",[f.id]);
+ if(!r||r.modulo!=="contas_pagar")fail("Título financeiro vinculado não localizado.");
+ const dados=JSON.parse(r.dados),get=k=>dados[base.cols.indexOf(k)];
+ if(get("Número documento")!=="ALIM-"+f.id||centavos(get("Valor documento"))!==amount(f.total))fail("Valores ou identificação divergentes no financeiro.");
+ if(get("Situação")!=="aberto"||centavos(get("Valor pago")||"0")!==0||get("Data liquidação"))fail("Existe pagamento ou baixa financeira. Regularize antes de estornar.");
+ dados[base.cols.indexOf("Situação")]="cancelado";
+ await run("UPDATE rp_erp_registro SET modulo='contas_pagar_estornado',dados=?,versao=versao+1 WHERE id=? AND modulo='contas_pagar'",[JSON.stringify(dados),r.id]);
+ return r.id;
+}
 export async function titulosAlimentacao(){
  const base=await prepararErp();
  const rows=await q("SELECT f.id,f.status,r.dados FROM alimentacao_erp_vinculos v JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id JOIN rp_erp_registro r ON r.id=v.registro_id WHERE r.modulo='contas_pagar' ORDER BY f.id DESC LIMIT 300");
