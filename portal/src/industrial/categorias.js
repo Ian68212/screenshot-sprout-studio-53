@@ -31,7 +31,7 @@ export function classificarMaterial(s,m,b) {
 export function sugerirClassificacao(m) {
   if(Object.hasOwn(m,"categoria")) return;
   const codigo=String(m.codigo||"");
-  const mapa={"001":[1,1],"002":[2,1],"003":[2,1],"004":[4,6],"005":[3,2],"006":[3,2],"007":[4,4],"008":[4,1],"009":[4,6],"010":[4,4],"011":[4,6],"012":[4,4],"013":[4,2],"014":[3,1],"015":[2,2],"016":[2,2],"017":[2,2],"018":[2,2],"019":[4,6],"020":[3,4],"021":[2,2],"022":[2,2],"023":[4,5],"024":[4,5],"025":[4,2],"026":[7,1],"027":[8,2],"028":[8,2]};
+  const mapa={"001":[1,1],"002":[2,1],"003":[2,1],"004":[4,6],"005":[3,2],"006":[3,2],"007":[3,4],"008":[4,1],"009":[4,6],"010":[4,4],"011":[4,6],"012":[4,4],"013":[4,2],"014":[3,1],"015":[2,2],"016":[2,2],"017":[2,2],"018":[2,2],"019":[4,6],"020":[3,0],"021":[2,2],"022":[2,2],"023":[4,5],"024":[4,5],"025":[4,2],"026":[7,1],"027":[8,2],"028":[8,2]};
   const p=codigo.startsWith("PIL-EV-")?mapa[codigo.slice(7)]:null;
   if(p){m.categoria=p[0];m.subcategoria=p[1];m.estadoFisico=codigo==="PIL-EV-008"?"Gasoso":codigo==="PIL-EV-025"?"Líquido":"";m.finalidade=codigo==="PIL-EV-001"?"Venda":"Fabricação e manutenção";}
   else if(m.fabricar&&m.classe==="Produto acabado"){m.categoria=1;m.subcategoria=0;}
