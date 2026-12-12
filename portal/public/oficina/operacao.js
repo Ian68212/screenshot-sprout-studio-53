@@ -20,11 +20,13 @@ import {
 async function escolherMat(p) {
   const busca = campo(p, "Buscar peça, código ou depósito"),
     lista = sel(p, "Saldo no depósito", []);
+  lista.saldos=new Map();
   async function consultar() {
     const rows = await api("/materiais?busca=" + encodeURIComponent(busca.value));
+    for(const r of rows)lista.saldos.set(Number(r.id),r.livre);
     lista.replaceChildren(
       ...rows.map(
-        (r) => new Option(r.codigo + " · " + r.nome + " · " + r.deposito + " · " + r.saldo, r.id),
+        (r) => new Option(r.codigo + " · " + r.nome + " · " + r.deposito + " · físico " + r.saldo + " · livre " + (r.livre??"—"), r.id),
       ),
     );
   }
@@ -33,6 +35,7 @@ async function escolherMat(p) {
   return lista;
 }
 export async function operacao(p, o, g, reabrir, aba = "todas") {
+  const planejamento=()=>btn("Ver materiais planejados e retirar em lote",()=>window.open("/colaborador/industrial/index.html?os="+encodeURIComponent(o.id),"_blank","noopener"));
   const mostrar = (a) => aba === "todas" || aba === a;
   const enviar = async (k, b) => {
     await acao(o.id, k, b);
@@ -99,6 +102,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
   }
   if (mostrar("orcamento") && (g.configurar || g.orcamento || g.aprovar || o.orcamentos.length)) {
     const or = bloco(p, "Orçamentos e serviços");
+    or.append(planejamento());
     for (const v of o.orcamentos)
       or.append(
         el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),
@@ -124,21 +128,40 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       };
       sit.onchange = mostrarPrazo;
       mostrarPrazo();
+      const modo=modelo?null:sel(m,"Estoque compartilhado",[
+       ["aprovar","Reservar ao aprovar e planejar faltas"],
+       ["antecipar","Reservar já no orçamento"],
+       ["manual","Somente previsão • controle manual"]
+      ]);
+      const validade=modelo?null:campo(m,"Validade da reserva antecipada","date");
+      if(modo){const atualizar=()=>{validade.disabled=modo.value!=="antecipar";};modo.onchange=atualizar;atualizar();}
       m.append(linhas);
       const mat = await escolherMat(m);
       const rows = [];
+      function projetar(){
+        for(const x of rows){
+          const saldo=mat.saldos.get(Number(x.r.estoque));
+          const uso=rows.filter(y=>y.r.estoque==x.r.estoque).reduce((n,y)=>n+Number(y.quant.value.replace(",",".")),0);
+          const restante=saldo-uso;
+          x.previsao.textContent=saldo==null||!Number.isFinite(uso)?"Conferir saldo no depósito":(restante<0?"Falta prevista de ":"Saldo após previsão de ")+Math.abs(restante).toLocaleString("pt-BR",{maximumFractionDigits:4});
+        }
+      }
       function add(r) {
         const d = el("div", null, "linha");
         d.append(el("b", r.nome || r.codigo || "Material"));
         linhas.append(d);
         const quant = campo(d, "Quantidade", "text", r.quantidade || "1"),
           custo = campo(d, "Custo unitário (R$)", "text", r.custo || "");
-        const item = { r, quant, custo, d };
+        const previsao=el("small");
+        d.append(previsao);
+        const item = { r, quant, custo, d, previsao };
         rows.push(item);
+        quant.oninput=projetar;
+        projetar();
         d.append(
           btn("Remover", () => {
             rows.splice(rows.indexOf(item), 1);
-            d.remove();
+            d.remove();projetar();
           }),
         );
       }
@@ -164,6 +187,8 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
               modelo: mod.value || null,
               preco: preco.value,
               situacao: sit.value,
+              planejar: !!modo && rows.length>0 && (modo.value==="antecipar" || (modo.value==="aprovar" && sit.value==="Aprovado")),
+              validade: validade?.value,
               ...(sit.value === "Aprovado" ? prazo.valores() : {}),
               materiais: rows.map((x) => ({
                 estoque: x.r.estoque,
@@ -207,6 +232,8 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
               descricao: desc.value,
               executor: executor.value,
               situacao: sit.value,
+              planejar: !!modo && rows.length>0 && (modo.value==="antecipar" || (modo.value==="aprovar" && sit.value==="Aprovado")),
+              validade: validade?.value,
               obs: obs.value,
             }),
           true,
@@ -232,6 +259,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
   }
   if (mostrar("materiais")) {
     const alm = bloco(p, "Materiais e ferramentas");
+    alm.append(planejamento());
     tabela(
       alm,
       ["Movimento", "Tipo", "Quantidade", "Retirado por", "Instalado por"],

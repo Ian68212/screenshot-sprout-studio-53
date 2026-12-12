@@ -794,7 +794,7 @@ export function rotasOficina(dir) {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
     const r = await orcar(db, o, b);
-    await vincularOS(db,o,b,u,r);
+    await vincularOS(db,o,b,u,r,req.of.aprovar);
     return r;
   });
   mut("movimento", ["estoque"], (db,o,b,u)=>avulso(db,o,b,u,movimentar));

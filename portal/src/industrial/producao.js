@@ -25,7 +25,8 @@ export function entrada(m, n, valor) {
     for (let i = 0; i < k; i++) m.barras.push(m.fator);
   }
   ok(!m.fisico || m.custo != null, "Informe o custo do saldo existente.");
-  m.custo = Math.round(((m.custo || 0) * m.fisico + valor * Q) / (m.fisico + n));
+  m.media = ((m.media ?? m.custo ?? 0) * m.fisico + valor * Q) / (m.fisico + n);
+  m.custo = Math.round(m.media);
   m.fisico = validar(m, m.fisico + n);
 }
 function liberar(s, o) {
@@ -42,11 +43,15 @@ function liberar(s, o) {
   o.status = "Cancelada";
   for (const l of o.linhas) l.reserva = 0;
 }
-export async function vincularOS(db, os, b, u, orc) {
+export async function vincularOS(db, os, b, u, orc, aprovar = false) {
   const s = await carregar(db);
   const anterior = Object.values(s.ordens).find((x) => x.os === os.id && aberto(x));
   if (!anterior && !b.planejar) return;
   if (anterior) {
+    ok(
+      anterior.provisoria || aprovar,
+      "A revisão de uma reserva aprovada requer permissão de aprovação.",
+    );
     ok(
       orc.situacao !== "Em orçamento" || anterior.provisoria,
       "A OS já possui uma versão aprovada. Revise com a aprovação do responsável.",
@@ -57,6 +62,11 @@ export async function vincularOS(db, os, b, u, orc) {
     const linhas = [];
     for (const l of b.materiais) {
       const item = natural(l.estoque);
+      const [uso] = await db(
+        "SELECT id FROM of_movimento WHERE os=? AND estoque=? AND tipo IN ('Entrega','Consumo','Reserva') AND qtd>COALESCE((SELECT SUM(f.qtd) FROM of_movimento f WHERE f.origem=of_movimento.id AND f.tipo IN ('Devolução','Liberar reserva','Entrega','Consumo')),0) LIMIT 1 FOR UPDATE",
+        [os.id, item],
+      );
+      ok(!uso, "Já há reserva ou consumo manual deste material na OS. Confira antes de planejar.");
       if (!s.itens[item]) {
         const { saldoMaterial } = await import("../oficina/materiais.js");
         const r = await saldoMaterial(db, item, true);
@@ -122,6 +132,10 @@ export async function operar(db, s, u, b, anexo) {
       );
       entrada(m, n, numero(b.valor));
       m.lotes ??= [];
+      ok(
+        !m.lotes.some((x) => x.documento === nome(b.documento)),
+        "Entrada já registrada para este material.",
+      );
       m.lotes.push({
         ...log,
         n,
@@ -158,7 +172,7 @@ export async function operar(db, s, u, b, anexo) {
       break;
     }
     case "cancelar":
-      ok(o && aberto(o));
+      ok(o && !o.os && !o.pai && aberto(o), "Revise pela ordem de origem.");
       liberar(s, o);
       o.motivo = nome(b.motivo);
       break;
@@ -212,7 +226,9 @@ export async function operar(db, s, u, b, anexo) {
         ok(Number(row.n) + n <= mov.n, "Movimento já aplicado ou devolvido.");
         await saidaOS(db, o, { ...mat, custo: mov.custo }, n, u, b, "Devolução", mov.origem);
       }
-      const v = Math.round((mov.custo * n) / Q);
+      const v =
+        Math.round(mov.valor * ((mov.devolvido + n) / mov.n)) -
+        Math.round(mov.valor * (mov.devolvido / mov.n));
       entrada(mat, n, v);
       mov.devolvido += n;
       l.usado -= n;
@@ -286,6 +302,11 @@ export async function operar(db, s, u, b, anexo) {
           Math.round((horas * o.taxa) / 100) +
           o.indireto;
       entrada(s.itens[o.produto], Q, valor);
+      if (o.pai) {
+        const pai = s.ordens[o.pai],
+          l = pai.linhas[o.indice];
+        if (aberto(pai) && l.total - l.usado - l.reserva >= Q) l.reserva += Q;
+      }
       const k = ++s.seq;
       s.series[k] = {
         id: k,

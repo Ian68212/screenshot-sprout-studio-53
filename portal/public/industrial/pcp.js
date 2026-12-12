@@ -1,0 +1,1025 @@
+const $ = (s) => document.querySelector(s),
+  app = $("#app"),
+  dlg = $("dialog"),
+  root = "/colaborador/api/oficina/industrial",
+  all = Object.values;
+let s,
+  g,
+  loading = false,
+  page = location.hash.slice(1) || "Ordens",
+  filter = "",
+  detail,
+  actions = [],
+  save;
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+const n = (v) => (v / 10000).toLocaleString("pt-BR", { maximumFractionDigits: 4 }),
+  cash = (v) =>
+    v == null || !Number.isFinite(v)
+      ? "A avaliar"
+      : (v / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+  today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const date = (v) => (v ? v.split("-").reverse().join("/") : "—");
+const tag = (v) => "<strong>" + esc(v) + "</strong>",
+  hint = (v) => "<small>" + esc(v) + "</small>";
+const item = (id) =>
+  esc(s.itens[id]?.nome) + " " + hint([s.itens[id]?.codigo, s.itens[id]?.deposito].join(" • "));
+const ord = (o) => (o.os ? "OS RX-" + o.os : "OP-" + o.id);
+const title = (v, buttons = "") => '<div class="top"><h1>' + esc(v) + "</h1>" + buttons + "</div>";
+function button(label, fn, css = "") {
+  return (
+    '<button type="button" class="' +
+    css +
+    '" data-fn="' +
+    (actions.push(fn) - 1) +
+    '">' +
+    label +
+    "</button>"
+  );
+}
+function table(head, rows) {
+  return rows.length
+    ? '<div class="scroll"><table><thead><tr>' +
+        head
+          .split("|")
+          .map((x) => "<th>" + esc(x) + "</th>")
+          .join("") +
+        "</tr></thead><tbody>" +
+        rows
+          .map((r) => "<tr>" + r.map((x) => "<td>" + (x ?? "—") + "</td>").join("") + "</tr>")
+          .join("") +
+        "</tbody></table></div>"
+    : "<section>Nenhum registro nesta seleção.</section>";
+}
+function fields(list) {
+  return (
+    '<div class="grid">' +
+    list
+      .map(
+        ([key, label, type = "text", value = "", optional = false]) =>
+          "<label>" +
+          esc(label) +
+          (Array.isArray(type)
+            ? '<select name="' +
+              key +
+              '" ' +
+              (optional ? "" : "required") +
+              ">" +
+              type
+                .map(
+                  ([v, t]) =>
+                    '<option value="' +
+                    esc(v) +
+                    '" ' +
+                    (v == value ? "selected" : "") +
+                    ">" +
+                    esc(t) +
+                    "</option>",
+                )
+                .join("") +
+              "</select>"
+            : '<input type="' +
+              type +
+              '" name="' +
+              key +
+              '" ' +
+              (type === "checkbox"
+                ? value
+                  ? "checked"
+                  : ""
+                : 'value="' + esc(value) + '" ' + (optional ? "" : "required")) +
+              ">") +
+          "</label>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+const pick = (test = () => true) => [
+  ["", "Selecione…"],
+  ...all(s.itens)
+    .filter(test)
+    .map((m) => [m.id, m.codigo + " • " + m.nome + " • " + m.deposito + " (" + m.unidade + ")"]),
+];
+function modal(label, html, fn, submit = "Confirmar") {
+  $("#title").textContent = label;
+  $("#fields").innerHTML = html;
+  $("#error").textContent = "";
+  $("#send").textContent = submit;
+  $("#send").hidden = !fn;
+  save = fn;
+  if (!dlg.open) dlg.showModal();
+}
+async function api(path = "", b, file) {
+  const options = { cache: "no-store" };
+  if (b) {
+    options.method = "POST";
+    if (file?.size) {
+      options.body = new FormData();
+      options.body.set("dados", JSON.stringify(b));
+      options.body.set("arquivo", file);
+    } else {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify(b);
+    }
+  }
+  const r = await fetch(root + path, options),
+    j = await r.json().catch(() => null);
+  if (!r.ok || !j) throw Error(j?.erro || "Não foi possível abrir o módulo. Confira seu acesso.");
+  return j;
+}
+async function load() {
+  s = await api();
+  g = s.g;
+  render();
+}
+async function execute(acao, data, file) {
+  const result = await api(
+    "",
+    { ...data, acao, chave: crypto.randomUUID(), versao: s.versao },
+    file,
+  );
+  if (acao === "prever") return result;
+  dlg.close();
+  await load();
+}
+function action(acao, label, id, list = [], extra = {}, html = "") {
+  if (!g[acao] && acao !== "baixa") return "";
+  return button(label, () =>
+    modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f)),
+  );
+}
+const file = (label = "Anexo • PDF ou imagem", optional = false) => [
+  "arquivo",
+  label,
+  "file",
+  "",
+  optional,
+];
+const link = (i, t = "Abrir anexo") =>
+  i
+    ? '<a href="' + root + "/arquivos/" + i + '" target="_blank" rel="noopener">' + esc(t) + "</a>"
+    : "";
+async function guard(fn) {
+  if (loading) return;
+  loading = true;
+  $("#notice").textContent = $("#error").textContent = "";
+  $("#send").disabled = true;
+  try {
+    await fn();
+  } catch (e) {
+    $(dlg.open ? "#error" : "#notice").textContent = e.message;
+  } finally {
+    loading = false;
+    $("#send").disabled = false;
+  }
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-fn]");
+  if (el) guard(actions[el.dataset.fn]);
+});
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  const b = Object.fromEntries(new FormData(e.target)),
+    f = b.arquivo;
+  delete b.arquivo;
+  guard(() => save(b, f));
+};
+$("#close").onclick = () => dlg.close();
+$("#reload").onclick = () => guard(load);
+function go(p, id, f = "") {
+  page = p;
+  detail = id;
+  filter = f;
+  render();
+  scrollTo(0, 0);
+}
+function material(m = {}) {
+  modal(
+    m.id ? "Configuração do saldo" : "Cadastrar material",
+    fields([
+      ...(!m.id
+        ? [
+            ["codigo", "Código"],
+            ["nome", "Descrição e especificação"],
+            ["unidade", "Unidade base", "text", "UN"],
+            ["deposito", "Depósito"],
+          ]
+        : []),
+      ["local", "Localização", "text", m.local, true],
+      [
+        "custo",
+        "Custo por unidade base (R$)",
+        "text",
+        m.custo == null ? "" : m.custo / 100,
+        !!m.id,
+      ],
+      ["embalagem", "Unidade de compra", "text", m.embalagem || "Caixa"],
+      ["fator", "Conteúdo por embalagem", "text", m.fator / 10000 || 1],
+      ["minimoCompra", "Compra mínima em embalagens", "text", m.minimoCompra || 1],
+      ["multiplo", "Múltiplo de compra", "text", m.multiplo || 1],
+      ...["minimo", "alvo", "bloqueio"].map((k, i) => [
+        k,
+        ["Mínimo", "Saldo-alvo", "Bloqueado"][i],
+        "text",
+        m[k] / 10000 || 0,
+      ]),
+      ...["fabricar", "inteiro", "barra", "gatilhoLivre"].map((k, i) => [
+        k,
+        [
+          "Fabricar internamente",
+          "Apenas unidades inteiras",
+          "Controlar barras e retalhos",
+          "Repor pelo saldo livre",
+        ][i],
+        "checkbox",
+        m[k],
+      ]),
+      ["medidas", "Barras existentes • ex. 6;6;2", "text", "", true],
+    ]) +
+      hint(
+        "Para fabricação própria, marque unidades inteiras. Para tubos, informe o comprimento na unidade base. Cadastre o saldo inicial em Entrada.",
+      ),
+    (b) => execute("material", { ...b, item: m.id }),
+  );
+}
+function buscar() {
+  modal(
+    "Vincular saldo do estoque",
+    fields([["busca", "Código ou descrição"]]) + '<div id="results"></div>',
+    async (b) => {
+      const rows = await api("/buscar?busca=" + encodeURIComponent(b.busca));
+      $("#results").innerHTML = table(
+        "Produto|Depósito|Físico|Ação",
+        rows.map((r) => [
+          esc(r.nome),
+          esc(r.deposito),
+          esc(r.saldo),
+          button("Configurar", () => material(s.itens[r.id] || r)),
+        ]),
+      );
+    },
+    "Pesquisar",
+  );
+}
+function estoque() {
+  return (
+    title(
+      "Materiais e depósitos",
+      g.material
+        ? button("Vincular saldo existente", buscar) +
+            button("Novo material", () => material(), "primary")
+        : "",
+    ) +
+    search() +
+    table(
+      "Material|Físico|Livre|Embalagem|Reposição|Ações",
+      all(s.itens).map((m) => [
+        item(m.id) + hint(m.fabricar ? "Fabricação interna" : "Compra"),
+        n(m.fisico) + " " + esc(m.unidade) + hint(cash(m.custo)),
+        tag(n(m.livre)) + hint("Bloqueado " + n(m.bloqueio)),
+        esc(m.embalagem) +
+          " × " +
+          n(m.fator) +
+          (m.barra ? hint("Barras • " + m.barras.map(n).join(" + ")) : ""),
+        n(m.minimo) + " → " + n(m.alvo),
+        (g.material ? button("Editar", () => material(m)) : "") +
+          action(
+            "entrada",
+            "Entrada",
+            m.id,
+            [
+              ["documento", "Referência única da entrada"],
+              ["caixas", "Embalagens", "text", "1"],
+              ["avulsas", "Unidades avulsas", "text", "0"],
+              ["valor", "Valor total (R$)"],
+              ["lote", "Lote", "text", "", true],
+            ],
+            {},
+            hint(
+              "Entrada de saldo inicial ou avulsa. Para pedidos de compra, use Receber em Compras.",
+            ),
+          ),
+      ]),
+    )
+  );
+}
+function editar(m) {
+  const add = (l = {}) => {
+    const box = document.createElement("div");
+    box.className = "mat";
+    box.innerHTML =
+      fields([
+        ["item", "Material", pick((x) => x.id !== m.id), l.item],
+        ["uso", "Uso por unidade", "text", l.uso / 10000 || 1],
+        ["perda", "Perda por unidade", "text", l.perda / 10000 || 0],
+        ["etapa", "Etapa", "text", l.etapa || "Montagem"],
+      ]) + button("Remover", () => box.remove());
+    $("#linhas").append(box);
+  };
+  const f = m.ficha;
+  modal(
+    "Ficha técnica • " + m.nome,
+    fields([
+      ["teste", "Critério de aprovação", "text", f?.teste],
+      ["horas", "Horas previstas por unidade", "text", f?.horas / 100 || 0],
+      ["taxa", "Valor da hora (R$)", "text", f?.taxa / 100 || 0],
+      ["indireto", "Indiretos por unidade (R$)", "text", f?.indireto / 100 || 0],
+    ]) +
+      '<div id="linhas"></div>' +
+      button("+ Material", () => add()),
+    (b) =>
+      execute("ficha", {
+        id: m.id,
+        teste: b.teste,
+        horas: b.horas,
+        taxa: b.taxa,
+        indireto: b.indireto,
+        linhas: [...document.querySelectorAll(".mat")].map((e) =>
+          Object.fromEntries([...e.querySelectorAll("input,select")].map((x) => [x.name, x.value])),
+        ),
+      }),
+    "Salvar revisão",
+  );
+  (f?.linhas || [{}]).forEach(add);
+}
+function fichas() {
+  return (
+    title("Fichas técnicas") +
+    hint(
+      "Cadastre primeiro os insumos e marque os componentes produzidos internamente em Materiais.",
+    ) +
+    table(
+      "Produto|Revisão|Composição por unidade|Ação",
+      all(s.itens)
+        .filter((m) => m.fabricar)
+        .map((m) => [
+          item(m.id),
+          m.ficha?.rev || "Pendente",
+          m.ficha?.linhas
+            .map(
+              (l) =>
+                esc(s.itens[l.item].nome) +
+                " × " +
+                n(l.uso) +
+                " " +
+                esc(s.itens[l.item].unidade) +
+                " • " +
+                esc(l.etapa),
+            )
+            .join("<br>"),
+          g.ficha ? button("Editar ficha", () => editar(m)) : "",
+        ]),
+    )
+  );
+}
+function resumo(r) {
+  const totais = new Map();
+  for (const l of r.ordens.flatMap((o) => o.linhas)) {
+    const v = totais.get(l.item) || { uso: 0, reserva: 0, falta: 0 };
+    v.uso += l.total;
+    v.reserva += l.reserva;
+    v.falta += l.falta;
+    totais.set(l.item, v);
+  }
+  return (
+    "<h3>Necessidade total por material</h3>" +
+    table(
+      "Material|Necessário|Reserva prevista|Falta",
+      Array.from(totais, ([k, v]) => [
+        item(k),
+        n(v.uso) + " " + esc(s.itens[k].unidade),
+        n(v.reserva),
+        n(v.falta),
+      ]),
+    ) +
+    r.ordens
+      .map(
+        (o) =>
+          "<h3>" +
+          ord(o) +
+          " • " +
+          esc(s.itens[o.produto].nome) +
+          " × " +
+          o.quantidade +
+          " • " +
+          cash(o.previsto) +
+          "</h3>" +
+          table(
+            "Item|Uso|Físico|Livre antes|Reservar|Falta|Origem",
+            o.linhas.map((l) => [
+              item(l.item),
+              n(l.total),
+              n(l.fisicoInicial),
+              n(l.livreInicial),
+              n(l.reserva),
+              n(l.falta),
+              s.itens[l.item].fabricar ? "Fabricar" : "Comprar",
+            ]),
+          ),
+      )
+      .join("") +
+    "<h3>Novas solicitações</h3>" +
+    table(
+      "Material|Necessidade|Embalagens|Excedente",
+      r.compras.map((c) => [
+        item(c.item),
+        n(c.necessidade),
+        c.quantidade / c.fator + " × " + esc(c.unidade),
+        n(c.quantidade - c.necessidade),
+      ]),
+    )
+  );
+}
+function previsao() {
+  const pedido = new URLSearchParams(location.search).get("pedido");
+  modal(
+    "Previsão de fabricação",
+    fields([
+      ["item", "Produto", pick((m) => m.ficha)],
+      ["quantidade", "Unidades", "text", "3"],
+      ["prazo", "Prazo", "date"],
+      ["responsavel", "Responsável"],
+      ["pedido", "Pedido • vazio para estoque", "text", pedido, true],
+      ["cliente", "Cliente da encomenda", "text", "", true],
+    ]),
+    async (b) => {
+      const r = await execute("prever", b);
+      modal(
+        "Conferir necessidades",
+        hint(
+          "Simulação sem movimentação. Ao confirmar, as reservas e ordens vinculadas serão criadas.",
+        ) +
+          resumo(r) +
+          button("Salvar só a previsão", () => execute("previsao", b)),
+        () => execute("confirmar", { ...b, assinatura: r.assinatura }),
+        "Confirmar e gerar OP",
+      );
+    },
+    "Calcular materiais",
+  );
+}
+const aberta = (o) => !["Concluída", "Cancelada"].includes(o.status);
+const atrasada = (o) => aberta(o) && o.prazo && o.prazo < today();
+const search = () =>
+  '<input id="search" placeholder="Filtrar registros…" aria-label="Filtrar registros">';
+const ordemLink = (o) => button(ord(o), () => go("Ordens", o.id));
+function ordens() {
+  if (detail && s.ordens[detail]) return detalhe(s.ordens[detail]);
+  const rows = all(s.ordens).reverse();
+  const filtros = {
+    Todas: () => true,
+    "Falta material": (o) => aberta(o) && o.linhas.some((l) => l.falta),
+    "Em execução": (o) => o.status === "Em execução",
+    Vinculadas: (o) => o.pai && aberta(o),
+    "Em teste": (o) => ["Em teste", "Parcial"].includes(o.status),
+    Concluídas: (o) => o.status === "Concluída",
+    Atrasadas: atrasada,
+  };
+  return (
+    title("Ordens de produção", g.prever ? button("Fazer previsão", previsao, "primary") : "") +
+    '<div class="cards">' +
+    Object.entries(filtros)
+      .map(([k, f]) =>
+        button(
+          k + "<b>" + rows.filter(f).length + "</b>",
+          () => go("Ordens", null, k),
+          k === "Atrasadas" ? "warn" : k === "Concluídas" ? "green" : "",
+        ),
+      )
+      .join("") +
+    button(
+      "Aprovações<b>" + all(s.compras).filter((c) => c.status === "Em análise").length + "</b>",
+      () => go("Compras", null, "Em análise"),
+      "warn",
+    ) +
+    "</div>" +
+    search() +
+    hint(filter || "Todas as ordens e reservas de manutenção") +
+    table(
+      "Ordem|Produto e origem|Responsável|Prazo|Situação|Prontas",
+      rows
+        .filter(filtros[filter] || filtros.Todas)
+        .map((o) => [
+          ordemLink(o),
+          o.os
+            ? "Orçamento #" + o.orcamento
+            : item(o.produto) +
+              hint(o.pai ? "Vinculada a " + ord(s.ordens[o.pai]) : [o.pedido, o.cliente].join(" ")),
+          esc(o.responsavel),
+          date(o.prazo),
+          atrasada(o) ? "Atrasada • " + esc(o.status) : esc(o.status),
+          o.os ? "—" : o.prontas + " de " + o.quantidade,
+        ]),
+    ) +
+    (!rows.length ? hint("Comece por Materiais → Fichas técnicas → Fazer previsão.") : "")
+  );
+}
+function detalhe(o) {
+  const id = o.id,
+    ab = aberta(o) && !o.provisoria;
+  let html =
+    button("← Todas as ordens", () => go("Ordens")) +
+    title(ord(o) + " • " + (o.os ? "Manutenção" : s.itens[o.produto].nome)) +
+    tag(o.status) +
+    (o.provisoria ? " • Reserva antecipada até " + date(o.validade) : "") +
+    " • " +
+    esc(o.responsavel) +
+    " • " +
+    date(o.prazo) +
+    hint(
+      o.os
+        ? "Orçamento " + o.orcamento
+        : "Revisão " +
+            o.rev +
+            " • " +
+            o.prontas +
+            " de " +
+            o.quantidade +
+            " prontas • " +
+            (o.cliente || "Para estoque"),
+    ) +
+    "<section><h2>Vínculos</h2>" +
+    (o.pai ? ordemLink(s.ordens[o.pai]) : "") +
+    all(s.ordens)
+      .filter((x) => x.pai === id)
+      .map(ordemLink)
+      .join("") +
+    all(s.compras)
+      .filter((c) => c.ordem === id)
+      .map((c) => button("SC-" + c.id + " • " + esc(c.status), () => go("Compras", c.id)))
+      .join("") +
+    "</section>";
+  html +=
+    "<h2>Materiais</h2>" +
+    table(
+      "Material|Etapa|Previsto|Reserva|Usado|Falta|Custo",
+      o.linhas.map((l) => [
+        item(l.item),
+        esc(l.etapa),
+        n(l.total),
+        n(l.reserva),
+        n(l.usado),
+        l.falta ? "<mark>" + n(l.falta) + "</mark>" : "—",
+        cash(l.gasto),
+      ]),
+    );
+  if (ab && g.retirar && o.linhas.some((l) => l.reserva))
+    html += button(
+      "Confirmar retirada e baixar materiais",
+      () =>
+        modal(
+          "Retirada • " + ord(o),
+          hint(
+            "Use zero para deixar uma linha pendente. Confira quem recebeu e a quantidade entregue.",
+          ) +
+            fields([
+              ["retirada", "Retirado por"],
+              ...o.linhas.map((l, i) => [
+                "q" + i,
+                s.itens[l.item].nome + " • " + s.itens[l.item].unidade,
+                "text",
+                l.reserva / 10000,
+              ]),
+            ]),
+          (b) =>
+            execute("retirar", {
+              id,
+              retirada: b.retirada,
+              linhas: o.linhas
+                .map((_, i) => ({ linha: i + 1, quantidade: b["q" + i] }))
+                .filter((l) => !/^0([.,]0+)?$/.test(l.quantidade)),
+            }),
+        ),
+      "primary",
+    );
+  const saidas = o.linhas.flatMap((l, i) =>
+    (l.saidas || []).map((v, j) => [
+      item(l.item),
+      esc(v.retirada),
+      n(v.n),
+      n(v.devolvido),
+      ab && !l.corte && v.n > v.devolvido
+        ? action(
+            "devolver",
+            "Devolver sobra",
+            id,
+            [
+              ["quantidade", "Quantidade"],
+              ["motivo", "Motivo"],
+              ["repor", "Reservar novamente", "checkbox"],
+            ],
+            { linha: i + 1, saida: j + 1 },
+          )
+        : "—",
+    ]),
+  );
+  if (saidas.length) html += table("Saída|Retirado por|Quantidade|Devolvido|Ação", saidas);
+  html +=
+    "<h2>Execução</h2>" +
+    table(
+      "Etapa|Status|Último apontamento|Ações",
+      o.etapas.map((e, i) => {
+        const h = e.historico?.at(-1);
+        return [
+          esc(e.nome),
+          esc(e.status),
+          h ? esc(h.autor + " • " + h.obs) + link(h.foto) : "—",
+          ab
+            ? (
+                {
+                  Pendente: ["Iniciar"],
+                  "Em execução": ["Pausar", "Concluir"],
+                  Pausada: ["Retomar"],
+                  Retrabalho: ["Iniciar"],
+                }[e.status] || []
+              )
+                .map((comando) =>
+                  action(
+                    "etapa",
+                    comando,
+                    id,
+                    [
+                      ["obs", "Observações", "text", "", comando !== "Pausar"],
+                      file("Evidência", true),
+                    ],
+                    { etapa: i + 1, comando },
+                  ),
+                )
+                .join("")
+            : "",
+        ];
+      }),
+    );
+  if (o.produto) {
+    html +=
+      "<section><h2>Qualidade e custo</h2>" +
+      esc(o.teste) +
+      hint(
+        "Previsão " +
+          cash(o.previsto) +
+          " • Materiais utilizados " +
+          cash(o.linhas.reduce((a, l) => a + l.gasto, 0)) +
+          " • Produção concluída " +
+          cash(
+            all(s.series)
+              .filter((x) => x.op === id)
+              .reduce((a, x) => a + x.valor, 0),
+          ),
+      );
+    if (["Em teste", "Parcial"].includes(o.status))
+      for (const aprovado of [true, false])
+        html += action(
+          "qualidade",
+          aprovado ? "Aprovar e dar entrada" : "Reprovar e corrigir",
+          id,
+          [
+            ["serie", "Série ou plaqueta"],
+            ["obs", "Resultado"],
+            ...(aprovado
+              ? [
+                  ["horas", "Horas desta unidade", "text", o.horas / 100],
+                  ["local", "Localização"],
+                ]
+              : []),
+            file("Foto ou laudo", true),
+          ],
+          { aprovado },
+        );
+    html +=
+      (o.testes || [])
+        .map(
+          (t) =>
+            "<p>" +
+            esc(t.serie + " • " + (t.aprovado ? "Aprovada" : "Retrabalho") + " • " + t.obs) +
+            " " +
+            link(t.foto) +
+            "</p>",
+        )
+        .join("") + "</section>";
+    if (!o.pai && o.status === "Concluída" && !o.documento) html += documento("faturar", id);
+  }
+  if (aberta(o) && !o.os && !o.pai)
+    html += action("cancelar", "Cancelar planejamento", id, [["motivo", "Justificativa"]]);
+  return html;
+}
+function documento(k, id) {
+  return action(
+    k,
+    k === "pagar" ? "Vincular nota e gerar contas a pagar" : "Vincular venda faturada",
+    id,
+    [
+      ...(k === "pagar"
+        ? []
+        : [
+            ["cliente", "Cliente", "text", s.ordens[id].cliente],
+            ["valor", "Valor total (R$)"],
+          ]),
+      ["numero", "Número do documento"],
+      ["forma", "Pagamento"],
+      ["data", "Emissão", "date", today()],
+      ["vencimentos", "Vencimentos AAAA-MM-DD separados por ;"],
+      file("Documento confirmado"),
+    ],
+    {},
+    hint("Informe o documento já emitido. Parcelas iguais com ajuste de centavos na última."),
+  );
+}
+function compras() {
+  const c = s.compras[detail];
+  if (!c)
+    return (
+      title("Solicitações e compras") +
+      search() +
+      button("Todas", () => go("Compras")) +
+      button("Aguardando aprovação", () => go("Compras", null, "Em análise")) +
+      table(
+        "Solicitação|Material|Origem|Quantidade|Propostas|Situação",
+        all(s.compras)
+          .reverse()
+          .filter((x) => !filter || x.status === filter)
+          .map((x) => [
+            button("SC-" + x.id, () => go("Compras", x.id)),
+            item(x.item),
+            x.ordem ? ordemLink(s.ordens[x.ordem]) : "Reposição",
+            x.quantidade ? n(x.quantidade) + " " + esc(s.itens[x.item].unidade) : "A definir",
+            x.ofertas ? x.ofertas.filter(Boolean).length + " de 3" : "—",
+            esc(x.status),
+          ]),
+      )
+    );
+  const id = c.id,
+    m = s.itens[c.item],
+    edit = ["Cotação", "Revisão"].includes(c.status);
+  let h =
+    button("← Compras", () => go("Compras")) +
+    title("SC-" + id + " • " + m.nome) +
+    tag(c.status) +
+    " • " +
+    (c.ordem ? ordemLink(s.ordens[c.ordem]) : "Reposição") +
+    hint(
+      "Necessidade " +
+        n(c.necessidade) +
+        " • Comprar " +
+        n(c.quantidade) +
+        " " +
+        m.unidade +
+        " • " +
+        c.quantidade / c.fator +
+        " embalagens de " +
+        n(c.fator) +
+        " • Recebido " +
+        n(c.recebido),
+    );
+  if (c.rever) h += "<mark>Revisar destinação da compra</mark>";
+  if (!c.quantidade)
+    return h + action("definir", "Definir quantidade", id, [["caixas", "Embalagens"]]);
+  if (c.ofertas) {
+    const menor = Math.min(...c.ofertas.filter(Boolean).map((p) => p.total));
+    h += table(
+      "Proposta|Fornecedor|Total|Por unidade|Entrega|Condições|Arquivo",
+      [1, 2, 3].map((slot) => {
+        const p = c.ofertas[slot - 1];
+        return [
+          edit
+            ? action(
+                "proposta",
+                "Cotação " + slot,
+                id,
+                [
+                  ["fornecedor", "Fornecedor"],
+                  ["cnpj", "CNPJ"],
+                  ["numero", "Orçamento"],
+                  ["caixas", "Nº de embalagens", "text", c.quantidade / c.fator],
+                  ["fator", "Unidades por embalagem", "text", c.fator / 10000],
+                  ["preco", "Preço por embalagem (R$)"],
+                  ["frete", "Frete", "text", 0],
+                  ["extras", "Despesas", "text", 0],
+                  ["desconto", "Desconto", "text", 0],
+                  ["prevista", "Entrega", "date"],
+                  ["validade", "Validade", "date"],
+                  ["forma", "Condições"],
+                  file(),
+                ],
+                { slot },
+              )
+            : "Nº " + slot,
+          esc(p?.fornecedor) + (slot === c.escolha + 1 ? " ✓" : ""),
+          p
+            ? (p.total === menor ? tag(cash(p.total)) : cash(p.total)) +
+              hint(
+                p.caixas +
+                  " × " +
+                  cash(p.preco) +
+                  " + frete " +
+                  cash(p.frete) +
+                  " + " +
+                  cash(p.extras) +
+                  " − " +
+                  cash(p.desconto),
+              )
+            : "—",
+          p ? cash((p.total * 10000) / p.quantidade) : "—",
+          date(p?.prevista),
+          esc(p?.forma) + hint("Validade " + date(p?.validade)),
+          link(p?.arquivo),
+        ];
+      }),
+    );
+    if (edit)
+      h += action(
+        "enviar",
+        "Enviar para aprovação",
+        id,
+        [],
+        {},
+        hint("Confirmar as três propostas desta revisão?"),
+      );
+    if (c.status === "Em análise")
+      for (const decisao of ["Aprovada", "Revisão", "Recusada"])
+        h += action(
+          "decidir",
+          {
+            Aprovada: "Aprovar proposta",
+            Revisão: "Solicitar revisão",
+            Recusada: "Reprovar compra",
+          }[decisao],
+          id,
+          [
+            ...(decisao === "Aprovada"
+              ? [
+                  [
+                    "escolha",
+                    "Escolha a proposta",
+                    c.ofertas.map((p, i) => [i + 1, p.fornecedor + " • " + cash(p.total)]),
+                  ],
+                ]
+              : []),
+            ["motivo", "Justificativa"],
+          ],
+          { decisao, rev: c.rev },
+        );
+    if (["Aprovada", "Recusada"].includes(c.status))
+      h += action("revisar", "Reabrir para revisão", id, [["motivo", "Motivo da revisão"]]);
+    if (c.status === "Aprovada")
+      h += action("pedido", "Registrar pedido de compra", id, [
+        ["obs", "Referência de envio ao fornecedor"],
+      ]);
+  }
+  if (c.pedido) h += "<h2>PC-" + c.pedido + "</h2>";
+  if (["A receber", "Parcial"].includes(c.status))
+    h += action("receber", "Receber materiais", id, [
+      ["caixas", "Embalagens aceitas", "text", (c.quantidade - c.recebido) / c.fator],
+      ["conferencia", "Identificador único da entrega"],
+      ["documento", "Documento"],
+      ["lote", "Lote", "text", "", true],
+      ["obs", "Divergências", "text", "", true],
+      file("Evidência", true),
+    ]);
+  if (c.status === "Recebida" && !c.documento) h += documento("pagar", id);
+  if (c.historico)
+    h +=
+      "<h2>Histórico</h2>" +
+      table(
+        "Data|Responsável|Ação|Registro",
+        c.historico.map((x) => [
+          esc(new Date(x.em).toLocaleString("pt-BR")),
+          esc(x.autor),
+          esc(x.decisao || x.acao),
+          esc([x.motivo, x.documento, x.obs, x.lote].filter(Boolean).join(" • ")) +
+            link(x.arquivo) +
+            (x.ofertas || []).map((p) => link(p.arquivo, p.fornecedor)).join(""),
+        ]),
+      );
+  return h;
+}
+function produtos() {
+  return (
+    title("Produtos acabados e componentes") +
+    search() +
+    table(
+      "Série|Produto|Origem|Localização|Custo|Situação|Expedição",
+      all(s.series)
+        .reverse()
+        .map((x) => [
+          esc(x.serie),
+          item(x.item),
+          ordemLink(s.ordens[x.op]),
+          esc(x.local),
+          cash(x.valor),
+          x.componente
+            ? "Componente vinculado"
+            : x.saiu
+              ? "Entregue"
+              : x.reservada
+                ? "Reservada • " + esc(x.pedido)
+                : "Disponível",
+          x.saiu
+            ? link(x.saiu.comprovante)
+            : x.componente
+              ? ""
+              : action("expedir", "Expedir", x.id, [
+                  ["retirada", "Retirado por"],
+                  ["destino", "Destino", "text", x.cliente],
+                  file("Comprovante assinado"),
+                ]),
+        ]),
+    )
+  );
+}
+function financeiro() {
+  return (
+    title("Financeiro industrial") +
+    search() +
+    table(
+      "Tipo|Documento|Pessoa|Vencimento|Total|Saldo|Ação",
+      all(s.titulos)
+        .reverse()
+        .map((t) => [
+          t.tipo === "contas_pagar" ? "Pagar" : "Receber",
+          link(t.arquivo, t.numero),
+          esc(t.pessoa),
+          date(t.data),
+          cash(t.total),
+          cash(t.total - t.pago),
+          g[t.tipo] && t.total > t.pago
+            ? action(
+                "baixa",
+                "Baixar",
+                t.id,
+                [
+                  ["valor", "Valor (R$)", "text", (t.total - t.pago) / 100],
+                  ["data", "Data", "date", today()],
+                  ["conta", "Conta financeira"],
+                  file("Comprovante", true),
+                ],
+                { rev: t.versao },
+              )
+            : esc(t.situacao),
+        ]),
+    )
+  );
+}
+function render() {
+  actions = [];
+  const tabs = {
+    Ordens: ordens,
+    Materiais: estoque,
+    Fichas: fichas,
+    Previsões: () =>
+      title("Previsões salvas") +
+      all(s.previsoes)
+        .reverse()
+        .map(
+          (p) =>
+            "<details><summary>" +
+            esc(p.autor + " • " + new Date(p.em).toLocaleString("pt-BR")) +
+            "</summary>" +
+            resumo(p) +
+            "</details>",
+        )
+        .join(""),
+    Compras: compras,
+    Produtos: produtos,
+    Financeiro: financeiro,
+  };
+  if (g.admin)
+    tabs.Histórico = () =>
+      title("Últimos lançamentos") +
+      table(
+        "Data|Usuário|Operação|Referência",
+        s.eventos.map((x) => [
+          esc(new Date(x.criado).toLocaleString("pt-BR")),
+          esc(x.nome),
+          esc(x.acao),
+          esc(x.referencia),
+        ]),
+      );
+  if (!Object.hasOwn(tabs, page)) page = "Ordens";
+  $("nav").innerHTML = Object.keys(tabs)
+    .map((k) => button(k, () => go(k), page === k ? "active" : ""))
+    .join("");
+  app.innerHTML = tabs[page]();
+  if ($("#search"))
+    $("#search").oninput = (e) =>
+      app
+        .querySelectorAll("tbody tr")
+        .forEach(
+          (r) => (r.hidden = !r.textContent.toLowerCase().includes(e.target.value.toLowerCase())),
+        );
+}
+guard(async () => {
+  await load();
+  const p = new URLSearchParams(location.search);
+  if (p.get("os")) {
+    const o = all(s.ordens)
+      .reverse()
+      .find((o) => o.os == p.get("os"));
+    if (o) go("Ordens", o.id);
+    else $("#notice").textContent = "Nenhum orçamento com reserva para esta OS.";
+  }
+  if (p.get("pedido") && g.prever) previsao();
+});

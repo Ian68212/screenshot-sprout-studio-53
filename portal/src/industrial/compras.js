@@ -32,7 +32,13 @@ export async function comprar(db, s, u, b, anexo) {
   switch (b.acao) {
     case "definir": {
       ok(c.status === "Cotação" && !c.quantidade);
+      ok(!m.barra || natural(b.caixas) <= 10000);
+      ok(
+        natural(b.caixas) >= m.minimoCompra && natural(b.caixas) % m.multiplo === 0,
+        "Confira mínimo e múltiplo de compra.",
+      );
       c.quantidade = escala(natural(b.caixas) * c.fator);
+      planejar(s);
       break;
     }
     case "proposta": {
@@ -190,7 +196,7 @@ export async function comprar(db, s, u, b, anexo) {
           .split(";")
           .map((x) => ({ data: x.trim() })),
       );
-      const arquivo = ok(await anexo("documento", id), "Anexe o documento conferido.");
+      const arquivo = ok(await anexo("documento_" + tipo, id), "Anexe o documento conferido.");
       await db("INSERT INTO ind_documento(tipo,pessoa,numero,origem) VALUES(?,?,?,?)", [
         tipo,
         pessoa,
@@ -260,7 +266,7 @@ export async function comprar(db, s, u, b, anexo) {
         conta: b.conta,
         valor: b.valor,
         data: b.data,
-        arquivo: await anexo("baixa", id),
+        arquivo: await anexo("baixa_" + tipo, id),
       });
       break;
     }

@@ -593,7 +593,7 @@
       if (!queue.isConnected || !rows.length) return queue.remove();
       queue.innerHTML = `<h3>Pedidos encaminhados ao PCP</h3><div class="cp-table"><table><thead><tr>
         <th>Pedido</th><th>Classificação</th><th>Status</th><th>Prazo</th></tr></thead><tbody>
-        ${rows.map(order => `<tr><td><button class="cp-link" type="button" data-cp-id="${order.id}">#${show(order.numero)} · ${show(order.restaurante)}</button></td>
+        ${rows.map(order => `<tr><td><button class="cp-link" type="button" data-cp-id="${order.id}">#${show(order.numero)} · ${show(order.restaurante)}</button> <a href="/colaborador/industrial/index.html?pedido=${encodeURIComponent(order.numero || order.id)}" target="_blank" rel="noopener">Prever produção</a></td>
           <td>${show(typeNames[order.tipo])}</td><td>${show(statusNames[order.status])}</td><td>${day(order.prazo)}</td></tr>`).join("")}</tbody></table></div>`;
       queue.onclick = event => {
         const id = event.target.closest("[data-cp-id]")?.dataset.cpId;

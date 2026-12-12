@@ -18,7 +18,8 @@ export function validar(m, n) {
 }
 export const aberto = (o) => !["Concluída", "Cancelada"].includes(o.status);
 export const saldo = (m) => m.fisico - m.externo - m.bloqueio;
-export const custo = (m, n) => (m.custo == null ? null : Math.round((m.custo * n) / Q));
+export const custo = (m, n) =>
+  m.custo == null ? null : Math.round(((m.media ?? m.custo) * n) / Q);
 export const soma = (valores) =>
   valores.includes(null) ? null : valores.reduce((a, b) => a + b, 0);
 export const ativo = (c) => !["Recebida", "Cancelada"].includes(c.status);
@@ -99,6 +100,7 @@ export function nova(s, produto, quantidade, dados = {}, pai = null) {
   const linhas = (f?.linhas || dados.linhas).map((l) => {
     const mat = ok(s.itens[l.item], "Configure todos os materiais.");
     const unit = l.uso + (l.perda || 0);
+    ok(!mat.barra || unit <= mat.fator, "Corte maior que a barra.");
     const total = validar(mat, unit * quantidade);
     return { ...l, total, corte: mat.barra ? unit : 0, reserva: 0, usado: 0, gasto: 0 };
   });
@@ -124,10 +126,13 @@ export function nova(s, produto, quantidade, dados = {}, pai = null) {
   });
 }
 function solicitar(s, m, n, ordem, embalagens = 0) {
-  const pacotes = Math.max(
-    m.minimoCompra,
-    Math.ceil((embalagens || Math.ceil(n / m.fator)) / m.multiplo) * m.multiplo,
-  );
+  const pacotes = !n
+    ? 0
+    : Math.max(
+        m.minimoCompra,
+        Math.ceil((embalagens || Math.ceil(n / m.fator)) / m.multiplo) * m.multiplo,
+      );
+  ok(!m.barra || pacotes <= 10000, "Divida a compra em até 10 mil barras.");
   const id = ++s.seq;
   s.compras[id] = {
     id,
@@ -171,6 +176,7 @@ export function planejar(s, { repor = [], simular = false } = {}) {
     if (ativo(c) && c.status !== "Recusada") {
       const m = s.itens[c.item],
         n = c.quantidade - c.recebido;
+      if (m.barra) ok(Number.isInteger(n / m.fator) && n / m.fator <= 10000);
       if (m.barra) (futuros[m.id] ??= []).push(...Array(n / m.fator).fill(m.fator));
     }
   function processar(o, filha = false) {
@@ -241,6 +247,7 @@ export function planejar(s, { repor = [], simular = false } = {}) {
         p = pool[id],
         atual = m.gatilhoLivre ? p.livre : m.fisico;
       if (
+        m.fabricar ||
         atual > m.minimo ||
         Object.values(s.compras).some((c) => c.item === id && !c.ordem && ativo(c))
       )
@@ -266,6 +273,12 @@ export function prever(s, b) {
   planejar(copia, { simular: true });
   const ordens = Object.values(copia.ordens).filter((x) => x.id > antes);
   const compras = Object.values(copia.compras).filter((x) => x.id > antes);
+  const inicial = disponivel(s);
+  for (const ordem of ordens)
+    for (const l of ordem.linhas) {
+      l.fisicoInicial = s.itens[l.item].fisico;
+      l.livreInicial = inicial[l.item].livre;
+    }
   function estimar(o) {
     const total = soma(
       o.linhas.map((l, i) => {

@@ -49,3 +49,20 @@ test("compra barra ausente ou insuficiente sem duplicar SC", () => {
   }
   assert.equal(cortar([5000, 5000], Q, 1), 1);
 });
+test("Reposição sem alvo fica a definir e não repete ao recalcular", () => {
+  const s = exemplo();
+  const m = s.itens[4];
+  m.fisico = 0;
+  m.minimo = 0;
+  m.alvo = 0;
+  for (let i = 0; i < 2; i++) planejar(s, { repor: [4] });
+  assert.equal(Object.keys(s.compras).length, 1);
+  assert.equal(s.compras[1].quantidade, 0);
+});
+test("A previsão salva mantém o saldo inicial e o custo fracionado por unidade", () => {
+  const s = exemplo(6, 6);
+  s.itens[4].media = 0.5;
+  const r = prever(s, b);
+  assert.equal(r.op.previsto, 225);
+  assert.equal(r.op.linhas[1].livreInicial, 100 * Q);
+});

@@ -124,7 +124,11 @@ export async function cadastrar(db, s, b) {
   }
   s.itens[id] = m;
   await hidratar(db, m, true);
-  if (b.custo !== "" && b.custo != null) m.custo = numero(b.custo);
+  if (b.custo !== "" && b.custo != null) {
+    const novo = numero(b.custo);
+    if (novo !== m.custo) m.media = novo;
+    m.custo = novo;
+  }
   validar(m, m.fator);
   validar(m, m.fisico);
   validar(m, m.bloqueio);
@@ -133,6 +137,7 @@ export async function cadastrar(db, s, b) {
 async function hidratar(db, m, lock) {
   const r = await saldoMaterial(db, m.id, lock);
   ok(r.saldo !== null && r.indice >= 0, "Saldo industrial inválido.");
+  if (Math.round(m.media) !== r.custo) m.media = r.custo;
   Object.assign(m, {
     codigo: r.codigo,
     nome: r.nome,

@@ -135,6 +135,12 @@ export function mountLocal(router, wrap) {
         const [old]=await run("SELECT dados,operacao FROM rp_erp_registro WHERE modulo=? AND id=? AND versao=? FOR UPDATE",[m,id,versao]);
         if(!old)return null;
         const antes=JSON.parse(old.dados);
+        if(m==="saldos_estoque"){
+          try{
+            const [vinculado]=await run("SELECT estoque FROM ind_reserva WHERE estoque=? FOR UPDATE",[id]);
+            if(vinculado)return null;
+          }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+        }
         if(["contas_pagar","contas_receber"].includes(m)){
           const protegidas=["Valor pago","Valor recebido","Data liquidação","Situação"];
           if(antes[cols.indexOf("Situação")]!=="aberto")protegidas.push("Valor documento","Conta financeira","Cliente","Fornecedor");

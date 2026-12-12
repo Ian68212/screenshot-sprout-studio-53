@@ -84,8 +84,10 @@ router.get(
         g.admin ||
         (f.tipo === "proposta"
           ? g.proposta
-          : ["baixa", "documento"].includes(f.tipo)
-            ? g.contas_receber || g.contas_pagar || g.faturar || g.pagar
+          : ["baixa", "documento"].some((k) => f.tipo.startsWith(k + "_"))
+            ? f.tipo.endsWith("receber")
+              ? g.contas_receber || g.faturar
+              : g.contas_pagar || g.pagar
             : g.receber || g.qualidade || g.etapa)
       )
     )
@@ -109,13 +111,33 @@ router.get(
       const pool = disponivel(s);
       for (const m of Object.values(s.itens)) {
         m.livre = pool[m.id].livre;
-        if (!g.prever && !g.material && !g.proposta && !g.os) delete m.custo;
+        if (!g.prever && !g.material && !g.proposta && !g.os) {
+          delete m.custo;
+          delete m.media;
+        }
       }
       for (const t of Object.values(s.titulos))
         if (!g[t.tipo] && !(t.tipo === "contas_receber" ? g.faturar : g.pagar))
           delete s.titulos[t.id];
       await titulos(db, s);
       if (!g.prever) s.previsoes = {};
+      for (const o of Object.values(s.ordens)) {
+        if (!g.faturar && !g.contas_receber) delete o.documento;
+        if (!g.prever && !g.material && !g.proposta && !g.os) {
+          delete o.previsto;
+          delete o.taxa;
+          delete o.indireto;
+          for (const l of o.linhas) {
+            delete l.gasto;
+            for (const mov of l.saidas || []) {
+              delete mov.valor;
+              delete mov.custo;
+            }
+          }
+        }
+      }
+      if (!g.prever && !g.material && !g.proposta && !g.os)
+        for (const x of Object.values(s.series)) delete x.valor;
       if (!g.proposta)
         for (const c of Object.values(s.compras)) {
           delete c.ofertas;
