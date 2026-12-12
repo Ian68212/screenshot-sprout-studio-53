@@ -227,3 +227,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 @media(max-width:940px){#app .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}#app.dashboard .overview{grid-template-columns:1fr}#app.dashboard .donutpanel{justify-content:center;min-height:110px}#app.dashboard .legend{max-width:300px}#app.dashboard .flowpanel:after{width:22%}#app.dashboard .filters{grid-template-columns:minmax(120px,1fr) minmax(120px,1fr) auto}#app.dashboard .filters .search{grid-column:1/-1}nav.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}#side.side{grid-template-columns:repeat(2,minmax(0,1fr))}#app.dashboard .timelinebody{flex-wrap:wrap}#app.dashboard .timesteps{min-width:100%;order:3}}
 @media(max-width:560px){header.header{padding:12px}.header .quick{width:100%}.header .quick button{flex:1 1 125px;white-space:normal}nav.tabs button{font-size:11px;gap:4px;min-height:40px}nav.tabs button .ic{width:16px;height:16px}.shell{padding:8px}.layout{gap:9px}#app .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#app.dashboard .kpi{padding:8px 10px}#app.dashboard .filters{grid-template-columns:1fr 1fr}#app.dashboard .filters>.btn{grid-column:1/-1}#app.dashboard .flowsteps{overflow-x:auto;padding-bottom:4px}#app.dashboard .stage{min-width:77px}#side.side{grid-template-columns:1fr}#app.dashboard .tablepanel,#app.dashboard .timeline{padding:10px}#app.dashboard .panelhead{flex-wrap:wrap}#app.dashboard .timeselected{flex:1}#app.dashboard .timepoint{font-size:10px}}
 @media(prefers-reduced-motion:reduce){button{transition:none!important}button:active{transform:none}}
+
+/* Classificação do cadastro central de materiais */
+#app:not(.dashboard) .material-categorias{display:grid;grid-template-columns:repeat(auto-fit,minmax(137px,1fr));gap:8px;margin:0 0 14px}
+#app:not(.dashboard) .cat-card{min-height:64px;margin:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:5px;text-align:left;padding:9px 11px;border:1px solid #d5e3ef;border-top:3px solid #7b9bb7;background:#fff;color:#34536d;border-radius:9px;line-height:1.2;box-shadow:none}
+#app:not(.dashboard) .cat-card span{font-size:12px;font-weight:650;white-space:normal}
+#app:not(.dashboard) .cat-card b{font-size:22px;line-height:1;color:#125a96;font-variant-numeric:tabular-nums}
+#app:not(.dashboard) .cat-card:hover,#app:not(.dashboard) .cat-card.cat-active{border-color:#125a96;background:#e7f1fb}
+#app:not(.dashboard) .cat-card.cat-active{outline:1px solid #125a96;outline-offset:1px}
+.material-filtros{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,1fr) minmax(160px,1fr);align-items:end;gap:10px;margin-bottom:12px}
+.material-filtros input,.material-filtros select{width:100%;min-height:38px;background:#fff;border:1px solid #cddbe7;color:#18375c;border-radius:8px}
+.cat-label{display:inline-block;font-size:12px;font-weight:650;color:#14588f;background:#e7f1fa;border:1px solid #d2e3f2;border-radius:6px;padding:4px 6px;line-height:1.2;overflow-wrap:anywhere}
+.cat-gestao .top{justify-content:space-between;gap:6px}
+.cat-gestao .top button{margin:2px;padding:6px 8px}
+.cat-gestao .scroll{margin:8px 0}
+@media(max-width:760px){.material-filtros{grid-template-columns:1fr 1fr}.material-filtros #search{grid-column:1/-1}#app:not(.dashboard) .material-categorias{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:400px){.material-filtros{grid-template-columns:1fr}}
