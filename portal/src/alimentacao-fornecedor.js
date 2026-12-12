@@ -8,12 +8,35 @@ import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
 import {avancarPedido,criarFechamento} from "./alimentacao-service.js";
 const router=express.Router();
 const hash=t=>crypto.createHash("sha256").update(t).digest("hex");
+function chaveRecuperacao(){
+ const raw=(process.env.ALIMENTACAO_CREDENTIALS_KEY||process.env.EMAIL_CREDENTIALS_KEY||"").trim();
+ const key=/^[0-9a-f]{64}$/i.test(raw)?Buffer.from(raw,"hex"):/^[A-Za-z0-9+/]{43}=$/.test(raw)?Buffer.from(raw,"base64"):/^[A-Za-z0-9_-]{43}$/.test(raw)?Buffer.from(raw,"base64url"):null;
+ if(!key||key.length!==32)throw Object.assign(Error("Armazenamento seguro de credenciais não configurado no servidor. O acesso anterior continua válido."),{status:503,code:"ALIMENTACAO_KEY_INVALID"});
+ return Buffer.from(crypto.hkdfSync("sha256",key,Buffer.from("rodrinox-alimentacao"),Buffer.from("recuperacao-link-v1"),32));
+}
+function proteger(token,id){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",chaveRecuperacao(),iv);
+ cipher.setAAD(Buffer.from(String(id)));const cifrado=Buffer.concat([cipher.update(token,"utf8"),cipher.final()]);
+ return [cifrado,iv,cipher.getAuthTag()];
+}
+function recuperar(row){
+ const d=crypto.createDecipheriv("aes-256-gcm",chaveRecuperacao(),row.iv);d.setAAD(Buffer.from(String(row.restaurante_id)));d.setAuthTag(row.tag);
+ const token=Buffer.concat([d.update(row.cifrado),d.final()]).toString("utf8");
+ if(!/^[a-f0-9]{64}$/.test(token)||hash(token)!==row.token_hash)throw Object.assign(Error("Credencial recuperada não corresponde ao acesso atual."),{status:409});
+ return token;
+}
+async function salvarRecuperacao(run,id,token){
+ const [cifrado,iv,tag]=proteger(token,id);
+ await run("INSERT INTO alimentacao_credenciais_recuperacao(restaurante_id,cifrado,iv,tag) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),iv=VALUES(iv),tag=VALUES(tag)",[id,cifrado,iv,tag]);
+}
+const admin=async(req)=>Boolean(req.usuario&&!req.usuario.senha_provisoria&&await moduleLevel(req.usuario,"gestao-alimentacao")==="admin");
+
 let ready;
 function init(){return ready??=(async()=>{
  await ensureAlimentacaoSchema();
  await q("CREATE TABLE IF NOT EXISTS alimentacao_credenciais (restaurante_id BIGINT PRIMARY KEY, token_hash CHAR(64) NOT NULL UNIQUE, expira_em DATETIME NOT NULL, FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 })().catch(e=>{ready=null;throw e;});}
-const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(e=>{if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message});next(e)});
+const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(e=>{if((e.status>=400&&e.status<500)||e.code==="ALIMENTACAO_KEY_INVALID")return res.status(e.status).json({erro:e.message});next(e)});
 router.use(rateLimit({windowMs:60000,limit:120,standardHeaders:true,legacyHeaders:false}));
 router.use(wrap(async(req,res,next)=>{res.set("Cache-Control","private, no-store");await init();next();}));
 router.post("/credencial/:id",wrap(async(req,res)=>{
@@ -23,10 +46,34 @@ router.post("/credencial/:id",wrap(async(req,res)=>{
  const ok=await transaction(async run=>{
   const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1 FOR UPDATE",[req.params.id]);if(!f)return false;
   await run("INSERT INTO alimentacao_credenciais(restaurante_id,token_hash,expira_em) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 30 DAY)) ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expira_em=VALUES(expira_em)",[f.id,hash(token)]);
+  await salvarRecuperacao(run,f.id,token);
   await auditar(req.usuario.id,"alimentacao_credencial",String(f.id),req.ip,run);return true;
  });
  if(!ok)return res.sendStatus(404);
  res.json({token,validadeDias:30});
+}));
+router.get("/credencial/:id",wrap(async(req,res)=>{
+ if(!await admin(req))return res.sendStatus(403);
+ if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
+ const [row]=await q("SELECT c.restaurante_id,c.token_hash,c.expira_em,s.cifrado,s.iv,s.tag FROM alimentacao_credenciais c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id LEFT JOIN alimentacao_credenciais_recuperacao s ON s.restaurante_id=c.restaurante_id WHERE c.restaurante_id=? AND c.expira_em>NOW() AND r.ativo=1",[req.params.id]);
+ if(!row)return res.status(404).json({erro:"Nenhum link ativo para este restaurante."});
+ if(!row.cifrado)return res.status(409).json({codigo:"LINK_ANTIGO",erro:"Este link foi gerado antes da recuperação segura. Cole o link original para registrá-lo sem invalidar o acesso."});
+ let token;try{token=recuperar(row);}catch(e){if(e.code==="ALIMENTACAO_KEY_INVALID")throw e;return res.status(409).json({codigo:"LINK_ANTIGO",erro:"Não foi possível recuperar o link salvo. Cole o link original para registrá-lo novamente."});}
+ await auditar(req.usuario.id,"alimentacao_consultar_link",req.params.id,req.ip);
+ res.json({token,expiraEm:row.expira_em});
+}));
+router.post("/credencial/:id/recuperar",wrap(async(req,res)=>{
+ if(!await admin(req))return res.sendStatus(403);
+ const id=req.params.id,token=req.body?.token;
+ if(!/^[1-9][0-9]{0,18}$/.test(id)||typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token))return res.sendStatus(400);
+ const ok=await transaction(async run=>{
+  const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1 FOR UPDATE",[id]);if(!r)return false;
+  const [c]=await run("SELECT token_hash FROM alimentacao_credenciais WHERE restaurante_id=? AND expira_em>NOW() FOR UPDATE",[id]);
+  if(!c||hash(token)!==c.token_hash)return false;
+  await salvarRecuperacao(run,id,token);await auditar(req.usuario.id,"alimentacao_recuperar_link",id,req.ip,run);return true;
+ });
+ if(!ok)return res.status(409).json({erro:"O link informado não corresponde ao acesso ativo deste restaurante."});
+ res.json({ok:true});
 }));
 router.post("/revogar/:id",wrap(async(req,res)=>{
  if(!req.usuario||req.usuario.senha_provisoria||await moduleLevel(req.usuario,"gestao-alimentacao")!=="admin")return res.sendStatus(403);
