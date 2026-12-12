@@ -22,7 +22,13 @@ const note=s=>$('officialStatus').textContent=s;
 const numberBR=v=>{if(v==null||v==='')return null;const n=typeof v==='number'?v:Number(String(v).trim().replace(/\.(?=\d{3}(?:\.|,|$))/g,'').replace(',','.'));return Number.isFinite(n)?n:null};
 async function request(path){const r=await fetch(ROOT+path,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json','X-Portal':'1'}});if(!r.ok)throw Error(r.status===401?'Sessão expirada. Entre novamente no portal.':'Consulta indisponível ('+r.status+').');return r.json()}
 function legacy(action='',id=''){const u=new URL('/colaborador/oficina/index.html',location.origin);u.searchParams.set('modulo','estoque-local');u.searchParams.set('classic','1');if(action)u.searchParams.set('painelAcao',action);if(id)u.searchParams.set('os',id);openModal('Operação no sistema oficial','<p class="note">Este formulário utiliza os registros e permissões já existentes no portal.</p>');const frame=document.createElement('iframe');frame.className='official-frame';frame.title='Operação oficial';frame.src=u.href;$('modalBody').append(frame)}
-function industrialPage(){window.open('/colaborador/industrial/index.html#Materiais','_blank','noopener')}
+function industrialPage(){
+ const section="Materiais";
+ try{if(window.top!==window&&window.top.rpOpenIndustrial?.(section))return;}catch{}
+ let dest="/colaborador/oficial/";
+ try{const p=window.top.location.pathname.replace(/\/$/,"")+"/";if(["/colaborador/oficial/","/colaborador/homologacao/","/colaborador/painel/oficial/","/colaborador/painel/homologacao/"].includes(p))dest=p;}catch{}
+ window.top.location.href=dest+"?abrir=industrial&secao="+encodeURIComponent(section);
+}
 function addDep(v){v=String(v||'Não informado');let i=deps.indexOf(v);if(i<0)i=deps.push(v)-1;return i}
 const standardName=s=>String(s||'').normalize('NFKC').replace(/[—–]/g,'-').toLocaleLowerCase('pt-BR').trim();
 const fromScaled=v=>v==null?null:Number(v)/10000;
