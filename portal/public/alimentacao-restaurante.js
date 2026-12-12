@@ -14,7 +14,7 @@ const states={
  del:{label:"Entregue",icon:"truck",action:"Ver detalhes",event:"Pedido entregue"}
 };
 const statusMap={registrado:"reg",visualizado:"seen",producao:"prep",pronto:"ready",transporte:"trans",entregue:"del"};
-const finLabels={revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pagamento realizado"};
+const finLabels={revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pagamento realizado",estornado:"Estornado"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const id=v=>/^[1-9][0-9]{0,18}$/.test(String(v))?String(v):"";
 const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -74,7 +74,7 @@ function renderActivities(){
 }
 function documentButton(label,t,i,action){return '<button class="primary invoice-btn" data-action="'+action+'" data-id="'+id(i)+'" data-tipo="'+t+'">'+icon(action==="upload"?"file":"download")+label+'</button>';}
 function renderClosings(){
- $("closingList").innerHTML=state.closings.map(c=>'<div class="closing"><div class="closing-left"><span class="closing-icon">'+icon("file")+'</span><div><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></div></div><div class="closing-right"><small>Valor total</small><b>'+money(c.total)+'</b></div><div style="padding-left:3.75rem"><span class="pay '+(c.status==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+icon(c.status==="pago"?"check":"clock")+esc(finLabels[c.status]||c.status)+'</span></div>'+(c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):["aguardando_pagamento","pago"].includes(c.status)?documentButton("Baixar nota fiscal","nf",c.id,"download"):"")+(c.status==="pago"?'<div class="closing-actions">'+documentButton("Baixar comprovante","pagamento",c.id,"download")+'</div>':"")+'</div>').join("")||empty("Nenhum fechamento registrado.");
+ $("closingList").innerHTML=state.closings.map(c=>'<div class="closing"><div class="closing-left"><span class="closing-icon">'+icon("file")+'</span><div><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></div></div><div class="closing-right"><small>Valor total</small><b>'+money(c.total)+'</b></div><div style="padding-left:3.75rem"><span class="pay '+(c.status==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+icon(c.status==="pago"?"check":"clock")+esc(finLabels[c.status]||c.status)+'</span></div>'+(c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"")+(c.status==="pago"?'<div class="closing-actions">'+documentButton("Baixar comprovante","pagamento",c.id,"download")+'</div>':"")+'</div>').join("")||empty("Nenhum fechamento registrado.");
 }
 function render(){
  if(!state)return;const p=Boolean(state.podePedidos),f=Boolean(state.podeFinanceiro);
