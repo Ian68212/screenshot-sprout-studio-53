@@ -271,6 +271,9 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   fill($("bulk"),Object.entries(choices));
   $("profileFilter").onchange=$("personSearch").oninput=peopleList;
   $("sectorFilter").onchange=$("levelFilter").onchange=$("moduleSearch").oninput=draw;
+  const expandAll=button("Expandir categorias",()=>{for(const g of [...groups(),fallbackGroup])expanded.set(g.key||g.label,true);draw();});
+  const collapseAll=button("Recolher categorias",()=>{for(const g of [...groups(),fallbackGroup])expanded.set(g.key||g.label,false);draw();});
+  $("all").closest(".toolbar").append(expandAll,collapseAll);
   $("all").onchange=()=>{for(const k of visible())if(!locked(k))$("all").checked?selected.add(k):selected.delete(k);draw();};
   document.querySelector("section .primary").onclick=()=>{for(const k of selected)if(k!=="admin.permissoes")set(k,$("bulk").value);draw();};
   catalog.onclick=()=>dialog("Catálogo do servidor",node("p",modules().map(title).join(" · ")));
