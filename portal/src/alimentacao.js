@@ -1,3 +1,4 @@
+import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
 import { exigir } from "./auth.js";
 import { q, auditar } from "./db.js";
@@ -61,4 +62,7 @@ router.post("/gestao/mimos",wrap(async(req,res)=>{
 }));
 router.post("/gestao/pedidos/:id/status",wrap(async(req,res)=>res.json(await avancarPedido({id:id(req.params.id),status:str(req.body?.status,30),ator:"usuario:"+req.usuario.id}))));
 router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(await criarFechamento({restauranteId:id(req.body?.restauranteId),inicio:day(req.body?.inicio),fim:day(req.body?.fim),usuarioId:req.usuario.id,ip:req.ip}))));
+router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip))));
+router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip}))));
+router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo},res)));
 export default router;
