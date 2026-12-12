@@ -1,5 +1,6 @@
 import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
+import { requireModule } from "./module-access.js";
 import { exigir } from "./auth.js";
 import { q, auditar } from "./db.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
@@ -23,14 +24,14 @@ router.use(exigir("painel"),wrap(async(req,res,next)=>{
 router.get("/minha",wrap(async(req,res)=>res.json(await cardapioHoje(req.usuario.id))));
 router.post("/minha/pedido",wrap(async(req,res)=>res.json(await confirmarPedido(req.usuario.id,id(req.body?.cardapioId),req.ip))));
 router.post("/minha/mimos/:id",wrap(async(req,res)=>res.json(await responderMimo(req.usuario.id,id(req.params.id),req.body?.aceitou))));
-router.use("/gestao",(req,res,next)=>req.usuario.perfil==="admin"?next():res.status(403).json({erro:"Acesso administrativo necessário."}));
+router.use("/gestao",requireModule("gestao-alimentacao","admin"));
 router.get("/gestao",wrap(async(req,res)=>{
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
-    q("SELECT * FROM alimentacao_restaurantes ORDER BY nome"),
+    q("SELECT r.*,COALESCE(p.fechar,0) pode_fechar FROM alimentacao_restaurantes r LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id ORDER BY r.nome"),
     q("SELECT * FROM alimentacao_refeicoes ORDER BY nome"),
     q("SELECT * FROM alimentacao_cardapios WHERE dia=?",[dia]),
-    q("SELECT p.*,r.nome refeicao,r.restaurante_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.dia=? ORDER BY p.id",[dia]),
+    q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
     q("SELECT * FROM alimentacao_fechamentos ORDER BY id DESC LIMIT 200")
   ]);
@@ -65,4 +66,11 @@ router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(awai
 router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip))));
 router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip}))));
 router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo},res)));
+router.post("/gestao/restaurantes/:id/permissoes",wrap(async(req,res)=>{
+ if(typeof req.body?.fechar!=="boolean")invalid();
+ const restauranteId=id(req.params.id);
+ await q("INSERT INTO alimentacao_permissoes_fornecedor(restaurante_id,fechar) VALUES(?,?) ON DUPLICATE KEY UPDATE fechar=VALUES(fechar)",[restauranteId,req.body.fechar]);
+ await auditar(req.usuario.id,"alimentacao_permissao_fornecedor",restauranteId+":"+req.body.fechar,req.ip);
+ res.json({ok:true});
+}));
 export default router;
