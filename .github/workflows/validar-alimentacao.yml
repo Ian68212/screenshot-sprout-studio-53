@@ -1,7 +1,7 @@
 name: Validar Gestão de Alimentação
 on:
   push:
-    branches: [feature/gestao-alimentacao, main, 'fix/alimentacao-*', feature/cadastro-fornecedores-alimentacao]
+    branches: [feature/gestao-alimentacao, main, 'fix/alimentacao-*', feature/cadastro-fornecedores-alimentacao, feature/alimentacao-dashboard-oficial]
     paths:
       - 'portal/src/alimentacao*.js'
       - 'portal/src/fornecedores.js'
@@ -17,6 +17,7 @@ on:
       - 'portal/public/painel/homologacao/**'
       - 'portal/public/alimentacao*'
       - 'portal/test/alimentacao-db.test.js'
+      - 'portal/test/alimentacao-dashboard.py'
       - '.github/workflows/validar-alimentacao.yml'
   workflow_dispatch:
 permissions:
@@ -53,3 +54,6 @@ jobs:
           DB_USER: executor
           DB_PASSWORD: descartavel
           ALIMENTACAO_TESTE: "1"
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python portal/test/alimentacao-dashboard.py
