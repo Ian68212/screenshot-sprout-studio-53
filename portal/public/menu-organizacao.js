@@ -91,14 +91,23 @@ function categoryControl(name,action){
  el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();action()}});
  return el;
 }
+const stockCategory=categoryIndex.get("estoque-local");
+function stockTarget(){
+ if(!categoryAllowed(stockCategory))return null;
+ for(const k of ["estoque-local","estoque","almoxarifado"]){
+  const target=[...menu.querySelectorAll("button,a")].find(e=>key(e)===k);
+  if(eligible(target)&&menuPolicy?.[k]!==false)return target;
+ }
+ return null;
+}
 const headers=categories.map(([label,icon],i)=>{
  const h=document.createElement("div");h.className="rp-category-head";h.hidden=true;
- const toggle=categoryControl("rp-category-toggle",()=>{categoryExpansion.toggle(i);renderCategories()});
+ const toggle=categoryControl("rp-category-toggle",()=>{if(i===stockCategory){stockTarget()?.click();return;}categoryExpansion.toggle(i);renderCategories()});
  toggle.setAttribute("aria-label",label);toggle.setAttribute("aria-expanded","false");
  toggle.innerHTML=vector(icon)+"<span class='rp-category-label'>"+label+"</span><span class='rp-category-chevron' aria-hidden='true'>⌄</span>";
  const pin=categoryControl("rp-category-pin",()=>{categoryExpansion.togglePin(i);renderCategories()});
  pin.setAttribute("aria-pressed","false");pin.setAttribute("aria-label","Fixar "+label+" aberto");pin.title="Fixar menu aberto";pin.innerHTML=lockIcon(false);
- h.append(toggle,pin);h.style.order=String(1000+i*1000);
+ if(i===stockCategory){h.classList.add("rp-stock-direct");toggle.querySelector(".rp-category-chevron")?.remove();toggle.removeAttribute("aria-expanded");h.append(toggle);}else h.append(toggle,pin);h.style.order=String(1000+i*1000);
  menu.append(h);return h;
 });
 const quickTitle=document.createElement("div");quickTitle.className="rp-quick-title";quickTitle.textContent="ϟ  Acesso Rápido";quickTitle.style.order="100";quickTitle.hidden=true;menu.append(quickTitle);
@@ -224,9 +233,10 @@ function renderCategories(){
   }
  }
  // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
- for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryAllowed(g)||!categoryExpansion.isOpen(g));
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",g===stockCategory||!categoryAllowed(g)||!categoryExpansion.isOpen(g));
  headers.forEach((h,i)=>{
-  const show=categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
+  const show=i===stockCategory?!!stockTarget():categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
+  if(i===stockCategory){const t=stockTarget(),active=!!t&&(t.classList.contains("active")||t.getAttribute("aria-current")==="page");h.classList.toggle("rp-category-selected",active);return;}
   const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
   if(toggle.getAttribute("aria-expanded")!==String(open))toggle.setAttribute("aria-expanded",String(open));
   if(pin.getAttribute("aria-pressed")!==String(locked)){
@@ -249,6 +259,7 @@ function renderCategories(){
  if(bell&&!Object.values(noticeCounts).some(Boolean)){const n=Number(bell.querySelector(".rp-bell-count")?.textContent);if(Number.isFinite(n)&&n>0)setCount(notif,n)}
 }
 menu.classList.add("rp-category-menu");
+const stockStyle=document.createElement("style");stockStyle.textContent="#menu.rp-category-menu .rp-stock-direct .rp-category-toggle{width:100%;flex:1}#menu.rp-category-menu .rp-stock-direct.rp-category-selected{border-color:#ff9b2d;background:linear-gradient(145deg,#62401c,#231c16);color:#fff}";document.head.append(stockStyle);
 const permissionStyle=document.createElement("style");permissionStyle.textContent=".side #menu.rp-unified-order.rp-category-menu .rp-category-head[hidden],.side #menu.rp-unified-order.rp-category-menu :is(button,a).rp-category-denied{display:none!important}";document.head.append(permissionStyle);
 const categoryStyle=document.createElement("style");
 categoryStyle.textContent=

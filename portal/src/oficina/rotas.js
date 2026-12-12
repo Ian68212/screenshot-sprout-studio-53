@@ -823,6 +823,10 @@ export function rotasOficina(dir) {
   get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar"], (req) =>
     buscarMaterial(q, req.query.busca || ""),
   );
+  get("/estoque-saldos", ["estoque-local"], async (req) => {
+    const itens = await buscarMaterial(q, req.query.busca || "", req.query.cursor ?? 0);
+    return { itens, proximo: itens.length === 400 ? Number(itens.at(-1).id) : null };
+  });
   get("/modelos", ["ordem-servico"], async () =>
     (await q("SELECT * FROM of_modelo ORDER BY nome")).map((r) => ({
       ...r,
