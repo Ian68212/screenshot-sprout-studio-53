@@ -255,7 +255,7 @@ if (publicDir) {
   const matrizDelegada = [wrap(carregarUsuario), exigir("painel"), delegatedModule("admin.permissoes")];
   r.get("/matriz-delegada.html", ...matrizDelegada, (_req,res)=>{
     const page=fs.readFileSync(path.join(publicDir,"painel/homologacao/matriz-permissoes.html"),"utf8")
-      .replace('src="./matriz-permissoes.js"', 'src="/colaborador/matriz-delegada-ui.js"')
+      .replace(/src="\.\/matriz-permissoes\.js(?:\?[^"]*)?"/, 'src="/colaborador/matriz-delegada-ui.js?v=categorias-20261212"')
       .replace("</body>",'<script src="/colaborador/matriz-delegada-inicio.js"></script></body>');
     res.set("Cache-Control","no-store").type("html").send(page);
   });

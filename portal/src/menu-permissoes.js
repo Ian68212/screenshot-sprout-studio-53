@@ -10,6 +10,131 @@ import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
 export const MENU_KEYS = Object.freeze(["inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","cadastro-clientes","cadastro-fornecedores","emissao-notas","contas-pagar","contas-receber","estoque-local","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
+// Category preferences are navigation visibility only; module authorizations remain independent.
+export const MENU_CATEGORIES = Object.freeze([
+  {
+    "key": "categoria.cadastros",
+    "label": "Cadastros",
+    "modules": [
+      "cadastro-clientes",
+      "admin.pessoas",
+      "contatos",
+      "cadastro-fornecedores"
+    ]
+  },
+  {
+    "key": "categoria.pedidos-servicos",
+    "label": "Pedidos e Serviços",
+    "modules": [
+      "central-pedidos",
+      "ordem-servico",
+      "assistencia-tecnica",
+      "contratos"
+    ]
+  },
+  {
+    "key": "categoria.producao-pcp",
+    "label": "Produção e PCP",
+    "modules": [
+      "pcp"
+    ]
+  },
+  {
+    "key": "categoria.estoque-almoxarifado",
+    "label": "Estoque e Almoxarifado",
+    "modules": [
+      "almoxarifado",
+      "estoque-local"
+    ]
+  },
+  {
+    "key": "categoria.gestao-empresarial",
+    "label": "Gestão Empresarial",
+    "modules": [
+      "gestao-empresarial",
+      "monitoramento",
+      "tarefas"
+    ]
+  },
+  {
+    "key": "categoria.financeiro",
+    "label": "Financeiro",
+    "modules": [
+      "emissao-notas",
+      "contas-pagar",
+      "contas-receber"
+    ]
+  },
+  {
+    "key": "categoria.rh",
+    "label": "Recursos Humanos (RH)",
+    "modules": [
+      "rh",
+      "rh.gerenciar",
+      "admin.organograma",
+      "admin.candidaturas",
+      "gestao-alimentacao"
+    ]
+  },
+  {
+    "key": "categoria.sst",
+    "label": "SST – Segurança do Trabalho",
+    "modules": [
+      "seguranca"
+    ]
+  },
+  {
+    "key": "categoria.qualidade",
+    "label": "Qualidade",
+    "modules": [
+      "qualidade"
+    ]
+  },
+  {
+    "key": "categoria.projetos-patentes",
+    "label": "Projetos e Patentes",
+    "modules": [
+      "projetos-patentes"
+    ]
+  },
+  {
+    "key": "categoria.comercial",
+    "label": "Comercial",
+    "modules": [
+      "propostas",
+      "marketing"
+    ]
+  },
+  {
+    "key": "categoria.documentos-arquivos",
+    "label": "Documentos e Arquivos",
+    "modules": [
+      "documentos",
+      "comunicados",
+      "treinamentos",
+      "link.drive"
+    ]
+  },
+  {
+    "key": "categoria.administrativo-sistema",
+    "label": "Administrativo e Sistema",
+    "modules": [
+      "admin.visao",
+      "telefonia",
+      "admin.permissoes",
+      "admin.site",
+      "admin.email",
+      "ambiente-virtual",
+      "ferramentas",
+      "aplicativos",
+      "suporte"
+    ]
+  }
+]);
+const CATEGORY_KEYS = new Set(MENU_CATEGORIES.map(c=>c.key));
+export function categoryVisibility(user, levels) {
+ return Object.fromEntries(MENU_CATEGORIES.map(c=>[c.key,user.perfil==="admin" || levels[c.key]!=="none"]));
+}
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
 const comunicacao = {"cadastro-fornecedores":"Cadastro de Fornecedores","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","ordem-servico":"Ordem de Serviço","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
@@ -163,7 +288,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
  botoes["admin.permissoes"]=(await moduleLevel(req.usuario,"admin.permissoes"))!=="none";
  for(const key of DELEGATED) botoes[key]=(await moduleLevel(req.usuario,key))!=="none" && (req.usuario.perfil!=="admin" || botoes[key]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
- res.set("Cache-Control","no-store").json({ inicio:botoes.inicio, botoes, niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
+ res.set("Cache-Control","no-store").json({ inicio:botoes.inicio, botoes, categorias:categoryVisibility(req.usuario,niveis), niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
 });
 router.get("/regras", exigir("admin.usuarios"), async (_req,res,next) => {
@@ -232,7 +357,7 @@ router.get("/niveis/:id", exigir("painel"), consultarMatriz, async(req,res,next)
   herdados[assistencia]=resolverAtendimentoDoPortal(u,rules,rows,herdados).herdaAssistencia;
   herdados.inicio=true;
   herdados["gestao-empresarial"] &&= blingAccess(u,rules).resources.length>0;
-  res.set("Cache-Control","no-store").json({gestorSstAnterior:gestorSstAnterior(u),actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,rotulos:{rh:"Meu RH",[RH_MANAGER_KEY]:"Painel do RH",...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
+  res.set("Cache-Control","no-store").json({gestorSstAnterior:gestorSstAnterior(u),actionCatalog:ACTION_CATALOG,taskActions:TASK_ACTIONS,taskDefaults:(await inheritedTaskPolicy(u)).grants,herdados,ativo:!!u.ativo,modulos:MODULE_KEYS,categorias:MENU_CATEGORIES,rotulos:{rh:"Meu RH",[RH_MANAGER_KEY]:"Painel do RH",...comunicacao,"ambiente-virtual":"Ambiente virtual","central-pedidos":"Central de Pedidos",...Object.fromEntries(Object.entries(pedidoActions).map(([key,label])=>["pedidos."+key,label]))},perfil:u.perfil,niveis:Object.fromEntries(rows.map(r=>[r.modulo,r.nivel])),somenteConsulta:req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || await moduleLevel(req.usuario,"admin.permissoes")!=="admin"),protegidos:req.usuario.perfil==="admin"?[]:["admin.permissoes"]});
  }catch(e){next(e)}
 });
 router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","admin"), async(req,res,next)=>{
@@ -241,7 +366,7 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
   if(!Number.isSafeInteger(id)||id<1||!levels||typeof levels!=="object"||Array.isArray(levels))return res.status(400).json({erro:"Dados inválidos"});
   const entries=Object.entries(levels);
   if(req.usuario.perfil!=="admin" && (Number(req.usuario.id)===id || entries.some(([key])=>key==="admin.permissoes")))return res.status(403).json({erro:"Somente o administrador geral pode alterar esta autorização."});
-  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(validActionKey(k)&&["","none","colaborador"].includes(v))||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
+  if(!entries.length||entries.some(([k,v])=>!(MODULE_KEYS.includes(k)||(CATEGORY_KEYS.has(k)&&["","none","colaborador"].includes(v))||(validActionKey(k)&&["","none","colaborador"].includes(v))||(k.startsWith("tarefa.")&&TASK_ACTIONS.includes(k.slice(7))&&["","none","colaborador"].includes(v)))||(v!==""&&!MODULE_LEVELS.includes(v))))return res.status(400).json({erro:"Nível ou módulo inválido"});
   const [u]=await q("SELECT id,perfil FROM usuarios WHERE id=?",[id]);
   if(!u)return res.status(404).json({erro:"Colaborador não encontrado"});
   if(u.perfil==="admin")return res.status(409).json({erro:"Administrador geral protegido"});

@@ -9,8 +9,15 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     return el;
   };
   const choices = { "": "Herdado", none: "Sem acesso", colaborador: "Colaborador", admin: "Administrador" };
-  const categories = key => key.startsWith("admin.") ? "Administração" : key.startsWith("link.") ? "Ferramentas" : "Portal";
-  const title = key => snapshot?.rotulos[key] || labels[key] || ({contratos:"Contratos",inicio:"Início",propostas:"Propostas comerciais",telefonia:"Telefonia UserVoz"})[key] || key;
+  const fallbackGroup={key:"",label:"Acessos rápidos e outros",modules:[]};
+  const groups=()=>snapshot?.categorias||[];
+  const categories=key=>groups().find(g=>g.modules.includes(key))?.label||fallbackGroup.label;
+  const expanded=new Map();
+  const groupOpen=g=>expanded.get(g.key||g.label)!==false;
+  const categoryOn=g=>!g.key||level(g.key)!=="none";
+  const moduleOn=k=>!!snapshot?.ativo&&(level(k)?level(k)!=="none":snapshot.herdados?.[k]===true);
+  const categoryKeys=()=>groups().map(g=>g.key);
+  const title = key => groups().find(g=>g.key===key)?.label || snapshot?.rotulos[key] || labels[key] || ({contratos:"Contratos",inicio:"Início",propostas:"Propostas comerciais",telefonia:"Telefonia UserVoz"})[key] || key;
   const button = (text, action, cls) => {
     const el = node("button", text, cls);
     el.onclick = action;
@@ -37,7 +44,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   }
   function visible() {
     const terms=$("moduleSearch").value.trim().toLocaleLowerCase().split(/\s+/);
-    return modules().filter(key => terms.every(term => title(key).toLocaleLowerCase().includes(term)) &&
+    return modules().filter(key => terms.every(term => (title(key)+" "+categories(key)).toLocaleLowerCase().includes(term)) &&
       (!$("sectorFilter").value || categories(key) === $("sectorFilter").value) &&
       ($("levelFilter").value === "*" || level(key) === $("levelFilter").value));
   }
@@ -71,7 +78,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     try {
       const result = await api(p.id);
       if (token !== generation) return;
-      snapshot = result; focus = modules()[0]; $("last").textContent = "Dados do servidor"; draw();
+      snapshot = result; expanded.clear(); fill($("sectorFilter"),[["","Todas as categorias"],...groups().map(g=>[g.label,g.label]),[fallbackGroup.label,fallbackGroup.label]]); focus = modules()[0]; $("last").textContent = "Dados do servidor"; draw();
     } catch (e) { if (token === generation) $("last").textContent = e.message; }
   }
   function switchFor(key, on, text, action) {
@@ -156,7 +163,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
     $("pct").parentElement.title = snapshot ? granted + " de " + catalog.length + " módulos liberados na matriz" : "";
     const list = snapshot ? visible() : [];
     $("all").checked = list.length > 0 && list.every(k=>selected.has(k));
-    $("rows").replaceChildren(...list.map(k=>{
+    const moduleRows=list.map(k=>{
       const row = node("tr",undefined,k===focus?"selected":"");
       const check = node("input"); check.type = "checkbox"; check.checked = selected.has(k); check.disabled=locked(k);
       check.ariaLabel = "Selecionar " + title(k); check.onchange=()=>{focus=k;check.checked?selected.add(k):selected.delete(k);draw();};
@@ -166,7 +173,36 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
         const cell=node("td");cell.append(item);row.append(cell);
       }
       return row;
-    }));
+    });
+    const groupedRows=[];
+    for(const g of [...groups(),fallbackGroup]){
+      const keys=list.filter(k=>categories(k)===g.label);
+      if(!keys.length)continue;
+      const row=node("tr",undefined,"category-row");
+      const cell=node("td");cell.colSpan=7;
+      const bar=node("div",undefined,"category-bar");
+      const open=groupOpen(g)||!!$("moduleSearch").value.trim();
+      const header=button((open?"▾ ":"▸ ")+g.label,()=>{expanded.set(g.key||g.label,!groupOpen(g));draw();},"category-label");
+      header.setAttribute("aria-expanded",String(open));bar.append(header);
+      const members=modules().filter(k=>categories(k)===g.label);
+      const count=members.filter(moduleOn).length;
+      bar.append(node("small",count+" de "+members.length+" módulos liberados"));
+      if(g.key){
+        const on=categoryOn(g);
+        const toggle=switchFor(g.key,on,"Exibir categoria "+g.label,()=>{set(g.key,on?"none":"");draw();});
+        toggle.title="Ocultar ou mostrar no menu, sem alterar os níveis internos.";
+        bar.append(node("small",on?"Exibir":"Oculta"),toggle);
+      }
+      const deny=button("Bloquear módulos",()=>{
+        if(!confirm("Retirar os acessos individuais dos módulos de "+g.label+"?"))return;
+        for(const k of members)if(k!=="admin.permissoes"&&!locked(k))set(k,"none");
+        draw();
+      },"category-bulk");
+      deny.disabled=!members.some(k=>k!=="admin.permissoes"&&!locked(k));
+      bar.append(deny);cell.append(bar);row.append(cell);groupedRows.push(row);
+      if(open)for(const k of keys)groupedRows.push(moduleRows[list.indexOf(k)]);
+    }
+    $("rows").replaceChildren(...groupedRows);
     $("profileCard").replaceChildren(node("b",person?.nome || "Selecione um colaborador"),node("p",[person?.cargo,person?.setor].filter(Boolean).join(" · ")));
     $("levels").replaceChildren(); $("detail").replaceChildren(); $("origin").textContent=""; $("diag").textContent="";
     if(!snapshot || !focus)return;
@@ -230,15 +266,28 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
   if (!rules) $("addEntity").hidden=true;
   $("addEntity").onclick=()=>{if(leave())rules();};
   fill($("profileFilter"),[["","Todos os setores"],...Array.from(new Set(people.map(p=>p.setor).filter(Boolean))).sort().map(v=>[v,v])]);
-  fill($("sectorFilter"),[["","Todas as categorias"],...["Portal","Administração","Ferramentas"].map(v=>[v,v])]);
+  fill($("sectorFilter"),[["","Todas as categorias"]]);
   fill($("levelFilter"),[["*","Todos os níveis"],...Object.entries(choices)]);
   fill($("bulk"),Object.entries(choices));
   $("profileFilter").onchange=$("personSearch").oninput=peopleList;
   $("sectorFilter").onchange=$("levelFilter").onchange=$("moduleSearch").oninput=draw;
+  const expandAll=button("Expandir categorias",()=>{for(const g of [...groups(),fallbackGroup])expanded.set(g.key||g.label,true);draw();});
+  const collapseAll=button("Recolher categorias",()=>{for(const g of [...groups(),fallbackGroup])expanded.set(g.key||g.label,false);draw();});
+  $("all").closest(".toolbar").append(expandAll,collapseAll);
   $("all").onchange=()=>{for(const k of visible())if(!locked(k))$("all").checked?selected.add(k):selected.delete(k);draw();};
   document.querySelector("section .primary").onclick=()=>{for(const k of selected)if(k!=="admin.permissoes")set(k,$("bulk").value);draw();};
   catalog.onclick=()=>dialog("Catálogo do servidor",node("p",modules().map(title).join(" · ")));
-  preview.textContent="◉ Revisar níveis"; preview.onclick=()=>dialog("Níveis configurados",node("p",modules().map(k=>title(k)+" — "+choices[level(k)]).join(" · ")));
+  preview.textContent="◉ Simular menu"; preview.onclick=()=>{
+    if(!snapshot)return;
+    const content=node("div");
+    content.append(node("p","Prévia das categorias e níveis da matriz. Regras próprias de cada módulo e organização do menu podem restringir a exibição final.","muted"));
+    for(const g of [...groups(),fallbackGroup]){
+      const keys=modules().filter(k=>categories(k)===g.label&&moduleOn(k));
+      if(!categoryOn(g)||!keys.length)continue;
+      content.append(node("h3",g.label),node("p",keys.map(title).join(" · ")));
+    }
+    dialog("Prévia do menu do colaborador",content);
+  };
   history.hidden=true;
   copy.onclick=()=>{
     if(!snapshot||locked(focus))return;
@@ -250,7 +299,7 @@ window.iniciarMatriz = function ({people, labels, taskLabels = {}, profiles, rul
         const data=await api(source.value);
         if(person.id!==dest || !$("modal").open)return;
         const actionKeys=Object.entries(snapshot.actionCatalog || {}).flatMap(([module,actions])=>actions.map(action=>"acao."+module+"."+action));
-        const keys=[...data.modulos,...actionKeys].filter(k=>k!=="admin.permissoes"&&!locked(k)&&level(k)!==(data.niveis[k]??""));
+        const keys=[...data.modulos,...categoryKeys(),...actionKeys].filter(k=>k!=="admin.permissoes"&&!locked(k)&&level(k)!==(data.niveis[k]??""));
         box.replaceChildren(node("p",keys.map(k=>title(k)+" → "+choices[data.niveis[k]??""]).join(" · ")||"Nenhuma diferença."),button("Aplicar à edição",()=>{for(const k of keys)set(k,data.niveis[k]??"");$("modal").close();draw();}));
       }catch(e){box.append(node("p",e.message));}
     })); dialog("Copiar permissões individuais",box);

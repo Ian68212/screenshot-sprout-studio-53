@@ -48,6 +48,19 @@ const categories=[
 ];
 const glyphs={home:"M3 10 12 3 21 10V21H15V14H9V21H3Z",bell:"M18 8A6 6 0 0 0 6 8C6 15 3 15 3 17H21C21 15 18 15 18 8M10 21H14",mail:"M3 5H21V19H3ZM3 6 12 13 21 6",users:"M16 21V18A5 5 0 0 0 11 13H7A5 5 0 0 0 2 18V21M9 4A4 4 0 1 0 9 12A4 4 0 1 0 9 4M17 5A3 3 0 0 1 17 11M18 14Q22 14 22 19V21",doc:"M5 3H14L19 8V21H5ZM14 3V8H19M8 13H16M8 17H16",factory:"M3 21V9L9 13V7L15 12V3H19L21 21ZM7 17H9M13 17H15",box:"M3 7 12 3 21 7V17L12 21 3 17ZM3 7 12 12 21 7M12 12V21",chart:"M3 3V21H21M7 17V12M12 17V8M17 17V4",coin:"M3 6A9 3 0 1 0 21 6A9 3 0 1 0 3 6M3 6V16C3 20 21 20 21 16V6M3 11C3 15 21 15 21 11",shield:"M12 3 21 7V13Q21 19 12 22Q3 19 3 13V7ZM8 12 11 15 16 9",tools:"M14 6 18 2 22 6 18 10 14 9 6 21 3 18 14 6",folder:"M3 6H10L12 9H21V20H3Z",gear:"M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8M12 2V6M12 18V22M2 12H6M18 12H22M5 5 8 8M16 16 19 19M5 19 8 16M16 8 19 5"};
 function vector(k){return '<svg class="rp-category-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(glyphs[k]||glyphs.doc)+'"/></svg>'}
+const categoryKeys=["categoria.cadastros","categoria.pedidos-servicos","categoria.producao-pcp","categoria.estoque-almoxarifado","categoria.gestao-empresarial","categoria.financeiro","categoria.rh","categoria.sst","categoria.qualidade","categoria.projetos-patentes","categoria.comercial","categoria.documentos-arquivos","categoria.administrativo-sistema"];
+let categoryPolicy=null, menuPolicy=null, policyPending=false;
+function categoryAllowed(i){return categoryPolicy!==null && categoryPolicy[categoryKeys[i]]!==false;}
+async function refreshCategoryPolicy(){
+ if(policyPending)return;policyPending=true;
+ try{
+  const response=await fetch("/colaborador/api/menu/minhas",{credentials:"same-origin",cache:"no-store",headers:{"Accept":"application/json"}});
+  if(!response.ok)throw Error("Permissões indisponíveis");
+  const data=await response.json();
+  categoryPolicy=data.categorias||{};menuPolicy=data.botoes||{};
+ }catch(error){console.warn("Visibilidade de categorias",error);}
+ finally{policyPending=false;renderCategories();}
+}
 const categoryIndex=new Map(categories.flatMap((g,i)=>g[2].map(k=>[k,i])));
 // Uma categoria transitória por vez; as travadas ficam abertas até serem destravadas.
 function createCategoryExpansion(){
@@ -147,7 +160,7 @@ window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Obje
 // Estado visual exclusivo: não altera as classes de navegação usadas pelos módulos.
 function syncSingleSelection(){
  const targets=realTargets();
- const allowed=e=>eligible(e)&&!e.classList.contains("rp-category-closed");
+ const allowed=e=>eligible(e)&&!e.classList.contains("rp-category-closed")&&!e.classList.contains("rp-category-denied");
  const opened=e=>allowed(e)&&(e.classList.contains("active")||e.getAttribute("aria-expanded")==="true");
  const phone=menu.querySelector(".telefonia-atalho");
  const mailOpen=eligible(targets.email)&&(targets.email.getAttribute("aria-current")==="page"||location.hash==="#email");
@@ -166,7 +179,9 @@ function renderCategories(){
   const isQuick=k.startsWith("shortcut.");
   const isTop=k==="inicio"||k==="agenda";
   const g=categoryIndex.get(k)??categories.length-1;
-  const allowed=eligible(e);
+  const moduleKey=k==="ordem-producao"?"pcp":k;
+  const allowed=eligible(e)&&(isTop||isQuick||categoryAllowed(g)&&menuPolicy?.[moduleKey]!==false);
+  e.classList.toggle("rp-category-denied",!isTop&&!isQuick&&!allowed);
   e.classList.toggle("rp-category-item",!isTop&&!isQuick);
   e.classList.toggle("rp-menu-top",isTop);
   e.classList.toggle("rp-menu-communication",isQuick&&k!=="shortcut.email");
@@ -209,9 +224,9 @@ function renderCategories(){
   }
  }
  // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
- for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryExpansion.isOpen(g));
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryAllowed(g)||!categoryExpansion.isOpen(g));
  headers.forEach((h,i)=>{
-  if(h.hidden===visible[i])h.hidden=!visible[i];
+  const show=categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
   const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
   if(toggle.getAttribute("aria-expanded")!==String(open))toggle.setAttribute("aria-expanded",String(open));
   if(pin.getAttribute("aria-pressed")!==String(locked)){
@@ -234,6 +249,7 @@ function renderCategories(){
  if(bell&&!Object.values(noticeCounts).some(Boolean)){const n=Number(bell.querySelector(".rp-bell-count")?.textContent);if(Number.isFinite(n)&&n>0)setCount(notif,n)}
 }
 menu.classList.add("rp-category-menu");
+const permissionStyle=document.createElement("style");permissionStyle.textContent=".side #menu.rp-unified-order.rp-category-menu .rp-category-head[hidden],.side #menu.rp-unified-order.rp-category-menu :is(button,a).rp-category-denied{display:none!important}";document.head.append(permissionStyle);
 const categoryStyle=document.createElement("style");
 categoryStyle.textContent=
 "#menu.rp-unified-order.rp-category-menu{display:grid!important;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:row;align-content:start;gap:4px 5px;padding:4px 2px 10px;scrollbar-color:#345d7b transparent}"+
@@ -330,7 +346,7 @@ categoryStyle.textContent += `
 @media(max-width:325px){#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication,#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock .rp-menu-communication>span:not(.rp-dock-icon):not(.rp-dock-count):not(.ca-attention-count){font-size:10px!important}}
 `;
 categoryStyle.textContent += `
-#menu.rp-category-menu .rp-category-head{display:grid!important;grid-template-columns:minmax(0,1fr) 27px;grid-template-rows:auto;min-width:0;min-height:38px;padding:0!important;gap:0!important;cursor:default;align-items:stretch}
+#menu.rp-category-menu .rp-category-head:not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr) 27px;grid-template-rows:auto;min-width:0;min-height:38px;padding:0!important;gap:0!important;cursor:default;align-items:stretch}
 #menu.rp-category-menu .rp-category-head>.rp-category-toggle{display:grid;grid-template-columns:18px minmax(0,1fr) 12px;min-width:0;align-items:center;gap:6px;padding:6px 4px 6px 8px;cursor:pointer;border-radius:7px 0 0 7px}
 #menu.rp-category-menu .rp-category-head .rp-category-toggle>.rp-category-label{display:block;min-width:0;font-size:12px;line-height:1.25;font-weight:600;white-space:nowrap;overflow-wrap:normal;word-break:normal;color:#f3f8fd}
 #menu.rp-category-menu .rp-category-toggle .rp-category-chevron{width:12px;margin:0;text-align:center;line-height:1}
@@ -393,7 +409,7 @@ function apply(){
 }
 async function api(path="",options={}){const r=await fetch(base+path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Content-Type":"application/json","X-Portal":"1","Accept":"application/json"}});if(!r.ok){const detail=await r.json().catch(()=>({}));throw Error((detail.erro||"Falha na operação")+" ("+r.status+")");}return r.json();}
 async function refresh(){try{const data=await api();current=complete(data.ordem);hiddenKeys=new Set(data.ocultos||[]);customNames=data.nomes||{};apply()}catch(e){console.warn("Organização do menu",e)}}
-refresh();window.addEventListener("focus",refresh);setInterval(refresh,60000);
+refresh();refreshCategoryPolicy();window.addEventListener("focus",refresh);window.addEventListener("focus",refreshCategoryPolicy);setInterval(refresh,60000);setInterval(refreshCategoryPolicy,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true,subtree:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
 const trigger=document.getElementById("menuOrderNav");if(!trigger)return;
 trigger.hidden=true;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{});
