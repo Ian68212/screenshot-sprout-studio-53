@@ -43,4 +43,21 @@ async function mutate(path,body,success){if(busy)return;busy=true;render();messa
 async function refresh(){if(busy)return;busy=true;render();message("Consultando dados...");try{await load();message();$("refresh").hidden=true;await history();}catch(e){data=null;meals=[];chosen=null;confirmed=null;message(e.message,true);$("refresh").hidden=false;}finally{busy=false;render();}}
 $("cancel").onclick=()=>{if(confirmed||busy)return;chosen=null;renderMeals();renderConfirm();$("announce").textContent="Seleção cancelada.";$("meals").querySelector("button:not(:disabled)")?.focus({preventScroll:true});};
 $("confirm").onclick=()=>{if(confirmed||busy||!getMeal(chosen)?.available)return;mutate("minha/pedido",{cardapioId:chosen},"Pedido confirmado.");};
+// A navegação usa apenas destinos internos conhecidos; a tela incorporada ao desktop não ganha barra extra.
+const returnPaths = {"admin":"/colaborador/painel/oficial/","admin-homologacao":"/colaborador/painel/homologacao/","homologacao":"/colaborador/homologacao/","colaborador":"/colaborador/oficial/"};
+const returnOrigin = new URLSearchParams(location.search).get("origem");
+if (window.top === window && Object.hasOwn(returnPaths,returnOrigin)) {
+  const back=$("back-to-rh"),destination=returnPaths[returnOrigin];
+  back.href=destination+"?rh=minhas";
+  $("meal-mobile-nav").hidden=false;
+  back.addEventListener("click",event=>{
+    event.preventDefault();
+    // Se a página anterior é o próprio Meu RH, volte na pilha do WebView.
+    // Caso o link tenha sido aberto diretamente, reabra o Meu RH pelo destino fixo.
+    let previous;
+    try{previous=new URL(document.referrer);}catch{}
+    if(previous?.origin===location.origin&&previous.pathname.replace(/index\.html$/,"")===destination&&previous.searchParams.get("rh")==="minhas"&&window.history.length>1)window.history.back();
+    else location.replace(back.href);
+  });
+}
 $("period").onchange=()=>history();$("more").onclick=()=>history(false);$("refresh").onclick=refresh;refresh();

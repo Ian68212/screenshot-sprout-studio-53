@@ -116,7 +116,7 @@ function referenciaFolha(folha){
   window.iniciarAtalhoRh = () => {
     const url = new URL(location.href);
     const modo = url.searchParams.get("rh");
-    if (modo === "nova" || modo === "painel") {
+    if (modo === "nova" || modo === "painel" || modo === "minhas") {
       url.searchParams.delete("rh");
       history.replaceState(history.state, "", url);
       abrirAtalho(modo === "painel" ? "rh.gerenciar" : "rh", modo);
@@ -1123,7 +1123,22 @@ function referenciaFolha(folha){
           .finally(() => { target.disabled = false; });
         }
       }
-      if (rhDo === "refeicao") { const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
+      if (rhDo === "refeicao") {
+        // No aplicativo Android e em telas pequenas, a refeição é uma página própria.
+        // O parâmetro de retorno reabre Meu RH mesmo quando o WebView recarrega a página anterior.
+        if (/RodrinoxAndroid\//i.test(navigator.userAgent) || matchMedia("(max-width: 780px)").matches) {
+          const anterior = new URL(location.href);
+          const ambientes = {"/colaborador/painel/oficial/":"admin", "/colaborador/painel/homologacao/":"admin-homologacao", "/colaborador/homologacao/":"homologacao", "/colaborador/oficial/":"colaborador"};
+          const caminho = anterior.pathname.replace(/index\.html$/, "");
+          const ambiente = ambientes[caminho] || "colaborador";
+          if (Object.hasOwn(ambientes,caminho)) {
+            anterior.searchParams.set("rh","minhas");
+            history.replaceState(history.state,"",anterior);
+          }
+          location.assign("/colaborador/alimentacao-minha.html?v=mobile-2&origem="+encodeURIComponent(ambiente));
+          return;
+        }
+        const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
