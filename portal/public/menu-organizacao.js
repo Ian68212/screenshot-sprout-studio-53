@@ -2,7 +2,7 @@
 (()=>{"use strict";
 const base="/colaborador/api/menu/ordem", menu=document.getElementById("menu");
 if(!menu)return;
-const labels={"gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","inicio":"Início","central-pedidos":"Central de Pedidos","assistencia-tecnica":"Assistência Técnica","monitoramento":"Monitoramento","documentos":"Documentos","pcp":"PCP","tarefas":"Gestão de Tarefas","projetos-patentes":"Projetos e Patentes","marketing":"Marketing","ordem-servico":"Ordem de Serviço","contratos":"Contratos","almoxarifado":"Almoxarifado","qualidade":"Setor Teste de Qualidade","rh":"Meu RH","rh.gerenciar":"Painel do RH","seguranca":"Segurança do Trabalho","comunicados":"Comunicados","treinamentos":"Treinamentos","ferramentas":"Ferramentas","aplicativos":"Aplicativos","contatos":"Contatos","suporte":"Suporte / TI","propostas":"Propostas Comerciais","admin.visao":"Administração","admin.telefonia":"Telefonia UserVoz","admin.permissoes":"Permissões de Acesso","admin.ordem":"Organização do Menu","admin.organograma":"Organograma","admin.pessoas":"Colaboradores","admin.candidaturas":"Recrutamento","admin.site":"Gerenciador do Site","admin.drive":"Gestão de Arquivos","admin.email":"Gerenciar Caixas de E-mail","shortcut.whatsapp":"Central de Atendimento","shortcut.chat":"Chat Interno","shortcut.email":"Minha caixa de e-mails","shortcut.phone":"Ligação telefônica"};
+const labels={"gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","inicio":"Início","central-pedidos":"Central de Pedidos","assistencia-tecnica":"Assistência Técnica","monitoramento":"Monitoramento","documentos":"Documentos","pcp":"PCP","tarefas":"Gestão de Tarefas","projetos-patentes":"Projetos e Patentes","marketing":"Marketing","ordem-servico":"Ordem de Serviço","contratos":"Contratos","almoxarifado":"Almoxarifado","qualidade":"Setor Teste de Qualidade","rh":"Meu RH","rh.gerenciar":"Painel do RH","seguranca":"Segurança do Trabalho","comunicados":"Comunicados","treinamentos":"Treinamentos","ferramentas":"Ferramentas","aplicativos":"Aplicativos","contatos":"Contatos","suporte":"Suporte / TI","propostas":"Propostas Comerciais","admin.visao":"Administração","admin.telefonia":"Telefonia UserVoz","admin.permissoes":"Permissões de Acesso","admin.ordem":"Organização do Menu","admin.organograma":"Organograma","admin.pessoas":"Colaboradores","admin.candidaturas":"Recrutamento","admin.site":"Gerenciador do Site","admin.drive":"Gestão de Arquivos","admin.email":"Gerenciar Caixas de E-mail","shortcut.whatsapp":"Central WhatsApp","shortcut.chat":"Chat Interno","shortcut.email":"Minha caixa de e-mails","shortcut.phone":"Ligação telefônica"};
 Object.assign(labels,{"ambiente-virtual":"Ambiente Virtual","utility.admin":"Administração (atalho)","utility.site":"Gerenciar site"});
 const defaults=[...Object.keys(labels).filter(k=>k.startsWith("shortcut.")),...Object.keys(labels).filter(k=>!k.startsWith("shortcut."))];
 const key=e=>e.id==="adminLink"?"utility.admin":e.id==="siteLink"?"utility.site":e.hasAttribute("data-sidebar-email")?"shortcut.email":e.id==="contractsNav"?"contratos":e.id==="telefoniaAdminNav"?"admin.telefonia":e.id==="menuOrderNav"?"admin.ordem":e.dataset.adminTab?"admin."+e.dataset.adminTab:e.dataset.menuOrderKey||e.dataset.menuPermissao||e.dataset.tab||e.dataset.module||e.dataset.matriz||(e.matches("a[href*='gestao-arquivos']")?"admin.drive":e.matches("a[href*='email-caixas']")?"admin.email":e.matches("a[href*='propostas-comerciais']")?"propostas":e.id?"nav."+e.id.toLowerCase():e.matches("a[href]")?"link."+e.getAttribute("href").split(/[?#]/)[0].toLowerCase().replace(/[^a-z0-9.:-]+/g,"-"):null);
@@ -117,7 +117,7 @@ function renderNotices(){
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(noticeCounts,d.source)){noticeCounts[d.source]=Math.max(0,Number(d.count)||0);renderNotices()}});
 function renderCategories(){
  alignEmailEnvironment();
- const visible=categories.map(()=>false);let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
+ const visible=categories.map(()=>false),selectedCategories=new Set();let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   if(!k)continue;
@@ -145,6 +145,11 @@ function renderCategories(){
   else if(isQuick){
    const index=["shortcut.whatsapp","shortcut.chat","shortcut.email","shortcut.phone"].indexOf(k);
    e.style.setProperty("order",String(110+Math.max(0,index)),"important");e.dataset.rpColor=k.split(".")[1];e.classList.remove("rp-category-closed");
+   if(k==="shortcut.whatsapp"){
+    const label=[...e.children].find(n=>n.tagName==="SPAN"&&!n.matches(".rp-dock-icon,.rp-dock-count,.ca-attention-count"));
+    if(label&&label.textContent!=="Central WhatsApp"){label.textContent="Central WhatsApp";if(label.firstChild)originalText.set(label.firstChild,"Central WhatsApp")}
+    e.setAttribute("aria-label","Central WhatsApp");
+   }
    const dockIcon=e.querySelector(".rp-dock-icon");
    if(dockIcon&&(k==="shortcut.chat"||k==="shortcut.phone")&&!dockIcon.classList.contains("rp-icon-refined")){
     dockIcon.classList.add("rp-icon-refined");
@@ -154,6 +159,7 @@ function renderCategories(){
   }else{
    const i=current.indexOf(k);e.style.setProperty("order",String(1001+g*1000+(i<0?999:i)),"important");
    const active=e.classList.contains("active")||e.getAttribute("aria-current")==="page";
+   if(active&&allowed)selectedCategories.add(g);
    if(active&&!activeBefore.has(e)&&allowed){expanded.add(g);activeBefore.add(e)}
    if(!active)activeBefore.delete(e);
    if(allowed)visible[g]=true;
@@ -161,7 +167,7 @@ function renderCategories(){
    e.classList.toggle("rp-category-closed",!expanded.has(g));
   }
  }
- headers.forEach((h,i)=>{if(h.hidden===visible[i])h.hidden=!visible[i];h.setAttribute("aria-expanded",String(expanded.has(i)));h.classList.toggle("rp-category-expanded",expanded.has(i))});
+ headers.forEach((h,i)=>{if(h.hidden===visible[i])h.hidden=!visible[i];h.setAttribute("aria-expanded",String(expanded.has(i)));h.classList.toggle("rp-category-expanded",expanded.has(i));h.classList.toggle("rp-category-selected",selectedCategories.has(i))});
  if(quickTitle.hidden===hasQuick)quickTitle.hidden=!hasQuick;
  const quickSpan=12/Math.max(1,Math.min(3,quickCount));
  if(menu.style.getPropertyValue("--rp-quick-span")!==String(quickSpan))menu.style.setProperty("--rp-quick-span",String(quickSpan));
@@ -219,7 +225,64 @@ categoryStyle.textContent+=
 // O atalho superior encaminha ao elemento original, mantido no DOM para navegação, permissões e notificações.
 categoryStyle.textContent += "#menu.rp-category-menu [data-sidebar-email],#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a)[data-sidebar-email]{display:none!important}"+
  "#menu.rp-category-menu .rp-menu-communication{grid-column:span var(--rp-quick-span,4)}";
+// Mesma largura e tipografia em todos os módulos; não modifica a marca animada.
+categoryStyle.textContent += `
+.shell > .side:has(> #menu.rp-category-menu){box-sizing:border-box;width:320px!important;min-width:320px!important;max-width:320px!important;flex:0 0 320px!important}
+.shell > .side:has(> #menu.rp-category-menu) > #sidebarProfile{margin:5px 9px 9px!important}
+#menu.rp-unified-order.rp-category-menu{padding:4px 7px 12px!important;gap:5px 5px;overflow-x:hidden;scrollbar-gutter:stable;box-sizing:border-box}
+#menu.rp-category-menu,#menu.rp-category-menu :is(button,a,[role=button]),#sidebarProfile .rp-trigger{font-family:"Segoe UI",Arial,Helvetica,sans-serif;letter-spacing:normal;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy){min-height:60px;overflow:visible;white-space:nowrap;overflow-wrap:normal;font-size:11px!important;line-height:1.25!important;font-weight:600!important;padding:8px 4px!important}
+#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy)>span:not(.rp-quick-count){white-space:nowrap;overflow-wrap:normal;word-break:normal}
+#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication{min-height:76px!important;font-size:11px!important;line-height:1.25!important;padding:10px 4px!important;overflow:visible}
+#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock .rp-menu-communication>span:not(.rp-dock-icon):not(.rp-dock-count):not(.ca-attention-count){max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal;line-height:1.25;text-wrap:balance}
+#menu.rp-category-menu .rp-category-head{min-height:38px;padding:8px 9px;gap:8px;font-size:12.5px;font-weight:650;line-height:1.25;white-space:normal;overflow-wrap:normal;word-break:normal;color:#f3f8fd}
+#menu.rp-category-menu .rp-category-head>span:not(.rp-category-chevron){min-width:0;flex:1;overflow-wrap:normal;word-break:normal}
+#menu.rp-category-menu .rp-category-head .rp-category-chevron{flex:none}
+#menu.rp-category-menu .rp-category-head.rp-category-expanded{background:linear-gradient(100deg,#61401f,#293849);border-color:#c68645;border-left-color:#ffb35e;color:#fff;box-shadow:inset 2px 0 #ffae50}
+#menu.rp-category-menu .rp-category-head.rp-category-selected{background:linear-gradient(100deg,#784817,#3b3029);border-color:#ffb15b;border-left-color:#ffc17a;color:#fff;box-shadow:inset 2px 0 #ffc17a}
+#menu.rp-category-menu .rp-category-head:is(.rp-category-expanded,.rp-category-selected)>.rp-category-icon{color:#ffc17a}
+.side #menu.rp-category-menu :is(button,a).rp-category-item{min-height:34px;font-size:12px!important;font-weight:500!important;line-height:1.3!important;padding:7px 9px!important;white-space:normal;overflow-wrap:normal;word-break:normal;color:#edf5fc}
+.side #menu.rp-category-menu :is(button,a).rp-category-item:is(.active,[aria-current=page]),.side #menu.rp-category-menu .rp-menu-top.active{background:linear-gradient(100deg,#784717,#422e20)!important;border-color:#ffb15b!important;color:#fff!important;box-shadow:inset 3px 0 #ffc17a!important}
+#menu.rp-category-menu .rp-category-item>svg{flex:none}
+#sidebarProfile #rp-global-profile .rp-trigger{box-sizing:border-box;grid-template-columns:34px minmax(0,1fr) auto 9px!important;grid-template-rows:auto auto;column-gap:6px!important;row-gap:2px!important;min-height:50px!important;padding:6px 7px!important;border:1px solid #456783;border-radius:9px;text-align:left;background:linear-gradient(110deg,#15364f,#0b2538)}
+#sidebarProfile #rp-global-profile.rp-has-alert .rp-trigger{border-color:#ffac58}
+#sidebarProfile #rp-global-profile .rp-avatar{width:34px;height:34px}
+#sidebarProfile #rp-global-profile .rp-sst-identity{display:contents!important}
+#sidebarProfile #rp-global-profile .rp-sst-identity strong{display:block;grid-area:1 / 2;min-width:0;align-self:end;font-size:var(--rp-name-size,12.5px)!important;line-height:1.3;font-weight:650;white-space:nowrap;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal;letter-spacing:normal}
+#sidebarProfile #rp-global-profile .rp-sst-identity small{display:block;grid-area:2 / 2;min-width:0;align-self:start;font-size:var(--rp-role-size,11px)!important;white-space:nowrap;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal;line-height:1.25;color:#d6e6f3}
+#sidebarProfile #rp-global-profile .rp-email-bell{padding:0!important;order:0!important;border:0!important}
+#sidebarProfile #rp-global-profile .rp-rh-badge:not([hidden]){position:absolute;bottom:2px;left:31px;z-index:1;max-width:24px}
+@media(max-width:780px){.shell > .side:has(> #menu.rp-category-menu){width:min(320px,96vw)!important;min-width:0!important;max-width:96vw!important;flex:none!important}#menu.rp-category-menu .rp-category-head{min-height:42px}}
+@media(max-width:325px){#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy){font-size:10px!important}#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication{font-size:10px!important}}
+`;
 document.head.append(categoryStyle);
+// Mede a largura real da coluna de identidade, inclusive após atualização do perfil.
+const profileBox=document.getElementById("sidebarProfile");
+if(profileBox){
+ let fitQueued=false;
+ const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+ function fitIdentity(){
+  fitQueued=false;
+  if(!ctx)return;
+  for(const [selector,variable,base] of [["strong","--rp-name-size",12.5],["small","--rp-role-size",11]]){
+   const el=profileBox.querySelector(".rp-sst-identity "+selector);
+   if(!el||!el.clientWidth)continue;
+   const css=getComputedStyle(el);
+   ctx.font=css.fontWeight+" "+base+"px "+css.fontFamily;
+   const width=ctx.measureText(el.textContent.trim()).width;
+   if(!width)continue;
+   const size=Math.min(base,Math.floor((el.clientWidth-2)/width*base*10)/10);
+   const value=Math.max(1,size)+"px";
+   if(el.style.getPropertyValue(variable)!==value)el.style.setProperty(variable,value);
+  }
+ }
+ function scheduleFit(){if(!fitQueued){fitQueued=true;requestAnimationFrame(fitIdentity)}}
+ new MutationObserver(scheduleFit).observe(profileBox,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["hidden","class"]});
+ if(typeof ResizeObserver!=="undefined")new ResizeObserver(scheduleFit).observe(profileBox);
+ window.addEventListener("resize",scheduleFit);
+ document.fonts?.ready.then(scheduleFit);
+ scheduleFit();
+}
 let renderPending=false;
 function scheduleCategories(){if(renderPending)return;renderPending=true;requestAnimationFrame(()=>{renderPending=false;renderCategories()})}
 const categoryObserver=new MutationObserver(scheduleCategories);
@@ -234,7 +297,7 @@ function apply(){
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   if(k&&e.closest("#sidebarAttendance"))e.dataset.rpShortcutKey=k;
-  if(k){const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(n.parentElement.closest("svg,i,.badge,[class*=count],[class*=badge]")||!/[\p{L}]/u.test(n.nodeValue))continue;if(!originalText.has(n))originalText.set(n,n.nodeValue);const original=originalText.get(n);const next=Object.hasOwn(customNames,k)?original.replace(/[\p{L}].*$/u,()=>customNames[k]):original;if(n.nodeValue!==next)n.nodeValue=next;break;}}
+  if(k){const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(n.parentElement.closest("svg,i,.badge,[class*=count],[class*=badge]")||!/[\p{L}]/u.test(n.nodeValue))continue;if(!originalText.has(n))originalText.set(n,n.nodeValue);const original=originalText.get(n);const next=k==="shortcut.whatsapp"?"Central WhatsApp":Object.hasOwn(customNames,k)?original.replace(/[\p{L}].*$/u,()=>customNames[k]):original;if(n.nodeValue!==next)n.nodeValue=next;break;}}
   const i=current.indexOf(k);
   if(i>=0)e.style.setProperty("order",String(i),"important");e.classList.toggle("rp-order-hidden",k!=="admin.ordem"&&hiddenKeys.has(k));
  }
