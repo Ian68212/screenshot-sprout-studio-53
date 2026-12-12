@@ -88,6 +88,10 @@ async function lista() {
       ]),
     );
   }
+  if(mod==="contas-pagar"){
+    const s=sec(root,"Contas a Pagar · Gestão de Alimentação");
+    try{const ts=await api("/titulos-alimentacao");tabela(s,["Fornecedor","Documento","Vencimento","Saldo","Situação"],ts.map(t=>[t.pessoa,t.numero,t.data,moeda(t.saldo),t.status==="pago"?"Pagamento comprovado":t.status==="aguardando_nf"?"Aguardando nota fiscal":"Aguardando pagamento"]));}catch(e){s.append(el("p","Financeiro de alimentação indisponível: "+e.message));}
+  }
   if (mod === "estoque-local") {
     const p = sec(root, "Saldos por depósito"),
       termo = campo(p, "Produto ou código"),
