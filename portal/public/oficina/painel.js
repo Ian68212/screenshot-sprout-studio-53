@@ -66,7 +66,16 @@ async function lista() {
   if(["contas-pagar","contas-receber","estoque-local","almoxarifado","emissao-notas"].includes(mod)){
     const estoque=["estoque-local","almoxarifado"].includes(mod);
     const atalho=link(estoque?"Estoque industrial e compras":"Financeiro de produção","/colaborador/industrial/index.html#"+(estoque?"Materiais":"Financeiro"));
-    atalho.target="_blank";atalho.rel="noopener";nav.append(atalho);
+    atalho.href="/colaborador/oficial/?abrir=industrial&secao="+encodeURIComponent(estoque?"Materiais":"Financeiro");
+    atalho.onclick=event=>{
+      event.preventDefault();
+      const secao=estoque?"Materiais":"Financeiro";
+      try{if(window.top!==window&&window.top.rpOpenIndustrial?.(secao))return;}catch{}
+      let dest="/colaborador/oficial/";
+      try{const p=window.top.location.pathname.replace(/\/$/,"")+"/";if(["/colaborador/oficial/","/colaborador/homologacao/","/colaborador/painel/oficial/","/colaborador/painel/homologacao/"].includes(p))dest=p;}catch{}
+      window.top.location.href=dest+"?abrir=industrial&secao="+encodeURIComponent(secao);
+    };
+    nav.append(atalho);
   }
   if (g.receber)
     nav.append(
