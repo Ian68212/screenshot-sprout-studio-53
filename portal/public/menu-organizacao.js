@@ -105,7 +105,7 @@ function renderNotices(){
 }
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(noticeCounts,d.source)){noticeCounts[d.source]=Math.max(0,Number(d.count)||0);renderNotices()}});
 function renderCategories(){
- const visible=categories.map(()=>false);let hasQuick=false,hasAgenda=false,hasHome=false;
+ const visible=categories.map(()=>false);let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   if(!k)continue;
@@ -133,7 +133,7 @@ function renderCategories(){
     dockIcon.classList.add("rp-icon-refined");
     dockIcon.innerHTML=k==="shortcut.chat"?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11a8 8 0 0 1-8 8H4l2-5a8 8 0 1 1 15-3Z"/><path d="M8 11h.1m4 0h.1m4 0h.1"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 3 4 4-2 3a14 14 0 0 0 7 7l3-2 4 4-2 2C9 21 3 15 3 5Z"/></svg>';
    }
-   if(allowed)hasQuick=true;
+   if(allowed&&k!=="shortcut.email"){hasQuick=true;quickCount++;}
   }else{
    const i=current.indexOf(k);e.style.setProperty("order",String(1001+g*1000+(i<0?999:i)),"important");
    const active=e.classList.contains("active")||e.getAttribute("aria-current")==="page";
@@ -146,6 +146,8 @@ function renderCategories(){
  }
  headers.forEach((h,i)=>{if(h.hidden===visible[i])h.hidden=!visible[i];h.setAttribute("aria-expanded",String(expanded.has(i)));h.classList.toggle("rp-category-expanded",expanded.has(i))});
  if(quickTitle.hidden===hasQuick)quickTitle.hidden=!hasQuick;
+ const quickSpan=12/Math.max(1,Math.min(3,quickCount));
+ if(menu.style.getPropertyValue("--rp-quick-span")!==String(quickSpan))menu.style.setProperty("--rp-quick-span",String(quickSpan));
  // Keep the live notification panel stable while module observers update the DOM.
  const emailAllowed=eligible(realTargets().email);
  if(email.hidden===emailAllowed)email.hidden=!emailAllowed;
@@ -197,6 +199,9 @@ categoryStyle.textContent+=
  ".side #menu.rp-category-menu :is(button,a).rp-category-item{margin:0 3px 0 8px!important;width:auto!important;min-height:30px;border-color:#21435d;border-radius:6px}"+
  "#menu.rp-category-menu .rp-quick-title{margin-top:5px;margin-bottom:2px;padding:7px 6px 2px}"+
  "@media(max-width:780px){#menu.rp-category-menu .rp-category-head{min-height:42px}#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication{min-height:82px!important}}";
+// O atalho superior encaminha ao elemento original, mantido no DOM para navegação, permissões e notificações.
+categoryStyle.textContent += "#menu.rp-category-menu [data-sidebar-email]{display:none!important}"+
+ "#menu.rp-category-menu .rp-menu-communication{grid-column:span var(--rp-quick-span,4)}";
 document.head.append(categoryStyle);
 let renderPending=false;
 function scheduleCategories(){if(renderPending)return;renderPending=true;requestAnimationFrame(()=>{renderPending=false;renderCategories()})}
