@@ -1,7 +1,7 @@
 name: Validar oficina da Rodrinox
 on:
   push:
-    branches: [main, validar-oficina-local, ordem-servico-layout-oficial]
+    branches: [main, validar-oficina-local, ordem-servico-layout-oficial, fix/reclassificar-contatos]
     paths:
       - 'portal/src/oficina/**'
       - 'portal/public/oficina/**'

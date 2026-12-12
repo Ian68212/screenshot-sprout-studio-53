@@ -112,6 +112,7 @@ async function listar(p = 1) {
 }
 
 const escolhas = {
+  papel: [["Cliente","Cliente"],["Fornecedor","Fornecedor"],["Cliente, Fornecedor","Cliente e fornecedor"]],
   pessoa: [
     ["Pessoa Jurídica", "Pessoa Jurídica"],
     ["Pessoa Física", "Pessoa Física"],
@@ -141,7 +142,11 @@ function entrada(chave, nome, dado, editar) {
   f.name = chave;
   if (escolhas[chave]) {
     for (const [v, s] of escolhas[chave]) f.add(new Option(s, v));
-    if (dado && !escolhas[chave].some(([v]) => v === dado)) f.add(new Option(dado, dado));
+    if (chave==="papel") {
+      const roles=String(dado||"").split(/[,;/|]+/).map(p=>p.trim().toLowerCase());
+      dado=roles.includes("cliente")&&roles.includes("fornecedor")?"Cliente, Fornecedor":roles.includes("fornecedor")?"Fornecedor":roles.includes("cliente")?"Cliente":"";
+      if(!dado)f.add(new Option("Sem classificação",""));
+    } else if (dado && !escolhas[chave].some(([v]) => v === dado)) f.add(new Option(dado, dado));
   } else {
     f.maxLength = limite(chave);
     if (f.tagName === "TEXTAREA") {
@@ -157,7 +162,7 @@ function entrada(chave, nome, dado, editar) {
     };
   }
   f.required = chave === "nome";
-  f.disabled = !editar || controlados.includes(chave);
+  f.disabled = !editar || (controlados.includes(chave)&&chave!=="papel");
   l.append(rotulo, f);
   return l;
 }
@@ -334,6 +339,8 @@ async function gravar(excluir) {
     )
   )
     return;
+  const papel=$("formulario").elements.papel;
+  if(!excluir&&selecionado?.id&&papel&&!papel.disabled&&papel.value!==salvo.papel&&papel.value==="Fornecedor"&&!confirm("Reclassificar "+selecionado.nome+" como fornecedor? Ele deixará a lista de clientes e aparecerá no Cadastro de Fornecedores. Os dados e o histórico serão preservados."))return;
   ocupado = true;
   $("salvar").disabled = $("excluir").disabled = $("fechar").disabled = true;
   const form = $("formulario");
@@ -343,7 +350,9 @@ async function gravar(excluir) {
       b = { versao: selecionado?.versao, operacao };
     for (const [c] of camposCliente) {
       const f = form.elements[c];
-      if (f && !f.disabled && (!id || f.value !== salvo[c])) b[c] = f.value;
+      if (f && !f.disabled && (!id || f.value !== salvo[c])) {
+        if(c==="papel"){if(id&&f.value)b.classificacao=f.value;}else b[c]=f.value;
+      }
     }
     if (removerFoto) b.removerFoto = true;
     let payload = b;
@@ -361,7 +370,7 @@ async function gravar(excluir) {
     }
     await listar(id && selecionado.papel ? pagina : 1);
     $("status").textContent = [
-      excluir ? "Cliente excluído." : "Cadastro salvo.",
+      excluir ? "Cliente excluído." : b.classificacao==="Fornecedor"?"Contato reclassificado como fornecedor. Consulte Cadastro de Fornecedores.":"Cadastro salvo.",
       $("status").textContent,
     ]
       .filter(Boolean)

@@ -956,7 +956,12 @@ test(
         assert.equal(vinculo.dados.cliente, pessoa.nome);
         assert.equal(vinculo.dados.cnpj, "52998224725");
         assert.equal(vinculo.dados.conferido, true);
-        await gravar(nova.id, { versao: 2 }, true);
+        await assert.rejects(gravar(nova.id,{versao:2,classificacao:"Outro"}),/classificação válida/);
+        await gravar(nova.id,{versao:2,classificacao:"Cliente, Fornecedor"});
+        const duplo=await obterCliente(q,nova.id);assert.equal(duplo.papel,"Cliente, Fornecedor");
+        await gravar(nova.id,{versao:duplo.versao,classificacao:"Fornecedor"});
+        const raw=(await q("SELECT dados FROM rp_erp_registro WHERE id=?",[nova.id]))[0];
+        const vals=JSON.parse(raw.dados);assert.ok(vals.includes("Fornecedor"));assert.ok(!vals.includes("Cliente, Fornecedor"));assert.ok(vals.includes("Ativo"));
         assert.equal((await listarClientes(q, { busca: pessoa.nome })).registros.length, 0);
         assert.equal((await obter(q, alvo.id)).dados.cliente, pessoa.nome);
         await assert.rejects(obterCliente(q, nova.id, true), /indisponível/);
