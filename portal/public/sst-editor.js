@@ -121,7 +121,7 @@
     function incluir(d){
       let m;try{m=JSON.parse(d.corpo);}catch{return;}
       if(m?.tipo!=="sst-modelo-v1")return;
-      modelos.set(String(d.id),{...d,m});el("modelo").add(new Option(d.titulo+" · #"+d.id,d.id));
+      modelos.set(String(d.id),{...d,m});el("modelo").add(new Option(d.titulo,d.id));
     }
     let podeExcluir=false;
     let foco,id,busy=false,identificacao=null;
@@ -152,7 +152,7 @@
       if(busy)return;busy=true;dialog.querySelector("section").inert=true;controles();
       try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;dialog.querySelector("section").inert=false;controles();}
     }
-    el("identificacao").onclick=()=>window.configurarIdentificacaoSst(request,{campos:identificacao,apply:v=>{identificacao=v;el("identificacao").textContent=v===null?"Identificação: padrão global":"Identificação personalizada";mudou();status.textContent="Identificação alterada. Salve uma nova versão.";}});
+    el("identificacao").onclick=()=>window.configurarIdentificacaoSst(request,{campos:identificacao,apply:v=>{identificacao=v;el("identificacao").textContent=v===null?"Identificação: padrão global":"Identificação personalizada";mudou();status.textContent="Identificação alterada. Salve o modelo.";}});
     el("global").onclick=()=>window.configurarIdentificacaoSst(request);
     request("/identificacao").then(v=>{el("global").hidden=!v.podeConfigurar;}).catch(()=>{});
     el("excluir-modelo").onclick=()=>agir(async()=>{
@@ -186,8 +186,10 @@
     el("save").onclick=()=>agir(async()=>{
       const {titulo,corpo,blocos}=conteudo();
       if(blocos.some(b=>b.texto.includes("[preencher antes de enviar]")))throw Error("Informe o local e a data do treinamento.");
-      const r=await request("/",{titulo,categoria:"Documentos para colaboradores",corpo});
-      incluir({id:r.id,titulo,corpo});el("modelo").value=String(r.id);id=r.id;status.textContent="Modelo salvo. Escolha quem deve assinar.";
+      const chave=el("modelo").value,existente=modelos.get(chave);
+      const r=existente?await request("/modelos/"+encodeURIComponent(chave)+"/atualizar",{titulo,corpo,anterior:existente.corpo}):await request("/",{titulo,categoria:"Documentos para colaboradores",corpo});
+      if(existente){modelos.delete(chave);Array.from(el("modelo").options).find(o=>o.value===chave)?.remove();}
+      incluir({id:r.id,titulo,corpo:r.corpo||corpo});el("modelo").value=String(r.id);id=r.id;status.textContent=existente?"Modelo atualizado. Escolha quem deve assinar.":"Modelo salvo. Escolha quem deve assinar.";
     });
     el("sign").onclick=()=>{const d=modelos.get(String(id));assinar({...d,corpo:d.m.blocos.map(b=>b.texto).join("\n\n")},()=>{status.textContent="Assinatura do instrutor registrada.";});};
     el("send").onclick=()=>agir(async()=>{
