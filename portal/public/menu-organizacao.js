@@ -116,7 +116,14 @@ function renderCategories(){
   e.classList.toggle("rp-category-item",!isTop&&!isQuick);
   e.classList.toggle("rp-menu-top",isTop);
   e.classList.toggle("rp-menu-communication",isQuick);
-  if(isTop){e.style.setProperty("order",k==="inicio"?"1":"4","important");e.classList.remove("rp-category-closed");}
+  if(isTop){
+   e.style.setProperty("order",k==="inicio"?"1":"4","important");e.classList.remove("rp-category-closed");
+   if(k==="inicio"&&!e.querySelector(".rp-category-icon")){
+    const node=[...e.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&/[\p{L}]/u.test(n.nodeValue));
+    if(node){node.nodeValue=node.nodeValue.replace(/^[^\p{L}\p{N}]+/u,"");originalText.delete(node)}
+    e.insertAdjacentHTML("afterbegin",vector("home"));
+   }
+  }
   else if(isQuick){
    const index=["shortcut.whatsapp","shortcut.chat","shortcut.email","shortcut.phone"].indexOf(k);
    e.style.setProperty("order",String(110+Math.max(0,index)),"important");e.dataset.rpColor=k.split(".")[1];e.classList.remove("rp-category-closed");
@@ -135,6 +142,8 @@ function renderCategories(){
  quickTitle.hidden=!hasQuick;
  // Keep the live notification panel stable while module observers update the DOM.
  email.hidden=!eligible(realTargets().email);
+ const bell=document.getElementById("rp-mobile-bell");
+ if(bell&&!Object.values(noticeCounts).some(Boolean)){const n=Number(bell.querySelector(".rp-bell-count")?.textContent);if(Number.isFinite(n)&&n>0)setCount(notif,n)}
 }
 menu.classList.add("rp-category-menu");
 const categoryStyle=document.createElement("style");
@@ -149,7 +158,7 @@ categoryStyle.textContent=
 ".side #menu.rp-category-menu :is(button,a).rp-category-item{margin:0!important;width:auto!important;min-width:0;min-height:30px;padding:7px 9px!important;border-radius:6px;color:#d4e4f1;font:400 12px/1.3 'Segoe UI',Arial,sans-serif!important;background-color:#081e30;border:1px solid #173b54}"+
 ".side #menu.rp-category-menu :is(button,a).rp-category-item:is(:hover,.active,[aria-current=page]){background:#214664;color:#fff}"+
 "#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy,.rp-menu-communication){position:relative;min-width:0;grid-column:span 1;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:60px;margin:0!important;padding:6px 2px!important;width:100%!important;text-align:center!important;border:1px solid #2d6c99;border-radius:9px;background:linear-gradient(145deg,#174562,#071b2c);font:600 10px/1.15 'Segoe UI',Arial,sans-serif!important;white-space:normal;overflow-wrap:anywhere;color:#edf5ff;cursor:pointer;box-shadow:inset 0 1px #ffffff14}"+
-"#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy,.rp-menu-communication)[hidden],#menu.rp-category-menu .rp-order-hidden,#menu.rp-category-menu .rp-menu-communication[data-sidebar-email]:not([data-sidebar-email]){display:none!important}"+
+"#menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy,.rp-menu-communication)[hidden],#menu.rp-category-menu .rp-order-hidden,#menu.rp-category-menu [data-matriz]:not([data-liberado]){display:none!important}"+
 "html:not([data-caixa-liberada]) #menu.rp-category-menu [data-sidebar-email],html:not([data-ligacao-liberada]) #menu.rp-category-menu .telefonia-atalho{display:none!important}"+
 ".side:not(:has(#menu [data-tab=chat-interno]:not([hidden]):not(.rp-order-hidden))) #menu.rp-category-menu [data-open=chat],.side:not(:has(#menu [data-tab=atendimento]:not([hidden]):not(.rp-order-hidden))) #menu.rp-category-menu [data-open=whatsapp]{display:none!important}"+
 "#menu.rp-category-menu .rp-menu-top.active{border-color:#ff9b2d;background:linear-gradient(145deg,#62401c,#231c16)}"+
