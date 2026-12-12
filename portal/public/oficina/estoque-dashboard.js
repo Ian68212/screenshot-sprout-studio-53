@@ -133,7 +133,7 @@ async function movementForm(id,type='Entrada'){
  const token=++formSerial;openModal('Movimentação','<p>Consultando saldo oficial…</p>');
  try{const d=await stockData(id);if(token!==formSerial||!$('modal').open)return;const mat=d.material||{};
  const body=sel('Operação','tipo',[['Entrada','Entrada'],['Baixa','Baixa'],['Ajuste','Ajuste de saldo']],type)+stockField('Quantidade (no ajuste: novo saldo físico)','quantidade','','text','required')+stockField('Valor total da entrada ou ajuste positivo (R$)','valor','','text')+stockField('Referência / motivo obrigatório','referencia','','text','required maxlength="140"')+stockField('Lote (opcional)','lote')+(mat.barra?stockField('Comprimento de cada corte (baixa)','corte'):'')+(d.temSeries?sel('Série para baixa unitária','serie',[['0','Selecione a série'],...d.series.map(x=>[x.id,x.serie])],'0'):'');
- openModal('Movimentar · '+d.nome,'<p class="stock-info">Depósito: '+esc(d.deposito)+' · Físico: '+fmt(d.fisico/10000)+' '+esc(d.unidade)+' · As reservas e bloqueios serão preservados. Para entrega de EPI a colaborador, utilize o registro de entrega SST.</p><form data-stock-form="movimento" data-id="'+esc(id)+'" data-version="'+d.versao+'"><div class="formgrid">'+body+'</div><p class="stock-error" role="alert"></p><div class="formactions"><button type="button" data-act="close">Cancelar</button><button class="primary" type="submit">Confirmar lançamento</button></div></form>');
+ openModal('Movimentar · '+d.nome,'<p class="stock-info">Depósito: '+esc(d.deposito)+' · Físico: '+fmt(d.fisico==null?null:d.fisico/10000)+' '+esc(d.unidade)+' · As reservas e bloqueios serão preservados. Para EPIs, a movimentação não altera o custo e a entrega ao colaborador continua no SST.</p><form data-stock-form="movimento" data-id="'+esc(id)+'" data-version="'+d.versao+'"><div class="formgrid">'+body+'</div><p class="stock-error" role="alert"></p><div class="formactions"><button type="button" data-act="close">Cancelar</button><button class="primary" type="submit">Confirmar lançamento</button></div></form>');
  }catch(e){if(token===formSerial)openModal('Movimentação indisponível','<p class="stock-error">'+esc(e.message)+'</p>');}
 }
 async function postStock(body,file){
@@ -157,7 +157,7 @@ document.addEventListener('submit',async e=>{
  file=values.foto?.size?values.foto:null;if(file){if(file.size>5*1024*1024)throw Error('Imagem maior que 5 MB.');body.foto=true;}
  }else Object.assign(body,{acao:'estoqueMovimento',id:Number(form.dataset.id),tipo:values.tipo,quantidade:values.quantidade,valor:values.valor,referencia:values.referencia,lote:values.lote,corte:values.corte,serie:Number(values.serie||0)});
  await postStock(body,file);close();toast(kind==='cadastro'?'Cadastro salvo na base oficial.':'Lançamento registrado na base oficial.');refresh();
- }catch(err){showStockError(err);delete form.dataset.chave;button.disabled=false;}
+ }catch(err){showStockError(err);button.disabled=false;}
 });
 async function historyStock(id){
  if(!canMove()){toast('Sem permissão para consultar movimentos.');return;}
