@@ -17,6 +17,7 @@ import alimentacaoFornecedorRouter from "./alimentacao-fornecedor.js";
 import prontuariosRouter from "./prontuarios.js";
 import { iniciarSincronizacao } from "./assistencia/digisac.js";
 import { importarBasePrivada } from "./oficina/cadastro-inicial.js";
+import {instalarCatalogo,catalogoAplicado} from "./industrial/catalogo-evaporador.js";
 import industrial from "./industrial/router.js";
 import {rotasOficina,rotasPublicas} from "./oficina/rotas.js";
 import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
@@ -1412,11 +1413,13 @@ app.use((req, _res, next) => {
 
 // Health check sem dependência do banco, para validar o roteamento HTTP.
 app.get(`${BASE}/health`, (_req, res) => {
+  if(catalogoAplicado) res.set("X-Portal-Catalog-Version","20261212.1");
   res.status(200).json({ ok: true, service: "portal-colaborador" });
 });
 
 app.use(BASE, r);
 if (process.env.DB_NAME && process.env.DB_USER) {
+  setImmediate(() => instalarCatalogo().catch(e=>console.warn("[industrial] Cadastro inicial pendente",e.code||e.name)));
   setImmediate(() => importarBasePrivada().then(r => {
     if (r) console.info("[oficina] Cadastro de unidades", JSON.stringify(r));
   }).catch(e => console.warn("[oficina] Cadastro inicial pendente", e.code || e.name)));

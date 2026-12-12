@@ -182,6 +182,25 @@ export async function operar(db, s, u, b, anexo) {
       });
       break;
     }
+    case "gas": {
+      ok(m?.origemEvaporador === 3 && m.ficha, "Confira a ficha do cilindro.");
+      const f = m.ficha;
+      const vazao = numero(b.vazao) / 100,
+        minutos = numero(b.minutos) / 100;
+      const uso = Math.round(vazao * minutos * Q);
+      ok(uso > 0 && uso <= 100000 * Q, "Revise a vazão e o tempo.");
+      const gas = f.linhas.filter((l) => s.itens[l.item]?.origemEvaporador === 8);
+      ok(gas.length === 1, "Confira a linha de argônio na ficha.");
+      (m.anteriores ??= []).push(f);
+      m.ficha = {
+        ...f,
+        ...log,
+        rev: f.rev + 1,
+        gas: { vazao, minutos },
+        linhas: f.linhas.map((l) => (l === gas[0] ? { ...l, uso } : l)),
+      };
+      break;
+    }
     case "ficha": {
       ok(m.fabricar, "Marque o produto para fabricação.");
       const f = ficha(s.itens, id, b);

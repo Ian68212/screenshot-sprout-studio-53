@@ -1,8 +1,7 @@
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dlg = $("dialog"),
-  piloto = new URLSearchParams(location.search).get("piloto") === "evaporador",
-  root = "/colaborador/api/oficina/industrial" + (piloto ? "/piloto" : ""),
+  root = "/colaborador/api/oficina/industrial",
   all = Object.values;
 let s,
   g,
@@ -406,7 +405,7 @@ function resumo(r) {
     totais.set(l.item, v);
   }
   return (
-    (piloto
+    (r.ordens.length
       ? "<section><b>Custo previsto de materiais • " +
         cash(r.ordens[0].previsto) +
         "</b><p>Compra estimada pelas embalagens • " +
@@ -460,7 +459,7 @@ function resumo(r) {
       .join("") +
     "<h3>Novas solicitações</h3>" +
     table(
-      "Material|Necessidade|Embalagens|Excedente" + (piloto ? "|Compra estimada" : ""),
+      "Material|Necessidade|Embalagens|Excedente" + "|Compra estimada",
       r.compras.map((c) => [
         item(c.item),
         n(c.necessidade) + " " + esc(s.itens[c.item].unidade),
@@ -472,25 +471,25 @@ function resumo(r) {
           " " +
           esc(s.itens[c.item].unidade),
         n(c.quantidade - c.necessidade),
-        ...(piloto ? [cash((s.itens[c.item].custo * c.quantidade) / 10000)] : []),
+        cash((s.itens[c.item].custo * c.quantidade) / 10000),
       ]),
     )
   );
 }
-function previsao(qtd = 3) {
+function previsao(qtd = 3, produto = "") {
   const pedido = new URLSearchParams(location.search).get("pedido");
   modal(
     "Previsão de fabricação",
     fields([
-      ["item", "Produto", pick((m) => m.ficha), piloto ? 1 : ""],
+      ["item", "Produto", pick((m) => m.ficha), produto],
       ["quantidade", "Unidades", "text", qtd],
       [
         "prazo",
         "Prazo",
         "date",
-        piloto ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : "",
+        produto ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : "",
       ],
-      ["responsavel", "Responsável", "text", piloto ? "PCP • Piloto" : ""],
+      ["responsavel", "Responsável", "text", ""],
       ["pedido", "Pedido • vazio para estoque", "text", pedido, true],
       ["cliente", "Cliente da encomenda", "text", "", true],
     ]),
@@ -563,9 +562,7 @@ function ordens() {
           o.os ? "—" : o.prontas + " de " + o.quantidade,
         ]),
     ) +
-    (!rows.length && !piloto
-      ? hint("Comece por Materiais → Fichas técnicas → Fazer previsão.")
-      : "")
+    (!rows.length ? hint("Comece por Materiais → Fichas técnicas → Fazer previsão.") : "")
   );
 }
 function detalhe(o) {
@@ -777,21 +774,14 @@ function documento(k, id) {
             ["cliente", "Cliente", "text", s.ordens[id].cliente],
             ["valor", "Valor total (R$)"],
           ]),
-      ["numero", "Número do documento", "text", piloto ? "TREINO-" + id : ""],
-      ["forma", "Pagamento", "text", piloto ? "Simulado" : ""],
+      ["numero", "Número do documento", "text", ""],
+      ["forma", "Pagamento", "text", ""],
       ["data", "Emissão", "date", today()],
-      ["vencimentos", "Vencimentos AAAA-MM-DD separados por ;", "text", piloto ? today() : ""],
-      file(
-        piloto ? "Opcional • sem arquivo, será gerado um exemplo" : "Documento confirmado",
-        piloto,
-      ),
+      ["vencimentos", "Vencimentos AAAA-MM-DD separados por ;", "text", ""],
+      file("Documento confirmado"),
     ],
     {},
-    hint(
-      piloto
-        ? "Esta simulação não gera documentos fiscais ou pagamentos reais."
-        : "Informe o documento já emitido. Parcelas iguais com ajuste de centavos na última.",
-    ),
+    hint("Informe o documento já emitido. Parcelas iguais com ajuste de centavos na última."),
   );
 }
 function compras() {
@@ -843,8 +833,7 @@ function compras() {
   if (c.rever) h += "<mark>Revisar destinação da compra</mark>";
   if (!c.quantidade)
     return h + action("definir", "Definir quantidade", id, [["caixas", "Embalagens"]]);
-  if (piloto && edit && !c.ofertas.some(Boolean))
-    h += button("Carregar 3 propostas de exemplo", () => execute("exemplos", { id }), "primary");
+
   if (c.ofertas) {
     const menor = Math.min(...c.ofertas.filter(Boolean).map((p) => p.total));
     h += table(
@@ -934,20 +923,15 @@ function compras() {
       h += action("revisar", "Reabrir para revisão", id, [["motivo", "Motivo da revisão"]]);
     if (c.status === "Aprovada")
       h += action("pedido", "Registrar pedido de compra", id, [
-        ["obs", "Referência de envio ao fornecedor", "text", piloto ? "Simulação interna" : ""],
+        ["obs", "Referência de envio ao fornecedor", "text", ""],
       ]);
   }
   if (c.pedido) h += "<h2>PC-" + c.pedido + "</h2>";
   if (["A receber", "Parcial"].includes(c.status))
     h += action("receber", "Receber materiais", id, [
       ["caixas", "Embalagens aceitas", "text", (c.quantidade - c.recebido) / c.fator],
-      [
-        "conferencia",
-        "Identificador único da entrega",
-        "text",
-        piloto ? "SIM-" + id + "-" + c.recebido : "",
-      ],
-      ["documento", "Documento", "text", piloto ? "TREINO-" + id : ""],
+      ["conferencia", "Identificador único da entrega", "text", ""],
+      ["documento", "Documento", "text", ""],
       ["lote", "Lote", "text", "", true],
       ["obs", "Divergências", "text", "", true],
       file("Evidência", true),
@@ -997,7 +981,7 @@ function produtos() {
               : action("expedir", "Expedir", x.id, [
                   ["retirada", "Retirado por"],
                   ["destino", "Destino", "text", x.cliente],
-                  file(piloto ? "Comprovante simulado opcional" : "Comprovante assinado", piloto),
+                  file("Comprovante assinado"),
                 ]),
         ]),
     )
@@ -1036,24 +1020,18 @@ function financeiro() {
     )
   );
 }
-function cabecalhoPiloto() {
-  const el = $("#treino");
-  if (!piloto) {
-    el.innerHTML = g.prever
-      ? '<a class="abrir" href="./index.html?piloto=evaporador">Testar piloto • Evaporador completo →</a>'
-      : "";
-    return;
-  }
-  const m = s.itens[8],
-    gas = s.gas,
-    uso = s.itens[3].ficha.linhas
-      .filter((l) => l.item === 8)
-      .reduce((a, l) => a + l.uso + l.perda, 0);
-  const pendentes = all(s.compras).filter((c) => !["Recebida", "Cancelada"].includes(c.status));
-  const inicio = !all(s.ordens).length;
-  el.innerHTML =
-    '<div class="aviso"><b>Treinamento individual</b> • Saldos, preços, compras e pagamentos fictícios. Use apenas anexos de teste. <a href="./index.html">Voltar à produção</a></div>';
-  if (page !== "Ordens" || detail) return;
+function cabecalhoCatalogo() {
+  const el = $("#catalogo");
+  el.replaceChildren();
+  if (page !== "Ordens" || detail || !g.prever) return;
+  const buscar = (k) => all(s.itens).find((m) => m.origemEvaporador === k);
+  const produto = buscar(1),
+    cilindro = buscar(3),
+    m = buscar(8);
+  if (!produto?.ficha) return;
+  const gas = cilindro?.ficha?.gas;
+  const linha = cilindro?.ficha?.linhas.find((l) => l.item === m?.id);
+  const uso = linha?.uso || 0;
   const ajustar = () =>
     modal(
       "Argônio por cilindro",
@@ -1065,7 +1043,7 @@ function cabecalhoPiloto() {
           ["minutos", "Tempo com fluxo (min)", "text", gas?.minutos ?? 20],
         ]) +
         '<p id="resultadoGas"></p>',
-      (b) => execute("gas", b),
+      (b) => execute("gas", { ...b, id: cilindro.id }),
       "Atualizar ficha",
     );
   const gasModal = () => {
@@ -1080,40 +1058,32 @@ function cabecalhoPiloto() {
     };
     a.oninput();
   };
-  el.innerHTML +=
-    '<section class="evap"><div><small>EV-001 &nbsp; / &nbsp; FICHA DE TREINAMENTO</small><h2>Evaporador completo</h2><p>1 cuba + 1 cilindro com dois cortes de 1 m. Inclui 25 insumos.</p><div class="row">' +
-    button("Prever 1 unidade", () => previsao(1), "primary") +
-    button("Prever 3 unidades", () => previsao(3)) +
-    button("Reiniciar piloto", () =>
-      modal(
-        "Reiniciar meu piloto",
-        hint(
-          "Remove somente as suas ordens, revisões e anexos de treinamento. O estoque oficial permanece intacto.",
-        ),
-        () => execute("reiniciar", {}),
-        "Reiniciar",
-      ),
-    ) +
-    "</div></div><div><b>Argônio por cilindro</b><p>" +
-    (gas ? gas.vazao + " L/min × " + gas.minutos + " min = " : "") +
-    n(uso) +
-    " L • " +
-    cash((uso * m.custo) / 10000) +
-    "</p>" +
-    button("Ajustar consumo", gasModal) +
-    '</div></section><p class="passo">' +
-    (inicio
-      ? "Confira a previsão e confirme a OP para reservar os materiais e abrir as solicitações."
-      : pendentes.length
-        ? button("Abrir compras (" + pendentes.length + ")", () => go("Compras")) +
-          " Abra cada solicitação, carregue três propostas e envie para aprovação. Aprove, emita o pedido e receba o material."
-        : "Abra as ordens de Cuba e Cilindro. Retire os materiais, conclua as etapas e aprove cada série. Depois repita na montagem final. Confira o resultado em Produtos.") +
-    "</p>";
+  el.innerHTML =
+    '<section class="evap"><div><small>' +
+    esc(produto.codigo) +
+    " • FICHA TÉCNICA</small><h2>" +
+    esc(produto.nome) +
+    '</h2><p>O asterisco identifica os cadastros do piloto. Confira os custos e saldos antes de confirmar uma OP real.</p><div class="row">' +
+    button("Prever 1 unidade", () => previsao(1, produto.id), "primary") +
+    button("Prever 3 unidades", () => previsao(3, produto.id)) +
+    button("Ver fichas", () => go("Fichas")) +
+    "</div></div>" +
+    (linha
+      ? "<div><b>Argônio por cilindro</b><p>" +
+        (gas ? gas.vazao + " L/min × " + gas.minutos + " min = " : "") +
+        n(uso) +
+        " L • " +
+        cash((uso * m.custo) / 10000) +
+        "</p>" +
+        button("Ajustar consumo", gasModal) +
+        "</div>"
+      : "") +
+    "</section>";
 }
 
 function render() {
   actions = [];
-  cabecalhoPiloto();
+  cabecalhoCatalogo();
   const tabs = {
     Ordens: ordens,
     Materiais: estoque,

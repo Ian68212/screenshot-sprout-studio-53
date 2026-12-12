@@ -195,5 +195,24 @@ test(
       (await q("SELECT COUNT(*) n FROM rp_erp_registro WHERE modulo='caixa_bancos'"))[0].n,
       2,
     );
+
+    const { instalarCatalogo } = await import("../src/industrial/catalogo-evaporador.js");
+    const antes = await get();
+    const resultados = await Promise.all([instalarCatalogo(), instalarCatalogo()]);
+    assert.deepEqual(resultados.sort(), [false, true]);
+    const apos = await get();
+    for (const k of ["ordens", "compras", "titulos", "series"]) assert.deepEqual(apos[k], antes[k]);
+    for (const m of Object.values(antes.itens)) assert.deepEqual(apos.itens[m.id], m);
+    const novos = Object.values(apos.itens).filter((m) => m.origemEvaporador);
+    assert.equal(novos.length, 28);
+    assert.ok(novos.every((m) => m.nome.startsWith("* ") && m.fisico === 0));
+    assert.equal(novos.filter((m) => m.ficha).length, 3);
+    const produto = novos.find((m) => m.origemEvaporador === 1);
+    assert.equal(produto.nome, "* Evaporador completo");
+    const resultado = await run("prever", { ...dados, item: produto.id });
+    assert.equal(resultado.ordens.length, 3);
+    assert.equal(resultado.compras.length, 25);
+    assert.equal(resultado.ordens[0].previsto, 189540);
+    assert.ok(resultado.compras.every((c) => apos.itens[c.item].nome.startsWith("* ")));
   },
 );
