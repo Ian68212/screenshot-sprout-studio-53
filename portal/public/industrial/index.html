@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ordem de produção | Rodrinox Pro</title>
+    <link rel="stylesheet" href="./pcp.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../assets/logo-horizontal-oficial-colorida.png" alt="Rodrinox Pro" /><span
+        >PCP &nbsp; / &nbsp; Produção industrial</span
+      ><button id="reload">Atualizar</button>
+    </header>
+    <main>
+      <nav></nav>
+      <p role="alert" id="notice"></p>
+      <div id="app">Consultando o estoque…</div>
+    </main>
+    <dialog>
+      <div class="top">
+        <h2 id="title"></h2>
+        <button id="close" type="button">Fechar</button>
+      </div>
+      <form>
+        <div id="fields"></div>
+        <p id="error" role="alert"></p>
+        <button id="send" class="primary">Confirmar</button>
+      </form>
+    </dialog>
+    <script type="module" src="pcp.js"></script>
+  </body>
+</html>

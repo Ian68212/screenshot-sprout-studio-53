@@ -63,6 +63,11 @@ async function lista() {
   rota(null);
   root.replaceChildren();
   nav.replaceChildren();
+  if(["contas-pagar","contas-receber","estoque-local","almoxarifado","emissao-notas"].includes(mod)){
+    const estoque=["estoque-local","almoxarifado"].includes(mod);
+    const atalho=link(estoque?"Estoque industrial e compras":"Financeiro de produção","/colaborador/industrial/index.html#"+(estoque?"Materiais":"Financeiro"));
+    atalho.target="_blank";atalho.rel="noopener";nav.append(atalho);
+  }
   if (g.receber)
     nav.append(
       btn("Receber equipamento", () => novo({}), true),

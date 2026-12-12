@@ -39,9 +39,19 @@ export async function saldoMaterial(db, id, bloquear = false) {
   };
 }
 export async function reservaMaterial(db, id) {
+  const legado = await reservaOficina(db, id);
+  try {
+    const [op] = await db("SELECT quantidade FROM ind_reserva WHERE estoque=? FOR UPDATE", [id]);
+    return legado + Number(op?.quantidade || 0);
+  } catch (e) {
+    if (e.code === "ER_NO_SUCH_TABLE") return legado;
+    throw e;
+  }
+}
+export async function reservaOficina(db, id, lock=true) {
   try {
     const [reserva] = await db(
-      "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=? FOR UPDATE",
+      "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=?" + (lock ? " FOR UPDATE" : ""),
       [id],
     );
     return Number(reserva.n);
@@ -63,6 +73,17 @@ export async function buscarMaterial(db, termo) {
     [texto(termo, 100)],
   );
   const base = await baseLocal();
+  const reservas=new Map();
+  if(rows.length){
+    const ids=rows.map(r=>r.id), marks=ids.map(()=>"?").join(",");
+    for(const sql of [
+      "SELECT estoque,quantidade n FROM ind_reserva WHERE estoque IN ("+marks+")",
+      "SELECT m.estoque,SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque IN ("+marks+") GROUP BY m.estoque"
+    ]){
+      try{ for(const r of await db(sql,ids))reservas.set(r.estoque,(reservas.get(r.estoque)||0)+Number(r.n)); }
+      catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;}
+    }
+  }
   return rows.map((r) => {
     const d = campos(base.resumo.saldos_estoque.colunas, JSON.parse(r.dados));
     return {
@@ -71,6 +92,7 @@ export async function buscarMaterial(db, termo) {
       nome: d["Nome do Produto"],
       deposito: d["Depósito*"],
       saldo: d["Movimentação de Estoque*"],
+      livre: (()=>{try {const v=localNum(d["Movimentação de Estoque*"],4);return v===null?null:(v-(reservas.get(r.id)||0))/10000;}catch{return null;}})(),
     };
   });
 }
