@@ -4,7 +4,7 @@ import { q } from "./db.js";
 export const MODULE_LEVELS = Object.freeze(["none","colaborador","admin"]);
 export const NEW_MENU_MODULES = ["assistencia-tecnica","ambiente-virtual","marketing","projetos-patentes","ordem-servico","cadastro-clientes","emissao-notas","contas-pagar","contas-receber","estoque-local","gestao-alimentacao","cadastro-fornecedores"];
 export const CONTROLLED_MENU_MODULES = ["inicio","seguranca","propostas","rh","rh.gerenciar","link.email","ligacao-telefonica",...NEW_MENU_MODULES];
-export const MODULE_KEYS = Object.freeze(["inicio",...NEW_MENU_MODULES,...pedidoModuleKeys,"monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","ligacao-telefonica","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
+export const MODULE_KEYS = Object.freeze(["inicio",...NEW_MENU_MODULES,...pedidoModuleKeys,"alimentacao.receber","monitoramento","documentos","pcp","tarefas","gestao-empresarial","contratos","almoxarifado","qualidade","rh","rh.gerenciar","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","admin.visao","ligacao-telefonica","telefonia","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","link.drive","admin.email","propostas","atendimento","chat-interno","link.email","link.cameras","link.bling","atendimento.fila"]);
 let ready;
 export function ensureModuleAccess(){
  if(!ready)ready=q(`CREATE TABLE IF NOT EXISTS usuario_acesso_modulo (
@@ -41,6 +41,7 @@ export function requireModule(modulo,minimum="colaborador"){
  };
 }
 
+const optionalModules = [...NEW_MENU_MODULES,"alimentacao.receber"];
 const editableModules = MODULE_KEYS.filter(key => key !== "admin.permissoes" && !key.startsWith("pedidos."));
 
 export async function todosModulosBloqueados(usuario) {
@@ -48,7 +49,7 @@ export async function todosModulosBloqueados(usuario) {
   await ensureModuleAccess();
   const rows = await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND nivel='none'", [usuario.id]);
   const denied = new Set(rows.map(row => row.modulo));
-  if (!editableModules.filter(key=>!NEW_MENU_MODULES.includes(key)).every(key=>denied.has(key))) return false;
-  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+NEW_MENU_MODULES.map(()=>"?").join(",")+") AND nivel IN ('colaborador','admin')",[usuario.id,...NEW_MENU_MODULES]);
+  if (!editableModules.filter(key=>!optionalModules.includes(key)).every(key=>denied.has(key))) return false;
+  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+optionalModules.map(()=>"?").join(",")+") AND nivel IN ('colaborador','admin')",[usuario.id,...optionalModules]);
   return grants.length===0 && (await moduleLevel(usuario,"admin.permissoes"))==="none";
 }

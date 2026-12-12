@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const api=new URL("api/alimentacao-fornecedor",location.href);
 const storageKey="rp.alimentacao.restaurante.token";
 const fragment=new URLSearchParams(location.hash.slice(1));
+let summarySequence=0,financialSummary=null;
 let token="",busy=false,generation=0,state=null,filter="all",mealFilter="",search="",toastTimer,photoVersion=0;
 try{token=fragment.has("acesso")?fragment.get("acesso"):(sessionStorage.getItem(storageKey)||"");}catch{token=fragment.get("acesso")||"";}
 const states={
@@ -10,7 +11,7 @@ const states={
  seen:{label:"Visualizado",icon:"eye",action:"Iniciar produção",next:"producao",event:"Pedido visualizado"},
  prep:{label:"Em preparo",icon:"chef",action:"Marcar como pronto",next:"pronto",event:"Produção iniciada"},
  ready:{label:"Pronto",icon:"check-circle",action:"Marcar em transporte",next:"transporte",event:"Pedido pronto"},
- trans:{label:"Em transporte",icon:"truck",action:"Ver detalhes",event:"Em transporte"},
+ trans:{label:"Aguardando entrega",icon:"truck",action:"Ver detalhes",event:"Aguardando entrega"},
  del:{label:"Entregue",icon:"truck",action:"Ver detalhes",event:"Pedido entregue"}
 };
 const statusMap={registrado:"reg",visualizado:"seen",producao:"prep",pronto:"ready",transporte:"trans",entregue:"del"};
@@ -25,7 +26,7 @@ const empty=t=>'<p class="empty">'+esc(t)+'</p>';
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),5000);}
 function sync(text,kind=""){ $("syncStatus").textContent=text;document.querySelector(".sync").className="sync "+kind;}
 function preserve(){try{sessionStorage.setItem(storageKey,token);history.replaceState(null,"",location.pathname+location.search);}catch{}}
-function signedOut(message=""){generation++;photoVersion++;state=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList"])$(i).replaceChildren();}
+function signedOut(message=""){generation++;photoVersion++;summarySequence++;financialSummary=null;state=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList"])$(i).replaceChildren();}
 async function request(path="",body,raw=false){
  const current=token,g=generation,form=body instanceof FormData;
  const r=await fetch(api.href+(path?"/"+path:""),{credentials:"omit",cache:"no-store",headers:{Authorization:"Bearer "+current,"X-Portal":"1",...(body===undefined||form?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{method:"POST",body:form?body:JSON.stringify(body)})});
@@ -41,7 +42,7 @@ async function load(){
  $("restaurantName").textContent=d.restaurante.toLocaleUpperCase("pt-BR");$("operationDate").textContent=dateBr(d.dia);document.title="Portal do Restaurante | "+d.restaurante;
  if(!$("start").value)$("start").value=d.dia;if(!$("end").value)$("end").value=d.dia;$("start").max=$("end").max=d.dia;
  $("lastUpdate").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
- render();sync("Dados atualizados.");
+ financialSummary=null;render();loadSummary();sync("Dados atualizados.");
 }
 async function operate(fn=async()=>{},message="Dados atualizados.",close=false){if(busy)return;busy=true;const g=generation;sync("Atualizando...","loading");$("refresh").disabled=true;try{await fn();if(g!==generation)return;if(close)closeModal();await load();if(g===generation)toast(message);}catch(e){if(g===generation){sync("Falha na atualização","error");if(!state)$("loginMessage").textContent=e.message;toast(e.message);}}finally{if(g===generation)busy=false;$("refresh").disabled=false;}}
 function statusHTML(s){const st=states[s];return st?'<span class="status '+s+'">'+icon(st.icon)+esc(st.label)+'</span>':"";}
@@ -52,7 +53,7 @@ function renderMetrics(){
  const metrics=[["Pedidos do dia",total,"cart","#ff8500","#def1ff","#0067bf","all"],["Em produção",prep,"chef","#ff8500","#fff0df","#ff8500","prep"],["Prontos",ready,"check-circle","#119c24","#dff5df","#008b13","ready"],["Entregues",del,"truck","#0077c5","#dcefff","#0069b8","del"]];
  $("metrics").innerHTML=metrics.map(([label,val,ic,ac,tint,col,f])=>'<button class="metric '+(filter===f&&f!=="all"?"filter-active":"")+'" style="--accent:'+ac+';--tint:'+tint+';--iconcolor:'+col+'" data-filter="'+f+'"><span class="metric-icon">'+icon(ic)+'</span><span><span class="metric-label">'+label+'</span><span class="metric-num">'+val+'</span></span></button>').join("");
  const percent=n=>total?Math.round(n/total*100):0,p=percent(del);$("pct").textContent=p+"%";$("donut").style.background="conic-gradient(#0078c5 0% "+p+"%,#d3dce7 "+p+"% 100%)";$("donut").setAttribute("aria-label",p+"% dos pedidos entregues");
- const legends=[["Registrado",reg,"#a5b3c7","pending"],["Em preparo",prep,"#ff8300","prep"],["Pronto",ready,"#139c23","ready"],...(trans?[["Em transporte",trans,"#7763bf","trans"]]:[]),["Entregue",del,"#0067bd","del"]];
+ const legends=[["Registrado",reg,"#a5b3c7","pending"],["Em preparo",prep,"#ff8300","prep"],["Pronto",ready,"#139c23","ready"],...(trans?[["Aguardando entrega",trans,"#7763bf","trans"]]:[]),["Entregue",del,"#0067bd","del"]];
  $("legend").innerHTML=legends.map(([t,n,c,f])=>'<button data-filter="'+f+'"><span class="legend-name"><span class="dot" style="background:'+c+'"></span>'+t+'</span><small>'+n+' ('+percent(n)+'%)</small></button>').join("");
  const outstanding=state.orders.filter(o=>o.status!=="del"),stage=outstanding.length?Math.min(...outstanding.map(o=>({reg:0,seen:0,prep:1,ready:2,trans:2}[o.status]))):total?3:-1;
  const steps=[["Registrado","Pedido recebido","check","pending"],["Em preparo","Em produção","chef","prep"],["Pronto","Aguardando entrega","check","ready"],["Entregue","Finalizado","truck","del"]];
@@ -74,14 +75,53 @@ function renderActivities(){
 }
 function documentButton(label,t,i,action){return '<button class="primary invoice-btn" data-action="'+action+'" data-id="'+id(i)+'" data-tipo="'+t+'">'+icon(action==="upload"?"file":"download")+label+'</button>';}
 function renderClosings(){
- $("closingList").innerHTML=state.closings.map(c=>'<div class="closing"><div class="closing-left"><span class="closing-icon">'+icon("file")+'</span><div><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></div></div><div class="closing-right"><small>Valor total</small><b>'+money(c.total)+'</b></div><div style="padding-left:3.75rem"><span class="pay '+(c.status==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+icon(c.status==="pago"?"check":"clock")+esc(finLabels[c.status]||c.status)+'</span></div>'+(c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"")+(c.status==="pago"?'<div class="closing-actions">'+documentButton("Baixar comprovante","pagamento",c.id,"download")+'</div>':"")+'</div>').join("")||empty("Nenhum fechamento registrado.");
+ $("closingList").innerHTML=state.closings.map(c=>'<div class="closing"><div class="closing-left"><span class="closing-icon">'+icon("file")+'</span><div><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></div></div><div class="closing-right"><small>Valor total</small><b>'+money(c.total)+'</b>'+(financialSummary?.pagamentos?.[c.id]?.valor>0?'<small>Pago: '+money(financialSummary.pagamentos[c.id].valor)+' · '+esc(financialSummary.pagamentos[c.id].data||'Data não registrada')+'</small>':'')+'</div><div style="padding-left:3.75rem"><span class="pay '+(c.status==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+icon(c.status==="pago"?"check":"clock")+esc(finLabels[c.status]||c.status)+'</span></div>'+(c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"")+(c.status==="pago"?'<div class="closing-actions">'+documentButton("Baixar comprovante","pagamento",c.id,"download")+'</div>':"")+'</div>').join("")||empty("Nenhum fechamento registrado.");
 }
 function render(){
+ renderQuickSummary();
  if(!state)return;const p=Boolean(state.podePedidos),f=Boolean(state.podeFinanceiro);
  $("metrics").hidden=!p;document.querySelector(".upper").hidden=!p;$("ordersPanel").hidden=!p;document.querySelector(".activities").hidden=!p;$("allOrders").hidden=!p;document.querySelector(".finance").hidden=!f;$("closingForm").hidden=!f||!state.podeFechar;document.querySelector(".lower").classList.toggle("finance-only",!p);
  if(p){renderMetrics();renderOrders();renderMeals();renderActivities();}else for(const i of ["metrics","legend","steps","mealList","orderRows","activities"])$(i).replaceChildren();
  if(f)renderClosings();else $("closingList").replaceChildren();
 }
+function renderQuickSummary(){
+ if(!state)return;
+ const p=!!state.podePedidos,f=!!state.podeFinanceiro;
+ $("summaryPanel").hidden=!p&&!f;$("batchPanel").hidden=!p;
+ $("summaryToday").hidden=$("summaryPeriod").hidden=!p;$("summaryForm").hidden=!p;
+ $("summaryOpen").hidden=$("summaryPaid").hidden=!f;
+ $("summaryTodayValue").textContent=String(state.orders.length);
+ const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
+ $("batchText").textContent=pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
+ $("closeDaily").disabled=!pending.length;
+}
+async function loadSummary(){
+ if(!state||!state.podePedidos&&!state.podeFinanceiro)return;
+ const g=generation,seq=++summarySequence;
+ const start=$("summaryStart"),end=$("summaryEnd");
+ if(!start.value)start.value=state.dia.slice(0,7)+"-01";
+ if(!end.value)end.value=state.dia;
+ start.max=end.max=state.dia;
+ if(!start.value||!end.value||start.value>end.value||end.value>state.dia){$("summaryError").textContent="Período inválido.";return;}
+ for(const i of ["summaryPeriodValue","summaryOpenValue","summaryPaidValue"])$(i).textContent="—";
+ financialSummary=null;$("summaryError").textContent="Consultando resumo…";
+ try{
+  const d=await request("resumo?"+new URLSearchParams({inicio:start.value,fim:end.value}));
+  if(g!==generation||seq!==summarySequence||!state)return;
+  if(state.podePedidos)$("summaryPeriodValue").textContent=String(d.quantidade??"—");
+  if(state.podeFinanceiro&&d.financeiro){financialSummary=d.financeiro;$("summaryOpenValue").textContent=money(d.financeiro.aberto);$("summaryPaidValue").textContent=money(d.financeiro.pago);renderClosings();}
+  $("summaryError").textContent="";
+ }catch(e){if(g===generation&&seq===summarySequence)$("summaryError").textContent="Resumo indisponível: "+e.message;}
+}
+$("summaryForm").onsubmit=e=>{e.preventDefault();loadSummary();};
+$("closeDaily").onclick=()=>{
+ if(busy||!state?.podePedidos)return;
+ const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
+ if(!pending.length)return;
+ if(pending.length>500)return toast("Limite de 500 pedidos por operação.");
+ modal('<h2>Fechar pedidos do dia</h2><p>Confirmar '+pending.length+' marmita(s) para preparo e entrega? A Rodrinox registrará o recebimento físico. Novos pedidos poderão ser fechados separadamente.</p><div class="modal-buttons"><button data-close>Cancelar</button><button class="primary" id="confirmDaily">Confirmar pedidos</button></div>');
+ $("confirmDaily").onclick=()=>operate(()=>request("pedidos/fechar-dia",{ids:pending.map(o=>o.id)}),"Pedidos fechados. Aguardando entrega.",true);
+};
 function modal(html){$("modalContent").innerHTML=html;if(!$("modal").open)$("modal").showModal();}
 function closeModal(){if($("modal").open)$("modal").close();$("modalContent").replaceChildren();}
 function details(i){const o=state?.orders.find(x=>same(x.id,i));if(!o)return;const h=state.activities.filter(x=>same(x.pedido_id,i)).slice().reverse();modal('<h2>Detalhes do pedido #'+esc(i)+'</h2><div class="modal-row"><span>Colaborador</span><strong>'+esc(o.name)+'</strong></div><div class="modal-row"><span>Refeição</span><strong>'+esc(o.meal)+'</strong></div><div class="modal-row"><span>Data</span><strong>'+dateBr(o.date)+'</strong></div>'+(state.podeFinanceiro&&o.price!=null?'<div class="modal-row"><span>Valor</span><strong>'+money(o.price)+'</strong></div>':'')+'<div class="modal-row"><span>Status</span>'+statusHTML(o.status)+'</div><h3>Histórico de evolução</h3><div class="modal-history">'+(h.map(x=>'<div>'+icon("clock")+' <strong>'+esc(timeBr(x.criado_em))+'</strong> — '+states[statusMap[x.status]].event+'</div>').join("")||empty("Nenhum evento registrado."))+'</div>'+(o.status==="trans"?'<p>A confirmação de entrega é feita pela Rodrinox Pro.</p>':"")+'<div class="modal-buttons"><button data-close>Fechar</button>'+(states[o.status].next?'<button class="primary" data-action="advance" data-id="'+id(i)+'">'+states[o.status].action+'</button>':"")+'</div>');}

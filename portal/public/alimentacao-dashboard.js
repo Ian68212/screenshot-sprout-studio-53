@@ -6,8 +6,8 @@ const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).
 const dateKey=v=>String(v||"").slice(0,10),dateBR=v=>dateKey(v).split("-").reverse().join("/");
 const api=new URL("api/alimentacao/gestao",location.href), external=new URL("api/alimentacao-fornecedor",location.href);
 const ico=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[n]||paths.file)+'</svg>';
-const labels={registrado:"Recebido",visualizado:"Visualizado",producao:"Em produção",pronto:"Pronto",transporte:"Em transporte",entregue:"Entregue",cancelado:"Cancelado",revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pago",estornado:"Estornado"};
-const groups=[["registrado","Recebidos","#0879e2"],["visualizado","Visualizados","#6689bd"],["producao","Em produção","#ff8300"],["pronto","Prontos","#a3a7ac"],["transporte","Em transporte","#7763bf"],["entregue","Entregues","#00a746"],["cancelado","Cancelados","#ed3838"]];
+const labels={registrado:"Recebido",visualizado:"Visualizado",producao:"Em produção",pronto:"Pronto",transporte:"Aguardando entrega",entregue:"Entregue",cancelado:"Cancelado",revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pago",estornado:"Estornado"};
+const groups=[["registrado","Recebidos","#0879e2"],["visualizado","Visualizados","#6689bd"],["producao","Em produção","#ff8300"],["pronto","Prontos","#a3a7ac"],["transporte","Aguardando entrega","#7763bf"],["entregue","Entregues","#00a746"],["cancelado","Cancelados","#ed3838"]];
 const next={registrado:"visualizado",visualizado:"producao",producao:"pronto",pronto:"transporte",transporte:"entregue"};
 const classes={registrado:"receb",visualizado:"analysis",producao:"prod",pronto:"analysis",transporte:"receb",entregue:"done",cancelado:"late",pago:"done",revisao:"analysis",estornado:"late"};
 const perms=["Ver pedidos e atualizar produção","Ver financeiro, notas e comprovantes","Gerar fechamento"];
