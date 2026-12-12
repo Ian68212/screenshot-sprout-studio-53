@@ -221,10 +221,22 @@ for(const [router,privado] of [[gestao,false],[pessoal,true]]){
     res.attachment("Assinatura-excluida-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
   }));
   router.get("/registros/:id/pdf",rota(async(req,res)=>{
-    const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
+    const [r]=await q("SELECT pdf,pdf_hash,ficha,prova FROM sst_epi_registros WHERE id=?"+(privado?visivelPessoal:""),privado?[id(req.params.id),req.usuario.id]:[id(req.params.id)]);
     if(!r?.pdf)recusar(404,"Comprovante indisponível.");
     if(hash(r.pdf)!==r.pdf_hash)recusar(409,"Falha na verificação do comprovante.");
-    res.attachment("Ficha-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(r.pdf);
+    let bytes=r.pdf;
+    if(req.query.original!=="1"){
+      try{
+        const ficha=parse(r.ficha),prova=parse(r.prova);
+        if(ficha&&prova){
+          const [s]=await q("SELECT imagem FROM sst_epi_selfies WHERE registro_id=?",[id(req.params.id)]);
+          if(prova.selfie?.sha256&&(!s?.imagem||hash(s.imagem)!==prova.selfie.sha256))throw new Error("Evidência fotográfica indisponível ou divergente");
+          bytes=await comprovantePDF(ficha,id(req.params.id),prova,req.app.locals.portalPublicDir,s?.imagem,{segundaVia:true});
+        }
+      }catch(err){console.warn("Segunda via EPI: original preservado",err.name);}
+    }
+    res.set("Cache-Control","private, no-store");
+    res.attachment("Ficha-EPI-"+id(req.params.id)+".pdf").type("application/pdf").send(bytes);
   }));
 }
 gestao.post("/registros/excluir",permitir("excluir"),rota(async(req,res)=>{
