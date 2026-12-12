@@ -1,3 +1,4 @@
+import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
@@ -46,4 +47,6 @@ router.post("/pedidos/:id/status",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id)||!["visualizado","producao","pronto","transporte"].includes(req.body?.status))return res.sendStatus(400);
  res.json(await avancarPedido({id:req.params.id,status:req.body.status,ator:"restaurante:"+req.restaurante.id,restauranteId:req.restaurante.id}));
 }));
+router.post("/fechamentos/:id/nf",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:"nf",file:req.file,restaurante:req.restaurante.id,ip:req.ip}))));
+router.get("/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo,restaurante:req.restaurante.id},res)));
 export default router;
