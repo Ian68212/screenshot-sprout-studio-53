@@ -40,3 +40,37 @@ html {
 }
 @media(min-width:781px){.rp-mobile-brand,#rp-mobile-bell,#rp-mobile-notifications{display:none!important}}
 @media(prefers-reduced-motion:reduce){#rp-mobile-bell.has-unread svg{animation:none}}
+
+/* Mobile RH: fixed header, one native vertical scroll surface per view. */
+@media(max-width:780px){
+ .shell:has(#details:not([hidden]) .rh-personal-layout) {
+   height:100vh;height:100dvh;min-height:0!important;overflow:hidden;
+ }
+ .shell > .work:has(#details:not([hidden]) .rh-personal-layout) {
+   display:flex!important;flex-direction:column;height:100vh;height:100dvh;
+   min-height:0!important;overflow:hidden!important;padding-bottom:0!important;
+ }
+ .work:has(#details:not([hidden]) .rh-personal-layout) > .top {
+   position:relative!important;top:auto!important;flex:0 0 66px!important;
+ }
+ .work:has(#details:not([hidden]) .rh-personal-layout) > main {
+   flex:1 1 0%;height:auto!important;min-height:0!important;
+   overflow-x:hidden!important;overflow-y:auto!important;touch-action:pan-y;
+   -webkit-overflow-scrolling:touch;
+ }
+ .work:has(#details:not([hidden]) .rh-personal-layout) :is(#details,#items,.rh-personal-layout) {
+   height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
+ }
+ /* The meal iframe owns its scroll on phones; do not expand it to document height. */
+ .work:has(#details:not([hidden]) .rh-meal-layout) > main {
+   display:flex!important;flex-direction:column;padding:0!important;overflow:hidden!important;touch-action:auto;
+ }
+ .work:has(#details:not([hidden]) .rh-meal-layout) > main > .hero {display:none!important}
+ .work:has(#details:not([hidden]) .rh-meal-layout) :is(#details,#items,.rh-meal-layout) {
+   display:flex!important;flex-direction:column;flex:1 1 0%;min-height:0!important;
+   width:100%!important;padding:0!important;margin:0!important;overflow:hidden!important;
+ }
+ .work:has(#details:not([hidden]) .rh-meal-layout) .rh-meal-frame {
+   flex:1 1 0%;height:100%!important;min-height:0!important;border-radius:0;touch-action:auto;
+ }
+}
