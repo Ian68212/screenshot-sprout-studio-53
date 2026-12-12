@@ -1,0 +1,16 @@
+"use strict";
+const el=id=>document.getElementById(id);
+const api=new URL("api/alimentacao-fornecedor",location.href);
+const labels={registrado:"Registrado",visualizado:"Visualizado",producao:"Em produção",pronto:"Pronto",transporte:"Em transporte",entregue:"Entregue",revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pago"};
+const next={registrado:"visualizado",visualizado:"producao",producao:"pronto",pronto:"transporte"};
+let token="",busy=false;
+const fragment=new URLSearchParams(location.hash.slice(1));
+if(fragment.has("acesso")){token=fragment.get("acesso");history.replaceState(null,"",location.pathname+location.search);}
+function node(tag,value){const n=document.createElement(tag);n.textContent=value;return n;}
+function card(title,...lines){const n=node("article","");n.append(node("h3",title),...lines.map(x=>node("p",x)));return n;}
+function render(id,items,fn){const n=el(id);n.replaceChildren(...items.map(fn));if(!items.length)n.append(node("p","Nenhum registro."));}
+function logout(){token="";el("painel").hidden=true;el("acesso").hidden=false;el("entrar").reset();el("restaurante").textContent="Rodrinox Pro · Fornecedores de alimentação";for(const id of ["indicadores","totais","pedidos","fechamentos"])el(id).replaceChildren();}
+async function request(path="",body){const r=await fetch(api.href+(path?"/"+path:""),{credentials:"omit",headers:{Authorization:"Bearer "+token,"X-Portal":"1",...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{method:"POST",body:JSON.stringify(body)})});if(r.status===401||r.status===403){logout();throw Error("Credencial inválida, expirada ou acesso não permitido.");}if(!r.ok)throw Error("Não foi possível concluir a operação.");return r.json();}
+async function operate(fn){if(busy)return;busy=true;try{await fn();await load();el("mensagem").textContent="Dados atualizados."}catch(e){el("mensagem").textContent=e.message}finally{busy=false}}
+async function load(){const d=await request();el("acesso").hidden=true;el("painel").hidden=false;el("restaurante").textContent=d.restaurante+" · "+d.dia;const counts=new Map();for(const p of d.pedidos)counts.set(p.refeicao,(counts.get(p.refeicao)||0)+1);render("indicadores",[["Pedidos",d.pedidos.length],["Em produção",d.pedidos.filter(p=>p.status==="producao").length],["Entregues",d.pedidos.filter(p=>p.status==="entregue").length]],x=>card(x[0],String(x[1])));render("totais",[...counts],x=>card(x[0],String(x[1])+" unidades"));render("pedidos",d.pedidos,p=>{const c=card(p.colaborador,p.refeicao,labels[p.status]||p.status);if(next[p.status]){const b=node("button","Marcar: "+labels[next[p.status]]);b.onclick=()=>operate(()=>request("pedidos/"+p.id+"/status",{status:next[p.status]}));c.append(b);}return c;});render("fechamentos",d.fechamentos,f=>card("Fechamento #"+f.id,String(f.inicio)+" a "+String(f.fim),Number(f.total).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}),labels[f.status]||f.status));}
+el("entrar").onsubmit=e=>{e.preventDefault();token=String(new FormData(e.target).get("token"));e.target.reset();operate(async()=>{});};el("atualizar").onclick=()=>operate(async()=>{});el("sair").onclick=()=>{logout();el("mensagem").textContent="Sessão encerrada neste navegador.";};if(token)operate(async()=>{});
