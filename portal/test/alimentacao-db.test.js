@@ -8,7 +8,7 @@ import { once } from "node:events";
 import alimentacaoRouter from "../src/alimentacao.js";
 import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
-import {confirmarPedido,avancarPedido,criarFechamento,responderMimo} from "../src/alimentacao-service.js";
+import {confirmarPedido,avancarPedido,criarFechamento,responderMimo, excluirPedido} from "../src/alimentacao-service.js";
 import {aprovar,anexar} from "../src/alimentacao-financeiro.js";
 import {titulosAlimentacao} from "../src/alimentacao-erp.js";
 import {ensureHistory,saveBackup} from "../src/erp-historico-db.js";
@@ -148,6 +148,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await assert.rejects(criarFechamento(input),e=>e.status===403);
  await q("INSERT INTO alimentacao_permissoes_fornecedor(restaurante_id,fechar) VALUES(?,1)",[f]);
  const fechamento=await criarFechamento(input);assert.equal(fechamento.total,"22.50");
+ await assert.rejects(excluirPedido({id:p.id,usuarioId:1,motivo:"Teste de bloqueio",ip:"127.0.0.1"}),e=>e.status===409);
  await assert.rejects(criarFechamento(input),e=>e.status===409);
  const a=await aprovar(fechamento.id,1,"127.0.0.1",dia);assert.ok(a.registroId);
  await assert.rejects(aprovar(fechamento.id,1,"127.0.0.1",dia),e=>e.status===409);
