@@ -8,7 +8,7 @@ import { exigir } from "./auth.js";
 import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
 import { q, auditar, transaction } from "./db.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
-import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, excluirPedido, criarFechamento } from "./alimentacao-service.js";
+import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, excluirPedido, criarFechamento, pedidosParaReceber, receberPedidos } from "./alimentacao-service.js";
 
 const router=express.Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(e=>{
@@ -57,6 +57,9 @@ router.get("/minha/foto/:id",wrap(async(req,res)=>{
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  enviarFoto(res,await q("SELECT f.imagem FROM alimentacao_refeicao_fotos f JOIN alimentacao_refeicoes r ON r.id=f.refeicao_id JOIN alimentacao_restaurantes t ON t.id=r.restaurante_id WHERE f.refeicao_id=? AND r.ativo=1 AND t.ativo=1 AND EXISTS(SELECT 1 FROM alimentacao_cardapios c WHERE c.refeicao_id=r.id AND c.dia=? AND c.publicado=1)",[id(req.params.id),dia]));
 }));
+router.use("/recebimentos",requireModule("alimentacao.receber"));
+router.get("/recebimentos",wrap(async(req,res)=>{const rows=await pedidosParaReceber();res.json({pedidos:rows.slice(0,500),mais:rows.length>500});}));
+router.post("/recebimentos",wrap(async(req,res)=>res.json(await receberPedidos({restauranteId:id(req.body?.restauranteId),ids:req.body?.ids,entregador:str(req.body?.entregador,180),usuarioId:req.usuario.id,ip:req.ip}))));
 router.use("/gestao",requireModule("gestao-alimentacao","admin"));
 router.get("/gestao",wrap(async(req,res)=>{
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
