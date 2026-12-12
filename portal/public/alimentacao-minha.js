@@ -3,7 +3,7 @@ const el=id=>document.getElementById(id);
 const api=new URL("api/alimentacao/",location.href);
 const labels={registrado:"Pedido confirmado",visualizado:"Visualizado pelo restaurante",producao:"Em produção",pronto:"Pronto",transporte:"Em transporte",entregue:"Entregue",cancelado:"Cancelado"};
 async function request(path,body){
- const res=await fetch(new URL(path,api),{credentials:"same-origin",...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
+ const res=await fetch(new URL(path,api),{credentials:"same-origin",...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)})});
  if(!res.ok){let error;try{error=await res.json()}catch{}throw Error(error?.erro||"Não foi possível acessar. Entre no portal e tente novamente.");}
  return res.json();
 }
