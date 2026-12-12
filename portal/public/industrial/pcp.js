@@ -250,15 +250,75 @@ function alternarCategoria(c,sub){
 function categoriaFiltro(v,sub="0"){
   filtroCategoria=String(v);filtroSubcategoria=String(sub);render();
 }
+function materiaisUnificados(){
+  const eps=Array.isArray(s.epis)?s.epis:[];
+  const vinculados=new Set(eps.filter(e=>e.estoque).map(e=>String(e.estoque)));
+  return [...all(s.itens).filter(m=>!vinculados.has(String(m.id))),...eps];
+}
+function consultarEpi(m){
+  const status=m.ativo?m.situacao:"Inativo • "+m.situacao;
+  modal("EPI • "+m.nome,
+    table("Informação|Registro",[
+      ["Certificado de aprovação (CA)",esc(m.ca||"Não informado")],
+      ["Origem do cadastro","Segurança do Trabalho (SST)"],
+      ["Código no estoque",esc(m.codigo||"Não vinculado")],
+      ["Depósito",esc(m.deposito||"Não vinculado")],
+      ["Unidade",esc(m.unidade)],
+      ["Saldo físico",m.fisico==null?"Não informado":n(m.fisico)+" "+esc(m.unidade)],
+      ["Saldo livre",m.livre==null?"Não informado":n(m.livre)+" "+esc(m.unidade)],
+      ["Situação",esc(status)]
+    ])+hint("O cadastro de EPI e a entrega são gerenciados pelo SST. Entradas e vínculos utilizam o estoque central; nenhuma quantidade é copiada para o PCP."));
+}
+function vincularEpi(m){
+  if(!g.material||m.estoque||!m.ativo)return;
+  modal("Vincular estoque • "+m.nome,
+    hint("Selecione somente o saldo já existente que corresponde ao mesmo EPI e CA. O vínculo não registra entrada nem altera a quantidade física.")+
+    fields([["busca","Código ou descrição do material","text",m.nome]])+'<div id="results"></div>',
+    async b=>{
+      const rows=await api("/buscar?busca="+encodeURIComponent(b.busca));
+      const usados=new Set((s.epis||[]).filter(x=>x.estoque).map(x=>String(x.estoque)));
+      const disponiveis=rows.filter(x=>!usados.has(String(x.id))&&!s.itens[x.id]?.fabricar&&!s.itens[x.id]?.barra&&!s.itens[x.id]?.fontes);
+      $("#results").innerHTML=table("Material|Depósito|Saldo atual|Ação",disponiveis.map(x=>[
+        esc(x.nome)+hint(x.codigo),esc(x.deposito),esc(x.saldo),
+        button("Selecionar",()=>confirmarVinculoEpi(m,x))
+      ]))+hint("Se não encontrar o saldo correto, confira o Catálogo de EPIs em SST/Estoque. Não crie um segundo cadastro para um item já existente.");
+    },"Pesquisar");
+}
+function confirmarVinculoEpi(m,x){
+  modal("Confirmar vínculo de EPI",
+    table("Origem SST|Saldo existente",[[esc(m.nome)+" • CA "+esc(m.ca),esc(x.nome)+" • "+esc(x.codigo)+hint(x.deposito)]])+
+    hint("Confirme que ambos são o mesmo equipamento e que a unidade de controle é compatível. Nenhuma quantidade será acrescentada."),
+    async ()=>{
+      const r=await fetch("/colaborador/api/estoque-local/epis/catalogo/"+encodeURIComponent(m.epiId)+"/entrada",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chave:crypto.randomUUID(),quantidade:0,estoque:Number(x.id),observacao:"Vínculo de saldo existente pelo painel industrial"})
+      });
+      const j=await r.json().catch(()=>null);
+      if(!r.ok||!j)throw Error(j?.erro||"Não foi possível vincular o EPI. Confira as permissões e o estoque.");
+      dlg.close();await load();
+    },"Vincular sem movimentar");
+}
+function linhaEpi(m){
+  const saldo=v=>v==null?"—":n(v)+" "+esc(m.unidade);
+  return [
+    esc(m.nome)+hint("CA "+(m.ca||"não informado")+" • Catálogo SST")+(m.codigo?hint(m.codigo+" • "+m.deposito):hint("Sem saldo vinculado")),
+    '<span class="cat-label">'+esc(catNome(m))+'</span>'+(subDo(m)?hint(subDo(m).nome):""),
+    saldo(m.fisico)+(m.custo==null?"":hint(cash(m.custo))),
+    tag(saldo(m.livre))+(m.bloqueio==null?"":hint("Bloqueado "+n(m.bloqueio))),
+    esc(m.unidade),
+    '<span class="epi-situacao">'+esc((m.ativo?"":"Inativo • ")+m.situacao)+'</span>',
+    button("Consultar",()=>consultarEpi(m))+(g.material&&m.ativo&&!m.estoque?button("Vincular saldo",()=>vincularEpi(m)):"")
+  ];
+}
+
 function materiaisFiltrados(){
-  return all(s.itens).filter(m=>(filtroCategoria==="todos"||String(m.categoria||0)===filtroCategoria)&&(filtroSubcategoria==="0"||String(m.subcategoria||0)===filtroSubcategoria));
+  return materiaisUnificados().filter(m=>(filtroCategoria==="todos"||String(m.categoria||0)===filtroCategoria)&&(filtroSubcategoria==="0"||String(m.subcategoria||0)===filtroSubcategoria));
 }
 function painelCategorias(){
-  const itens=all(s.itens), cats=categorias().filter(c=>c.ativo||itens.some(m=>Number(m.categoria)===c.id));
+  const itens=materiaisUnificados(), cats=categorias().filter(c=>c.ativo||itens.some(m=>Number(m.categoria)===c.id));
   const cards=[["todos","Todos os materiais",itens.length],...cats.map(c=>[String(c.id),c.nome,itens.filter(m=>Number(m.categoria)===c.id).length]),["0","Sem categoria",itens.filter(m=>!m.categoria).length]];
   const opts=(arr,v)=>arr.map(([id,t])=>'<option value="'+esc(id)+'" '+(String(id)===v?'selected':'')+'>'+esc(t)+'</option>').join("");
   const subs=(s.categorias?.[filtroCategoria]?.subs||[]).filter(x=>x.ativo||itens.some(m=>Number(m.categoria)===Number(filtroCategoria)&&Number(m.subcategoria)===x.id));
-  return '<div class="material-categorias">'+cards.map(([id,t,num])=>button('<span>'+esc(t)+'</span><b>'+num+'</b>',()=>categoriaFiltro(id),'cat-card'+(filtroCategoria===id?' cat-active':''))).join("")+'</div>'+
+  return '<div class="material-categorias">'+cards.map(([id,t,num])=>button('<span>'+esc(t)+'</span><b>'+(s.epiErro&&(id==="5"||id==="todos")?"—":num)+'</b>',()=>categoriaFiltro(id),'cat-card'+(filtroCategoria===id?' cat-active':''))).join("")+'</div>'+
     '<div class="material-filtros"><input id="search" placeholder="Buscar material, código ou depósito…" aria-label="Buscar material" value="'+esc(buscaMateriais)+'"><label>Categoria<select id="filtroCategoria">'+opts([["todos","Todas as categorias"],...cats.map(c=>[c.id,c.nome]),["0","Sem categoria"]],filtroCategoria)+'</select></label><label>Subcategoria<select id="filtroSubcategoria" '+(!subs.length?"disabled":"")+'>'+opts([["0","Todas as subcategorias"],...subs.map(x=>[x.id,x.nome])],filtroSubcategoria)+'</select></label></div>';
 }
 
@@ -342,10 +402,11 @@ function estoque() {
         : ""),
     ) +
     painelCategorias() +
-    (filtroCategoria==="5" ? hint("Para EPIs já cadastrados no SST, vincule o saldo existente pelo código do material. A entrega continua registrada pelo SST no estoque compartilhado.") : "") +
+    (s.epiErro ? '<p class="aviso">' + esc(s.epiErro) + "</p>" : "") +
+    (filtroCategoria==="5" ? hint("Catálogo integrado ao SST. O saldo é consultado diretamente no estoque compartilhado. Sem vínculo de estoque não significa saldo zero. Para entradas e entregas, use o Catálogo de EPIs.") : "") +
     table(
       "Material|Categoria|Físico|Livre|Embalagem|Reposição|Ações",
-      materiaisFiltrados().map((m) => [
+      materiaisFiltrados().map((m) => m.epiId ? linhaEpi(m) : [
         item(m.id) + hint(m.fabricar ? "Fabricação interna" : "Compra"),
         '<span class="cat-label">' + esc(catNome(m)) + "</span>" + (subDo(m)?hint(subDo(m).nome):"") + (m.estadoFisico?hint(m.estadoFisico):""),
         n(m.fisico) + " " + esc(m.unidade) + hint(cash(m.custo)),
