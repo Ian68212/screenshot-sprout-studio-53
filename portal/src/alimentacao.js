@@ -104,9 +104,20 @@ router.get("/gestao/restaurantes/:id/previa",wrap(async(req,res)=>{
 router.post("/gestao/cardapios",wrap(async(req,res)=>{
   const b=req.body||{},dia=day(b.dia);
   if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.hora))invalid();
-  const r=await q("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) SELECT r.id,?,?,1,r.preco FROM alimentacao_refeicoes r JOIN alimentacao_restaurantes t ON t.id=r.restaurante_id WHERE r.id=? AND r.ativo=1 AND t.ativo=1 ON DUPLICATE KEY UPDATE limite=IF(publicado=0,VALUES(limite),limite),preco=IF(publicado=0,VALUES(preco),preco),publicado=1",[dia,dia+" "+b.hora+":00",id(b.refeicaoId)]);
-  if(!r.affectedRows)return res.status(404).json({erro:"Refeição indisponível."});
-  res.status(201).json({id:r.insertId});
+  const result=await transaction(async run=>{
+    const ref=id(b.refeicaoId);
+    const [m]=await run("SELECT r.id,r.preco FROM alimentacao_refeicoes r JOIN alimentacao_restaurantes t ON t.id=r.restaurante_id WHERE r.id=? AND r.ativo=1 AND t.ativo=1 FOR UPDATE",[ref]);
+    if(!m)throw Object.assign(Error("Refeição indisponível."),{status:404});
+    const [c]=await run("SELECT id,publicado FROM alimentacao_cardapios WHERE refeicao_id=? AND dia=? FOR UPDATE",[ref,dia]);
+    if(c){
+      if(c.publicado)throw Object.assign(Error("Essa refeição já está publicada nesta data."),{status:409});
+      const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? LIMIT 1",[c.id]);
+      if(p)throw Object.assign(Error("Esta opção tem histórico de pedidos; publique uma nova refeição."),{status:409});
+      await run("UPDATE alimentacao_cardapios SET limite=?,publicado=1,preco=? WHERE id=?",[dia+" "+b.hora+":00",m.preco,c.id]);return c.id;
+    }
+    return (await run("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) VALUES(?,?,?,1,?)",[ref,dia,dia+" "+b.hora+":00",m.preco])).insertId;
+  });
+  res.status(201).json({id:result});
 }));
 router.post("/gestao/mimos",wrap(async(req,res)=>{
   const b=req.body||{};
