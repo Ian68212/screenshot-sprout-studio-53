@@ -41,6 +41,7 @@ export function requireModule(modulo,minimum="colaborador"){
  };
 }
 
+const optionalModules = [...NEW_MENU_MODULES,"alimentacao.receber"];
 const editableModules = MODULE_KEYS.filter(key => key !== "admin.permissoes" && !key.startsWith("pedidos."));
 
 export async function todosModulosBloqueados(usuario) {
@@ -48,7 +49,7 @@ export async function todosModulosBloqueados(usuario) {
   await ensureModuleAccess();
   const rows = await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND nivel='none'", [usuario.id]);
   const denied = new Set(rows.map(row => row.modulo));
-  if (!editableModules.filter(key=>!NEW_MENU_MODULES.includes(key)).every(key=>denied.has(key))) return false;
-  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+NEW_MENU_MODULES.map(()=>"?").join(",")+") AND nivel IN ('colaborador','admin')",[usuario.id,...NEW_MENU_MODULES]);
+  if (!editableModules.filter(key=>!optionalModules.includes(key)).every(key=>denied.has(key))) return false;
+  const grants=await q("SELECT modulo FROM usuario_acesso_modulo WHERE usuario_id=? AND modulo IN ("+optionalModules.map(()=>"?").join(",")+") AND nivel IN ('colaborador','admin')",[usuario.id,...optionalModules]);
   return grants.length===0 && (await moduleLevel(usuario,"admin.permissoes"))==="none";
 }
