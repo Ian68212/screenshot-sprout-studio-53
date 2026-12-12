@@ -63,6 +63,14 @@ try:
         assert any(q.get("periodo")==["30"] for _,_,q in calls)
         assert sum(p.endswith("/minha/pedido") and m=="POST" for m,p,_ in calls)==1
         assert not errors,errors
+        mobile=browser.new_page(viewport={"width":390,"height":844},user_agent="Mozilla/5.0 Android RodrinoxAndroid/1.0")
+        mobile.route(re.compile(r"/api/alimentacao/minha(?:/|$)"),mock)
+        mobile.goto(f"http://127.0.0.1:{server.server_port}/alimentacao-minha.html?app=1&retorno=admin")
+        expect(mobile.locator("#back-rh")).to_be_visible()
+        expect(mobile.locator("#back-rh")).to_have_attribute("href",re.compile(r"/colaborador/painel/oficial/\?rh=minhas$"))
+        expect(mobile.locator("#success")).to_be_visible()
+        assert mobile.locator("body").evaluate("el=>el.scrollWidth")<=390
+        expect(page.locator("#back-rh")).to_be_hidden()
         browser.close()
 finally:
     server.shutdown()

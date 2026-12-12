@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#031428"><title>Minha Refeição | Rodrinox Pro</title>
-<link rel="stylesheet" href="alimentacao-minha-layout.css?v=1">
+<link rel="stylesheet" href="alimentacao-minha-layout.css?v=mobile-1">
 </head><body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
 <symbol id="i-food" viewBox="0 0 48 48"><path d="M8 5v12c0 5 3 7 7 7v19M15 5v15M22 5v12c0 5-3 7-7 7M37 5c-6 4-8 12-8 21h8v17M37 5v21" stroke-width="3.8"/></symbol>
@@ -11,7 +11,7 @@
 <symbol id="i-history" viewBox="0 0 48 48"><path d="M7 19a18 18 0 1 1 1 15M7 7v13h13M25 13v12l9 5" stroke-width="3.4"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
 </defs></svg>
-<main class="app">
+<main class="app"><a id="back-rh" class="btn back-rh" href="/colaborador/oficial/?rh=minhas" hidden>‹ Voltar ao Meu RH</a>
 <header class="hero"><span class="hero-icon"><svg aria-hidden="true"><use href="#i-food"/></svg></span><div class="hero-copy"><h1>Minha Refeição</h1><p>Escolha a refeição do dia e confirme seu pedido.</p></div><svg class="cloche" aria-hidden="true"><use href="#i-cloche"/></svg></header>
 <section aria-labelledby="menu-title"><div class="menu-head"><div class="date-head"><svg aria-hidden="true"><use href="#i-calendar"/></svg><div><h2 id="menu-title">Cardápio de Hoje</h2><p id="today-label"></p></div></div><div class="menu-instruction"><svg aria-hidden="true"><use href="#i-cloche"/></svg><span id="instruction">Selecione uma opção de refeição abaixo.</span></div></div><div class="meals" id="meals" role="group" aria-label="Opções de refeição"></div></section>
 <section class="confirm-panel" id="confirm-panel" aria-label="Confirmação do pedido"><span class="confirm-icon"><svg aria-hidden="true"><use href="#i-food"/></svg></span><div class="confirm-copy"><h2 id="confirm-title">Escolha sua refeição</h2><p id="confirm-description">Toque em uma das opções para continuar.</p></div><div class="actions"><button class="btn" id="cancel" type="button" disabled><svg aria-hidden="true"><use href="#i-x"/></svg>Cancelar</button><button class="btn btn-primary" id="confirm" type="button" disabled><svg aria-hidden="true"><use href="#i-check"/></svg>Confirmar Pedido</button></div></section>
@@ -19,4 +19,4 @@
 <section class="history" id="cortesias" hidden aria-labelledby="gift-title"><div class="history-head"><div class="history-title"><svg aria-hidden="true"><use href="#i-food"/></svg><h2 id="gift-title">Cortesias e mimos de hoje</h2></div></div><div id="mimos"></div></section><section class="history" aria-labelledby="history-title"><div class="history-head"><div class="history-title"><svg aria-hidden="true"><use href="#i-history"/></svg><h2 id="history-title">Histórico de Refeições</h2></div><label class="filter"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span class="sr-only">Período do histórico</span><select id="period"><option value="7">Últimos 7 dias</option><option value="15">Últimos 15 dias</option><option value="30">Últimos 30 dias</option><option value="all">Todo o histórico</option></select></label></div><table class="history-table"><thead><tr><th scope="col">Data</th><th scope="col">Refeição Escolhida</th><th scope="col">Status</th></tr></thead><tbody id="history-body"></tbody></table><div class="history-more" id="history-more" hidden><button type="button" class="btn" id="more">Carregar mais</button></div></section>
 <p class="note" id="demo-note">Rodrinox Pro • Gestão de Alimentação</p><p id="message" class="message" role="status" hidden></p><button class="btn retry" id="refresh" type="button" hidden>Atualizar cardápio</button><p class="sr-only" id="announce" aria-live="polite"></p>
 </main>
-<script src="alimentacao-minha-assets.js?v=1" defer></script><script src="alimentacao-minha.js?v=layout-1" defer></script></body></html>
+<script src="alimentacao-minha-assets.js?v=1" defer></script><script src="alimentacao-minha.js?v=mobile-1" defer></script></body></html>

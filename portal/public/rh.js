@@ -116,7 +116,7 @@ function referenciaFolha(folha){
   window.iniciarAtalhoRh = () => {
     const url = new URL(location.href);
     const modo = url.searchParams.get("rh");
-    if (modo === "nova" || modo === "painel") {
+    if (modo === "nova" || modo === "painel" || modo === "minhas") {
       url.searchParams.delete("rh");
       history.replaceState(history.state, "", url);
       abrirAtalho(modo === "painel" ? "rh.gerenciar" : "rh", modo);
@@ -1123,7 +1123,16 @@ function referenciaFolha(folha){
           .finally(() => { target.disabled = false; });
         }
       }
-      if (rhDo === "refeicao") { const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
+      if (rhDo === "refeicao") {
+        if (/RodrinoxAndroid\//i.test(navigator.userAgent)) {
+          const destino = new URL("/colaborador/alimentacao-minha.html", location.origin);
+          destino.searchParams.set("app", "1");
+          destino.searchParams.set("retorno", location.pathname.startsWith("/colaborador/painel/") ? "admin" : "colaborador");
+          destino.searchParams.set("v", "mobile-1");
+          location.assign(destino.href);
+          return;
+        }
+        const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html?v=layout-1"; frame.style.cssText="width:100%;height:calc(100dvh - 150px);min-height:480px;border:0;display:block;background:#031326;border-radius:14px"; root.querySelector(".rh-workspace").replaceChildren(frame); }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
