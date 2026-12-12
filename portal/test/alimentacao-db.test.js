@@ -76,6 +76,8 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await post(removePath,{motivo:"Pedido lançado incorretamente"})).status,200);
   assert.equal((await post(removePath,{motivo:"Repetição"})).status,404);
   const [archived]=await q("SELECT * FROM alimentacao_pedidos_excluidos WHERE pedido_id=?",[disposableId]);assert.equal(archived.motivo,"Pedido lançado incorretamente");assert.equal(Number(archived.excluido_por),1);
+  const archivedOrder=typeof archived.registro==="string"?JSON.parse(archived.registro):archived.registro;
+  assert.equal(archivedOrder.status,"entregue");
   assert.equal((await q("SELECT id FROM alimentacao_eventos WHERE pedido_id=?",[disposableId])).length,0);
   assert.equal((await q("SELECT id FROM alimentacao_pedidos WHERE id=?",[disposableId])).length,0);
   const adminOrder=await post("/gestao/pedidos",{usuarioId:2,cardapioId:chosen.id});assert.equal(adminOrder.status,201);const pid=(await adminOrder.json()).id;
