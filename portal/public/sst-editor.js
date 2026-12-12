@@ -110,7 +110,7 @@
       <div class="sst-bar"><button type="button" data-excluir-modelo hidden>Excluir modelo</button></div>
       <label>Título<input maxlength="200" data-titulo></label><div class="sst-bar"><button data-identificacao>Identificação deste modelo</button><button data-global hidden>Configuração global</button></div>
       <div class="sst-paper" data-blocos></div>
-      <div class="sst-bar"><button data-add>Adicionar parágrafo</button><select aria-label="Campo do colaborador" data-campo><option value="">Inserir campo…</option></select></div>
+      <div class="sst-bar"><button data-add>Adicionar parágrafo</button></div>
       <label><span><input type="checkbox" data-instrutor> Solicitar assinatura do autor como instrutor antes do envio</span></label>
       <div class="sst-bar"><button data-preview>Visualizar documento</button><button data-download>Baixar prévia</button><button data-save>Salvar modelo</button><button data-sign>Assinar como instrutor</button></div>
       <label>Destinatário<select data-pessoa><option value="">Selecione quem deve assinar</option><option value="todos">Todos os colaboradores ativos</option></select></label>
@@ -164,8 +164,7 @@
     });
     el("modelo").onchange=carregar;el("titulo").oninput=el("instrutor").onchange=mudou;
     el("pessoa").onchange=controles;el("add").onclick=()=>{bloco().focus();mudou();};
-    for(const k of ["nome","cpf","matricula","funcao","setor"])el("campo").add(new Option(k,k));
-    el("campo").onchange=()=>{const area=foco?.isConnected?foco:el("blocos").querySelector("textarea")||bloco();const k=el("campo").value;if(k){area.setRangeText("{{"+k+"}}",area.selectionStart,area.selectionEnd,"end");area.focus();mudou();el("campo").value="";}};
+
     function conteudo(){
       const titulo=el("titulo").value.trim(),blocos=Array.from(el("blocos").children,row=>({texto:row.querySelector("textarea").value.trim(),estilo:row.querySelectorAll("select")[0].value,alinhar:row.querySelectorAll("select")[1].value})).filter(b=>b.texto);
       if(!titulo||!blocos.length)throw Error("Preencha o título e o texto.");
