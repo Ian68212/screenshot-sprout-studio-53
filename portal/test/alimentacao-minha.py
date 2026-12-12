@@ -56,6 +56,10 @@ def portal_navigation(browser,admin):
       document.querySelector('#details').hidden=false;
       await window.renderRh(document.querySelector('#items'),false,'minhas');
     }""")
+    if folder:=os.environ.get("ALIMENTACAO_SCREENSHOT_DIR"):
+        Path(folder).mkdir(parents=True,exist_ok=True)
+        page.screenshot(path=str(Path(folder)/("rh-admin-before.png" if admin else "rh-before.png")),full_page=True)
+    print("RH shell:",page.locator("#items").inner_text(),"errors:",errors,flush=True)
     page.get_by_role("button",name="Minha Refeição",exact=False).click()
     frame=page.frame_locator(".rh-meal-frame")
     expect(frame.locator(".meal")).to_have_count(2)
