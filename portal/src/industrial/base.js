@@ -3,6 +3,7 @@ import { baseLocal } from "../erp-local.js";
 import { numero, decimal, natural, prepararOficina } from "../oficina/base.js";
 import { saldoMaterial, gravarSaldoMaterial, reservaOficina } from "../oficina/materiais.js";
 import { ok, nome, disponivel, validar, Q, qtd, planejar } from "./plano.js";
+import { categoriasPadrao, classificarMaterial, sugerirClassificacao } from "./categorias.js";
 let init;
 export function preparar() {
   return (init ??= (async () => {
@@ -122,8 +123,10 @@ export async function cadastrar(db, s, b) {
       "Informe os comprimentos existentes separados por ponto e vírgula, somando o saldo físico.",
     );
   }
+  classificarMaterial(s, m, b);
   s.itens[id] = m;
   await hidratar(db, m, true);
+  sugerirClassificacao(m);
   if (b.custo !== "" && b.custo != null) {
     const novo = numero(b.custo);
     if (novo !== m.custo) m.media = novo;
@@ -149,16 +152,20 @@ async function hidratar(db, m, lock) {
   });
   Object.defineProperty(m, "raw", { value: r, configurable: true });
 }
-const grupos = ["itens", "ordens", "compras", "series", "previsoes", "titulos"];
+const grupos = ["itens", "ordens", "compras", "series", "previsoes", "titulos", "categorias"];
 export async function carregar(db, lock = true) {
   const [h] = await db("SELECT * FROM ind_controle WHERE id=1" + (lock ? " FOR UPDATE" : ""));
   const s = { ...h, ...Object.fromEntries(grupos.map((g) => [g, {}])) };
   const rows = await db("SELECT grupo,id,dados FROM ind_registro" + (lock ? " FOR UPDATE" : ""));
-  for (const r of rows) s[r.grupo][r.id] = JSON.parse(r.dados);
+  s.categorias = categoriasPadrao();
+  for (const r of rows) if (Object.hasOwn(s, r.grupo) && grupos.includes(r.grupo)) s[r.grupo][r.id] = JSON.parse(r.dados);
   Object.defineProperty(s, "originais", {
     value: new Map(rows.map((r) => [r.grupo + r.id, r.dados])),
   });
-  for (const m of Object.values(s.itens)) await hidratar(db, m, lock);
+  for (const m of Object.values(s.itens)) {
+    await hidratar(db, m, lock);
+    sugerirClassificacao(m);
+  }
   return s;
 }
 export async function salvar(db, s, u, b, detalhe = {}) {
@@ -186,7 +193,7 @@ export async function salvar(db, s, u, b, detalhe = {}) {
     if (r.saldo !== m.fisico || r.custo !== m.custo) await gravarSaldoMaterial(db, r, m.fisico);
   }
   for (const g of grupos)
-    for (const [id, x] of Object.entries(s[g])) {
+    for (const [id, x] of Object.entries(s[g] || {})) {
       const registro = { ...x };
       if (g === "itens")
         for (const key of ["fisico", "externo", "nome", "codigo", "unidade", "custo", "deposito"])
