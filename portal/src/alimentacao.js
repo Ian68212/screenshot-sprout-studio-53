@@ -7,7 +7,7 @@ import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, criarFechamento } from "./alimentacao-service.js";
 
 const router=express.Router();
-const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(e=>{
+const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(e=>{
   if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message});
   if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Registro já existente."});
   next(e);
