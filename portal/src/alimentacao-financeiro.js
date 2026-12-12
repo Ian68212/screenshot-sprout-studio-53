@@ -67,10 +67,31 @@ export async function estornar({id,usuario,motivo,notaRegularizada,ip}){
   return {id,status:"estornado",pedidosLiberados:pedidos.length};
  });
 }
-export async function baixar({id,tipo,restaurante=null},res){
+// Excluir da operação sem destruir o registro, título ou documento fiscal.
+export async function arquivarFechamento({id,usuario,motivo,ip}){
+ validId(id);
+ if(!usuario)fail("Operação não permitida.",403);
+ if(typeof motivo!=="string"||!motivo.trim()||motivo.length>500)fail("Informe o motivo da exclusão.");
+ await init();
+ return transaction(async run=>{
+  const [f]=await run("SELECT id,status FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
+  if(!f)fail("Fechamento não encontrado.",404);
+  if(f.status!=="estornado")fail("Estorne primeiro o fechamento. Fechamentos pagos não podem ser excluídos.",409);
+  const [estorno]=await run("SELECT fechamento_id FROM alimentacao_fechamentos_estornos WHERE fechamento_id=? FOR UPDATE",[id]);
+  if(!estorno)fail("Estorno não localizado. Verifique a integridade financeira.",409);
+  const [pedido]=await run("SELECT id FROM alimentacao_pedidos WHERE fechamento_id=? LIMIT 1 FOR UPDATE",[id]);
+  if(pedido)fail("Ainda existem pedidos vinculados ao fechamento.",409);
+  const [anterior]=await run("SELECT fechamento_id FROM alimentacao_fechamentos_excluidos WHERE fechamento_id=? FOR UPDATE",[id]);
+  if(anterior)fail("Fechamento já excluído.",409);
+  await run("INSERT INTO alimentacao_fechamentos_excluidos(fechamento_id,excluido_por,motivo) VALUES(?,?,?)",[id,usuario,motivo.trim()]);
+  await auditar(usuario,"alimentacao_excluir_fechamento",JSON.stringify({id,motivo:motivo.trim().slice(0,250)}),ip,run);
+  return {ok:true,id};
+ });
+}
+export async function baixar({id,tipo,restaurante=null,privado=false},res){
  validId(id);if(!["nf","pagamento"].includes(tipo))fail("Documento inválido.");
  await init();
- const [d]=await q("SELECT a.arquivo FROM alimentacao_comprovantes a JOIN alimentacao_fechamentos f ON f.id=a.fechamento_id WHERE a.fechamento_id=? AND a.tipo=?"+(restaurante!==null?" AND f.restaurante_id=?":""),restaurante!==null?[id,tipo,restaurante]:[id,tipo]);
+ const [d]=await q("SELECT a.arquivo FROM alimentacao_comprovantes a JOIN alimentacao_fechamentos f ON f.id=a.fechamento_id WHERE a.fechamento_id=? AND a.tipo=?"+(restaurante!==null?" AND f.restaurante_id=?":"")+(privado&&restaurante===null?" AND EXISTS":" AND NOT EXISTS")+"(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",restaurante!==null?[id,tipo,restaurante]:[id,tipo]);
  if(!d)fail("Documento não encontrado.",404);
  res.set({"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=\""+tipo+"-"+id+".pdf\"","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}).send(d.arquivo);
 }

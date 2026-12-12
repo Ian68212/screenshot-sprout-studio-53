@@ -1,4 +1,4 @@
-import {aprovar,anexar,baixar,receberPdf,estornar} from "./alimentacao-financeiro.js";
+import {aprovar,anexar,baixar,receberPdf,estornar,arquivarFechamento} from "./alimentacao-financeiro.js";
 import express from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -66,9 +66,9 @@ router.get("/gestao",wrap(async(req,res)=>{
     q("SELECT *,DATE_FORMAT(dia,'%Y-%m-%d') data,DATE_FORMAT(limite,'%H:%i') hora FROM alimentacao_cardapios WHERE dia=? AND publicado=1",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
-    q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id ORDER BY f.id DESC LIMIT 200")
+    q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 200")
   ]);
-  res.json({dia,restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos});
+  res.json({dia,restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos,podeHistoricoPrivado:req.usuario.perfil==="admin"});
 }));
 router.get("/gestao/fornecedores",wrap(async(req,res)=>res.json(await listarFornecedores(req.query.busca||"",req.query.pagina||1))));
 router.post("/gestao/restaurantes",wrap(async(req,res)=>{
@@ -141,10 +141,35 @@ router.post("/gestao/pedidos/:id/excluir",wrap(async(req,res)=>res.json(await ex
 router.post("/gestao/pedidos/:id/status",wrap(async(req,res)=>res.json(await avancarPedido({id:id(req.params.id),status:str(req.body?.status,30),ator:"usuario:"+req.usuario.id}))));
 router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(await criarFechamento({restauranteId:id(req.body?.restauranteId),inicio:day(req.body?.inicio),fim:day(req.body?.fim),usuarioId:req.usuario.id,ip:req.ip}))));
 router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip,req.body?.vencimento))));
-router.get("/gestao/estornos",wrap(async(req,res)=>res.json({registros:await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.titulo_id,e.criado_em,e.usuario_id,u.nome responsavel,f.total,f.restaurante_id,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id ORDER BY e.criado_em DESC,e.fechamento_id DESC LIMIT 200")})));
+const historicoPrivado=(req,res,next)=>req.usuario.perfil==="admin"?next():res.status(403).json({erro:"Histórico privado reservado ao administrador geral."});
+router.get("/gestao/historico",historicoPrivado,wrap(async(req,res)=>{
+ const tipo=String(req.query.tipo||"excluidos"),pagina=Number(req.query.pagina||1);
+ if(!["pedidos","estornos","excluidos","fechamentos"].includes(tipo)||!Number.isSafeInteger(pagina)||pagina<1||pagina>10000)invalid();
+ const limit=" LIMIT 101 OFFSET "+((pagina-1)*100);
+ let rows;
+ if(tipo==="pedidos"){
+  rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id ORDER BY p.dia DESC,p.id DESC"+limit);
+ }else if(tipo==="fechamentos"){
+  rows=await q("SELECT f.*,r.nome restaurante,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC"+limit);
+ }else if(tipo==="estornos"){
+  rows=await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.criado_em,e.usuario_id,u.nome responsavel,f.total,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY e.criado_em DESC,e.fechamento_id DESC"+limit);
+ }else{
+  rows=await q("SELECT * FROM (SELECT 'pedido' tipo,x.pedido_id id,x.excluido_em,x.motivo,x.excluido_por,a.nome responsavel,COALESCE(u.nome,CONCAT('Colaborador #',x.usuario_id)) descricao,COALESCE(m.nome,'Refeição') item,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.preco')) valor,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.dia')) data,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.status')) status_anterior FROM alimentacao_pedidos_excluidos x LEFT JOIN usuarios a ON a.id=x.excluido_por LEFT JOIN usuarios u ON u.id=x.usuario_id LEFT JOIN alimentacao_cardapios c ON c.id=JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.cardapio_id')) LEFT JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id UNION ALL SELECT 'fechamento',x.fechamento_id,x.excluido_em,x.motivo,x.excluido_por,a.nome,r.nome,'Fechamento estornado',CAST(f.total AS CHAR),DATE_FORMAT(f.inicio,'%Y-%m-%d'),'estornado' FROM alimentacao_fechamentos_excluidos x JOIN alimentacao_fechamentos f ON f.id=x.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios a ON a.id=x.excluido_por) h ORDER BY excluido_em DESC,tipo,id DESC"+limit);
+ }
+ res.json({registros:rows.slice(0,100),mais:rows.length>100,pagina,tipo});
+}));
+router.post("/gestao/fechamentos/:id/excluir",historicoPrivado,wrap(async(req,res)=>res.json(await arquivarFechamento({id:id(req.params.id),usuario:req.usuario.id,motivo:str(req.body?.motivo,500),ip:req.ip}))));
+router.get("/gestao/historico/fechamentos/:id/nf",historicoPrivado,wrap(async(req,res)=>{
+ const ref=id(req.params.id);const [x]=await q("SELECT fechamento_id FROM alimentacao_fechamentos_excluidos WHERE fechamento_id=?",[ref]);if(!x)return res.sendStatus(404);return baixar({id:ref,tipo:"nf",privado:true},res);
+}));
+router.get("/gestao/estornos",historicoPrivado,wrap(async(req,res)=>res.json({registros:await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.titulo_id,e.criado_em,e.usuario_id,u.nome responsavel,f.total,f.restaurante_id,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY e.criado_em DESC,e.fechamento_id DESC LIMIT 200")})));
 router.post("/gestao/fechamentos/:id/estornar",wrap(async(req,res)=>res.json(await estornar({id:id(req.params.id),usuario:req.usuario.id,motivo:str(req.body?.motivo,500),notaRegularizada:req.body?.notaRegularizada,ip:req.ip}))));
 router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip,info:req.body}))));
-router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo},res)));
+router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>{
+ const ref=id(req.params.id);
+ const [x]=await q("SELECT fechamento_id FROM alimentacao_fechamentos_excluidos WHERE fechamento_id=?",[ref]);if(x)return res.sendStatus(404);
+ return baixar({id:ref,tipo:req.params.tipo},res);
+}));
 router.post("/gestao/restaurantes/:id/permissoes",wrap(async(req,res)=>{
  if(typeof req.body?.fechar!=="boolean")invalid();
  const restauranteId=id(req.params.id);

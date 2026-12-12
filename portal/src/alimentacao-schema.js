@@ -59,6 +59,11 @@ export function ensureAlimentacaoSchema() {
         pedidos JSON NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_fechamentos_excluidos (
+        fechamento_id BIGINT PRIMARY KEY, excluido_por BIGINT NOT NULL, motivo VARCHAR(500) NOT NULL,
+        excluido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_pedidos (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id BIGINT NOT NULL,
         cardapio_id BIGINT NOT NULL, dia DATE NOT NULL, preco DECIMAL(12,2) NOT NULL,

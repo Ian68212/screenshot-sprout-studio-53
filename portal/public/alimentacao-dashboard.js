@@ -31,7 +31,8 @@ const activeMeals=()=>state.refeicoes.filter(r=>Number(r.ativo));
 const restName=i=>state.restaurantes.find(r=>same(r.id,i))?.nome||"Não vinculado";
 const mealBy=i=>state.refeicoes.find(r=>same(r.id,i));
 const currentRest=()=>linked().find(r=>same(r.id,selected));
-const closeBy=i=>state.fechamentos.find(r=>same(r.id,i));
+let historyClosings=[];let historyRequest=0;
+const closeBy=i=>state.fechamentos.find(r=>same(r.id,i))||historyClosings.find(r=>same(r.id,i));
 function imgMeal(m){return Number(m?.tem_foto)?'<img src="'+esc(api.href+"/refeicoes/"+id(m.id)+"/foto")+'" alt="'+esc(m.nome)+'"'+attr("viewMeal",id(m.id))+'>':'<span class="mini-icon" style="width:48px;height:48px;border-radius:8px" title="Sem foto">'+ico("image")+'</span>';}
 async function request(path="",body,root=api,query={}){
  const u=new URL(root.href+(path?"/"+path:""));for(const [k,v] of Object.entries(query))u.searchParams.set(k,v);
@@ -41,7 +42,7 @@ async function request(path="",body,root=api,query={}){
 }
 async function refresh(){
  const run=++sequence,dia=val("opDate");document.querySelector("main").classList.add("loading");
- try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];loaded=true;render();return true;}
+ try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];historyClosings=[];loaded=true;render();return true;}
  catch(e){if(run===sequence){toast(e.message);if(!loaded){$("orderRows").innerHTML='<tr><td colspan="5">'+esc(e.message)+'</td></tr>';$("accessContent").textContent="Não foi possível carregar os dados.";}}return false;}
  finally{if(run===sequence)document.querySelector("main").classList.remove("loading");}
 }
@@ -52,6 +53,7 @@ async function mutate(fn,message,after=closeModal){
 }
 function orderDeleteButton(o){return o.fechamento_id?'<button type="button" class="danger order-delete" disabled title="Pedido vinculado a fechamento financeiro" aria-label="Exclusão bloqueada: pedido vinculado a fechamento financeiro">'+ico("trash")+'</button>':'<button type="button" class="danger order-delete" title="Excluir pedido" aria-label="Excluir pedido #'+esc(o.id)+'"'+attr("excludeOrder",id(o.id))+'>'+ico("trash")+'</button>';}
 function render(){
+ $("privateHistory").hidden=$("privateHistoryFinance").hidden=state.podeHistoricoPrivado!==true;
  const p=state.pedidos.filter(x=>x.status!=="cancelado"),r=linked(),m=activeMeals();
  const k=[["Pedidos do dia",p.length,"openOrders",""],["Em produção",p.filter(x=>x.status==="producao").length,"openOrders","producao"],["Entregues",p.filter(x=>x.status==="entregue").length,"openOrders","entregue"],["Restaurantes vinculados",r.length,"openSuppliers",""],["Refeições cadastradas",m.length,"openMeals",""],["Custo previsto",money(p.reduce((a,b)=>a+Number(b.preco),0)),"focusPanel","finance"]];
  $("kpis").innerHTML=k.map((x,i)=>'<button class="kpi"'+attr(x[2],x[3])+'><img src="'+ASSETS["k"+i]+'" alt=""><span class="kv"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></span></button>').join("");
@@ -126,7 +128,7 @@ function closingActions(c){
  if(c.status==="aguardando_pagamento")buttons+=btn("Anexar comprovante de pagamento","attachProof",i,"primary","clip");
  if(c.status==="pago")buttons+=btn("Baixar comprovante","getProof",i,"primary","download");
  if(["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status))buttons+=btn("Estornar fechamento","reverseClosing",i,"danger");
- if(c.status==="estornado")buttons+=btn("Ver estorno","closingDetails",i);
+ if(c.status==="estornado"){buttons+=btn("Ver estorno","closingDetails",i);if(state.podeHistoricoPrivado)buttons+=btn("Excluir do painel","archiveClosing",i,"danger","trash");}
  return buttons;
 }
 function closingDetails(i){const c=closeBy(i);if(!c)return;modal("Fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b></p><p>Período: '+dateBR(c.inicio)+' a '+dateBR(c.fim)+' • Total original: <b>'+money(c.total)+'</b></p>'+pill(c.status)+(c.status==="estornado"?'<p>Motivo: '+esc(c.motivo_estorno)+'</p><p>Estornado em '+dateBR(c.estornado_em)+' · Responsável #'+esc(c.estornado_por)+'</p>':"")+'<div class="actions-row">'+closingActions(c)+'</div>');}
@@ -136,7 +138,37 @@ function reverseClosing(i){
  modal("Estornar fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b> · '+money(c.total)+'</p><p>O título em aberto será cancelado, os pedidos serão liberados para correção e o histórico ficará preservado. Pagamentos totais ou parciais bloqueiam esta operação.</p><form id="reverseForm">'+field("Motivo obrigatório",'<textarea id="reverseReason" required maxlength="500" rows="3"></textarea>')+(nf?'<label><input type="checkbox" id="nfRegularizada" required> Confirmo que a nota fiscal foi regularizada com o fornecedor. Este estorno interno não cancela a nota fiscal.</label>':"")+'<div class="actions-row"><button type="submit" class="danger">Confirmar estorno</button>'+btn("Voltar","closingDetails",i)+'</div></form>');
  $("reverseForm").onsubmit=e=>{e.preventDefault();const motivo=val("reverseReason").trim();if(!motivo)return toast("Informe o motivo do estorno.");mutate(()=>request("fechamentos/"+id(i)+"/estornar",{motivo,notaRegularizada:!!$("nfRegularizada")?.checked}),"Fechamento estornado. Pedidos liberados.");};
 }
-async function reversalHistory(){try{const d=await request("estornos");modal("Histórico de estornos",d.registros.map(r=>'<div class="list-row"><span><b>Fechamento #'+esc(r.fechamento_id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.criado_em)+' · '+esc(r.responsavel||"Usuário #"+r.usuario_id)+'</small><small>'+esc(r.motivo)+'</small></span>'+money(r.total)+pill("estornado")+'</div>').join("")||empty("Nenhum estorno registrado."));}catch(e){toast(e.message);}}
+const historyLabels={pedidos:"Pedidos",fechamentos:"Fechamentos",estornos:"Estornos",excluidos:"Excluídos"};
+let historyPage=1,historyKind="excluidos";
+async function privateHistory(kind="excluidos",page=1){
+ if(!state.podeHistoricoPrivado)return;
+ historyKind=historyLabels[kind]?kind:"excluidos";historyPage=page;
+ const token=++historyRequest;
+ modal("Histórico da gestão",'<p class="muted">Área privada do administrador geral. Excluídos não aparecem nos painéis operacionais nem no portal do restaurante. Documentos e auditoria são preservados.</p><div class="actions-row">'+Object.entries(historyLabels).map(([k,t])=>btn(t,"historyTab",k,k===historyKind?"primary":"")).join("")+'</div><div id="privateHistoryRows">Consultando...</div>');
+ try{
+  const d=await request("historico",undefined,api,{tipo:historyKind,pagina:page});
+  if(token!==historyRequest||!$("privateHistoryRows"))return;
+  if(historyKind==="pedidos")orders=d.registros;
+  if(historyKind==="fechamentos")historyClosings=d.registros;
+  const rows=d.registros.map(r=>{
+   if(historyKind==="pedidos")return '<div class="list-row"><span><b>Pedido #'+esc(r.id)+' · '+esc(r.refeicao)+'</b><small>'+esc(r.colaborador)+' · '+dateBR(r.data)+'</small></span>'+money(r.preco)+pill(r.status)+btn("Detalhes","editOrder",id(r.id))+orderDeleteButton(r)+'</div>';
+   if(historyKind==="fechamentos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.inicio)+' a '+dateBR(r.fim)+'</small></span>'+money(r.total)+pill(r.status)+btn("Detalhes","closingDetails",id(r.id))+(r.status==="estornado"?btn("Excluir","archiveClosing",id(r.id),"danger","trash"):"")+'</div>';
+   if(historyKind==="estornos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.fechamento_id)+' · '+esc(r.restaurante)+'</b><small>'+esc(r.motivo)+' · '+dateBR(r.criado_em)+' · '+esc(r.responsavel||"Usuário #"+r.usuario_id)+'</small></span>'+money(r.total)+btn("Excluir","archiveClosing",id(r.fechamento_id),"danger","trash")+'</div>';
+   return '<div class="list-row"><span><b>'+esc(r.tipo==="pedido"?"Pedido":"Fechamento")+' #'+esc(r.id)+' · '+esc(r.item)+'</b><small>'+esc(r.descricao)+' · '+dateBR(r.data)+' · '+money(r.valor)+'</small><small>Motivo: '+esc(r.motivo)+'</small><small>Excluído em '+dateBR(r.excluido_em)+' · '+esc(r.responsavel||"Usuário #"+r.excluido_por)+'</small></span><span class="pill late">Excluído</span>'+(r.tipo==="fechamento"?btn("Nota fiscal arquivada","archivedNote",id(r.id),"","download"):"")+'</div>';
+  }).join("");
+  $("privateHistoryRows").innerHTML=(rows||empty("Nenhum registro encontrado."))+'<div class="actions-row">'+(page>1?btn("Anterior","historyPrev"):"")+'<small>Página '+page+'</small>'+(d.mais?btn("Próxima","historyNext"):"")+'</div>';
+ }catch(e){if(token===historyRequest&&$("privateHistoryRows"))$("privateHistoryRows").textContent=e.message;}
+}
+function historyTab(k){privateHistory(k,1);}
+function historyPrev(){privateHistory(historyKind,Math.max(1,historyPage-1));}
+function historyNext(){privateHistory(historyKind,historyPage+1);}
+function reversalHistory(){privateHistory("estornos");}
+function archiveClosing(i){
+ if(!state.podeHistoricoPrivado||busy)return;
+ modal("Excluir fechamento #"+i,'<p>O fechamento estornado desaparecerá da gestão e do portal do restaurante. O registro e documentos ficarão somente no histórico privado. Esta operação não altera pagamentos.</p><form id="archiveClosingForm">'+field("Motivo obrigatório",'<textarea id="archiveReason" required maxlength="500" rows="3"></textarea>')+'<div class="actions-row"><button type="submit" class="danger">Confirmar exclusão</button>'+btn("Voltar","reversalHistory")+'</div></form>');
+ $("archiveClosingForm").onsubmit=e=>{e.preventDefault();const motivo=val("archiveReason").trim();if(!motivo)return toast("Informe o motivo da exclusão.");mutate(()=>request("fechamentos/"+id(i)+"/excluir",{motivo}),"Fechamento excluído dos painéis.",()=>privateHistory("excluidos"));};
+}
+async function archivedNote(i){try{const r=await fetch(api.href+"/historico/fechamentos/"+id(i)+"/nf",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("Não há nota fiscal arquivada.");const url=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=url;a.download="nf-arquivada-"+id(i)+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){toast(e.message);}}
 function approve(i){const vencimento=prompt("Data de vencimento (AAAA-MM-DD)",today());if(vencimento&&confirm("Aprovar fechamento e gerar título financeiro?"))mutate(()=>request("fechamentos/"+i+"/aprovar",{vencimento}),"Fechamento aprovado.");}
 async function download(i,t){try{const r=await fetch(api.href+"/fechamentos/"+i+"/"+t,{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("Documento indisponível.");const url=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=url;a.download=t+"-"+i+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){toast(e.message);}}
 function downloadNote(i){download(i,"nf");}function getProof(i){download(i,"pagamento");}
@@ -154,7 +186,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMeals,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,approve,downloadNote,getProof,attachNote,attachProof,chartOrders,costDetails,openCostDay};
+const actions={newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMeals,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,getProof,attachNote,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});
