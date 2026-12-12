@@ -14,7 +14,7 @@ async function load(){
  el("cardapio").replaceChildren();el("pedido").replaceChildren();el("mimos").replaceChildren();
  if(!data.cardapio.length)el("cardapio").append(node("p","Nenhum cardápio publicado para hoje."));
  for(const m of data.cardapio){
- const c=node("article","");c.append(node("h3",m.nome),node("p",m.descricao||""),node("small",m.restaurante));
+ const c=node("article","");if(Number(m.tem_foto)){const img=document.createElement("img");img.src=new URL("minha/foto/"+m.refeicao_id,api).href;img.alt="Foto de "+m.nome;img.className="foto-refeicao";img.loading="lazy";c.append(img);}c.append(node("h3",m.nome),node("p",m.descricao||""),node("small",m.restaurante));
  const b=action("Confirmar refeição",()=>request("minha/pedido",{cardapioId:m.id}));
  b.disabled=Boolean(data.pedido&&data.pedido.status!=="registrado");c.append(b);el("cardapio").append(c);
  }
