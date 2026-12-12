@@ -488,3 +488,39 @@ dd {
   padding-left: 24px;
   margin: 0;
 }
+
+/* Cadastro de clientes — identidade visual compartilhada com fornecedores. */
+body{background:radial-gradient(ellipse at 83% 4%,#316080 0,transparent 32%),linear-gradient(145deg,#7b9bae,#c5d9e8 48%,#8aafc9);font-family:Arial,Helvetica,sans-serif}
+main{height:auto;min-height:100dvh;display:flex;flex-direction:column;gap:12px;padding:8px;max-width:1900px;margin:auto}
+.cabecalho{border:0;border-radius:12px;background:linear-gradient(92deg,#062139,#082e4e 50%,#061d32);padding:20px;flex-wrap:wrap;box-shadow:0 2px 5px #123b6040}
+.cabecalho h1{font-weight:750;font-size:clamp(21px,2.4vw,32px);color:white}
+.cabecalho p{color:#d4e3ef;font-size:13px;margin-top:5px}
+.cl-title{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
+.cl-icon{display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:9px;background:linear-gradient(145deg,#104b71,#0b3657);border:1px solid #2f6487;color:#cdeeff}
+.cl-icon svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cabecalho-acoes{gap:8px}.cabecalho-acoes button,#filtros button{min-height:42px;border-radius:9px;padding:9px 16px;font-weight:700}
+.cabecalho #novo,#filtros button{background:linear-gradient(#107dc8,#00549f);color:white;border-color:#1b7bbb}
+.cabecalho #importar{background:#0c304b;color:#f1f7fc;border-color:#52728e}
+.cl-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cl-kpi{display:flex;align-items:center;gap:12px;background:linear-gradient(140deg,#123a57,#05233a 64%,#061d30);border:1px solid #45728c80;border-radius:12px;color:white;padding:14px;text-align:left;min-width:0}
+.cl-kpi strong{display:block;font-size:28px;line-height:1.1;margin-top:4px}.cl-kpi span{white-space:normal}.cl-kpi .cl-icon{width:40px;height:40px}
+.diretorio{display:flex;flex-direction:column;overflow:visible;margin:0;padding:12px;background:linear-gradient(155deg,#f3f7fb,#eaf1f7 65%,#dfebf3);border:1px solid #e2ecf4;border-radius:14px;gap:8px}
+.cl-heading{font-size:19px;font-weight:750;padding:3px 4px}
+#filtros{padding:0;gap:8px}#filtros label:first-child{max-width:none}#filtros input,#filtros select{min-height:42px;border-radius:8px;background:#f4f7fa}
+.cl-result{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #dce5ed;padding-top:10px}
+#status{padding:0;font-size:14px;font-weight:700;color:#172d40;min-height:0}
+.cl-toggle{display:flex;gap:4px}.cl-toggle button{border-radius:7px;min-height:36px}.cl-toggle button[aria-pressed=true]{background:#0663af;color:white;border-color:#0663af}
+#lista{overflow:visible;overscroll-behavior:auto}
+#lista.cards table,#lista.cards tbody{display:block}#lista.cards thead{display:none}
+#lista.cards tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+#lista.cards tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;background:linear-gradient(145deg,#fbfcfd,#f5f9fc);border:1px solid #e0e9ef;border-radius:11px;padding:12px;box-shadow:0 2px 4px #57758d20;align-items:center}
+#lista.cards td{display:block;border:0;padding:0;min-width:0;overflow-wrap:anywhere;grid-column:1}
+#lista.cards td:first-child{grid-column:1/-1}
+#lista.cards td:nth-child(2):before{content:"CPF/CNPJ: ";color:#516879}
+#lista.cards td:nth-child(3),#lista.cards td:nth-child(5){display:none}
+#lista.cards td:last-child{grid-column:2;grid-row:2/4}
+#lista.cards .iniciais{display:grid;background:linear-gradient(145deg,#265976,#123b58);color:#e5f5ff;width:42px;height:42px;border-radius:8px}
+#lista.cards .nome-lista strong{font-weight:750;font-size:14px}
+#lista.cards .abrir{border-radius:8px;min-height:36px}
+#lista:not(.cards){overflow-x:auto}nav{padding:10px 0 0}
+@media(max-width:700px){main{padding:8px;gap:10px}.cabecalho{padding:14px;gap:12px}.cl-title{flex-basis:100%}.cabecalho-acoes{width:100%;flex-wrap:nowrap}.cabecalho-acoes button{flex:1;min-width:0;padding:8px}.cl-kpi{padding:10px;gap:8px;font-size:12px}.cl-kpi strong{font-size:25px}.cl-kpi .cl-icon{width:36px;height:36px}.diretorio{padding:10px}#lista.cards tbody{grid-template-columns:1fr}#filtros label:first-child{flex-basis:100%}}
