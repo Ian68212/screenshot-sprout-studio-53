@@ -8,6 +8,7 @@ import { natural, chave, falhar } from "../oficina/base.js";
 import { baseLocal } from "../erp-local.js";
 import { buscarMaterial } from "../oficina/materiais.js";
 import { preparar, carregar, salvar } from "./base.js";
+import { classificarMaterial, gerenciarCategoria } from "./categorias.js";
 import { disponivel, ok, prever } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
 import { comprar, titulos } from "./compras.js";
@@ -31,6 +32,8 @@ async function direitos(u) {
   return {
     admin: a,
     material: e,
+    classificar: e,
+    categoriaMaterial: a,
     produto: e,
     excluirProduto: a,
     entrada: e,
@@ -216,7 +219,9 @@ export async function executar(db, u, g, b, file) {
       ])
     ).insertId;
   };
-  if (!(await operar(db, s, u, b, anexo))) await comprar(db, s, u, b, anexo);
+  if (b.acao === "categoriaMaterial") gerenciarCategoria(s, b);
+  else if (b.acao === "classificar") classificarMaterial(s, ok(s.itens[Number(b.id)], "Material não localizado."), b);
+  else if (!(await operar(db, s, u, b, anexo))) await comprar(db, s, u, b, anexo);
   await salvar(db, s, u, b);
   return { ok: true, ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
 }
