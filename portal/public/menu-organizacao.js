@@ -49,14 +49,43 @@ const categories=[
 const glyphs={home:"M3 10 12 3 21 10V21H15V14H9V21H3Z",bell:"M18 8A6 6 0 0 0 6 8C6 15 3 15 3 17H21C21 15 18 15 18 8M10 21H14",mail:"M3 5H21V19H3ZM3 6 12 13 21 6",users:"M16 21V18A5 5 0 0 0 11 13H7A5 5 0 0 0 2 18V21M9 4A4 4 0 1 0 9 12A4 4 0 1 0 9 4M17 5A3 3 0 0 1 17 11M18 14Q22 14 22 19V21",doc:"M5 3H14L19 8V21H5ZM14 3V8H19M8 13H16M8 17H16",factory:"M3 21V9L9 13V7L15 12V3H19L21 21ZM7 17H9M13 17H15",box:"M3 7 12 3 21 7V17L12 21 3 17ZM3 7 12 12 21 7M12 12V21",chart:"M3 3V21H21M7 17V12M12 17V8M17 17V4",coin:"M3 6A9 3 0 1 0 21 6A9 3 0 1 0 3 6M3 6V16C3 20 21 20 21 16V6M3 11C3 15 21 15 21 11",shield:"M12 3 21 7V13Q21 19 12 22Q3 19 3 13V7ZM8 12 11 15 16 9",tools:"M14 6 18 2 22 6 18 10 14 9 6 21 3 18 14 6",folder:"M3 6H10L12 9H21V20H3Z",gear:"M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8M12 2V6M12 18V22M2 12H6M18 12H22M5 5 8 8M16 16 19 19M5 19 8 16M16 8 19 5"};
 function vector(k){return '<svg class="rp-category-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(glyphs[k]||glyphs.doc)+'"/></svg>'}
 const categoryIndex=new Map(categories.flatMap((g,i)=>g[2].map(k=>[k,i])));
-const expanded=new Set([1]);
+// Uma categoria transitória por vez; as travadas ficam abertas até serem destravadas.
+function createCategoryExpansion(){
+ const pinned=new Set();
+ let current=null;
+ return {
+  isOpen:i=>pinned.has(i)||current===i,
+  isPinned:i=>pinned.has(i),
+  open(i){current=pinned.has(i)?null:i;},
+  toggle(i){if(pinned.has(i)){current=null;return;}current=current===i?null:i;},
+  togglePin(i){
+   if(pinned.has(i)){
+    pinned.delete(i);
+    if(current===null)current=i;
+   }else{
+    pinned.add(i);
+    if(current===i)current=null;
+   }
+  }
+ };
+}
+const categoryExpansion=createCategoryExpansion();
 const activeBefore=new WeakSet();
+const lockIcon=locked=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="'+(locked?'M8 11V7a4 4 0 0 1 8 0v4':'M8 11V7a4 4 0 0 1 7.7-1.5')+'M12 15v2"/></svg>';
+function categoryControl(name,action){
+ const el=document.createElement("span");el.className=name;el.setAttribute("role","button");el.tabIndex=0;
+ el.addEventListener("click",e=>{e.stopPropagation();action()});
+ el.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();action()}});
+ return el;
+}
 const headers=categories.map(([label,icon],i)=>{
- const h=document.createElement("div");h.className="rp-category-head";h.setAttribute("role","button");h.tabIndex=0;h.hidden=true;
- h.innerHTML=vector(icon)+"<span>"+label+"</span><span class='rp-category-chevron' aria-hidden='true'>⌄</span>";
- h.style.order=String(1000+i*1000);
- const toggle=()=>{if(expanded.has(i))expanded.delete(i);else expanded.add(i);renderCategories()};
- h.addEventListener("click",toggle);h.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}});
+ const h=document.createElement("div");h.className="rp-category-head";h.hidden=true;
+ const toggle=categoryControl("rp-category-toggle",()=>{categoryExpansion.toggle(i);renderCategories()});
+ toggle.setAttribute("aria-label",label);toggle.setAttribute("aria-expanded","false");
+ toggle.innerHTML=vector(icon)+"<span class='rp-category-label'>"+label+"</span><span class='rp-category-chevron' aria-hidden='true'>⌄</span>";
+ const pin=categoryControl("rp-category-pin",()=>{categoryExpansion.togglePin(i);renderCategories()});
+ pin.setAttribute("aria-pressed","false");pin.setAttribute("aria-label","Fixar "+label+" aberto");pin.title="Fixar menu aberto";pin.innerHTML=lockIcon(false);
+ h.append(toggle,pin);h.style.order=String(1000+i*1000);
  menu.append(h);return h;
 });
 const quickTitle=document.createElement("div");quickTitle.className="rp-quick-title";quickTitle.textContent="ϟ  Acesso Rápido";quickTitle.style.order="100";quickTitle.hidden=true;menu.append(quickTitle);
@@ -130,7 +159,7 @@ function syncSingleSelection(){
 }
 function renderCategories(){
  alignEmailEnvironment();
- const visible=categories.map(()=>false);let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
+ const visible=categories.map(()=>false),categoryItems=[];let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   if(!k)continue;
@@ -172,14 +201,25 @@ function renderCategories(){
   }else{
    const i=current.indexOf(k);const pcpIndex=current.indexOf("pcp");const position=k==="ordem-producao"&&pcpIndex>=0?pcpIndex*2+1:(i<0?999:i*2);e.style.setProperty("order",String(1001+g*1000+position),"important");
    const active=e.classList.contains("active")||e.getAttribute("aria-current")==="page";
-   if(active&&!activeBefore.has(e)&&allowed){expanded.add(g);activeBefore.add(e)}
+   if(active&&!activeBefore.has(e)&&allowed){categoryExpansion.open(g);activeBefore.add(e)}
    if(!active)activeBefore.delete(e);
    if(allowed)visible[g]=true;
    e.dataset.rpCategory=String(g);
-   e.classList.toggle("rp-category-closed",!expanded.has(g));
+   categoryItems.push([e,g]);
   }
  }
- headers.forEach((h,i)=>{if(h.hidden===visible[i])h.hidden=!visible[i];if(h.getAttribute("aria-expanded")!==String(expanded.has(i)))h.setAttribute("aria-expanded",String(expanded.has(i)));h.classList.toggle("rp-category-expanded",expanded.has(i));h.classList.remove("rp-category-selected")});
+ // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryExpansion.isOpen(g));
+ headers.forEach((h,i)=>{
+  if(h.hidden===visible[i])h.hidden=!visible[i];
+  const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
+  if(toggle.getAttribute("aria-expanded")!==String(open))toggle.setAttribute("aria-expanded",String(open));
+  if(pin.getAttribute("aria-pressed")!==String(locked)){
+   pin.setAttribute("aria-pressed",String(locked));pin.innerHTML=lockIcon(locked);
+   pin.title=locked?"Destravar menu":"Fixar menu aberto";pin.setAttribute("aria-label",(locked?"Destravar ":"Fixar aberto: ")+categories[i][0]);
+  }
+  h.classList.toggle("rp-category-expanded",open);h.classList.toggle("rp-category-pinned",locked);h.classList.remove("rp-category-selected");
+ });
  if(quickTitle.hidden===hasQuick)quickTitle.hidden=!hasQuick;
  const quickSpan=12/Math.max(1,Math.min(3,quickCount));
  if(menu.style.getPropertyValue("--rp-quick-span")!==String(quickSpan))menu.style.setProperty("--rp-quick-span",String(quickSpan));
@@ -288,6 +328,18 @@ categoryStyle.textContent += `
 .side #menu.rp-category-menu .rp-single-selected :is(.rp-category-icon,.rp-dock-icon,svg):not(.rp-quick-count){color:inherit!important}
 #sidebarProfile #rp-global-profile.rp-has-alert .rp-trigger{border-color:#6c9ec3!important}
 @media(max-width:325px){#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication,#menu.rp-category-menu #sidebarAttendance #rp-attendance-dock .rp-menu-communication>span:not(.rp-dock-icon):not(.rp-dock-count):not(.ca-attention-count){font-size:10px!important}}
+`;
+categoryStyle.textContent += `
+#menu.rp-category-menu .rp-category-head{padding:0!important;gap:0!important;cursor:default;align-items:stretch}
+#menu.rp-category-menu .rp-category-toggle{display:flex;flex:1 1 auto;min-width:0;align-items:center;gap:7px;padding:7px 4px 7px 9px;cursor:pointer;border-radius:7px 0 0 7px}
+#menu.rp-category-menu .rp-category-toggle .rp-category-label{flex:1 1 auto;min-width:0;overflow-wrap:normal;word-break:normal}
+#menu.rp-category-menu .rp-category-toggle .rp-category-chevron{flex:none;margin-left:0}
+#menu.rp-category-menu .rp-category-pin{display:grid;flex:0 0 29px;align-self:stretch;place-items:center;padding:3px;margin:3px 3px 3px 1px;border-radius:5px;color:#91aec4;cursor:pointer}
+#menu.rp-category-menu .rp-category-pin svg{display:block;width:15px;height:15px}
+#menu.rp-category-menu .rp-category-pin:hover{background:#28516e;color:#e1f3ff}
+#menu.rp-category-menu .rp-category-pin[aria-pressed=true]{color:#a8ddff;background:#24587b;box-shadow:inset 0 0 0 1px #69a4d0}
+#menu.rp-category-menu :is(.rp-category-toggle,.rp-category-pin):focus-visible{outline:2px solid #a8ddff;outline-offset:-2px}
+@media(max-width:780px){#menu.rp-category-menu .rp-category-pin{flex-basis:36px}}
 `;
 document.head.append(categoryStyle);
 window.addEventListener("hashchange",()=>scheduleCategories());
