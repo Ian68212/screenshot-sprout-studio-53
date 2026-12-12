@@ -4,8 +4,10 @@ import express from "express";
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
+import {prepararErp} from "./alimentacao-erp.js";
+import {centavos} from "./erp-baixas.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
-import {avancarPedido,criarFechamento} from "./alimentacao-service.js";
+import {avancarPedido,criarFechamento,fecharPedidosDia} from "./alimentacao-service.js";
 const router=express.Router();
 const hash=t=>crypto.createHash("sha256").update(t).digest("hex");
 function chaveRecuperacao(){
@@ -99,6 +101,35 @@ router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaura
 
 router.use("/pedidos",(req,res,next)=>req.restaurante.pode_pedidos?next():res.sendStatus(403));
 router.use("/fechamentos",(req,res,next)=>req.restaurante.pode_financeiro?next():res.sendStatus(403));
+router.post("/pedidos/fechar-dia",wrap(async(req,res)=>res.json(await fecharPedidosDia({restauranteId:req.restaurante.id,ids:req.body?.ids,ip:req.ip}))));
+router.get("/resumo",wrap(async(req,res)=>{
+ const f=req.restaurante,hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+ const inicio=req.query.inicio||hoje.slice(0,7)+"-01",fim=req.query.fim||hoje;
+ const valid=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ if(!valid(inicio)||!valid(fim)||inicio>fim||fim>hoje)return res.status(400).json({erro:"Período inválido."});
+ const result={inicio,fim};
+ if(f.pode_pedidos){
+  const [r]=await q("SELECT COUNT(*) quantidade FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.dia BETWEEN ? AND ? AND p.status<>'cancelado'",[f.id,inicio,fim]);result.quantidade=Number(r.quantidade);
+ }
+ if(f.pode_financeiro){
+  const [livres]=await q("SELECT COALESCE(SUM(p.preco),0) total FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.status='entregue' AND p.fechamento_id IS NULL",[f.id]);
+  const fs=await q("SELECT id,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? AND status<>'estornado' AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=alimentacao_fechamentos.id)",[f.id]);
+  let aberto=Math.round(Number(livres.total)*100),pago=0;const pagamentos={};
+  const titulados=fs.filter(x=>x.status!=="revisao");
+  const base=titulados.length?await prepararErp():null;
+  const titulos=base?await q("SELECT v.fechamento_id,r.dados FROM alimentacao_erp_vinculos v JOIN rp_erp_registro r ON r.id=v.registro_id JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id WHERE f.restaurante_id=? AND r.modulo='contas_pagar'",[f.id]):[];
+  const byId=new Map(titulos.map(t=>[String(t.fechamento_id),t]));
+  for(const c of fs){
+   const total=Math.round(Number(c.total)*100);if(c.status==="revisao"){aberto+=total;continue;}
+   const row=byId.get(String(c.id));if(!row)throw Object.assign(Error("Título financeiro indisponível para conferência."),{status:409});
+   const d=JSON.parse(row.dados),get=k=>d[base.cols.indexOf(k)],valor=centavos(get("Valor pago")||"0");
+   if(valor===null||valor>total||centavos(get("Valor documento"))!==total)throw Object.assign(Error("Valores financeiros divergentes."),{status:409});
+   aberto+=total-valor;pago+=valor;pagamentos[c.id]={valor:valor/100,data:get("Data liquidação")||null};
+  }
+  result.financeiro={aberto:aberto/100,pago:pago/100,pagamentos};
+ }
+ res.json(result);
+}));
 router.get("/pedidos/foto/:id",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
