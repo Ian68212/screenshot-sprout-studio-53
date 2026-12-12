@@ -12,6 +12,7 @@ on:
       - 'portal/public/rh.js'
       - 'portal/public/menu-organizacao.js'
       - 'portal/public/homologacao/**'
+      - 'portal/public/painel/homologacao/**'
       - 'portal/public/alimentacao*'
       - 'portal/test/alimentacao-db.test.js'
       - '.github/workflows/validar-alimentacao.yml'
@@ -42,8 +43,8 @@ jobs:
       - run: npm install --no-audit --no-fund
         working-directory: portal
       - run: |
-          for file in portal/src/alimentacao*.js portal/public/alimentacao*.js portal/src/server.js portal/src/oficina/rotas.js portal/public/oficina/painel.js portal/public/rh.js portal/public/homologacao/homologacao.js portal/public/menu-organizacao.js portal/src/menu-permissoes.js portal/src/module-access.js; do node --check "$file" || exit 1; done
-          node --test portal/test/alimentacao-db.test.js
+          for file in portal/src/alimentacao*.js portal/public/alimentacao*.js portal/src/server.js portal/src/oficina/rotas.js portal/public/oficina/painel.js portal/public/rh.js portal/public/homologacao/homologacao.js portal/public/menu-organizacao.js portal/src/menu-permissoes.js portal/src/module-access.js portal/public/painel/homologacao/acesso.js portal/public/painel/homologacao/colaborador-base.js; do node --check "$file" || exit 1; done
+          node --test portal/test/alimentacao-db.test.js portal/test/alimentacao-menu.test.js
         env:
           DB_HOST: 127.0.0.1
           DB_NAME: rodrinox_alimentacao_test
