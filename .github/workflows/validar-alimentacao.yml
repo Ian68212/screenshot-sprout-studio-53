@@ -1,7 +1,7 @@
 name: Validar Gestão de Alimentação
 on:
   push:
-    branches: [feature/gestao-alimentacao, main]
+    branches: [feature/gestao-alimentacao, main, 'fix/alimentacao-*']
     paths:
       - 'portal/src/alimentacao*.js'
       - 'portal/src/server.js'
