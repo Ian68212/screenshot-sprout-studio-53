@@ -67,10 +67,14 @@ export async function gravarSaldoMaterial(db, s, novo) {
     s.id,
   ]);
 }
-export async function buscarMaterial(db, termo) {
+export async function buscarMaterial(db, termo, pagina = null) {
+  const paginado = pagina !== null;
+  const cursor = paginado ? Number(pagina) : 0;
+  if (!Number.isSafeInteger(cursor) || cursor < 0) falhar(422, "Cursor de estoque inválido.");
   const rows = await db(
-    "SELECT id,dados FROM rp_erp_registro WHERE modulo='saldos_estoque' AND INSTR(LOWER(dados),LOWER(?))>0 ORDER BY id LIMIT 60",
-    [texto(termo, 100)],
+    "SELECT id,dados FROM rp_erp_registro WHERE modulo='saldos_estoque' AND INSTR(LOWER(dados),LOWER(?))>0" +
+    (paginado ? " AND id>? ORDER BY id LIMIT 400" : " ORDER BY id LIMIT 60"),
+    paginado ? [texto(termo, 100),cursor] : [texto(termo, 100)],
   );
   const base = await baseLocal();
   const reservas=new Map();
