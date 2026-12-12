@@ -26,7 +26,8 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  });
  await saveBackup({tables,documents:[],digest:"b".repeat(64)},"teste.zip",1,"127.0.0.1");
  await ensureAlimentacaoSchema();
- await q("CREATE TABLE IF NOT EXISTS usuarios (id BIGINT PRIMARY KEY,nome VARCHAR(180) NOT NULL)");
+ await q("CREATE TABLE IF NOT EXISTS usuarios (id BIGINT PRIMARY KEY,nome VARCHAR(180) NOT NULL, ativo BOOLEAN DEFAULT TRUE)");
+ await q("INSERT INTO usuarios(id,nome) VALUES(2,'Colaborador teste')");
  const app=express();
  app.use(express.json(),(req,res,next)=>{req.usuario={id:1,ativo:true,perfil:"admin"};next();});
  app.use("/api/alimentacao",alimentacaoRouter);
@@ -63,6 +64,16 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await fetch(url+"/gestao/refeicoes/"+meal+"/foto")).status,200);
   const replacement=new FormData();replacement.set("foto",new Blob([img],{type:"image/png"}),"new.png");
   assert.equal((await fetch(url+"/gestao/refeicoes/"+meal+"/foto",{method:"POST",body:replacement})).status,200);
+  const editMeal=new FormData();editMeal.set("restauranteId",String(restaurante));editMeal.set("nome","Refeição editada");editMeal.set("preco","25.00");
+  assert.equal((await fetch(url+"/gestao/refeicoes/"+meal+"/editar",{method:"POST",body:editMeal})).status,200);
+  const newMenu=await (await fetch(url+"/minha")).json();const chosen=newMenu.cardapio.find(x=>String(x.refeicao_id)===String(meal));assert.equal(Number(chosen.preco),20);
+  assert.equal((await fetch(url+"/gestao/colaboradores?busca=teste")).status,200);
+  const adminOrder=await post("/gestao/pedidos",{usuarioId:2,cardapioId:chosen.id});assert.equal(adminOrder.status,201);const pid=(await adminOrder.json()).id;
+  assert.equal((await post("/gestao/pedidos",{usuarioId:2,cardapioId:chosen.id})).status,409);
+  assert.equal((await post("/gestao/cardapios/"+chosen.id+"/remover",{})).status,409);
+  const metrics=await (await fetch(url+"/gestao/indicadores?dia="+diaFoto)).json();assert.equal(Number(metrics.status.find(x=>x.status==="registrado").hoje),1);assert.equal(Number(metrics.custos[0].total),20);
+  assert.equal((await post("/gestao/pedidos/"+pid+"/status",{status:"cancelado"})).status,200);
+  assert.equal((await post("/gestao/cardapios/"+chosen.id+"/remover",{})).status,200);
   const external=url+"-fornecedor";
   const auth=await fetch(external+"/credencial/"+restaurante,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});assert.equal(auth.status,200);const {token}=await auth.json();
   const getCred=()=>fetch(external+"/credencial/"+restaurante);
