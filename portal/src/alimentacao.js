@@ -63,8 +63,8 @@ router.post("/gestao/mimos",wrap(async(req,res)=>{
 }));
 router.post("/gestao/pedidos/:id/status",wrap(async(req,res)=>res.json(await avancarPedido({id:id(req.params.id),status:str(req.body?.status,30),ator:"usuario:"+req.usuario.id}))));
 router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(await criarFechamento({restauranteId:id(req.body?.restauranteId),inicio:day(req.body?.inicio),fim:day(req.body?.fim),usuarioId:req.usuario.id,ip:req.ip}))));
-router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip))));
-router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip}))));
+router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip,req.body?.vencimento))));
+router.post("/gestao/fechamentos/:id/:tipo",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:req.params.tipo,file:req.file,usuario:req.usuario.id,ip:req.ip,info:req.body}))));
 router.get("/gestao/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo},res)));
 router.post("/gestao/restaurantes/:id/permissoes",wrap(async(req,res)=>{
  if(typeof req.body?.fechar!=="boolean")invalid();
