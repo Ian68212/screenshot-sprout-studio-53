@@ -42,7 +42,7 @@ async function request(path="",body,root=api,query={}){
 }
 async function refresh(){
  const run=++sequence,dia=val("opDate");document.querySelector("main").classList.add("loading");
- try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];loaded=true;render();return true;}
+ try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];historyClosings=[];loaded=true;render();return true;}
  catch(e){if(run===sequence){toast(e.message);if(!loaded){$("orderRows").innerHTML='<tr><td colspan="5">'+esc(e.message)+'</td></tr>';$("accessContent").textContent="Não foi possível carregar os dados.";}}return false;}
  finally{if(run===sequence)document.querySelector("main").classList.remove("loading");}
 }
