@@ -12,7 +12,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 server = ThreadingHTTPServer(("127.0.0.1",0), functools.partial(Handler,directory=str(PUBLIC)))
 Thread(target=server.serve_forever,daemon=True).start()
-data={"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[{"id":11,"usuario_id":2,"refeicao":"Pedido teste","colaborador":"Colaborador teste","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":None},{"id":12,"usuario_id":3,"refeicao":"Pedido fechado","colaborador":"Outro","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":1}],"mimos":[],"fechamentos":[{"id":1,"restaurante_id":9,"total":"20.00","status":"aguardando_pagamento","inicio":"2026-12-12","fim":"2026-12-12"}]}
+data={"podeHistoricoPrivado":True,"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[{"id":11,"usuario_id":2,"refeicao":"Pedido teste","colaborador":"Colaborador teste","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":None},{"id":12,"usuario_id":3,"refeicao":"Pedido fechado","colaborador":"Outro","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":1}],"mimos":[],"fechamentos":[{"id":1,"restaurante_id":9,"total":"20.00","status":"aguardando_pagamento","inicio":"2026-12-12","fim":"2026-12-12"}]}
 calls=[]
 def mock(route):
     req=route.request
@@ -27,6 +27,12 @@ def mock(route):
         data["pedidos"][0]["fechamento_id"]=None
         data["fechamentos"][0].update(status="estornado",status_anterior="aguardando_pagamento",motivo_estorno="Corrigir pedido")
         response={"ok":True}
+    elif p.endswith("/fechamentos/1/excluir"):
+        assert req.post_data_json["motivo"] == "Retirar do painel"
+        data["fechamentos"]=[]
+        response={"ok":True}
+    elif p.endswith("/historico"):
+        response={"registros":[{"tipo":"fechamento","id":1,"item":"Fechamento estornado","descricao":"Fornecedor de teste","valor":"20.00","data":"2026-12-12","motivo":"Retirar do painel","excluido_em":"2026-12-12","responsavel":"Admin"}],"mais":False}
     elif p.endswith("/pedidos/11/excluir"):
         assert req.post_data_json["motivo"] == "Pedido incorreto"
         data["pedidos"]=[o for o in data["pedidos"] if o["id"]!=11]; response={"ok":True}
@@ -62,6 +68,15 @@ try:
         expect(page.locator("#toast")).to_contain_text("Fechamento estornado")
         expect(page.get_by_role("button",name="Excluir pedido #12")).to_be_enabled()
         expect(page.locator("#closingRows")).to_contain_text("Estornado")
+        page.get_by_role("button",name="Excluir do painel").click()
+        page.locator("#archiveReason").fill("Retirar do painel")
+        page.get_by_role("button",name="Confirmar exclusão").click()
+        expect(page.locator("#privateHistoryRows")).to_contain_text("Retirar do painel")
+        expect(page.locator("#closingRows")).not_to_contain_text("Fechamento #1")
+        page.get_by_role("button",name="Fechar",exact=True).click()
+        page.get_by_role("button",name="Histórico",exact=True).click()
+        expect(page.locator("#privateHistoryRows")).to_contain_text("Retirar do painel")
+        page.get_by_role("button",name="Fechar",exact=True).click()
         page.get_by_role("button",name="Visualizar link e credencial").click()
         page.locator("#accessCredential").wait_for()
         assert page.locator("#accessCredential").input_value()=="a"*64
