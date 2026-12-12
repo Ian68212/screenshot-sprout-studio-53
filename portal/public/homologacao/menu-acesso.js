@@ -15,7 +15,7 @@ window.aplicarPermissoesMenu=async function(){
     document.querySelectorAll("#portalAdminMenu [data-menu-permissao]").forEach(link=>{
       link.hidden=!result.botoes?.[link.dataset.menuPermissao];
     });
-    buttons.forEach(b=>{b.hidden=b.dataset.tab!=="inicio"&&!result.botoes?.[b.dataset.tab]});
+    buttons.forEach(b=>{b.hidden=b.dataset.tab!=="inicio"&&!result.botoes?.[b.dataset.tab==="ordem-producao"?"pcp":b.dataset.tab]});
     const selected=document.querySelector("#menu button[data-tab].active");
     if(selected?.hidden)document.querySelector('#menu button[data-tab="inicio"]')?.click();
   }catch(e){

@@ -3,7 +3,7 @@ window.aplicarPermissoesMenu=async function(){
   const buttons=[...document.querySelectorAll("#menu button[data-tab]:not(#cp-nav),#menu button[data-admin-tab]")];
   const quick=[...document.querySelectorAll(".quick > a,.quick > button")];
   const quickKeys=["link.email","link.drive","link.cameras","link.bling"];
-  const key=b=>b.dataset.adminTab?"admin."+b.dataset.adminTab:b.dataset.tab;
+  const key=b=>b.dataset.tab==="ordem-producao"?"pcp":b.dataset.adminTab?"admin."+b.dataset.adminTab:b.dataset.tab;
   // Enquanto a consulta não terminar, não expor links que possam ter sido ocultados.
   buttons.filter(b=>key(b)!=="inicio").forEach(b=>b.hidden=true);
   quick.forEach(b=>b.hidden=true);
