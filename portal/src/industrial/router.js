@@ -64,6 +64,26 @@ async function direitos(u) {
     os,
   };
 }
+// Projeção de leitura do estoque: não concede acesso à produção nem a mutações.
+router.get("/estoque-resumo", wrap(async (req,res) => {
+  res.set("Cache-Control","private, no-store");
+  const u=req.usuario;
+  if(!u?.ativo || u.senha_provisoria || !(u.perfil==="admin" || await podeAcessarMenu(u,"estoque-local")))
+    falhar(403,"Sem acesso ao estoque.");
+  const custo=u.perfil==="admin" || (await moduleActions(u,"estoque-local")).movimentar;
+  await preparar();
+  ok(await baseLocal(),"Base local indisponível.");
+  let epiDisponivel=true;
+  try{await iniciarEpi();}catch(e){epiDisponivel=false;console.warn("[estoque] Catálogo SST indisponível",e.code||e.name);}
+  const data=await transaction(async db=>{
+    const s=await carregar(db,false),pool=disponivel(s);
+    const itens=Object.values(s.itens).map(m=>({id:m.id,codigo:m.codigo,nome:m.nome,deposito:m.deposito,unidade:m.unidade,fisico:m.fisico,livre:pool[m.id].livre,minimo:m.minimo,categoria:m.categoria,subcategoria:m.subcategoria,custo:custo?m.custo:null}));
+    let epis=null;
+    if(epiDisponivel)try{epis=await listarEpisIndustriais(db,s,pool,{material:custo});}catch(e){console.warn("[estoque] Falha na leitura dos EPIs",e.code||e.name);}
+    return {itens,epis,categorias:s.categorias};
+  });
+  res.json(data);
+}));
 router.use(
   wrap(async (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
