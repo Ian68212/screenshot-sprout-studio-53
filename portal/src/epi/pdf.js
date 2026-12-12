@@ -75,8 +75,8 @@ export async function fichaCompleta(dados,assinaturas,publicDir) {
   text(p.nome+"   |   ID "+p.id+"   |   CPF "+(p.cpf||"—")+"\nÁrea / setor: "+(p.setor||"—")+"   |   Função: "+(p.funcao||"—")+"\nData de início: "+(p.admissao||"—")+"   |   Matrícula: "+(p.matricula||"—"));
   text("TERMO DE RECEBIMENTO, CIÊNCIA E RESPONSABILIDADE",true);text(dados.termo);
   text("REGISTRO DE ENTREGA / SUBSTITUIÇÃO / REPOSIÇÃO / DEVOLUÇÃO",true);
-  const cols=[65,36,141,56,167,70],header=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
-  function cabecalho(){let x=30;for(const [i,w] of cols.entries()){page.drawRectangle({x,y:y-5,width:w,height:18,color:navy});page.drawText(header[i],{x:x+4,y:y+1,font:bold,size:8,color:white});x+=w;}y-=5;}
+  const cols=[65,36,141,56,167,70 ],tableHeader=["Data","Qtd.","EPI / descrição","C.A.","Assinatura do colaborador","Baixa do aceite"];
+  function cabecalho(){let x=30;for(const [i,w] of cols.entries()){page.drawRectangle({x,y:y-5,width:w,height:18,color:navy});page.drawText(tableHeader[i],{x:x+4,y:y+1,font:bold,size:8,color:white});x+=w;}y-=5;}
   cabecalho();
   for(const r of dados.registros){
     const proof=r.pdf_hash&&assinaturas.get(String(r.id));const vals=[local(r.entrega),r.item.quantidade+" "+r.item.unidade,"#"+r.id+" · "+r.item.nome+"\n"+r.item.motivo,r.item.ca||"—",dados.situacoes[r.estado],proof?local(proof.instante):"—"];
