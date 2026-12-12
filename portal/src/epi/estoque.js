@@ -182,6 +182,26 @@ export async function entradaEstoque(run, produtoId, entrada, autor) {
   ]);
   if (v && escolha != null && String(v.estoque) !== String(escolha))
     falhar(409, "Este EPI já está vinculado a outro saldo.");
+  if (entrada.modo != null && !["inicializar", "receber"].includes(entrada.modo))
+    falhar(422, "Modo de entrada inválido.");
+  if (entrada.modo === "inicializar" && (qtd !== 0 || escolha != null))
+    falhar(422, "Inicialize apenas o cadastro sem movimentar quantidade.");
+  if (entrada.modo === "inicializar" && v) {
+    const s = await saldoMaterial(run, v.estoque, true);
+    return { id:p.id, estoque:s.id, saldo:s.saldo===null?null:decimal(s.saldo,4), existente:true };
+  }
+  if (entrada.modo === "receber" && (!v || !qtd))
+    falhar(409, "Inicialize ou vincule o estoque antes de registrar uma entrada positiva.");
+  if (entrada.modo === "inicializar") {
+    const base = await baseLocal();
+    const pc = base.resumo.produtos.colunas;
+    const nomes = [p.nome, p.nome + (p.ca ? " · CA " + p.ca : ""), p.nome + (p.ca ? " - CA " + p.ca : "")];
+    const candidatos = await run(
+      "SELECT id FROM rp_erp_registro WHERE modulo='produtos' AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(dados,?)))) IN (?,?,?) LIMIT 1",
+      ["$[" + pc.indexOf("Descrição") + "]", ...nomes.map(n=>n.trim().toLowerCase())]
+    );
+    if(candidatos.length) falhar(409,"Já existe um cadastro com esta descrição no estoque. Confira e utilize Vincular saldo para evitar duplicidade.");
+  }
   if (v && !qtd) falhar(422, "Informe a quantidade recebida.");
   const vinculo = v || (escolha ? { estoque: escolha, cadastro: null } : await criarSaldo(run, p));
   const s = await saldoMaterial(run, vinculo.estoque, true);
@@ -197,6 +217,19 @@ export async function entradaEstoque(run, produtoId, entrada, autor) {
     } catch (e) {
       if (e.code === "ER_DUP_ENTRY") falhar(409, "O saldo selecionado já está vinculado a um EPI.");
       throw e;
+    }
+  }
+  if (entrada.modo === "receber") {
+    // O mesmo saldo pode ser usado por outros módulos, mas não deve receber
+    // uma entrada que deixe rastreabilidade industrial de lotes inconsistente.
+    let configuracao;
+    try {
+      [configuracao] = await run("SELECT dados FROM ind_registro WHERE grupo='itens' AND id=?",[s.id]);
+    } catch(e) { if(e.code!=="ER_NO_SUCH_TABLE") throw e; }
+    if(configuracao){
+      const m=JSON.parse(configuracao.dados);
+      if(m.barra||m.fabricar||m.fontes)
+        falhar(409,"Este saldo tem controle industrial de fabricação ou rastreabilidade de origem. Confira a configuração antes da entrada de EPI.");
     }
   }
   return movimento(run, p, s, qtd, qtd ? "Entrada" : "Vínculo", null, autor, obs.trim());
