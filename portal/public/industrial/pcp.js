@@ -1,3 +1,4 @@
+import { createDashboard } from "./dashboard.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dlg = $("dialog"),
@@ -1296,7 +1297,7 @@ function previsoesSalvas() {
             const o = p.ordens[0],
               op = s.ordens[p.op];
             return (
-              '<section class="salva"><div class="top"><div><b>Previsão ' +
+              '<section class="salva" data-previsao="' + esc(p.id) + '"><div class="top"><div><b>Previsão ' +
               p.id +
               " • " +
               esc(s.itens[o.produto].nome) +
@@ -1431,6 +1432,33 @@ function botaoConsumoGas(cilindro) {
   return button("Ajustar consumo", gasModal);
 }
 
+function entradaRapida() {
+  if (!g.entrada) return;
+  modal("Entrada rápida", fields([["item", "Material", pick()]]), (b) => {
+    const m = s.itens[b.item];
+    if (!m) throw Error("Selecione um material.");
+    modal("Entrada • " + m.nome,
+      hint("Entrada de saldo inicial ou avulsa. Para pedidos de compra, use Receber em Compras.") +
+      fields([
+        ["documento", "Referência única da entrada"],
+        ["caixas", "Embalagens", "text", "1"],
+        ["avulsas", "Unidades avulsas", "text", "0"],
+        ["valor", "Valor total (R$)"],
+        ["lote", "Lote", "text", "", true],
+      ]),
+      (data) => execute("entrada", {id:m.id, ...data})
+    );
+  }, "Continuar");
+}
+function cancelarDashboard(o) {
+  if (!g.cancelar || o.os || o.pai || !aberta(o)) return;
+  modal("Cancelar planejamento • " + ord(o),
+    fields([["motivo", "Justificativa"]]),
+    (b) => execute("cancelar", {id:o.id,...b})
+  );
+}
+const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,isDetail:()=>!!detail});
+
 function render() {
   actions = [];
   const tabs = {
@@ -1455,10 +1483,7 @@ function render() {
         ]),
       );
   if (!Object.hasOwn(tabs, page)) page = "Ordens";
-  $("nav").innerHTML = Object.keys(tabs)
-    .map((k) => button(k, () => go(k), page === k ? "active" : ""))
-    .join("");
-  app.innerHTML = tabs[page]();
+  dashboard.render(s,g,page,detail,filter,()=>{ app.innerHTML = tabs[page](); });
   if ($("#search"))
     $("#search").oninput = (e) =>
       app
