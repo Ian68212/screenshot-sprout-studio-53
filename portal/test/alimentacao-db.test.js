@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
+import {salvarFornecedor,listarFornecedores} from "../src/fornecedores.js";
+import fornecedorRouter from "../src/alimentacao-fornecedor.js";
 import { once } from "node:events";
 import alimentacaoRouter from "../src/alimentacao.js";
 import {pool,q} from "../src/db.js";
@@ -16,6 +18,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await q("CREATE TABLE IF NOT EXISTS auditoria (usuario_id BIGINT,acao VARCHAR(80),detalhe TEXT,ip VARCHAR(80))");
  const tables=Object.keys(sections).filter(k=>!["nfe","guiasPagamento"].includes(k)).map(module=>{
   if(module==="contas_pagar")return {module,columns:["Fornecedor","Data emissão","Data vencimento","Valor documento","Valor pago","Situação","Número documento","Data liquidação","Conta financeira"],rows:[]};
+  if(module==="contatos")return {module,columns:["Nome","Fantasia","CNPJ / CPF","Tipo pessoa","Tipo contato","Situação","E-mail","Fone","Celular"],rows:[["Contato existente","","11222333000181","Pessoa Jurídica","Cliente","Ativo","","",""]]};
   if(module==="caixa_bancos")return {module,columns:["Data","Tipo","Valor","Histórico"],rows:[]};
   return {module,columns:["Código","Nome"],rows:[["001","Exemplo"]]};
  });
@@ -25,6 +28,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  const app=express();
  app.use(express.json(),(req,res,next)=>{req.usuario={id:1,ativo:true,perfil:"admin"};next();});
  app.use("/api/alimentacao",alimentacaoRouter);
+ app.use("/api/alimentacao-fornecedor",fornecedorRouter);
  app.use((err,req,res,next)=>res.status(500).json({erro:err.message}));
  const server=app.listen(0,"127.0.0.1");await once(server,"listening");
  try{
@@ -34,6 +38,24 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
    const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));
    assert.ok(Array.isArray(route==="/gestao"?data.restaurantes:data.cardapio));
   }
+  const cadastro={nome:"Nome não sobrescrito",documento:"11222333000181",pessoa:"Pessoa Jurídica"};
+  await assert.rejects(salvarFornecedor(cadastro,{id:1},"127.0.0.1"),e=>e.status===409);
+  const fornecedor=await salvarFornecedor({...cadastro,vincularExistente:true},{id:1},"127.0.0.1");
+  const lista=await listarFornecedores("11222333000181");
+  assert.equal(lista.registros.length,1);assert.equal(lista.registros[0].nome,"Contato existente");assert.match(lista.registros[0].papel,/Cliente, Fornecedor/);
+  const post=(path,body)=>fetch(url+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const first=await post("/gestao/restaurantes",{contatoId:fornecedor.id});assert.equal(first.status,201);
+  const restaurante=(await first.json()).id;
+  const again=await post("/gestao/restaurantes",{contatoId:fornecedor.id});assert.equal(again.status,200);assert.equal((await again.json()).id,restaurante);
+  const external=url+"-fornecedor";
+  const auth=await fetch(external+"/credencial/"+restaurante,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});assert.equal(auth.status,200);const {token}=await auth.json();
+  const permissions=await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:false,financeiro:false,fechar:false});assert.equal(permissions.status,200);
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const own=await fetch(external,{headers});assert.equal(own.status,200);const access=await own.json();assert.equal(access.podePedidos,false);assert.equal(access.podeFinanceiro,false);
+  assert.equal((await fetch(external+"/pedidos/1/status",{method:"POST",headers,body:JSON.stringify({status:"visualizado"})})).status,403);
+  assert.equal((await fetch(external+"/fechamentos/1/nf",{headers})).status,403);
+  assert.equal((await fetch(external+"/revogar/"+restaurante,{method:"POST"})).status,200);
+  assert.equal((await fetch(external,{headers})).status,401);
  }finally{await new Promise(resolve=>server.close(resolve));}
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const f=(await q("INSERT INTO alimentacao_restaurantes(nome) VALUES('Fornecedor A')")).insertId;

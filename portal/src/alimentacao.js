@@ -2,7 +2,8 @@ import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
 import express from "express";
 import { requireModule } from "./module-access.js";
 import { exigir } from "./auth.js";
-import { q, auditar } from "./db.js";
+import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
+import { q, auditar, transaction } from "./db.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, criarFechamento } from "./alimentacao-service.js";
 
@@ -28,7 +29,7 @@ router.use("/gestao",requireModule("gestao-alimentacao","admin"));
 router.get("/gestao",wrap(async(req,res)=>{
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
-    q("SELECT r.*,COALESCE(p.fechar,0) pode_fechar FROM alimentacao_restaurantes r LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id ORDER BY r.nome"),
+    q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
     q("SELECT * FROM alimentacao_refeicoes ORDER BY nome"),
     q("SELECT * FROM alimentacao_cardapios WHERE dia=?",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
@@ -37,11 +38,27 @@ router.get("/gestao",wrap(async(req,res)=>{
   ]);
   res.json({dia,restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos});
 }));
+router.get("/gestao/fornecedores",wrap(async(req,res)=>res.json(await listarFornecedores(req.query.busca||"",req.query.pagina||1))));
 router.post("/gestao/restaurantes",wrap(async(req,res)=>{
-  const b=req.body||{};
-  const r=await q("INSERT INTO alimentacao_restaurantes(nome,cnpj,contato) VALUES(?,?,?)",[str(b.nome),b.cnpj?str(b.cnpj,18):null,b.contato?str(b.contato):null]);
-  await auditar(req.usuario.id,"alimentacao_restaurante",String(r.insertId),req.ip);
-  res.status(201).json({id:r.insertId});
+ const contatoId=id(req.body?.contatoId);
+ const f=await fornecedorPorId(contatoId);
+ const result=await transaction(async run=>{
+  const [contato]=await run("SELECT id FROM rp_erp_registro WHERE id=? AND modulo='contatos' FOR UPDATE",[contatoId]);
+  if(!contato)return null;
+  const [existing]=await run("SELECT restaurante_id FROM alimentacao_fornecedor_vinculo WHERE contato_id=?",[contatoId]);
+  if(existing)return {id:existing.restaurante_id,existente:true};
+  const doc=f.documento.replace(/[.\s/-]/g,"").toUpperCase();
+  const rows=doc?await run("SELECT id FROM alimentacao_restaurantes WHERE UPPER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''))=? FOR UPDATE",[doc]):[];
+  if(rows.length>1)throw Object.assign(Error("Mais de um restaurante possui esse documento. Revise os registros existentes."),{status:409});
+  let restauranteId=rows[0]?.id;
+  if(restauranteId){const [v]=await run("SELECT contato_id FROM alimentacao_fornecedor_vinculo WHERE restaurante_id=?",[restauranteId]);if(v)throw Object.assign(Error("Restaurante já vinculado a outro fornecedor."),{status:409});}
+  else restauranteId=(await run("INSERT INTO alimentacao_restaurantes(nome,cnpj,contato) VALUES(?,?,?)",[f.nome.slice(0,180),f.documento.slice(0,18)||null,(f.celular||f.telefone||f.email).slice(0,180)||null])).insertId;
+  await run("INSERT INTO alimentacao_fornecedor_vinculo(restaurante_id,contato_id) VALUES(?,?)",[restauranteId,contatoId]);
+  await auditar(req.usuario.id,"alimentacao_vincular_fornecedor",String(restauranteId)+":"+contatoId,req.ip,run);
+  return {id:restauranteId,existente:Boolean(rows.length)};
+ });
+ if(!result)return res.sendStatus(404);
+ res.status(result.existente?200:201).json(result);
 }));
 router.post("/gestao/refeicoes",wrap(async(req,res)=>{
   const b=req.body||{};
@@ -71,6 +88,23 @@ router.post("/gestao/restaurantes/:id/permissoes",wrap(async(req,res)=>{
  const restauranteId=id(req.params.id);
  await q("INSERT INTO alimentacao_permissoes_fornecedor(restaurante_id,fechar) VALUES(?,?) ON DUPLICATE KEY UPDATE fechar=VALUES(fechar)",[restauranteId,req.body.fechar]);
  await auditar(req.usuario.id,"alimentacao_permissao_fornecedor",restauranteId+":"+req.body.fechar,req.ip);
+ res.json({ok:true});
+}));
+router.get("/gestao/restaurantes/:id/contato",wrap(async(req,res)=>{
+ const [v]=await q("SELECT contato_id FROM alimentacao_fornecedor_vinculo WHERE restaurante_id=?",[id(req.params.id)]);
+ if(!v)return res.status(404).json({erro:"Vincule este restaurante ao cadastro central."});
+ const f=await fornecedorPorId(v.contato_id);
+ res.json({nome:f.nome,email:f.email,telefone:f.telefone,celular:f.celular});
+}));
+router.post("/gestao/restaurantes/:id/visibilidade",wrap(async(req,res)=>{
+ const b=req.body||{},restauranteId=id(req.params.id);
+ if(typeof b.pedidos!=="boolean"||typeof b.financeiro!=="boolean"||typeof b.fechar!=="boolean"||(!b.financeiro&&b.fechar))invalid();
+ await transaction(async run=>{
+  const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[restauranteId]);if(!r)throw Object.assign(Error("Restaurante não encontrado."),{status:404});
+  await run("INSERT INTO alimentacao_visibilidade_fornecedor(restaurante_id,pedidos,financeiro) VALUES(?,?,?) ON DUPLICATE KEY UPDATE pedidos=VALUES(pedidos),financeiro=VALUES(financeiro)",[restauranteId,b.pedidos,b.financeiro]);
+  await run("INSERT INTO alimentacao_permissoes_fornecedor(restaurante_id,fechar) VALUES(?,?) ON DUPLICATE KEY UPDATE fechar=VALUES(fechar)",[restauranteId,b.fechar]);
+  await auditar(req.usuario.id,"alimentacao_visibilidade",restauranteId+":"+JSON.stringify(b),req.ip,run);
+ });
  res.json({ok:true});
 }));
 export default router;

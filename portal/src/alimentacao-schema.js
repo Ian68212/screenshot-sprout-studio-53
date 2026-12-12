@@ -8,6 +8,18 @@ export function ensureAlimentacaoSchema() {
         id BIGINT AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(180) NOT NULL,
         cnpj VARCHAR(18), contato VARCHAR(180), ativo BOOLEAN NOT NULL DEFAULT TRUE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+       `CREATE TABLE IF NOT EXISTS alimentacao_fornecedor_vinculo (
+        restaurante_id BIGINT PRIMARY KEY, contato_id BIGINT UNSIGNED NOT NULL UNIQUE,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_visibilidade_fornecedor (
+        restaurante_id BIGINT PRIMARY KEY, pedidos BOOLEAN NOT NULL DEFAULT TRUE, financeiro BOOLEAN NOT NULL DEFAULT TRUE,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_credenciais (
+        restaurante_id BIGINT PRIMARY KEY, token_hash CHAR(64) NOT NULL UNIQUE, expira_em DATETIME NOT NULL,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_permissoes_fornecedor (
         restaurante_id BIGINT PRIMARY KEY, fechar BOOLEAN NOT NULL DEFAULT FALSE,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
