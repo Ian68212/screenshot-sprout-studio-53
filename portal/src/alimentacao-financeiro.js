@@ -9,7 +9,7 @@ async function init(){return ready??=(async()=>{
  await ensureAlimentacaoSchema();
  await q("CREATE TABLE IF NOT EXISTS alimentacao_comprovantes (fechamento_id BIGINT NOT NULL, tipo ENUM('nf','pagamento') NOT NULL, arquivo MEDIUMBLOB NOT NULL, sha256 CHAR(64) NOT NULL, autor VARCHAR(100) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(fechamento_id,tipo), FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 })().catch(e=>{ready=null;throw e;});}
-export const receberPdf=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:2,fieldSize:256}}).single("arquivo");
+export const receberPdf=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:3,fieldSize:256}}).single("arquivo");
 function validId(id){if(!/^[1-9][0-9]{0,18}$/.test(String(id)))fail("Identificador inválido.");}
 export async function aprovar(id,usuario,ip,vencimento){
  validId(id);await init();const base=await prepararErp();
