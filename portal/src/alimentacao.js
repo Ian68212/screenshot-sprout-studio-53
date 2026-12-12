@@ -8,7 +8,7 @@ import { exigir } from "./auth.js";
 import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
 import { q, auditar, transaction } from "./db.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
-import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, criarFechamento } from "./alimentacao-service.js";
+import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, excluirPedido, criarFechamento } from "./alimentacao-service.js";
 
 const router=express.Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(e=>{
@@ -137,6 +137,7 @@ router.post("/gestao/mimos",wrap(async(req,res)=>{
   const r=await q("INSERT INTO alimentacao_mimos(dia,nome,descricao,quantidade) VALUES(?,?,?,?)",[day(b.dia),str(b.nome),b.descricao?str(b.descricao,4000):null,b.quantidade]);
   res.status(201).json({id:r.insertId});
 }));
+router.post("/gestao/pedidos/:id/excluir",wrap(async(req,res)=>res.json(await excluirPedido({id:id(req.params.id),usuarioId:req.usuario.id,motivo:str(req.body?.motivo,500),ip:req.ip}))));
 router.post("/gestao/pedidos/:id/status",wrap(async(req,res)=>res.json(await avancarPedido({id:id(req.params.id),status:str(req.body?.status,30),ator:"usuario:"+req.usuario.id}))));
 router.post("/gestao/fechamentos",wrap(async(req,res)=>res.status(201).json(await criarFechamento({restauranteId:id(req.body?.restauranteId),inicio:day(req.body?.inicio),fim:day(req.body?.fim),usuarioId:req.usuario.id,ip:req.ip}))));
 router.post("/gestao/fechamentos/:id/aprovar",wrap(async(req,res)=>res.json(await aprovar(req.params.id,req.usuario.id,req.ip,req.body?.vencimento))));
