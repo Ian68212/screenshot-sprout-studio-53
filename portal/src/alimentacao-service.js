@@ -1,0 +1,81 @@
+import { q, transaction, auditar } from "./db.js";
+import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
+
+const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
+const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
+const localNow = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date());
+export async function cardapioHoje(usuarioId) {
+  await ensureAlimentacaoSchema();
+  const dia=date();
+  const [cardapio,pedido,mimos]=await Promise.all([
+    q("SELECT c.id,c.preco,c.limite,r.nome,r.descricao,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1",[dia]),
+    q("SELECT id,cardapio_id,status FROM alimentacao_pedidos WHERE usuario_id=? AND dia=?",[usuarioId,dia]),
+    q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
+  ]);
+  return {dia,cardapio,pedido:pedido[0]??null,mimos};
+}
+export async function confirmarPedido(usuarioId,cardapioId,ip) {
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const dia=date();
+    const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 FOR UPDATE",[cardapioId,dia,localNow()]);
+    if(!menu)fail("Cardápio indisponível ou prazo encerrado.",409);
+    const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
+    let id;
+    if(old){
+      if(old.status!=="registrado")fail("Pedido já processado pelo restaurante.",409);
+      if(String(old.cardapio_id)===String(menu.id))return {id:old.id,status:"registrado"};
+      await run("UPDATE alimentacao_pedidos SET cardapio_id=?,preco=? WHERE id=?",[menu.id,menu.preco,old.id]);id=old.id;
+    }else{
+      const result=await run("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco) VALUES(?,?,?,?)",[usuarioId,menu.id,dia,menu.preco]);id=result.insertId;
+    }
+    await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,"usuario:"+usuarioId,"registrado"]);
+    await auditar(usuarioId,"alimentacao_pedido",String(id),ip,run);
+    return {id,status:"registrado"};
+  });
+}
+export async function responderMimo(usuarioId,mimoId,aceitou){
+  if(typeof aceitou!=="boolean")fail("Resposta inválida.");
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const [m]=await run("SELECT id,quantidade FROM alimentacao_mimos WHERE id=? AND dia=? AND ativo=1 FOR UPDATE",[mimoId,date()]);
+    if(!m)fail("Cortesia indisponível.",404);
+    const [count]=await run("SELECT COUNT(*) total FROM alimentacao_mimo_respostas WHERE mimo_id=? AND aceitou=1 AND usuario_id<>?",[mimoId,usuarioId]);
+    if(aceitou&&Number(count.total)>=m.quantidade)fail("Cortesias esgotadas.",409);
+    await run("INSERT INTO alimentacao_mimo_respostas(mimo_id,usuario_id,aceitou) VALUES(?,?,?) ON DUPLICATE KEY UPDATE aceitou=VALUES(aceitou)",[mimoId,usuarioId,aceitou]);
+    return {aceitou};
+  });
+}
+const transitions={registrado:["visualizado","cancelado"],visualizado:["producao","cancelado"],producao:["pronto"],pronto:["transporte"],transporte:["entregue"]};
+// Call only after authenticating the administrator or restaurant account.
+// Restaurant identity must come from the authenticated session, never request body.
+export async function avancarPedido({id,status,ator,restauranteId=null}){
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const [p]=await run("SELECT p.id,p.status,p.fechamento_id,r.restaurante_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.id=? FOR UPDATE",[id]);
+    if(!p||(restauranteId!==null&&String(restauranteId)!==String(p.restaurante_id)))fail("Pedido não encontrado.",404);
+    if(restauranteId!==null&&["entregue","cancelado"].includes(status))fail("Confirmação reservada à administração.",403);
+    if(p.fechamento_id||!transitions[p.status]?.includes(status))fail("Transição inválida.",409);
+    await run("UPDATE alimentacao_pedidos SET status=? WHERE id=?",[status,id]);
+    await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,String(ator).slice(0,100),status]);
+    return {id,status};
+  });
+}
+export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||fim>date())fail("Período inválido.");
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[restauranteId]);
+    if(!f)fail("Restaurante não encontrado.",404);
+    if(fornecedor){const [p]=await run("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=? FOR UPDATE",[restauranteId]);if(!p?.fechar)fail("Fechamento não autorizado.",403);}
+    else if(!usuarioId)fail("Acesso não autorizado.",403);
+    const pedidos=await run("SELECT p.id,p.preco FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia BETWEEN ? AND ? AND p.status='entregue' AND p.fechamento_id IS NULL FOR UPDATE",[restauranteId,inicio,fim]);
+    if(!pedidos.length)fail("Nenhum pedido entregue disponível para fechamento.",409);
+    const cents=pedidos.reduce((sum,p)=>sum+Math.round(Number(p.preco)*100),0);
+    const total=(cents/100).toFixed(2);
+    const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por) VALUES(?,?,?,?,?)",[restauranteId,inicio,fim,total,usuarioId]);
+    for(const p of pedidos)await run("UPDATE alimentacao_pedidos SET fechamento_id=? WHERE id=?",[result.insertId,p.id]);
+    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:""),ip,run);
+    return {id:result.insertId,total,quantidade:pedidos.length,status:"revisao"};
+  });
+}

@@ -1,0 +1,62 @@
+import { q } from "./db.js";
+
+let ready;
+export function ensureAlimentacaoSchema() {
+  return ready ??= (async () => {
+    const tables = [
+      `CREATE TABLE IF NOT EXISTS alimentacao_restaurantes (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, nome VARCHAR(180) NOT NULL,
+        cnpj VARCHAR(18), contato VARCHAR(180), ativo BOOLEAN NOT NULL DEFAULT TRUE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_permissoes_fornecedor (
+        restaurante_id BIGINT PRIMARY KEY, fechar BOOLEAN NOT NULL DEFAULT FALSE,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_refeicoes (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurante_id BIGINT NOT NULL,
+        nome VARCHAR(180) NOT NULL, descricao TEXT, preco DECIMAL(12,2) NOT NULL,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_cardapios (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, refeicao_id BIGINT NOT NULL,
+        dia DATE NOT NULL, limite DATETIME NOT NULL, publicado BOOLEAN DEFAULT FALSE,
+        preco DECIMAL(12,2) NOT NULL,
+        UNIQUE KEY (dia,refeicao_id),
+        FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_fechamentos (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurante_id BIGINT NOT NULL,
+        inicio DATE NOT NULL, fim DATE NOT NULL, total DECIMAL(14,2) NOT NULL,
+        status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago') NOT NULL DEFAULT 'revisao',
+        criado_por BIGINT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_pedidos (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id BIGINT NOT NULL,
+        cardapio_id BIGINT NOT NULL, dia DATE NOT NULL, preco DECIMAL(12,2) NOT NULL,
+        status ENUM('registrado','visualizado','producao','pronto','transporte','entregue','cancelado') NOT NULL DEFAULT 'registrado',
+        fechamento_id BIGINT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY pedido_diario(usuario_id,dia),
+        FOREIGN KEY(cardapio_id) REFERENCES alimentacao_cardapios(id),
+        FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_mimos (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, dia DATE NOT NULL, nome VARCHAR(180) NOT NULL,
+        descricao TEXT, quantidade INT NOT NULL, ativo BOOLEAN DEFAULT TRUE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_mimo_respostas (
+        mimo_id BIGINT NOT NULL, usuario_id BIGINT NOT NULL, aceitou BOOLEAN NOT NULL,
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(mimo_id,usuario_id), FOREIGN KEY(mimo_id) REFERENCES alimentacao_mimos(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_eventos (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, pedido_id BIGINT NOT NULL,
+        autor VARCHAR(100) NOT NULL, status VARCHAR(30) NOT NULL,
+        criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(pedido_id) REFERENCES alimentacao_pedidos(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    ];
+    for (const sql of tables) await q(sql);
+  })().catch(e => { ready = null; throw e; });
+}

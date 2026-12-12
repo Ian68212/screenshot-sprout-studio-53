@@ -1,0 +1,52 @@
+name: Validar Gestão de Alimentação
+on:
+  push:
+    branches: [feature/gestao-alimentacao, main]
+    paths:
+      - 'portal/src/alimentacao*.js'
+      - 'portal/src/server.js'
+      - 'portal/src/module-access.js'
+      - 'portal/src/menu-permissoes.js'
+      - 'portal/src/oficina/rotas.js'
+      - 'portal/public/oficina/painel.js'
+      - 'portal/public/rh.js'
+      - 'portal/public/menu-organizacao.js'
+      - 'portal/public/homologacao/**'
+      - 'portal/public/alimentacao*'
+      - 'portal/test/alimentacao-db.test.js'
+      - '.github/workflows/validar-alimentacao.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+          MARIADB_DATABASE: rodrinox_alimentacao_test
+          MARIADB_USER: executor
+          MARIADB_PASSWORD: descartavel
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        working-directory: portal
+      - run: |
+          for file in portal/src/alimentacao*.js portal/public/alimentacao*.js portal/src/server.js portal/src/oficina/rotas.js portal/public/oficina/painel.js portal/public/rh.js portal/public/homologacao/homologacao.js portal/public/menu-organizacao.js portal/src/menu-permissoes.js portal/src/module-access.js; do node --check "$file" || exit 1; done
+          node --test portal/test/alimentacao-db.test.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_NAME: rodrinox_alimentacao_test
+          DB_USER: executor
+          DB_PASSWORD: descartavel
+          ALIMENTACAO_TESTE: "1"

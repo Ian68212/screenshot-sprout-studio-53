@@ -11,6 +11,8 @@ import { ensureAuthSchema } from "./auth-schema.js";
 import {pessoal as epiPessoal, gestao as epiGestao, estoque as epiEstoque} from "./epi/routes.js";
 import sstRouter,{documentosPessoais} from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
+import alimentacaoRouter from "./alimentacao.js";
+import alimentacaoFornecedorRouter from "./alimentacao-fornecedor.js";
 import prontuariosRouter from "./prontuarios.js";
 import { iniciarSincronizacao } from "./assistencia/digisac.js";
 import { importarBasePrivada } from "./oficina/cadastro-inicial.js";
@@ -961,6 +963,8 @@ r.get("/api/atendimento/diagnostico", exigir("painel"), wrap(async (req,res)=>{
 r.use("/api/menu", menuPermissoesRouter);
 r.use("/api/central-pedidos/:ambiente", centralPedidosRouter);
 r.use("/api/monitoramento", monitoramentoRouter);
+r.use("/api/alimentacao-fornecedor", alimentacaoFornecedorRouter);
+r.use("/api/alimentacao", alimentacaoRouter);
 r.use("/api/rh", rhRouter);
 r.use("/api/prontuarios", prontuariosRouter);
 r.use("/api/email-corporativo", exigir("painel"), wrap(async (req, res, next) => {

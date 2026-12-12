@@ -184,7 +184,7 @@ function referenciaFolha(folha){
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
+    const quick = [["refeicao","Minha Refeição"],["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
     function atualizarBadgeAssinaturas(chave,nome,total){
       total=Number(total)||0;
       for(const btn of root.querySelectorAll('[data-rh-view="'+chave+'"]')){
@@ -222,7 +222,7 @@ function referenciaFolha(folha){
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" ${["seguranca","folhasAssinar"].includes(key) ? 'data-rh-view="'+key+'"' : 'data-rh-do="'+(key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "cadastro" ? "documento" : key === "folha" || key==="folhasAssinar" ? "ponto" : key)}</span><strong>${label}</strong><small>${({cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas",folhasAssinar:"Confira e assine sua jornada"})[key]}</small></button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" ${["seguranca","folhasAssinar"].includes(key) ? 'data-rh-view="'+key+'"' : 'data-rh-do="'+(key === "refeicao" ? "refeicao" : key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "refeicao" ? "documento" : key === "cadastro" ? "documento" : key === "folha" || key==="folhasAssinar" ? "ponto" : key)}</span><strong>${label}</strong><small>${({refeicao:"Escolha sua refeição e acompanhe o pedido",cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas",folhasAssinar:"Confira e assine sua jornada"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         ${manage || ["seguranca","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
@@ -1123,6 +1123,7 @@ function referenciaFolha(folha){
           .finally(() => { target.disabled = false; });
         }
       }
+      if (rhDo === "refeicao") { const frame=document.createElement("iframe"); frame.title="Minha Refeição"; frame.src="/colaborador/alimentacao-minha.html"; frame.style.cssText="width:100%;height:75vh;border:0"; root.querySelector(".rh-workspace").replaceChildren(frame); }
       if (rhDo === "nova") novoPedido(rhSubject);
       if (rhDo === "cadastro") abrirCadastro();
       if (rhDo === "excluir") excluirPedido();
