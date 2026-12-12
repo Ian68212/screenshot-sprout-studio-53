@@ -186,6 +186,44 @@ function referenciaFolha(folha){
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
     const quick = [["refeicao","Minha Refeição"],["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
+    const recebimentoUrl="/colaborador/api/alimentacao/recebimentos";
+    async function recebimentos(body){
+      const r=await fetch(recebimentoUrl,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
+      if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Recebimento não autorizado ou indisponível.");
+      return r.json();
+    }
+    async function atalhoReceber(){
+      const grid=root.querySelector(".rh-personal-services");if(!grid)return;
+      try{
+        const d=await recebimentos();if(!ativo()||!grid.isConnected||view!=="minhas")return;
+        const b=document.createElement("button");b.type="button";b.className="rh-quick";b.dataset.rhDo="receberRefeicoes";
+        b.innerHTML='<span class="rh-service-icon">'+icon("check")+'</span><strong>Receber pedidos</strong><small>'+d.pedidos.length+(d.mais?"+":"")+' marmita(s) aguardando entrega</small>';grid.prepend(b);
+      }catch{}
+    }
+    async function abrirRecebimentos(){
+      const existing=root.querySelector("[data-rh-receber-dialog]");if(existing)return;
+      const dialog=document.createElement("dialog");dialog.dataset.rhReceberDialog="";dialog.style.cssText="width:min(540px,94vw);max-height:85dvh;overflow:auto;background:#102b40;color:#f3f8fd;border:1px solid #517895;border-radius:14px;padding:18px";
+      root.append(dialog);dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      const draw=async()=>{
+        dialog.innerHTML='<h2>Receber pedidos</h2><p>Consultando entregas…</p>';
+        try{
+          const d=await recebimentos();if(!dialog.isConnected)return;
+          const groups=new Map();for(const p of d.pedidos){const key=String(p.restaurante_id)+"|"+p.dia;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
+          dialog.innerHTML='<h2>Receber pedidos</h2><p>'+d.pedidos.length+(d.mais?"+":"")+' marmita(s) aguardando entrega. Confira a quantidade física antes de confirmar.</p><div data-rh-receber-list></div><button type="button" data-rh-receber-close class="rh-primary">Fechar</button>';
+          dialog.querySelector("[data-rh-receber-close]").onclick=()=>dialog.close();
+          const list=dialog.querySelector("[data-rh-receber-list]");
+          for(const ps of groups.values()){
+            const form=document.createElement("form");form.style.cssText="padding:12px;margin:12px 0;border:1px solid #517895;border-radius:10px;display:grid;gap:9px";
+            const byMeal=new Map();for(const p of ps)byMeal.set(p.refeicao,(byMeal.get(p.refeicao)||0)+1);
+            form.innerHTML='<strong>'+escape(ps[0].restaurante)+' · '+date(ps[0].dia)+'</strong><p>'+ps.length+' marmita(s): '+[...byMeal].map(([m,n])=>escape(m)+" ("+n+")").join(" · ")+'</p><label>Nome de quem entregou <input name="entregador" required maxlength="180" style="width:100%;padding:10px" autocomplete="off"></label><button type="submit" class="rh-primary">Confirmar recebimento de '+ps.length+' marmita(s)</button><small role="status"></small>';
+            form.onsubmit=async e=>{e.preventDefault();const nome=form.elements.entregador.value.trim();if(!nome)return;const b=form.querySelector("button");b.disabled=true;try{await recebimentos({restauranteId:ps[0].restaurante_id,ids:ps.map(p=>p.id),entregador:nome});await draw();const quick=root.querySelector('[data-rh-do="receberRefeicoes"]');if(quick){quick.remove();atalhoReceber();}}catch(err){form.querySelector("small").textContent=err.message;b.disabled=false;}};
+            list.append(form);
+          }
+          if(!groups.size)list.textContent="Nenhuma entrega pendente.";
+        }catch(err){dialog.innerHTML='<h2>Receber pedidos</h2><p>'+escape(err.message)+'</p><button type="button">Fechar</button>';dialog.querySelector("button").onclick=()=>dialog.close();}
+      };
+      dialog.showModal();draw();
+    }
     function atualizarBadgeAssinaturas(chave,nome,total){
       total=Number(total)||0;
       for(const btn of root.querySelectorAll('[data-rh-view="'+chave+'"]')){
@@ -227,7 +265,7 @@ function referenciaFolha(folha){
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
         ${manage || ["seguranca","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
-      if(!painelRh){atualizarPendenciasSst();atualizarSinoFolhas();}
+      if(!painelRh){atualizarPendenciasSst();atualizarSinoFolhas();if(view==="minhas")atalhoReceber();}
     };
 
     function paginacao(next) {
@@ -1172,6 +1210,7 @@ function referenciaFolha(folha){
           .finally(() => { target.disabled = false; });
         }
       }
+      if(rhDo==="receberRefeicoes"){abrirRecebimentos();return;}
       if (rhDo === "refeicao") {
         abrirMinhaRefeicao();
         return;
