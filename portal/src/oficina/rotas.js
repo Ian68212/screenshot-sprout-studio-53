@@ -1,3 +1,4 @@
+import {titulosAlimentacao} from "../alimentacao-erp.js";
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
@@ -809,6 +810,10 @@ export function rotasOficina(dir) {
     if (!["contas-pagar", "contas-receber"].includes(m) || !req.of[m])
       falhar(403, "Financeiro não autorizado.");
     return titulos(q, null, m.replace("-", "_"));
+  });
+  get("/titulos-alimentacao", ["contas-pagar"], (req) => {
+    if(!req.of["contas-pagar"]) falhar(403,"Financeiro não autorizado.");
+    return titulosAlimentacao();
   });
   get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar"], (req) =>
     buscarMaterial(q, req.query.busca || ""),
