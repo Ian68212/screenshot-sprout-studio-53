@@ -68,7 +68,7 @@ el("refeicoes").elements.foto.onchange=e=>{
  img.hidden=true;img.removeAttribute("src");
  if(!f)return;
  if(f.size>5*1024*1024){e.target.value="";el("mensagem").textContent="Foto acima de 5 MB.";return;}
- urlPrevia=URL.createObjectURL(f);img.src=urlPrevia;img.hidden=false;
+ const reader=new FileReader();reader.onload=()=>{if(e.target.files[0]!==f)return;img.src=String(reader.result);img.hidden=false;};reader.readAsDataURL(f);
 };
 async function enviarImagem(path,form){
  const r=await fetch(api.href+"/"+path,{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1"},body:form});
