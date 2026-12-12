@@ -202,6 +202,66 @@ function go(p, id, f = "") {
   render();
   scrollTo(0, 0);
 }
+let filtroCategoria="todos", filtroSubcategoria="0", buscaMateriais="";
+const categorias = () => all(s.categorias || {});
+const catDo = m => s.categorias?.[m.categoria];
+const subDo = m => catDo(m)?.subs.find(x=>x.id===Number(m.subcategoria));
+const catNome = m => catDo(m)?.nome || "Sem categoria";
+const catOpcoes = (atual) => [["0","Sem categoria"], ...categorias().filter(c=>c.ativo||c.id===Number(atual)).map(c=>[String(c.id),c.nome+(c.ativo?"":" (inativa)")])];
+const subOpcoes = (cat,atual) => [["0","Sem subcategoria"], ...(s.categorias?.[cat]?.subs||[]).filter(x=>x.ativo||x.id===Number(atual)).map(x=>[String(x.id),x.nome+(x.ativo?"":" (inativa)")])];
+function camposClassificacao(m={}){
+  return [
+    ["categoria","Categoria",catOpcoes(m.categoria),String(m.categoria||0)],
+    ["subcategoria","Subcategoria",subOpcoes(m.categoria,m.subcategoria),String(m.subcategoria||0)],
+    ["estadoFisico","Estado físico",[["","Não informado"],...["Sólido","Líquido","Gasoso","Pastoso","Não se aplica"].map(x=>[x,x])],m.estadoFisico||"",true],
+    ["finalidade","Finalidade",[["","Não informada"],...["Fabricação","Manutenção","Fabricação e manutenção","Venda","Venda e uso interno","Proteção individual","Uso interno","Expedição"].map(x=>[x,x])],m.finalidade||"",true],
+  ];
+}
+function vincularCamposCategoria(){
+  const cat=dlg.querySelector('[name="categoria"]'),sub=dlg.querySelector('[name="subcategoria"]');
+  if(!cat||!sub)return;
+  cat.onchange=()=>{sub.replaceChildren(...subOpcoes(cat.value,0).map(([v,t])=>new Option(t,v)));sub.value="0";};
+}
+function classificar(m){
+  modal("Classificar • "+m.nome,fields(camposClassificacao(m))+hint("A classificação não altera estoque, custo, unidade ou reservas."),(b)=>execute("classificar",{...b,id:m.id}),"Salvar classificação");
+  vincularCamposCategoria();
+}
+function gestaoCategoria(){
+  const cats=categorias();
+  modal("Gerenciar categorias e subcategorias",
+    button("+ Nova categoria",()=>editarCategoria(),"primary")+
+    cats.map(c=>'<section class="cat-gestao"><div class="top"><b>'+esc(c.nome)+(c.ativo?"":" • Inativa")+'</b><div>'+
+      button("Renomear",()=>editarCategoria(c))+
+      button(c.ativo?"Desativar":"Reativar",()=>alternarCategoria(c))+
+      (c.ativo?button("+ Subcategoria",()=>editarCategoria(c,{})):"")+
+      '</div></div>'+table("Subcategoria|Situação|Ações",c.subs.map(x=>[esc(x.nome),x.ativo?"Ativa":"Inativa", (c.ativo?button("Renomear",()=>editarCategoria(c,x)):"")+button(x.ativo?"Desativar":"Reativar",()=>alternarCategoria(c,x))]))+'</section>').join("")+
+    hint("Desativar preserva as classificações já vinculadas. Categorias inativas não aparecem como novas opções."));
+}
+function editarCategoria(c={},sub=null){
+  modal(sub?"Subcategoria • "+c.nome:c.id?"Renomear categoria":"Nova categoria",
+    fields([["nome","Nome","text",sub?sub.nome||"":c.nome||""]]),
+    (b)=>execute("categoriaMaterial",{operacao:sub?"subcategoria":"categoria",id:c.id||0,subId:sub?.id||0,...b}),
+    "Salvar");
+}
+function alternarCategoria(c,sub){
+  const x=sub||c;
+  modal((x.ativo?"Desativar":"Reativar")+" • "+x.nome,hint("Os materiais existentes manterão seus vínculos e o histórico será preservado."),()=>execute("categoriaMaterial",{operacao:"ativar",id:c.id,subId:sub?.id||0,ativo:!x.ativo}),"Confirmar");
+}
+function categoriaFiltro(v,sub="0"){
+  filtroCategoria=String(v);filtroSubcategoria=String(sub);render();
+}
+function materiaisFiltrados(){
+  return all(s.itens).filter(m=>(filtroCategoria==="todos"||String(m.categoria||0)===filtroCategoria)&&(filtroSubcategoria==="0"||String(m.subcategoria||0)===filtroSubcategoria));
+}
+function painelCategorias(){
+  const itens=all(s.itens), cats=categorias().filter(c=>c.ativo||itens.some(m=>Number(m.categoria)===c.id));
+  const cards=[["todos","Todos os materiais",itens.length],...cats.map(c=>[String(c.id),c.nome,itens.filter(m=>Number(m.categoria)===c.id).length]),["0","Sem categoria",itens.filter(m=>!m.categoria).length]];
+  const opts=(arr,v)=>arr.map(([id,t])=>'<option value="'+esc(id)+'" '+(String(id)===v?'selected':'')+'>'+esc(t)+'</option>').join("");
+  const subs=(s.categorias?.[filtroCategoria]?.subs||[]).filter(x=>x.ativo||itens.some(m=>Number(m.categoria)===Number(filtroCategoria)&&Number(m.subcategoria)===x.id));
+  return '<div class="material-categorias">'+cards.map(([id,t,num])=>button('<span>'+esc(t)+'</span><b>'+num+'</b>',()=>categoriaFiltro(id),'cat-card'+(filtroCategoria===id?' cat-active':''))).join("")+'</div>'+
+    '<div class="material-filtros"><input id="search" placeholder="Buscar material, código ou depósito…" aria-label="Buscar material" value="'+esc(buscaMateriais)+'"><label>Categoria<select id="filtroCategoria">'+opts([["todos","Todas as categorias"],...cats.map(c=>[c.id,c.nome]),["0","Sem categoria"]],filtroCategoria)+'</select></label><label>Subcategoria<select id="filtroSubcategoria" '+(!subs.length?"disabled":"")+'>'+opts([["0","Todas as subcategorias"],...subs.map(x=>[x.id,x.nome])],filtroSubcategoria)+'</select></label></div>';
+}
+
 function material(m = {}) {
   modal(
     m.id ? "Configuração do saldo" : "Cadastrar material",
@@ -214,6 +274,7 @@ function material(m = {}) {
             ["deposito", "Depósito"],
           ]
         : []),
+      ...camposClassificacao(m),
       ["local", "Localização", "text", m.local, true],
       [
         "custo",
@@ -250,6 +311,7 @@ function material(m = {}) {
       ),
     (b) => execute("material", { ...b, item: m.id }),
   );
+  vincularCamposCategoria();
 }
 function buscar() {
   modal(
@@ -274,16 +336,17 @@ function estoque() {
   return (
     title(
       "Materiais e depósitos",
-      g.material
+      (g.categoriaMaterial ? button("Gerenciar categorias", gestaoCategoria) : "") + (g.material
         ? button("Vincular saldo existente", buscar) +
             button("Novo material", () => material(), "primary")
-        : "",
+        : ""),
     ) +
-    search() +
+    painelCategorias() +
     table(
-      "Material|Físico|Livre|Embalagem|Reposição|Ações",
-      all(s.itens).map((m) => [
+      "Material|Categoria|Físico|Livre|Embalagem|Reposição|Ações",
+      materiaisFiltrados().map((m) => [
         item(m.id) + hint(m.fabricar ? "Fabricação interna" : "Compra"),
+        '<span class="cat-label">' + esc(catNome(m)) + "</span>" + (subDo(m)?hint(subDo(m).nome):"") + (m.estadoFisico?hint(m.estadoFisico):""),
         n(m.fisico) + " " + esc(m.unidade) + hint(cash(m.custo)),
         tag(n(m.livre)) + hint("Bloqueado " + n(m.bloqueio)),
         esc(m.embalagem) +
@@ -292,6 +355,7 @@ function estoque() {
           (m.barra ? hint("Barras • " + m.barras.map(n).join(" + ")) : ""),
         n(m.minimo) + " → " + n(m.alvo),
         (g.material ? button("Editar", () => material(m)) : "") +
+          (g.classificar ? button("Classificar",()=>classificar(m)) : "") +
           action(
             "entrada",
             "Entrada",
@@ -1484,13 +1548,15 @@ function render() {
       );
   if (!Object.hasOwn(tabs, page)) page = "Ordens";
   dashboard.render(s,g,page,detail,filter,()=>{ app.innerHTML = tabs[page](); });
-  if ($("#search"))
-    $("#search").oninput = (e) =>
-      app
-        .querySelectorAll("tbody tr")
-        .forEach(
-          (r) => (r.hidden = !r.textContent.toLowerCase().includes(e.target.value.toLowerCase())),
-        );
+  if ($("#search")) {
+    const aplicar = (v) => app.querySelectorAll("tbody tr").forEach(r=>r.hidden=!r.textContent.toLocaleLowerCase("pt-BR").includes(v.toLocaleLowerCase("pt-BR")));
+    $("#search").oninput = e => { if(page==="Materiais") buscaMateriais=e.target.value; aplicar(e.target.value); };
+    if(page==="Materiais") aplicar(buscaMateriais);
+  }
+  if(page==="Materiais"){
+    $("#filtroCategoria").onchange=e=>categoriaFiltro(e.target.value);
+    $("#filtroSubcategoria").onchange=e=>categoriaFiltro(filtroCategoria,e.target.value);
+  }
 }
 guard(async () => {
   await load();
