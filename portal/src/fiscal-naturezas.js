@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { q, transaction, auditar } from "./db.js";
 import { emitenteProducao } from "./emitente-producao.js";
-import { naturezaPadrao, regraNaturezaPadrao, validarNaturezaFiscal, validarPadroesNatureza, validarIdNatureza, validarVersaoNatureza, validarChaveNatureza, exigirNatureza, TIPOS_NATUREZA, GRUPOS_NATUREZA, UFS_NATUREZA, COMPOSICOES_BASE, VARIAVEIS_NATUREZA } from "./fiscal-naturezas-model.js";
+import { naturezaPadrao, regraNaturezaPadrao, validarNaturezaFiscal, validarPadroesNatureza, validarIdNatureza, validarVersaoNatureza, validarChaveNatureza, exigirNatureza, TIPOS_NATUREZA, PERFIS_PADRAO_NATUREZA, GRUPOS_NATUREZA, UFS_NATUREZA, COMPOSICOES_BASE, VARIAVEIS_NATUREZA } from "./fiscal-naturezas-model.js";
 import { aplicarNatureza } from "./fiscal-naturezas-aplicacao.js";
 
 let ready;
@@ -97,6 +97,7 @@ export function servicoNaturezasFiscais(deps = {}) {
           const map = await defaults(run, cnpj, true), linked = TIPOS_NATUREZA.filter(type => map.padroes[type] === id);
           exigirNatureza(data.ativa || !linked.length, "ativa", "Troque a natureza padrão nas configurações globais antes de desativá-la.", 409);
           for (const type of linked) exigirNatureza(data.tipo === (type === "Entrada" ? "entrada" : "saida") && data.devolucao === (type === "Devolução"), "tipo", "Troque a natureza padrão de " + type + " antes de mudar o tipo ou a indicação de devolução.", 409);
+          for(const [key,meta] of Object.entries(PERFIS_PADRAO_NATUREZA)) if(map.padroes[key]===id) exigirNatureza(data.tipo===meta.tipo&&data.devolucao===meta.devolucao,"tipo","Troque "+meta.label+" antes de mudar o tipo ou a devolução.",409);
           await run("UPDATE rp_fiscal_natureza SET descricao=?,ativa=?,dados=?,versao=versao+1,atualizado_por=? WHERE cnpj=? AND id=?", [data.descricao, data.ativa ? 1 : 0, JSON.stringify(data), actor.id, cnpj, id]); saved = { id, versao: versao + 1, dados: data };
         } else {
           const row = await run("INSERT INTO rp_fiscal_natureza(cnpj,chave,descricao,ativa,dados,autor,atualizado_por) VALUES(?,?,?,?,?,?,?)", [cnpj, key, data.descricao, data.ativa ? 1 : 0, JSON.stringify(data), actor.id, actor.id]); saved = { id: Number(row.insertId), versao: 1, dados: data };
@@ -123,6 +124,7 @@ export function servicoNaturezasFiscais(deps = {}) {
         for (const id of [...new Set(Object.values(map).filter(Boolean))].sort((a, b) => a - b)) {
           const nature = await read(run, cnpj, id, true); exigirNatureza(nature.dados.ativa, "padroes", "Selecione somente naturezas ativas como padrão.");
           for (const type of TIPOS_NATUREZA.filter(t => map[t] === id)) exigirNatureza(nature.dados.tipo === (type === "Entrada" ? "entrada" : "saida") && nature.dados.devolucao === (type === "Devolução"), "padroes." + type, "A natureza selecionada não corresponde ao tipo " + type + ".");
+          for (const [key,meta] of Object.entries(PERFIS_PADRAO_NATUREZA)) if(map[key] === id) exigirNatureza(nature.dados.tipo===meta.tipo&&nature.dados.devolucao===meta.devolucao,"padroes."+key,"A natureza não corresponde ao tipo exigido por "+meta.label+".");
         }
         await run("UPDATE rp_fiscal_natureza_padroes SET dados=?,versao=versao+1,atualizado_por=? WHERE cnpj=?", [JSON.stringify(map), actor.id, cnpj]);
         await audit(actor.id, "fiscal_naturezas_padroes", "v" + (versao + 1), actor.ip, run); return { versao: versao + 1, padroes: map };

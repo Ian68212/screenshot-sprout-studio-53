@@ -223,3 +223,20 @@
  #fiscalNaturezasDialog .fn-editor{padding:16px 12px}
  #fiscalNaturezasDialog .fn-grid{gap:10px}
 }
+
+/* Menu de padrões e tabela sem rolagem vertical aninhada. */
+#fiscalNaturezasDialog .fn-list-layout,#fiscalNaturezasDialog .fn-list-main{overflow:visible!important}
+#fiscalNaturezasDialog .fn-table-wrap{overflow:visible!important;padding-bottom:12px!important}
+#fiscalNaturezasDialog .fn-table{width:100%!important;min-width:0!important}
+#fiscalNaturezasDialog .fn-table td,#fiscalNaturezasDialog .fn-table th{white-space:normal;overflow-wrap:anywhere}
+#fiscalNaturezasDialog .fn-row-menu{position:relative}
+#fiscalNaturezasDialog .fn-row-menu>div{width:238px;max-width:min(238px,75vw);right:0;top:31px;z-index:20;padding:5px;border:1px solid #cbdce7;border-radius:7px;background:#fff;box-shadow:0 12px 26px #092c4738}
+#fiscalNaturezasDialog .fn-row-menu button{display:flex;justify-content:flex-start;align-items:center;text-align:left;white-space:normal;width:100%;min-height:29px;padding:6px 9px;font-size:11px;line-height:1.35;color:#224963}
+#fiscalNaturezasDialog .fn-row-menu button.fn-profile-current{background:#eaf4fb;color:#0968b8;font-weight:700}
+#fiscalNaturezasDialog .fn-row-menu button.fn-profile-current:after{content:"✓";margin-left:auto;color:#1680b6}
+#fiscalNaturezasDialog .fn-menu-divider{height:1px;background:#dbe7ef;margin:5px 2px}
+#fiscalNaturezasDialog .fn-pagination{margin-top:6px!important}
+@media(max-width:740px){
+ #fiscalNaturezasDialog .fn-table{min-width:660px!important}
+ #fiscalNaturezasDialog .fn-table-wrap{overflow-x:auto!important;overflow-y:visible!important}
+}

@@ -10,6 +10,7 @@
   const ruleGroups = tabs.map(t => t[0]).filter(t => !["outros", "retencoes"].includes(t));
   const ufs = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO EX".split(" ");
   const types = ["Venda", "Remessa", "Retorno", "Devolução", "Complementar", "Entrada"];
+  const profileOptions=[["Compra","Padrão compra","entrada",false],["VendaPessoaFisica","Padrão venda física","saida",false],["VendaPessoaJuridica","Padrão venda jurídica","saida",false],["CompraPessoaFisica","Padrão compra física","entrada",false],["CompraPessoaJuridica","Padrão compra jurídica","entrada",false],["VendaCupom","Padrão venda cupom","saida",false],["DevolucaoEntrada","Padrão devolução (entrada)","entrada",true],["DevolucaoSaida","Padrão devolução (saída)","saida",true]];
   const yesNo = [["false", "Não"], ["true", "Sim"]];
   const presence = [["", "Usar o preenchimento da nota"], ["0", "0 - Não se aplica"], ["1", "1 - Operação presencial"], ["2", "2 - Operação não presencial, pela Internet"], ["3", "3 - Operação não presencial, teleatendimento"], ["4", "4 - NFC-e com entrega em domicílio"], ["5", "5 - Operação presencial, fora do estabelecimento"], ["9", "9 - Operação não presencial, outros"]];
   const codes = {
@@ -91,8 +92,8 @@
   function listMarkup() {
     const s = instance, selected = s.selected, all = s.rows.length && s.rows.every(row => selected.has(String(row.id)));
     const count = Number(s.total) || 0, pages = Math.max(1, Math.ceil(count / 50));
-    const defaultNames = id => types.filter(type => String(s.padroes?.padroes?.[type] ?? "") === String(id)).join(", ");
-    const body = s.rows.map(row => '<tr class="' + (!row.dados.ativa ? "fn-inactive" : "") + '"><td class="fn-select-col"><input type="checkbox" data-fn-select="' + esc(row.id) + '" aria-label="Selecionar ' + esc(row.dados.descricao) + '"' + (selected.has(String(row.id)) ? ' checked' : '') + '></td><td>' + button("edit", esc(row.dados.descricao), "fn-row-link", 'data-id="' + esc(row.id) + '"') + (!row.dados.ativa ? '<small class="fn-state">Inativa</small>' : '') + '</td><td>' + esc(defaultNames(row.id) || "—") + '</td><td class="fn-muted" title="Nenhuma integração externa vinculada">—</td><td class="fn-actions-col"><details class="fn-row-menu"><summary aria-label="Ações de ' + esc(row.dados.descricao) + '">' + icon("more") + '</summary><div>' + button("edit", "Editar", "", 'data-id="' + esc(row.id) + '"') + button("duplicate", "Duplicar", "", 'data-id="' + esc(row.id) + '"') + button("state", row.dados.ativa ? "Inativar" : "Ativar", "", 'data-id="' + esc(row.id) + '"') + '</div></details></td></tr>').join("");
+    const defaultNames = id => [...types.map(type=>[type,type]),...profileOptions.map(([k,label])=>[k,label])].filter(([key])=>String(s.padroes?.padroes?.[key]??"")===String(id)).map(([,label])=>label).join(", ");
+    const body = s.rows.map(row => '<tr class="' + (!row.dados.ativa ? "fn-inactive" : "") + '"><td class="fn-select-col"><input type="checkbox" data-fn-select="' + esc(row.id) + '" aria-label="Selecionar ' + esc(row.dados.descricao) + '"' + (selected.has(String(row.id)) ? ' checked' : '') + '></td><td>' + button("edit", esc(row.dados.descricao), "fn-row-link", 'data-id="' + esc(row.id) + '"') + (!row.dados.ativa ? '<small class="fn-state">Inativa</small>' : '') + '</td><td>' + esc(defaultNames(row.id) || "—") + '</td><td class="fn-muted" title="Nenhuma integração externa vinculada">—</td><td class="fn-actions-col"><details class="fn-row-menu"><summary aria-label="Ações de ' + esc(row.dados.descricao) + '">' + icon("more") + '</summary><div>' + button("edit", "Editar", "", 'data-id="' + esc(row.id) + '"') + button("duplicate", "Clonar Operação", "", 'data-id="' + esc(row.id) + '"') + profileOptions.map(([key,label])=>button("profile-default",label,String(s.padroes?.padroes?.[key]??"")===String(row.id)?"fn-profile-current":"",'data-id="' + esc(row.id) + '" data-profile="' + esc(key) + '"' + (!row.dados.ativa?' disabled title="Ative a natureza para definir o padrão"':""))).join("") + '<div class="fn-menu-divider"></div>' + button("state", row.dados.ativa ? "Inativar" : "Ativar", "", 'data-id="' + esc(row.id) + '"') + '</div></details></td></tr>').join("");
     return header("Naturezas de operação") + '<div class="fn-list-layout"><section class="fn-list-main"><div class="fn-toolbar">' + button("filter", icon("filter"), "fn-icon", 'aria-label="Filtrar por situação" aria-expanded="' + s.filterOpen + '"') + '<div class="fn-search"><input id="fnSearch" type="search" value="' + esc(s.search) + '" placeholder="Pesquisar" aria-label="Pesquisar natureza de operação">' + button("search", icon("search"), "fn-icon", 'aria-label="Pesquisar"') + '</div>' + button("batch-state", icon("trash"), "fn-icon fn-batch", 'title="Inativar naturezas selecionadas" aria-label="Inativar selecionadas"' + (!selected.size ? ' disabled' : '')) + '</div>' +
       (s.filterOpen ? '<div class="fn-filter-panel"><label>Situação<select id="fnSituation">' + optionList([["ativas", "Ativas"], ["inativas", "Inativas"], ["todas", "Todas"]], s.situacao) + '</select></label></div>' : '') +
       '<div class="fn-filter-summary">Situação: ' + ({ ativas: "Ativas", inativas: "Inativas", todas: "Todas" })[s.situacao] + ' ' + button("clear", "Limpar", "fn-text") + '</div><div class="fn-list-tools"><input id="fnSelectAll" type="checkbox" aria-label="Selecionar todas as naturezas desta página"' + (all ? ' checked' : '') + (!s.rows.length ? ' disabled' : '') + '>' + button("reload", icon("refresh"), "fn-icon fn-refresh", 'aria-label="Atualizar naturezas"') + '<span class="fn-muted">' + (selected.size ? selected.size + " selecionada(s)" : "") + '</span></div><div class="fn-table-wrap"><table class="fn-table"><thead><tr><th class="fn-select-col"></th><th>Descrição</th><th>Natureza Padrão</th><th>Integrações sincronizadas</th><th class="fn-actions-col"></th></tr></thead><tbody>' + body + '</tbody></table></div>' +
@@ -220,6 +221,25 @@
     try { const saved = await s.api(ROOT + "/" + encodeURIComponent(id) + "/estado", { versao: row.versao, ativa, chave: uuid() }); await s.onSaved?.(saved); await loadList({ message: "Natureza " + (ativa ? "ativada." : "inativada.") }); }
     catch (e) { feedback(e.message || "Não foi possível alterar a situação.", true); } finally { if (instance === s) busy(false); }
   }
+  async function setProfileDefault(id,key){
+    const s=instance,profile=profileOptions.find(([k])=>k===key),row=s.rows.find(r=>String(r.id)===String(id));
+    if(!profile||!row)return;
+    const [,label,tipo,devolucao]=profile;
+    if(!row.dados.ativa){feedback("Ative esta natureza antes de defini-la como padrão.",true);return;}
+    if(row.dados.tipo!==tipo||Boolean(row.dados.devolucao)!==devolucao){
+      feedback(label+" exige uma natureza de "+(tipo==="entrada"?"entrada":"saída")+(devolucao?" marcada como devolução.":" sem a marcação de devolução.")+" Corrija os dados gerais antes de continuar.",true);return;
+    }
+    if(String(s.padroes?.padroes?.[key]??"")===String(id)){feedback(label+" já está configurado nesta natureza.");return;}
+    if(!globalThis.confirm('Definir "'+row.dados.descricao+'" como '+label+'? As notas anteriores não serão alteradas.'))return;
+    busy(true);
+    try{
+      const current=await s.api(ROOT+"/padroes");
+      const saved=await s.api(ROOT+"/padroes",{padroes:{...current.padroes,[key]:Number(id)},versao:current.versao,chave:uuid()});
+      s.padroes=saved;await s.onSaved?.();
+      await loadList({page:s.page,message:label+" salvo: "+row.dados.descricao+"."});
+    }catch(e){feedback(e.message||"Não foi possível salvar o padrão.",true);}
+    finally{if(instance===s)busy(false);}
+  }
   async function batchState() {
     const s = instance, rows = s.rows.filter(row => s.selected.has(String(row.id)) && row.dados.ativa);
     if (!rows.length) { feedback("Selecione naturezas ativas para inativar.", true); return; }
@@ -289,6 +309,7 @@
       case "new": return edit(null);
       case "edit": return edit(target.dataset.id);
       case "duplicate": return edit(target.dataset.id, true);
+      case "profile-default": return setProfileDefault(target.dataset.id,target.dataset.profile);
       case "state": return changeState(target.dataset.id);
       case "batch-state": return batchState();
       case "globals": return openGlobals();

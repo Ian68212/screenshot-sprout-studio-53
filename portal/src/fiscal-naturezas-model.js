@@ -1,6 +1,7 @@
 // Cadastro de regras escolhido pela empresa. Nenhuma alíquota ou enquadramento
 // fiscal é inferido a partir de descrições, imagens de referência ou CFOP.
 export const TIPOS_NATUREZA = Object.freeze(["Venda", "Remessa", "Retorno", "Devolução", "Complementar", "Entrada"]);
+export const PERFIS_PADRAO_NATUREZA=Object.freeze({"Compra":{"label":"Padrão compra","tipo":"entrada","devolucao":false},"VendaPessoaFisica":{"label":"Padrão venda física","tipo":"saida","devolucao":false},"VendaPessoaJuridica":{"label":"Padrão venda jurídica","tipo":"saida","devolucao":false},"CompraPessoaFisica":{"label":"Padrão compra física","tipo":"entrada","devolucao":false},"CompraPessoaJuridica":{"label":"Padrão compra jurídica","tipo":"entrada","devolucao":false},"VendaCupom":{"label":"Padrão venda cupom","tipo":"saida","devolucao":false},"DevolucaoEntrada":{"label":"Padrão devolução (entrada)","tipo":"entrada","devolucao":true},"DevolucaoSaida":{"label":"Padrão devolução (saída)","tipo":"saida","devolucao":true}});
 export const GRUPOS_NATUREZA = Object.freeze(["icms", "ipi", "pis", "cofins", "iss", "is", "cbs", "ibs"]);
 export const UFS_NATUREZA = Object.freeze("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO EX".split(" "));
 export const COMPOSICOES_BASE = Object.freeze(["manual", "produto", "produto-frete", "produto-ajustes", "produto-ajustes-menos-icms"]);
@@ -116,6 +117,6 @@ export function validarIdNatureza(raw, field = "natureza") { const id = Number(r
 export function validarVersaoNatureza(raw) { exigirNatureza(Number.isSafeInteger(raw) && raw >= 1, "versao", "Reabra o cadastro para conferir sua versão.", 409); return raw; }
 export function validarChaveNatureza(raw) { exigirNatureza(typeof raw === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw), "chave", "Atualize a página para iniciar uma operação válida.", 400); return raw.toLowerCase(); }
 export function validarPadroesNatureza(raw) {
-  keys(raw, TIPOS_NATUREZA, "naturezas padrão"); exigirNatureza(TIPOS_NATUREZA.every(k => own(raw, k)), "padroes", "Confira todos os tipos de natureza padrão.");
-  return Object.fromEntries(TIPOS_NATUREZA.map(k => [k, raw[k] === null || raw[k] === "" ? null : validarIdNatureza(raw[k], k)]));
+  keys(raw, [...TIPOS_NATUREZA,...Object.keys(PERFIS_PADRAO_NATUREZA)], "naturezas padrão"); exigirNatureza(TIPOS_NATUREZA.every(k => own(raw, k)), "padroes", "Confira todos os tipos de natureza padrão.");
+  return Object.fromEntries(Object.keys(raw).map(k => [k, raw[k] === null || raw[k] === "" ? null : validarIdNatureza(raw[k], k)]));
 }
