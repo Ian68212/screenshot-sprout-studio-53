@@ -12,6 +12,8 @@ import { validarItensPreparacao } from "./fiscal-itens-validacao.js";
 import { mountFiscalItemProdutos } from "./fiscal-item-produto.js";
 import { mountConfiguracoesFiscais, lerConfiguracaoFiscal } from "./fiscal-configuracoes.js";
 import {mountCertificadoDigital} from "./fiscal-certificado-vault.js";
+import { mountConsultasFiscais } from "./fiscal-consultas.js";
+import { mountNaturezasFiscais, prepararNaturezasFiscais, aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -19,12 +21,12 @@ let ready;
 const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_preparacao (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(36) UNIQUE, tipo VARCHAR(20) NOT NULL, ambiente VARCHAR(15) NOT NULL, dados MEDIUMTEXT NOT NULL, versao INT NOT NULL DEFAULT 1, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
 const types=new Set(["Venda","Remessa","Retorno","Devolução","Complementar","Entrada","Serviço"]);
 const envs=new Set(["homologacao","producao"]);
-const fields=["natureza","serie","numero","emissao","saida","crt","finalidade","presenca","cliente","pessoa","documento","ie","cep","uf","municipio","bairro","endereco","numeroEndereco","complemento","fone","email","consumidorFinal","compraGov","itens","frete","seguro","desconto","outras","pagamento","vencimento","transportador","referencia","observacoes","os","tipoSaida","loja","unidadeNegocio","horaEmissao","horaSaida","vendedor","indicadorIE","im","codigoMunicipio","tipoReferencia","modalidadeFrete","nomeTransportadora","placa","ufVeiculo","rntc","documentoTransportadora","ieTransportadora","ufTransportadora","municipioTransportadora","enderecoTransportadora","volumeQuantidade","pesoBruto","pesoLiquido","volumeNumero","especie","marcaVolume","condicaoPagamento","categoriaFinanceira","parcelas","autorizadosXml","intermediador","cnpjIntermediador","idIntermediador","numeroLoja","origemLoja","origemCanal","obsNatureza","obsFisco","tributosInformados","retencoesInformadas"];
+const fields=["natureza","serie","numero","emissao","saida","crt","finalidade","presenca","cliente","pessoa","documento","ie","cep","uf","municipio","bairro","endereco","numeroEndereco","complemento","fone","email","consumidorFinal","compraGov","itens","frete","seguro","desconto","outras","pagamento","vencimento","transportador","referencia","observacoes","os","tipoSaida","loja","unidadeNegocio","horaEmissao","horaSaida","vendedor","indicadorIE","im","codigoMunicipio","tipoReferencia","modalidadeFrete","nomeTransportadora","placa","ufVeiculo","rntc","documentoTransportadora","ieTransportadora","ufTransportadora","municipioTransportadora","enderecoTransportadora","volumeQuantidade","pesoBruto","pesoLiquido","volumeNumero","especie","marcaVolume","condicaoPagamento","categoriaFinanceira","parcelas","autorizadosXml","intermediador","cnpjIntermediador","idIntermediador","numeroLoja","origemLoja","origemCanal","obsNatureza","obsFisco","tributosInformados","retencoesInformadas","naturezaId","naturezaVersao","naturezaSnapshot","obsFiscoNatureza"];
 function normalize(body){
  if(!body||!types.has(body.tipo)||!envs.has(body.ambiente)||!body.dados||typeof body.dados!=="object"||Array.isArray(body.dados))return null;
  const dados={};
  for(const [k,v] of Object.entries(body.dados)){
-  if(!fields.includes(k)||typeof v!=="string"||(k==="itens"?!validarItensPreparacao(v):v.length>(["parcelas","tributosInformados","retencoesInformadas"].includes(k)?16000:4000)))return null;
+  if(!fields.includes(k)||typeof v!=="string"||(k==="itens"?!validarItensPreparacao(v):v.length>({naturezaSnapshot:120000,obsNatureza:5000,obsFisco:2000,obsFiscoNatureza:2000}[k]??(["parcelas","tributosInformados","retencoesInformadas"].includes(k)?16000:4000))))return null;
   dados[k]=v.trim();
  }
  if(!dados.natureza||!dados.cliente)return null;
@@ -44,6 +46,8 @@ export function mountFiscalCentral(router,wrap){
  mountFiscalItemProdutos(router,wrap);
  mountConfiguracoesFiscais(router,wrap);
  mountCertificadoDigital(router,wrap);
+ mountConsultasFiscais(router,wrap);
+ mountNaturezasFiscais(router,wrap);
  router.get(root+"/preparacoes",wrap(async(_req,res)=>{
   await prepare();await prepararReservaManual();const rows=await q("SELECT p.id,p.tipo,p.ambiente,p.dados,p.versao,p.criado_em,r.numero reservado FROM rp_fiscal_preparacao p LEFT JOIN rp_nfe_reserva_manual r ON r.preparacao=p.id WHERE r.chave_fiscal IS NULL ORDER BY p.id DESC LIMIT 200");
   res.json(rows.map(r=>({...r,dados:JSON.parse(r.dados)})));
@@ -59,22 +63,30 @@ export function mountFiscalCentral(router,wrap){
   if(reserve&&!eligible)return res.status(422).json({erro:"A reserva automática é exclusiva de NF-e de produção, série 1. Outros documentos precisam de revisão."});
   if(reserve&&!/^\d{11}$|^\d{14}$/.test(String(data.dados.documento||"").replace(/\D/g,"")))return res.status(422).json({erro:"Informe CPF ou CNPJ do destinatário antes de reservar a numeração."});
   await prepararReservaManual();
-  const cnpj=reserve?await emitenteProducao():null,hist=reserve?await historicoParaReserva(cnpj):null;
+  const hasNature=!!(data.dados.naturezaId||data.dados.naturezaVersao||data.dados.naturezaSnapshot);
+  if(hasNature)await prepararNaturezasFiscais();
+  const cnpj=reserve||hasNature?await emitenteProducao():null,hist=reserve?await historicoParaReserva(cnpj):null;
   try{
    const saved=await transaction(async db=>{
     if(reserve)await bloquearSequencia(db,cnpj);
-    let target=id;
+    let target=id,oldNature=null;
     if(id!=null){
      const [old]=await db("SELECT id,versao,ambiente,tipo,dados FROM rp_fiscal_preparacao WHERE id=? FOR UPDATE",[id]);
      if(!old||Number(old.versao)!==versao)return null;
+     if(hasNature){try{oldNature=JSON.parse(old.dados);}catch{throw Object.assign(Error("A ficha anterior precisa ser revisada."),{status:409});}}
     }else{
      const [old]=await db("SELECT id FROM rp_fiscal_preparacao WHERE chave=?",[chave]);
      if(old){const [r]=await db("SELECT numero FROM rp_nfe_reserva_manual WHERE preparacao=?",[old.id]);return {id:old.id,numero:r?.numero??null};}
      const x=await db("INSERT INTO rp_fiscal_preparacao(chave,tipo,ambiente,dados,autor) VALUES(?,?,?,?,?)",[chave,data.tipo,data.ambiente,JSON.stringify(data.dados),req.usuario.id]);target=x.insertId;
     }
+    if(hasNature){
+     const sameVersion=oldNature&&String(oldNature.naturezaId||"")===String(data.dados.naturezaId||"")&&String(oldNature.naturezaVersao||"")===String(data.dados.naturezaVersao||"");
+     data.dados=await aplicarNaturezaNaFicha(db,data.tipo,data.dados,{cnpj,exigirAtual:!sameVersion});
+     if(reserve&&String(data.dados.serie)!=="1")throw Object.assign(Error("A natureza selecionada utiliza outra série. Este fluxo de reserva atende a série 1."),{status:422});
+    }
     const [existing]=await db("SELECT cnpj,numero,chave_fiscal FROM rp_nfe_reserva_manual WHERE preparacao=? FOR UPDATE",[target]);
     if(existing){
-     if(existing.chave_fiscal||!eligible||String(existing.numero)!==String(Number(data.dados.numero)))throw Object.assign(Error("Não é permitido alterar a série, número ou ambiente reservado."),{status:409});
+     if(existing.chave_fiscal||!eligible||data.dados.serie!=="1"||String(existing.numero)!==String(Number(data.dados.numero)))throw Object.assign(Error("Não é permitido alterar a série, número ou ambiente reservado."),{status:409});
      data.dados.numero=String(existing.numero);
     }else if(reserve){
      const next=await proximoManual(db,cnpj,hist);
@@ -87,7 +99,7 @@ export function mountFiscalCentral(router,wrap){
     return {id:target,numero:existing?.numero??(reserve?Number(data.dados.numero):null)};
    });
    if(saved==null)return res.status(409).json({erro:"Pré-cadastro alterado. Atualize a lista."});res.json(saved);
-  }catch(e){if(e.status===409||e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:e.status===409?e.message:"Numeração em uso. Atualize a lista."});throw e;}
+  }catch(e){if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message,codigo:e.codigo,pendencias:e.pendencias});if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Numeração em uso. Atualize a lista."});throw e;}
  }));
  router.get(root+"/catalogo-produtos",wrap(async(req,res)=>{
   const pagina=Number(req.query.pagina||1),limite=Number(req.query.limite||25);if(!Number.isSafeInteger(pagina)||pagina<1||pagina>100000||!Number.isInteger(limite)||limite<1||limite>50)return res.sendStatus(400);

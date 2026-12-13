@@ -158,7 +158,7 @@ app.post([BASE + "/api/bling/eventos-estoque", BASE + "/api/bling/webhook"],
 // Rich invoice item drafts have a separate bounded payload; all other JSON APIs
 // keep their existing limit. Authentication, origin and item validation still
 // run in the protected fiscal router before any draft is persisted.
-app.post([BASE + "/api/erp-historico/fiscal/central/preparacoes", "/api/erp-historico/fiscal/central/preparacoes"], express.json({ limit: "2mb" }));
+app.post(["/fiscal/central/preparacoes", "/fiscal/central/naturezas", "/fiscal/central/naturezas/aplicar"].flatMap(path => [BASE + "/api/erp-historico" + path, "/api/erp-historico" + path]), express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "100kb", verify(req,_res,buf){ if(req.originalUrl?.includes("/api/whatsapp-meta/webhook")) req.rawBody=Buffer.from(buf); } }));
 app.use(cookieParser());
 
@@ -348,8 +348,8 @@ r.use((req, res, next) => {
       && origin === "https://rodrinoxpro.com.br"
       && req.is("application/json");
     const sameOriginHistory = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
-      (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/rascunho|fiscal\/producao\/modelo|fiscal\/central\/(?:venda-teste\/(?:modelo|gerar)|eventos|nfse-avulsa|vendas\/[1-9]\d{0,15}\/preparar)|local\/conferir|local\/(?:registros|baixas)\/[a-z_]+)$/.test(req.path) && req.is("application/json")) ||
-      (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar))|central\/(?:eventos\/[1-9]\d{0,15}\/enviar|nfse-avulsa\/[1-9]\d{0,15}\/operar))$/.test(req.path) && req.is("multipart/form-data")) ||
+      (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/rascunho|fiscal\/producao\/modelo|fiscal\/central\/(?:venda-teste\/(?:modelo|gerar)|eventos|nfse-avulsa|vendas\/[1-9]\d{0,15}\/preparar|naturezas(?:\/(?:aplicar|padroes|[1-9]\d{0,15}\/estado))?|consultas\/importar|certificado-digital\/excluir)|local\/conferir|local\/(?:registros|baixas)\/[a-z_]+)$/.test(req.path) && req.is("application/json")) ||
+      (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar))|central\/(?:eventos\/[1-9]\d{0,15}\/enviar|nfse-avulsa\/[1-9]\d{0,15}\/operar|certificado-digital))$/.test(req.path) && req.is("multipart/form-data")) ||
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
     const mesmaOficina = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && req.path.startsWith("/api/oficina/") && (req.is("application/json") || req.is("multipart/form-data"));

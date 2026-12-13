@@ -180,11 +180,8 @@ async function openFiscalConfig(which){
  configClose();
  if(which==="certificado"){digitalCertificate();return;}
  if(which==="nfe"||which==="nfce"){await window.RodrinoxPrefs.open(which,{api,onSaved:settings=>{fiscalSettings=settings;render();}});return;}
- if(which==="naturezas"){await configSettings(which);return;}
- if(which==="correcoes"){configCorrections();return;}
- if(which==="inutilizacao"){
-  modal("Consulta de inutilização de NF-e",'<p class="note warning">Consulta de inutilização ainda não integrada à base fiscal ou à SEFAZ. Não é possível confirmar por este portal se uma faixa de numeração foi inutilizada.</p><p>Esta consulta é diferente de cancelamento de uma NF-e autorizada. Nenhuma faixa de numeração será alterada nesta janela.</p><div class="config-fiscal-facts"><div><span>Controle da série 1</span><b>'+esc(proximaSerie1()||"Não consultado")+'</b></div></div><p class="config-fiscal-footnote">O número acima é a próxima numeração calculada pela base local, não um resultado de consulta de inutilização.</p>');
- }
+ if(which==="naturezas"){await window.RodrinoxNaturezas.open({api,onSaved:()=>{}});return;}
+ if(which==="correcoes"||which==="inutilizacao"){window.RodrinoxConsultas.open(which==="correcoes"?"correcoes":"inutilizacoes",{api,ambiente:env});return;}
 }
 
 function manual(row){
@@ -213,7 +210,7 @@ function manual(row){
  sec("Pagamento",grid(f("condicaoPagamento","Condição de pagamento",6),f("categoriaFinanceira","Categoria",6),f("pagamento","Forma de pagamento",6),f("vencimento","Vencimento",6,"",null,"date")),'<div class="fv-tablewrap"><table class="fv-table"><thead><tr><th>Dias</th><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th></th></tr></thead><tbody id="nfPayments"></tbody></table></div><button type="button" data-nf-addpay>＋ Adicionar parcela</button><div id="nfLegacyPayments"></div>')+
  det("Pessoas autorizadas a acessar o XML da nota",grid(f("autorizadosXml","CPF/CNPJ (um por linha)",12,(defaultsForNew?.nfe?.autorizados||[]).map(x=>x.documento).join("\n"),null,"area")))+
  sec("Intermediador",grid(f("intermediador","Intermediador",4,"Não",["Não","Sim"]),f("cnpjIntermediador","CNPJ",4),f("idIntermediador","Identificador",4)))+
- sec("Informações adicionais",grid(f("numeroLoja","Número loja virtual",4),f("origemLoja","Origem loja virtual",4),f("origemCanal","Origem canal venda",4),f("os","Pedido / OS",12),f("observacoes","Informações complementares",12,"",null,"area"),f("obsNatureza","Informações complementares (natureza)",12,"",null,"area"),f("obsFisco","Informações adicionais de interesse do fisco",12,"",null,"area")))+
+ sec("Informações adicionais",grid(f("numeroLoja","Número loja virtual",4),f("origemLoja","Origem loja virtual",4),f("origemCanal","Origem canal venda",4),f("os","Pedido / OS",12),f("observacoes","Informações complementares",12,"",null,"area"),f("obsNatureza","Informações complementares (natureza)",12,"",null,"area"),f("obsFisco","Informações adicionais de interesse do fisco",12,"",null,"area"),f("obsFiscoNatureza","Informações do fisco (natureza)",12,"",null,"area")))+
  '<div class="formactions"><button type="button" data-nf-cancel>Cancelar</button><button class="primary" type="submit">Salvar</button></div></form>';
  modal("Nota fiscal",form);$("dialog").classList.add("fiscal-view","fiscal-edit");$("close").textContent="×";
  $("fvHeaderActions").innerHTML='<button type="button" data-nf-cancel>Cancelar</button><button type="submit" form="nfManual" class="nf-save">Salvar</button>';
@@ -229,6 +226,7 @@ function manual(row){
  for(const k of ["ambiente","tipoSaida","tipo"])el.elements[k].addEventListener("change",sync);
  if(!raw&&!serviceNote){let previous=tp;el.elements.tipo.addEventListener("change",()=>{const nature=el.elements.natureza,current=el.elements.tipo.value;if(!nature.value.trim()||nature.value===natureDefault(previous,defaultsForNew))nature.value=natureDefault(current,defaultsForNew);previous=current;});}
  if(isNew)sync();else if(raw?.reservado)el.elements.numero.value=String(raw.reservado).padStart(6,"0");nfTotals();$("dialog").scrollTop=0;
+ if(!serviceNote)el.fiscalNatureza=window.RodrinoxNaturezaVinculo.attach({form:el,api,saved:d,items:nfItems,replaceItems:items=>{$("nfItems").replaceChildren();items.forEach(nfAddItem);},changed:nfTotals,useDefault:!raw?.id});
 }
 function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
 function nfContext(){const f=$("nfManual");return {tipo:f?.elements.tipo.value||"Venda",natureza:f?.elements.natureza.value||"",cliente:f?.elements.cliente.value||"",documento:f?.elements.documento.value||""};}
@@ -345,7 +343,7 @@ function batch(op){
 function directSend(items){
  const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
  const current=row=>rows().find(x=>x.id===row.id||row.key&&x.key===row.key)||row;
- return window.RodrinoxNFeEnvio.open({items,api,onRefresh:refresh,onView:row=>info(current(row)),onEdit:row=>manual(current(row)),onEmail:row=>mailFiscal(current(row)),onConfig:()=>configSettings("nfe"),onError:error});
+ return window.RodrinoxNFeEnvio.open({items,api,onRefresh:refresh,onView:row=>info(current(row)),onEdit:row=>manual(current(row)),onEmail:row=>mailFiscal(current(row)),onConfig:()=>openFiscalConfig("nfe"),onError:error});
 }
 function reopenFiscal(row){
  if(row?.source!=="prod"||row.raw?.fichaEditavel!==true||row.protocol||!["rascunho","rejeitada"].includes(row.state)){error(Error("Esta nota não está disponível para reabrir a ficha. Atualize sua situação fiscal."));return;}
@@ -577,6 +575,7 @@ document.addEventListener("submit",async e=>{
    const result=await reconcile(row,"conciliar");if(!result)throw Error("Vínculo fiscal da OS não encontrado.");
    modal("Conciliação da OS",'<p>'+esc(result.estado||"Concluída")+'</p>');await refresh();
   }else if(type==="manual"){
+ form.fiscalNatureza?.validateForSave();
  const {tipo,ambiente,...dados}=v,id=form.dataset.id?Number(form.dataset.id):null;
  const items=nfItems(),legacy=$("nfLegacyText")?.value.trim()||"";
  const invalidItem=items.findIndex(x=>!x.descricao||!window.RodrinoxFiscalItemModel.line(x).valid);if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade, preço e ajustes.");
@@ -669,7 +668,7 @@ document.addEventListener("click",async e=>{
   const f=$("configCceForm");if(!f||f.dataset.busy)return;f.dataset.busy="1";b.disabled=true;$("error").textContent="";
   try{await queryCorrections(f,true);}catch(err){error(err);b.hidden=false;}finally{delete f.dataset.busy;b.disabled=false;}return;
  }
- if(b.dataset.tab){fiscalEnvTouched=true;tab=b.dataset.tab;clearFilters();return;}
+ if(b.dataset.tab&&b.closest("main > nav.tabs")){fiscalEnvTouched=true;tab=b.dataset.tab;clearFilters();return;}
  if(b.dataset.env){fiscalEnvTouched=true;env=b.dataset.env;clearFilters();return;}
  if(Object.hasOwn(b.dataset,"kind")){kind=b.dataset.kind;pg=1;selected.clear();render();return;}
  if(b.dataset.page){pg=Number(b.dataset.page);render();return;}

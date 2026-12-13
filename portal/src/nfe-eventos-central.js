@@ -39,7 +39,7 @@ export function respostaEvento(root,expected){
  const r=child(child(root,"retEvento"),"infEvento");
  if(!r||v(r,"chNFe")!==expected.chave||v(r,"tpAmb")!==expected.ambiente||v(r,"tpEvento")!==expected.tipo||Number(v(r,"nSeqEvento"))!==expected.sequencia)throw Error("Resposta não vinculada ao evento. Consulte antes de reenviar.");
  const codigo=v(r,"cStat"),protocolo=v(r,"nProt");
- const aceito=["135","155"].includes(codigo)&&/^\d{15}(?:\d{2})?$/.test(protocolo);
+ const aceito=(codigo==="135"||(expected.tipo==="110111"&&codigo==="155"))&&/^\d{15}(?:\d{2})?$/.test(protocolo);
  return {codigo,protocolo:aceito?protocolo:null,mensagem:v(r,"xMotivo"),aceito};
 }
 let ready;
