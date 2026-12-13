@@ -168,7 +168,8 @@ export function mountFiscalCentral(router,wrap){
   }catch(e){res.status(422).json({erro:e.message||"Não foi possível gerar a venda de teste."});}
  }));
  router.get(root+"/danfe/:origem/:id",wrap(async(req,res)=>{
-  const origem=req.params.origem,id=req.params.id,company=await emitenteProducao();let xml,cancelada=false;
+  // Aceita o identificador legado archive apenas como alias seguro de arquivo.
+  const origem=req.params.origem==="archive"?"arquivo":req.params.origem,id=req.params.id,company=await emitenteProducao();let xml,cancelada=false;
   if(origem==="arquivo"){
    if(!/^[1-9]\d{0,15}$/.test(id))return res.sendStatus(400);
    const [row]=await q("SELECT arquivo FROM rp_hist_documento WHERE id=? AND modulo='nfe' AND LOWER(nome) LIKE '%.xml'",[id]);
