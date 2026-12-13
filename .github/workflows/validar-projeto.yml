@@ -21,6 +21,11 @@ jobs:
           bun-version: latest
       - run: bun install --no-save
       - run: bun run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Iniciar pacote Nitro isolado
+        run: node portal/scripts/validar-nitro-startup.mjs
 
   apk-oficial:
     name: Proteger APK oficial aprovado

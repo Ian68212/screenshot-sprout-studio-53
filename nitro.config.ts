@@ -1,4 +1,9 @@
 import { defineConfig } from "nitro";
+import { cp, mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+
+const resolveBuildDependency = createRequire(import.meta.url);
 
 export default defineConfig({
   // Hostinger executa o servidor Node.js persistente.
@@ -15,6 +20,16 @@ export default defineConfig({
   ],
   serverDir: "./server",
   plugins: ["./portal/src/central-pedidos-worker.js"],
+  // O worker resolve esta dependência em tempo de execução. Copiá-la de forma
+  // explícita evita um import artificial no bootstrap só para induzir tracing.
+  hooks: {
+    compiled: async (nitro) => {
+      const source = dirname(resolveBuildDependency.resolve("libxml2-wasm/package.json"));
+      const target = join(nitro.options.output.serverDir, "node_modules", "libxml2-wasm");
+      await mkdir(dirname(target), { recursive: true });
+      await cp(source, target, { recursive: true, dereference: true, force: true });
+    },
+  },
 
   // O Portal do Colaborador é um handler Node/Express, não um handler H3.
   // Registrar explicitamente como format "node" preserva req/res originais

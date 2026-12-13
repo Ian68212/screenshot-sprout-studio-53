@@ -19,7 +19,9 @@ Quantidade aceita quatro casas decimais; preço do item aceita dez. Totais comer
 
 ## Integração fiscal
 
-Este editor grava a ficha de preparação. A transmissão permanece no fluxo existente de vinculação/conferência de XML. Salvar a ficha não gera um XML tributário automaticamente nem altera um XML já vinculado. Essa limitação continua explícita na tela de preparação.
+Este editor grava a ficha de preparação. **Enviar NF-e selecionadas** abre a conferência de destinatários, números, valores e cadastro do emitente. Depois da confirmação, o servidor gera o XML com os dados da ficha, assina com o A1, valida o documento no XSD oficial e usa a comunicação existente com a SEFAZ. Não há exigência de anexar XML nesse fluxo.
+
+Salvar a ficha continua sem transmitir uma nota. A geração preserva a identidade da reserva e é idempotente; campos ausentes ou grupos não suportados devolvem pendências e impedem o envio. Não são escolhidos CST, CFOP, bases ou alíquotas por aproximação. Para detalhes do perfil implementado, ver [Envio de NF-e a partir da ficha](./envio-nfe-da-ficha.md).
 
 Referências primárias para a distinção dos grupos, consultadas em 13/12/2026:
 

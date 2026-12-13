@@ -1,0 +1,2 @@
+# Preserve os bytes oficiais (incluindo BOM e CRLF) em qualquer checkout.
+*.xsd -text

@@ -5,6 +5,9 @@ import { q, pool, transaction, auditar } from "./db.js";
 import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
 import { signInvoice, processProduction, exchangeProduction, statusResult, transportError } from "./nfe-homologacao.js";
 import { notaProducao, cancelamentoConsultado, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
+import { mountEnvioPreparacoes, fichaFiscalEditavel } from "./nfe-preparacao-routes.js";
+import { credencialProducao } from "./nfe-certificado-producao.js";
+import { validarNfeXsd } from "./nfe-validacao-xsd.js";
 
 import { alterar, falhar, obter, prepararOficina } from "./oficina/base.js";
 import { prepararNfeDaOficina, revisarDocumento, saldoRemessas } from "./oficina/financeiro.js";
@@ -18,16 +21,17 @@ async function exigirOficina(usuario) {
 }
 
 const base="/fiscal/producao";
-// Marco de migração informado pelo administrador em 12/12/2026.
+// Marco externo atualizado pelas telas de autorização apresentadas pelo
+// administrador em 13/12/2026: NF-e 477 para FGB emitida no Bling.
 // Restrito à NF-e modelo 55 de produção do emitente configurado, série 1.
-// Não representa importação nem comprovação da autorização da nota 476.
-const ultimoExternoSerie1=476;
+// Não importa protocolo nem marca como autorizada a reserva local para DCR.
+const ultimoExternoSerie1=477;
 export function proximoNumeroSerie1(historico,local){
   return Math.max(ultimoExternoSerie1,Number(historico)||0,Number(local)||0)+1;
 }
 function validarMarco(serie,numero){
   if(Number(serie)===1 && Number(numero)<=ultimoExternoSerie1)
-    throw new ErroHomologacao("NUMERACAO_MIGRACAO","Série 1: a última emissão externa informada é 476. Utilize a numeração a partir de 477.",409);
+    throw new ErroHomologacao("NUMERACAO_EXTERNA","Série 1: a última emissão externa informada é 477. Utilize o próximo número disponível a partir de 478.",409);
 }
 let reservasSchema;
 export async function prepararReservaManual(){
@@ -35,6 +39,7 @@ export async function prepararReservaManual(){
  return reservasSchema??=(async()=>{
   await q("CREATE TABLE IF NOT EXISTS rp_nfe_sequencia_lock (cnpj CHAR(14) PRIMARY KEY) ENGINE=InnoDB");
   await q("CREATE TABLE IF NOT EXISTS rp_nfe_reserva_manual (cnpj CHAR(14) NOT NULL, numero INT UNSIGNED NOT NULL, preparacao BIGINT UNSIGNED NOT NULL UNIQUE, chave_fiscal CHAR(44) NULL, PRIMARY KEY(cnpj,numero)) ENGINE=InnoDB");
+  await q("CREATE TABLE IF NOT EXISTS rp_nfe_preparacao_envio (preparacao BIGINT UNSIGNED PRIMARY KEY, versao INT NOT NULL, revisao CHAR(64) CHARACTER SET ascii NOT NULL, chave CHAR(44) CHARACTER SET ascii NOT NULL UNIQUE, xml_hash CHAR(64) CHARACTER SET ascii NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
  })().catch(e=>{reservasSchema=null;throw e;});
 }
 export async function bloquearSequencia(run,cnpj){
@@ -61,17 +66,23 @@ async function tabela(){
   return schema ??= q(`CREATE TABLE IF NOT EXISTS rp_nfe_producao (
     chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, cnpj CHAR(14) CHARACTER SET ascii NOT NULL,
     serie SMALLINT UNSIGNED NOT NULL, numero INT UNSIGNED NOT NULL, hash CHAR(64) CHARACTER SET ascii NOT NULL,
-    xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT, autorizada MEDIUMTEXT, protocolo VARCHAR(20), codigo VARCHAR(3),
+    xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT, autorizada MEDIUMTEXT, protocolo VARCHAR(20), codigo VARCHAR(4),
     motivo VARCHAR(250), destinatario VARCHAR(180) NOT NULL, valor DECIMAL(15,2) NOT NULL,
     estado VARCHAR(24) NOT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY numeracao(cnpj,serie,numero)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).then(()=>q(`CREATE TABLE IF NOT EXISTS rp_nfe_producao_revisao (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL,
-    codigo VARCHAR(3), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    codigo VARCHAR(4), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).then(()=>q(`CREATE TABLE IF NOT EXISTS rp_nfe_cancelamento (
     chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, protocolo VARCHAR(20) NOT NULL, evento MEDIUMTEXT NOT NULL,
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).catch(e=>{schema=undefined;throw e;});
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)).then(async()=>{
+    // cStat também admite quatro dígitos nas versões atuais do leiaute.
+    for(const name of ["rp_nfe_producao","rp_nfe_producao_revisao"]){
+      const [column]=await q("SHOW COLUMNS FROM "+name+" LIKE 'codigo'");
+      if(String(column?.Type).toLowerCase()==="varchar(3)")await q("ALTER TABLE "+name+" MODIFY codigo VARCHAR(4) NULL");
+    }
+  }).catch(e=>{schema=undefined;throw e;});
 }
 async function historico(cnpj){
   const [top]=await q("SELECT COALESCE(MAX(id),0) id FROM rp_hist_documento WHERE modulo='nfe'");
@@ -94,7 +105,8 @@ async function historico(cnpj){
 }
 const erro=(req,res,error)=>{
   if(error.oficina)return res.status(error.status).json({erro:error.message});
-  if(error instanceof ErroHomologacao)return res.status(error.status).json({erro:error.message,codigo:error.codigo});
+  if(error instanceof ErroHomologacao)return res.status(error.status).json({erro:error.message,codigo:error.codigo,...(error.pendencias?{pendencias:error.pendencias}:{})});
+  if(/^NFEXSD_/.test(error.codigo||""))return res.status(error.status||422).json({erro:error.message,codigo:error.codigo,...(error.pendencias?{pendencias:error.pendencias}:{})});
   if(error.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"A série e o número já pertencem a outra nota. Atualize a lista."});
   const ref=randomUUID().slice(0,8);
   console.warn("[nfe-producao]",{ref,codigo:error.code || error.name});
@@ -106,10 +118,11 @@ async function receber(mw,req,res){
   if(error)throw new ErroHomologacao("ARQUIVO","Selecione o arquivo correto de até 900 KB.");
 }
 export function mountProducao(router,wrap){
+  mountEnvioPreparacoes(router,wrap,{q,transaction,auditar,preparar:prepararReservaManual,emitente,historico,bloquearSequencia,proximoManual,ultimoExterno:ultimoExternoSerie1});
   router.get(base,wrap(handle(async(_req,res)=>{
     await prepararReservaManual(); const cnpj=await emitente(), hist=await historico(cnpj);
-    const registros=await q("SELECT "+resenha+",xml,criado_em FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
-    const notas=registros.map(({xml,...n})=>{try{const d=notaProducao(xml,cnpj);return {...n,data:d.data,natureza:d.natureza,documento:d.documento};}catch{return n;}});
+    const registros=await q("SELECT "+resenha+",xml,criado_em,(assinada IS NOT NULL) assinada,(SELECT preparacao FROM rp_nfe_preparacao_envio e WHERE e.chave=rp_nfe_producao.chave) preparacao FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
+    const notas=registros.map(({xml,assinada,...n})=>{const fichaEditavel=fichaFiscalEditavel({...n,assinada});try{const d=notaProducao(xml,cnpj);return {...n,fichaEditavel,data:d.data,natureza:d.natureza,documento:d.documento};}catch{return {...n,fichaEditavel};}});
     const locais=await q("SELECT serie,MAX(numero) ultimo FROM rp_nfe_producao WHERE cnpj=? GROUP BY serie",[cnpj]);
     const proximo=await proximoManual(q,cnpj,hist);
     res.json({cnpj,notas,series:[...new Set([1,...hist.series.keys(),...locais.map(l=>Number(l.serie))])].map(serie=>({
@@ -158,6 +171,8 @@ export function mountProducao(router,wrap){
       if(!old&&!reserva) await validarNovaNumeracao(run,cnpj,hist,nota.serie,nota.numero);
       else if(old&&old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
       if(old?.hash!==nota.hash && old){
+        const [generated]=await run("SELECT preparacao FROM rp_nfe_preparacao_envio WHERE chave=?",[old.chave]);
+        if(generated)throw new ErroHomologacao("REVISAO_FICHA","Esta nota foi gerada pela ficha do portal. Use Revisar dados para corrigir seus campos e preservar a conferência fiscal.",409);
         const [vinculo] = await run("SELECT os FROM of_documento WHERE chave_oficial=?", [old.chave]);
         if(vinculo && (!pedido || Number(pedido.os)!==vinculo.os || old.chave!==nota.chave))
           falhar(409,"Corrija a NF-e pelo mesmo documento da OS, mantendo a chave reservada.");
@@ -186,10 +201,10 @@ export function mountProducao(router,wrap){
     const {xml,...dados}=nota;res.json({...dados,documentoOficina:documento});
   })));
   router.get(base+"/notas/:chave",wrap(handle(async(req,res)=>{
-    await tabela(); const [r]=await q("SELECT "+resenha+",xml FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[await emitente(),req.params.chave]);
+    await prepararReservaManual(); const [r]=await q("SELECT "+resenha+",xml,(assinada IS NOT NULL) assinada,(SELECT preparacao FROM rp_nfe_preparacao_envio e WHERE e.chave=rp_nfe_producao.chave) preparacao FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[await emitente(),req.params.chave]);
     if(!r)return res.sendStatus(404);
-    const {xml,...info}=r, nota=notaProducao(xml,r.chave.slice(6,20));
-    res.json({...info,documento:nota.documento,itens:nota.itens,natureza:nota.natureza});
+    const {xml,assinada,...info}=r, nota=notaProducao(xml,r.chave.slice(6,20));
+    res.json({...info,fichaEditavel:fichaFiscalEditavel({...info,assinada}),documento:nota.documento,itens:nota.itens,natureza:nota.natureza});
   })));
   router.get(base+"/notas/:chave/xml",wrap(handle(async(req,res)=>{
     await tabela();const [r]=await q("SELECT xml,autorizada FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[await emitente(),req.params.chave]);
@@ -200,10 +215,12 @@ export function mountProducao(router,wrap){
     const op=req.params.op;
     if(!["status","consultar","autorizar"].includes(op))return res.sendStatus(404);
     await receber(arquivo.single("certificado"),req,res);
-    const pfx=req.file?.buffer;let identity,connection,locked=false,lock;
+    let pfx=req.file?.buffer,identity,connection,locked=false,lock;
     try{
-      if(!pfx || !req.body?.senha)throw new ErroHomologacao("A1","Selecione o A1 e digite a senha.");
-      identity=abrirA1(pfx,req.body.senha);
+      if(op==="autorizar" && req.body?.confirmar!=="1")throw new ErroHomologacao("CONFIRMACAO","Confirme o envio da nota selecionada.",400);
+      const credential=credencialProducao(pfx,req.body);
+      pfx=credential.pfx;
+      identity=abrirA1(pfx,credential.senha);
       const call=async(operacao,xml)=>{
         try{return await exchangeProduction(operacao,xml,identity);}catch(e){throw transportError(e);}
       };
@@ -254,6 +271,7 @@ export function mountProducao(router,wrap){
       if(!r.assinada && op==="consultar")return res.status(409).json({erro:"Este rascunho ainda não foi enviado."});
       const assinada=r.assinada || signInvoice(notaProducao(r.xml,cnpj),identity);
       if(op==="autorizar"){
+        await validarNfeXsd(assinada);
         const claim=await run("UPDATE rp_nfe_producao SET assinada=?,estado='em_consulta' WHERE chave=? AND hash=?",[assinada,chave,hash]);
         if(!claim.affectedRows)return res.status(409).json({erro:"O rascunho mudou. Reabra a nota."});
       }

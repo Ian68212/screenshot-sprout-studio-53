@@ -4,7 +4,7 @@ import { proximoManual, bloquearSequencia } from "../src/erp-producao-routes.js"
 test("numeração considera histórico, XMLs e reservas manuais",async()=>{
  let local=0,reserva=0;const hist={series:new Map([[1,404]])};
  const db=async(sql)=>[{ultimo:sql.includes("rp_nfe_producao")?local:reserva}];
- assert.equal(await proximoManual(db,"11111111000191",hist),477);
+ assert.equal(await proximoManual(db,"11111111000191",hist),478);
  reserva=477;assert.equal(await proximoManual(db,"11111111000191",hist),478);
  local=479;assert.equal(await proximoManual(db,"11111111000191",hist),480);
  hist.series.set(1,483);assert.equal(await proximoManual(db,"11111111000191",hist),484);
