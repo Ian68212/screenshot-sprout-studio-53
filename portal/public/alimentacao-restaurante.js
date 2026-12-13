@@ -45,7 +45,7 @@ async function load(){
  $("restaurantName").textContent=d.restaurante.toLocaleUpperCase("pt-BR");$("operationDate").textContent=dateBr(d.dia);document.title="Portal do Restaurante | "+d.restaurante;
  if(!$("start").value)$("start").value=d.dia;if(!$("end").value)$("end").value=d.dia;$("start").max=$("end").max=d.dia;
  $("lastUpdate").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
- financialSummary=null;render();loadSummary(summaryPage);sync("Dados atualizados.");
+ catalogUnmount?.();catalogUnmount=null;financialSummary=null;render();loadSummary(summaryPage);sync("Dados atualizados.");
 }
 async function operate(fn=async()=>{},message="Dados atualizados.",close=false){if(busy)return;busy=true;const g=generation;sync("Atualizando...","loading");$("refresh").disabled=true;try{await fn();if(g!==generation)return;if(close)closeModal();await load();if(g===generation)toast(message);}catch(e){if(g===generation){sync("Falha na atualização","error");if(!state)$("loginMessage").textContent=e.message;toast(e.message);}}finally{if(g===generation)busy=false;$("refresh").disabled=false;}}
 function statusHTML(s){const st=states[s];return st?'<span class="status '+s+'">'+icon(st.icon)+esc(st.label)+'</span>':"";}
