@@ -885,3 +885,24 @@ main {
   max-width: 100%;
   object-fit: contain;
 }
+
+/* Laudo de recebimento — padrão visual industrial */
+.at-recebimento-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;background:#edf3f8;padding:12px;border-radius:10px}
+.at-recebimento-form>.box,.at-recebimento-form>fieldset,.at-recebimento-form>details,.at-recebimento-form>button,.at-recebimento-form>.at-recebimento-config{grid-column:1/-1}
+.at-recebimento-form>.box{background:linear-gradient(110deg,#10334e,#185779);color:#fff;border:0;border-left:5px solid #ff9c22;padding:14px;border-radius:9px}
+.at-recebimento-form>.box p{color:#e4eff7;margin:5px 0}
+.at-recebimento-form>label{display:flex;flex-direction:column;gap:5px;min-width:0;padding:10px;border:1px solid #cfdee9;border-radius:8px;background:white;font-weight:600;color:#173c57}
+.at-recebimento-form>label:has(textarea){grid-column:1/-1}
+.at-recebimento-form label input,.at-recebimento-form label select,.at-recebimento-form label textarea{max-width:100%;box-sizing:border-box}
+.at-recebimento-config{justify-self:end;background:#123f60;color:white;border:1px solid #1c5275;border-radius:7px;padding:9px 15px}
+.at-recebimento-fotos{background:white;border:1px solid #c9dbe9;border-radius:10px;padding:12px;min-width:0}
+.at-recebimento-fotos legend{color:#123f60;font-weight:700}
+.at-recebimento-fotos p{font-size:12px;color:#516b80}
+.at-recebimento-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.at-recebimento-card{min-width:0;background:#f4f8fb;border:1px solid #c5d8e6;border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:7px}
+.at-recebimento-card strong{color:#12466b;font-size:13px}
+.at-recebimento-card canvas{width:100%;height:auto;aspect-ratio:320/220;object-fit:contain;border:1px dashed #9eb9cd;border-radius:6px;background:#e6eef5}
+.at-recebimento-card label{font-size:11px;min-width:0}
+.at-recebimento-card input,.at-recebimento-card select{width:100%;min-width:0}
+.at-recebimento-card small{overflow-wrap:anywhere;color:#526d80}
+@media(max-width:650px){.at-recebimento-form{grid-template-columns:minmax(0,1fr);padding:8px}.at-recebimento-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.at-recebimento-card{padding:6px}}
