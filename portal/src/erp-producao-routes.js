@@ -151,12 +151,12 @@ export function mountProducao(router,wrap){
       if(req.body.preparacao||reserva&&!reserva.chave_fiscal){
        if(!reserva||String(reserva.preparacao)!==String(req.body.preparacao)||pedido)throw new ErroHomologacao("RESERVA_MANUAL","Abra o pré-cadastro reservado desta nota e utilize Vincular XML fiscal.",409);
        const [pre]=await run("SELECT dados FROM rp_fiscal_preparacao WHERE id=? FOR UPDATE",[reserva.preparacao]);
-       const d=pre&&JSON.parse(pre.dados);if(!d||!d.documento||String(d.documento).replace(/\\D/g,"")!==String(nota.documento).replace(/\\D/g,""))throw new ErroHomologacao("DESTINATARIO","Destinatário do XML diverge do pré-cadastro reservado. Confira a nota.",409);
+       const d=pre&&JSON.parse(pre.dados);if(!d||!d.documento||String(d.documento).replace(/\D/g,"")!==String(nota.documento).replace(/\D/g,""))throw new ErroHomologacao("DESTINATARIO","Destinatário do XML diverge do pré-cadastro reservado. Confira a nota.",409);
        if(reserva.chave_fiscal&&reserva.chave_fiscal!==nota.chave)throw new ErroHomologacao("RESERVA_MANUAL","Pré-cadastro já vinculado a outra chave.",409);
       }
       const [old]=await run("SELECT chave,hash,estado FROM rp_nfe_producao WHERE cnpj=? AND serie=? AND numero=? FOR UPDATE",[cnpj,nota.serie,nota.numero]);
       if(!old&&!reserva) await validarNovaNumeracao(run,cnpj,hist,nota.serie,nota.numero);
-      else if(old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
+      else if(old&&old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
       if(old?.hash!==nota.hash && old){
         const [vinculo] = await run("SELECT os FROM of_documento WHERE chave_oficial=?", [old.chave]);
         if(vinculo && (!pedido || Number(pedido.os)!==vinculo.os || old.chave!==nota.chave))
