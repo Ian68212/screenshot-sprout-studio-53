@@ -54,8 +54,25 @@ async function mutate(fn,message,after=closeModal){
  catch(e){toast(e.message);}finally{busy=false;}
 }
 function orderDeleteButton(o){return o.fechamento_id?'<button type="button" class="danger order-delete" disabled title="Pedido vinculado a fechamento financeiro" aria-label="Exclusão bloqueada: pedido vinculado a fechamento financeiro">'+ico("trash")+'</button>':'<button type="button" class="danger order-delete" title="Excluir pedido" aria-label="Excluir pedido #'+esc(o.id)+'"'+attr("excludeOrder",id(o.id))+'>'+ico("trash")+'</button>';}
-let weeklyUnmount=null;
-function mountWeekly(){weeklyUnmount?.();const r=val("weekRest"),host=$("weeklyAdmin");if(!r){host.textContent="Selecione um restaurante.";return;}weeklyUnmount=window.AlimentacaoSemanal.mount(host,{request:(path,body)=>request("catalogo/"+r+(path?"/"+path:""),body),photoUrl:m=>api.href+"/refeicoes/"+id(m.id)+"/foto",restaurantName:restName(r)});}
+let weeklyUnmount=null,weeklyOpenEditor=null;
+function mountWeekly(){
+ weeklyUnmount?.();
+ weeklyOpenEditor=null;
+ const r=val("weekRest"),host=$("weeklyAdmin");
+ if(!r){host.textContent="Selecione um restaurante.";return;}
+ weeklyUnmount=window.AlimentacaoSemanal.mount(host,{
+  request:(path,body)=>request("catalogo/"+r+(path?"/"+path:""),body),
+  photoUrl:m=>api.href+"/refeicoes/"+id(m.id)+"/foto",
+  restaurantName:restName(r),
+  compact:true,
+  manualMenu:document.querySelector("#menu .manual-menu")
+ });
+ weeklyOpenEditor=weeklyUnmount.openEditor;
+}
+function openWeeklyEditor(){
+ if(typeof weeklyOpenEditor==="function")weeklyOpenEditor();
+ else toast("Selecione um restaurante e carregue o cardápio semanal.");
+}
 $("weekRest").onchange=mountWeekly;
 function render(){
  $("privateHistory").hidden=$("privateHistoryFinance").hidden=state.podeHistoricoPrivado!==true;
@@ -232,7 +249,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMeals,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
+const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});

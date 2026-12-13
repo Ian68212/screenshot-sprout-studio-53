@@ -3,7 +3,7 @@ const dias=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
 const btn=(label,fn,cls)=>{const b=el("button",label,cls);b.type="button";b.onclick=fn;return b;};
 const money=x=>Number(x).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=null,restaurantName=""}){
+window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=null,restaurantName="",compact=false,manualMenu=null}){
  let data=null,day=null,busy=false,alive=true,urls=[],activeDialog=null;
  const status=el("p","","rp-catalog-status");status.setAttribute("role","status");
  const error=e=>status.textContent=e.message||String(e);
@@ -59,8 +59,69 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
  const save=btn("Salvar "+dias[index],async()=>{if(busy)return;const opcoes=[...list.querySelectorAll("input[type=checkbox]:checked")].map(c=>({refeicaoId:c.value,hora:c.closest(".rp-week-row").querySelector("input[type=time]").value}));if(opcoes.some(o=>!o.hora)){feedback.textContent="Informe o horário de todos os pratos selecionados.";return;}busy=true;save.disabled=true;try{await request("semana",{semana:index,opcoes});day=index;dialog.close();await refresh();status.textContent="Alterações salvas.";await onChange?.();}catch(e){feedback.textContent=e.message;}finally{busy=false;save.disabled=false;}},"primary");
  footer.append(btn("Cancelar",()=>{if(!busy)dialog.close();}),save);body.append(feedback,footer);
  }
+ function openWeekEditor(){
+  if(!data){status.textContent="Carregando o cardápio semanal…";return;}
+  const {dialog,body}=openDialog("Cardápio semanal"+(restaurantName?" · "+restaurantName:""));
+  body.append(el("p","Gerencie os pratos e os horários de cada dia. As alterações feitas aqui atualizam a miniatura do painel.","rp-editor-note"));
+  const grid=el("div",null,"rp-week-editor-grid");
+  body.append(grid);
+  dias.forEach((nome,index)=>{
+   const selected=data.semana.filter(x=>Number(x.semana)===index);
+   const section=el("section",null,"rp-week-editor-day");
+   const header=el("div",null,"rp-week-editor-day-heading");
+   header.append(el("strong",nome),btn("Editar dia",()=>editDay(index),"primary"));
+   section.append(header);
+   if(!selected.length)section.append(el("p","Nenhum prato configurado.","rp-week-editor-empty"));
+   else for(const entry of selected){
+    const meal=data.refeicoes.find(x=>String(x.id)===String(entry.refeicao_id));
+    if(!meal)continue;
+    const row=el("div",null,"rp-week-editor-meal");
+    row.append(el("span",meal.nome),el("small","Até "+entry.hora));
+    section.append(row);
+   }
+   grid.append(section);
+  });
+  if(manualMenu){
+   const originalParent=manualMenu.parentNode,following=manualMenu.nextSibling,wasHidden=manualMenu.hidden;
+   manualMenu.hidden=false;
+   manualMenu.open=false;
+   manualMenu.classList.add("rp-week-editor-manual");
+   body.append(manualMenu);
+   dialog.addEventListener("close",()=>{
+    manualMenu.classList.remove("rp-week-editor-manual");
+    manualMenu.hidden=wasHidden;
+    if(originalParent){if(following?.parentNode===originalParent)originalParent.insertBefore(manualMenu,following);else originalParent.append(manualMenu);}
+   },{once:true});
+  }
+ }
+ function renderCompact(){
+  const grid=el("div",null,"rp-week-mini-grid");
+  const today=day;
+  dias.forEach((name,index)=>{
+   const selected=data.semana.filter(x=>Number(x.semana)===index);
+   const cell=el("div",null,"rp-week-mini-day"+(index===today?" current":""));
+   const header=el("div",null,"rp-week-mini-heading");
+   header.append(el("strong",["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"][index]),el("span",selected.length+" prato"+(selected.length===1?"":"s")));
+   cell.append(header);
+   if(!selected.length)cell.append(el("span","Não configurado","rp-week-mini-empty"));
+   else{
+    const first=selected.map(x=>({entry:x,meal:data.refeicoes.find(m=>String(m.id)===String(x.refeicao_id))})).filter(x=>x.meal);
+    const value=el("span",first[0]?.meal?.nome||"Prato cadastrado","rp-week-mini-meal");
+    value.title=first.map(x=>x.meal.nome+" · até "+x.entry.hora).join("\n");
+    cell.append(value);
+    cell.append(el("small",first.length>1?"+"+(first.length-1)+" opção"+(first.length===2?"":"ões"):"Até "+(first[0]?.entry.hora||"—")));
+   }
+   grid.append(cell);
+  });
+  const footer=el("div",null,"rp-week-mini-footer");
+  const total=data.semana.length;
+  footer.append(el("span",total+" opção"+(total===1?"":"ões")+" programada"+(total===1?"":"s")+" na semana"));
+  footer.append(el("small","Clique no título para editar"));
+  host.append(grid,footer,status);
+ }
  function render(){
  clearPhotos();host.replaceChildren();
+ if(compact){renderCompact();return;}
  if(editar){
  const head=el("div",null,"rp-catalog-controls");head.append(el("h3","Refeições cadastradas"),btn("+ Cadastrar refeição",()=>form(null),"primary"));host.append(head);
  const list=el("div",null,"rp-catalog-list");
@@ -85,6 +146,8 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
  host.append(today,status);
  }
  host.replaceChildren(el("p","Consultando cardápio…"),status);refresh().catch(error);
- return ()=>{alive=false;if(activeDialog?.open)activeDialog.close();clearPhotos();};
+ const dispose=()=>{alive=false;if(activeDialog?.open)activeDialog.close();clearPhotos();};
+ dispose.openEditor=openWeekEditor;
+ return dispose;
 }};
 })();
