@@ -10,7 +10,7 @@ async function parse(fields, attach=false){
    return res.json({fields:req.body,file:req.file?{name:req.file.originalname,size:req.file.size}:null});
   });
  });
- const server=app.listen(0,"127.0.0.1");
+ const server=await new Promise((resolve,reject)=>{const server=app.listen(0,"127.0.0.1",()=>resolve(server));server.once("error",reject);});
  try{
   const address=server.address(),form=new FormData();
   for(const [name,value] of Object.entries(fields))form.append(name,value);
