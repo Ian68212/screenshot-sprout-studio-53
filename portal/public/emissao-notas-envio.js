@@ -78,6 +78,8 @@
       (entry.target?.chave ? '<div class="nfe-send-key">Chave de acesso <span>' + esc(entry.target.chave) + '</span></div>' : '') +
       (resultDescription(entry) ? '<p class="nfe-send-result" role="status">' + esc(resultDescription(entry)) + '</p>' : '') +
       (entry.error?.pendencias?.length ? '<ul class="nfe-send-issues">' + entry.error.pendencias.map(p => '<li>' + (p.item != null ? '<b>Item ' + esc(p.item) + ':</b> ' : '') + esc(p.mensagem || p.campo || "Confira os dados da nota.") + '</li>').join('') + '</ul>' : '') +
+      (entry.target && entry.editable && /^NFEXSD_/.test(entry.error?.codigo || "") ?
+        '<p class="nfe-send-number-note">O XML já preparado desta nota precisa ser recriado com a versão corrigida do gerador. Clique em <strong>Revisar dados</strong>, confirme <strong>Reabrir ficha para edição</strong>, confira e salve a ficha. Depois selecione a mesma nota e faça uma nova conferência. O número reservado será mantido. Não tente transmitir novamente este XML inválido.</p>' : '') +
       '<div class="nfe-send-entry-actions"></div>';
     const actions = card.querySelector(".nfe-send-entry-actions");
     if (entry.state === "authorized") {
@@ -106,7 +108,7 @@
   function confirmReopen(state, entry) {
     if (state.busy || state.checking || !entry.editable || !entry.target || entry.card.querySelector(".nfe-send-reopen-confirm")) return;
     const confirm = document.createElement("div"); confirm.className = "nfe-send-reopen-confirm";
-    confirm.innerHTML = '<p>A ficha será reaberta para edição, mantendo o número ' + esc(entry.summary.numero) + '. Depois das alterações, confira e envie a nota novamente.</p>';
+    confirm.innerHTML = '<p>A ficha será reaberta para edição, mantendo o número ' + esc(entry.summary.numero) + '. Confira os dados e clique em Salvar para gerar um novo XML na próxima conferência. O XML anterior será desvinculado somente após sua confirmação, e nenhuma nota será transmitida nesta etapa.</p>';
     confirm.append(button("Cancelar", () => confirm.remove()), button("Reabrir ficha para edição", () => reopen(state, entry), "nfe-send-reserve"));
     entry.card.append(confirm); confirm.querySelector("button:last-child").focus();
   }
@@ -224,7 +226,7 @@
           if (entry.target) { await refreshEditCapability(state, entry); if (entry.editable && /^NFEXSD_/.test(error.codigo || "")) entry.state = "invalid"; }
           renderEntry(state, entry);
           queued.slice(index + 1).forEach(e => { e.state = "waiting"; renderEntry(state, e); });
-          notice(state, entry.editable && /^NFEXSD_/.test(error.codigo || "") ? "A nota não foi transmitida. Use Revisar dados para corrigir as informações indicadas." : !entry.target && [409, 422].includes(error.status) ? error.message + " Revise os dados antes de continuar." : entry.target ? "O retorno não foi concluído. Consulte a situação da nota antes de repetir a transmissão." : error.message + " Atualize a central para conferir o rascunho antes de tentar novamente.", "warning");
+          notice(state, entry.editable && /^NFEXSD_/.test(error.codigo || "") ? "A nota não foi transmitida. O XML preparado precisa ser recriado: clique em Revisar dados, confirme a reabertura, salve a ficha e volte a conferir antes do envio." : !entry.target && [409, 422].includes(error.status) ? error.message + " Revise os dados antes de continuar." : entry.target ? "O retorno não foi concluído. Consulte a situação da nota antes de repetir a transmissão." : error.message + " Atualize a central para conferir o rascunho antes de tentar novamente.", "warning");
           text.textContent = "Envio interrompido · " + index + " de " + queued.length + " confirmada(s)"; break;
         }
       }
