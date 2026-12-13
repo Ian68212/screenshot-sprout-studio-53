@@ -95,7 +95,10 @@ export async function registrar(id,input,autor,ip,previa=false){
   conferir(row,input.versao);
   const events=await historico(id,db);
   const recebimentoAnterior=tipo==="recebimento"?events.find(e=>e.tipo==="recebimento"):null;
-  if(input.revisaoDe!=null&&(!recebimentoAnterior||String(recebimentoAnterior.id)!==String(input.revisaoDe)))throw erro(409,"O laudo foi revisado. Reabra o recebimento antes de salvar.");
+  const avaliacaoAnterior=tipo==="diagnostico"?events.find(e=>e.tipo==="diagnostico"):null;
+  const anterior=recebimentoAnterior||avaliacaoAnterior;
+  if(input.revisaoDe!=null&&(!anterior||String(anterior.id)!==String(input.revisaoDe)))throw erro(409,"O registro foi atualizado. Reabra a etapa antes de salvar.");
+  if(avaliacaoAnterior&&input.revisaoDe==null)throw erro(409,"Abra a avaliação existente para atualizar.");
   const fechado=["Cancelado","Concluído"].includes(row.status);
   let status=row.status,dados,numeroDoc=null;
   if(tipo==="etapa"){
@@ -163,10 +166,16 @@ export async function registrar(id,input,autor,ip,previa=false){
    const posterior={recebimento:"Equipamento recebido",diagnostico:"Em diagnóstico",garantia:"Em análise de garantia",orcamento:"Aguardando aprovação",expedicao:"Equipamento expedido"};
    if(tipo==="qualidade")status=dados.resultado==="Reprovado"?"Em manutenção":"Aguardando expedição";
    else if(tipo==="atividade"&&["Iniciar","Retomar"].includes(dados.estado))status="Em manutenção";
-   else if(posterior[tipo]&&!recebimentoAnterior)status=posterior[tipo];
+   else if(posterior[tipo]&&!anterior)status=posterior[tipo];
   }
   if(status!==row.status)dados.transicao={anterior:row.status,status};
   if(previa)return {tipo,numero:"PRÉVIA",autor:autor.nome,criado_em:new Date(),dados};
+  if(avaliacaoAnterior){
+   await evento(db,id,"avaliacao_atualizada",{registro:avaliacaoAnterior.id,anterior:avaliacaoAnterior.dados,atual:dados},autor,chave);
+   await db("UPDATE at_registros SET dados=? WHERE id=? AND chamado_id=? AND tipo='diagnostico'",[JSON.stringify({...dados,transicao:avaliacaoAnterior.dados.transicao,atualizadoEm:new Date().toISOString(),atualizadoPor:autor.nome}),avaliacaoAnterior.id,id]);
+   await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);
+   await auditar(autor.id||null,"at_atualizar_diagnostico",row.protocolo,ip,db);return {id:avaliacaoAnterior.id,numero:avaliacaoAnterior.numero};
+  }
   const result=await evento(db,id,tipo,dados,autor,chave,numeroDoc);
   if(tipo==="recebimento" || tipo==="final"){
    await db("INSERT INTO at_links_laudo(registro_id,token,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[result.insertId,randomBytes(32).toString("hex")]);
