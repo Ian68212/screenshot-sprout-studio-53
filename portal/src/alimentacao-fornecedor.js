@@ -110,7 +110,7 @@ router.post("/conta/:id",wrap(async(req,res)=>{
  });}catch(e){if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Este usuário já está em uso."});throw e;}
  res.json({ok:true});
 }));
-router.post("/login",rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false}),rateLimit({windowMs:15*60000,limit:5,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>"restaurante:"+String(req.body?.login||"").trim().toLowerCase().slice(0,100),message:{erro:"Muitas tentativas de login. Tente novamente em 15 minutos."}}),wrap(async(req,res)=>{
+router.post("/login",rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false}),rateLimit({windowMs:15*60000,limit:5,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>"restaurante:"+(typeof req.body?.login==="string"?req.body.login.trim().toLowerCase().slice(0,100):"invalido"),message:{erro:"Muitas tentativas de login. Tente novamente em 15 minutos."}}),wrap(async(req,res)=>{
  const b=req.body||{},login=typeof b.login==="string"?b.login.trim().toLowerCase():"";
  if(!loginValido(login)||typeof b.senha!=="string"||b.senha.length<1||b.senha.length>128)return res.status(401).json({erro:"Usuário ou senha inválidos."});
  const [c]=await q("SELECT c.* FROM alimentacao_contas_restaurante c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id WHERE c.login=? AND c.ativo=1 AND r.ativo=1",[login]);
