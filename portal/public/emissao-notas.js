@@ -194,9 +194,9 @@ function nfPaymentSelection(value){
  const aliases={"boleto bancario":"Boleto","deposito":"Depósito bancário","transferencia":"Transferência bancária"};
  return match&&byCode[match[1]]||aliases[normalized]||nfPaymentOptions.find(([id])=>normalize(id)===normalized)?.[0]||v;
 }
-function nfPaymentOptionMarkup(value){
+function nfPaymentOptionMarkup(value,allowNoPayment=true){
  const saved=nfPaymentSelection(value);
- const options=nfPaymentOptions.map(([id,label])=>'<option value="'+esc(id)+'"'+(id===saved?' selected':'')+'>'+esc(label)+'</option>');
+ const options=nfPaymentOptions.filter(([id])=>allowNoPayment||id!=="Sem pagamento").map(([id,label])=>'<option value="'+esc(id)+'"'+(id===saved?' selected':'')+'>'+esc(label)+'</option>');
  if(saved&&!nfPaymentOptions.some(([id])=>id===saved))options.push('<option selected value="'+esc(saved)+'">Valor anterior: '+esc(saved)+' (revise)</option>');
  return options.join("");
 }
@@ -245,7 +245,7 @@ function manual(row){
  if(isNew)sync();else if(raw?.reservado)el.elements.numero.value=String(raw.reservado).padStart(6,"0");nfTotals();$("dialog").scrollTop=0;
  if(!serviceNote)el.fiscalNatureza=window.RodrinoxNaturezaVinculo.attach({form:el,api,saved:d,items:nfItems,replaceItems:items=>{$("nfItems").replaceChildren();items.forEach(nfAddItem);},changed:nfTotals,useDefault:!raw?.id});
 }
-function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>k==="forma"?'<td><select data-nf-pay="forma" aria-label="Forma de pagamento da parcela">'+nfPaymentOptionMarkup(item.forma||"")+'</select></td>':'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
+function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>k==="forma"?'<td><select data-nf-pay="forma" aria-label="Forma de pagamento da parcela">'+nfPaymentOptionMarkup(item.forma||"",false)+'</select></td>':'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
 function nfContext(){const f=$("nfManual");return {tipo:f?.elements.tipo.value||"Venda",natureza:f?.elements.natureza.value||"",cliente:f?.elements.cliente.value||"",documento:f?.elements.documento.value||""};}
 function nfAddItem(item={}){
  const tr=window.RodrinoxFiscalItems.append($("nfItems"),item,{api,changed:nfTotals,context:nfContext});nfTotals();return tr;
