@@ -37,7 +37,7 @@ test("evento fiscal exige protocolo, identifica ambiente e valida retorno",()=>{
  const d=eventoXml({chave:key,cnpj,ambiente:"2",tipo:"110111",sequencia:1,protocolo:"135260000000001",justificativa:"Operacao ficticia cancelada para teste"},new Date("2026-12-12T12:00:00Z"));
  assert.match(d.id,/^ID110111\d{46}$/);assert.match(d.xml,/<tpAmb>2<\/tpAmb>/);
  assert.throws(()=>eventoXml({chave:key,cnpj,ambiente:"2",tipo:"110111",sequencia:1,protocolo:"",justificativa:"Operacao ficticia cancelada"}),/protocolo/);
- const ret='<retEnvEvento xmlns="'+ns+'"><retEvento><infEvento><tpAmb>2</tpAmb><chNFe>'+key+'</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><cStat>135</cStat><nProt>135260000000002</nProt><xMotivo>Registrado</xMotivo></infEvento></retEvento></retEnvEvento>';
+ const ret='<retEnvEvento xmlns="'+ns+'"><cStat>128</cStat><retEvento><infEvento><tpAmb>2</tpAmb><chNFe>'+key+'</chNFe><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><cStat>135</cStat><nProt>135260000000002</nProt><xMotivo>Registrado</xMotivo></infEvento></retEvento></retEnvEvento>';
  assert.equal(respostaEvento(parseXml(ret).documentElement,{chave:key,ambiente:"2",tipo:"110111",sequencia:1}).aceito,true);
  assert.throws(()=>respostaEvento(parseXml(ret).documentElement,{chave:key,ambiente:"1",tipo:"110111",sequencia:1}),/não vinculada/);
 });
