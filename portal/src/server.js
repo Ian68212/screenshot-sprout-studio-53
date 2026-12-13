@@ -155,6 +155,10 @@ app.use((req, res, next) => {
 });
 app.post([BASE + "/api/bling/eventos-estoque", BASE + "/api/bling/webhook"],
   (_req,res) => res.sendStatus(410));
+// Rich invoice item drafts have a separate bounded payload; all other JSON APIs
+// keep their existing limit. Authentication, origin and item validation still
+// run in the protected fiscal router before any draft is persisted.
+app.post(BASE + "/api/erp-historico/fiscal/central/preparacoes", express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "100kb", verify(req,_res,buf){ if(req.originalUrl?.includes("/api/whatsapp-meta/webhook")) req.rawBody=Buffer.from(buf); } }));
 app.use(cookieParser());
 
