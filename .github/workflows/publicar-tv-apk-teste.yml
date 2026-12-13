@@ -1,0 +1,44 @@
+name: Publicar APK de teste Rodrinox Pro TV 1.0.0
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publicar-tv-apk-teste.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publicar-tv-apk-teste
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Retrieve the exact previously validated test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 49173973803 --name Rodrinox-Pro-TV-APK-TESTE --dir "$RUNNER_TEMP/tv-apk"
+          apk="$RUNNER_TEMP/tv-apk/Rodrinox-Pro-TV-1.0.0-TESTE.apk"
+          test -s "$apk"
+          sdkmanager "build-tools;36.0.0"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.tv' versionCode='1' versionName='1.0.0'"
+          mkdir -p portal/public/tv-downloads
+          cp "$apk" portal/public/tv-downloads/
+          (cd portal/public/tv-downloads && sha256sum Rodrinox-Pro-TV-1.0.0-TESTE.apk > Rodrinox-Pro-TV-1.0.0-TESTE.apk.sha256)
+      - name: Publish only the verified TV test package
+        run: |
+          set -euo pipefail
+          git config user.name "Rodrinox TV build"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f portal/public/tv-downloads/Rodrinox-Pro-TV-1.0.0-TESTE.apk portal/public/tv-downloads/Rodrinox-Pro-TV-1.0.0-TESTE.apk.sha256
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publicar APK de teste verificado Rodrinox Pro TV 1.0.0"
+          git pull --rebase origin main
+          git push origin HEAD:main
