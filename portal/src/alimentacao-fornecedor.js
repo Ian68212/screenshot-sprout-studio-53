@@ -90,9 +90,9 @@ router.use(wrap(async(req,res,next)=>{
 }));
 export async function painelFornecedor(restaurante){
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
- const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status,p.preco,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto,DATE_FORMAT(p.dia,'%Y-%m-%d') dia FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
+ const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status,p.preco,p.criado_em,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto,DATE_FORMAT(p.dia,'%Y-%m-%d') dia FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
  if(!restaurante.pode_financeiro)for(const pedido of pedidos)delete pedido.preco;
- const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
+ const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
  const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
  return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro)};
@@ -102,31 +102,59 @@ router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaura
 router.use("/pedidos",(req,res,next)=>req.restaurante.pode_pedidos?next():res.sendStatus(403));
 router.use("/fechamentos",(req,res,next)=>req.restaurante.pode_financeiro?next():res.sendStatus(403));
 router.post("/pedidos/fechar-dia",wrap(async(req,res)=>res.json(await fecharPedidosDia({restauranteId:req.restaurante.id,ids:req.body?.ids,ip:req.ip}))));
+// O período refere-se à data do pedido, não à data do pagamento.
 router.get("/resumo",wrap(async(req,res)=>{
  const f=req.restaurante,hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
- const inicio=req.query.inicio||hoje.slice(0,7)+"-01",fim=req.query.fim||hoje;
+ const inicio=req.query.inicio||hoje.slice(0,7)+"-01",fim=req.query.fim||hoje,pagina=Number(req.query.pagina||1);
  const valid=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
- if(!valid(inicio)||!valid(fim)||inicio>fim||fim>hoje)return res.status(400).json({erro:"Período inválido."});
- const result={inicio,fim};
+ if(!valid(inicio)||!valid(fim)||inicio>fim||fim>hoje||!Number.isSafeInteger(pagina)||pagina<1||pagina>10000)return res.status(400).json({erro:"Período inválido."});
+ const result={inicio,fim,pagina};
+ const cents=v=>Math.round(Number(v)*100);
  if(f.pode_pedidos){
   const [r]=await q("SELECT COUNT(*) quantidade FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.dia BETWEEN ? AND ? AND p.status<>'cancelado'",[f.id,inicio,fim]);result.quantidade=Number(r.quantidade);
  }
  if(f.pode_financeiro){
-  const [livres]=await q("SELECT COALESCE(SUM(p.preco),0) total FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.status='entregue' AND p.fechamento_id IS NULL",[f.id]);
-  const fs=await q("SELECT id,total,status FROM alimentacao_fechamentos WHERE restaurante_id=? AND status<>'estornado' AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=alimentacao_fechamentos.id)",[f.id]);
-  let aberto=Math.round(Number(livres.total)*100),pago=0;const pagamentos={};
-  const titulados=fs.filter(x=>x.status!=="revisao");
-  const base=titulados.length?await prepararErp():null;
+  const fs=await q("SELECT f.id,f.total,f.status,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f WHERE f.restaurante_id=? AND f.status<>'estornado' AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",[f.id]);
+  const base=fs.some(x=>x.status!=="revisao")?await prepararErp():null;
   const titulos=base?await q("SELECT v.fechamento_id,r.dados FROM alimentacao_erp_vinculos v JOIN rp_erp_registro r ON r.id=v.registro_id JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id WHERE f.restaurante_id=? AND r.modulo='contas_pagar'",[f.id]):[];
-  const byId=new Map(titulos.map(t=>[String(t.fechamento_id),t]));
+  const byId=new Map(titulos.map(t=>[String(t.fechamento_id),t])),saldos=new Map(),pagamentos={};
+  const fechamentoTotais={pagos:0,abertos:0};
   for(const c of fs){
-   const total=Math.round(Number(c.total)*100);if(c.status==="revisao"){aberto+=total;continue;}
-   const row=byId.get(String(c.id));if(!row)throw Object.assign(Error("Título financeiro indisponível para conferência."),{status:409});
-   const d=JSON.parse(row.dados),get=k=>d[base.cols.indexOf(k)],valor=centavos(get("Valor pago")||"0");
-   if(valor===null||valor>total||centavos(get("Valor documento"))!==total)throw Object.assign(Error("Valores financeiros divergentes."),{status:409});
-   aberto+=total-valor;pago+=valor;pagamentos[c.id]={valor:valor/100,data:get("Data liquidação")||null};
+   const total=cents(c.total);let valor=0,data=null;
+   if(c.status!=="revisao"){
+    const row=byId.get(String(c.id));if(!row)throw Object.assign(Error("Título financeiro indisponível para conferência."),{status:409});
+    const d=JSON.parse(row.dados),get=k=>d[base.cols.indexOf(k)];valor=centavos(get("Valor pago")||"0");data=get("Data liquidação")||null;
+    if(valor===null||valor>total||centavos(get("Valor documento"))!==total||(c.status==="pago"&&valor!==total))throw Object.assign(Error("Valores financeiros divergentes."),{status:409});
+   }
+   const quitado=valor===total&&total>0;
+   saldos.set(String(c.id),{total,valor,quitado});
+   pagamentos[c.id]={valor:valor/100,aberto:(total-valor)/100,data,quantidade:Number(c.quantidade),quitado};
+   fechamentoTotais[quitado?"pagos":"abertos"]++;
   }
-  result.financeiro={aberto:aberto/100,pago:pago/100,pagamentos};
+  const rows=await q("SELECT p.fechamento_id,COUNT(*) quantidade,COALESCE(SUM(p.preco),0) total,COALESCE(SUM(CASE WHEN p.dia BETWEEN ? AND ? THEN p.preco ELSE 0 END),0) periodo_valor,SUM(p.dia BETWEEN ? AND ?) periodo_qtd,COALESCE(SUM(CASE WHEN p.dia=? THEN p.preco ELSE 0 END),0) hoje_valor,SUM(p.dia=?) hoje_qtd FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.status='entregue' GROUP BY p.fechamento_id",[inicio,fim,inicio,fim,hoje,hoje,f.id]);
+  const blank=()=>({pagos:0,abertos:0,valorPago:0,valorAberto:0,rateio:false});
+  const geral=blank(),periodo=blank(),dia=blank();
+  function add(dest,amount,n,saldo){
+   if(!n)return;
+   const pago=saldo?.total?Math.round(amount*saldo.valor/saldo.total):0;
+   dest.valorPago+=pago;dest.valorAberto+=amount-pago;
+   if(saldo?.quitado)dest.pagos+=n;else dest.abertos+=n;
+   if(saldo&&saldo.valor>0&&!saldo.quitado&&amount!==saldo.total)dest.rateio=true;
+  }
+  for(const row of rows){
+   const saldo=row.fechamento_id==null?null:saldos.get(String(row.fechamento_id));
+   if(row.fechamento_id!=null&&!saldo)throw Object.assign(Error("Vínculo financeiro inconsistente."),{status:409});
+   if(saldo&&cents(row.total)!==saldo.total)throw Object.assign(Error("Pedidos e fechamento possuem valores divergentes."),{status:409});
+   add(geral,cents(row.total),Number(row.quantidade),saldo);
+   add(periodo,cents(row.periodo_valor),Number(row.periodo_qtd),saldo);
+   add(dia,cents(row.hoje_valor),Number(row.hoje_qtd),saldo);
+  }
+  for(const d of [geral,periodo,dia]){d.valorPago/=100;d.valorAberto/=100;}
+  result.financeiro={aberto:geral.valorAberto,pago:geral.valorPago,pagamentos,periodo,hoje:dia,fechamentoTotais};
+  if(f.pode_pedidos){
+   const list=await q("SELECT p.id,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,p.preco,u.nome colaborador,m.nome refeicao FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE m.restaurante_id=? AND p.status='entregue' AND p.dia BETWEEN ? AND ? ORDER BY p.dia DESC,p.id DESC LIMIT 101 OFFSET "+((pagina-1)*100),[f.id,inicio,fim]);
+   result.financeiro.pedidos=list.slice(0,100).map(p=>{const saldo=saldos.get(String(p.fechamento_id));return {...p,situacao:saldo?.quitado?"pago":saldo?.valor>0?"parcial":"aberto"};});result.financeiro.mais=list.length>100;
+  }
  }
  res.json(result);
 }));

@@ -12,7 +12,7 @@ class Handler(SimpleHTTPRequestHandler):
 server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(PUBLIC)))
 Thread(target=server.serve_forever,daemon=True).start()
 token="a"*64
-data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago"}]}
+data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa Intermediária A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago"}]}
 calls=[]
 def mock(route):
     req=route.request
@@ -20,7 +20,7 @@ def mock(route):
     assert req.headers.get("authorization")=="Bearer "+token
     calls.append((req.method,path))
     if path.endswith("/resumo"):
-        result={"quantidade":2,"financeiro":{"aberto":20,"pago":40,"pagamentos":{"7":{"valor":40,"data":"11/12/2026"}}}}
+        result={"quantidade":2,"financeiro":{"aberto":20,"pago":40,"periodo":{"pagos":2,"abertos":1,"valorPago":40,"valorAberto":20},"hoje":{"abertos":1,"valorAberto":20},"fechamentoTotais":{"pagos":1,"abertos":int(len(data["fechamentos"])>1)},"pagamentos":{"7":{"valor":40,"aberto":0,"data":"11/12/2026","quantidade":2,"quitado":True}},"pedidos":[{"dia":"2026-12-12","colaborador":"Pessoa Intermediária A","refeicao":"Buchada","preco":"20.00","situacao":"aberto"}],"mais":False}}
     elif path.endswith("/pedidos/fechar-dia"):
         assert req.post_data_json["ids"] == [2]
         data["pedidos"][1]["status"]="transporte"
@@ -67,6 +67,14 @@ try:
         page.get_by_role("button",name="Limpar").click()
         expect(page.locator("#summaryPeriodValue")).to_have_text("2")
         expect(page.locator("#summaryPaidValue")).to_contain_text("40,00")
+        expect(page.locator("#summaryTodayOpenValue")).to_contain_text("20,00")
+        expect(page.locator("#summaryDeliveredValue")).to_have_text("1")
+        expect(page.locator("#dailyList")).to_contain_text("Pessoa A")
+        expect(page.locator("#dailyList")).not_to_contain_text("Intermediária")
+        expect(page.locator("#periodOrderRows")).to_contain_text("Em aberto")
+        page.locator("#summaryStart").fill("2026-12-10")
+        page.locator("#summaryForm button").click()
+        expect(page.locator("#summaryPaidCountValue")).to_have_text("2")
         page.get_by_role("button",name="Fechar pedidos",exact=True).click()
         page.locator("#confirmDaily").click()
         expect(page.locator("#orderRows")).to_contain_text("Aguardando entrega")
@@ -76,6 +84,10 @@ try:
         page.locator("#confirmClosing").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #8")
         expect(page.locator("#closingList")).to_contain_text("Em revisão")
+        page.locator("#tabPaid").click()
+        expect(page.locator("#closingList")).to_contain_text("Fechamento #7")
+        expect(page.locator("#closingList")).to_contain_text("11/12/2026")
+        expect(page.locator("#closingList")).not_to_contain_text("Fechamento #8")
         with page.expect_download() as event:
             page.get_by_role("button",name="Baixar comprovante").click()
         assert event.value.suggested_filename=="pagamento-7.pdf"
@@ -84,6 +96,7 @@ try:
         expect(page.locator("#metrics")).to_be_hidden()
         expect(page.locator(".finance")).to_be_hidden()
         expect(page.locator("#orderRows")).to_be_empty()
+        expect(page.locator("#periodPanel")).to_be_hidden()
         page.get_by_role("button",name="Sair",exact=True).click()
         page.locator("[data-confirm-logout]").click()
         expect(page.locator("#loginForm")).to_be_visible()
