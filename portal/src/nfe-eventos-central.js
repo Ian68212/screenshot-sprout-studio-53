@@ -1,0 +1,120 @@
+import { createHash, randomInt, X509Certificate } from "node:crypto";
+import { XMLSerializer } from "@xmldom/xmldom";
+import { SignedXml } from "xml-crypto";
+import { parseXml, exchange, transportError } from "./nfe-homologacao.js";
+import { abrirA1 } from "./nfe-a1.js";
+import { lerDanfe } from "./nfe-danfe.js";
+import { emitenteProducao } from "./emitente-producao.js";
+import { q, transaction, auditar } from "./db.js";
+import multer from "multer";
+const ns="http://www.portalfiscal.inf.br/nfe",ds="http://www.w3.org/2000/09/xmldsig#",c14n="http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+const child=(p,t)=>Array.from(p?.childNodes||[]).find(n=>n.namespaceURI===ns&&n.localName===t);
+const v=(p,t)=>child(p,t)?.textContent||"";
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const tag=(n,s)=>"<"+n+">"+esc(s)+"</"+n+">";
+const condition="A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N, de 15 de dezembro de 1970 e pode ser utilizada para regularizacao de erro ocorrido na emissao de documento fiscal, desde que o erro nao esteja relacionado com: I - as variaveis que determinam o valor do imposto tais como: base de calculo, aliquota, diferenca de preco, quantidade, valor da operacao ou da prestacao; II - a correcao de dados cadastrais que implique mudanca do remetente ou do destinatario; III - a data de emissao ou de saida.";
+const need=(x,m)=>{if(!x)throw Error(m);};
+export function eventoXml({chave,cnpj,ambiente,tipo,sequencia,protocolo,justificativa},date=new Date()){
+ need(/^\d{44}$/.test(chave)&&chave.slice(0,2)==="35"&&chave.slice(6,20)===cnpj&&chave.slice(20,22)==="55","Chave de NF-e inválida.");
+ need(["1","2"].includes(ambiente)&&["110111","110110"].includes(tipo),"Tipo ou ambiente inválido.");
+ need(Number.isInteger(sequencia)&&sequencia>=1&&sequencia<=20&&(tipo!=="110111"||sequencia===1),"Sequência de evento inválida.");
+ const msg=String(justificativa||"").trim();need(msg.length>=15&&msg.length<=(tipo==="110111"?255:1000),"Confira o tamanho da justificativa ou correção.");
+ need(!/[\u0000-\u001f]/.test(msg),"Texto do evento inválido.");
+ if(tipo==="110111")need(/^\d{15}$/.test(protocolo),"Informe o protocolo de autorização.");
+ const dateText=new Date(date.getTime()-10800000).toISOString().slice(0,19)+"-03:00";
+ const id="ID"+tipo+chave+String(sequencia).padStart(2,"0");
+ const det=tipo==="110111"?tag("descEvento","Cancelamento")+tag("nProt",protocolo)+tag("xJust",msg):tag("descEvento","Carta de Correcao")+tag("xCorrecao",msg)+tag("xCondUso",condition);
+ const xml='<evento xmlns="'+ns+'" versao="1.00"><infEvento Id="'+id+'">'+Object.entries({cOrgao:"35",tpAmb:ambiente,CNPJ:cnpj,chNFe:chave,dhEvento:dateText,tpEvento:tipo,nSeqEvento:sequencia,verEvento:"1.00"}).map(([k,x])=>tag(k,x)).join("")+'<detEvento versao="1.00">'+det+'</detEvento></infEvento></evento>';
+ parseXml(xml);return {id,xml};
+}
+export function assinarEvento(xml,identity){
+ const signature=new SignedXml({privateKey:identity.key,publicCert:identity.leaf,signatureAlgorithm:ds+"rsa-sha1",canonicalizationAlgorithm:c14n});
+ signature.addReference({xpath:"/*[local-name()='evento']/*[local-name()='infEvento']",transforms:[ds+"enveloped-signature",c14n],digestAlgorithm:ds+"sha1"});
+ signature.computeSignature(xml,{location:{reference:"/*[local-name()='evento']/*[local-name()='infEvento']",action:"after"}});
+ const signed=signature.getSignedXml(),doc=parseXml(signed),sig=doc.getElementsByTagNameNS(ds,"Signature")[0],verifier=new SignedXml({publicCert:new X509Certificate(identity.leaf).toString(),getCertFromKeyInfo:()=>null});
+ verifier.loadSignature(sig);need(verifier.checkSignature(signed),"Assinatura do evento não validada.");
+ return signed;
+}
+export function respostaEvento(root,expected){
+ const r=child(child(root,"retEvento"),"infEvento");
+ if(!r||v(r,"chNFe")!==expected.chave||v(r,"tpAmb")!==expected.ambiente||v(r,"tpEvento")!==expected.tipo||Number(v(r,"nSeqEvento"))!==expected.sequencia)throw Error("Resposta não vinculada ao evento. Consulte antes de reenviar.");
+ const codigo=v(r,"cStat"),protocolo=v(r,"nProt");
+ const aceito=["135","155"].includes(codigo)&&/^\d{15}$/.test(protocolo);
+ return {codigo,protocolo:aceito?protocolo:null,mensagem:v(r,"xMotivo"),aceito};
+}
+let ready;
+const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_evento_nfe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) NOT NULL, ambiente CHAR(1) NOT NULL, tipo CHAR(6) NOT NULL, sequencia INT NOT NULL, justificativa TEXT NOT NULL, xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT NULL, retorno MEDIUMTEXT NULL, estado VARCHAR(24) NOT NULL, codigo VARCHAR(3), protocolo VARCHAR(20), mensagem VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY evento(chave,ambiente,tipo,sequencia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
+const upload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:2,fieldSize:512}}).single("certificado");
+async function nota(chave,ambiente,company){
+ need(/^\d{44}$/.test(chave)&&chave.slice(6,20)===company,"Chave inválida.");
+ const [row]=await q(ambiente==="2"?"SELECT autorizada FROM rp_nfe_teste WHERE chave=? AND protocolo IS NOT NULL":"SELECT autorizada,estado FROM rp_nfe_producao WHERE chave=? AND cnpj=? AND protocolo IS NOT NULL",ambiente==="2"?[chave]:[chave,company]);
+ need(row?.autorizada&&row.estado!=="cancelada","NF-e autorizada e ativa não encontrada no emissor.");
+ const d=lerDanfe(row.autorizada.toString("utf8"),company);
+ need(d.amb===ambiente,"Ambiente divergente.");
+ return d;
+}
+export function mountEventosNfe(router,wrap){
+ const root="/fiscal/central/eventos";
+ router.get(root,wrap(async(req,res)=>{
+  await prepare();const company=await emitenteProducao(),chave=String(req.query.chave||"");
+  if(!/^\d{44}$/.test(chave)||chave.slice(6,20)!==company)return res.sendStatus(400);
+  res.json(await q("SELECT id,chave,ambiente,tipo,sequencia,estado,codigo,protocolo,mensagem,criado_em FROM rp_fiscal_evento_nfe WHERE chave=? ORDER BY id DESC",[chave]));
+ }));
+ router.post(root,wrap(async(req,res)=>{
+  try{
+   const {chave,ambiente,tipo,justificativa,confirmar}=req.body||{};need(confirmar===true,"Confirme as condições do evento.");
+   need(["1","2"].includes(ambiente),"Ambiente inválido.");
+   const company=await emitenteProducao(),d=await nota(chave,ambiente,company);await prepare();
+   const result=await transaction(async db=>{
+    const rows=await db("SELECT id,tipo,sequencia,estado FROM rp_fiscal_evento_nfe WHERE chave=? AND ambiente=? ORDER BY sequencia FOR UPDATE",[chave,ambiente]);
+    need(!rows.some(x=>x.tipo==="110111"&&x.estado==="registrado"),"Nota já cancelada.");
+    need(!rows.some(x=>x.estado==="enviando"||x.estado==="incerto"),"Existe evento com resultado incerto; consulte a SEFAZ antes de preparar outro.");
+    if(tipo==="110111"){
+     need(!rows.some(x=>x.tipo===tipo),"Já existe solicitação de cancelamento para esta nota. Abra o evento existente.");
+     const authorized=new Date(v(d.prot,"dhRecbto")).getTime();
+     need(Number.isFinite(authorized)&&Date.now()-authorized<=24*3600000,"Cancelamento fora da janela de 24 horas deste fluxo.");
+    }
+    const sequencia=tipo==="110111"?1:Math.max(0,...rows.filter(x=>x.tipo===tipo).map(x=>Number(x.sequencia)))+1;
+    const e=eventoXml({chave,cnpj:company,ambiente,tipo,sequencia,protocolo:v(d.prot,"nProt"),justificativa});
+    const r=await db("INSERT INTO rp_fiscal_evento_nfe(chave,ambiente,tipo,sequencia,justificativa,xml,estado,autor) VALUES(?,?,?,?,?,?,'rascunho',?)",[chave,ambiente,tipo,sequencia,justificativa,e.xml,req.usuario.id]);
+    await auditar(req.usuario.id,"nfe_evento_preparado",chave+"/"+tipo,req.ip,db);
+    return {id:r.insertId,estado:"rascunho",transmissao:ambiente==="2"};
+   });res.json(result);
+  }catch(e){res.status(422).json({erro:e.message||"Evento não preparado."});}
+ }));
+ router.get(root+"/:id/xml",wrap(async(req,res)=>{
+  if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
+  await prepare();const [r]=await q("SELECT chave,xml,assinada,retorno FROM rp_fiscal_evento_nfe WHERE id=?",[req.params.id]);
+  if(!r||r.chave.slice(6,20)!==await emitenteProducao())return res.sendStatus(404);
+  res.attachment("evento-"+req.params.id+".xml").type("application/octet-stream").send(r.retorno||r.assinada||r.xml);
+ }));
+ router.post(root+"/:id/enviar",wrap(async(req,res)=>{
+  let pfx,identity;
+  try{
+   if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
+   const err=await new Promise(resolve=>upload(req,res,resolve));if(err)return res.status(422).json({erro:"Confira o certificado."});
+   await prepare();const company=await emitenteProducao(),[e]=await q("SELECT * FROM rp_fiscal_evento_nfe WHERE id=?",[req.params.id]);
+   need(e&&e.chave.slice(6,20)===company,"Evento não localizado.");
+   need(e.ambiente==="2","Transmissão de eventos em produção ainda bloqueada até validação em homologação.");
+   need(e.estado==="rascunho","Este evento já foi enviado ou possui retorno incerto.");
+   await nota(e.chave,e.ambiente,company);
+   const file=req.file?.buffer;pfx=file||Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");const pass=file?req.body.senha:process.env.SEFAZ_PFX_PASSWORD;
+   need(pfx.length&&pass,"Informe o certificado A1 no portal.");
+   identity=abrirA1(pfx,pass);const signed=assinarEvento(e.xml,identity);
+   const claim=await q("UPDATE rp_fiscal_evento_nfe SET assinada=?,estado='enviando' WHERE id=? AND estado='rascunho'",[signed,e.id]);need(claim.affectedRows===1,"Outro usuário iniciou o envio.");
+   let answer;
+   try{
+    const lote='<envEvento xmlns="'+ns+'" versao="1.00">'+tag("idLote",e.id)+signed+'</envEvento>';
+    const ret=await exchange("evento",lote,identity);
+    answer=respostaEvento(ret,{chave:e.chave,ambiente:e.ambiente,tipo:e.tipo,sequencia:Number(e.sequencia)});
+    const serial=new XMLSerializer().serializeToString(ret);
+    await transaction(async db=>{
+     await db("UPDATE rp_fiscal_evento_nfe SET retorno=?,estado=?,codigo=?,protocolo=?,mensagem=? WHERE id=?",[serial,answer.aceito?"registrado":"rejeitado",answer.codigo,answer.protocolo,answer.mensagem.slice(0,250),e.id]);
+     await auditar(req.usuario.id,"nfe_evento_homologacao",e.chave+"/"+answer.codigo,req.ip,db);
+    });
+   }catch(error){await q("UPDATE rp_fiscal_evento_nfe SET estado='incerto' WHERE id=? AND estado='enviando'",[e.id]);throw transportError(error);}
+   res.json(answer);
+  }catch(e){res.status(e.status||422).json({erro:e.message||"Evento indisponível."});}
+  finally{identity?.key.fill(0);pfx?.fill(0);if(req.body)delete req.body.senha;}
+ }));
+}
