@@ -83,7 +83,7 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
   const limite = painel ? 8 : 50;
   const foto = painel ? ",(SELECT MIN(f.id) FROM of_foto f WHERE f.os=of_os.id) AS foto" : "";
   const rows = await db(
-    "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,dados" +
+    "SELECT id,fase,espera,sigla,maquina,chamado,responsavel,criado_em,dados" +
       (painel ? ",versao" : "") +
       foto +
       " FROM of_os" +
@@ -100,6 +100,8 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
       ...ordem,
       modelo: d.modelo || "",
       unidade: d.unidade || "",
+      // Identificação de origem definida pelo vínculo real com o protocolo AT.
+      origemAssistencia: ordem.chamado ? { chamado: Number(ordem.chamado), protocolo: d.chamadoProtocolo || "" } : null,
       ...(painel
         ? {
             canal: d.canal || "",

@@ -463,7 +463,19 @@ function renderizarOrdens() {
     );
     equipamento.title = equipamento.textContent;
     origem.title = origem.textContent;
-    desc.append(el("b", siglaOS(x.id)), equipamento, origem);
+    const titulo = el("b", siglaOS(x.id));
+    desc.append(titulo);
+    if (x.origemAssistencia?.chamado) {
+      b.classList.add("ticket-assistencia");
+      const identificacao = el("span", null, "os-origem-assistencia");
+      identificacao.append(el("span", "AT", "os-origem-assistencia-icone"));
+      identificacao.append(el("strong", "ASSISTÊNCIA TÉCNICA"));
+      if (x.origemAssistencia.protocolo) identificacao.append(el("span", x.origemAssistencia.protocolo, "os-origem-assistencia-protocolo"));
+      else identificacao.append(el("span", "Chamado #" + x.origemAssistencia.chamado, "os-origem-assistencia-protocolo"));
+      identificacao.setAttribute("aria-label", "Origem: Assistência Técnica. " + (x.origemAssistencia.protocolo || "Chamado " + x.origemAssistencia.chamado));
+      desc.append(identificacao);
+    }
+    desc.append(equipamento, origem);
     b.append(desc, etiqueta(faseDoCartao(x)));
     if (selecionando) {
       const linha = el("div", null, "ordem-marcavel");
