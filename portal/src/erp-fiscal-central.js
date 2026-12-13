@@ -3,6 +3,7 @@ import { prepararOficina } from "./oficina/base.js";
 import { parseXml } from "./nfe-homologacao.js";
 import { emitenteProducao } from "./emitente-producao.js";
 import { randomUUID } from "node:crypto";
+import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -55,6 +56,24 @@ export function mountFiscalCentral(router,wrap){
   const map=new Map();
   for(const row of rows){const d=archiveSummary(row.arquivo.toString("utf8"),company);if(d&&!map.has(d.chave))map.set(d.chave,{...d,arquivo:row.id});}
   res.json({notas:[...map.values()],proximo:rows.length===100?Number(rows.at(-1).id):null});
+ }));
+ router.get(root+"/danfe/:origem/:id",wrap(async(req,res)=>{
+  const origem=req.params.origem,id=req.params.id,company=await emitenteProducao();let xml,cancelada=false;
+  if(origem==="arquivo"){
+   if(!/^[1-9]\d{0,15}$/.test(id))return res.sendStatus(400);
+   const [row]=await q("SELECT arquivo FROM rp_hist_documento WHERE id=? AND modulo='nfe' AND LOWER(nome) LIKE '%.xml'",[id]);
+   xml=row?.arquivo?.toString("utf8");
+   if(xml){try{const d=lerDanfe(xml,company);
+    const pdfs=await q("SELECT arquivo FROM rp_hist_documento WHERE modulo='nfe' AND LOWER(nome) LIKE '%.pdf' AND LOCATE(?,nome)>0 ORDER BY id DESC LIMIT 2",[d.key]);
+    if(pdfs.length===1&&pdfs[0].arquivo.subarray(0,5).toString()==="%PDF-"){res.set("X-DANFE-Origem","arquivo-original");return res.attachment("DANFE-"+d.key+".pdf").type("application/pdf").send(pdfs[0].arquivo);}
+   }catch{return res.status(422).json({erro:"XML autorizado incompatível."});}}
+  }else if(origem==="prod"||origem==="test"){
+   if(!/^\d{44}$/.test(id)||id.slice(6,20)!==company)return res.sendStatus(400);
+   const sql=origem==="prod"?"SELECT autorizada,estado FROM rp_nfe_producao WHERE chave=? AND cnpj=? AND protocolo IS NOT NULL":"SELECT autorizada FROM rp_nfe_teste WHERE chave=? AND protocolo IS NOT NULL";
+   const [row]=await q(sql,origem==="prod"?[id,company]:[id]);xml=row?.autorizada?.toString("utf8");cancelada=row?.estado==="cancelada";
+  }else return res.sendStatus(400);
+  if(!xml)return res.status(404).json({erro:"XML autorizado não disponível. Nenhum DANFE foi criado."});
+  try{const d=lerDanfe(xml,company),pdf=await danfeConferencia(xml,company,{cancelada});res.set("X-DANFE-Origem","modelo-conferencia");res.attachment("DANFE-conferencia-"+d.key+".pdf").type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
  }));
  router.get(root+"/oficina",wrap(async(_req,res)=>{
   await prepararOficina();
