@@ -6,6 +6,8 @@ const fragment=new URLSearchParams(location.hash.slice(1));
 let closingDetailSequence=0;
 let summarySequence=0,financialSummary=null,summaryPage=1,summaryRange=null,closingTab='aberto';
 let token="",busy=false,generation=0,state=null,filter="all",mealFilter="",search="",toastTimer,photoVersion=0;
+let lastDashboardSnapshot=null, autoRefreshRunning=false;
+const AUTO_REFRESH_INTERVAL_MS=10000;
 try{token=fragment.has("acesso")?fragment.get("acesso"):(sessionStorage.getItem(storageKey)||"");}catch{token=fragment.get("acesso")||"";}
 const states={
  reg:{label:"Registrado",icon:"chef",action:"Marcar como visualizado",next:"visualizado",event:"Pedido registrado"},
@@ -29,7 +31,7 @@ function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clea
 function sync(text,kind=""){ $("syncStatus").textContent=text;document.querySelector(".sync").className="sync "+kind;}
 function preserve(){try{sessionStorage.setItem(storageKey,token);history.replaceState(null,"",location.pathname+location.search);}catch{}}
 let catalogUnmount=null;
-function signedOut(message=""){catalogUnmount?.();catalogUnmount=null;$("restaurantCatalog").replaceChildren();$("restaurantCatalogPanel").hidden=true;generation++;photoVersion++;summarySequence++;financialSummary=null;summaryPage=1;summaryRange=null;closingTab="aberto";state=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList","dailyList","periodOrderRows"])$(i).replaceChildren();}
+function signedOut(message=""){catalogUnmount?.();catalogUnmount=null;$("restaurantCatalog").replaceChildren();$("restaurantCatalogPanel").hidden=true;generation++;photoVersion++;summarySequence++;financialSummary=null;summaryPage=1;summaryRange=null;closingTab="aberto";state=null;lastDashboardSnapshot=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList","dailyList","periodOrderRows"])$(i).replaceChildren();}
 async function request(path="",body,raw=false){
  const current=token,g=generation,form=body instanceof FormData;
  const r=await fetch(api.href+(path?"/"+path:""),{credentials:"omit",cache:"no-store",headers:{Authorization:"Bearer "+current,"X-Portal":"1",...(body===undefined||form?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{method:"POST",body:form?body:JSON.stringify(body)})});
@@ -38,8 +40,9 @@ async function request(path="",body,raw=false){
  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.erro||(r.status===403?"Operação não liberada para este restaurante.":"Não foi possível concluir a operação ("+r.status+")."));}
  return raw?r.blob():r.json();
 }
-async function load(){
- const g=generation,d=await request();if(g!==generation)return;
+async function load(preloaded){
+ const g=generation,d=preloaded||await request();if(g!==generation)return;
+ lastDashboardSnapshot=JSON.stringify(d);
  state={...d,orders:(d.pedidos||[]).filter(o=>statusMap[o.status]).map(o=>({id:o.id,name:o.colaborador,meal:o.refeicao,mealId:o.refeicao_id,photo:Boolean(Number(o.tem_foto)),status:statusMap[o.status],date:o.dia||d.dia,price:o.preco,created:o.criado_em})),activities:(d.eventos||[]).filter(e=>statusMap[e.status]),closings:d.fechamentos||[]};
  preserve();$("signedOut").classList.add("hidden");$("dashboard").classList.remove("hidden");$("heroBottom").classList.remove("hidden");
  $("restaurantName").textContent=d.restaurante.toLocaleUpperCase("pt-BR");$("operationDate").textContent=dateBr(d.dia);document.title="Portal do Restaurante | "+d.restaurante;
@@ -47,6 +50,27 @@ async function load(){
  $("lastUpdate").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
  catalogUnmount?.();catalogUnmount=null;financialSummary=null;render();loadSummary(summaryPage);sync("Dados atualizados.");
 }
+async function autoRefresh(){
+ // Pausa em abas ocultas e durante edições/pagamentos. Nunca recarrega o documento.
+ if(!token||!state||busy||autoRefreshRunning||document.hidden||$("modal")?.open)return;
+ const g=generation;
+ autoRefreshRunning=true;
+ try{
+  const updated=await request();
+  if(g!==generation||!state||busy)return;
+  const snapshot=JSON.stringify(updated);
+  if(snapshot!==lastDashboardSnapshot){
+   await load(updated);
+  }else{
+   $("lastUpdate").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
+   sync("Dados atualizados.");
+  }
+ }catch(e){
+  if(g===generation&&state)sync("Sem conexão. Nova tentativa automática em 10 segundos.","error");
+ }finally{autoRefreshRunning=false;}
+}
+setInterval(autoRefresh,AUTO_REFRESH_INTERVAL_MS);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)autoRefresh();});
 async function operate(fn=async()=>{},message="Dados atualizados.",close=false){if(busy)return;busy=true;const g=generation;sync("Atualizando...","loading");$("refresh").disabled=true;try{await fn();if(g!==generation)return;if(close)closeModal();await load();if(g===generation)toast(message);}catch(e){if(g===generation){sync("Falha na atualização","error");if(!state)$("loginMessage").textContent=e.message;toast(e.message);}}finally{if(g===generation)busy=false;$("refresh").disabled=false;}}
 function statusHTML(s){const st=states[s];return st?'<span class="status '+s+'">'+icon(st.icon)+esc(st.label)+'</span>':"";}
 function count(s){return state.orders.filter(o=>o.status===s).length;}
