@@ -539,7 +539,15 @@ async function cloneFiscal(row,type){
  if(type==="Complementar"||type==="Devolução"||type==="Entrada"){d.natureza=type;d.referencia=row.key||"";d.finalidade=type==="Complementar"?"2":type==="Devolução"?"4":"";d.observacoes+=" Conferir os itens, CFOP, sentido da operação e tributos específicos; valores não validados.";}
  manual({raw:{tipo:type||row.type||"Venda",ambiente:env,dados:d}});
 }
-function attachmentLinks(row){return '<div class="formactions">'+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">Baixar PDF (original ou conferência)</a>':"")+'</div>';}
+function attachmentLinks(row){
+ const xmlIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13l-2 2 2 2m6-4 2 2-2 2"/></svg>';
+ const pdfIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 17h8m-8-4h8"/></svg>';
+ const downloadIcon='<svg class="nf-download-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/></svg>';
+ return '<div class="nf-document-actions" aria-label="Arquivos da nota fiscal">'+
+   (row.xml?'<a class="nf-document-download nf-document-xml" href="'+esc(row.xml)+'" aria-label="Baixar arquivo XML da NF-e">'+xmlIcon+'<span class="nf-document-copy"><strong>Baixar XML</strong><small>Documento fiscal eletrônico</small></span>'+downloadIcon+'</a>':"")+
+   (danfeLink(row)?'<a class="nf-document-download nf-document-pdf" href="'+esc(danfeLink(row))+'" aria-label="Baixar DANFE em PDF">'+pdfIcon+'<span class="nf-document-copy"><strong>Baixar DANFE em PDF</strong><small>Original ou versão gerada</small></span>'+downloadIcon+'</a>':"")+
+   '</div>';
+}
 async function mailFiscal(row,mirror=false){
  let recipient="";
  if(row.xml&&["archive","prod","test","draft"].includes(row.source))try{recipient=invoiceData((await fiscalXml(row)).doc).email;}catch{}
