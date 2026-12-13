@@ -1,6 +1,7 @@
 import {preparar as prepararIndustrial} from "../industrial/base.js";
 import {vincularOS,avulso} from "../industrial/producao.js";
 import {titulosAlimentacao} from "../alimentacao-erp.js";
+import {anexar as anexarAlimentacao,baixar as baixarAlimentacao,receberPdf as receberPdfAlimentacao} from "../alimentacao-financeiro.js";
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
@@ -820,6 +821,12 @@ export function rotasOficina(dir) {
     if(!req.of["contas-pagar"]) falhar(403,"Financeiro não autorizado.");
     return titulosAlimentacao();
   });
+  r.get("/titulos-alimentacao/:id/:tipo",exigir("contas-pagar"),wrap(async(req,res)=>{
+    try{await baixarAlimentacao({id:req.params.id,tipo:req.params.tipo},res);}catch(e){if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message});throw e;}
+  }));
+  r.post("/titulos-alimentacao/:id/pagar",exigir("pagar"),receberPdfAlimentacao,wrap(async(req,res)=>{
+    try{res.json(await anexarAlimentacao({id:req.params.id,tipo:"pagamento",file:req.file,usuario:req.usuario.id,ip:req.ip,info:req.body}));}catch(e){if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message});throw e;}
+  }));
   get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar"], (req) =>
     buscarMaterial(q, req.query.busca || ""),
   );
