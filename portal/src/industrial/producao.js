@@ -18,6 +18,7 @@ import {
 } from "./plano.js";
 import { cadastrar, carregar, salvar, renomearProduto } from "./base.js";
 import { materialMovimento, movimentoEpiDireto } from "./estoque-cadastro.js";
+import { configurarRoteiro, executarEtapa, validarExecucaoConcluida, registrarRetrabalho, registrarCancelamento } from "./execucao.js";
 function fontes(m) {
   if (!m.fontes)
     m.fontes = (m.barra ? m.barras : [m.fisico])
@@ -68,17 +69,18 @@ export function entrada(m, n, valor, origem = { origem: "Devolução" }) {
   m.custo = Math.round(m.media);
   m.fisico = validar(m, m.fisico + n);
 }
-function liberar(s, o) {
+function liberar(s, o, u, agora = new Date().toISOString()) {
   ok(
     !o.prontas && !o.linhas.some((l) => l.usado),
     "Há consumo ou produto concluído. Confira devoluções.",
   );
-  for (const sub of Object.values(s.ordens)) if (sub.pai === o.id && aberto(sub)) liberar(s, sub);
+  for (const sub of Object.values(s.ordens)) if (sub.pai === o.id && aberto(sub)) liberar(s, sub, u, agora);
   for (const c of Object.values(s.compras))
     if (c.ordem === o.id) {
       if (["Cotação", "Em análise", "Revisão"].includes(c.status)) c.status = "Cancelada";
       else if (c.status !== "Recebida") c.rever = true;
     }
+  registrarCancelamento(o, u, agora);
   o.status = "Cancelada";
   for (const l of o.linhas) l.reserva = 0;
 }
@@ -95,7 +97,7 @@ export async function vincularOS(db, os, b, u, orc, aprovar = false) {
       orc.situacao !== "Em orçamento" || anterior.provisoria,
       "A OS já possui uma versão aprovada. Revise com a aprovação do responsável.",
     );
-    liberar(s, anterior);
+    liberar(s, anterior, u);
   }
   if (orc.situacao !== "Recusado" && b.planejar) {
     const linhas = [];
@@ -329,7 +331,7 @@ export async function operar(db, s, u, b, anexo) {
     }
     case "cancelar":
       ok(o && !o.os && !o.pai && aberto(o), "Revise pela ordem de origem.");
-      liberar(s, o);
+      liberar(s, o, u, log.em);
       o.motivo = nome(b.motivo);
       break;
     case "retirar": {
@@ -404,49 +406,16 @@ export async function operar(db, s, u, b, anexo) {
       (l.devolucoes ??= []).push({ ...log, n, motivo });
       break;
     }
-    case "etapa": {
-      ok(o && aberto(o) && !o.provisoria);
-      const e = ok(o.etapas[natural(b.etapa) - 1]);
-      const opcoes = {
-        Pendente: ["Iniciar"],
-        "Em execução": ["Pausar", "Concluir"],
-        Pausada: ["Retomar"],
-        Retrabalho: ["Iniciar"],
-      };
-      ok(opcoes[e.status]?.includes(b.comando), "Transição de etapa inválida.");
-      const linhas = o.linhas.filter((l) => l.etapa === e.nome);
-      if (b.comando !== "Pausar")
-        ok(
-          linhas.every((l) => !l.falta),
-          "Faltam materiais para esta etapa.",
-        );
-      if (b.comando === "Concluir")
-        ok(
-          linhas.every((l) => l.usado === l.total),
-          "Confirme primeiro a retirada dos materiais.",
-        );
-      e.status = {
-        Iniciar: "Em execução",
-        Retomar: "Em execução",
-        Pausar: "Pausada",
-        Concluir: "Concluída",
-      }[b.comando];
-      (e.historico ??= []).push({
-        ...log,
-        comando: b.comando,
-        obs: b.comando === "Pausar" ? nome(b.obs) : texto(b.obs, 500),
-        foto: await anexo("foto", id),
-      });
-      o.status = o.etapas.every((x) => x.status === "Concluída")
-        ? "Em teste"
-        : e.status === "Pausada"
-          ? "Pausada"
-          : "Em execução";
-      if (o.os && o.status === "Em teste") o.status = "Concluída";
+    case "roteiro":
+      await configurarRoteiro(db, o, b, u, log.em);
       break;
-    }
+    case "etapa":
+      await executarEtapa(db, o, b, u, anexo, log.em);
+      break;
     case "qualidade": {
       ok(o && o.produto && ["Em teste", "Parcial"].includes(o.status));
+      validarExecucaoConcluida(o);
+      ok(o.prontas < o.quantidade, "Todas as unidades desta ordem já foram concluídas.");
       const serie = nome(b.serie, 100).toUpperCase(),
         obs = texto(b.obs, 500);
       ok(!Object.values(s.series).some((x) => x.serie === serie), "Série já registrada.");
@@ -481,7 +450,7 @@ export async function operar(db, s, u, b, anexo) {
       });
       if (!aprovado) {
         o.status = "Retrabalho";
-        o.etapas.at(-1).status = "Retrabalho";
+        registrarRetrabalho(o, u, log.em);
         break;
       }
       const horas = numero(b.horas),

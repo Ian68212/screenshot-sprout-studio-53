@@ -1,4 +1,5 @@
-import { createDashboard } from "./dashboard.js?v=1";
+import { createDashboard } from "./dashboard.js?v=op-execucao-1";
+import { createExecution } from "./execucao.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dlg = $("dialog"),
@@ -967,6 +968,7 @@ function detalhe(o) {
             " prontas • " +
             (o.cliente || "Para estoque"),
     ) +
+    (!o.os ? '<div id="op-execution-root"></div>' : "") +
     "<section><h2>Vínculos</h2>" +
     (o.pai ? ordemLink(s.ordens[o.pai]) : "") +
     all(s.ordens)
@@ -1052,7 +1054,7 @@ function detalhe(o) {
   );
   if (saidas.length)
     html += table("Saída|Retirado por|Origem e lote|Quantidade|Devolvido|Ação", saidas);
-  html +=
+  if (o.os) html +=
     "<h2>Execução</h2>" +
     table(
       "Etapa|Status|Último apontamento|Ações",
@@ -1090,7 +1092,7 @@ function detalhe(o) {
     );
   if (o.produto) {
     html +=
-      "<section><h2>Qualidade e custo</h2>" +
+      '<section id="op-quality"><h2>Qualidade e custo</h2>' +
       "<ol>" +
       criteriosDe(o)
         .map((c) => "<li>" + esc(c) + "</li>")
@@ -1637,7 +1639,10 @@ function cancelarDashboard(o) {
 }
 const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,isDetail:()=>!!detail});
 
+const execution = createExecution({ api, execute, guard, modal, inspecionar });
+
 function render() {
+  execution.dispose();
   actions = [];
   const tabs = {
     Ordens: ordens,
@@ -1662,6 +1667,9 @@ function render() {
       );
   if (!Object.hasOwn(tabs, page)) page = "Ordens";
   dashboard.render(s,g,page,detail,filter,()=>{ app.innerHTML = tabs[page](); });
+  if (page === "Ordens" && detail && s.ordens[detail] && !s.ordens[detail].os) {
+    execution.mount($("#op-execution-root"), s.ordens[detail], g, s.agora);
+  }
   if ($("#search")) {
     const aplicar = (v) => app.querySelectorAll("tbody tr").forEach(r=>r.hidden=!r.textContent.toLocaleLowerCase("pt-BR").includes(v.toLocaleLowerCase("pt-BR")));
     $("#search").oninput = e => { if(page==="Materiais") buscaMateriais=e.target.value; aplicar(e.target.value); };
