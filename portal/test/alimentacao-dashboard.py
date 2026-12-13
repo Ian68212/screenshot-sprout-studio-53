@@ -61,8 +61,11 @@ try:
         page.locator(".kpi").first.wait_for()
         assert page.locator(".kpi").count()==6
         assert page.locator(".panel").count()==9
-        expect(page.locator("#weeklyAdmin .rp-week-tabs button")).to_have_count(7)
-        page.locator("#weeklyAdmin").get_by_role("button",name="Segunda",exact=True).click()
+        expect(page.locator("#weeklyAdmin .rp-week-mini-day")).to_have_count(7)
+        assert page.locator("#weeklyAdmin .rp-week-mini-day button").count()==0
+        page.get_by_role("button",name="Abrir edição do cardápio semanal").click()
+        expect(page.locator("dialog.rp-expanded-editor[open] .rp-week-editor-day")).to_have_count(7)
+        page.locator("dialog.rp-expanded-editor[open] .rp-week-editor-day").first.get_by_role("button",name="Editar dia").click()
         editor=page.locator("dialog.rp-expanded-editor[open]")
         expect(editor).to_be_visible()
         assert editor.bounding_box()["width"]>=900
@@ -72,7 +75,7 @@ try:
         page.get_by_role("button",name="Salvar Segunda").click()
         expect(page.locator("#weeklyAdmin .rp-catalog-status")).to_contain_text("Alterações salvas")
         expect(editor).to_have_count(0)
-        expect(page.locator("#weeklyAdmin .rp-week-preview")).to_contain_text("Até 10:00")
+        expect(page.locator("#weeklyAdmin .rp-week-mini-day").first).to_contain_text("Até 10:00")
         page.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
         expect(page.locator("#mealName")).to_be_visible()
         assert page.locator("#modalBack .modal").bounding_box()["width"]>=900
@@ -80,7 +83,8 @@ try:
         page.get_by_role("button",name="Cancelar",exact=True).click()
         expect(page.locator("#modalBack")).to_be_hidden()
         page.set_viewport_size({"width":390,"height":844})
-        page.locator("#weeklyAdmin").get_by_role("button",name="Segunda",exact=True).click()
+        page.get_by_role("button",name="Abrir edição do cardápio semanal").click()
+        page.locator("dialog.rp-expanded-editor[open] .rp-week-editor-day").first.get_by_role("button",name="Editar dia").click()
         expect(editor).to_be_visible()
         assert editor.bounding_box()["width"]<=390
         editor.get_by_role("button",name="Cancelar").click()
