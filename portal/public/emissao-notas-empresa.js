@@ -27,7 +27,7 @@ function render(data){
  '<div class="fde-banner"><h3>Informações da empresa</h3><p>Logo, contatos e apresentação do documento auxiliar de notas fiscais</p></div>',
  '<p class="fde-notice"><strong>Dados fiscais protegidos:</strong> razão social, CNPJ, IE, endereço fiscal e tributos vêm exclusivamente do XML autorizado. Este cadastro não modifica notas já emitidas.</p>',
  '<div id="fdeFiscal" class="fde-legal"><strong>Dados fiscais oficiais</strong><p>Os campos legais são obtidos da nota fiscal autorizada e não podem ser alterados aqui.</p></div>',
- '<form id="fdeForm"><div class="fde-columns"><section class="fde-upload"><h4>Identidade visual</h4><div class="fde-image" id="fdeImage"></div><label>Enviar logo (PNG/JPEG, até 400 KB)<input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" name="logo"></label><button type="button" id="fdeRemove">Remover logo</button><p>Use a imagem corporativa que deseja imprimir no cabeçalho.</p></section>',
+ '<form id="fdeForm"><div class="fde-columns"><section class="fde-upload"><h4>Identidade visual</h4><div class="fde-image" id="fdeImage"></div><label>Enviar logo ou foto (PNG, JPEG ou WebP, até 5 MB)<input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" name="logo"></label><button type="button" id="fdeRemove">Remover logo</button><p>Use a imagem corporativa que deseja imprimir no cabeçalho.</p></section>',
  '<section class="fde-details"><h4>Dados de apresentação</h4><div class="fde-fields">',
  input("nomeExibicao","Nome de apresentação",data.nomeExibicao,90),
  input("telefone","Telefone comercial",data.telefone,65),
@@ -43,10 +43,10 @@ function render(data){
  dialog.querySelector("#fdeRemove").onclick=()=>{logo=null;logoAction="excluir";form.querySelector('[name="logo"]').value="";preview();report("A logo será removida ao salvar.");};
  form.querySelector('[name="logo"]').addEventListener("change",async e=>{
   const file=e.target.files[0];if(!file)return;
-  if(!["image/png","image/jpeg"].includes(file.type)||file.size>400000){e.target.value="";report("Use PNG ou JPEG até 400 KB.",true);return;}
+  if(!["image/png","image/jpeg","image/webp"].includes(file.type)||!file.size||file.size>5*1024*1024){e.target.value="";report("Use PNG, JPEG ou WebP de até 5 MB.",true);return;}
   try{const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error("Falha ao ler a imagem."));reader.readAsDataURL(file);});
    const base64=String(url).split(",")[1];if(!base64)throw Error("Arquivo inválido.");
-   logo={mime:file.type,base64};logoAction="trocar";preview();report("Logo selecionada. Salve para confirmar.");
+   logo={mime:file.type,base64};logoAction="trocar";preview();report("Imagem selecionada. Ao salvar, ela será otimizada automaticamente para a DANFE.");
   }catch(err){report(err.message,true);}
  });
  form.addEventListener("submit",save);
