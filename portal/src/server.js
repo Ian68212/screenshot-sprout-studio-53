@@ -24,6 +24,7 @@ import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
 import marketingRouter from "./marketing.js";
 import {tvAdmin,tvPublic} from "./tv-publicacoes.js";
+import tvEntry from "./tv-entry.js";
 import empresaDocsRouter from "./documentos-empresa.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
@@ -150,7 +151,7 @@ const mailReaderPaths = new Set([
 ]);
 app.use((req, res, next) => {
   const rota = req.path.replace(/\/(?:index\.html)?$/, "");
-  const security = req.path === BASE+"/tv-player.html" ? helmet({contentSecurityPolicy:{directives:{"script-src":["'self'","'unsafe-inline'"],"frame-src":["'self'"],"img-src":["'self'","data:"],"media-src":["data:","blob:"]}}}) : mailReaderPaths.has(req.path) ? mailReaderSecurity :
+  const security = mailReaderPaths.has(req.path) ? mailReaderSecurity :
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
@@ -210,6 +211,7 @@ r.use(["/oficial", "/painel/oficial"], wrap(async (req, res, next) => {
   next();
 }));
 if (publicDir) {
+  r.get("/tv-player.html",tvEntry);
   r.get(["/assistencia-tecnica","/assistencia/painel.html"],wrap(carregarUsuario),exigir("painel"),exigirModuloMenu("assistencia-tecnica"),(req,res)=>req.usuario.senha_provisoria?res.redirect(302,BASE+"/"):res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/painel.html")));
   r.get("/suporte",(_req,res)=>res.set("Cache-Control","no-store").sendFile(path.resolve(publicDir,"assistencia/cliente.html")));
   r.get("/historico-empresarial.html",wrap(carregarUsuario),(req,res)=>{
@@ -1424,7 +1426,7 @@ app.get(`${BASE}/health`, (_req, res) => {
   res.status(200).json({ ok: true, service: "portal-colaborador" });
 });
 
-app.get(["/tv","/tv/"],(_req,res)=>res.redirect(302,BASE+"/tv-player.html"));
+app.get(["/tv","/tv/"],tvEntry);
 app.use(BASE, r);
 if (process.env.DB_NAME && process.env.DB_USER) {
   setImmediate(() => instalarCatalogo().catch(e=>console.warn("[industrial] Cadastro inicial pendente",e.code||e.name)));
