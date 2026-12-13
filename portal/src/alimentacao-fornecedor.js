@@ -103,7 +103,8 @@ router.post("/conta/:id",wrap(async(req,res)=>{
  const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1 FOR UPDATE",[id]);if(!r)throw Object.assign(Error("Restaurante indisponível."),{status:404});
  const [old]=await run("SELECT login,salt,senha_hash FROM alimentacao_contas_restaurante WHERE restaurante_id=? FOR UPDATE",[id]);
  if(!old&&!senhaHash)throw Object.assign(Error("Defina uma senha para criar a conta."),{status:400});
- await run("INSERT INTO alimentacao_contas_restaurante(restaurante_id,login,salt,senha_hash,ativo,pode_cardapio) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE login=VALUES(login),salt=VALUES(salt),senha_hash=VALUES(senha_hash),ativo=VALUES(ativo),pode_cardapio=VALUES(pode_cardapio)",[id,login,senhaHash?salt:old.salt,senhaHash||old.senha_hash,b.ativo,b.podeCardapio]);
+ if(old)await run("UPDATE alimentacao_contas_restaurante SET login=?,salt=?,senha_hash=?,ativo=?,pode_cardapio=? WHERE restaurante_id=?",[login,senhaHash?salt:old.salt,senhaHash||old.senha_hash,b.ativo,b.podeCardapio,id]);
+ else await run("INSERT INTO alimentacao_contas_restaurante(restaurante_id,login,salt,senha_hash,ativo,pode_cardapio) VALUES(?,?,?,?,?,?)",[id,login,salt,senhaHash,b.ativo,b.podeCardapio]);
  await run("DELETE FROM alimentacao_sessoes_restaurante WHERE restaurante_id=?",[id]);
  await auditar(req.usuario.id,"alimentacao_conta_restaurante",id+":"+login,req.ip,run);
  });}catch(e){if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Este usuário já está em uso."});throw e;}
