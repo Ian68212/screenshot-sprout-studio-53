@@ -48,6 +48,7 @@ export async function salvarSemana({restauranteId,semana,opcoes,usuarioId=null,i
 export async function disponibilidadeHoje({restauranteId,refeicaoId,disponivel,usuarioId=null,ip}){
  const id=ident(restauranteId),ref=ident(refeicaoId),dia=hojeAlimentacao();if(typeof disponivel!=="boolean")fail("Disponibilidade inválida.");
  await ensureAlimentacaoSchema();return transaction(async run=>{
+ const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1 FOR UPDATE",[id]);if(!f)fail("Restaurante indisponível.",404);
  const [m]=await run("SELECT id FROM alimentacao_refeicoes WHERE id=? AND restaurante_id=? AND ativo=1 FOR UPDATE",[ref,id]);if(!m)fail("Refeição não encontrada.",404);
  if(disponivel)await run("DELETE FROM alimentacao_indisponibilidades WHERE refeicao_id=? AND dia=?",[ref,dia]);
  else await run("INSERT IGNORE INTO alimentacao_indisponibilidades(refeicao_id,dia) VALUES(?,?)",[ref,dia]);
