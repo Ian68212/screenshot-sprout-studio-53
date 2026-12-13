@@ -44,6 +44,19 @@ test("lote processado, evento não vinculado ou protocolo inválido não se torn
   }
 });
 
+test("cancelamento em produção só aceita protocolo de evento e lote efetivamente processado", () => {
+  const production={...expected("110111"),ambiente:"1"};
+  for(const code of ["135","155"]){
+    const got=respostaEvento(response({tipo:"110111",ambiente:"1",codigo:code}),production);
+    assert.equal(got.aceito,true);assert.equal(got.protocolo,"135260000000001");
+  }
+  const responseWrongBatch=response({tipo:"110111",ambiente:"1"});
+  responseWrongBatch.getElementsByTagNameNS(NS,"cStat")[0].textContent="999";
+  assert.throws(()=>respostaEvento(responseWrongBatch,production),/lote do evento não foi processado/);
+  const duplicate=respostaEvento(response({tipo:"110111",ambiente:"1",codigo:"573"}),production);
+  assert.equal(duplicate.aceito,false);assert.equal(duplicate.protocolo,null);
+});
+
 test("protocolo aceito continua vinculado à chave, ambiente, tipo e sequência do pedido", () => {
   const root = response();
   for (const mismatch of [{ chave: "9".repeat(44) }, { ambiente: "1" }, { tipo: "110111" }, { sequencia: 2 }]) {
