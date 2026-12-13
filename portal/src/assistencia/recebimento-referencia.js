@@ -126,7 +126,7 @@ export async function desenharRecebimento({
   campo(ordem ? "Atualização" : "Envio", ordem ? emissao : d.transportadora, 868, 591, 152, 18);
 
   for (const [i, [l, r]] of quadros.entries()) {
-    const numero = "Foto " + String(i + 1).padStart(2, "0");
+    const numero = "Foto " + (ordem ? String(i + 1).padStart(2, "0") : String(i + 1));
     const fid = fotos[i];
     let titulo = numero, legenda = "";
     if (fid) {
@@ -135,8 +135,10 @@ export async function desenharRecebimento({
       pdf.marcarFoto?.(foto,fid,i,d);
       const categoria = limpar(d.fotoCategorias?.[fid] || anexo.categoria);
       const desc = limpar(d.fotoLegendas?.[fid] || anexo.legenda);
-      if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + (categoria === ETR ? "ETR" : categoria);
-      if (desc && desc.toLocaleLowerCase("pt-BR") !== categoria.toLocaleLowerCase("pt-BR")) legenda = desc;
+      if (ordem) {
+        if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + (categoria === ETR ? "ETR" : categoria);
+        if (desc && desc.toLocaleLowerCase("pt-BR") !== categoria.toLocaleLowerCase("pt-BR")) legenda = desc;
+      }
       // Janela da foto na matriz. Conservar o enquadramento completo dos anexos recebidos.
       const t = 690, b = 842, raio = 9, k = raio * .552285;
       pagina.pushOperators(pushGraphicsState(), moveTo(x(l + raio), y(t)), lineTo(x(r - raio), y(t)),
