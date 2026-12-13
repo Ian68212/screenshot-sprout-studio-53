@@ -42,7 +42,7 @@ function render(){
  closeRowMenu();
  const all=rows(),list=filtered(),count=Math.max(1,Math.ceil(list.length/12));pg=Math.max(1,Math.min(pg,count));
  const visible=list.slice((pg-1)*12,pg*12),s=selRows();
- $("title").textContent=tab==="nfe"?"Notas fiscais de saída":"Notas fiscais de serviço";
+ $("title").textContent=tab==="nfe"?(kind==="Entrada"?"Pré-cadastros de entrada":"Notas fiscais de saída e movimentações"):"Notas fiscais de serviço";
  $("subtitle").textContent=env==="homologacao"?"Ambiente de testes: sem valor fiscal.":"Ambiente de produção: documentos fiscais reais e pré-cadastros.";
  $("kindbar").hidden=tab!=="nfe";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("selected",b.dataset.tab===tab));document.querySelectorAll("[data-env]").forEach(b=>b.classList.toggle("selected",b.dataset.env===env));document.querySelectorAll("[data-kind]").forEach(b=>b.classList.toggle("selected",b.dataset.kind===kind));
  $("envHint").textContent=env==="homologacao"?"Nenhuma nota real será emitida.":"Revise a operação antes de transmitir.";
@@ -155,7 +155,6 @@ function rowActions(row){
  const nfe=["prod","archive","test","draft"].includes(row.source),auth=["autorizada","arquivo"].includes(row.state)&&!!row.protocol,prod=row.source==="prod",test=row.source==="test",archive=row.source==="archive",active=auth&&row.state!=="cancelada",xml=!!row.xml,pdf=!!danfeLink(row);
  const own=prod||test,os=data.os.find(x=>x.chave&&x.chave===row.key)|| (row.source==="os"?row.raw:null);
  const eventReason=!own?"Evento disponível para NF-e do emissor próprio.":!active?"Exige nota autorizada e ativa.":"";
- const fiscalReason="Operação ainda não integrada; não altera registros.";
  const docReason="Exige documento autorizado com XML disponível.";
  return [
  ["details","Visualizar nota","eye",true,""],
@@ -229,7 +228,7 @@ async function mailFiscal(row,mirror=false){
  const boxes=(result.caixas||[]).filter(x=>Number(x.pode_enviar)===1&&x.conectado);
  if(!boxes.length){modal("Enviar por e-mail",'<p class="note warning">Nenhuma caixa de envio conectada. Conecte sua caixa no módulo E-mails e tente novamente.</p>'+attachmentLinks(row));return;}
  const body=(env==="homologacao"?"HOMOLOGAÇÃO — SEM VALOR FISCAL.\n\n":"")+"Olá,\n\nSegue "+(mirror?"o espelho de conferência":"o XML da nota fiscal")+" nº "+(row.numero||"")+" / série "+(row.serie||"")+".\n\nAtenciosamente,\nRodrinox Pro";
- modal(mirror?"Enviar espelho NF por e-mail":"Enviar NF-e por e-mail",'<p class="note">Confira o destinatário e os anexos. PDFs produzidos pelo portal podem ser modelos de conferência, não DANFE oficial.</p><form data-form="fiscalMail" data-row="'+esc(row.id)+'" data-mirror="'+(mirror?"1":"0")+'"><div class="formgrid">'+select("caixa","Remetente",boxes.map(x=>[x.id,x.endereco]))+input("para","E-mail do destinatário",recipient,"email",true)+input("assunto","Assunto",(env==="homologacao"?"[TESTE SEM VALOR FISCAL] ":"")+(mirror?"Espelho NF ":"NF-e ")+(row.numero||""),"text",true)+area("texto","Mensagem",body)+'</div>'+(mirror?'<p>Será anexado um espelho de consulta em HTML, identificado como não fiscal.</p>':'<p>O XML autorizado será anexado.</p>'+(danfeLink(row)?'<label><span><input type="checkbox" name="pdf"> Anexar também o PDF disponível (original ou conferência)</span></label>':""))+'<label><span><input type="checkbox" name="confirmar" required> Confirmo o envio ao endereço informado.</span></label><div class="formactions"><button class="primary">Enviar e-mail</button></div></form>');
+ modal(mirror?"Enviar espelho NF por e-mail":"Enviar NF-e por e-mail",'<p class="note">Confira o destinatário, a situação fiscal atual e os anexos. PDFs produzidos pelo portal podem ser modelos de conferência, não DANFE oficial.</p><form data-form="fiscalMail" data-row="'+esc(row.id)+'" data-mirror="'+(mirror?"1":"0")+'"><div class="formgrid">'+select("caixa","Remetente",boxes.map(x=>[x.id,x.endereco]))+input("para","E-mail do destinatário",recipient,"email",true)+input("assunto","Assunto",(env==="homologacao"?"[TESTE SEM VALOR FISCAL] ":"")+(mirror?"Espelho NF ":"NF-e ")+(row.numero||""),"text",true)+area("texto","Mensagem",body)+'</div>'+(mirror?'<p>Será anexado um espelho de consulta em HTML, identificado como não fiscal.</p>':'<p>O XML autorizado será anexado.</p>'+(danfeLink(row)?'<label><span><input type="checkbox" name="pdf"> Anexar também o PDF disponível (original ou conferência)</span></label>':""))+'<label><span><input type="checkbox" name="confirmar" required> Confirmo o envio ao endereço informado.</span></label><div class="formactions"><button class="primary">Enviar e-mail</button></div></form>');
 }
 function espelhoHtml(row){
  return '<!doctype html><meta charset="utf-8"><title>Espelho NF</title><h1>Rodrinox Pro · Espelho de consulta</h1><p>Não é DANFE e não substitui o documento fiscal.</p><p>Ambiente: '+esc(env)+'</p><p>Número: '+esc(row.numero)+' / série '+esc(row.serie)+'</p><p>Cliente: '+esc(row.name)+'</p><p>Valor: '+money(row.amount)+'</p><p>Chave: '+esc(row.key)+'</p><p>Protocolo: '+esc(row.protocol)+'</p><p>Situação: '+esc(label(row.state))+'</p>';
@@ -375,5 +374,5 @@ $("include").onclick=include;$("reload").onclick=refresh;$("clear").onclick=clea
 $("moreArchive").onclick=async()=>{try{$("moreArchive").disabled=true;await loadArchive(true);render();}catch(e){$("notice").textContent=e.message;}finally{$("moreArchive").disabled=false;}};
 document.addEventListener("pointerdown",e=>{if(!$("rowMenu").hidden&&!$("rowMenu").contains(e.target)&&!e.target.closest("[data-open]"))closeRowMenu();});
 document.addEventListener("keydown",e=>{const m=$("rowMenu");if(m.hidden)return;if(e.key==="Escape"){e.preventDefault();closeRowMenu(true);return;}if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){const items=[...m.querySelectorAll("[data-row-action]:not(:disabled)")];if(!items.length)return;e.preventDefault();const i=items.indexOf(document.activeElement);items[e.key==="Home"?0:e.key==="End"?items.length-1:e.key==="ArrowDown"?(i+1)%items.length:(i<=0?items.length-1:i-1)].focus();}else if(e.key==="Tab")closeRowMenu();});
-window.addEventListener("resize",()=>closeRowMenu());window.addEventListener("scroll",e=>{if(!$("rowMenu").contains(e.target))closeRowMenu();},true);
+window.addEventListener("resize",()=>closeRowMenu());window.addEventListener("scroll",e=>{if(!(e.target instanceof Node)||!$("rowMenu").contains(e.target))closeRowMenu();},true);
 render();refresh();
