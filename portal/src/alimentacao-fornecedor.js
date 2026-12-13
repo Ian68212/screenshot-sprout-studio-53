@@ -4,7 +4,7 @@ import express from "express";
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
-import {prepararErp,vencimentoAlimentacao} from "./alimentacao-erp.js";
+import {prepararErp} from "./alimentacao-erp.js";
 import {centavos} from "./erp-baixas.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
 import {avancarPedido,criarFechamento,fecharPedidosDia} from "./alimentacao-service.js";
@@ -130,7 +130,7 @@ router.get("/resumo",wrap(async(req,res)=>{
    const quitado=valor===total&&total>0;
    saldos.set(String(c.id),{total,valor,quitado});
    pagamentos[c.id]={valor:valor/100,aberto:(total-valor)/100,data,vencimento,quantidade:Number(c.quantidade),quitado};
-   fechamentoTotais[quitado?"pagos":"abertos"]++;
+   fechamentoTotais[c.status==="pago"?"pagos":"abertos"]++;
   }
   const rows=await q("SELECT p.fechamento_id,COUNT(*) quantidade,COALESCE(SUM(p.preco),0) total,COALESCE(SUM(CASE WHEN p.dia BETWEEN ? AND ? THEN p.preco ELSE 0 END),0) periodo_valor,SUM(p.dia BETWEEN ? AND ?) periodo_qtd,COALESCE(SUM(CASE WHEN p.dia=? THEN p.preco ELSE 0 END),0) hoje_valor,SUM(p.dia=?) hoje_qtd FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE m.restaurante_id=? AND p.status='entregue' GROUP BY p.fechamento_id",[inicio,fim,inicio,fim,hoje,hoje,f.id]);
   const blank=()=>({pagos:0,abertos:0,valorPago:0,valorAberto:0,rateio:false});
