@@ -133,8 +133,8 @@ export async function registrar(id,input,autor,ip,previa=false){
    // O chamado pode ser aberto sem fotos. Cada avaliação técnica nova exige quatro
    // fotografias reais do próprio protocolo, não retiradas da galeria.
    const fotos=input.fotos??[];
-   if(tipo==="diagnostico"&&(!Array.isArray(fotos)||fotos.length!==4))
-     throw erro(422,"A avaliação técnica exige exatamente quatro fotos de evidência.");
+   if(["diagnostico","recebimento"].includes(tipo)&&(!Array.isArray(fotos)||fotos.length!==4))
+     throw erro(422,"O recebimento e a avaliação técnica exigem exatamente quatro fotos de evidência.");
    if(!Array.isArray(fotos)||fotos.length>4||new Set(fotos).size!==fotos.length||fotos.some(x=>!Number.isSafeInteger(x)||x<=0))throw erro(400,"Selecione até quatro fotos diferentes.");
    if(fotos.length){
     const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id) AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
