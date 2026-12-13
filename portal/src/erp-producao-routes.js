@@ -6,7 +6,7 @@ import { abrirA1, ErroHomologacao } from "./nfe-a1.js";
 import { signInvoice, processProduction, exchangeProduction, statusResult, transportError } from "./nfe-homologacao.js";
 import { notaProducao, cancelamentoConsultado, chaveArquivada, modeloDeVenda, concluirModelo } from "./nfe-producao.js";
 import { mountEnvioPreparacoes, fichaFiscalEditavel } from "./nfe-preparacao-routes.js";
-import { credencialProducao } from "./nfe-certificado-producao.js";
+import { credencialProducaoPersistida } from "./nfe-certificado-producao.js";
 import { validarNfeXsd } from "./nfe-validacao-xsd.js";
 
 import { alterar, falhar, obter, prepararOficina } from "./oficina/base.js";
@@ -218,7 +218,7 @@ export function mountProducao(router,wrap){
     let pfx=req.file?.buffer,identity,connection,locked=false,lock;
     try{
       if(op==="autorizar" && req.body?.confirmar!=="1")throw new ErroHomologacao("CONFIRMACAO","Confirme o envio da nota selecionada.",400);
-      const credential=credencialProducao(pfx,req.body);
+      const credential=await credencialProducaoPersistida(pfx,req.body);
       pfx=credential.pfx;
       identity=abrirA1(pfx,credential.senha);
       const call=async(operacao,xml)=>{

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ErroHomologacao } from "./nfe-a1.js";
 import { gerarXmlPreparacao, ErroFiscalPreparacao } from "./nfe-preparacao-xml.js";
 import { carregarEmitenteFiscal } from "./nfe-emitente-fiscal.js";
-import { certificadoProducaoConfigurado } from "./nfe-certificado-producao.js";
+import { certificadoProducaoDisponivel } from "./nfe-certificado-producao.js";
 
 const base = "/fiscal/producao";
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -71,7 +71,7 @@ export function servicoEnvioPreparacoes(deps) {
     async contexto() {
       const { cnpj, hist } = await foundation();
       const issuer = await profile(q, cnpj);
-      return { certificadoConfigurado: certificadoProducaoConfigurado(), emitente: issuer.resumo,
+      return { certificadoConfigurado: await certificadoProducaoDisponivel(), emitente: issuer.resumo,
         ultimoExterno, proximoNumero: await proximoManual(q, cnpj, hist) };
     },
     async validar(id, body) {

@@ -1,4 +1,5 @@
 import { ErroHomologacao } from "./nfe-a1.js";
+import {certificadoA1Ler,certificadoA1Existe} from "./fiscal-certificado-vault.js";
 
 export function certificadoProducaoConfigurado(env = process.env) {
   return !!(env.SEFAZ_PFX_BASE64 && env.SEFAZ_PFX_PASSWORD);
@@ -23,4 +24,10 @@ export function credencialProducao(file, body = {}, env = process.env) {
     throw new ErroHomologacao("A1_CONFIGURADO", "O certificado A1 configurado não pôde ser lido. Revise a configuração fiscal.", 422);
   }
   return { pfx, senha: String(env.SEFAZ_PFX_PASSWORD) };
+}
+
+export async function certificadoProducaoDisponivel(){return await certificadoA1Existe() || certificadoProducaoConfigurado();}
+export async function credencialProducaoPersistida(file,body={},env=process.env){
+ if(file||body.senha)return credencialProducao(file,body,env);
+ const stored=await certificadoA1Ler();return stored||credencialProducao(file,body,env);
 }
