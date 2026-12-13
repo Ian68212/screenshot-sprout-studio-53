@@ -104,7 +104,27 @@ async function lista() {
   }
   if(mod==="contas-pagar"){
     const s=sec(root,"Contas a Pagar · Gestão de Alimentação");
-    try{const ts=await api("/titulos-alimentacao");tabela(s,["Fornecedor","Documento","Vencimento","Saldo","Situação"],ts.map(t=>[t.pessoa,t.numero,t.data,moeda(t.saldo),t.status==="pago"?"Pagamento comprovado":t.status==="aguardando_nf"?"Aguardando nota fiscal":"Aguardando pagamento"]));}catch(e){s.append(el("p","Financeiro de alimentação indisponível: "+e.message));}
+    s.append(el("p","Fechamentos com nota fiscal e boleto recebidos. Registre aqui o pagamento efetivamente realizado; o portal do restaurante será atualizado."));
+    try{
+      const ts=await api("/titulos-alimentacao");
+      const doc=(t,tipo,rotulo)=>{const a=link(rotulo,raiz+"/titulos-alimentacao/"+encodeURIComponent(t.id)+"/"+tipo);a.target="_blank";a.rel="noopener";return a;};
+      const pagar=t=>{
+        const m=modal("Registrar pagamento · "+t.numero);
+        m.append(el("p",t.pessoa+" · Saldo: "+moeda(t.saldo)+" · Vencimento: "+t.data));
+        const dia=campo(m,"Data efetiva do pagamento","date",new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
+        const conta=campo(m,"Conta financeira utilizada");
+        const valor=campo(m,"Valor pago (R$)","text",(Number(t.saldo)/100).toFixed(2).replace(".",","));
+        const comprovante=campo(m,"Comprovante de pagamento (PDF)","file");comprovante.accept="application/pdf";
+        m.append(btn("Confirmar pagamento",async()=>{
+          const f=comprovante.files[0];if(!f||!dia.value||!conta.value.trim()||!valor.value.trim())throw Error("Informe data, conta, valor e comprovante em PDF.");
+          if(f.size>5*1024*1024)throw Error("Limite de 5 MB.");
+          if(!confirm("Confirma o pagamento efetivamente realizado?"))return;
+          const form=new FormData();form.append("arquivo",f);form.append("data",dia.value);form.append("conta",conta.value.trim());form.append("valor",valor.value.trim());
+          await api("/titulos-alimentacao/"+t.id+"/pagar",form);fecha();await lista();aviso("Pagamento registrado e sincronizado com o restaurante.");
+        },true));
+      };
+      tabela(s,["Fornecedor","Documento","Vencimento","Valor total","Saldo","Situação","Nota fiscal","Boleto","Comprovante / ação"],ts.map(t=>[t.pessoa,t.numero,t.data,moeda(t.total),moeda(t.saldo),t.status==="pago"?"Pagamento comprovado":t.saldo===0?"Baixado · falta comprovante":"Aguardando pagamento",t.tem_nf?doc(t,"nf","Visualizar NF"):"—",t.tem_boleto?doc(t,"boleto","Visualizar boleto"):"—",t.tem_comprovante?doc(t,"pagamento","Ver comprovante"):g.pagar?btn(t.saldo===0?"Anexar comprovante":"Registrar pagamento",()=>pagar(t),true):"—"]));
+    }catch(e){s.append(el("p","Financeiro de alimentação indisponível: "+e.message));}
   }
   if (mod === "estoque-local") {
     const p = sec(root, "Saldos por depósito"),
