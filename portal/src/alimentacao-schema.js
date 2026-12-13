@@ -46,6 +46,25 @@ export function ensureAlimentacaoSchema() {
         UNIQUE KEY (dia,refeicao_id),
         FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_cardapio_semanal (
+        refeicao_id BIGINT NOT NULL, semana TINYINT UNSIGNED NOT NULL, hora TIME NOT NULL,
+        PRIMARY KEY(refeicao_id,semana), FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_indisponibilidades (
+        refeicao_id BIGINT NOT NULL, dia DATE NOT NULL,
+        PRIMARY KEY(refeicao_id,dia), FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_contas_restaurante (
+        restaurante_id BIGINT PRIMARY KEY, login VARCHAR(100) NOT NULL UNIQUE,
+        salt CHAR(32) NOT NULL, senha_hash CHAR(128) NOT NULL,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE, pode_cardapio BOOLEAN NOT NULL DEFAULT FALSE,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_sessoes_restaurante (
+        token_hash CHAR(64) PRIMARY KEY, restaurante_id BIGINT NOT NULL, expira_em DATETIME NOT NULL,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_contas_restaurante(restaurante_id) ON DELETE CASCADE,
+        KEY sessao_restaurante(restaurante_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_fechamentos (
         id BIGINT AUTO_INCREMENT PRIMARY KEY, restaurante_id BIGINT NOT NULL,
         inicio DATE NOT NULL, fim DATE NOT NULL, total DECIMAL(14,2) NOT NULL,
@@ -101,6 +120,8 @@ export function ensureAlimentacaoSchema() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of tables) await q(sql);
+    const [semanal]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'alimentacao_cardapios\' AND COLUMN_NAME=\'semanal\'");
+    if(!semanal)await q("ALTER TABLE alimentacao_cardapios ADD COLUMN semanal BOOLEAN NOT NULL DEFAULT FALSE");
     // Existing installations need the additional status; avoid repeated DDL on every restart.
     const [status]=await q("SELECT COLUMN_TYPE tipo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_fechamentos' AND COLUMN_NAME='status'");
     if(status && !status.tipo.includes("'estornado'"))await q("ALTER TABLE alimentacao_fechamentos MODIFY status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago','estornado') NOT NULL DEFAULT 'revisao'");
