@@ -83,8 +83,28 @@ async function restaurantAccount(){
  const r=currentRest();if(!r)return;
  try{
  const d=await request("conta/"+id(r.id),undefined,external),c=d.conta;
- modal("Conta do restaurante · "+r.nome,'<p class="muted">Usuário externo exclusivo deste restaurante. Não dá acesso ao portal interno da Rodrinox.</p><form id="restaurantAccountForm">'+field("Usuário",'<input id="restaurantLogin" autocomplete="off" required maxlength="100" value="'+esc(c?.login||"")+'">')+field(c?"Nova senha de seis dígitos (em branco mantém a atual)":"Senha inicial (seis dígitos numéricos)",'<input id="restaurantPassword" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" '+(c?"":"required")+'>')+'<label><input type="checkbox" id="restaurantActive" '+(!c||Number(c.ativo)?"checked":"")+'> Conta ativa</label><label><input type="checkbox" id="restaurantMenu" '+(Number(c?.pode_cardapio)?"checked":"")+'> Permitir administrar refeições e cardápio semanal</label><p class="muted">Ao salvar, as sessões de usuário anteriores serão encerradas. O link antigo continua separado.</p><button class="primary" type="submit">Salvar conta</button></form>');
- $("restaurantAccountForm").onsubmit=e=>{e.preventDefault();mutate(()=>request("conta/"+id(r.id),{login:val("restaurantLogin"),senha:val("restaurantPassword"),ativo:$("restaurantActive").checked,podeCardapio:$("restaurantMenu").checked},external),"Conta salva.");};
+
+ modal("Conta do restaurante · "+r.nome,'<p class="muted">Usuário externo exclusivo deste restaurante. Não dá acesso ao portal interno da Rodrinox.</p><form id="restaurantAccountForm">'+field("Usuário",'<input id="restaurantLogin" autocomplete="username" required maxlength="100" value="'+esc(c?.login||"")+'">')+field(c?"Nova senha de seis dígitos (em branco mantém a atual)":"Senha inicial (seis dígitos numéricos)",'<input id="restaurantPassword" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" '+(c?"":"required")+'>')+'<label><input type="checkbox" id="restaurantActive" '+(!c||Number(c.ativo)?"checked":"")+'> Conta ativa</label><label><input type="checkbox" id="restaurantMenu" '+(Number(c?.pode_cardapio)?"checked":"")+'> Permitir administrar refeições e cardápio semanal</label><p class="muted">A senha precisa ter exatamente seis números. Em branco, mantém a senha anterior. Salvar encerra sessões de acesso anteriores.</p><div class="actions"><button class="primary" type="submit">Salvar e conferir acesso</button><button type="button" id="restaurantTestLogin">Testar credencial salva</button></div><p id="restaurantAccountStatus" role="status" class="muted" aria-live="polite">Digite a senha para verificar o acesso sem revelar a credencial.</p></form>');
+ const values=()=>({login:val("restaurantLogin").trim().toLowerCase(),senha:val("restaurantPassword")});
+ const verify=input=>request("conta/"+id(r.id)+"/testar",input,external);
+ $("restaurantTestLogin").onclick=async()=>{
+  if(busy)return;
+  const input=values(),status=$("restaurantAccountStatus");
+  if(!/^[0-9]{6}$/.test(input.senha)){status.textContent="Informe uma senha de seis números para conferir.";return;}
+  $("restaurantTestLogin").disabled=true;
+  try{const d=await verify(input);status.textContent=d.motivo;}
+  catch(e){status.textContent=e.message;}
+  finally{if($("restaurantTestLogin"))$("restaurantTestLogin").disabled=false;}
+ };
+ $("restaurantAccountForm").onsubmit=e=>{
+  e.preventDefault();
+  const input=values(),ativo=$("restaurantActive").checked,podeCardapio=$("restaurantMenu").checked;
+  mutate(async()=>{
+   await request("conta/"+id(r.id),{...input,ativo,podeCardapio},external);
+   if(input.senha&&ativo){const d=await verify(input);if(!d.valido)throw Error("Conta salva, porém o teste de acesso falhou: "+d.motivo);}
+  },input.senha&&ativo?"Conta salva e acesso validado.":input.senha?"Conta salva; acesso desativado.":"Conta atualizada; senha anterior mantida.");
+ };
+
  }catch(e){toast(e.message);}
 }
 function openAccess(){modal("Central de Acessos dos Restaurantes",linked().map(r=>'<div class="list-row"><span><b>'+esc(r.nome)+'</b><small>'+(Number(r.acesso_ativo)?"Acesso ativo":"Sem acesso")+'</small></span>'+btn("Gerenciar","selectRestModal",id(r.id),"primary")+'</div>').join("")||empty("Nenhum restaurante vinculado."));}

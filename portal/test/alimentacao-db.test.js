@@ -116,6 +116,12 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await accountPost(restaurante,account,ownHeaders)).status,403);
   for(const senha of ["12345","1234567","12345a","12 345"])assert.equal((await accountPost(restaurante,{...account,senha})).status,400);
   assert.equal((await accountPost(restaurante,account)).status,200);
+  const check=(id,login,senha,headers={})=>fetch(external+"/conta/"+id+"/testar",{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify({login,senha})});
+  assert.equal((await check(restaurante,account.login,account.senha,ownHeaders)).status,403);
+  const checked=await check(restaurante,account.login,account.senha);assert.equal(checked.status,200);
+  const dCheck=await checked.json();assert.equal(dCheck.valido,true);assert.ok(!("senha_hash" in dCheck)&&!("senha" in dCheck));
+  assert.equal((await (await check(restaurante,account.login,"000000")).json()).valido,false);
+  assert.equal((await (await check(restaurante,"usuario.incorreto",account.senha)).json()).valido,false);
   assert.equal((await accountPost(other,account)).status,409);
   const accountInfo=await (await fetch(external+"/conta/"+restaurante)).json();assert.equal(accountInfo.conta.login,account.login);assert.ok(!("senha_hash" in accountInfo.conta));
   assert.equal((await fetch(external+"/catalogo",{headers:authHeaders})).status,403);

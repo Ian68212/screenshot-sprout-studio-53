@@ -110,6 +110,19 @@ router.post("/conta/:id",wrap(async(req,res)=>{
  });}catch(e){if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Este usuário já está em uso."});throw e;}
  res.json({ok:true});
 }));
+
+router.post("/conta/:id/testar",rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false}),wrap(async(req,res)=>{
+ if(!await admin(req))return res.sendStatus(403);
+ const id=req.params.id,login=typeof req.body?.login==="string"?req.body.login.trim().toLowerCase():"",senha=req.body?.senha;
+ if(!contaId(id)||!loginValido(login)||typeof senha!=="string"||!/^[0-9]{6}$/.test(senha))return res.status(400).json({erro:"Informe usuário e senha de seis números para testar a credencial cadastrada."});
+ const [c]=await q("SELECT c.login,c.salt,c.senha_hash,c.ativo,r.ativo restaurante_ativo FROM alimentacao_contas_restaurante c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id WHERE c.restaurante_id=?",[id]);
+ const computed=Buffer.from(await scrypt(senha,c?.salt||"00000000000000000000000000000000",64));
+ const stored=Buffer.from(c?.senha_hash||"0".repeat(128),"hex");
+ const valido=Boolean(c&&c.login===login&&Number(c.ativo)===1&&Number(c.restaurante_ativo)===1&&stored.length===computed.length&&crypto.timingSafeEqual(stored,computed));
+ const motivo=!c?"Não existe conta salva para este restaurante.":c.login!==login?"O usuário é diferente do usuário salvo.":!Number(c.ativo)||!Number(c.restaurante_ativo)?"Conta ou restaurante desativado.":!valido?"A senha não corresponde à cadastrada.":"Usuário, senha e conta ativa conferidos.";
+ await auditar(req.usuario.id,"alimentacao_verificar_conta_restaurante",id+":"+(valido?"valido":"invalido"),req.ip);
+ res.json({valido,motivo,usuario:c?.login||null});
+}));
 router.post("/login",rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false}),rateLimit({windowMs:15*60000,limit:5,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false,keyGenerator:req=>"restaurante:"+(typeof req.body?.login==="string"?req.body.login.trim().toLowerCase().slice(0,100):"invalido"),message:{erro:"Muitas tentativas de login. Tente novamente em 15 minutos."}}),wrap(async(req,res)=>{
  const b=req.body||{},login=typeof b.login==="string"?b.login.trim().toLowerCase():"";
  if(!loginValido(login)||typeof b.senha!=="string"||b.senha.length<1||b.senha.length>128)return res.status(401).json({erro:"Usuário ou senha inválidos."});
