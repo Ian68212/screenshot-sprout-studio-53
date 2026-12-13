@@ -45,6 +45,25 @@ export function mountFiscalCentral(router,wrap){
  const root="/fiscal/central";
  mountFiscalItemProdutos(router,wrap);
  mountConfiguracoesFiscais(router,wrap);
+ router.get(root+"/cep-ibge",wrap(async(req,res)=>{
+  const cep=String(req.query.cep||"");
+  res.set("Cache-Control","private, no-store");
+  if(!/^\d{8}$/.test(cep))return res.status(422).json({erro:"Informe um CEP válido de 8 dígitos."});
+  try{
+   const response=await fetch("https://viacep.com.br/ws/"+cep+"/json/",{method:"GET",redirect:"error",signal:AbortSignal.timeout(6500),headers:{Accept:"application/json"}});
+   if(!response.ok)return res.status(503).json({erro:"Consulta de CEP indisponível. Informe o código IBGE manualmente."});
+   const body=await response.text();
+   if(body.length>12000)throw Error("Resposta inesperada");
+   const parsed=JSON.parse(body);
+   if(parsed.erro)return res.status(404).json({erro:"CEP não encontrado. Confira o endereço do destinatário."});
+   if(!/^\d{7}$/.test(String(parsed.ibge||""))||!/^\d{8}$/.test(cep)||!/^\w{2}$/.test(String(parsed.uf||""))||typeof parsed.localidade!=="string"||!parsed.localidade.trim()||parsed.localidade.length>100)
+    return res.status(422).json({erro:"O CEP consultado não retornou dados IBGE válidos. Confira o município."});
+   return res.json({cep,ibge:String(parsed.ibge),uf:parsed.uf,localidade:parsed.localidade});
+  }catch{
+   return res.status(503).json({erro:"Não foi possível consultar o CEP agora. Informe o código IBGE manualmente."});
+  }
+ }));
+
  mountCertificadoDigital(router,wrap);
  mountConsultasFiscais(router,wrap);
  mountNaturezasFiscais(router,wrap);
