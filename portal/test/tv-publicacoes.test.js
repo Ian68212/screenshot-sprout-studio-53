@@ -33,3 +33,20 @@ test("presentation HTML is prepared without calling createElement on a template"
   assert.doesNotMatch(read("public/marketing-tv.js"),/doc\.createElement\("meta"\)/);
  }finally{dom.window.close();}
 });
+
+test("remote reload is individual, persistent and confirmed only after reload",async()=>{
+ const {JSDOM}=await import("jsdom");
+ const source=read("public/tv-player.js");
+ const f=source.slice(source.indexOf("function needsReload("),source.indexOf("async function acknowledge("));
+ let target;
+ const loc={href:"https://rodrinoxpro.com.br/tv",replace:u=>{target=u;}};
+ const needsReload=new Function("location","URL",f+";return needsReload;")(loc,URL);
+ const d={nome:"Palco",atualizacao:"a".repeat(32),atualizacao_confirmada:null};
+ assert.equal(needsReload(d),true);
+ assert.equal(new URL(target).searchParams.get("atualizacao"),d.atualizacao);
+ loc.href=target;assert.equal(needsReload(d),false);
+ assert.equal(needsReload({...d,atualizacao_confirmada:d.atualizacao}),false);
+ assert.equal(needsReload({...d,atualizacao:"b".repeat(32)}),true);
+ assert.match(read("src/tv-publicacoes.js"),/WHERE dispositivo=\? AND pedido=\?/);
+ assert.match(read("public/marketing-tv.js"),/act\("\/atualizar",\{id:t.id\}\)/);
+});
