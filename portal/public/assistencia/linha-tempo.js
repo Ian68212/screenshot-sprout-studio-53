@@ -53,6 +53,12 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
   container.append(card);
  }
  function open(key){
+  if(key===1){
+   active=key;renderTrack();detail.hidden=true;detail.replaceChildren();
+   if(c.registros.some(r=>r.tipo==="recebimento")||laudos)return registrar("recebimento");
+   detail.hidden=false;detail.append(node("p","O laudo de recebimento ainda não foi emitido."));
+   return;
+  }
   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
   const notesView=key==="notas",p=notesView?null:phases[key];
   const title=node("div",null,"at-timeline-detail-head");
