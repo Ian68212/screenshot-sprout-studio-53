@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#064aaf">
+  <meta name="description" content="Gestão de contas a pagar: lançamentos, vencimentos, documentos e pagamentos do financeiro.">
+  <title>Contas a pagar</title>
+  <link rel="stylesheet" href="contas-pagar.css?v=20261213.1">
+<script src="contas-pagar.js?v=20261213.1" defer></script>
+  <script src="contas-pagar-dialogs.js?v=20261213.1" defer></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2M8 18h2"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol><symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="9" cy="6" rx="6" ry="3"/><path d="M3 6v9c0 1.7 2.7 3 6 3 1.2 0 2.3-.2 3.3-.5M3 10c0 1.7 2.7 3 6 3M3 14c0 1.7 2.7 3 6 3M15 7v3"/><ellipse cx="17" cy="13" rx="4" ry="2"/><path d="M13 13v6c0 1.1 1.8 2 4 2s4-.9 4-2v-6M13 16c0 1.1 1.8 2 4 2s4-.9 4-2"/></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="i-chevrons-left" viewBox="0 0 24 24"><path d="m11 17-5-5 5-5m7 10-5-5 5-5"/></symbol><symbol id="i-chevrons-right" viewBox="0 0 24 24"><path d="m6 17 5-5-5-5m7 10 5-5-5-5"/></symbol><symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h3m4 0h9M4 12h9m4 0h3M4 19h3m4 0h9"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="19" r="2"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r=".8"/></symbol><symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3"/><rect x="7" y="13" width="10" height="8" rx="1"/><path d="M17 11h1"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8zM14 2v6h6M8 12h8M8 16h8M8 8h2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M5 6l1 15h12l1-15M10 10v7M14 10v7"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="i-compact" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="5" rx="2.5"/><rect x="3" y="14" width="18" height="5" rx="2.5"/><path d="M8 5v5M16 14v5"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="19" r="1" fill="currentColor"/></symbol><symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5L13 2a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8l9-9"/></symbol><symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 15h3"/></symbol><symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4M21 13v3a2 2 0 0 1-2 2H3"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 16v5h18v-5"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M3 16v5h18v-5"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 3-.5 3-2 .9L4 5.7 1.7 9.5l2.2 2-.1 2.3-2.1 1.7 2.3 4 2.8-.9 2.1 1 .3 3h4.6l.5-3 2.1-1 2.6.9 2.3-4-2.2-1.7v-2.3l2.2-2-2.3-3.8-2.7 1.2-2-.9L14 3z"/><circle cx="11.6" cy="13" r="3"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="m16 3 5 5M4 20l5-1L21 7a3.5 3.5 0 0 0-5-5L4 14z"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 10h11a7 7 0 0 1 0 14M3 10l5-5M3 10l5 5" transform="translate(0 -3)"/></symbol><symbol id="i-receipt" viewBox="0 0 24 24"><path d="m4 3 2 1 2-1 2 1 2-1 2 1 2-1 2 1 2-1v19l-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2 1V3M8 8h8M8 12h8M8 16h4"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11H3z"/></symbol><symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol><symbol id="i-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bank" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5H2M3 21h18M5 11v7M10 11v7M14 11v7M19 11v7"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 3v6h-6M3 21v-6h6M4 8a8 8 0 0 1 14-3l3 4M3 15l3 4a8 8 0 0 0 14-3"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m2 6 10 7L22 6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M8 16l-2 2a4 4 0 0 1-5-5l5-5a4 4 0 0 1 6 0M16 8l2-2a4 4 0 0 1 5 5l-5 5a4 4 0 0 1-6 0" transform="translate(0 -1)"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M3 3h14l4 4v14H3zM7 3v7h10V3M7 21v-7h10v7"/></symbol><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></symbol></svg>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="page-heading">
+      <button class="breadcrumb" type="button" data-action="home" title="Voltar à visão inicial de contas a pagar">Financeiro <svg class="icon"><use href="#i-chevron-right"></use></svg></button>
+      <div class="title-block"><h1>Contas a pagar</h1><p>Visão clara dos seus compromissos financeiros.</p></div>
+    </div>
+    <div class="summary-card count-summary" aria-live="polite"><svg class="icon"><use href="#i-layers"></use></svg><div><span>Quantidade de contas a pagar</span><strong id="summary-count">—</strong></div></div>
+    <div class="summary-card total-summary" aria-live="polite"><svg class="icon"><use href="#i-coins"></use></svg><div><span id="summary-caption">Saldo a pagar</span><strong id="summary-total">—</strong></div></div>
+    <button class="header-control period-control" type="button" data-action="date-range" title="Selecionar período de vencimento"><svg class="icon"><use href="#i-calendar"></use></svg><span id="date-range-label">Todos os períodos</span></button>
+    <label class="account-control"><span class="sr-only">Conta financeira</span><select id="account-filter"><option value="all">Todas as contas financeiras</option></select><svg class="icon"><use href="#i-chevron-down"></use></svg></label>
+    <button class="include-button" id="include" type="button" data-action="include"><svg class="icon"><use href="#i-plus"></use></svg>Incluir conta</button>
+  </header>
+  <main class="workspace">
+    <div class="connection-notice" id="connection-notice" role="status" aria-live="polite" hidden></div>
+    <section class="panel filters-panel" id="filter-card" aria-labelledby="filter-title">
+      <div class="panel-heading"><h2 id="filter-title"><svg class="icon"><use href="#i-filter"></use></svg>Filtros</h2><div class="heading-actions"><button id="filter-toggle" class="icon-button" type="button" data-action="filters-toggle" aria-expanded="true" aria-controls="filter-content" title="Recolher ou expandir filtros"><svg class="icon"><use href="#i-chevron-up"></use></svg></button><button class="icon-button" type="button" data-action="filters-close" title="Recolher filtros"><svg class="icon"><use href="#i-x"></use></svg></button></div></div>
+      <div id="filter-content">
+        <div class="search-row"><label class="search-field"><svg class="icon"><use href="#i-search"></use></svg><input id="search" type="search" autocomplete="off" placeholder="Pesquise por nome, e-mail, CPF/CNPJ ou histórico" aria-label="Pesquisar contas"></label><span class="filter-summary" id="filter-summary">Nenhum filtro aplicado</span></div>
+        <form class="filter-grid" id="filter-form">
+          <label class="field">Opção<select id="filter-status"><option value="open">Em aberto</option><option value="overdue">Atrasadas</option><option value="upcoming">A vencer</option><option value="partial">Parcialmente pagas</option><option value="paid">Pagas</option><option value="canceled">Canceladas</option><option value="all">Todas as situações</option></select></label>
+          <label class="field">Categoria<select id="filter-category"><option value="all">Todas as categorias</option></select></label>
+          <label class="field">Tipo de pagamento<select id="filter-type"><option value="all">Todas</option><option>Única</option><option>Parcelada</option><option>Recorrente</option></select></label>
+          <label class="field">Forma de pagamento<select id="filter-method"><option value="all">Todas</option><option>Boleto</option><option>Pix</option><option>Cartão</option><option>Transferência</option><option>Dinheiro</option></select></label>
+          <label class="field">Valor<input id="filter-value" inputmode="decimal" autocomplete="off" placeholder="R$" aria-label="Filtrar por valor exato"></label>
+          <label class="field">Nº documento<input id="filter-document" autocomplete="off" placeholder="Digite o número"></label>
+          <button class="btn btn-primary filter-apply" type="submit"><svg class="icon"><use href="#i-filter"></use></svg>Filtrar</button>
+          <button class="btn btn-ghost" type="button" data-action="filter-reset">Limpar filtros</button>
+        </form>
+      </div>
+    </section>
+    <section class="panel ledger-panel" aria-labelledby="ledger-title">
+      <div class="ledger-toolbar">
+        <div class="ledger-title"><h2 id="ledger-title">Lançamentos</h2><button class="icon-button" type="button" data-action="refresh" aria-label="Atualizar contas" title="Atualizar contas"><svg class="icon"><use href="#i-refresh"></use></svg></button><div class="selection-badge" id="selection-badge" aria-live="polite"><span id="selection-count">Nenhuma conta selecionada</span><span id="selection-total">R$ 0,00</span></div></div>
+        <div class="ledger-actions">
+          <button class="btn btn-primary" type="button" data-action="batch-pay"><svg class="icon"><use href="#i-check"></use></svg>Baixar selecionados</button>
+          <button class="btn btn-outline" type="button" data-action="batch-category"><svg class="icon"><use href="#i-tag"></use></svg>Alterar categorias</button>
+          <button class="btn btn-outline" type="button" data-action="print-grouped"><svg class="icon"><use href="#i-printer"></use></svg>Imprimir agrupado por fornecedor</button>
+          <button class="btn btn-outline" type="button" data-action="receipts"><svg class="icon"><use href="#i-file"></use></svg>Gerar recibos</button>
+          <div class="icon-action-group"><button class="icon-button bordered" type="button" data-action="print-list" title="Imprimir lançamentos" aria-label="Imprimir lançamentos"><svg class="icon"><use href="#i-printer"></use></svg></button><button class="icon-button bordered" type="button" data-action="batch-delete" title="Excluir contas selecionadas" aria-label="Excluir contas selecionadas"><svg class="icon"><use href="#i-trash"></use></svg></button></div>
+          <div class="view-toggle" role="group" aria-label="Densidade da tabela"><button id="view-comfort" class="icon-button active" type="button" data-action="view-comfort" title="Visualização confortável" aria-label="Visualização confortável" aria-pressed="true"><svg class="icon"><use href="#i-list"></use></svg></button><button id="view-compact" class="icon-button" type="button" data-action="view-compact" title="Visualização compacta" aria-label="Visualização compacta" aria-pressed="false"><svg class="icon"><use href="#i-compact"></use></svg></button></div>
+        </div>
+      </div>
+      <div class="table-scroll" id="table-shell" tabindex="0" aria-label="Tabela de contas a pagar. Role horizontalmente em telas menores.">
+        <table class="accounts-table">
+          <colgroup><col class="col-check"><col class="col-supplier"><col class="col-history"><col class="col-method"><col class="col-category"><col class="col-date"><col class="col-date"><col class="col-discount"><col class="col-amount"><col class="col-status"><col class="col-actions"></colgroup>
+          <thead><tr>
+            <th class="select-cell"><input type="checkbox" id="select-all" aria-label="Selecionar todas as contas desta página" title="Selecionar todas as contas desta página"></th>
+            <th><button type="button" data-action="sort" data-key="supplier">Fornecedor</button></th>
+            <th><button type="button" data-action="sort" data-key="history">Histórico</button></th>
+            <th><button type="button" data-action="sort" data-key="method">Forma de pagamento</button></th>
+            <th><button type="button" data-action="sort" data-key="category">Categoria</button></th>
+            <th class="date-cell"><button type="button" data-action="sort" data-key="due">Vencimento</button></th>
+            <th class="date-cell"><button type="button" data-action="sort" data-key="competence">Competência</button></th>
+            <th class="money-cell"><button type="button" data-action="sort" data-key="discount">Descontos</button></th>
+            <th class="money-cell"><button type="button" data-action="sort" data-key="amount">Valor</button></th>
+            <th><button type="button" data-action="sort" data-key="status">Situação</button></th>
+            <th class="action-cell">Ações</th>
+          </tr></thead>
+          <tbody id="table-body"><tr><td colspan="11" class="empty-state">Carregando as contas do financeiro…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="pagination"><span id="pagination-info" aria-live="polite">Consultando lançamentos…</span><nav aria-label="Paginação das contas" id="page-buttons"></nav></div>
+    </section>
+    <section class="panel support-panel" aria-labelledby="support-title">
+      <h2 id="support-title">Ferramentas de apoio</h2>
+      <div class="support-grid">
+        <button type="button" data-action="manage-payments"><svg class="icon"><use href="#i-card"></use></svg><span>Gerenciar pagamentos</span><svg class="icon end-icon"><use href="#i-chevron-right"></use></svg></button>
+        <button type="button" data-action="manage-recurring"><svg class="icon"><use href="#i-calendar"></use></svg><span>Gerenciar contas recorrentes</span><svg class="icon end-icon"><use href="#i-chevron-right"></use></svg></button>
+        <button type="button" data-action="manage-categories"><svg class="icon"><use href="#i-layers"></use></svg><span>Gerenciar categorias</span><svg class="icon end-icon"><use href="#i-chevron-right"></use></svg></button>
+        <button type="button" data-action="import"><svg class="icon"><use href="#i-upload"></use></svg><span>Importação de registros financeiros</span><svg class="icon end-icon"><use href="#i-chevron-right"></use></svg></button>
+      </div>
+      <div class="prototype-footer"><span id="demo-info"><span class="sync-dot" aria-hidden="true"></span><span id="storage-status" role="status">Conectando ao financeiro…</span></span><div><button type="button" data-action="export" title="Exportar os registros desta consulta"><svg class="icon"><use href="#i-download"></use></svg>Exportar registros</button><button type="button" data-action="help"><svg class="icon"><use href="#i-info"></use></svg>Como usar</button></div></div>
+    </section>
+  </main>
+</div>
+<div id="modal-root"></div>
+<div id="menu-root"></div>
+<div id="toast-container" aria-live="polite" aria-atomic="false"></div>
+<div id="print-area"></div>
+<noscript><div class="noscript-message">Ative o JavaScript do navegador para usar os filtros e botões do financeiro.</div></noscript>
+
+
+
+</body>
+</html>

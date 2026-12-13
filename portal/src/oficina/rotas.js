@@ -5,6 +5,8 @@ import {anexar as anexarAlimentacao,baixar as baixarAlimentacao,receberPdf as re
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
 import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
+import { montarAnexos } from "./contas-pagar-anexos.js";
+import { mountContasPagar } from "./contas-pagar.js";
 import { operarServicoGiss } from "./servico-giss.js";
 import { ErroHomologacao } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
@@ -267,6 +269,8 @@ export function rotasOficina(dir) {
       wrap(async (req, res) => res.json(await fn(req))),
     );
   rotasEntrega(r, exigir, wrap, dir);
+  montarAnexos(r, exigir, wrap);
+  mountContasPagar(r);
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
     acoes: req.of,
