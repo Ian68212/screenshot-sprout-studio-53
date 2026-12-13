@@ -3,24 +3,27 @@ const phases=["Chamado","Recebimento","Avaliação","Testes","Ordem de Serviço"
 const icon={Chamado:"▣",Recebimento:"▤",Avaliação:"⌕",Testes:"⚗","Ordem de Serviço":"⚒",Finalização:"✓"};
 const create=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;};
 const labels=s=>({Pendente:"Pendente","Em execução":"Em execução",Pausada:"Pausada",Concluída:"Concluída"}[s]||s);
-export function painelFluxo(c,root,{api,btn,modal,refresh,registrar,navegarEtapa,editar=true}){
+export function painelFluxo(c,root,{api,btn,modal,refresh,registrar,navegarEtapa,editar=true,somenteTestes=false}){
  const box=create("section","box at-flow");root.append(box);
- const heading=create("div","at-flow-head");heading.append(create("h3",null,"⚙ Etapas e execução da Assistência Técnica"));box.append(heading);
+ const heading=create("div","at-flow-head");heading.append(create("h3",null,somenteTestes?"Checklist e execução de testes da avaliação":"⚙ Etapas e execução da Assistência Técnica"));box.append(heading);
  const content=create("div");box.append(content);
  async function render(){
   const flow=await api("/chamados/"+c.id+"/fluxo");
   content.replaceChildren();
   const nav=create("div","at-flow-nav");content.append(nav);
-  flow.etapas.forEach((step,i)=>{const b=create("button","at-flow-phase"+(step.concluida?" done":""),(step.concluida?"✓ ":"○ ")+(i+1)+". "+step.nome);b.type="button";b.title=(step.concluida?"Etapa concluída":"Etapa pendente")+" — clique para acessar";b.setAttribute("aria-label",step.nome+": acessar etapa");b.style.cursor="pointer";b.onclick=()=>{for(const x of nav.children)x.setAttribute("aria-pressed",String(x===b));if(i===3){progress.scrollIntoView({behavior:"smooth",block:"nearest"});if(!flow.recebido||!flow.avaliado)note.textContent="Para executar os testes, registre primeiro o recebimento e a avaliação.";else if(!flow.roteiro.etapas.length&&editar)configurar(flow);}else if(i===4){os.scrollIntoView({behavior:"smooth",block:"nearest"});if(!flow.recebido||!flow.avaliado)note.textContent="Para abrir uma nova OS, registre primeiro o recebimento e a avaliação.";}else navegarEtapa?.([0,1,2,5,6,7][i]);};nav.append(b);});
+  const etapas=flow.etapas.filter(step=>step.nome!=="Testes");
+  if(somenteTestes)nav.hidden=true;
+  else etapas.forEach((step,i)=>{const b=create("button","at-flow-phase"+(step.concluida?" done":""),(step.concluida?"✓ ":"○ ")+(i+1)+". "+step.nome);b.type="button";b.title="Clique para acessar";b.onclick=()=>navegarEtapa?.(({Chamado:0,Recebimento:1,Avaliação:2,"Ordem de Serviço":5,Finalização:6})[step.nome]);nav.append(b);});
+
   const note=create("p","at-flow-note","A abertura do chamado não confirma a chegada do equipamento. Registre primeiro o recebimento físico, depois o diagnóstico técnico e os testes.");content.append(note);
   const progress=create("div","at-flow-progress"),percentage=flow.roteiro.progresso||0;
   progress.append(create("strong",null,"Evolução dos testes — "+percentage+"%"));
-  const bar=create("div","at-flow-track");const done=create("i");done.style.width=percentage+"%";bar.append(done);progress.append(bar);content.append(progress);
+  const bar=create("div","at-flow-track");const done=create("i");done.style.width=percentage+"%";bar.append(done);progress.append(bar);content.append(progress);if(!somenteTestes)progress.hidden=true;
   const actions=create("div","actions");content.append(actions);
   if(!flow.recebido)actions.append(btn("Registrar recebimento",()=>{registrar?.("recebimento");},"orange"));
   if(flow.recebido&&!flow.avaliado)actions.append(btn("Registrar avaliação",()=>{registrar?.("diagnostico");},"orange"));
-  if(editar&&flow.recebido&&flow.avaliado)actions.append(btn("Configurar testes",()=>configurar(flow)));
-  const tests=create("div","at-flow-tests");content.append(tests);
+  if(somenteTestes&&editar&&flow.recebido&&flow.avaliado)actions.append(btn("Configurar testes",()=>configurar(flow)));
+  const tests=create("div","at-flow-tests");content.append(tests);if(!somenteTestes)tests.hidden=true;
   for(const [i,e] of flow.roteiro.etapas.entries()){
     const row=create("div","at-flow-test");
     const head=create("div","at-flow-row");head.append(create("strong",null,(i+1)+". "+e.nome));
@@ -38,7 +41,7 @@ export function painelFluxo(c,root,{api,btn,modal,refresh,registrar,navegarEtapa
     if(editar)for(const cmd of cmds)cmdsbox.append(btn(cmd,async()=>{await send({acao:"executar",etapaId:e.id,comando:cmd,checklist:checks.map(x=>x.checked),observacao:notes.value,fotoId:foto.value||null},flow);}));
     row.append(cmdsbox);tests.append(row);
   }
-  const os=create("section","at-flow-os");os.append(create("h4",null,"⚒ Ordens de Serviço vinculadas"));content.append(os);
+  const os=create("section","at-flow-os");os.append(create("h4",null,"⚒ Ordens de Serviço vinculadas"));content.append(os);if(somenteTestes)os.hidden=true;
   if(flow.os.length)for(const linked of flow.os){const item=create("div","at-flow-row");item.append(create("strong",null,"OS RX-"+String(linked.id).padStart(6,"0")),create("span","pill",linked.fase));item.append(btn("Abrir OS",()=>location.assign("/colaborador/painel/oficial/?os="+linked.id)));os.append(item);}
   else os.append(create("p",null,"Nenhuma OS vinculada. Se o reparo for necessário, abra uma OS diretamente deste chamado."));
   if(editar&&flow.recebido&&flow.avaliado)os.append(btn("Abrir / consultar OS deste chamado",()=>location.assign("/colaborador/oficina/index.html?chamado="+c.id),"orange"));
