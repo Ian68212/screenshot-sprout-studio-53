@@ -178,6 +178,7 @@ async function queryCorrections(form,append=false){
 }
 async function openFiscalConfig(which){
  configClose();
+ if(which==="certificado"){digitalCertificate();return;}
  if(which==="nfe"||which==="nfce"){await window.RodrinoxPrefs.open(which,{api,onSaved:settings=>{fiscalSettings=settings;render();}});return;}
  if(which==="naturezas"){await configSettings(which);return;}
  if(which==="correcoes"){configCorrections();return;}
@@ -291,6 +292,9 @@ function fiscalAlternatives(){
  modal("Outras formas de inclusão",'<div class="actions">'+(tab==="nfe"?(env==="homologacao"?'<button data-do="vendaModelo">Gerar NF-e de teste pelo produto cadastrado</button><button data-do="testform">Importar XML de homologação</button>':'<button data-do="xmlprod">Importar XML de produção para revisão</button><button data-do="model">Preparar venda a partir de nota anterior</button>'):'<button data-do="service">NFS-e · fluxo municipal</button><button data-do="avulsa">RPS avulso</button>')+'</div>');
 }
 const certFields=()=>'<div class="formgrid"><label>Certificado A1 (.pfx / .p12)<input type="file" name="certificado" accept=".pfx,.p12"></label><label>Senha do A1<input type="password" name="senha" autocomplete="off"></label></div>';
+function digitalCertificate(){
+ modal("Certificado digital",'<p class="note">Confira o certificado A1 utilizado para assinar as notas fiscais da empresa.</p><form data-form="digitalCertificate">'+select("ambiente","Ambiente do teste",[["producao","Produção"],["homologacao","Homologação"]],env)+certFields()+'<p class="config-fiscal-footnote">Para testar o certificado já configurado no portal, deixe arquivo e senha em branco. Um arquivo selecionado nesta janela é utilizado somente neste teste.</p><p class="config-fiscal-footnote">O teste consulta a conexão com a SEFAZ-SP e não emite notas fiscais.</p><p id="digitalCertificateResult" class="note" role="status" aria-live="polite" hidden></p><div class="formactions"><button type="button" data-fv-close>Fechar</button><button class="primary" type="submit">Testar certificado</button></div></form>');
+}
 function testForm(){
  modal("Homologação de NF-e · SEFAZ-SP",'<p class="note">Sem valor fiscal. Se o A1 já estiver configurado no servidor, os campos de certificado e senha podem ficar vazios. Use somente XML sem assinatura com tpAmb=2.</p><form data-form="test">'+certFields()+'<label>XML próprio de homologação<input name="nota" type="file" accept=".xml"></label>'+select("rascunho","Ou rascunho salvo",[["","Selecione"],...data.drafts.map(x=>[x.id,"Série 888 · Nº "+x.id])])+'<div class="formactions"><button type="button" data-do="generate">Gerar rascunho de teste padrão</button><button name="op" value="status">Testar certificado</button><button class="primary" name="op" value="autorizar">Autorizar NF-e de teste</button></div></form>');
 }
@@ -611,6 +615,16 @@ document.addEventListener("submit",async e=>{
   }
   else if(type==="eventSend"){const r=await api("/fiscal/central/eventos/"+form.dataset.id+"/enviar",multipart(form));modal("Retorno do evento",'<p>'+esc(r.codigo)+" · "+esc(r.mensagem)+" · "+esc(r.protocolo||"")+'</p>');await refresh();}
   else if(type==="model"){const r=await api("/fiscal/producao/modelo",{...v,serieOrigem:Number(v.serieOrigem),numeroOrigem:Number(v.numeroOrigem),serie:Number(v.serie),numero:Number(v.numero)});xmlProd(r.xml);}
+  else if(type==="digitalCertificate"){
+   const file=form.elements.certificado.files[0],password=form.elements.senha.value;
+   const out=$("digitalCertificateResult");out.hidden=true;out.textContent="";
+   if(!["producao","homologacao"].includes(v.ambiente))throw Error("Selecione o ambiente do teste.");
+   if(!!file!==!!password)throw Error("Selecione o arquivo A1 e informe a senha correspondente, ou deixe os dois campos em branco para utilizar o certificado já configurado.");
+   if(file&&(!/\.(pfx|p12)$/i.test(file.name)||!file.size||file.size>900000))throw Error("Selecione um certificado .pfx ou .p12 de até 900 KB.");
+   const path=v.ambiente==="producao"?"/fiscal/producao/operar/status":"/fiscal/testar/status";
+   const result=await api(path,multipart(form));
+   out.textContent="SEFAZ-SP · "+(v.ambiente==="producao"?"Produção":"Homologação")+" · Código "+(result.codigo||"não informado")+" · "+(result.mensagem||result.motivo||"Resposta recebida")+". Nenhuma nota foi transmitida.";out.hidden=false;
+  }
   else if(type==="prodStatus"){
    if(!form.elements.certificado.files[0]||!form.elements.senha.value)throw Error("Selecione o certificado A1 e informe a senha.");
    const result=await api("/fiscal/producao/operar/status",multipart(form));
@@ -644,7 +658,7 @@ document.addEventListener("submit",async e=>{
    const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash,confirmar:op==="autorizar"?"1":undefined}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(amb==="producao"){try{const d=await reconcile(x,"conciliar");if(d)p.textContent+=" · OS: "+d.estado;}catch(err){p.textContent+=" · Conciliação pendente: "+err.message;}}if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
    await refresh();
   }
- }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";delete form.dataset.busy;buttons.forEach((b,i)=>b.disabled=disabledBefore[i]);if(manualForm&&$("nfSaveStatus")?.classList.contains("saving"))nfSaveStatus();}
+ }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";if(type==="digitalCertificate"&&form.elements.certificado)form.elements.certificado.value="";delete form.dataset.busy;buttons.forEach((b,i)=>b.disabled=disabledBefore[i]);if(manualForm&&$("nfSaveStatus")?.classList.contains("saving"))nfSaveStatus();}
 });
 document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;
@@ -716,7 +730,7 @@ $("nfCatalogPrev").onclick=()=>nfBrowse(nfCatalogPage-1);
 $("nfCatalogNext").onclick=()=>nfBrowse(nfCatalogPage+1);
 $("nfCatalogQuery").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(nfSearchTimer);nfBrowse(1);}});
 $("nfCatalog").addEventListener("close",()=>{nfBrowseSeq++;clearTimeout(nfSearchTimer);nfCatalogForm=null;if($("dialog").open)$("nfProductQuery")?.focus({preventScroll:true});});
-$("dialog").addEventListener("close",()=>{nfHideSuggestions();if($("nfCatalog").open)$("nfCatalog").close();});
+$("dialog").addEventListener("close",()=>{nfHideSuggestions();if($("nfCatalog").open)$("nfCatalog").close();const certificate=$("dialogBody").querySelector('[data-form="digitalCertificate"]');if(certificate){certificate.reset();$("fiscalConfigToggle").focus();}});
 document.addEventListener("pointerdown",e=>{if(!e.target.closest(".fiscal-config-wrap")&&!$("fiscalConfigMenu").hidden)configClose();});
 document.addEventListener("keydown",e=>{if($("fiscalConfigMenu").hidden)return;if(e.key==="Escape"){e.preventDefault();configClose(true);return;}if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)&&e.target.closest(".fiscal-config-wrap")){e.preventDefault();const items=[...$("fiscalConfigMenu").querySelectorAll("button")],i=items.indexOf(document.activeElement);items[e.key==="Home"?0:e.key==="End"?items.length-1:e.key==="ArrowDown"?(i+1)%items.length:(i<=0?items.length-1:i-1)].focus();}});
 document.addEventListener("focusin",e=>{if(!$("fiscalConfigMenu").hidden&&!e.target.closest(".fiscal-config-wrap"))configClose();});
