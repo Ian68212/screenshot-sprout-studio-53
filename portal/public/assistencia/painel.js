@@ -2,6 +2,7 @@ import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 import {painelFluxo} from "./fluxo.js";
+import {linhaTempoSuperior} from "./linha-tempo.js";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -367,6 +368,14 @@ function detalhar(){
  }
  const abas=["Resumo","Fluxo de atendimento","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
  for(const aba of abas){const b=btn(aba,()=>selecionarAba(aba));b.setAttribute("aria-pressed",String(aba===abaDetalhe));tabs.append(b);}
+ // A linha do tempo aparece imediatamente abaixo do cabeçalho, em todas as guias.
+ linhaTempoSuperior(c,corpo,{
+   btn,link,registrar:tipo=>registro(tipo,c),
+   abrirOS:()=>{location.href="/colaborador/oficina/index.html?chamado="+encodeURIComponent(c.id);},
+   selecionarAba,
+   editar:!!cat.acoes.editar,laudos:!!cat.acoes.laudos,orcamentos:!!cat.acoes.orcamentos
+ });
+ corpo.prepend(corpo.lastElementChild);
  const fotos=c.anexos.filter(a=>a.mime.startsWith("image/")),regs=c.registros.filter(r=>r.dados.cabecalho);
  const arquivos=c.anexos.filter(a=>!a.mime.startsWith("image/"));
  const opcoesGaleria={api,base,modal,el,btn,field,opcoes:cat.categoriasFoto,editar:cat.acoes.editar,excluir:cat.acoes.excluir,drive:cat.acoes.integrar?f=>copiarDrive(c,f):null,refresh:()=>abrir(c.id)};
@@ -412,7 +421,6 @@ function detalhar(){
   const primeiro=receb||regs.find(relatorioTecnico);if(primeiro&&cat.acoes.integrar)compartilharLaudo(c,primeiro,corpo);
   const actions=el("div",null,"actions");emitir(actions);if(cat.acoes.integrar)actions.append(btn("Acesso do cliente",()=>selecionarAba("Acesso do cliente")));actions.append(link("Ordem de Serviço", "/colaborador/oficina/index.html?chamado="+c.id));corpo.append(actions);
   corpo.append(btn("Acompanhar fluxo completo e testes",()=>selecionarAba("Fluxo de atendimento"),"orange"));
-  linhaDoTempo(c,corpo);
   const mais=el("details",null,"box");mais.append(el("summary","Mais ações do atendimento"));mais.ontoggle=()=>{if(mais.open&&mais.childElementCount===1)operacoesExistentes(c,mais);};corpo.append(mais);
  }else if(abaDetalhe==="Fotos e anexos"){
   const box=secao(corpo,"Galeria de fotografias"),acoes=el("div",null,"actions");box.append(acoes);
@@ -425,7 +433,7 @@ function detalhar(){
   mostrarDocs(box,Infinity,abaDetalhe==="Laudos");
   if(cat.acoes.integrar)regs.filter(relatorioTecnico).forEach(r=>compartilharLaudo(c,r,corpo));
  }else if(abaDetalhe==="Histórico"){
-  linhaDoTempo(c,corpo);const box=secao(corpo,"Histórico do atendimento");if(cat.acoes.editar)box.append(btn("Registrar observação",()=>registro("nota",c)));historicoDetalhado(c,box);
+  const box=secao(corpo,"Histórico do atendimento");if(cat.acoes.editar)box.append(btn("Registrar observação",()=>registro("nota",c)));historicoDetalhado(c,box);
  }else if(abaDetalhe==="Equipamentos"){
   equipamento(corpo);operacoesExistentes(c,corpo);
  }else if(abaDetalhe==="Acesso do cliente"&&cat.acoes.integrar){
