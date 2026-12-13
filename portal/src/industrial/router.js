@@ -13,6 +13,7 @@ import { iniciarEpi } from "../epi/schema.js";
 import { listarEpisIndustriais } from "./epis.js";
 import { disponivel, ok, prever } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
+import { projetarExecucao } from "./execucao.js";
 import { comprar, titulos } from "./compras.js";
 import { createHash } from "node:crypto";
 import { prepararCadastroEstoque, detalheCadastro, salvarCadastroEstoque } from "./estoque-cadastro.js";
@@ -51,6 +52,7 @@ async function direitos(u) {
     retirar: e,
     devolver: e,
     etapa: p,
+    roteiro: p,
     qualidade: t,
     expedir: e,
     definir: c,
@@ -102,6 +104,10 @@ router.use(
     next();
   }),
 );
+router.get("/equipe", wrap(async (req, res) => {
+  if (!req.ind.etapa) falhar(403, "Sem permissão para consultar a equipe da produção.");
+  res.json(await q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome"));
+}));
 router.get("/estoque-ficha/:id",wrap(async(req,res)=>{
  if(!req.ind.estoqueCadastro)falhar(403,"Sem permissão para editar estoque.");
  const id=natural(req.params.id);
@@ -144,6 +150,10 @@ router.get(
       )
     )
       return res.sendStatus(403);
+    if (req.query.visualizar === "1" && ["image/jpeg", "image/png", "image/webp"].includes(f.mime)) {
+      res.set({ "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", "Content-Security-Policy": "sandbox; default-src 'none'" }).type(f.mime).send(f.corpo);
+      return;
+    }
     res
       .set({
         "X-Content-Type-Options": "nosniff",
@@ -210,6 +220,8 @@ router.get(
           "SELECT id,nome,acao,criado,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.id')) referencia FROM ind_evento ORDER BY id DESC LIMIT 100",
         );
       s.g = g;
+      s.agora = new Date().toISOString();
+      for (const [id, o] of Object.entries(s.ordens)) s.ordens[id] = projetarExecucao(o, s.agora);
       return s;
     });
     res.json(s);
@@ -254,6 +266,7 @@ export async function executar(db, u, g, b, file) {
     const file = arquivos[indice];
     if (!file) return null;
     const mime = (await fileTypeFromBuffer(file.buffer))?.mime;
+    if (tipo === "execucao_foto") ok(["image/jpeg", "image/png", "image/webp"].includes(mime), "Use uma foto JPG, PNG ou WebP de até 5 MB.");
     ok(
       ["image/jpeg", "image/webp", "image/png", "application/pdf"].includes(mime),
       "Use PDF, PNG, JPG ou WebP até 5 MB.",
