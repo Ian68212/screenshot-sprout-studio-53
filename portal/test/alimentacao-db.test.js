@@ -111,9 +111,10 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   await q("INSERT INTO alimentacao_refeicao_fotos(refeicao_id,imagem) VALUES(?,?)",[otherMeal,img]);
   assert.equal((await fetch(external+"/pedidos/foto/"+otherMeal,{headers:authHeaders})).status,404);
   // Login externo é isolado dos links e das contas de colaboradores.
-  const account={login:"restaurante.teste",senha:"SenhaTeste-2026!",ativo:true,podeCardapio:true};
+  const account={login:"restaurante.teste",senha:"074829",ativo:true,podeCardapio:true};
   const accountPost=(ref,body,headers={})=>fetch(external+"/conta/"+ref,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
   assert.equal((await accountPost(restaurante,account,ownHeaders)).status,403);
+  for(const senha of ["12345","1234567","12345a","12 345"])assert.equal((await accountPost(restaurante,{...account,senha})).status,400);
   assert.equal((await accountPost(restaurante,account)).status,200);
   assert.equal((await accountPost(other,account)).status,409);
   const accountInfo=await (await fetch(external+"/conta/"+restaurante)).json();assert.equal(accountInfo.conta.login,account.login);assert.ok(!("senha_hash" in accountInfo.conta));
