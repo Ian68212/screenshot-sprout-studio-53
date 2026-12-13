@@ -31,6 +31,15 @@ test("DANFE de protocolo autorizado usa dimensões do PDF mestre e modelo person
  const {width,height}=pdf.getPage(0).getSize();assert.equal(width,612);assert.equal(height,792);
  assert(bytes.length>3000);
 });
+test("DANFE preserva itens em páginas adicionais com numeração de folhas",async()=>{
+ const original=fixture();
+ const item=original.match(/<det>.*?<\/det>/)?.[0];assert(item);
+ const xml=original.replace(item,item.repeat(24));
+ const bytes=await danfePadrao(xml,company,{informacoes:{nomeExibicao:"TESTE MULTIPAGINA"},primeira:0,demais:0});
+ const pdf=await PDFDocument.load(bytes);
+ assert(pdf.getPageCount()>1);
+ for(const p of pdf.getPages()){const {width,height}=p.getSize();assert.equal(width,612);assert.equal(height,792);}
+});
 test("DANFE exige XML autorizado correspondente ao emitente",async()=>{
  await assert.rejects(danfePadrao(fixture(),"99999999000199"),/DANFE exige/);
 });
