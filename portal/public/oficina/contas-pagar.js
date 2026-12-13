@@ -4,10 +4,10 @@
   const API = '/colaborador/api/oficina';
   const $ = id => document.getElementById(id);
   const normalizeText = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  const defaults = () => ({ search: '', status: 'open', category: 'all', type: 'all', method: 'all', value: '', document: '', account: 'all', from: '', to: '' });
+  const defaults = () => ({ search: '', status: 'open', category: 'all', type: 'all', method: 'all', value: '', document: '', account: 'all', origin: 'all', from: '', to: '' });
   const formatMoney = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const formatAmount = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const inputs = { search: 'search', 'filter-status': 'status', 'filter-category': 'category', 'filter-type': 'type', 'filter-method': 'method', 'filter-value': 'value', 'filter-document': 'document', 'account-filter': 'account' };
+  const inputs = { search: 'search', 'filter-status': 'status', 'filter-category': 'category', 'filter-type': 'type', 'filter-method': 'method', 'filter-value': 'value', 'filter-document': 'document', 'filter-origin': 'origin', 'account-filter': 'account' };
   const noPermissions = () => ({ create: false, edit: false, pay: false, delete: false, manage: false });
   let refreshPromise;
   let searchTimer;
@@ -127,8 +127,12 @@
       if (f.type !== 'all' && r.type !== f.type) return false;
       if (f.method !== 'all' && r.method !== f.method) return false;
       if (f.account !== 'all' && r.bank !== f.account) return false;
-      if (f.from && (!r.due || r.due < f.from)) return false;
-      if (f.to && (!r.due || r.due > f.to)) return false;
+      if (f.origin !== 'all' && r.origin?.type !== f.origin) return false;
+      // Para títulos pagos, período significa a data efetiva de liquidação;
+      // para títulos pendentes, continua sendo a data de vencimento.
+      const filterDate = r.status === 'paid' ? r.paidDate : r.due;
+      if (f.from && (!filterDate || filterDate < f.from)) return false;
+      if (f.to && (!filterDate || filterDate > f.to)) return false;
       if (Number.isFinite(exact) && r.amount !== exact) return false;
       if (number && !normalizeText(r.document).includes(number)) return false;
       if (query && !normalizeText([r.supplier, r.history, r.document, r.taxId, r.email].join(' ')).includes(query)) return false;
@@ -171,9 +175,10 @@
     if (f.search) labels.push('Pesquisa');
     if (f.status !== 'open') labels.push({ all: 'Todas as situações', overdue: 'Atrasadas', upcoming: 'A vencer', paid: 'Pagas', partial: 'Parcialmente pagas', canceled: 'Canceladas' }[f.status] || 'Situação');
     ['category', 'type', 'method', 'account'].forEach(k => { if (f[k] !== 'all') labels.push(f[k]); });
+    if (f.origin !== 'all') labels.push(({alimentacao:'Alimentação',os:'Ordens de serviço',industrial:'Produção industrial',manual:'Financeiro'})[f.origin]);
     if (f.value) labels.push('Valor');
     if (f.document) labels.push('Documento');
-    if (f.from || f.to) labels.push('Período personalizado');
+    if (f.from || f.to) labels.push('Período: pagamento para pagas / vencimento para pendentes');
     if ($('filter-summary')) $('filter-summary').textContent = labels.join(' · ') || 'Contas em aberto · todos os períodos';
     const range = $('date-range-label');
     if (range) range.textContent = f.from && f.to ? App.date(f.from) + ' até ' + App.date(f.to) : f.from ? 'A partir de ' + App.date(f.from) : f.to ? 'Até ' + App.date(f.to) : 'Todos os períodos';
@@ -181,7 +186,7 @@
   function rowHtml(r) {
     const status = App.status(r), id = App.esc(r.id), checked = App.selected.has(r.id);
     const kind = { Paga: 'paid', Parcial: 'partial', Cancelada: 'canceled', Atrasada: 'overdue' }[status] || 'open';
-    const origin = r.origin?.type === 'os' ? 'OS RX-' + (r.origin.os || '') : r.origin?.type === 'alimentacao' ? 'Alimentação' : r.origin?.type === 'industrial' ? 'Produção' : '';
+    const origin = r.origin?.type === 'os' ? 'OS RX-' + (r.origin.os || '') : r.origin?.type === 'alimentacao' ? 'Alimentação' : r.origin?.type === 'industrial' ? 'Produção' : 'Financeiro';
     const method = [r.method, r.bank].filter(Boolean).join(' · ') || '—';
     const methodName = String(r.method || '').trim(), bankName = String(r.bank || '').trim();
     const methodMarkup = '<span class="payable-method">'+App.esc(methodName || bankName || '—')+'</span>'+(methodName && bankName && normalizeText(methodName)!==normalizeText(bankName) ? '<small class="payable-bank">'+App.esc(bankName)+'</small>' : '');
@@ -391,7 +396,9 @@
     },
     'quick-period': ({ element }) => {
       const w=dateWindow(element.dataset.key,App.today);if(!w)return;
-      App.filters.from=w[0];App.filters.to=w[1];applyFilters(false);
+      App.filters.from=w[0];App.filters.to=w[1];
+      if(App.filters.status==='open')App.filters.status='all';
+      syncInputs();applyFilters(false);
     },
     'kpi-filter': ({ element }) => {
       const key=element.dataset.key;if(!['all','open','overdue','balance'].includes(key))return;
@@ -418,7 +425,7 @@
       if (checkbox) { checkbox.checked ? App.selected.add(checkbox.dataset.selectId) : App.selected.delete(checkbox.dataset.selectId); App.render(); return; }
       if (event.target.id === 'select-all') { App.getFiltered().slice((App.page - 1) * App.pageSize, App.page * App.pageSize).forEach(r => event.target.checked ? App.selected.add(r.id) : App.selected.delete(r.id)); App.render(); return; }
       if (event.target.id === 'sort-mobile') { App.sort.key = event.target.value || null; App.page = 1; App.render(); return; }
-      if (['filter-status', 'filter-category', 'filter-type', 'filter-method', 'account-filter'].includes(event.target.id)) applyFilters(false);
+      if (['filter-status', 'filter-category', 'filter-type', 'filter-method', 'filter-origin', 'account-filter'].includes(event.target.id)) applyFilters(false);
     });
     $('search')?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => applyFilters(false), 160); });
     $('filter-form')?.addEventListener('submit', event => { event.preventDefault(); applyFilters(true); });

@@ -445,3 +445,17 @@
  .app-shell .accounts-table .money-cell{overflow-wrap:normal}
  .app-shell .accounts-table .amount-cell .balance-note{white-space:normal}
 }
+
+/* Centro financeiro único: títulos de OS, alimentação, produção e manuais. */
+@media screen{
+ .app-shell .filter-grid{grid-template-columns:repeat(5,minmax(0,1fr)) minmax(70px,.75fr) minmax(90px,.85fr) auto auto}
+ .app-shell .filter-grid #filter-origin{min-width:0}
+ .origin-attachment-list{display:grid;gap:7px;margin-top:15px;border:1px solid #dbe7ef;border-radius:7px;padding:12px;background:#f7fbfe}
+ .origin-attachment{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #e2eaf0}
+ .origin-attachment:last-child{border-bottom:0}
+ .origin-attachment span{display:flex;gap:7px;align-items:center;min-width:0;overflow-wrap:anywhere}
+ .origin-attachment a{color:#075f9b;font-weight:650;white-space:nowrap}
+ .origin-attachment a[aria-disabled=true]{pointer-events:none;color:#8798a5}
+}
+@media(max-width:1380px){.app-shell .filter-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:730px){.app-shell .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

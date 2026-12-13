@@ -106,3 +106,34 @@ test('pagamentos com resposta incerta exigem conferência e não simulam sucesso
   await assert.rejects(app.api('/contas-pagar/1/baixar', { version: 1 }), e => e.uncertain === true && /conferir/.test(e.message));
   assert.equal(app.stale, true);
 });
+
+test('filtro Hoje usa pagamento efetivo de alimentação e vencimento dos pendentes', () => {
+  const {app}=setup();
+  app.today='2026-12-13';
+  app.state.records=[
+    record(1,{supplier:'OLIVEIRA RESTAURANTE',amount:2000,total:2000,paidAmount:2000,balance:0,status:'paid',due:'2026-12-12',paidDate:'2026-12-13',origin:{type:'alimentacao',id:'2'}}),
+    record(2,{supplier:'Fornecedor pendente',due:'2026-12-13',origin:{type:'os',os:5}}),
+    record(3,{supplier:'Outro pagamento',amount:3000,paidAmount:3000,balance:0,status:'paid',due:'2026-12-13',paidDate:'2026-12-12'})
+  ];
+  app.filters.status='all';app.filters.from='2026-12-13';app.filters.to='2026-12-13';
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['1','2']);
+  app.filters.status='paid';
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.supplier),['OLIVEIRA RESTAURANTE']);
+  app.filters.origin='alimentacao';
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['1']);
+  app.filters.origin='os';
+  assert.equal(app.getFiltered().length,0);
+});
+
+test('filtro por origem usa somente vinculação informada pelo servidor',()=>{
+  const {app}=setup();
+  app.state.records=[
+    record(1,{supplier:'Restaurante nome fantasia',origin:{type:'manual'}}),
+    record(2,{supplier:'OLIVEIRA RESTAURANTE',origin:{type:'alimentacao',id:'2'}}),
+    record(3,{supplier:'OS de manutenção',origin:{type:'os',os:22}})
+  ];
+  app.filters.origin='alimentacao';
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['2']);
+  app.filters.origin='os';
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['3']);
+});

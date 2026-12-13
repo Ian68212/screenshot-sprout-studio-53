@@ -153,10 +153,10 @@ export async function loadPayableOrigins(run, ids, { lock = false } = {}) {
       url: "/colaborador/oficina/index.html?modulo=contas-pagar&os=" + payableId(row.os) });
   }
   const meals = await optionalTable(run,
-    `SELECT v.registro_id,v.fechamento_id,f.status,f.restaurante_id FROM alimentacao_erp_vinculos v LEFT JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id WHERE v.registro_id IN (${slots})` + ending, normalized);
+    `SELECT v.registro_id,v.fechamento_id,f.status,f.restaurante_id,DATE_FORMAT(f.inicio,'%Y-%m-%d') AS periodoInicio,DATE_FORMAT(f.fim,'%Y-%m-%d') AS periodoFim FROM alimentacao_erp_vinculos v LEFT JOIN alimentacao_fechamentos f ON f.id=v.fechamento_id WHERE v.registro_id IN (${slots})` + ending, normalized);
   for (const row of meals) {
     if (!row.status) fail(409, "Fechamento de alimentação ausente na conta #" + row.registro_id + ".");
-    assign(row.registro_id, { type: "alimentacao", id: String(payableId(row.fechamento_id)), status: row.status, restaurantId: row.restaurante_id == null ? null : String(payableId(row.restaurante_id)),
+    assign(row.registro_id, { type: "alimentacao", id: String(payableId(row.fechamento_id)), status: row.status, restaurantId: row.restaurante_id == null ? null : String(payableId(row.restaurante_id)), periodoInicio: row.periodoInicio || null, periodoFim: row.periodoFim || null,
       url: "/colaborador/alimentacao-gestao.html" });
   }
   const industry = await optionalTable(run,
