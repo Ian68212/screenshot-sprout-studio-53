@@ -136,9 +136,12 @@ export async function registrar(id,input,autor,ip,previa=false){
    if(["diagnostico","recebimento"].includes(tipo)&&(!Array.isArray(fotos)||fotos.length!==4))
      throw erro(422,"O recebimento e a avaliação técnica exigem exatamente quatro fotos de evidência.");
    if(!Array.isArray(fotos)||fotos.length>4||new Set(fotos).size!==fotos.length||fotos.some(x=>!Number.isSafeInteger(x)||x<=0))throw erro(400,"Selecione até quatro fotos diferentes.");
-   if(fotos.length){
-    const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id) AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
-    if(rows.length!==fotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
+   const fotosComplementares=tipo==="recebimento"?(input.fotosComplementares??[]):[];
+   if(!Array.isArray(fotosComplementares)||fotosComplementares.length>20||fotosComplementares.some(x=>!Number.isSafeInteger(x)||x<=0)||new Set([...fotos,...fotosComplementares]).size!==fotos.length+fotosComplementares.length)throw erro(400,"Selecione até 20 fotos complementares diferentes das quatro principais.");
+   const todasFotos=[...fotos,...fotosComplementares];
+   if(todasFotos.length){
+    const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id) AND id IN ("+todasFotos.map(()=>"?").join(",")+")",[id,...todasFotos]);
+    if(rows.length!==todasFotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
    }
    let video=null;
    if(["recebimento","diagnostico"].includes(tipo)&&input.video!=null&&input.video!==""){
@@ -149,7 +152,7 @@ export async function registrar(id,input,autor,ip,previa=false){
     video=item.id;
    }
    if(!previa&&operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
-   dados={...dados,fotos,...(["recebimento","diagnostico"].includes(tipo)?{video}:{} )};
+   dados={...dados,fotos,...(tipo==="recebimento"?{fotosComplementares}:{}),...(["recebimento","diagnostico"].includes(tipo)?{video}:{} )};
    if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoCategorias=Object.fromEntries(meta.map(x=>[x.id,x.categoria]));dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
     const garantia=events.find(e=>e.tipo==="garantia")?.dados;
