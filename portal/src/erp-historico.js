@@ -3,6 +3,8 @@ import { mountLocal } from "./erp-local.js";
 import { mountProducao } from "./erp-producao-routes.js";
 import { mountFiscalTests } from "./erp-homologacao-routes.js";
 import { mountFiscalCentral } from "./erp-fiscal-central.js";
+import { mountEventosNfe } from "./nfe-eventos-central.js";
+import { mountNfseAvulsa } from "./erp-nfse-avulsa.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
 import { isBlingId } from "./bling-finance.js";
@@ -15,7 +17,7 @@ router.use((req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
   if (req.usuario.perfil!=="admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
-  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar)))$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
+  if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar))|central\/eventos\/[1-9]\d{0,15}\/enviar|central\/nfse-avulsa\/[1-9]\d{0,15}\/operar)$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
   return next();
 },wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
 
@@ -122,4 +124,6 @@ mountLocal(router,wrap);
 mountProducao(router,wrap);
 mountFiscalTests(router,wrap);
 mountFiscalCentral(router,wrap);
+mountEventosNfe(router,wrap);
+mountNfseAvulsa(router,wrap);
 export default router;
