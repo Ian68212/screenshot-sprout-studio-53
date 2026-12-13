@@ -1,0 +1,129 @@
+import { randomUUID } from "node:crypto";
+import { q, transaction, auditar } from "../db.js";
+import { baseLocal } from "../erp-local.js";
+import { centavos, prepararBaixa } from "../erp-baixas.js";
+
+const MOD="contas_receber",MAX=999999999999;
+const ALIASES={
+ cliente:["Cliente"],fantasia:["Fantasia","Nome fantasia"],documento:["CPF/CNPJ","CNPJ/CPF","CPF / CNPJ","CNPJ / CPF","CNPJ","CPF"],
+ numero:["Número documento","Número do documento","Nº documento"],historico:["Histórico","Historico"],categoria:["Categoria"],vendedor:["Vendedor"],
+ tipoPagamento:["Forma pagamento","Forma de pagamento"],formaPagamento:["Conta financeira"],vencimento:["Data vencimento","Vencimento"],emissao:["Data emissão","Data de emissão"],
+ valor:["Valor documento"],recebido:["Valor recebido"],dataRecebimento:["Data liquidação"],situacao:["Situação"],remessa:["Em remessa","Remessa"],email:["E-mail","Email"],telefone:["Telefone","Fone"],observacoes:["Observações","Observação"]
+};
+const REQUIRED=["cliente","valor","recebido","vencimento","situacao","dataRecebimento","formaPagamento"];
+const MUTABLE=["cliente","fantasia","documento","numero","historico","categoria","vendedor","tipoPagamento","formaPagamento","vencimento","emissao","valor","remessa","email","telefone","observacoes"];
+const norm=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+function fail(status,message){throw Object.assign(new Error(message),{status,oficina:true})}
+const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+function integer(v,label){const s=String(v??"");if(!/^[1-9]\d{0,15}$/.test(s)||!Number.isSafeInteger(Number(s)))fail(422,label+" inválido.");return Number(s)}
+function date(s){return typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&new Date(s+"T12:00:00Z").toJSON()?.slice(0,10)===s?s:null}
+const iso=s=>{const v=String(s??"").trim();return date(/^\d{2}\/\d{2}\/\d{4}$/.test(v)?v.split("/").reverse().join("-"):v)};
+const br=s=>s?s.split("-").reverse().join("/"):"";
+const dec=n=>Math.floor(n/100)+","+String(n%100).padStart(2,"0");
+function amount(v,blank=false){const s=String(v??"").trim();const n=!s&&blank?0:centavos(s);return Number.isSafeInteger(n)&&n>=0&&n<=MAX?n:null}
+function inputAmount(v){if(!Number.isSafeInteger(v)||v<1||v>MAX)fail(422,"Informe um valor positivo em centavos.");return v}
+function key(v){if(typeof v!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v))fail(422,"Identificador de operação inválido.");return v.toLowerCase()}
+function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v))fail(422,"Confira o campo "+label+".");return v.trim()}
+export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
+async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
+function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
+function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor)}}
+function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
+async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
+async function origins(run,ids,lock=false){
+ const result=new Map(ids.map(id=>[String(id),{type:"manual",label:"ERP local"}]));if(!ids.length)return result;
+ const ph=ids.map(()=>"?").join(","),suffix=lock?" FOR UPDATE":"";
+ function add(id,origin){const k=String(id),old=result.get(k);if(!old)return;result.set(k,old.type==="manual"?origin:{type:"multiple",label:"Vínculos múltiplos · conferir"})}
+ const os=await optional(run,"SELECT registro,os,tipo FROM of_titulo WHERE registro IN ("+ph+")"+suffix,ids);
+ for(const r of os)add(r.registro,r.tipo===MOD?{type:"os",label:"OS RX-"+r.os}:{type:"multiple",label:"Vínculo incompatível"});
+ const ind=await optional(run,"SELECT id,dados FROM ind_registro WHERE grupo='titulos' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.registro')) AS UNSIGNED) IN ("+ph+")"+suffix,ids);
+ for(const r of ind){let d;try{d=JSON.parse(r.dados)}catch{fail(409,"Vínculo industrial inválido.")}add(d.registro,d.tipo===MOD?{type:"industrial",label:"Financeiro de produção"}:{type:"multiple",label:"Vínculo incompatível"})}
+ return result
+}
+export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},now=today()){
+ const d=rowData(r,cols),get=k=>map[k]>=0?d[map[k]].trim():"",valor=amount(get("valor")),recebido=amount(get("recebido"),true),due=iso(get("vencimento")),raw=get("situacao"),status=norm(raw);
+ const state=["aberto","aberta","em aberto","atrasada","atrasado","em aberto/atrasada"].includes(status)?"open":["parcial","parcialmente pago","parcialmente recebido","pago parcialmente"].includes(status)?"partial":["pago","paga","recebida","recebido","quitado","quitada"].includes(status)?"paid":status.startsWith("cancelad")||status==="estornado"?"canceled":"unknown";
+ let revisar="";
+ if(valor===null||recebido===null||recebido>valor)revisar="Valores do documento ou recebido inconsistentes.";
+ else if(!due)revisar="Vencimento inválido.";
+ else if(state==="unknown")revisar="Situação de origem não reconhecida: "+raw.slice(0,70);
+ else if((state==="open"&&recebido!==0)||(state==="paid"&&recebido!==valor)||(state==="partial"&&!(recebido>0&&recebido<valor)))revisar="Situação e valor recebido divergentes.";
+ else if(origin.type==="multiple")revisar="Vínculos do título precisam ser conferidos.";
+ else if(state==="canceled"&&recebido>0)revisar="Título cancelado com recebimento a conciliar.";
+ const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
+ const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
+ const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&origin.type==="manual")};
+}
+function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
+function materialize(b,cols,map,original=null){
+ const d=original?original.slice():cols.map(()=>"");
+ for(const k of fields(map)){if(!Object.hasOwn(b,k))continue;let v=b[k];if(k==="valor")v=dec(inputAmount(v));else if(k==="vencimento"||k==="emissao"){if(k==="emissao"&&v==="")v="";else{if(!date(v))fail(422,"Informe uma data válida em "+k+".");v=br(v)}}else v=string(v,k==="observacoes"?1000:k==="cliente"?350:k==="historico"?220:150,k);d[map[k]]=v}
+ if(!d[map.cliente].trim()||!iso(d[map.vencimento])||!(amount(d[map.valor])>0))fail(422,"Informe cliente, vencimento e valor positivo.");
+ if(!original){d[map.situacao]="aberto";d[map.recebido]="0,00";d[map.dataRecebimento]=""}
+ return d
+}
+async function lockRows(run,ids,sch,p){
+ const ph=ids.map(()=>"?").join(",");
+ const rows=await run("SELECT id,versao,dados,operacao FROM rp_erp_registro WHERE modulo=? AND id IN ("+ph+") ORDER BY id FOR UPDATE",[MOD,...ids]);
+ if(rows.length!==ids.length)fail(409,"Um ou mais títulos não estão disponíveis. Atualize a consulta.");
+ const links=await origins(run,ids,true);
+ return new Map(rows.map(r=>[String(r.id),{r,x:project(r,sch.cols,sch.map,p,links.get(String(r.id)))}]))
+}
+function items(b,max=100){
+ if(!Array.isArray(b)||!b.length||b.length>max)fail(422,"Selecione de 1 a "+max+" títulos.");
+ const list=b.map(x=>({id:integer(x?.id,"Registro"),versao:integer(x?.versao,"Versão"),...(Object.hasOwn(x??{},"valor")?{valor:inputAmount(x.valor)}:{})})).sort((a,b)=>a.id-b.id);
+ if(new Set(list.map(x=>x.id)).size!==list.length)fail(422,"Há títulos repetidos na seleção.");return list
+}
+function verifyVersion(x,v){if(x.versao!==v)fail(409,"O título #"+x.id+" foi alterado. Atualize a consulta.")}
+async function createMany(req,rows){
+ if(!Array.isArray(rows)||!rows.length||rows.length>100)fail(422,"Informe de 1 a 100 títulos.");
+ const sch=await schema();const prepared=rows.map(b=>({operacao:key(b?.operacao),dados:materialize(b,sch.cols,sch.map)}));
+ if(new Set(prepared.map(x=>x.operacao)).size!==prepared.length)fail(422,"Operações repetidas.");
+ return transaction(async run=>{
+  await run("SELECT id FROM rp_erp_base WHERE id=1 FOR UPDATE");
+  const out=[];
+  for(const x of prepared){
+   const json=JSON.stringify(x.dados),[prior]=await run("SELECT id,modulo,dados FROM rp_erp_registro WHERE operacao=? FOR UPDATE",[x.operacao]);
+   if(prior){if(prior.modulo!==MOD||prior.dados!==json)fail(409,"Operação já utilizada com outros dados.");out.push(prior.id);continue}
+   const m=sch.map;const [dup]=await run("SELECT id FROM rp_erp_registro WHERE modulo=? AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(dados,'$["+m.cliente+"]'))))=LOWER(TRIM(?)) AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$["+m.vencimento+"]'))=? AND REPLACE(REPLACE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$["+m.valor+"]')),'.',''),',','.')=REPLACE(?,',','.') "+(m.numero>=0?"AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$["+m.numero+"]')),'')=? ":"")+"AND LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(dados,'$["+m.situacao+"]')),'')) NOT LIKE 'cancelad%' LIMIT 1",[MOD,x.dados[m.cliente],x.dados[m.vencimento],x.dados[m.valor],...(m.numero>=0?[x.dados[m.numero]]:[])]);
+   if(dup)fail(409,"Título semelhante já existente (#"+dup.id+"). Confira antes de incluir ou importar.");
+   const ins=await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES(?,?,?)",[MOD,json,x.operacao]);await auditar(req.usuario.id,"contas_receber_criar",String(ins.insertId),req.ip,run);out.push(ins.insertId)
+  }
+  return {ids:out}
+ })
+}
+export function mountContasReceber(router){
+ const root="/contas-receber-dashboard",wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
+ router.get(root,wrap(async(req,res)=>{
+  const p=permissions(req),sch=await schema(),cursor=req.query.cursor==null||req.query.cursor==="0"?0:integer(req.query.cursor,"Cursor");
+  const raw=await q("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo=? AND id>? ORDER BY id LIMIT 201",[MOD,cursor]),page=raw.slice(0,200),links=await origins(q,page.map(r=>r.id));
+  res.json({registros:page.map(r=>project(r,sch.cols,sch.map,p,links.get(String(r.id)))),campos:fields(sch.map),permissoes:p,proximo:raw.length>200?String(page.at(-1).id):null})
+ }));
+ router.post(root+"/criar",wrap(async(req,res)=>{requirePermission(req,"criar");res.json(await createMany(req,[req.body]))}));
+ router.post(root+"/importar",wrap(async(req,res)=>{requirePermission(req,"criar");res.json(await createMany(req,req.body?.itens))}));
+ router.post(root+"/editar",wrap(async(req,res)=>{
+  const p=requirePermission(req,"editar"),b=req.body||{},[item]=items([b]),sch=await schema();
+  await transaction(async run=>{const rows=await lockRows(run,[item.id],sch,p),{r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título vinculado, liquidado ou indisponível para edição.");const d=materialize(b,sch.cols,sch.map,rowData(r,sch.cols));await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_editar",String(item.id),req.ip,run)});
+  res.json({ok:true})
+ }));
+ router.post(root+"/categorias",wrap(async(req,res)=>{
+  const p=requirePermission(req,"editar"),b=req.body||{},list=items(b.itens),sch=await schema(),categoria=string(b.categoria,120,"categoria");
+  if(!categoria||sch.map.categoria<0)fail(422,"Categoria indisponível na base.");
+  await transaction(async run=>{const rows=await lockRows(run,list.map(x=>x.id),sch,p);for(const item of list){const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título não permite alteração de categoria.");const d=rowData(r,sch.cols).slice();d[sch.map.categoria]=categoria;await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_categoria",String(item.id),req.ip,run)}});
+  res.json({ok:true})
+ }));
+ router.post(root+"/baixar",wrap(async(req,res)=>{
+  const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);
+  if(!date(b.data)||b.data>today()||!conta||!Array.isArray(sch.caixa)||list.some(x=>!x.valor))fail(422,"Confira data efetiva, conta financeira e valores.");
+  await transaction(async run=>{
+   const rows=await lockRows(run,list.map(x=>x.id),sch,p);
+   for(const [i,item] of list.entries()){
+    const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeBaixar||item.valor>x.saldo||list.length>1&&item.valor!==x.saldo)fail(409,"Saldo, vínculo ou situação do título #"+x.id+" não permite esta baixa.");
+    const result=prepararBaixa(MOD,sch.cols,rowData(r,sch.cols),dec(item.valor),b.data,conta,sch.caixa);if(!result)fail(409,"Não foi possível conciliar o título #"+x.id+". Confira os dados de origem.");
+    await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)",[JSON.stringify(result.caixa),i===0?operacao:randomUUID()]);
+    await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(result.dados),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_baixar",String(item.id),req.ip,run)
+   }
+  });res.json({ok:true,quantidade:list.length})
+ }))
+}
