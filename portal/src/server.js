@@ -23,6 +23,7 @@ import {rotasOficina,rotasPublicas} from "./oficina/rotas.js";
 import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
 import marketingRouter from "./marketing.js";
+import {tvAdmin,tvPublic} from "./tv-publicacoes.js";
 import empresaDocsRouter from "./documentos-empresa.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
@@ -149,7 +150,7 @@ const mailReaderPaths = new Set([
 ]);
 app.use((req, res, next) => {
   const rota = req.path.replace(/\/(?:index\.html)?$/, "");
-  const security = mailReaderPaths.has(req.path) ? mailReaderSecurity :
+  const security = req.path === BASE+"/tv-player.html" ? helmet({contentSecurityPolicy:{directives:{"script-src":["'self'","'unsafe-inline'"],"frame-src":["'self'"],"img-src":["'self'","data:"],"media-src":["data:","blob:"]}}}) : mailReaderPaths.has(req.path) ? mailReaderSecurity :
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
@@ -187,7 +188,7 @@ function exigirModuloMenu(key){
 }
 const paginasControladas={
  "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip"],
- marketing:["/marketing.html"],
+ marketing:["/marketing.html","/marketing-tv.html"],
  "projetos-patentes":["/projetos-patentes.html"],
  propostas:["/propostas-comerciais.html"]
 };
@@ -540,6 +541,8 @@ r.use("/api/acompanhamento-os",rotasPublicas(publicDir));
 r.use("/api/suporte-cliente", clienteAssistencia);
 r.use("/api/assistencia-tecnica", exigir("painel"), exigirModuloMenu("assistencia-tecnica"), criarAssistencia({chamarDigiSac}));
 r.use("/api/contratos", contratosRouter);
+r.use("/api/marketing-tv", tvAdmin);
+r.use("/api/tv-publicacoes", tvPublic);
 r.use("/api/marketing", marketingRouter);
 r.use("/api/documentos-empresa", empresaDocsRouter);
 r.use("/api/projetos-patentes", exigirModuloMenu("projetos-patentes"), projetosPatentesRouter);
@@ -1421,6 +1424,7 @@ app.get(`${BASE}/health`, (_req, res) => {
   res.status(200).json({ ok: true, service: "portal-colaborador" });
 });
 
+app.get(["/tv","/tv/"],(_req,res)=>res.redirect(302,BASE+"/tv-player.html"));
 app.use(BASE, r);
 if (process.env.DB_NAME && process.env.DB_USER) {
   setImmediate(() => instalarCatalogo().catch(e=>console.warn("[industrial] Cadastro inicial pendente",e.code||e.name)));
