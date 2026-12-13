@@ -12,7 +12,7 @@ class Handler(SimpleHTTPRequestHandler):
 server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(PUBLIC)))
 Thread(target=server.serve_forever,daemon=True).start()
 token="a"*64
-data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa Intermediária A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago"}]}
+data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa Intermediária A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago","tem_nf":1,"tem_comprovante":1}]}
 calls=[]
 def mock(route):
     req=route.request
@@ -92,7 +92,9 @@ try:
         c=next(c for c in data["fechamentos"] if c["id"]==8)
         c.update(status="aguardando_nf",tem_nf=0,quantidade=1)
         page.get_by_role("button",name="Atualizar",exact=True).click()
-        expect(page.locator("#closingList")).to_contain_text("Anexe a nota fiscal para a Rodrinox realizar o seu pagamento.")
+        expect(page.locator("#closingList")).to_contain_text("Para a Rodrinox efetuar o pagamento, envie a nota fiscal.")
+        expect(page.locator("#closingList .nf-waiting-status")).to_have_text("Nota fiscal ainda não enviada")
+        expect(page.locator("#closingList").get_by_role("button",name="Baixar nota fiscal")).to_have_count(0)
         page.get_by_role("button",name="Ver marmitas do fechamento 8").click()
         expect(page.locator(".closing-detail-table")).to_contain_text("Pessoa A")
         expect(page.locator(".closing-detail-table")).to_contain_text("Buchada")
@@ -103,6 +105,13 @@ try:
         chooser.value.set_files({"name":"nota.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\n%%EOF"})
         expect(page.locator("#closingList")).to_contain_text("Nota fiscal recebida. Aguardando pagamento da Rodrinox.")
         expect(page.locator("#closingList")).not_to_contain_text("Aguardando nota fiscal do restaurante")
+        expect(page.locator("#closingList .nf-sent-status")).to_have_text("Nota fiscal já enviada para Rodrinox")
+        expect(page.locator("#closingList").get_by_role("button",name="Baixar nota fiscal")).to_be_visible()
+        expect(page.locator("#closingList").get_by_role("button",name="Anexar nota fiscal")).to_have_count(0)
+        page.get_by_role("button",name="Ver marmitas do fechamento 8").click()
+        expect(page.locator("#modal .nf-sent-status")).to_have_text("Nota fiscal já enviada para Rodrinox")
+        expect(page.locator("#modal").get_by_role("button",name="Baixar nota fiscal")).to_be_visible()
+        page.locator("#modal").get_by_role("button",name="Fechar",exact=True).click()
         page.locator("#tabPaid").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #7")
         expect(page.locator("#closingList")).to_contain_text("11/12/2026")
