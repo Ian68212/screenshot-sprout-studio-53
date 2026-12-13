@@ -12,6 +12,7 @@
   let refreshPromise;
   let searchTimer;
   let lastRefresh = '';
+  let layoutFrame;
 
   const App = window.App = {
     actions: {}, state: { records: [], categories: [], settings: {} },
@@ -185,14 +186,14 @@
     return '<tr data-row-id="' + id + '" class="' + (checked ? 'selected' : '') + '">' +
       '<td class="select-cell"><input type="checkbox" data-select-id="' + id + '" aria-label="Selecionar conta de ' + App.esc(r.supplier) + ', documento ' + App.esc(r.document || r.id) + '" ' + (checked ? 'checked' : '') + '></td>' +
       '<td class="supplier-cell" title="' + App.esc(r.supplier) + '">' + App.esc(r.supplier || 'Fornecedor não informado') + (origin ? '<small class="origin-label">' + App.esc(origin) + '</small>' : '') + '</td>' +
-      '<td class="history-cell" title="' + App.esc(r.history) + '">' + App.esc(r.history || r.document || '—') + '</td>' +
-      '<td class="method-cell" title="' + App.esc(method) + '">' + App.esc(method) + '</td>' +
-      '<td class="category-cell" title="' + App.esc(r.category) + '">' + App.esc(r.category || 'Sem categoria') + '</td>' +
-      '<td class="date-cell ' + (r.balance > 0 && r.due && r.due < App.today ? 'overdue' : '') + '">' + App.date(r.due) + '</td>' +
-      '<td class="date-cell">' + App.date(r.competence) + '</td>' +
-      '<td class="money-cell" title="Desconto já considerado no valor do documento">' + App.amount(r.discount) + '</td>' +
-      '<td class="money-cell amount-cell" title="Valor do documento: ' + App.esc(App.money(r.amount)) + ' · Saldo: ' + App.esc(App.money(r.balance)) + '">' + App.amount(r.amount) + (r.status === 'partial' ? '<small class="balance-note">Saldo ' + App.esc(App.money(r.balance)) + '</small>' : '') + '</td>' +
-      '<td class="status-cell"><span class="status-badge ' + kind + '">' + status + '</span></td>' +
+      '<td class="history-cell" data-label="Histórico" title="' + App.esc(r.history) + '">' + App.esc(r.history || r.document || '—') + '</td>' +
+      '<td class="method-cell" data-label="Forma de pagamento" title="' + App.esc(method) + '">' + App.esc(method) + '</td>' +
+      '<td class="category-cell" data-label="Categoria" title="' + App.esc(r.category) + '">' + App.esc(r.category || 'Sem categoria') + '</td>' +
+      '<td class="date-cell ' + (r.balance > 0 && r.due && r.due < App.today ? 'overdue' : '') + '" data-label="Vencimento">' + App.date(r.due) + '</td>' +
+      '<td class="date-cell" data-label="Competência">' + App.date(r.competence) + '</td>' +
+      '<td class="money-cell" data-label="Descontos" title="Desconto já considerado no valor do documento">' + App.amount(r.discount) + '</td>' +
+      '<td class="money-cell amount-cell" data-label="Valor" title="Valor do documento: ' + App.esc(App.money(r.amount)) + ' · Saldo: ' + App.esc(App.money(r.balance)) + '">' + App.amount(r.amount) + (r.status === 'partial' ? '<small class="balance-note">Saldo ' + App.esc(App.money(r.balance)) + '</small>' : '') + '</td>' +
+      '<td class="status-cell" data-label="Situação"><span class="status-badge ' + kind + '">' + status + '</span></td>' +
       '<td class="action-cell"><button type="button" class="icon-button" data-action="view" data-id="' + id + '" aria-label="Visualizar conta de ' + App.esc(r.supplier) + '" title="Visualizar conta">' + App.icon('eye') + '</button>' +
       (r.attachments?.length ? '<button type="button" class="icon-button" data-action="attachments" data-id="' + id + '" aria-label="Ver anexos de ' + App.esc(r.supplier) + '" title="Ver documentos">' + App.icon('paperclip') + '</button>' : '') +
       '<button type="button" class="icon-button" data-action="row-menu" data-id="' + id + '" aria-label="Mais ações para ' + App.esc(r.supplier) + '" title="Mais ações">' + App.icon('more') + '</button></td></tr>';
@@ -201,7 +202,8 @@
     const button = (action, label, icon, disabled) => '<button type="button" class="icon-button page-nav" data-action="' + action + '" aria-label="' + label + '" title="' + label + '" ' + (disabled ? 'disabled' : '') + '>' + App.icon(icon) + '</button>';
     let html = button('page-first', 'Primeira página', 'chevrons-left', App.page === 1) + button('page-prev', 'Página anterior', 'chevron-left', App.page === 1);
     const pages = new Set([1, total]);
-    for (let n = Math.max(1, App.page - 2); n <= Math.min(total, App.page + 2); n++) pages.add(n);
+    const neighbours = window.innerWidth < 640 ? 0 : 2;
+    for (let n = Math.max(1, App.page - neighbours); n <= Math.min(total, App.page + neighbours); n++) pages.add(n);
     let previous = 0;
     [...pages].sort((a, b) => a - b).forEach(n => {
       if (previous && n > previous + 1) html += '<span class="page-ellipsis">…</span>';
@@ -239,6 +241,8 @@
       b.setAttribute('data-direction', active ? App.sort.dir === 1 ? 'asc' : 'desc' : '');
       b.closest('th')?.setAttribute('aria-sort', active ? App.sort.dir === 1 ? 'ascending' : 'descending' : 'none');
     });
+    if ($('sort-mobile')) $('sort-mobile').value = App.sort.key || '';
+    if ($('sort-direction-mobile')) { $('sort-direction-mobile').textContent = App.sort.dir === 1 ? 'Crescente' : 'Decrescente'; $('sort-direction-mobile').disabled = !App.sort.key; }
     document.body.classList.toggle('is-loading', App.loading);
     document.body.classList.toggle('compact-view', App.compact);
     $('table-shell')?.classList.toggle('compact', App.compact);
@@ -253,7 +257,38 @@
     document.querySelectorAll('[data-action="refresh"]').forEach(b => { b.disabled = App.loading; });
     if ($('storage-status')) $('storage-status').textContent = App.loading ? 'Atualizando contas…' : App.stale ? 'Consulta precisa ser atualizada' : 'Atualizado às ' + lastRefresh + ' · Dados do financeiro';
     filterSummary();
+    scheduleLayout();
   };
+  // Pagina de acordo com a altura útil, sem diminuir as letras ou cortar contas.
+  // Em telas estreitas os mesmos campos são apresentados em cartões legíveis.
+  function scheduleLayout() {
+    if (!window.requestAnimationFrame) return;
+    window.cancelAnimationFrame(layoutFrame);
+    layoutFrame = window.requestAnimationFrame(() => {
+      const table = $('table-shell');
+      if (!table || App.loading) return;
+      const desktop = window.matchMedia('(min-width: 960px) and (min-height: 640px)').matches;
+      const heading = table.querySelector('thead');
+      const ledger = table.closest('.ledger-panel');
+      if (ledger && desktop) {
+        const toolbar = ledger.querySelector('.ledger-toolbar'), footer = ledger.querySelector('.pagination');
+        const style = window.getComputedStyle(ledger), toolbarStyle = window.getComputedStyle(toolbar);
+        const px = value => Number.parseFloat(value) || 0;
+        const minimum = Math.ceil(toolbar.getBoundingClientRect().height + footer.getBoundingClientRect().height +
+          px(toolbarStyle.marginTop) + px(toolbarStyle.marginBottom) + px(style.paddingTop) + px(style.paddingBottom) +
+          px(style.borderTopWidth) + px(style.borderBottomWidth) + (heading?.getBoundingClientRect().height || 0) +
+          (App.compact ? 40 : 48) + 3);
+        ledger.style.setProperty('--ledger-min-height', minimum + 'px');
+      } else ledger?.style.removeProperty('--ledger-min-height');
+      const available = table.clientHeight - (heading?.getBoundingClientRect().height || 0) - 2;
+      const size = desktop ? Math.max(1, Math.min(20, Math.floor(available / (App.compact ? 40 : 48)))) : 4;
+      if (size === App.pageSize) return;
+      const first = (App.page - 1) * App.pageSize;
+      App.pageSize = size;
+      App.page = Math.floor(first / size) + 1;
+      App.render();
+    });
+  }
   function notice(message, kind = '') {
     const element = $('connection-notice');
     if (!element) return;
@@ -318,6 +353,7 @@
     if ($('filter-content')) $('filter-content').hidden = collapsed;
     $('filter-card')?.classList.toggle('collapsed', collapsed);
     if ($('filter-toggle')) { $('filter-toggle').setAttribute('aria-expanded', String(!collapsed)); $('filter-toggle').innerHTML = App.icon(collapsed ? 'chevron-down' : 'chevron-up'); }
+    scheduleLayout();
   }
   Object.assign(App.actions, {
     home: () => { App.selected.clear(); App.resetFilters(); },
@@ -328,6 +364,7 @@
     'page-first': () => { App.page = 1; App.render(); }, 'page-prev': () => { App.page--; App.render(); },
     'page-next': () => { App.page++; App.render(); }, 'page-last': () => { App.page = Math.ceil(App.getFiltered().length / App.pageSize); App.render(); },
     page: ({ element }) => { App.page = Number(element.dataset.page); App.render(); },
+    'sort-direction': () => { App.sort.dir *= -1; App.page = 1; App.render(); },
     sort: ({ element }) => { const key = element.dataset.key; if (!['supplier', 'history', 'method', 'category', 'due', 'competence', 'discount', 'amount', 'status'].includes(key)) return; App.sort = { key, dir: App.sort.key === key ? -App.sort.dir : 1 }; App.page = 1; App.render(); }
   });
   function initialize() {
@@ -343,6 +380,7 @@
       const checkbox = event.target.closest('[data-select-id]');
       if (checkbox) { checkbox.checked ? App.selected.add(checkbox.dataset.selectId) : App.selected.delete(checkbox.dataset.selectId); App.render(); return; }
       if (event.target.id === 'select-all') { App.getFiltered().slice((App.page - 1) * App.pageSize, App.page * App.pageSize).forEach(r => event.target.checked ? App.selected.add(r.id) : App.selected.delete(r.id)); App.render(); return; }
+      if (event.target.id === 'sort-mobile') { App.sort.key = event.target.value || null; App.page = 1; App.render(); return; }
       if (['filter-status', 'filter-category', 'filter-type', 'filter-method', 'account-filter'].includes(event.target.id)) applyFilters(false);
     });
     $('search')?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => applyFilters(false), 160); });
@@ -351,6 +389,8 @@
       if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' || event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) && !document.querySelector('dialog[open]')) { event.preventDefault(); collapse(false); $('search')?.focus(); }
     });
     window.addEventListener('online', () => { if (App.stale) App.refresh().catch(() => {}); });
+    window.addEventListener('resize', scheduleLayout, { passive: true });
+    if (window.ResizeObserver && $('table-shell')) new window.ResizeObserver(scheduleLayout).observe($('table-shell'));
     syncInputs(); App.refresh().catch(() => {});
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });

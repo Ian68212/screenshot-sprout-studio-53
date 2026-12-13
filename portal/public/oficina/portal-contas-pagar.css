@@ -1,0 +1,73 @@
+/* Contas a Pagar ocupa somente a área de trabalho. A navegação das duas
+   shells permanece disponível; outros módulos conservam o layout original. */
+:is(html, body):has(.work:not(.module-open) > main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  padding-bottom: 0 !important;
+}
+
+.shell:has(> .work:not(.module-open) > main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+  height: 100dvh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+  display: flex !important;
+  flex-direction: column;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  padding-bottom: 0 !important;
+}
+
+/* O cabeçalho móvel conserva a altura real definida pela shell. O restante
+   da viewport é distribuído por flex, sem valores fixos ou escala do conteúdo. */
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) > .top {
+  flex: 0 0 auto;
+}
+
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) > main {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 0%;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.work:not(.module-open) > main > #details:not([hidden]):has(> #items > iframe[data-contas-pagar]),
+.work:not(.module-open) > main > #details:not([hidden]) > #items:has(> iframe[data-contas-pagar]) {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 0%;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0;
+  overflow: hidden !important;
+}
+
+#details:not([hidden]):has(> #items > iframe[data-contas-pagar]) > :is(.back, #sectionTitle) {
+  display: none !important;
+}
+
+#details:not([hidden]) > #items > iframe[data-contas-pagar] {
+  display: block;
+  flex: 1 1 0%;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
+  height: 100% !important;
+  min-height: 0;
+  border: 0;
+  background: #f4f7fb;
+}
