@@ -141,7 +141,7 @@ export async function registrar(id,input,autor,ip,previa=false){
     if(rows.length!==fotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
    }
    let video=null;
-   if(tipo==="diagnostico"&&input.video!=null&&input.video!==""){
+   if(["recebimento","diagnostico"].includes(tipo)&&input.video!=null&&input.video!==""){
     const videoId=Number(input.video);
     if(!Number.isSafeInteger(videoId)||videoId<=0)throw erro(422,"Vídeo inválido.");
     const [item]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime IN ('video/mp4','video/webm')",[videoId,id]);
@@ -149,7 +149,7 @@ export async function registrar(id,input,autor,ip,previa=false){
     video=item.id;
    }
    if(!previa&&operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
-   dados={...dados,fotos,...(tipo==="diagnostico"?{video}:{} )};
+   dados={...dados,fotos,...(["recebimento","diagnostico"].includes(tipo)?{video}:{} )};
    if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoCategorias=Object.fromEntries(meta.map(x=>[x.id,x.categoria]));dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
     const garantia=events.find(e=>e.tipo==="garantia")?.dados;
