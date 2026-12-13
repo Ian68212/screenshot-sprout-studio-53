@@ -14,13 +14,17 @@ server = ThreadingHTTPServer(("127.0.0.1",0), functools.partial(Handler,director
 Thread(target=server.serve_forever,daemon=True).start()
 data={"podeHistoricoPrivado":True,"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[{"id":11,"usuario_id":2,"refeicao":"Pedido teste","colaborador":"Colaborador teste","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":None},{"id":12,"usuario_id":3,"refeicao":"Pedido fechado","colaborador":"Outro","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":1}],"mimos":[],"fechamentos":[{"id":1,"restaurante_id":9,"total":"20.00","status":"aguardando_pagamento","inicio":"2026-12-12","fim":"2026-12-12"}]}
 calls=[]
+weekly=[]
 def mock(route):
     req=route.request
     p=urlparse(req.url).path
     calls.append((req.method,p))
     if p.endswith("/indicadores"): response={"status":[],"custos":[]}
-    elif p.endswith("/catalogo/9"): response={"dia":"2026-12-13","refeicoes":data["refeicoes"],"semana":[],"indisponiveis":[]}
-    elif p.endswith("/catalogo/9/semana"): response={"ok":True}
+    elif p.endswith("/catalogo/9"): response={"dia":"2026-12-13","refeicoes":data["refeicoes"],"semana":weekly,"indisponiveis":[]}
+    elif p.endswith("/catalogo/9/semana"):
+        assert req.post_data_json=={"semana":0,"opcoes":[{"refeicaoId":"10","hora":"10:00"}]}
+        weekly[:]=[{"refeicao_id":10,"semana":0,"hora":"10:00"}]
+        response={"ok":True}
     elif p.endswith("/conta/9"): response={"conta":None} if req.method=="GET" else {"ok":True}
     elif p.endswith("/credencial/9"): response={"token":"a"*64}
     elif p.endswith("/visibilidade"): response={"ok":True}; data["restaurantes"][0]["pode_financeiro"]=1
@@ -40,6 +44,8 @@ def mock(route):
         assert req.post_data_json["motivo"] == "Pedido incorreto"
         data["pedidos"]=[o for o in data["pedidos"] if o["id"]!=11]; response={"ok":True}
     elif p.endswith("/pedidos"): response={"pedidos":data["pedidos"],"mais":False}
+    elif p.endswith("/gestao/refeicoes") and req.method=="POST":
+        data["refeicoes"].append({"id":20,"restaurante_id":9,"nome":"Novo prato","descricao":"Teste","preco":"25.00","ativo":1,"tem_foto":0}); response={"id":20}
     elif p.endswith("/refeicoes/10/editar"): response={"ok":True}; data["refeicoes"][0]["nome"]="Refeição alterada"
     elif p.endswith("/gestao"): response=data
     else: route.fulfill(status=404,body="{}"); return
@@ -57,10 +63,34 @@ try:
         assert page.locator(".panel").count()==9
         expect(page.locator("#weeklyAdmin .rp-week-tabs button")).to_have_count(7)
         page.locator("#weeklyAdmin").get_by_role("button",name="Segunda",exact=True).click()
-        page.locator("#weeklyAdmin input[type=checkbox]").first.check()
-        page.locator("#weeklyAdmin input[type=time]").first.fill("10:00")
+        editor=page.locator("dialog.rp-expanded-editor[open]")
+        expect(editor).to_be_visible()
+        assert editor.bounding_box()["width"]>=900
+        editor.get_by_role("searchbox",name="Pesquisar prato").fill("Refeição")
+        editor.locator("input[type=checkbox]").first.check()
+        editor.locator("input[type=time]").first.fill("10:00")
         page.get_by_role("button",name="Salvar Segunda").click()
         expect(page.locator("#weeklyAdmin .rp-catalog-status")).to_contain_text("Alterações salvas")
+        expect(editor).to_have_count(0)
+        expect(page.locator("#weeklyAdmin .rp-week-preview")).to_contain_text("Até 10:00")
+        page.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
+        expect(page.locator("#mealName")).to_be_visible()
+        assert page.locator("#modalBack .modal").bounding_box()["width"]>=900
+        page.locator("#mealName").fill("Não salvar")
+        page.get_by_role("button",name="Cancelar",exact=True).click()
+        expect(page.locator("#modalBack")).to_be_hidden()
+        page.set_viewport_size({"width":390,"height":844})
+        page.locator("#weeklyAdmin").get_by_role("button",name="Segunda",exact=True).click()
+        expect(editor).to_be_visible()
+        assert editor.bounding_box()["width"]<=390
+        editor.get_by_role("button",name="Cancelar").click()
+        page.set_viewport_size({"width":1500,"height":950})
+        page.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
+        page.locator("#mealRest").select_option("9")
+        page.locator("#mealName").fill("Novo prato")
+        page.locator("#mealPrice").fill("25.00")
+        page.get_by_role("button",name="Salvar refeição").click()
+        expect(page.locator("#mealRows")).to_contain_text("Novo prato")
         expect(page.locator("#hero")).to_have_js_property("complete", True)
         assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
         assert page.locator(".kpi strong").first.inner_text()=="2"
@@ -94,7 +124,8 @@ try:
         page.get_by_role("button",name="Salvar permissões").click()
         expect(page.locator("#toast")).to_contain_text("Permissões salvas")
         assert any(method=="POST" and p.endswith("/visibilidade") for method,p in calls)
-        page.get_by_role("button",name="Editar refeição").click()
+        page.locator("#mealRows .meal").filter(has_text="Refeição de teste").get_by_role("button",name="Editar refeição").click()
+        assert page.locator("#modalBack .modal").bounding_box()["width"]>=900
         page.locator("#editMealName").fill("Refeição alterada")
         page.get_by_role("button",name="Salvar refeição").click()
         page.locator("#mealRows").get_by_text("Refeição alterada").wait_for()

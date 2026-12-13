@@ -10,3 +10,16 @@
 .order-delete{padding:4px 6px;min-width:28px;min-height:28px;display:inline-flex;align-items:center;justify-content:center}.order-delete svg{width:15px;height:15px}.order-delete:disabled{opacity:.45;cursor:not-allowed}#orders td:last-child,#orders th:last-child{text-align:center;width:48px}#excludeReason{width:100%;min-height:72px;resize:vertical;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px}
 
 #mealRows{display:flex;flex-direction:column;gap:3px}#mealRows .meal{min-height:36px;height:auto;padding:3px 5px;display:flex;align-items:center;gap:7px}#mealRows .meal img,#mealRows .meal .mini-icon{width:32px!important;height:32px!important;flex:0 0 32px;object-fit:cover;border-radius:5px}#mealRows .meal .text{display:flex;align-items:center;justify-content:space-between;flex:1;gap:5px}#mealRows .meal .text strong{font-size:12px}#mealRows .meal .opts{display:flex;gap:4px}#mealRows .meal .opts button{padding:4px;min-height:26px}#mealCreate{margin:0 0 5px}#mealCreate summary,.manual-menu summary{cursor:pointer;color:#176395;font-size:11px;padding:4px}#weeklyAdmin{min-height:0;overflow:auto;flex:1}#menu .content{display:flex;flex-direction:column}#menu .manual-menu{flex-shrink:0}#menu .manual-menu[open]{max-height:160px;overflow:auto}#menu .content>.field{margin-bottom:4px}
+
+/* Editor de refeição ampliado, sem ocupar o painel de consulta. */
+#modalBack.meal-editor-wide .modal{width:min(1050px,100%);max-height:92vh}
+.meal-editor-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,1.45fr);gap:24px}
+.meal-editor-preview{display:grid;place-items:center;background:#edf4fa;border:1px dashed #b3c9da;border-radius:12px;min-height:220px;height:clamp(180px,29vh,300px);overflow:hidden;color:#526c81;margin-bottom:14px}
+.meal-editor-preview img{width:100%;height:100%;object-fit:contain}
+.meal-editor-fields input,.meal-editor-fields select,.meal-editor-fields textarea{width:100%;font-size:14px;padding:10px;min-height:42px}
+.meal-editor-fields textarea{resize:vertical;min-height:105px}
+.meal-editor-footer,.meal-editor-save{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.meal-editor-footer{justify-content:space-between;border-top:1px solid #dbe6ef;padding-top:14px;margin-top:12px}
+.meal-editor-save{margin-left:auto}.meal-editor-footer button{font-size:13px;padding:10px 16px}
+#mealRows .meal .opts{flex-direction:row}
+@media(max-width:620px){#modalBack.meal-editor-wide{padding:8px}.meal-editor-grid{grid-template-columns:1fr;gap:12px}.meal-editor-preview{height:150px;min-height:150px}}
