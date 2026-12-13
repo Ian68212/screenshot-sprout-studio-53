@@ -129,9 +129,13 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await post("/recebimentos",receipt)).status,409);
   const [record]=await q("SELECT * FROM alimentacao_recebimentos WHERE restaurante_id=?",[restaurante]);assert.equal(record.entregador,"Motorista teste");assert.equal(Number(record.quantidade),1);
   const afterReceipt=await (await fetch(external+"/resumo?inicio="+diaFoto+"&fim="+diaFoto,{headers:authHeaders})).json();assert.equal(afterReceipt.financeiro.aberto,20);
+  assert.equal(afterReceipt.financeiro.hoje.valorAberto,20);assert.equal(afterReceipt.financeiro.periodo.abertos,1);assert.equal(afterReceipt.financeiro.periodo.pagos,0);
+  assert.equal(afterReceipt.financeiro.pedidos[0].situacao,"aberto");
+  const yesterday=new Date(Date.parse(diaFoto+"T12:00:00Z")-86400000).toISOString().slice(0,10);
+  const outside=await (await fetch(external+"/resumo?inicio="+yesterday+"&fim="+yesterday,{headers:authHeaders})).json();assert.equal(outside.financeiro.periodo.valorAberto,0);assert.equal(outside.financeiro.hoje.valorAberto,20);
   const ready=await pre();assert.equal(ready.status,200);const estimate=await ready.json();assert.equal(Number(estimate.quantidade),1);assert.equal(Number(estimate.total),20);
   assert.equal((await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:false,fechar:false})).status,200);
-  const noMoney=await (await fetch(external,{headers:authHeaders})).json();assert.ok(!("preco" in noMoney.pedidos[0]));assert.equal((await pre()).status,403);
+  const noMoney=await (await fetch(external,{headers:authHeaders})).json();assert.ok(!("preco" in noMoney.pedidos[0]));const limited=await (await fetch(external+"/resumo",{headers:authHeaders})).json();assert.ok(!("financeiro" in limited));assert.equal((await pre()).status,403);
   const permissions=await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:false,financeiro:false,fechar:false});assert.equal(permissions.status,200);
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const own=await fetch(external,{headers});assert.equal(own.status,200);const access=await own.json();assert.equal(access.podePedidos,false);assert.equal(access.podeFinanceiro,false);assert.deepEqual(access.eventos,[]);assert.equal((await fetch(external+"/pedidos/foto/"+meal,{headers})).status,403);
@@ -160,6 +164,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const privateLog=await (await fetch(url+"/gestao/historico?tipo=excluidos")).json();
   assert.ok(privateLog.registros.some(x=>x.tipo==="fechamento"&&String(x.id)===String(oldClosure)&&x.motivo==="Retirar dos painéis"));
   assert.equal((await post("/gestao/pedidos/"+pid+"/excluir",{motivo:"Pedido incorreto"})).status,200);
+  const clean=await (await fetch(external+"/resumo",{headers})).json();assert.equal(clean.financeiro.periodo.valorAberto,0);assert.equal(clean.financeiro.periodo.pagos,0);assert.equal(clean.financeiro.fechamentoTotais.abertos,0);
   assert.equal((await fetch(external+"/revogar/"+restaurante,{method:"POST"})).status,200);
   assert.equal((await fetch(external,{headers})).status,401);
   assert.equal((await getCred()).status,404);
