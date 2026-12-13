@@ -1,13 +1,15 @@
 import {q,transaction,auditar} from "./db.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
 import multer from "multer";
-import {prepararErp,criarTitulo,conciliarPagamento,estornarTitulo} from "./alimentacao-erp.js";
+import {prepararErp,criarTitulo,conciliarPagamento,estornarTitulo,vencimentoAlimentacao} from "./alimentacao-erp.js";
 import crypto from "node:crypto";
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 let ready;
 async function init(){return ready??=(async()=>{
  await ensureAlimentacaoSchema();
- await q("CREATE TABLE IF NOT EXISTS alimentacao_comprovantes (fechamento_id BIGINT NOT NULL, tipo ENUM('nf','pagamento') NOT NULL, arquivo MEDIUMBLOB NOT NULL, sha256 CHAR(64) NOT NULL, autor VARCHAR(100) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(fechamento_id,tipo), FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ await q("CREATE TABLE IF NOT EXISTS alimentacao_comprovantes (fechamento_id BIGINT NOT NULL, tipo ENUM('nf','pagamento','boleto') NOT NULL, arquivo MEDIUMBLOB NOT NULL, sha256 CHAR(64) NOT NULL, autor VARCHAR(100) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(fechamento_id,tipo), FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+ const [tipo]=await q("SELECT COLUMN_TYPE tipo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_comprovantes' AND COLUMN_NAME='tipo'");
+ if(tipo&&!tipo.tipo.includes("'boleto'"))await q("ALTER TABLE alimentacao_comprovantes MODIFY tipo ENUM('nf','pagamento','boleto') NOT NULL");
 })().catch(e=>{ready=null;throw e;});}
 export const garantirComprovantes=init;
 export const receberPdf=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:3,fieldSize:256}}).single("arquivo");
@@ -15,35 +17,42 @@ function validId(id){if(!/^[1-9][0-9]{0,18}$/.test(String(id)))fail("Identificad
 export async function aprovar(id,usuario,ip,vencimento){
  validId(id);await init();const base=await prepararErp();
  return transaction(async run=>{
- const [f]=await run("SELECT * FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
+ const [f]=await run("SELECT *,DATE_FORMAT(fim,'%Y-%m-%d') fim_iso FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
  if(!f||f.status!=="revisao")fail("Fechamento indisponível para aprovação.",409);
- const registroId=await criarTitulo(run,f,vencimento,base.cols);
+ const dataVencimento=vencimentoAlimentacao(f.fim_iso);
+ const registroId=await criarTitulo(run,f,dataVencimento,base.cols);
  const result=await run("UPDATE alimentacao_fechamentos SET status='aguardando_nf' WHERE id=? AND status='revisao'",[id]);
  if(!result.affectedRows)fail("Fechamento indisponível para aprovação.",409);
  await auditar(usuario,"alimentacao_aprovar_fechamento",id,ip,run);
- return {id,status:"aguardando_nf",registroId};
+ return {id,status:"aguardando_nf",registroId,vencimento:dataVencimento};
  });
 }
 export async function anexar({id,tipo,file,usuario=null,restaurante=null,ip,info}){
  validId(id);
- if(!["nf","pagamento"].includes(tipo)||(!usuario&&!restaurante)||(tipo==="pagamento"&&!usuario))fail("Operação não permitida.",403);
- if(!file?.buffer||file.buffer.length<8||file.buffer.subarray(0,5).toString()!=="%PDF-"||file.mimetype!=="application/pdf")fail("Envie um PDF válido de até 5 MB.");
- await init();const base=tipo==="pagamento"?await prepararErp():null;
+ if(!["nf","boleto","pagamento"].includes(tipo)||(!usuario&&!restaurante)||(tipo==="pagamento"&&!usuario))fail("Operação não permitida.",403);
+ if(!file?.buffer||file.buffer.length<8||file.buffer.length>5*1024*1024||file.buffer.subarray(0,5).toString()!=="%PDF-"||file.mimetype!=="application/pdf")fail("Envie um PDF válido de até 5 MB.");
+ await init();const base=await prepararErp();
  return transaction(async run=>{
- const [f]=await run("SELECT id,restaurante_id,status,total FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
- if(!f||(restaurante!==null&&String(restaurante)!==String(f.restaurante_id)))fail("Fechamento não encontrado.",404);
- const expected=tipo==="nf"?"aguardando_nf":"aguardando_pagamento";
- const status=tipo==="nf"?"aguardando_pagamento":"pago";
- const [nf]=await run("SELECT fechamento_id FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='nf' FOR UPDATE",[id]);
- const repararNf=tipo==="nf"&&f.status==="aguardando_pagamento"&&!nf;
- if(f.status!==expected&&!repararNf)fail("Etapa financeira inválida.",409);
- if(tipo==="nf"&&nf)fail("Nota fiscal já anexada.",409);
- if(tipo==="pagamento"&&!nf)fail("Anexe a nota fiscal do restaurante antes de registrar o pagamento.",409);
- if(tipo==="pagamento")await conciliarPagamento(run,f,base,info);
- await run("INSERT INTO alimentacao_comprovantes(fechamento_id,tipo,arquivo,sha256,autor) VALUES(?,?,?,?,?)",[id,tipo,file.buffer,crypto.createHash("sha256").update(file.buffer).digest("hex"),usuario?"usuario:"+usuario:"restaurante:"+restaurante]);
- await run("UPDATE alimentacao_fechamentos SET status=? WHERE id=?",[status,id]);
- await auditar(usuario,"alimentacao_"+tipo,String(id)+(restaurante?" restaurante:"+restaurante:""),ip,run);
- return {id,status};
+  const [f]=await run("SELECT id,restaurante_id,status,total,DATE_FORMAT(fim,'%Y-%m-%d') fim_iso FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
+  if(!f||(restaurante!==null&&String(restaurante)!==String(f.restaurante_id)))fail("Fechamento não encontrado.",404);
+  if(!["aguardando_nf","aguardando_pagamento"].includes(f.status))fail("Etapa financeira inválida.",409);
+  const docs=await run("SELECT tipo FROM alimentacao_comprovantes WHERE fechamento_id=? FOR UPDATE",[id]);
+  const tipos=new Set(docs.map(d=>d.tipo));
+  if(tipos.has(tipo))fail("Documento já anexado.",409);
+  if(tipo==="pagamento"&&(!tipos.has("nf")||!tipos.has("boleto")||f.status!=="aguardando_pagamento"))fail("A nota fiscal e o boleto são obrigatórios antes do pagamento.",409);
+  if(tipo==="pagamento")await conciliarPagamento(run,f,base,info);
+  await run("INSERT INTO alimentacao_comprovantes(fechamento_id,tipo,arquivo,sha256,autor) VALUES(?,?,?,?,?)",[id,tipo,file.buffer,crypto.createHash("sha256").update(file.buffer).digest("hex"),usuario?"usuario:"+usuario:"restaurante:"+restaurante]);
+  tipos.add(tipo);
+  const completo=tipos.has("nf")&&tipos.has("boleto");
+  const status=tipo==="pagamento"?"pago":completo?"aguardando_pagamento":"aguardando_nf";
+  if(completo&&tipo!=="pagamento"){
+   const [titulo]=await run("SELECT r.id,r.modulo,r.dados FROM alimentacao_erp_vinculos v JOIN rp_erp_registro r ON r.id=v.registro_id WHERE v.fechamento_id=? FOR UPDATE",[id]);
+   if(!titulo||!["contas_pagar_pendente","contas_pagar"].includes(titulo.modulo))fail("Título financeiro vinculado indisponível.",409);
+   if(titulo.modulo==="contas_pagar_pendente")await run("UPDATE rp_erp_registro SET modulo='contas_pagar',versao=versao+1 WHERE id=?",[titulo.id]);
+  }
+  await run("UPDATE alimentacao_fechamentos SET status=? WHERE id=?",[status,id]);
+  await auditar(usuario,"alimentacao_"+tipo,String(id)+(restaurante?" restaurante:"+restaurante:""),ip,run);
+  return {id,status,tem_nf:tipos.has("nf"),tem_boleto:tipos.has("boleto")};
  });
 }
 export async function estornar({id,usuario,motivo,notaRegularizada,ip}){
@@ -93,10 +102,10 @@ export async function arquivarFechamento({id,usuario,motivo,ip}){
   return {ok:true,id};
  });
 }
-export async function baixar({id,tipo,restaurante=null,privado=false},res){
- validId(id);if(!["nf","pagamento"].includes(tipo))fail("Documento inválido.");
+export async function baixar({id,tipo,restaurante=null,privado=false,inline=false},res){
+ validId(id);if(!["nf","boleto","pagamento"].includes(tipo))fail("Documento inválido.");
  await init();
  const [d]=await q("SELECT a.arquivo FROM alimentacao_comprovantes a JOIN alimentacao_fechamentos f ON f.id=a.fechamento_id WHERE a.fechamento_id=? AND a.tipo=?"+(restaurante!==null?" AND f.restaurante_id=?":"")+(privado&&restaurante===null?" AND EXISTS":" AND NOT EXISTS")+"(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",restaurante!==null?[id,tipo,restaurante]:[id,tipo]);
  if(!d)fail("Documento não encontrado.",404);
- res.set({"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=\""+tipo+"-"+id+".pdf\"","X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"}).send(d.arquivo);
+ res.set({"Content-Type":"application/pdf","Content-Disposition":(inline?"inline":"attachment")+"; filename=\""+tipo+"-"+id+".pdf\"","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox","Cache-Control":"private, no-store"}).send(d.arquivo);
 }

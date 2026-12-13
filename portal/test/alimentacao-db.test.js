@@ -10,7 +10,7 @@ import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
 import {confirmarPedido,avancarPedido,criarFechamento,responderMimo, excluirPedido} from "../src/alimentacao-service.js";
 import {aprovar,anexar,estornar,arquivarFechamento} from "../src/alimentacao-financeiro.js";
-import {titulosAlimentacao} from "../src/alimentacao-erp.js";
+import {titulosAlimentacao,vencimentoAlimentacao} from "../src/alimentacao-erp.js";
 import {ensureHistory,saveBackup} from "../src/erp-historico-db.js";
 import {sections} from "../src/erp-backup.js";
 test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:process.env.DB_NAME!=="rodrinox_alimentacao_test"||process.env.ALIMENTACAO_TESTE!=="1"},async t=>{
@@ -150,6 +150,10 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal(closeResponse.status,201);const oldClosure=(await closeResponse.json()).id;
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Teste"})).status,409);
   const oldTitle=await aprovar(oldClosure,1,"127.0.0.1",diaFoto);
+  assert.equal(vencimentoAlimentacao("2026-12-12"),"2026-12-15");assert.equal(vencimentoAlimentacao("2026-12-31"),"2027-01-15");
+  assert.equal(oldTitle.vencimento,vencimentoAlimentacao(diaFoto));
+  assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[oldTitle.registroId]))[0].modulo,"contas_pagar_pendente");
+  assert.ok(!(await titulosAlimentacao()).some(t=>String(t.id)===String(oldClosure)));
   await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true});
   const detailUrl=external+"/fechamentos/"+oldClosure+"/detalhes";
   const beforeNf=await (await fetch(external,{headers:authHeaders})).json();
@@ -169,11 +173,16 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   await q("UPDATE rp_erp_registro SET dados=? WHERE id=?",[originalTitle.dados,oldTitle.registroId]);
   await anexar({id:oldClosure,tipo:"nf",file:{buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"},usuario:1});
   const afterNf=await (await fetch(external,{headers:authHeaders})).json();
-  const receivedNf=afterNf.fechamentos.find(x=>String(x.id)===String(oldClosure));assert.equal(receivedNf.status,"aguardando_pagamento");assert.equal(Number(receivedNf.tem_nf),1);
+  const receivedNf=afterNf.fechamentos.find(x=>String(x.id)===String(oldClosure));assert.equal(receivedNf.status,"aguardando_nf");assert.equal(Number(receivedNf.tem_nf),1);assert.equal(Number(receivedNf.tem_boleto),0);
+  assert.ok(!(await titulosAlimentacao()).some(t=>String(t.id)===String(oldClosure)));
+  await anexar({id:oldClosure,tipo:"boleto",file:{buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"},usuario:1});
+  const released=(await titulosAlimentacao()).find(t=>String(t.id)===String(oldClosure));assert.ok(released.tem_nf&&released.tem_boleto);assert.equal(released.saldo,2000);
+  assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[oldTitle.registroId]))[0].modulo,"contas_pagar");
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/estornar",{motivo:"Corrigir lançamento",notaRegularizada:true})).status,200);
   const reversedDetails=await (await fetch(detailUrl,{headers:authHeaders})).json();assert.equal(reversedDetails.quantidade,0);assert.deepEqual(reversedDetails.pedidos,[]);
   assert.equal((await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true})).status,200);
   assert.equal((await fetch(external+"/fechamentos/"+oldClosure+"/nf",{headers})).status,200);
+  assert.equal((await fetch(external+"/fechamentos/"+oldClosure+"/boleto",{headers})).status,200);
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Retirar dos painéis"})).status,200);
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Repetir"})).status,409);
   const dashboard=await (await fetch(url+"/gestao")).json();assert.ok(!dashboard.fechamentos.some(x=>String(x.id)===String(oldClosure)));
@@ -215,6 +224,8 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await assert.rejects(anexar({id:fechamento.id,tipo:"nf",file,restaurante:outro}),e=>e.status===404);
  await anexar({id:fechamento.id,tipo:"nf",file,restaurante:f});
  const pagamento={id:fechamento.id,tipo:"pagamento",file,usuario:1,info:{data:dia,conta:"Teste",valor:"22,50"}};
+ await assert.rejects(anexar(pagamento),e=>e.status===409);
+ await anexar({id:fechamento.id,tipo:"boleto",file,restaurante:f});
  await assert.rejects(anexar({...pagamento,info:{...pagamento.info,valor:"20,00"}}),e=>e.status===400);
  const results=await Promise.allSettled([anexar(pagamento),anexar(pagamento)]);
  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);

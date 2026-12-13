@@ -1,4 +1,4 @@
-import {aprovar,anexar,baixar,receberPdf,estornar,arquivarFechamento} from "./alimentacao-financeiro.js";
+import {aprovar,anexar,baixar,receberPdf,estornar,arquivarFechamento,garantirComprovantes} from "./alimentacao-financeiro.js";
 import express from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -62,6 +62,7 @@ router.get("/recebimentos",wrap(async(req,res)=>{const rows=await pedidosParaRec
 router.post("/recebimentos",wrap(async(req,res)=>res.json(await receberPedidos({restauranteId:id(req.body?.restauranteId),ids:req.body?.ids,entregador:str(req.body?.entregador,180),usuarioId:req.usuario.id,ip:req.ip}))));
 router.use("/gestao",requireModule("gestao-alimentacao","admin"));
 router.get("/gestao",wrap(async(req,res)=>{
+  await garantirComprovantes();
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
     q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
@@ -69,7 +70,7 @@ router.get("/gestao",wrap(async(req,res)=>{
     q("SELECT *,DATE_FORMAT(dia,'%Y-%m-%d') data,DATE_FORMAT(limite,'%H:%i') hora FROM alimentacao_cardapios WHERE dia=? AND publicado=1",[dia]),
     q("SELECT p.*,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
-    q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 200")
+    q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='boleto') tem_boleto FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 200")
   ]);
   res.json({dia,restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos,podeHistoricoPrivado:req.usuario.perfil==="admin"});
 }));

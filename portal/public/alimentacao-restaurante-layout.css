@@ -17,3 +17,5 @@
 
 /* Confirmação de envio é um sinalizador, separado da ação de download. */
 .nf-document-stack{display:grid;gap:7px;min-width:0;align-items:start;justify-items:start;width:max-content;max-width:100%}.nf-sent-status,.nf-waiting-status{display:inline-flex;align-items:center;gap:6px;padding:7px 9px;border-radius:7px;max-width:100%;font-size:.76rem;line-height:1.3;font-weight:750;box-sizing:border-box}.nf-sent-status{color:#106438;background:#e2f6e8;border:1px solid #a9dec0}.nf-waiting-status{color:#954800;background:#fff1dc;border:1px solid #f3d5a3}.nf-document-stack .svg{width:15px;height:15px;flex:0 0 15px}.nf-document-stack .invoice-btn{width:100%;justify-content:center;margin:0}.modal-buttons .nf-document-stack{align-self:start}.closing-table-wrap td:nth-child(6){min-width:180px}
+
+.closing-table-wrap table{min-width:1050px}.closing-table-wrap td:nth-child(7){min-width:160px}
