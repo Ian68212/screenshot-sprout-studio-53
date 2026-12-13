@@ -5,7 +5,7 @@ import {runInNewContext} from "node:vm";
 
 const source=await readFile(new URL("../public/emissao-notas.js",import.meta.url),"utf8");
 const start=source.indexOf("function attachmentLinks(row){");
-const end=source.indexOf("function ",start+1);
+const end=source.indexOf("async function ",start+1);
 assert(start>=0&&end>start,"Render de links fiscais ausente");
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const mockLink=row=>row.source==="prod"?"/download.pdf":row.source==="archive"?"/historico.pdf":"";
