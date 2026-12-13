@@ -3,6 +3,7 @@ import express from "express";
 import multer from "multer";
 import sharp from "sharp";
 import {painelFornecedor} from "./alimentacao-fornecedor.js";
+import { catalogoRestaurante,salvarSemana,disponibilidadeHoje,sincronizarDia } from "./alimentacao-cardapio.js";
 import { requireModule } from "./module-access.js";
 import { exigir } from "./auth.js";
 import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
@@ -61,9 +62,13 @@ router.use("/recebimentos",requireModule("alimentacao.receber"));
 router.get("/recebimentos",wrap(async(req,res)=>{const rows=await pedidosParaReceber();res.json({pedidos:rows.slice(0,500),mais:rows.length>500});}));
 router.post("/recebimentos",wrap(async(req,res)=>res.json(await receberPedidos({restauranteId:id(req.body?.restauranteId),ids:req.body?.ids,entregador:str(req.body?.entregador,180),usuarioId:req.usuario.id,ip:req.ip}))));
 router.use("/gestao",requireModule("gestao-alimentacao","admin"));
+router.get("/gestao/catalogo/:id",wrap(async(req,res)=>res.json(await catalogoRestaurante(req.params.id))));
+router.post("/gestao/catalogo/:id/semana",wrap(async(req,res)=>res.json(await salvarSemana({restauranteId:req.params.id,semana:req.body?.semana,opcoes:req.body?.opcoes,usuarioId:req.usuario.id,ip:req.ip}))));
+router.post("/gestao/catalogo/:id/disponibilidade",wrap(async(req,res)=>res.json(await disponibilidadeHoje({restauranteId:req.params.id,refeicaoId:req.body?.refeicaoId,disponivel:req.body?.disponivel,usuarioId:req.usuario.id,ip:req.ip}))));
 router.get("/gestao",wrap(async(req,res)=>{
   await garantirComprovantes();
   const dia=day(req.query.dia||new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
+  if(dia===hoje())await transaction(run=>sincronizarDia(run,dia));
   const [restaurantes,refeicoes,cardapios,pedidos,mimos,fechamentos]=await Promise.all([
     q("SELECT r.*,v.contato_id,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id ORDER BY r.nome"),
     q("SELECT r.*,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto FROM alimentacao_refeicoes r ORDER BY nome"),
@@ -129,7 +134,7 @@ router.post("/gestao/cardapios",wrap(async(req,res)=>{
       if(c.publicado)throw Object.assign(Error("Essa refeição já está publicada nesta data."),{status:409});
       const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? LIMIT 1",[c.id]);
       if(p)throw Object.assign(Error("Esta opção tem histórico de pedidos; publique uma nova refeição."),{status:409});
-      await run("UPDATE alimentacao_cardapios SET limite=?,publicado=1,preco=? WHERE id=?",[dia+" "+b.hora+":00",m.preco,c.id]);return c.id;
+      await run("UPDATE alimentacao_cardapios SET limite=?,publicado=1,preco=?,semanal=0 WHERE id=?",[dia+" "+b.hora+":00",m.preco,c.id]);return c.id;
     }
     return (await run("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) VALUES(?,?,?,1,?)",[ref,dia,dia+" "+b.hora+":00",m.preco])).insertId;
   });
@@ -249,7 +254,7 @@ router.post("/gestao/cardapios/:id/editar",wrap(async(req,res)=>{
  await transaction(async run=>{
   const [c]=await run("SELECT id FROM alimentacao_cardapios WHERE id=? AND publicado=1 FOR UPDATE",[ref]);if(!c)conflito("Publicação indisponível.");
   const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? LIMIT 1",[ref]);if(p)conflito("Já existem pedidos neste cardápio; não é possível alterar a publicação.");
-  await run("UPDATE alimentacao_cardapios SET dia=?,limite=? WHERE id=?",[dia,dia+" "+hora+":00",ref]);await auditar(req.usuario.id,"alimentacao_editar_cardapio",ref,req.ip,run);
+  await run("UPDATE alimentacao_cardapios SET dia=?,limite=?,semanal=0 WHERE id=?",[dia,dia+" "+hora+":00",ref]);await auditar(req.usuario.id,"alimentacao_editar_cardapio",ref,req.ip,run);
  });res.json({ok:true});
 }));
 router.post("/gestao/cardapios/:id/remover",wrap(async(req,res)=>{
@@ -257,7 +262,7 @@ router.post("/gestao/cardapios/:id/remover",wrap(async(req,res)=>{
  await transaction(async run=>{
   const [c]=await run("SELECT id FROM alimentacao_cardapios WHERE id=? FOR UPDATE",[ref]);if(!c)conflito("Publicação indisponível.");
   const [p]=await run("SELECT id FROM alimentacao_pedidos WHERE cardapio_id=? AND status<>'cancelado' LIMIT 1",[ref]);if(p)conflito("Já existem pedidos nesta opção. Não é possível removê-la.");
-  await run("UPDATE alimentacao_cardapios SET publicado=0 WHERE id=?",[ref]);await auditar(req.usuario.id,"alimentacao_remover_cardapio",ref,req.ip,run);
+  await run("UPDATE alimentacao_cardapios SET publicado=0,semanal=0 WHERE id=?",[ref]);await auditar(req.usuario.id,"alimentacao_remover_cardapio",ref,req.ip,run);
  });res.json({ok:true});
 }));
 router.post("/gestao/mimos/:id/excluir",wrap(async(req,res)=>{
