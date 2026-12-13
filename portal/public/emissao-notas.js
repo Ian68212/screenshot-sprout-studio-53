@@ -447,7 +447,8 @@ function eventSend(id,amb="2",tipo="110111",numero=""){
    '<label><span><input name="cienciaForaPrazo" type="checkbox"> Estou ciente de que, após 24 horas da autorização, o pedido está fora do prazo ordinário e pode gerar consequências fiscais.</span></label>'
   :'';
  modal("Transmitir evento · "+(production?"produção":"homologação"),'<p class="note warning">'+esc(warning)+'</p>'+
-  '<form data-form="eventSend" data-id="'+esc(id)+'" data-amb="'+esc(amb)+'">'+confirms+certFields()+
+  '<form data-form="eventSend" data-id="'+esc(id)+'" data-amb="'+esc(amb)+'">'+confirms+
+  '<p class="note">O certificado A1 já instalado no servidor será utilizado automaticamente. <strong>Não é necessário selecionar arquivo nem digitar a senha novamente.</strong> Os campos abaixo são opcionais e servem apenas para utilizar outro certificado nesta operação.</p>'+certFields()+
   '<div class="formactions"><button class="primary">'+(production?"Confirmar cancelamento na SEFAZ":"Confirmar envio de teste")+'</button></div></form>');
 }
 async function eventConsult(id){

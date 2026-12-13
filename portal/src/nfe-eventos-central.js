@@ -62,7 +62,9 @@ export function respostaEvento(root,expected){
 }
 let ready;
 const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_evento_nfe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) NOT NULL, ambiente CHAR(1) NOT NULL, tipo CHAR(6) NOT NULL, sequencia INT NOT NULL, justificativa TEXT NOT NULL, xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT NULL, retorno MEDIUMTEXT NULL, estado VARCHAR(24) NOT NULL, codigo VARCHAR(4), protocolo VARCHAR(20), mensagem VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY evento(chave,ambiente,tipo,sequencia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").then(async()=>{const [column]=await q("SHOW COLUMNS FROM rp_fiscal_evento_nfe LIKE 'codigo'");if(String(column?.Type).toLowerCase()==="varchar(3)")await q("ALTER TABLE rp_fiscal_evento_nfe MODIFY codigo VARCHAR(4) NULL");}).catch(e=>{ready=null;throw e;});
-const upload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:2,fieldSize:512}}).single("certificado");
+// O cancelamento em produção envia 3 confirmações mesmo sem anexar A1.
+// Permitir os campos de confirmação sem exigir o reenvio do certificado armazenado.
+export const uploadEventoFiscal=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:5,fieldSize:512,parts:6}}).single("certificado");
 async function nota(chave,ambiente,company){
  need(/^\d{44}$/.test(chave)&&chave.slice(6,20)===company,"Chave inválida.");
  const [row]=await q(ambiente==="2"?"SELECT autorizada FROM rp_nfe_teste WHERE chave=? AND protocolo IS NOT NULL":"SELECT autorizada,estado FROM rp_nfe_producao WHERE chave=? AND cnpj=? AND protocolo IS NOT NULL",ambiente==="2"?[chave]:[chave,company]);
@@ -126,8 +128,8 @@ export function mountEventosNfe(router,wrap){
   let pfx,identity;
   try {
     if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
-    const err=await new Promise(resolve=>upload(req,res,resolve));
-    if(err)return res.status(422).json({erro:"Confira o arquivo de certificado."});
+    const err=await new Promise(resolve=>uploadEventoFiscal(req,res,resolve));
+    if(err)return res.status(422).json({erro:"Confira os campos de confirmação ou o arquivo A1 (opcional).",codigo:"EVENTO_MULTIPART_INVALIDO"});
     await prepare();await prepararReservaManual();
     const company=await emitenteProducao(),[event]=await q("SELECT * FROM rp_fiscal_evento_nfe WHERE id=?",[req.params.id]);
     need(event&&event.chave.slice(6,20)===company,"Evento não localizado.");
@@ -178,7 +180,7 @@ export function mountEventosNfe(router,wrap){
   let pfx,identity;
   try{
     if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
-    const err=await new Promise(resolve=>upload(req,res,resolve));
+    const err=await new Promise(resolve=>uploadEventoFiscal(req,res,resolve));
     if(err)return res.status(422).json({erro:"Confira o certificado."});
     await prepare();await prepararReservaManual();
     const company=await emitenteProducao(),[event]=await q("SELECT * FROM rp_fiscal_evento_nfe WHERE id=?",[req.params.id]);
