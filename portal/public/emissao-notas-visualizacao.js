@@ -15,7 +15,7 @@ const docfmt=x=>/^\d{14}$/.test(x)?x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2
 const cep=x=>/^\d{8}$/.test(x)?x.slice(0,5)+"-"+x.slice(5):x;
 const ncm=x=>/^\d{8}$/.test(x)?x.slice(0,4)+"."+x.slice(4,6)+"."+x.slice(6):x;
 const yn=x=>code(x,{"0":"Não","1":"Sim"});
-const input=(label,value,span=3,area=false)=>'<label class="fv-field" style="--span:'+span+'"><span>'+esc(label)+'</span>'+(area?'<textarea readonly rows="3" placeholder="Não informado">'+esc(value)+'</textarea>':'<input readonly value="'+esc(value)+'" placeholder="Não informado">')+'</label>';
+const input=(label,value,span=3,area=false)=>'<label class="fv-field fv-span-'+span+'"><span>'+esc(label)+'</span>'+(area?'<textarea readonly rows="3" placeholder="Não informado">'+esc(value)+'</textarea>':'<input readonly value="'+esc(value)+'" placeholder="Não informado">')+'</label>';
 const grid=fields=>'<div class="fv-grid">'+fields.map(f=>input(...f)).join("")+'</div>';
 const section=(title,html)=>'<section class="fv-section"><h3>'+esc(title)+'</h3>'+html+'</section>';
 const details=(title,html,open=false)=>'<details class="fv-details" '+(open?"open":"")+'><summary>'+esc(title)+'</summary><div>'+html+'</div></details>';
