@@ -133,7 +133,7 @@ router.use(wrap(async(req,res,next)=>{
  if(!f)return res.sendStatus(401);req.restaurante=f;next();
 }));
 router.post("/logout",wrap(async(req,res)=>{if(req.restaurante.sessao_conta){const token=req.get("Authorization").slice(7);await q("DELETE FROM alimentacao_sessoes_restaurante WHERE token_hash=?",[hash(token)]);}res.json({ok:true});}));
-router.use("/catalogo",(req,res,next)=>req.restaurante.pode_cardapio?next():res.sendStatus(403));
+router.use("/catalogo",(req,res,next)=>Number(req.restaurante.pode_cardapio)===1?next():res.sendStatus(403));
 router.get("/catalogo",wrap(async(req,res)=>res.json(await catalogoRestaurante(req.restaurante.id))));
 router.post("/catalogo/semana",wrap(async(req,res)=>res.json(await salvarSemana({restauranteId:req.restaurante.id,semana:req.body?.semana,opcoes:req.body?.opcoes,ip:req.ip}))));
 router.post("/catalogo/disponibilidade",wrap(async(req,res)=>res.json(await disponibilidadeHoje({restauranteId:req.restaurante.id,refeicaoId:req.body?.refeicaoId,disponivel:req.body?.disponivel,ip:req.ip}))));
@@ -149,7 +149,7 @@ export async function painelFornecedor(restaurante){
  const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='boleto') tem_boleto,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
  const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
- return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro),podeCardapio:Boolean(restaurante.pode_cardapio),sessaoConta:Boolean(restaurante.sessao_conta)};
+ return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro),podeCardapio:Number(restaurante.pode_cardapio)===1,sessaoConta:Number(restaurante.sessao_conta)===1};
 }
 router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaurante))));
 
