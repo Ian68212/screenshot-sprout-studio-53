@@ -359,7 +359,9 @@ async function iniciar() {
     }
   }
 }
-if (mod === "estoque-local" && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")) {
+if (mod === "contas-pagar" && params.get("classic") !== "1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")) {
+  location.replace("./contas-pagar.html?v=20261213.1");
+} else if (mod === "estoque-local" && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")) {
   location.replace("./estoque-dashboard.html");
 } else if (mod === "ordem-servico") {
   location.replace("./ordens.html" + location.search + location.hash);
