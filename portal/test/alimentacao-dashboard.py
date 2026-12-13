@@ -62,6 +62,11 @@ try:
         assert page.locator(".kpi").count()==6
         assert page.locator(".panel").count()==9
         expect(page.locator("#weeklyAdmin .rp-week-mini-day")).to_have_count(7)
+        assert page.locator("#weeklyAdmin").evaluate("(e) => getComputedStyle(e).overflowY !== 'auto' && e.scrollHeight <= e.clientHeight + 2")
+        assert page.locator("#weeklyAdmin .rp-week-mini-grid").evaluate("(e) => e.scrollHeight <= e.clientHeight + 2")
+        for cell in page.locator("#weeklyAdmin .rp-week-mini-day").all():
+            assert cell.is_visible()
+
         assert page.locator("#weeklyAdmin .rp-week-mini-day button").count()==0
         page.get_by_role("button",name="Abrir edição do cardápio semanal").click()
         expect(page.locator("dialog.rp-expanded-editor[open] .rp-week-editor-day")).to_have_count(7)

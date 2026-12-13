@@ -51,3 +51,28 @@ dialog.rp-expanded-editor{box-sizing:border-box;width:min(1050px,94vw);max-width
 .rp-week-editor-manual form{margin-top:12px}
 @media(max-width:650px){.rp-week-mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.rp-week-editor-grid{grid-template-columns:1fr}.rp-week-mini-footer{flex-wrap:wrap}}
 @media(max-width:410px){.rp-week-mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-week-mini-day{min-height:60px}}
+
+/* Correção de encaixe do cardápio no dashboard (sem rolagem interna).
+   Restringe-se à miniatura: o editor ampliado continua rolável normalmente. */
+#menu .content{overflow:hidden!important;display:flex;flex-direction:column;gap:0;min-height:0;padding-bottom:7px}
+#menu .content>.field{flex:0 0 auto;margin:0 0 5px!important}
+#menu .content>.field select{min-height:33px;height:33px;padding:5px 8px;font-size:11px;width:100%}
+#menu #weeklyAdmin{flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;display:block;width:100%}
+#menu .rp-week-mini-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-template-rows:repeat(2,minmax(0,1fr));gap:4px!important;margin:2px 0 4px!important;height:114px;max-height:114px;min-height:0;overflow:hidden}
+#menu .rp-week-mini-day{box-sizing:border-box;display:flex;min-width:0;min-height:0!important;height:55px;max-height:55px;overflow:hidden;padding:4px 5px!important;gap:2px!important;border-radius:6px}
+#menu .rp-week-mini-heading{flex:0 0 auto;min-width:0;gap:2px}
+#menu .rp-week-mini-heading strong{font-size:9px;line-height:1.1}
+#menu .rp-week-mini-heading span{font-size:8px;line-height:1;white-space:nowrap;letter-spacing:-.2px}
+#menu .rp-week-mini-meal{font-size:9px;line-height:1.05;min-height:0;max-height:19px;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+#menu .rp-week-mini-day small,#menu .rp-week-mini-empty{font-size:8px;line-height:1.05;min-height:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#menu .rp-week-mini-footer{display:flex;justify-content:space-between;align-items:center;min-width:0;margin:3px 0 0;gap:5px;font-size:9px;white-space:nowrap}
+#menu .rp-week-mini-footer small{font-size:9px;white-space:nowrap}
+#menu .rp-catalog-status{margin:2px 0 0;min-height:0;font-size:9px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:650px){
+ #menu .rp-week-mini-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ #menu .rp-week-mini-footer{flex-wrap:wrap;white-space:normal}
+}
+@media(max-width:380px){
+ #menu .rp-week-mini-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+ #menu .rp-week-mini-heading span{font-size:7px}
+}
