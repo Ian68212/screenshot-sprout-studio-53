@@ -20,6 +20,8 @@ import {montarCadastrosBling} from "./assistencia/cadastros-bling.js";
 import {montarOperacional} from "./assistencia/operacional.js";
 import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
 import {consultarFluxo,operarFluxo,validarConclusaoFluxo} from "./assistencia/fluxo.js";
+import {consolidarAtendimento,fotosConsolidadas} from "./assistencia/relatorio-consolidado.js";
+import {gerarLaudoUnico} from "./assistencia/laudo-unico-pdf.js";
 const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 async function acoesAssistencia(usuario) {
@@ -241,17 +243,55 @@ export function criarAssistencia({chamarDigiSac}){
   });res.sendStatus(204);
  }));
  r.post("/chamados/:id/documentos/:reg/email",acao("integrar"),wrap(rotaEnviarLaudo(urlDocumento)));
+ r.get("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
+  const c=await buscar(req.params.id);
+  const [row]=await q("SELECT token FROM at_acesso_unico WHERE chamado_id=? AND revogado_em IS NULL",[c.id]);
+  if(!row)return res.json({ativo:false,documentos:[]});
+  const docs=await q("SELECT registro_id FROM at_acesso_documentos WHERE token=?",[digest(row.token)]);
+  res.json({ativo:true,url:"/colaborador/suporte#"+row.token,documentos:docs.map(x=>Number(x.registro_id))});
+ }));
  r.post("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
-  const token=randomBytes(32).toString("hex");
-  await transaction(async db=>{const c=await buscar(req.params.id,db,true);await db("DELETE FROM at_acessos_cliente WHERE chamado_id=?",[c.id]);await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),c.id]);const docs=req.body.documentos||[];
-   if(!Array.isArray(docs)||docs.length>100||docs.some(x=>!Number.isSafeInteger(x)))throw erro(400,"Seleção de documentos inválida.");
-   for(const id of new Set(docs)){
-    const [doc]=await db("SELECT id FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('recebimento','final','orcamento','garantia')",[id,c.id]);
-    if(!doc)throw erro(400,"Selecione documentos deste protocolo.");
-    await db("INSERT INTO at_acesso_documentos(token,registro_id) VALUES(?,?)",[digest(token),id]);
+  const url=await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   const docs=req.body?.documentos;
+   if(docs!==undefined&&(!Array.isArray(docs)||docs.length>100||docs.some(x=>!Number.isSafeInteger(x)||x<=0)))throw erro(400,"Seleção de documentos inválida.");
+   let [link]=await db("SELECT token,revogado_em FROM at_acesso_unico WHERE chamado_id=? FOR UPDATE",[c.id]);
+   let token=link&&!link.revogado_em?link.token:null;
+   if(!token){
+    // Reutiliza a credencial do primeiro laudo, se ela já foi entregue ao cliente.
+    const [first]=await db("SELECT l.token FROM at_links_laudo l JOIN at_registros r ON r.id=l.registro_id WHERE r.chamado_id=? ORDER BY r.id LIMIT 1",[c.id]);
+    token=!link&&first?.token||randomBytes(32).toString("hex");
+    if(link)await db("UPDATE at_acesso_unico SET token=?,revogado_em=NULL WHERE chamado_id=?",[token,c.id]);
+    else await db("INSERT INTO at_acesso_unico(chamado_id,token) VALUES(?,?)",[c.id,token]);
    }
-   await auditar(req.usuario.id,"at_acesso_cliente",c.protocolo,req.ip,db);});
-  res.json({url:"/colaborador/suporte#"+token});
+   await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(), INTERVAL 10 YEAR)) ON DUPLICATE KEY UPDATE validade=VALUES(validade)",[digest(token),c.id]);
+   // Mantém válido o primeiro link histórico do laudo, sem gerar uma nova credencial.
+   await db("UPDATE at_links_laudo l JOIN at_registros r ON r.id=l.registro_id SET l.validade=DATE_ADD(NOW(), INTERVAL 10 YEAR) WHERE r.chamado_id=? AND l.token=?",[c.id,token]);
+   if(docs!==undefined){
+    const allowed=[...new Set(docs)];
+    for(const id of allowed){
+     const [doc]=await db("SELECT id FROM at_registros WHERE id=? AND chamado_id=? AND tipo IN ('orcamento','garantia')",[id,c.id]);
+     if(!doc)throw erro(400,"Selecione documentos autorizados deste chamado.");
+    }
+    await db("DELETE FROM at_acesso_documentos WHERE token=?",[digest(token)]);
+    for(const id of allowed)await db("INSERT INTO at_acesso_documentos(token,registro_id) VALUES(?,?)",[digest(token),id]);
+   }
+   await auditar(req.usuario.id,"at_link_unico",c.protocolo,req.ip,db);
+   return "/colaborador/suporte#"+token;
+  });
+  res.json({ativo:true,url});
+ }));
+ r.delete("/chamados/:id/acesso-cliente",acao("integrar"),wrap(async(req,res)=>{
+  await transaction(async db=>{
+   const c=await buscar(req.params.id,db,true);
+   const [row]=await db("SELECT token FROM at_acesso_unico WHERE chamado_id=? AND revogado_em IS NULL FOR UPDATE",[c.id]);
+   if(!row)return;
+   await db("UPDATE at_acesso_unico SET revogado_em=NOW() WHERE chamado_id=?",[c.id]);
+   await db("DELETE FROM at_acessos_cliente WHERE token=?",[digest(row.token)]);
+   await db("UPDATE at_links_laudo l JOIN at_registros r ON r.id=l.registro_id SET l.validade=NOW() WHERE r.chamado_id=? AND l.token=?",[c.id,row.token]);
+   await auditar(req.usuario.id,"at_revogou_link_unico",c.protocolo,req.ip,db);
+  });
+  res.sendStatus(204);
  }));
  r.get("/integracoes",wrap(async(req,res)=>res.json({digisac:!!(process.env.DIGISAC_API_TOKEN&&process.env.DIGISAC_API_BASE_URL),atendimento:await podeAcessarMenu(req.usuario,"atendimento"),vinculos:(await q("SELECT COUNT(*) total,MAX(sincronizado_em) ultima FROM at_conversas"))[0]})));
  montarOperacional(r,{wrap,acao});
@@ -268,6 +308,10 @@ clienteAssistencia.get("/laudos/:reg/:assinatura",wrap(async(req,res)=>{
  const assinatura=Buffer.from(req.params.assinatura,"hex");
  const grant=(await acessosAoDocumento(req.params.reg)).find(a=>timingSafeEqual(assinatura,Buffer.from(assinaturaDocumento(a.token,req.params.reg),"hex")));
  if(!grant)throw erro(404,"Documento indisponível. Solicite um link vigente à assistência.");
+ if(req.query.baixar!=="1"&&req.query.foto==null){
+  const [unico]=await q("SELECT token FROM at_acesso_unico WHERE chamado_id=? AND revogado_em IS NULL",[grant.chamado_id]);
+  if(unico?.token===grant.token)return res.redirect(302,"/colaborador/suporte#"+grant.token);
+ }
  await emitir(grant.chamado_id,req.params.reg,res,req.query.baixar==="1",grant.token,req.query.baixar!=="1",req.query.foto??null);
 }));
 clienteAssistencia.use(wrap(async(req,res,next)=>{
@@ -277,14 +321,38 @@ clienteAssistencia.use(wrap(async(req,res,next)=>{
  await preparar();const [row]=await q("SELECT chamado_id FROM at_acessos_cliente WHERE token=? AND validade>NOW()",[digest(token)]);
  if(!row)throw erro(401,"O link de acesso expirou ou foi substituído.");req.chamadoCliente=row.chamado_id;req.chaveCliente=digest(token);next();
 }));
+async function relatorioCliente(id,tokenHash){
+ const c=await buscar(id),events=await historico(c.id);
+ const autorizados=new Set((await q("SELECT registro_id FROM at_acesso_documentos WHERE token=?",[tokenHash])).map(x=>Number(x.registro_id)));
+ const budget=events.find(e=>e.tipo==="orcamento"&&autorizados.has(Number(e.id)));
+ const os=await q("SELECT id,fase FROM of_os WHERE chamado=? AND excluida_em IS NULL ORDER BY id",[c.id]);
+ const consolidado=consolidarAtendimento(c,events,os,{orcamento:!!budget});
+ return {c,events,consolidado,budget};
+}
 clienteAssistencia.get("/",wrap(async(req,res)=>{
- const c=await buscar(req.chamadoCliente),events=await historico(c.id);
- const autorizados=new Set((await q("SELECT registro_id FROM at_acesso_documentos WHERE token=?",[req.chaveCliente])).map(x=>Number(x.registro_id)));
- res.json({protocolo:c.protocolo,modelo:c.modelo,serie:c.serie,status:c.status,versao:c.versao,documentos:events.filter(e=>autorizados.has(Number(e.id))).map(e=>({id:e.id,tipo:e.tipo,nome:operacoes[e.tipo].nome,numero:e.numero,url:urlDocumento(req.chaveCliente,e.id)})),avaliado:events.some(e=>e.tipo==="satisfacao")});
+ const {c,events,consolidado,budget}=await relatorioCliente(req.chamadoCliente,req.chaveCliente);
+ res.json({protocolo:c.protocolo,modelo:c.modelo,serie:c.serie,status:c.status,versao:c.versao,
+  atualizadoEm:consolidado.atualizadoEm,relatorio:consolidado,
+  laudo:{titulo:"Laudo consolidado",url:"/colaborador/api/suporte-cliente/laudo-unico"},
+  documentos:budget?[{id:budget.id,tipo:"orcamento",numero:budget.numero,nome:"Orçamento autorizado"}]:[],
+  avaliado:events.some(e=>e.tipo==="satisfacao")});
+}));
+clienteAssistencia.get("/laudo-unico",wrap(async(req,res)=>{
+ const {consolidado}=await relatorioCliente(req.chamadoCliente,req.chaveCliente);
+ const bytes=await gerarLaudoUnico(consolidado,id=>arquivo(req.chamadoCliente,id));
+ res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Disposition":(req.query.baixar==="1"?"attachment":"inline")+'; filename="Laudo-'+consolidado.protocolo+'.pdf"'}).type("application/pdf").send(bytes);
+}));
+clienteAssistencia.get("/fotos/:id",wrap(async(req,res)=>{
+ const {consolidado}=await relatorioCliente(req.chamadoCliente,req.chaveCliente);
+ const id=Number(req.params.id);
+ if(!consolidado.fotos.includes(id))throw erro(404,"Fotografia não liberada.");
+ const foto=await arquivo(req.chamadoCliente,id);
+ if(!["image/jpeg","image/png"].includes(foto.mime))throw erro(404,"Imagem indisponível.");
+ res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).type(foto.mime).send(foto.buffer);
 }));
 clienteAssistencia.get("/documentos/:reg",wrap(async(req,res)=>{
  const [doc]=await q("SELECT r.tipo FROM at_registros r JOIN at_acesso_documentos a ON a.registro_id=r.id WHERE r.id=? AND r.chamado_id=? AND a.token=?",[req.params.reg,req.chamadoCliente,req.chaveCliente]);
- if(!["recebimento","final","orcamento","garantia"].includes(doc?.tipo))throw erro(404,"Documento indisponível.");
+ if(!["orcamento","garantia"].includes(doc?.tipo))throw erro(404,"Documento indisponível.");
  await emitir(req.chamadoCliente,req.params.reg,res,req.query.baixar==="1",req.chaveCliente);
 }));
 clienteAssistencia.post("/chamados",wrap(async(req,res)=>{
@@ -295,7 +363,12 @@ clienteAssistencia.post("/chamados",wrap(async(req,res)=>{
  const novo=await abrir(payload,{id:0,nome:"Portal do cliente"},req.ip);
  const copia=await buscar(novo.id);
  if(copia.dados.empresa!==c.empresa||copia.dados.documento!==c.documento||copia.dados.solicitante!==c.solicitante)throw erro(409,"Operação já utilizada. Reinicie o formulário.");
- const token=randomBytes(32).toString("hex");await q("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 7 DAY))",[digest(token),novo.id]);res.status(201).json({protocolo:novo.protocolo,url:"/colaborador/suporte#"+token});
+ const token=randomBytes(32).toString("hex");
+ await transaction(async db=>{
+  await db("INSERT INTO at_acesso_unico(chamado_id,token) VALUES(?,?)",[novo.id,token]);
+  await db("INSERT INTO at_acessos_cliente(token,chamado_id,validade) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 10 YEAR))",[digest(token),novo.id]);
+ });
+ res.status(201).json({protocolo:novo.protocolo,url:"/colaborador/suporte#"+token});
 }));
 clienteAssistencia.post("/respostas",wrap(async(req,res)=>{
  const c=await buscar(req.chamadoCliente),autor={id:null,nome:"Cliente • "+c.dados.solicitante};
