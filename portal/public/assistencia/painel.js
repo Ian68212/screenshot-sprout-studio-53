@@ -411,13 +411,16 @@ function detalhar(){
  }
  function equipamento(parent){
   const box=secao(parent,"⚙ Informações do equipamento");
-  for(const [k,v] of [["Protocolo",c.protocolo],["Cliente",c.empresa],["Equipamento",c.modelo],["Nº de série",c.serie],["Descrição do problema",c.dados.problema],["Prazo",c.dados.prazo],...Object.entries(c.prazos||{})])if(v){const p=el("p");p.append(el("strong",k+" "),document.createTextNode(v));box.append(p);}
+  for(const [k,v] of [["Protocolo",c.protocolo],["Cliente",c.empresa],["Equipamento",c.modelo],["Nº de série",c.serie],["Prazo",c.dados.prazo],...Object.entries(c.prazos||{})])if(v){const p=el("p");p.append(el("strong",k+" "),document.createTextNode(v));box.append(p);}
   box.append(situacao(c));return box;
  }
  if(abaDetalhe==="Fluxo de atendimento"){
   painelFluxo(c,corpo,{api,btn,modal,refresh:()=>abrir(c.id),registrar:tipo=>registro(tipo,c),editar:!!cat.acoes.editar});
  }else if(abaDetalhe==="Resumo"){
   const resumo=el("div",null,"summary"),left=el("div"),right=el("div");corpo.append(resumo);resumo.append(left,right);equipamento(left);
+  const ocorrencia=secao(left,"▣ Ocorrência relatada pelo cliente");
+  const relato=el("p",c.dados?.problema||"Nenhum relato registrado.","at-ocorrencia-relato");
+  ocorrencia.append(relato);
   const ult=c.registros[0],atual=secao(left,"▣ Última atualização");atual.append(el("p",ult?[nomeRegistro(ult),date(ult.criado_em),ult.autor].filter(Boolean).join(" · "):date(c.atualizado_em)));
   const gal=secao(right,"▧ Galeria de fotos ("+fotos.length+")");gal.prepend(btn("Ver todas",()=>selecionarAba("Fotos e anexos"),"document-link"));mostrarFotos(gal,4);
   const docs=secao(right,"▤ Documentos ("+(regs.length+arquivos.length)+")");docs.prepend(btn("Ver todos",()=>selecionarAba("Documentos"),"document-link"));mostrarDocs(docs,3);
