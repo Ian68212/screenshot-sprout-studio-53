@@ -4,6 +4,7 @@ import { parseXml } from "./nfe-homologacao.js";
 import { emitenteProducao } from "./emitente-producao.js";
 import { randomUUID } from "node:crypto";
 import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
+import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-teste.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -56,6 +57,33 @@ export function mountFiscalCentral(router,wrap){
   const map=new Map();
   for(const row of rows){const d=archiveSummary(row.arquivo.toString("utf8"),company);if(d&&!map.has(d.chave))map.set(d.chave,{...d,arquivo:row.id});}
   res.json({notas:[...map.values()],proximo:rows.length===100?Number(rows.at(-1).id):null});
+ }));
+ const sourceFor=async b=>{
+  if(typeof b.xml==="string"&&b.xml.length>0&&Buffer.byteLength(b.xml)<=75000)return b.xml;
+  if(!/^\d{44}$/.test(b.chave||""))throw Error("Informe a chave da nota histórica ou carregue o XML original.");
+  const rows=await q("SELECT arquivo FROM rp_hist_documento WHERE modulo='nfe' AND LOWER(nome) LIKE '%.xml' AND LOCATE(?,nome)>0 ORDER BY id DESC LIMIT 10",[b.chave]);
+  const company=await emitenteProducao();
+  const x=rows.find(x=>archiveSummary(x.arquivo.toString("utf8"),company)?.chave===b.chave);
+  if(!x)throw Error("Nota original não localizada. Carregue o XML autorizado.");
+  return x.arquivo.toString("utf8");
+ };
+ router.post(root+"/venda-teste/modelo",wrap(async(req,res)=>{
+  try{const b=req.body||{},source=await sourceFor(b),company=await emitenteProducao(),ref=referenciaFiscal(source,company),produto=await produtoFiscal(q,ref.sku);res.json({ref,produto:{sku:produto.sku,nome:produto.nome,unidade:produto.unidade,ncm:produto.ficha.ncm||null,cest:produto.ficha.cest||null,preco:produto.ficha.precoVenda||null}});}
+  catch(e){res.status(422).json({erro:e.message||"Modelo fiscal indisponível."});}
+ }));
+ router.post(root+"/venda-teste/gerar",wrap(async(req,res)=>{
+  try{
+   const b=req.body||{},source=await sourceFor(b),company=await emitenteProducao(),ref=referenciaFiscal(source,company);
+   const produto=await produtoFiscal(q,ref.sku);
+   await q("CREATE TABLE IF NOT EXISTS rp_nfe_teste_rascunho (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, xml MEDIUMTEXT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+   const result=await transaction(async db=>{
+    const row=await db("INSERT INTO rp_nfe_teste_rascunho (autor) VALUES (?)",[req.usuario.id]);
+    const d=gerarVendaTeste(source,company,produto,b,Number(row.insertId));
+    await db("UPDATE rp_nfe_teste_rascunho SET xml=? WHERE id=?",[d.xml,row.insertId]);
+    await auditar(req.usuario.id,"fiscal_venda_teste",d.key,req.ip,db);
+    return {id:row.insertId,chave:d.key,valor:d.valor,tributos:d.tributos,sku:d.sku};
+   });res.json(result);
+  }catch(e){res.status(422).json({erro:e.message||"Não foi possível gerar a venda de teste."});}
  }));
  router.get(root+"/danfe/:origem/:id",wrap(async(req,res)=>{
   const origem=req.params.origem,id=req.params.id,company=await emitenteProducao();let xml,cancelada=false;
