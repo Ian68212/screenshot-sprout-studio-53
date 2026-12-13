@@ -6,7 +6,7 @@ const empty=()=>({nomeExibicao:"",telefone:"",email:"",site:"",rodape:"",logo:nu
 let ready;
 const ensure=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_danfe_empresa (id TINYINT UNSIGNED PRIMARY KEY, dados TEXT NOT NULL, logo MEDIUMBLOB NULL, tipo_logo VARCHAR(12) NULL, versao INT UNSIGNED NOT NULL DEFAULT 1, atualizado_por BIGINT UNSIGNED NOT NULL, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
 const clean=(v,n)=>typeof v==="string"&&v.length<=n&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v)?v.trim():null;
-function validate(body){
+export function validarInformacoesEmpresa(body){
  if(!body||typeof body!=="object"||Array.isArray(body))return null;
  const fields=["nomeExibicao","telefone","email","site","rodape"];
  if(Object.keys(body).some(k=>!fields.includes(k)))return null;
@@ -36,13 +36,13 @@ export function montarInformacoesDanfe(router,wrap){
  router.get(url,wrap(async(req,res)=>{res.set("Cache-Control","private, no-store");const profile=await lerInformacoesDanfe(true);res.json(profile);}));
  router.post(url,wrap(async(req,res)=>{
   if(req.usuario?.perfil!=="admin")return res.sendStatus(403);
-  const dados=validate(req.body?.dados),version=req.body?.versao,logoAction=req.body?.logoAction??"manter";
+  const dados=validarInformacoesEmpresa(req.body?.dados),version=req.body?.versao,logoAction=req.body?.logoAction??"manter";
   if(!dados||!Number.isSafeInteger(version)||version<0||!["manter","trocar","excluir"].includes(logoAction))return res.status(422).json({erro:"Confira os campos da empresa e a versão dos dados."});
   let logo;
   try {logo=logoAction==="trocar"?decodeLogo(req.body?.logoBase64):{data:null,mime:null};}
   catch(e){return res.status(422).json({erro:e.message});}
+  await ensure();
   const saved=await transaction(async run=>{
-   await ensure();
    const [row]=await run("SELECT versao FROM rp_fiscal_danfe_empresa WHERE id=1 FOR UPDATE");
    const current=Number(row?.versao??0);if(current!==version)return false;
    if(row){
