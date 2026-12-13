@@ -13,9 +13,9 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
  function photo(m,container){
  const placeholder=el("span","🍽","rp-photo-placeholder");container.replaceChildren(placeholder);
  if(!Number(m?.tem_foto))return;
- const attach=url=>{if(!alive||!container.isConnected)return;const image=el("img");image.src=url;image.alt=m.nome;container.replaceChildren(image);};
+ const attach=url=>{if(!alive||!container.isConnected||!container.contains(placeholder))return;const image=el("img");image.src=url;image.alt=m.nome;container.replaceChildren(image);};
  if(photoUrl){attach(photoUrl(m));return;}
- request("refeicoes/"+m.id+"/foto",undefined,true).then(blob=>{if(!alive||!container.isConnected)return;const u=URL.createObjectURL(blob);urls.push(u);attach(u);}).catch(()=>{});
+ request("refeicoes/"+m.id+"/foto",undefined,true).then(blob=>{if(!alive||!container.isConnected||!container.contains(placeholder))return;const u=URL.createObjectURL(blob);urls.push(u);attach(u);}).catch(()=>{});
  }
  function openDialog(title){
  if(activeDialog?.open)activeDialog.close();
@@ -34,18 +34,19 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
  const p=input(right,"preco","Preço (R$)","number",m?.preco);p.min=".01";p.step=".01";p.required=true;
  const preview=el("div",null,"rp-editor-photo");left.append(preview);photo(m,preview);
  const file=input(left,"foto","Foto do prato (opcional)","file");file.accept="image/jpeg,image/png,image/webp";
- let localUrl=null;file.onchange=()=>{if(localUrl)URL.revokeObjectURL(localUrl);if(!file.files[0]){photo(m,preview);return;}localUrl=URL.createObjectURL(file.files[0]);const image=el("img");image.src=localUrl;image.alt="Prévia da foto";preview.replaceChildren(image);};
+ let localUrl=null;file.onchange=()=>{if(localUrl)URL.revokeObjectURL(localUrl);localUrl=null;if(!file.files[0]){photo(m,preview);return;}if(file.files[0].size>5*1024*1024){file.value="";feedback.textContent="Foto acima de 5 MB.";photo(m,preview);return;}localUrl=URL.createObjectURL(file.files[0]);const image=el("img");image.src=localUrl;image.alt="Prévia da foto";preview.replaceChildren(image);};
  dialog.addEventListener("close",()=>{if(localUrl)URL.revokeObjectURL(localUrl);},{once:true});
  const controls=el("div",null,"rp-editor-footer"),save=el("button","Salvar refeição","primary");save.type="submit";controls.append(btn("Cancelar",()=>{if(!busy)dialog.close();}),save);f.append(controls);
  const feedback=el("p");feedback.setAttribute("role","status");f.append(feedback);
  f.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;save.disabled=true;try{await request(m?"refeicoes/"+m.id+"/editar":"refeicoes",new FormData(f));dialog.close();await refresh();await onChange?.();}catch(err){feedback.textContent=err.message;}finally{busy=false;save.disabled=false;}};
  }
  function editDay(index){
- day=index;const title="Cardápio de "+dias[index]+(restaurantName?" · "+restaurantName:"");
+ const title="Cardápio de "+dias[index]+(restaurantName?" · "+restaurantName:"");
  const {dialog,body}=openDialog(title);
  body.append(el("p","Selecione os pratos e defina o horário limite de cada um. A programação se repete semanalmente.","rp-editor-note"));
  const search=el("input");search.type="search";search.placeholder="Pesquisar prato";search.setAttribute("aria-label","Pesquisar prato");body.append(search);
  const list=el("div",null,"rp-expanded-week-list"),selected=new Map(data.semana.filter(x=>Number(x.semana)===index).map(x=>[String(x.refeicao_id),x.hora]));
+ body.append(list);
  for(const m of data.refeicoes){
  const row=el("div",null,"rp-week-row rp-expanded-week-row"),label=el("label"),check=el("input");check.type="checkbox";check.value=String(m.id);check.checked=selected.has(String(m.id));check.setAttribute("aria-label","Disponibilizar "+m.nome);
  const picture=el("span",null,"rp-mini-meal");label.append(check,picture,el("span",m.nome));row.append(label,el("span",money(m.preco),"rp-week-price"));
@@ -53,9 +54,9 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
  row.append(time);row.dataset.search=m.nome.toLocaleLowerCase("pt-BR");list.append(row);photo(m,picture);
  }
  if(!data.refeicoes.length)list.append(el("p","Cadastre os pratos para montar a semana."));
- body.append(list);search.oninput=()=>{const q=search.value.trim().toLocaleLowerCase("pt-BR");for(const row of list.querySelectorAll("[data-search]"))row.hidden=!row.dataset.search.includes(q);};
+ search.oninput=()=>{const q=search.value.trim().toLocaleLowerCase("pt-BR");for(const row of list.querySelectorAll("[data-search]"))row.hidden=!row.dataset.search.includes(q);};
  const footer=el("div",null,"rp-editor-footer"),feedback=el("p");feedback.setAttribute("role","status");
- const save=btn("Salvar "+dias[index],async()=>{if(busy)return;const opcoes=[...list.querySelectorAll("input[type=checkbox]:checked")].map(c=>({refeicaoId:c.value,hora:c.closest(".rp-week-row").querySelector("input[type=time]").value}));if(opcoes.some(o=>!o.hora)){feedback.textContent="Informe o horário de todos os pratos selecionados.";return;}busy=true;save.disabled=true;try{await request("semana",{semana:index,opcoes});dialog.close();await refresh();status.textContent="Alterações salvas.";await onChange?.();}catch(e){feedback.textContent=e.message;}finally{busy=false;save.disabled=false;}},"primary");
+ const save=btn("Salvar "+dias[index],async()=>{if(busy)return;const opcoes=[...list.querySelectorAll("input[type=checkbox]:checked")].map(c=>({refeicaoId:c.value,hora:c.closest(".rp-week-row").querySelector("input[type=time]").value}));if(opcoes.some(o=>!o.hora)){feedback.textContent="Informe o horário de todos os pratos selecionados.";return;}busy=true;save.disabled=true;try{await request("semana",{semana:index,opcoes});day=index;dialog.close();await refresh();status.textContent="Alterações salvas.";await onChange?.();}catch(e){feedback.textContent=e.message;}finally{busy=false;save.disabled=false;}},"primary");
  footer.append(btn("Cancelar",()=>{if(!busy)dialog.close();}),save);body.append(feedback,footer);
  }
  function render(){
