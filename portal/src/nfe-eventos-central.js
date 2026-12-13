@@ -146,8 +146,9 @@ export function mountEventosNfe(router,wrap){
     }
     const credential=await credencialProducaoPersistida(req.file?.buffer,req.body||{});
     pfx=credential.pfx;identity=abrirA1(pfx,credential.senha);
-    const signed=assinarEvento(event.xml,identity);
-    const claim=await q("UPDATE rp_fiscal_evento_nfe SET assinada=?,estado='enviando' WHERE id=? AND estado='rascunho'",[signed,event.id]);
+    const fresh=eventoXml({chave:event.chave,cnpj:company,ambiente:event.ambiente,tipo:event.tipo,sequencia:Number(event.sequencia),protocolo:v(invoice.prot,"nProt"),justificativa:event.justificativa});
+    const signed=assinarEvento(fresh.xml,identity);
+    const claim=await q("UPDATE rp_fiscal_evento_nfe SET xml=?,assinada=?,estado='enviando' WHERE id=? AND estado='rascunho'",[fresh.xml,signed,event.id]);
     need(claim.affectedRows===1,"Outro usuário já iniciou o envio ou consulta deste evento.");
     let answer;
     try{
