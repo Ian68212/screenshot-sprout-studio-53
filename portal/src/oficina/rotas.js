@@ -49,6 +49,7 @@ import {
   listarOrdens,
   moverLixeira,
   excluirEmLote,
+  importarAssistencia,
 } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
@@ -575,8 +576,12 @@ export function rotasOficina(dir) {
     return transaction((db) => abrir(db, b, req.usuario));
   });
   get("/ordens/:id", modulos, async (req) => {
-    const os = await obter(q, req.params.id),
-      of = req.of;
+    let os = await obter(q, req.params.id);
+    const of = req.of;
+    if(os.chamado && os.fase==="Rascunho" && of.receber && await podeAcessarMenu(req.usuario,"assistencia-tecnica")){
+      await transaction(async db=>{const atual=await obter(db,os.id,true);await importarAssistencia(db,atual,req.usuario);});
+      os=await obter(q,os.id);
+    }
     const oficina = of["ordem-servico"],
       financeiro = of["contas-receber"] || of["contas-pagar"] || of["emissao-notas"];
     const dados = { modelo: os.dados.modelo, cliente: os.dados.cliente, unidade: os.dados.unidade };
