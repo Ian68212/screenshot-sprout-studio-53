@@ -54,6 +54,19 @@ test("hora ausente usa somente timestamp explícito e estável convertido para S
   input.preparacao.dados.emissao = "2026-99-13"; pending(input, "emissao");
 });
 
+test("data de saída exige hora de emissão explícita e compara os horários reais", () => {
+  const missing=fixture();Object.assign(missing.preparacao.dados,{saida:"2026-12-13",horaSaida:"01:34:26",horaEmissao:""});
+  missing.agora="2026-12-13T07:05:00Z";
+  pending(missing,"horaEmissao");
+  const earlier=fixture();Object.assign(earlier.preparacao.dados,{saida:"2026-12-13",horaSaida:"01:34:26",horaEmissao:"04:05:00"});
+  pending(earlier,"horaSaida");
+  const valid=fixture();Object.assign(valid.preparacao.dados,{saida:"2026-12-13",horaSaida:"04:05:00",horaEmissao:"04:05:00"});
+  const xml=gerarXmlPreparacao(valid).xml;
+  assert.equal(val(xml,"dhSaiEnt"),"2026-12-13T04:05:00-03:00");
+  const previousDay=fixture();Object.assign(previousDay.preparacao.dados,{saida:"2026-12-12",horaSaida:"23:59:00",horaEmissao:"00:01:00"});
+  pending(previousDay,"saida");
+});
+
 test("serialização DOM escapa textos sem permitir injeção de elementos fiscais", () => {
   const input = fixture(); input.preparacao.dados.cliente = 'Cliente & <Outro>'; input.preparacao.dados.observacoes = 'Dados <total><vNF>0</vNF></total> & texto';
   editItems(input, list => { list[0].descricao = 'Kit "A" & <peça>'; });
