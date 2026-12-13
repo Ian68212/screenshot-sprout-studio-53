@@ -35,7 +35,10 @@ def mock(route):
     elif path.endswith("/fechamentos/8/detalhes"):
         result={"fechamento":next(c for c in data["fechamentos"] if c["id"]==8),"quantidade":1,"valorPedidos":"20.00","pedidos":[{"id":1,"dia":"2026-12-12","colaborador":"Pessoa Intermediária A","refeicao":"Buchada","preco":"20.00"}],"mais":False}
     elif path.endswith("/fechamentos/8/nf") and req.method=="POST":
-        c=next(c for c in data["fechamentos"] if c["id"]==8);c.update(status="aguardando_pagamento",tem_nf=1)
+        c=next(c for c in data["fechamentos"] if c["id"]==8);c.update(status="aguardando_nf",tem_nf=1)
+        result={"status":"aguardando_nf"}
+    elif path.endswith("/fechamentos/8/boleto") and req.method=="POST":
+        c=next(c for c in data["fechamentos"] if c["id"]==8);c.update(status="aguardando_pagamento",tem_boleto=1)
         result={"status":"aguardando_pagamento"}
     elif path.endswith("/fechamentos/7/pagamento"):
         route.fulfill(status=200,content_type="application/pdf",body="%PDF-1.4\n%%EOF");return
@@ -92,8 +95,8 @@ try:
         c=next(c for c in data["fechamentos"] if c["id"]==8)
         c.update(status="aguardando_nf",tem_nf=0,quantidade=1)
         page.get_by_role("button",name="Atualizar",exact=True).click()
-        expect(page.locator("#closingList")).to_contain_text("Para a Rodrinox efetuar o pagamento, envie a nota fiscal.")
-        expect(page.locator("#closingList .nf-waiting-status")).to_have_text("Nota fiscal ainda não enviada")
+        expect(page.locator("#closingList")).to_contain_text("Para a Rodrinox efetuar o pagamento, envie a nota fiscal e o boleto bancário.")
+        expect(page.locator("#closingList .nf-waiting-status")).to_have_count(2)
         expect(page.locator("#closingList").get_by_role("button",name="Baixar nota fiscal")).to_have_count(0)
         page.get_by_role("button",name="Ver marmitas do fechamento 8").click()
         expect(page.locator(".closing-detail-table")).to_contain_text("Pessoa A")
@@ -103,7 +106,7 @@ try:
         with page.expect_file_chooser() as chooser:
             page.locator("#modal").get_by_role("button",name="Anexar nota fiscal").click()
         chooser.value.set_files({"name":"nota.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\n%%EOF"})
-        expect(page.locator("#closingList")).to_contain_text("Nota fiscal recebida. Aguardando pagamento da Rodrinox.")
+        expect(page.locator("#closingList")).to_contain_text("Aguardando boleto")
         expect(page.locator("#closingList")).not_to_contain_text("Aguardando nota fiscal do restaurante")
         expect(page.locator("#closingList .nf-sent-status")).to_have_text("Nota fiscal já enviada para Rodrinox")
         expect(page.locator("#closingList").get_by_role("button",name="Baixar nota fiscal")).to_be_visible()
@@ -111,7 +114,12 @@ try:
         page.get_by_role("button",name="Ver marmitas do fechamento 8").click()
         expect(page.locator("#modal .nf-sent-status")).to_have_text("Nota fiscal já enviada para Rodrinox")
         expect(page.locator("#modal").get_by_role("button",name="Baixar nota fiscal")).to_be_visible()
-        page.locator("#modal").get_by_role("button",name="Fechar",exact=True).click()
+        with page.expect_file_chooser() as chooser:
+            page.locator("#modal").get_by_role("button",name="Anexar boleto").click()
+        chooser.value.set_files({"name":"boleto.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\n%%EOF"})
+        expect(page.locator("#closingList")).to_contain_text("Nota fiscal e boleto recebidos.")
+        expect(page.locator("#closingList")).to_contain_text("Aguardando pagamento")
+        expect(page.locator("#closingList").get_by_role("button",name="Baixar boleto")).to_be_visible()
         page.locator("#tabPaid").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #7")
         expect(page.locator("#closingList")).to_contain_text("11/12/2026")
