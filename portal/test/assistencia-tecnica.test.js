@@ -126,7 +126,8 @@ test("MariaDB: concorrência, anexos, laudos, revisão imutável, OS, qualidade,
  const comComplemento=await PDFDocument.load(await documento(a.id,extenso,dir));
  assert.ok(comComplemento.getPageCount()>1);
 
- await reg("diagnostico",{defeito:"Perda de vedação",testes:"Inspeção",causa:"Desgaste",parecer:"Reparar",solucao:"Trocar vedação"});
+ await assert.rejects(reg("diagnostico",{defeito:"Perda de vedação",testes:"Inspeção",causa:"Desgaste",parecer:"Reparar",solucao:"Trocar vedação"}),/quatro fotos/);
+ await reg("diagnostico",{defeito:"Perda de vedação",testes:"Inspeção",causa:"Desgaste",parecer:"Reparar",solucao:"Trocar vedação"},fotos);
  const os=await reg("os",{tecnico:"Controle",manutencao:"Corretiva",servicos:"Reparo",autorizacao:"Exige orçamento aprovado"});
  const or=await reg("orcamento",{os:os.numero,servicos:"Troca de vedação",total:"50,00",validade:"2027-01-05",condicoes:"À vista"});
  await assert.rejects(reg("atividade",{os:os.numero,estado:"Iniciar",descricao:"Início"}),/aprovação/);

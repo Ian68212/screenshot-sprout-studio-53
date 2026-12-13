@@ -35,6 +35,10 @@ export async function gerarLaudoUnico(relatorio,carregarFoto){
   for(const [key,val] of s.linhas){paragraph(key+":",bold,8,cinza,0);paragraph(val,normal,9,azul,4);}
   y-=8;
  }
+ if(relatorio.videos?.length){
+  paragraph("VÍDEO DA AVALIAÇÃO TÉCNICA",bold,11,azul,5);
+  paragraph("Existe uma evidência em vídeo disponível no painel privativo do cliente. Acesse seu link do atendimento e selecione Assistir vídeo.",normal,9,cinza,12);
+ }
  if(relatorio.fotos?.length){
   if(y<145)nova();paragraph("EVIDÊNCIAS FOTOGRÁFICAS",bold,11,azul,5);
   for(const id of relatorio.fotos.slice(0,6)){

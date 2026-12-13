@@ -120,14 +120,26 @@ export async function registrar(id,input,autor,ip,previa=false){
     total+=dados.deslocamento+dados.tributos-dados.desconto;if(total<0||total>99999999999)throw erro(400,"Total do orçamento fora do limite.");
     dados.total=(total/100).toFixed(2).replace(".",",");
    }
+   // O chamado pode ser aberto sem fotos. Cada avaliação técnica nova exige quatro
+   // fotografias reais do próprio protocolo, não retiradas da galeria.
    const fotos=input.fotos??[];
+   if(tipo==="diagnostico"&&(!Array.isArray(fotos)||fotos.length!==4))
+     throw erro(422,"A avaliação técnica exige exatamente quatro fotos de evidência.");
    if(!Array.isArray(fotos)||fotos.length>4||new Set(fotos).size!==fotos.length||fotos.some(x=>!Number.isSafeInteger(x)||x<=0))throw erro(400,"Selecione até quatro fotos diferentes.");
    if(fotos.length){
     const rows=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id) AND id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);
     if(rows.length!==fotos.length)throw erro(400,"As fotografias devem pertencer a este chamado.");
    }
+   let video=null;
+   if(tipo==="diagnostico"&&input.video!=null&&input.video!==""){
+    const videoId=Number(input.video);
+    if(!Number.isSafeInteger(videoId)||videoId<=0)throw erro(422,"Vídeo inválido.");
+    const [item]=await db("SELECT id FROM at_anexos WHERE id=? AND chamado_id=? AND mime IN ('video/mp4','video/webm')",[videoId,id]);
+    if(!item)throw erro(422,"O vídeo deve ser armazenado neste chamado.");
+    video=item.id;
+   }
    if(!previa&&operacoes[tipo].sigla)numeroDoc=await numero(db,operacoes[tipo].sigla);
-   dados={...dados,fotos};
+   dados={...dados,fotos,...(tipo==="diagnostico"?{video}:{} )};
    if(fotos.length){const meta=await db("SELECT a.id,COALESCE(f.legenda,a.legenda) legenda,COALESCE(f.categoria,a.categoria) categoria FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND a.id IN ("+fotos.map(()=>"?").join(",")+")",[id,...fotos]);dados.fotoCategorias=Object.fromEntries(meta.map(x=>[x.id,x.categoria]));dados.fotoLegendas=Object.fromEntries(meta.map(x=>[x.id,x.legenda||x.categoria]));}
    if(["recebimento","final","garantia","os","orcamento"].includes(tipo)){
     const garantia=events.find(e=>e.tipo==="garantia")?.dados;

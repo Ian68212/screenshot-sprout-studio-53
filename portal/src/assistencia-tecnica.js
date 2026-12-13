@@ -350,6 +350,19 @@ clienteAssistencia.get("/fotos/:id",wrap(async(req,res)=>{
  if(!["image/jpeg","image/png"].includes(foto.mime))throw erro(404,"Imagem indisponível.");
  res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).type(foto.mime).send(foto.buffer);
 }));
+// O vídeo somente é acessível com o token do chamado e se estiver
+// vinculado à avaliação vigente. Não cria URLs públicas permanentes.
+clienteAssistencia.get("/videos/:id",wrap(async(req,res)=>{
+ const {consolidado}=await relatorioCliente(req.chamadoCliente,req.chaveCliente);
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||!(consolidado.videos||[]).some(v=>v.id===id))
+  throw erro(404,"Vídeo não liberado neste atendimento.");
+ const video=await arquivo(req.chamadoCliente,id);
+ if(!["video/mp4","video/webm"].includes(video.mime))throw erro(404,"Vídeo indisponível.");
+ res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff",
+  "Content-Disposition":"inline","Content-Security-Policy":"default-src 'none'",
+  "Accept-Ranges":"none"}).type(video.mime).send(video.buffer);
+}));
 clienteAssistencia.get("/documentos/:reg",wrap(async(req,res)=>{
  const [doc]=await q("SELECT r.tipo FROM at_registros r JOIN at_acesso_documentos a ON a.registro_id=r.id WHERE r.id=? AND r.chamado_id=? AND a.token=?",[req.params.reg,req.chamadoCliente,req.chaveCliente]);
  if(!["orcamento","garantia"].includes(doc?.tipo))throw erro(404,"Documento indisponível.");

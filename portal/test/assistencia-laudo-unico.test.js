@@ -37,3 +37,20 @@ test("gera o mesmo laudo em PDF com descrição e sem exigir registro final",asy
  const bytes=await gerarLaudoUnico(aberto,async()=>null);
  assert.match(bytes.toString("utf8",0,8),/^%PDF-/);
 });
+
+test("avaliação com fotos e vídeo opcional é exposta apenas no relatório consolidado atual",async()=>{
+ const registro={id:30,tipo:"diagnostico",criado_em:"2026-12-13T11:00:00Z",dados:{
+  defeito:"Vazamento",testes:"Pressurização",fotos:[21,22,23,24],video:71
+ }};
+ const antigo={id:20,tipo:"diagnostico",criado_em:"2026-12-12T11:00:00Z",dados:{
+  defeito:"Teste antigo",fotos:[11,12,13,14],video:72
+ }};
+ const report=consolidarAtendimento(chamado,[registro,antigo]);
+ assert.deepEqual(report.fotos,[21,22,23,24]);
+ assert.deepEqual(report.videos,[{id:71,titulo:"Vídeo da avaliação técnica"}]);
+ assert.doesNotMatch(JSON.stringify(report),/Teste antigo/);
+ const pdf=await gerarLaudoUnico(report,async()=>null);
+ assert.ok((await PDFDocument.load(pdf)).getPageCount()>=1);
+ const noVideo=consolidarAtendimento(chamado,[{...registro,dados:{...registro.dados,video:null}}]);
+ assert.deepEqual(noVideo.videos,[]);
+});
