@@ -183,11 +183,13 @@
     const kind = { Paga: 'paid', Parcial: 'partial', Cancelada: 'canceled', Atrasada: 'overdue' }[status] || 'open';
     const origin = r.origin?.type === 'os' ? 'OS RX-' + (r.origin.os || '') : r.origin?.type === 'alimentacao' ? 'Alimentação' : r.origin?.type === 'industrial' ? 'Produção' : '';
     const method = [r.method, r.bank].filter(Boolean).join(' · ') || '—';
+    const methodName = String(r.method || '').trim(), bankName = String(r.bank || '').trim();
+    const methodMarkup = '<span class="payable-method">'+App.esc(methodName || bankName || '—')+'</span>'+(methodName && bankName && normalizeText(methodName)!==normalizeText(bankName) ? '<small class="payable-bank">'+App.esc(bankName)+'</small>' : '');
     return '<tr data-row-id="' + id + '" class="' + (checked ? 'selected' : '') + '">' +
       '<td class="select-cell"><input type="checkbox" data-select-id="' + id + '" aria-label="Selecionar conta de ' + App.esc(r.supplier) + ', documento ' + App.esc(r.document || r.id) + '" ' + (checked ? 'checked' : '') + '></td>' +
-      '<td class="supplier-cell" title="' + App.esc(r.supplier) + '">' + App.esc(r.supplier || 'Fornecedor não informado') + (origin ? '<small class="origin-label">' + App.esc(origin) + '</small>' : '') + '</td>' +
+      '<td class="supplier-cell" title="' + App.esc(r.supplier) + '">'  + '<span class="payable-supplier">'+App.esc(r.supplier || 'Fornecedor não informado')+'</span>' + (origin ? '<small class="origin-label">' + App.esc(origin) + '</small>' : '') + '</td>' +
       '<td class="history-cell" data-label="Histórico" title="' + App.esc(r.history) + '">' + App.esc(r.history || r.document || '—') + '</td>' +
-      '<td class="method-cell" data-label="Forma de pagamento" title="' + App.esc(method) + '">' + App.esc(method) + '</td>' +
+      '<td class="method-cell" data-label="Forma de pagamento" title="' + App.esc(method) + '">' + methodMarkup + '</td>' +
       '<td class="category-cell" data-label="Categoria" title="' + App.esc(r.category) + '">' + App.esc(r.category || 'Sem categoria') + '</td>' +
       '<td class="date-cell ' + (r.balance > 0 && r.due && r.due < App.today ? 'overdue' : '') + '" data-label="Vencimento">' + App.date(r.due) + '</td>' +
       '<td class="date-cell" data-label="Competência">' + App.date(r.competence) + '</td>' +
@@ -212,6 +214,41 @@
     });
     return html + button('page-next', 'Próxima página', 'chevron-right', App.page === total) + button('page-last', 'Última página', 'chevrons-right', App.page === total);
   }
+
+  // Os KPIs refletem a base carregada, não valores da arte de referência.
+  function financialTotals(rows, now) {
+    const pending = rows.filter(r => r.status !== 'paid' && r.status !== 'canceled');
+    const overdue = pending.filter(r => r.due && r.due < now);
+    return { total: rows.length, open: pending.length, overdue: overdue.length,
+      balance: pending.reduce((sum, r) => sum + r.balance, 0),
+      overdueBalance: overdue.reduce((sum, r) => sum + r.balance, 0) };
+  }
+  function dateWindow(kind, iso) {
+    if (!App.validDate(iso)) return null;
+    const d = new Date(iso+'T12:00:00Z'), date = v => v.toISOString().slice(0,10);
+    if (kind === 'today') return [iso,iso];
+    if (kind === 'week') {
+      const start = new Date(d), end = new Date(d);
+      start.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));end.setTime(start.getTime());end.setUTCDate(start.getUTCDate()+6);
+      return [date(start),date(end)];
+    }
+    if (kind === 'month') return [iso.slice(0,7)+'-01',date(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0,12)))];
+    return null;
+  }
+  function renderDashboard(records) {
+    const ready = !App.stale || Boolean(lastRefresh);
+    const totals = financialTotals(App.state.records,App.today), query = financialTotals(records,App.today);
+    for (const [key,value] of Object.entries({all:totals.total,open:totals.open,overdue:totals.overdue,balance:App.money(totals.balance)})) {
+      if ($('kpi-'+key)) $('kpi-'+key).textContent = ready ? String(value) : '—';
+    }
+    if ($('kpi-open-detail')) $('kpi-open-detail').textContent = ready ? App.money(totals.balance) : 'Saldo em aberto';
+    if ($('kpi-overdue-detail')) $('kpi-overdue-detail').textContent = ready ? App.money(totals.overdueBalance) : 'Saldo vencido';
+    if ($('summary-overdue')) $('summary-overdue').textContent = ready ? App.money(query.overdueBalance) : '—';
+    if ($('ledger-count')) $('ledger-count').textContent = ready ? records.length+' conta(s) encontrada(s)' : '—';
+    document.querySelectorAll('[data-action="quick-status"]').forEach(b => {const active=b.dataset.key===App.filters.status;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
+    document.querySelectorAll('[data-action="quick-period"]').forEach(b => {const w=dateWindow(b.dataset.key,App.today),active=!!w&&w[0]===App.filters.from&&w[1]===App.filters.to;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
+  }
+
   App.render = function () {
     const records = App.getFiltered(), allowed = new Set(records.map(r => r.id));
     App.selected.forEach(id => { if (!allowed.has(id)) App.selected.delete(id); });
@@ -257,31 +294,18 @@
     document.querySelectorAll('[data-action="refresh"]').forEach(b => { b.disabled = App.loading; });
     if ($('storage-status')) $('storage-status').textContent = App.loading ? 'Atualizando contas…' : App.stale ? 'Consulta precisa ser atualizada' : 'Atualizado às ' + lastRefresh + ' · Dados do financeiro';
     filterSummary();
+    renderDashboard(records);
     scheduleLayout();
   };
-  // Pagina de acordo com a altura útil, sem diminuir as letras ou cortar contas.
-  // Em telas estreitas os mesmos campos são apresentados em cartões legíveis.
+  // Paginação estável por densidade; a altura das linhas acompanha o texto completo.
+  // A rolagem natural da página evita cortar linhas e mantém todos os campos disponíveis.
   function scheduleLayout() {
     if (!window.requestAnimationFrame) return;
     window.cancelAnimationFrame(layoutFrame);
     layoutFrame = window.requestAnimationFrame(() => {
-      const table = $('table-shell');
-      if (!table || App.loading) return;
-      const desktop = window.matchMedia('(min-width: 960px) and (min-height: 640px)').matches;
-      const heading = table.querySelector('thead');
-      const ledger = table.closest('.ledger-panel');
-      if (ledger && desktop) {
-        const toolbar = ledger.querySelector('.ledger-toolbar'), footer = ledger.querySelector('.pagination');
-        const style = window.getComputedStyle(ledger), toolbarStyle = window.getComputedStyle(toolbar);
-        const px = value => Number.parseFloat(value) || 0;
-        const minimum = Math.ceil(toolbar.getBoundingClientRect().height + footer.getBoundingClientRect().height +
-          px(toolbarStyle.marginTop) + px(toolbarStyle.marginBottom) + px(style.paddingTop) + px(style.paddingBottom) +
-          px(style.borderTopWidth) + px(style.borderBottomWidth) + (heading?.getBoundingClientRect().height || 0) +
-          (App.compact ? 40 : 48) + 3);
-        ledger.style.setProperty('--ledger-min-height', minimum + 'px');
-      } else ledger?.style.removeProperty('--ledger-min-height');
-      const available = table.clientHeight - (heading?.getBoundingClientRect().height || 0) - 2;
-      const size = desktop ? Math.max(1, Math.min(20, Math.floor(available / (App.compact ? 40 : 48)))) : 4;
+      if (App.loading) return;
+      const desktop = window.matchMedia('(min-width: 960px)').matches;
+      const size = desktop ? (App.compact ? 16 : 12) : 6;
       if (size === App.pageSize) return;
       const first = (App.page - 1) * App.pageSize;
       App.pageSize = size;
@@ -360,6 +384,19 @@
     refresh: async () => { await App.refresh(); App.toast('Contas atualizadas.'); },
     'filters-toggle': () => collapse(!App.filtersCollapsed), 'filters-close': () => collapse(true),
     'filter-reset': () => App.resetFilters(), 'filter-apply': () => applyFilters(true),
+    'quick-status': ({ element }) => {
+      const key=element.dataset.key;
+      if (!['all','open','overdue','paid','upcoming','partial'].includes(key)) return;
+      $('filter-status').value=key;applyFilters(false);
+    },
+    'quick-period': ({ element }) => {
+      const w=dateWindow(element.dataset.key,App.today);if(!w)return;
+      App.filters.from=w[0];App.filters.to=w[1];applyFilters(false);
+    },
+    'kpi-filter': ({ element }) => {
+      const key=element.dataset.key;if(!['all','open','overdue','balance'].includes(key))return;
+      App.filters={...defaults(),status:key==='balance'?'open':key};App.page=1;App.selected.clear();syncInputs();App.render();
+    },
     'view-comfort': () => { App.compact = false; App.render(); }, 'view-compact': () => { App.compact = true; App.render(); },
     'page-first': () => { App.page = 1; App.render(); }, 'page-prev': () => { App.page--; App.render(); },
     'page-next': () => { App.page++; App.render(); }, 'page-last': () => { App.page = Math.ceil(App.getFiltered().length / App.pageSize); App.render(); },

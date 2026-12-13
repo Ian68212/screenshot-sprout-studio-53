@@ -227,3 +227,221 @@
 @media screen and (max-width: 359px) {
   .summary-card > .icon { display: none; }
 }
+
+/* Contas a Pagar — identidade visual compartilhada com Contas a Receber.
+   As regras abaixo são restritas à interface principal, sem alterar os formulários
+   financeiros, diálogos, impressão, permissões ou fluxos de baixa. */
+@media screen {
+ :root{--blue:#0968b8;--blue-hover:#07589c;--navy:#092b46;--ink:#18354b;--muted:#526b80;--line:#d7e4ed;--bg:#edf4f8;--radius:8px;--shadow:0 1px 3px #183b5712}
+ html,body{width:100%;height:auto;min-width:0;overflow:visible}
+ body{background:linear-gradient(135deg,#9ab5c8,#d0e0eb 52%,#b8d0df)}
+ .app-shell{display:flex;flex-direction:column;width:100%;min-height:100dvh;height:auto;padding:9px;gap:8px;font:12px/1.4 "Segoe UI",Roboto,Arial,sans-serif;min-width:0}
+ .app-shell h2{font-size:16px;line-height:1.3;font-weight:650;letter-spacing:-.2px}
+ .app-shell>.topbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:64px;padding:10px 13px;border-radius:8px;background:linear-gradient(110deg,#062139,#113c57 52%,#061e34);border:1px solid #255473;box-shadow:var(--shadow);flex:0 0 auto}
+ .topbar .page-heading{flex:1 1 280px;min-width:0;gap:10px}
+ .payable-head-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:7px;border:1px solid #32658a;background:linear-gradient(145deg,#104d75,#0b3758);color:#d2edff}
+ .payable-head-icon .icon{width:23px;height:23px}
+ .topbar .title-block{min-width:0}
+ .topbar .title-block h1{font-size:clamp(20px,1.75vw,25px);line-height:1.2;font-weight:650;letter-spacing:-.35px;white-space:normal}
+ .topbar .title-block p{font-size:11.5px;line-height:1.4;color:#c4d9e9;white-space:normal;margin-top:2px}
+ .topbar .header-control,.topbar .account-control select,.topbar .include-button{height:33px;min-height:33px;border-radius:6px;font:600 12px/1.3 "Segoe UI",Arial,sans-serif}
+ .topbar .header-control,.topbar .account-control select{background:#143e5d;border:1px solid #477695;color:#fff}
+ .topbar .header-control{padding:0 9px;white-space:normal}
+ .topbar .period-control{max-width:100%}
+ .topbar .account-control{flex:0 1 235px;min-width:165px;max-width:100%}
+ .topbar .account-control select{padding:0 26px 0 9px}
+ .topbar .account-control>.icon{top:8px;right:7px;width:16px;height:16px}
+ .topbar .include-button{background:#16894c;color:#fff;border-color:#16894c;padding:0 12px;box-shadow:none}
+ .topbar .include-button:hover{background:#11783f}
+ .topbar .include-button .icon{width:17px;height:17px;color:#fff}
+ .app-shell .icon{width:16px;height:16px}
+ .payable-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+ .payable-kpi{display:flex;align-items:center;gap:10px;min-width:0;min-height:64px;padding:9px 12px;text-align:left;color:white;border:1px solid #27516b;border-radius:8px;background:linear-gradient(130deg,#092b46,#123f5b);box-shadow:var(--shadow)}
+ .payable-kpi:hover{border-color:#77b9e1;background:linear-gradient(130deg,#0b3557,#174e6e)}
+ .payable-kpi .kpi-symbol{display:grid;place-items:center;flex:0 0 33px;width:33px;height:33px;border-radius:7px;border:1px solid #32658a;color:#d6efff;background:#10476a}
+ .payable-kpi .kpi-symbol .icon{width:21px;height:21px}
+ .payable-kpi.open .kpi-symbol{background:#124e62;color:#9af1e7;border-color:#277187}
+ .payable-kpi.overdue .kpi-symbol{background:#4e344a;color:#ffc1d3;border-color:#795167}
+ .payable-kpi.balance .kpi-symbol{background:#464b3b;color:#ffe0a2;border-color:#77714c}
+ .kpi-text{flex:1;min-width:0;display:grid;gap:3px}
+ .kpi-label{font-size:11px;line-height:1.25;font-weight:600;color:#d3e7f4}
+ .kpi-numbers{display:flex;align-items:center;gap:5px 7px;flex-wrap:wrap;min-width:0}
+ .kpi-numbers strong{font-size:21px;font-weight:700;line-height:1.2;letter-spacing:-.35px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ .kpi-numbers small{font-size:10px;font-weight:600;line-height:1.3;color:#bfe9d5;background:#15513f;border-radius:5px;padding:2px 5px;overflow-wrap:anywhere;max-width:100%}
+ .payable-kpi.open .kpi-numbers small,.payable-kpi.balance .kpi-numbers small{color:#ffe3aa;background:#59421d}
+ .payable-kpi.overdue .kpi-numbers small{color:#ffd4e2;background:#72304c}
+ .payable-kpi.balance .kpi-numbers strong{font-size:clamp(16px,1.55vw,22px)}
+ .app-shell>.workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(185px,15.1vw,225px);align-items:start;align-content:start;gap:8px;padding:0;min-width:0;overflow:visible;flex:1 1 auto}
+ .workspace>.connection-notice{grid-column:1/-1;font-size:11.5px;padding:7px 10px;border-radius:7px}
+ .payable-main,.payable-aside{min-width:0;display:grid;gap:8px;align-content:start}
+ .app-shell .panel{border-radius:8px;border:1px solid #d7e4ed;background:#fff;box-shadow:0 1px 2px #183b570b;min-width:0}
+ .app-shell .filters-panel{background:#eef4f8;padding:10px;min-width:0}
+ .app-shell .filters-panel.collapsed{padding:9px 10px}
+ .app-shell .panel-heading{gap:7px;flex-wrap:wrap;margin-bottom:7px;align-items:center}
+ .app-shell .heading-actions{align-items:center;gap:5px;flex-wrap:wrap}
+ .app-shell .btn,.app-shell .quick-pill{min-height:31px;padding:5px 9px;gap:6px;border-radius:6px;font-size:11.5px;font-weight:600;line-height:1.35;white-space:normal;box-shadow:none}
+ .app-shell .btn-primary{background:#0968b8;border-color:#0968b8}
+ .app-shell .btn-outline{border-color:#c9dbe8;background:#f8fbfd;color:#194567}
+ .app-shell .btn-ghost{color:#0968b8}
+ .app-shell .icon-button{width:28px;height:28px;padding:4px;border-radius:5px}
+ .app-shell .icon-button .icon{width:16px;height:16px}
+ .app-shell .search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;margin:0 0 8px}
+ .app-shell .search-field{height:32px;border-radius:6px;background:#fff;gap:7px;padding:0 9px;min-width:0}
+ .app-shell .search-field input{font-size:12px;min-width:0;line-height:20px;height:28px}
+ .app-shell .filter-summary{font-size:10.5px;max-width:220px;min-height:0;line-height:1.4;padding-left:8px;overflow-wrap:anywhere}
+ .quick-filters{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:9px}
+ .quick-pill{display:inline-flex;align-items:center;border:1px solid #cddce8;background:#fff;color:#32506b}
+ .quick-pill.active{color:#fff;background:#0968b8;border-color:#0968b8}
+ .quick-divider{height:20px;width:1px;background:#cad9e4}
+ .app-shell .filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(72px,.7fr) minmax(90px,.85fr) auto auto;gap:7px;align-items:end}
+ .app-shell .field{font-size:11px;line-height:1.3;gap:4px;font-weight:550;min-width:0}
+ .app-shell .field input,.app-shell .field select{height:32px;padding-left:7px;font-size:11.5px;border:1px solid #cddde8;border-radius:6px;background-color:#fff;max-width:100%;min-width:0}
+ .app-shell .field select{padding-right:22px;background-position:right 4px center;background-size:15px}
+ .app-shell .filter-grid>.btn{min-height:32px;font-size:11px;padding:5px 8px}
+ .app-shell .ledger-panel{display:flex;flex-direction:column;flex:none;min-height:0;padding:9px 9px 0}
+ .app-shell .ledger-toolbar{gap:7px;margin:0 0 8px}
+ .app-shell .ledger-title{gap:6px;flex-wrap:wrap}
+ .app-shell .ledger-title h2{font-size:15px}
+ .ledger-count{font-size:11px;color:#526b80;font-weight:500}
+ .app-shell .selection-badge{padding:5px 8px;gap:7px;border-radius:5px;background:#e4f0fa;font-size:11px;white-space:normal}
+ .app-shell .selection-badge #selection-total{padding-left:7px;white-space:nowrap;font-variant-numeric:tabular-nums}
+ .app-shell .ledger-actions{display:flex;align-items:end;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+ .app-shell .mobile-table-tools{display:flex;align-items:end;gap:5px;margin:0 auto 0 0;min-width:0}
+ .app-shell .mobile-table-tools .field{min-width:135px}
+ .app-shell .mobile-table-tools .btn{min-height:32px}
+ .app-shell .ledger-actions .icon-action-group{margin:0;gap:4px;padding-left:5px;border-color:#dce7ef}
+ .app-shell .view-toggle{gap:3px;padding-left:5px;border-color:#dce7ef}
+ .app-shell .view-toggle .icon-button,.app-shell .icon-button.bordered{width:29px;height:31px}
+ .app-shell .view-toggle .active{background:#0968b8;color:white}
+ .app-shell .table-scroll{max-width:100%;min-width:0;overflow-x:auto;overflow-y:visible;border:1px solid #e0e8ef;border-radius:6px;flex:none;scrollbar-width:thin}
+ .app-shell .accounts-table{width:100%;min-width:1000px;table-layout:fixed;font-size:11.5px}
+ .app-shell .col-check{width:28px}.app-shell .col-supplier{width:18%}.app-shell .col-history{width:16%}.app-shell .col-method{width:13%}.app-shell .col-category{width:auto}
+ .app-shell .col-date{width:83px}.app-shell .col-discount{width:72px}.app-shell .col-amount{width:100px}.app-shell .col-status{width:78px}.app-shell .col-actions{width:76px}
+ .app-shell .accounts-table th,.app-shell .accounts-table td{height:auto;min-height:0;padding:7px 6px;font-size:11.5px;line-height:1.38;white-space:normal;overflow:visible;text-overflow:clip;word-break:normal;overflow-wrap:anywhere;vertical-align:middle}
+ .app-shell .accounts-table thead th{height:auto;position:static;padding:7px 6px;background:#e9f0f6;color:#34536a;font-size:11px;font-weight:650}
+ .app-shell .accounts-table th button{font-size:11px;white-space:normal;overflow-wrap:anywhere;font-weight:650}
+ .app-shell .accounts-table td{border-bottom:1px solid #e5edf2;color:#294358}
+ .app-shell .accounts-table td.select-cell,.app-shell .accounts-table th.select-cell{padding-left:4px;padding-right:4px;text-align:center}
+ .app-shell .accounts-table td.date-cell{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}
+ .app-shell .accounts-table td.money-cell{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px;font-weight:600}
+ .app-shell .accounts-table td.amount-cell{font-weight:650}
+ .app-shell .accounts-table .overdue{color:#b82a48}
+ .app-shell .accounts-table tbody tr:nth-child(even):not(.selected){background:#f8fafc}
+ .app-shell .accounts-table tbody tr:hover{background:#edf5fb!important}
+ .app-shell .accounts-table tbody tr.selected{background:#e4f0fa}
+ .app-shell .supplier-cell{font-weight:650}
+ .payable-supplier,.payable-method{display:block;min-width:0;overflow-wrap:anywhere}
+ .payable-method{font-weight:600}
+ .payable-bank,.app-shell .origin-label,.app-shell .balance-note{display:block;color:#536e82;font-size:10.5px;line-height:1.4;font-weight:400;letter-spacing:0;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;margin-top:2px}
+ .app-shell .accounts-table td.action-cell{padding:3px 2px;white-space:normal;text-align:center}
+ .app-shell .accounts-table .action-cell .icon-button{width:23px;height:26px;padding:2px}
+ .app-shell .accounts-table .action-cell .icon{width:15px;height:15px}
+ .app-shell .accounts-table input[type=checkbox]{width:15px;height:15px}
+ .app-shell .status-badge{min-width:0;max-width:100%;font-size:10.5px;line-height:1.25;font-weight:600;padding:3px 6px;white-space:normal;text-align:center;overflow-wrap:anywhere}
+ .app-shell .compact .accounts-table td{height:auto;padding-top:4px;padding-bottom:4px;font-size:11px;line-height:1.35}
+ .app-shell .compact .accounts-table .status-badge{font-size:10px}
+ .app-shell .pagination{min-height:39px;padding:6px 0;gap:7px;font-size:11px}
+ .app-shell .pagination nav{gap:4px;flex-wrap:wrap}
+ .app-shell .pagination nav button{height:27px;min-width:27px;padding:3px 6px;font-size:11.5px;border-radius:5px}
+ .app-shell .pagination nav .icon{width:15px;height:15px}
+ .app-shell .quick-actions-panel,.app-shell .payable-info,.app-shell .support-panel{padding:10px}
+ .app-shell .payable-aside h2{font-size:14px;font-weight:650}
+ .quick-actions{display:grid;gap:0;margin-top:6px}
+ .app-shell .quick-actions .btn{justify-content:flex-start;text-align:left;white-space:normal;border:0;border-bottom:1px solid #e5edf3;border-radius:0;background:none;color:#24465f;padding:8px 2px;min-height:32px;font-size:11.5px}
+ .app-shell .quick-actions .btn:last-child{border-bottom:0}
+ .app-shell .quick-actions .btn:hover:not(:disabled){background:#edf5fb}
+ .app-shell .quick-actions .btn:disabled{opacity:1;color:#8996a3}
+ .app-shell .quick-actions .btn-primary:not(:disabled){color:#075da0;font-weight:700}
+ .payable-info h2{display:flex;align-items:center;gap:5px}
+ .payable-info h2 .icon{width:14px;height:14px;color:#0968b8}
+ .info-scope{font-size:10.5px;color:#587186;line-height:1.4;margin-top:5px}
+ .info-values{display:grid;gap:8px;margin:8px 0}
+ .app-shell .payable-info .summary-card{display:block;min-height:0;min-width:0;white-space:normal;border:0;border-radius:0;padding:0;background:none;color:#284358}
+ .app-shell .payable-info .summary-card>.icon{display:none}
+ .app-shell .payable-info .summary-card span{font-size:11px;color:#4b667b;line-height:1.35}
+ .app-shell .payable-info .summary-card strong{font-size:17px;line-height:1.35;font-weight:700;color:#15864c;overflow-wrap:anywhere;letter-spacing:-.2px;font-variant-numeric:tabular-nums}
+ .app-shell .payable-info .late-summary strong{color:#bb2847}
+ .app-shell .support-grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .app-shell .support-grid>button{border:0;border-bottom:1px solid #e5edf3;border-radius:0;background:none;min-height:33px;padding:8px 2px;gap:7px;font-size:11.5px;font-weight:600;line-height:1.4;white-space:normal;color:#16794c;transform:none}
+ .app-shell .support-grid>button:last-child{border-bottom:0}
+ .app-shell .support-grid>button .icon{color:#188653;width:16px;height:16px}
+ .app-shell .support-grid>button .end-icon{width:13px;height:13px}
+ .app-shell .support-grid>button span{flex:1;min-width:0;overflow-wrap:anywhere}
+ .app-shell .prototype-footer{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:9px 0 0;font-size:10.5px;line-height:1.4;border-top:1px solid #e4edf3;margin-top:6px;min-width:0}
+ .app-shell .prototype-footer>div{width:100%;display:flex;flex-wrap:wrap;gap:5px 10px}
+ .app-shell .prototype-footer button{font-size:10.5px;white-space:normal;text-align:left}
+ .app-shell .empty-state{padding:30px 12px!important}
+}
+@media screen and (min-width:1270px){
+ .app-shell .accounts-table{min-width:0}
+ .app-shell .col-supplier{width:18%}.app-shell .col-history{width:16%}.app-shell .col-method{width:14%}
+}
+@media screen and (max-width:1269px){
+ .app-shell>.workspace{grid-template-columns:minmax(0,1fr)}
+ .payable-aside{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+ .app-shell .filter-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+}
+@media screen and (max-width:959px){
+ .app-shell .table-scroll{border:0;overflow:visible}
+ .app-shell .accounts-table,.app-shell .accounts-table tbody{display:block;width:100%;min-width:0}
+ .app-shell .accounts-table tbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .app-shell .accounts-table thead th.select-cell{display:flex;align-items:center;height:32px;padding:6px 8px;text-align:left}
+ .app-shell .accounts-table tr[data-row-id]{padding:10px;gap:8px}
+ .app-shell .accounts-table td,.app-shell .compact .accounts-table td{height:auto;padding:0;border:0;white-space:normal;text-align:left!important;font-size:12px}
+ .app-shell .accounts-table td.date-cell,.app-shell .accounts-table td.money-cell{white-space:normal;font-size:12px}
+ .app-shell .accounts-table td.supplier-cell{padding-left:24px;padding-right:76px;font-size:12.5px}
+ .app-shell .accounts-table td.select-cell{padding:0;top:14px;left:10px}
+ .app-shell .accounts-table td.action-cell{padding:0;top:10px;right:6px}
+ .app-shell .accounts-table .status-cell{grid-column:1/-1}
+ .app-shell .accounts-table td[data-label]::before{font-size:10.5px}
+ .app-shell .accounts-table .amount-cell{font-weight:700}
+ .payable-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .app-shell .search-row{grid-template-columns:minmax(0,1fr)}
+ .app-shell .filter-summary{max-width:none;border:0;padding:0}
+ .payable-aside{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .payable-aside>.support-panel{grid-column:1/-1}
+ .app-shell .support-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+}
+@media screen and (max-width:639px){
+ .app-shell{padding:6px;gap:7px}
+ .app-shell>.topbar{padding:9px;gap:7px}
+ .topbar .page-heading{flex-basis:100%}
+ .topbar .title-block h1{font-size:20px}
+ .topbar .title-block p{font-size:11px}
+ .topbar .header-control,.topbar .account-control,.topbar .include-button{flex:1 1 100%;width:100%;min-width:0}
+ .topbar .header-control,.topbar .account-control select,.topbar .include-button{min-height:36px;height:36px}
+ .payable-kpi{min-height:60px;padding:8px;gap:6px}
+ .payable-kpi .kpi-symbol{flex-basis:27px;width:27px;height:27px}
+ .payable-kpi .kpi-symbol .icon{width:17px;height:17px}
+ .kpi-label{font-size:10.5px}
+ .kpi-numbers strong{font-size:19px}
+ .payable-kpi.balance .kpi-numbers strong{font-size:clamp(13px,3.6vw,17px)}
+ .kpi-numbers small{font-size:9px}
+ .app-shell .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .app-shell .heading-actions{gap:4px}
+ .app-shell .heading-actions .btn{font-size:11px;padding:5px 7px}
+ .app-shell .ledger-actions{justify-content:flex-start}
+ .app-shell .mobile-table-tools{width:100%;flex-wrap:wrap}
+ .app-shell .mobile-table-tools .field{min-width:0;flex:1}
+ .app-shell .ledger-title .selection-badge{width:100%}
+ .app-shell .accounts-table tbody{grid-template-columns:minmax(0,1fr)}
+ .app-shell .pagination{align-items:stretch}
+ .app-shell .pagination nav{justify-content:flex-end}
+ .payable-aside{grid-template-columns:minmax(0,1fr)}
+ .payable-aside>.support-panel{grid-column:auto}
+ .app-shell .support-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Distribuição proporcional do espaço restante após as colunas numéricas. */
+@media screen and (min-width:960px){
+ .app-shell .accounts-table{min-width:1000px}
+ .app-shell .col-supplier{width:calc((100% - 520px)*.29)}
+ .app-shell .col-history{width:calc((100% - 520px)*.26)}
+ .app-shell .col-method{width:calc((100% - 520px)*.22)}
+ .app-shell .col-category{width:calc((100% - 520px)*.23)}
+}
+@media screen {
+ .app-shell .payable-head-icon .icon{width:23px;height:23px}
+ .app-shell .accounts-table .money-cell{overflow-wrap:normal}
+ .app-shell .accounts-table .amount-cell .balance-note{white-space:normal}
+}

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#064aaf">
+  <meta name="theme-color" content="#092b46">
   <meta name="description" content="Gestão de contas a pagar: lançamentos, vencimentos, documentos e pagamentos do financeiro.">
-  <title>Contas a pagar</title>
-  <link rel="stylesheet" href="contas-pagar.css?v=20261213.2">
-  <script src="contas-pagar.js?v=20261213.2" defer></script>
+  <title>Contas a Pagar | Rodrinox Pro</title>
+  <link rel="stylesheet" href="contas-pagar.css?v=20261213.3">
+  <script src="contas-pagar.js?v=20261213.3" defer></script>
   <script src="contas-pagar-dialogs.js?v=20261213.2" defer></script>
 </head>
 <body>
@@ -15,20 +15,29 @@
 <div class="app-shell">
   <header class="topbar">
     <div class="page-heading">
-      <div class="title-block"><h1>Contas a pagar</h1></div>
+      <span class="payable-head-icon"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg></span><div class="title-block"><h1>Contas a Pagar</h1><p>Controle de pagamentos, compromissos e obrigações financeiras</p></div>
     </div>
-    <div class="summary-card count-summary" aria-live="polite"><svg class="icon"><use href="#i-layers"></use></svg><div><span>Quantidade de contas a pagar</span><strong id="summary-count">—</strong></div></div>
-    <div class="summary-card total-summary" aria-live="polite"><svg class="icon"><use href="#i-coins"></use></svg><div><span id="summary-caption">Saldo a pagar</span><strong id="summary-total">—</strong></div></div>
     <button class="header-control period-control" type="button" data-action="date-range" title="Selecionar período de vencimento"><svg class="icon"><use href="#i-calendar"></use></svg><span id="date-range-label">Todos os períodos</span></button>
     <label class="account-control"><span class="sr-only">Conta financeira</span><select id="account-filter"><option value="all">Todas as contas financeiras</option></select><svg class="icon"><use href="#i-chevron-down"></use></svg></label>
     <button class="include-button" id="include" type="button" data-action="include"><svg class="icon"><use href="#i-plus"></use></svg>Incluir conta</button>
   </header>
+  <section class="payable-kpis" aria-label="Indicadores gerais do financeiro">
+    <button class="payable-kpi " type="button" data-action="kpi-filter" data-key="all"><span class="kpi-symbol"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></span><span class="kpi-text"><span class="kpi-label">Total de contas</span><span class="kpi-numbers"><strong id="kpi-all">—</strong><small id="kpi-all-detail">Todas as situações</small></span></span></button>
+<button class="payable-kpi open" type="button" data-action="kpi-filter" data-key="open"><span class="kpi-symbol"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg></span><span class="kpi-text"><span class="kpi-label">Em aberto</span><span class="kpi-numbers"><strong id="kpi-open">—</strong><small id="kpi-open-detail">Saldo em aberto</small></span></span></button>
+<button class="payable-kpi overdue" type="button" data-action="kpi-filter" data-key="overdue"><span class="kpi-symbol"><svg class="icon" aria-hidden="true"><use href="#i-alert-circle"></use></svg></span><span class="kpi-text"><span class="kpi-label">Vencidas</span><span class="kpi-numbers"><strong id="kpi-overdue">—</strong><small id="kpi-overdue-detail">Saldo vencido</small></span></span></button>
+<button class="payable-kpi balance" type="button" data-action="kpi-filter" data-key="balance"><span class="kpi-symbol"><svg class="icon" aria-hidden="true"><use href="#i-coins"></use></svg></span><span class="kpi-text"><span class="kpi-label">Saldo a pagar</span><span class="kpi-numbers"><strong id="kpi-balance">—</strong><small id="kpi-balance-detail">Total em aberto</small></span></span></button>
+  </section>
   <main class="workspace">
     <div class="connection-notice" id="connection-notice" role="status" aria-live="polite" hidden></div>
-    <section class="panel filters-panel" id="filter-card" aria-labelledby="filter-title">
-      <div class="panel-heading"><h2 id="filter-title"><svg class="icon"><use href="#i-filter"></use></svg>Filtros</h2><div class="heading-actions"><button id="filter-toggle" class="icon-button" type="button" data-action="filters-toggle" aria-expanded="true" aria-controls="filter-content" title="Recolher ou expandir filtros"><svg class="icon"><use href="#i-chevron-up"></use></svg></button><button class="icon-button" type="button" data-action="filters-close" title="Recolher filtros"><svg class="icon"><use href="#i-x"></use></svg></button></div></div>
+    <div class="payable-main"><section class="panel filters-panel" id="filter-card" aria-labelledby="filter-title">
+      <div class="panel-heading"><h2 id="filter-title">Consultar contas a pagar</h2><div class="heading-actions"><a class="btn btn-outline os-link" href="/colaborador/oficina/index.html?modulo=contas-pagar&amp;classic=1"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>Financeiro por OS</a><button type="button" class="btn btn-outline" data-action="refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>Atualizar</span></button><button id="filter-toggle" class="icon-button" type="button" data-action="filters-toggle" aria-expanded="true" aria-controls="filter-content" title="Recolher ou expandir filtros"><svg class="icon"><use href="#i-chevron-up"></use></svg></button><button class="icon-button" type="button" data-action="filters-close" title="Recolher filtros"><svg class="icon"><use href="#i-x"></use></svg></button></div></div>
       <div id="filter-content">
         <div class="search-row"><label class="search-field"><svg class="icon"><use href="#i-search"></use></svg><input id="search" type="search" autocomplete="off" placeholder="Pesquise por nome, e-mail, CPF/CNPJ ou histórico" aria-label="Pesquisar contas"></label><span class="filter-summary" id="filter-summary">Nenhum filtro aplicado</span></div>
+        <div class="quick-filters" aria-label="Filtros rápidos">
+          <button type="button" data-action="quick-status" data-key="all" aria-pressed="false" class="quick-pill">Todos</button><button type="button" data-action="quick-status" data-key="open" aria-pressed="false" class="quick-pill">Em aberto</button><button type="button" data-action="quick-status" data-key="overdue" aria-pressed="false" class="quick-pill">Vencidas</button><button type="button" data-action="quick-status" data-key="paid" aria-pressed="false" class="quick-pill">Pagas</button><button type="button" data-action="quick-status" data-key="upcoming" aria-pressed="false" class="quick-pill">A vencer</button><button type="button" data-action="quick-status" data-key="partial" aria-pressed="false" class="quick-pill">Parciais</button>
+          <span class="quick-divider" aria-hidden="true"></span>
+          <button type="button" data-action="quick-period" data-key="today" aria-pressed="false" class="quick-pill">Hoje</button><button type="button" data-action="quick-period" data-key="week" aria-pressed="false" class="quick-pill">Esta semana</button><button type="button" data-action="quick-period" data-key="month" aria-pressed="false" class="quick-pill">Este mês</button>
+        </div>
         <form class="filter-grid" id="filter-form">
           <label class="field">Opção<select id="filter-status"><option value="open">Em aberto</option><option value="overdue">Atrasadas</option><option value="upcoming">A vencer</option><option value="partial">Parcialmente pagas</option><option value="paid">Pagas</option><option value="canceled">Canceladas</option><option value="all">Todas as situações</option></select></label>
           <label class="field">Categoria<select id="filter-category"><option value="all">Todas as categorias</option></select></label>
@@ -43,19 +52,14 @@
     </section>
     <section class="panel ledger-panel" aria-labelledby="ledger-title">
       <div class="ledger-toolbar">
-        <div class="ledger-title"><h2 id="ledger-title">Lançamentos</h2><button class="icon-button" type="button" data-action="refresh" aria-label="Atualizar contas" title="Atualizar contas"><svg class="icon"><use href="#i-refresh"></use></svg></button><div class="selection-badge" id="selection-badge" aria-live="polite"><span id="selection-count">Nenhuma conta selecionada</span><span id="selection-total">R$ 0,00</span></div></div>
-        <div class="ledger-actions">
-          <button class="btn btn-primary" type="button" data-action="batch-pay"><svg class="icon"><use href="#i-check"></use></svg>Baixar selecionados</button>
-          <button class="btn btn-outline" type="button" data-action="batch-category"><svg class="icon"><use href="#i-tag"></use></svg>Alterar categorias</button>
-          <button class="btn btn-outline" type="button" data-action="print-grouped"><svg class="icon"><use href="#i-printer"></use></svg>Imprimir agrupado por fornecedor</button>
-          <button class="btn btn-outline" type="button" data-action="receipts"><svg class="icon"><use href="#i-file"></use></svg>Gerar recibos</button>
+        <div class="ledger-title"><h2 id="ledger-title">Lançamentos</h2><span class="ledger-count" id="ledger-count" aria-live="polite">—</span><button class="icon-button" type="button" data-action="refresh" aria-label="Atualizar contas" title="Atualizar contas"><svg class="icon"><use href="#i-refresh"></use></svg></button><div class="selection-badge" id="selection-badge" aria-live="polite"><span id="selection-count">Nenhuma conta selecionada</span><span id="selection-total">R$ 0,00</span></div></div>
+        <div class="ledger-actions"><div class="mobile-table-tools">
+        <label class="field">Ordenar por<select id="sort-mobile"><option value="">Ordem padrão</option><option value="supplier">Fornecedor</option><option value="history">Histórico</option><option value="method">Forma de pagamento</option><option value="category">Categoria</option><option value="due">Vencimento</option><option value="competence">Competência</option><option value="discount">Descontos</option><option value="amount">Valor</option><option value="status">Situação</option></select></label>
+        <button type="button" class="btn btn-outline" id="sort-direction-mobile" data-action="sort-direction">Crescente</button>
+      </div><button type="button" class="btn btn-outline" data-action="export"><svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg><span>Exportar</span></button>
           <div class="icon-action-group"><button class="icon-button bordered" type="button" data-action="print-list" title="Imprimir lançamentos" aria-label="Imprimir lançamentos"><svg class="icon"><use href="#i-printer"></use></svg></button><button class="icon-button bordered" type="button" data-action="batch-delete" title="Excluir contas selecionadas" aria-label="Excluir contas selecionadas"><svg class="icon"><use href="#i-trash"></use></svg></button></div>
           <div class="view-toggle" role="group" aria-label="Densidade da tabela"><button id="view-comfort" class="icon-button active" type="button" data-action="view-comfort" title="Visualização confortável" aria-label="Visualização confortável" aria-pressed="true"><svg class="icon"><use href="#i-list"></use></svg></button><button id="view-compact" class="icon-button" type="button" data-action="view-compact" title="Visualização compacta" aria-label="Visualização compacta" aria-pressed="false"><svg class="icon"><use href="#i-compact"></use></svg></button></div>
         </div>
-      </div>
-      <div class="mobile-table-tools">
-        <label class="field">Ordenar por<select id="sort-mobile"><option value="">Ordem padrão</option><option value="supplier">Fornecedor</option><option value="history">Histórico</option><option value="method">Forma de pagamento</option><option value="category">Categoria</option><option value="due">Vencimento</option><option value="competence">Competência</option><option value="discount">Descontos</option><option value="amount">Valor</option><option value="status">Situação</option></select></label>
-        <button type="button" class="btn btn-outline" id="sort-direction-mobile" data-action="sort-direction">Crescente</button>
       </div>
       <div class="table-scroll" id="table-shell" tabindex="0" aria-label="Contas a pagar. Use a paginação para consultar os próximos lançamentos.">
         <table class="accounts-table">
@@ -77,7 +81,21 @@
         </table>
       </div>
       <div class="pagination"><span id="pagination-info" aria-live="polite">Consultando lançamentos…</span><nav aria-label="Paginação das contas" id="page-buttons"></nav></div>
-    </section>
+    </section></div>
+    <aside class="payable-aside">
+      <section class="panel quick-actions-panel" aria-label="Ações rápidas"><h2>Ações rápidas</h2><div class="quick-actions">
+<button class="btn btn-primary" type="button" data-action="batch-pay"><svg class="icon"><use href="#i-check"></use></svg>Baixar selecionados</button>
+          <button class="btn btn-outline" type="button" data-action="batch-category"><svg class="icon"><use href="#i-tag"></use></svg>Alterar categorias</button>
+          <button class="btn btn-outline" type="button" data-action="print-grouped"><svg class="icon"><use href="#i-printer"></use></svg>Imprimir agrupado por fornecedor</button>
+          <button class="btn btn-outline" type="button" data-action="receipts"><svg class="icon"><use href="#i-file"></use></svg>Gerar recibos</button>
+<button type="button" class="btn btn-outline" data-action="print-list"><svg class="icon" aria-hidden="true"><use href="#i-printer"></use></svg><span>Imprimir lançamentos</span></button>
+<button type="button" class="btn btn-outline" disabled title="Envio de cobranças e relatórios por e-mail não integrado a este módulo."><svg class="icon" aria-hidden="true"><use href="#i-mail"></use></svg><span>Enviar por e-mail</span></button>
+      </div></section>
+      <section class="panel payable-info"><h2>Informações <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg></h2>
+        <p class="info-scope">Consulta atual</p>
+        <div class="info-values"><div class="summary-card count-summary" aria-live="polite"><svg class="icon"><use href="#i-layers"></use></svg><div><span>Quantidade de contas a pagar</span><strong id="summary-count">—</strong></div></div><div class="summary-card total-summary" aria-live="polite"><svg class="icon"><use href="#i-coins"></use></svg><div><span id="summary-caption">Saldo a pagar</span><strong id="summary-total">—</strong></div></div><div class="summary-card late-summary"><div><span>Saldo vencido na consulta</span><strong id="summary-overdue">—</strong></div></div></div>
+        <p class="info-scope">Os indicadores superiores consideram toda a base carregada.</p>
+      </section>
     <section class="panel support-panel" aria-labelledby="support-title">
       <h2 id="support-title">Ferramentas de apoio</h2>
       <div class="support-grid">
@@ -87,7 +105,7 @@
         <button type="button" data-action="import"><svg class="icon"><use href="#i-upload"></use></svg><span>Importação de registros financeiros</span><svg class="icon end-icon"><use href="#i-chevron-right"></use></svg></button>
       </div>
       <div class="prototype-footer"><span id="demo-info"><span class="sync-dot" aria-hidden="true"></span><span id="storage-status" role="status">Conectando ao financeiro…</span></span><div><button type="button" data-action="export" title="Exportar os registros desta consulta"><svg class="icon"><use href="#i-download"></use></svg>Exportar registros</button><button type="button" data-action="help"><svg class="icon"><use href="#i-info"></use></svg>Como usar</button></div></div>
-    </section>
+    </section></aside>
   </main>
 </div>
 <div id="modal-root"></div>
