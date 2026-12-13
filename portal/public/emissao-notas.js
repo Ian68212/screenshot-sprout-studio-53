@@ -12,7 +12,7 @@ async function api(path,body){
  let opts={credentials:"same-origin",cache:"no-store"};
  if(body!==undefined){opts.method="POST";opts.headers={"X-Portal":"1"};if(body instanceof FormData)opts.body=body;else {opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}}
  const response=await fetch(root+path,opts);const d=await response.json().catch(()=>({}));
- if(!response.ok){const e=Error(d.erro||(response.status===403?"Acesso fiscal administrativo necessário.":"Falha na consulta ("+response.status+")."));e.status=response.status;throw e;}
+ if(!response.ok){const e=Error(d.erro||(response.status===403?"Acesso fiscal administrativo necessário.":"Falha na consulta ("+response.status+")."));e.status=response.status;e.codigo=d.codigo;e.pendencias=Array.isArray(d.pendencias)?d.pendencias:[];e.details=d;throw e;}
  return d;
 }
 function operation(v){const x=normalize(v);if(/devolu/.test(x))return "Devolução";if(/retorno/.test(x))return "Retorno";if(/remessa/.test(x))return "Remessa";if(/complement/.test(x))return "Complementar";if(/venda/.test(x))return "Venda";return "";}
@@ -39,15 +39,13 @@ function osRow(x){return {id:"os:"+x.id,source:"os",type:x.tipo==="NF-e"?"Venda"
 function filtered(){const q=normalize($("search").value),st=$("status").value,a=$("from").value,b=$("to").value;return rows().filter(x=>(!kind||x.type===kind)&&(!q||normalize([x.numero,x.serie,x.name,x.doc,x.key,x.nature].join(" ")).includes(q))&&(!st||x.state===st||(st==="autorizada"&&x.state==="arquivo"))&&(!a||day(x.date)>=a)&&(!b||day(x.date)&&day(x.date)<=b));}
 function selRows(){return rows().filter(x=>selected.has(x.id));}
 
-// A seleção de um pré-cadastro reservado abre a preparação de XML, nunca a
-// transmissão. O envio real só é permitido a rascunhos fiscais já vinculados.
+// O painel de envio confere a ficha e gera o XML no servidor após confirmação.
+// Notas pendentes, autorizadas ou importadas não entram em novo envio.
 function productionSelection(items){
  if(!items.length)return {mode:"none",hint:"Selecione uma NF-e para preparar ou enviar."};
  const ready=x=>x.source==="prod"&&["rascunho","rejeitada"].includes(x.state)&&/^\d{44}$/.test(x.key||"")&&/^[a-f0-9]{64}$/.test(x.raw?.hash||"");
  const pre=x=>x.source==="pre"&&x.raw?.ambiente==="producao"&&Number(x.raw?.reservado)>0&&Number(x.raw?.dados?.serie)===1&&x.raw?.tipo!=="Serviço"&&x.raw?.tipo!=="Entrada"&&x.raw?.dados?.tipoSaida!=="DANFE";
- if(items.every(ready))return {mode:"send",hint:"XML fiscal vinculado. Confira a operação e confirme o envio real à SEFAZ."};
- if(items.length===1&&pre(items[0]))return {mode:"prepare",hint:"Número reservado. Vincule o XML fiscal antes de autorizar a NF-e."};
- if(items.some(pre))return {mode:"blocked",hint:"Prepare cada pré-cadastro separadamente antes de enviar. Selecione apenas um pré-cadastro."};
+ if(items.every(x=>ready(x)||pre(x)))return {mode:"send",hint:"Confira os dados e envie à SEFAZ. A nota será preparada e assinada pelo portal."};
  return {mode:"blocked",hint:"Selecione somente rascunhos fiscais de produção aptos ao envio. Notas autorizadas, pendentes e importadas não são retransmitidas por esta ação."};
 }
 
@@ -69,8 +67,8 @@ function render(){
  for(const id of ["selectedTotal","fiscalListTotal","fiscalListTotalLabel","selectedTotalLabel"])$(id).hidden=!showTotals;
  const known=list.filter(x=>x.amount!=null&&x.amount!==""&&Number.isFinite(Number(x.amount)));$("fiscalListTotal").textContent=known.length?money(known.reduce((a,x)=>a+Number(x.amount),0)):"—";$("fiscalListTotal").title=String(list.length-known.length)+" registro(s) sem valor informado";
  const production=tab==="nfe"&&env==="producao",flow=productionSelection(s);
- $("send").textContent=tab==="nfse"?"Emitir / consultar serviço":production&&flow.mode==="prepare"?"Preparar NF-e selecionada":"↗ Enviar NF-e selecionadas";
- $("send").disabled=tab==="nfe"?(production?locked||!["prepare","send"].includes(flow.mode):!s.some(x=>x.source==="draft")):false;
+ $("send").textContent=tab==="nfse"?"Emitir / consultar serviço":"↗ Enviar NF-e selecionadas";
+ $("send").disabled=tab==="nfe"?(production?locked||flow.mode!=="send":!s.some(x=>x.source==="draft")):false;
  $("sendHint").hidden=!production;$("sendHint").textContent=production?flow.hint:"";
  $("prodStatus").hidden=!production;$("prodStatus").disabled=locked;
  $("consult").disabled=tab==="nfse"?false:!(env==="producao"&&s.some(x=>x.source==="prod"));
@@ -191,7 +189,7 @@ async function openFiscalConfig(which){
 function manual(row){
  const raw=row?.raw,d=raw?.dados||{},tp=raw?.tipo||(tab==="nfse"?"Serviço":kind||"Venda"),amb=raw?.ambiente||env,isNew=!raw?.id,serviceNote=tp==="Serviço";
  const defaultsForNew=!raw&&!serviceNote?fiscalSettings?.dados:null;
- const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date()),today=now.slice(0,10),clock=now.slice(11,19);
+ const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date()),today=now.slice(0,10),clock=now.slice(11,16);
  const f=(name,label,span=3,def="",opts=null,type="text",required=false,readonly=false)=>{
  const value=d[name]??def;
  return '<label class="fv-field fv-span-'+span+'"><span>'+esc(label)+(required?' <b class="nf-required">*</b>':'')+'</span>'+(opts?'<select name="'+name+'" '+(readonly?"disabled":"")+'>'+opts.map(x=>{const [v,t]=Array.isArray(x)?x:[x,x];return '<option value="'+esc(v)+'" '+(String(v)===String(value)?"selected":"")+'>'+esc(t)+'</option>';}).join("")+'</select>':type==="area"?'<textarea name="'+name+'" rows="3">'+esc(value)+'</textarea>':'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required ":"")+(readonly?"readonly ":"")+' autocomplete="off">')+'</label>';
@@ -199,9 +197,9 @@ function manual(row){
  const grid=(...x)=>'<div class="fv-grid">'+x.join("")+'</div>',sec=(title,...x)=>'<section class="fv-section"><h3>'+title+'</h3>'+x.join("")+'</section>',det=(title,...x)=>'<details class="fv-details"><summary>'+title+'</summary><div>'+x.join("")+'</div></details>';
  const uf=["","AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
  const form='<form id="nfManual" data-form="manual" data-id="'+esc(raw?.id||"")+'" data-version="'+esc(raw?.versao||"")+'" data-reserved="'+esc(raw?.reservado||"")+'">'+
- '<p class="fv-notice nf-save-info">Salvar registra a ficha. NF-e de produção série 1 recebe número reservado na base oficial; a transmissão exige XML fiscal conferido e autorização da SEFAZ. DANFE é documento auxiliar, não uma modalidade de emissão.</p>'+
+ '<p class="fv-notice nf-save-info">Salvar registra a ficha e reserva o número da NF-e de produção. Depois, selecione a nota e clique em Enviar NF-e selecionadas para conferir os dados e enviar à SEFAZ.</p>'+
  grid(f("tipoSaida","Tipo de saída",3,"Emissão própria",["Emissão própria","NF-e","Exportação","DANFE"]),f("serie","Série",2,serviceNote?"":amb==="producao"?"1":"888",null,"text",!serviceNote,!!raw?.reservado),f("numero","Número",2,amb==="producao"&&!serviceNote?String(proximaSerie1()):"",null,"text",false,true),f("loja","Loja",3,"Todas as lojas"),f("unidadeNegocio","Unidade de negócio",2,"Nenhuma unidade"),
- f("natureza","Natureza de operação",4,natureDefault(tp,defaultsForNew),null,"text",true),f("emissao","Data de emissão",2,today,null,"date",true),f("horaEmissao","Hora de emissão",2,"",null,"time"),f("saida","Data saída",2,today,null,"date"),f("horaSaida","Hora saída",2,clock,null,"time"),
+ f("natureza","Natureza de operação",4,natureDefault(tp,defaultsForNew),null,"text",true),f("emissao","Data de emissão",2,today,null,"date",true),f("horaEmissao","Hora de emissão",2,isNew?clock:"",null,"time"),f("saida","Data saída",2,today,null,"date"),f("horaSaida","Hora saída",2,clock,null,"time"),
  f("crt","Código do regime tributário",4,"3 - Regime normal",["","1 - Simples Nacional","2 - Excesso de sublimite","3 - Regime normal","4 - MEI"]),f("finalidade","Finalidade",4,"1", [["1","NF-e normal"],["2","NF-e complementar"],["3","NF-e de ajuste"],["4","Devolução"],["5","Nota de crédito"],["6","Nota de débito"]]),f("presenca","Indicador de presença",4,defaultsForNew?.presenca||"9",[["0","0 - Não se aplica"],["1","1 - Presencial"],["2","2 - Internet"],["3","3 - Teleatendimento"],["4","4 - Entrega a domicílio"],["5","5 - Presencial fora do estabelecimento"],["9","9 - Operação não presencial, outros"]]),
  f("tipo","Tipo de operação",6,tp,serviceNote?["Serviço"]:types),f("ambiente","Ambiente fiscal",6,amb,[["homologacao","Homologação — sem valor fiscal"],["producao","Produção — valor fiscal"]]))+
  sec("Documento referenciado",grid(f("tipoReferencia","Tipo",4,"Nenhum",["Nenhum","NF-e","Outro documento"]),f("referencia","Chave / referência",8)))+
@@ -301,6 +299,7 @@ function productionStatus(){
  modal("Testar conexão · SEFAZ-SP produção",'<p class="note">Consulta ao serviço de status no ambiente de produção (tpAmb=1). Não transmite NF-e, não reserva número e não movimenta estoque ou financeiro.</p><form data-form="prodStatus">'+certFields()+'<div class="formactions"><button class="primary" type="submit">Consultar disponibilidade da SEFAZ</button></div><p id="prodStatusResult" class="note" role="status" hidden></p></form>');
 }
 function xmlProd(xml="",prep=null){
+ if(prep){const row=rows().find(x=>x.source==="pre"&&String(x.raw.id)===String(prep.id));if(row)directSend([row]);return;}
  const d=prep?.dados||{};
  const summary=prep?'<div class="nf-production-steps"><b>1 · Pré-cadastro salvo e número reservado</b><strong>2 · Vincular XML fiscal</strong><span>3 · Revisar e confirmar envio à SEFAZ</span></div><p><b>NF-e nº '+esc(prep.reservado)+' / série 1</b> · '+esc(d.cliente||"")+' · '+esc(d.documento||"")+'</p>':"";
  modal(prep?"Preparar NF-e reservada para envio":"Preparar NF-e de produção",summary+'<p class="note warning">Utilize o XML fiscal completo da operação real, sem assinatura, modelo 55 e tpAmb=1. '+(prep?'Ele precisa corresponder ao destinatário e ao número reservado deste pré-cadastro. A ficha salva ainda não é um XML fiscal; a geração automática dos tributos e do XML a partir da ficha não está habilitada.':'Confira a numeração e os dados fiscais.')+' Nenhuma nota será transmitida neste passo.</p><form data-form="xmlprod" data-prep="'+esc(prep?.id||"")+'"><label>Arquivo XML<input type="file" name="nota" accept=".xml,application/xml,text/xml"></label>'+area("xml","Ou XML completo para revisão",xml)+(prep?'<label><span><input type="checkbox" name="conferirXml" required> Conferi os itens, destinatário, valores, CFOP, tributos e número do XML com a ficha salva.</span></label>':"")+'<div class="formactions">'+(prep?'<button type="button" data-fv-edit="pre:'+esc(prep.id)+'">Revisar pré-cadastro</button>':"")+'<button class="primary">'+(prep?"Vincular XML e preparar envio":"Salvar rascunho fiscal")+'</button></div></form>');
@@ -329,14 +328,23 @@ function batch(op){
  if(tab==="nfe"&&env==="producao"&&op==="autorizar"){
   if(locked){$("notice").textContent="Aguarde a consulta atual terminar antes de operar.";return;}
   const items=selRows(),flow=productionSelection(items);
-  if(flow.mode==="prepare"){xmlProd("",items[0].raw);return;}
   if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
+  directSend(items);return;
  }
  if(tab==="nfse"){const row=selRows().find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;}
  const list=selRows().filter(x=>env==="producao"?x.source==="prod"&&(op==="consultar"||["rascunho","rejeitada"].includes(x.state)):x.source==="draft");
  if(!list.length){if(env==="homologacao")testForm();return;}
  if(env==="homologacao"&&op==="consultar"){testForm();return;}
  modal(op==="consultar"?"Consultar situação fiscal":"Enviar notas selecionadas",'<p class="note '+(env==="producao"&&op==="autorizar"?"warning":"")+'">'+(env==="producao"&&op==="autorizar"?"ATENÇÃO: produção, com valor fiscal. A transmissão será sequencial. Confira destinatários, valores e numeração.":"Ambiente: "+esc(env))+'</p><div>'+list.map(x=>'<p>'+esc(x.numero)+" / "+esc(x.serie)+" · "+esc(x.name)+" · "+money(x.amount)+'</p>').join("")+'</div><form data-form="batch" data-op="'+op+'" data-env="'+env+'">'+certFields()+(env==="producao"&&op==="autorizar"?'<label><span><input type="checkbox" name="confirmar" required> Confirmo que são operações reais conferidas e autorizo a transmissão.</span></label>':"")+'<div class="formactions"><button class="primary">'+(op==="consultar"?"Consultar selecionadas":"Confirmar envio")+'</button></div><div id="batchResult" role="status"></div></form>');
+}
+function directSend(items){
+ const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
+ const current=row=>rows().find(x=>x.id===row.id||row.key&&x.key===row.key)||row;
+ return window.RodrinoxNFeEnvio.open({items,api,onRefresh:refresh,onView:row=>info(current(row)),onEdit:row=>manual(current(row)),onEmail:row=>mailFiscal(current(row)),onConfig:()=>configSettings("nfe"),onError:error});
+}
+function reopenFiscal(row){
+ if(row?.source!=="prod"||row.raw?.fichaEditavel!==true||row.protocol||!["rascunho","rejeitada"].includes(row.state)){error(Error("Esta nota não está disponível para reabrir a ficha. Atualize sua situação fiscal."));return;}
+ modal("Revisar dados da NF-e",'<p class="note">A ficha da NF-e <b>'+esc(row.numero)+' / série '+esc(row.serie)+'</b> será reaberta para edição. O número reservado será mantido. Depois de salvar as alterações, confira a nota e solicite o envio novamente.</p><p><b>'+esc(row.name)+'</b> · '+money(row.amount)+'</p><form data-form="fiscalReopen" data-row="'+esc(row.id)+'" data-hash="'+esc(row.raw.hash)+'"><div class="formactions"><button type="button" data-fv-close>Cancelar</button><button type="submit" class="primary">Reabrir ficha para edição</button></div></form>');
 }
 async function reconcile(row,step){
  const d=data.os.find(x=>x.chave&&x.chave===row.key&&["NF-e","Retorno"].includes(x.tipo));
@@ -376,7 +384,8 @@ function rowActions(row){
  const docReason="Exige documento autorizado com XML disponível.";
  return [
  ["details","Visualizar nota","eye",true,""],
- ["prepareSend","Preparar NF-e para envio","send",env==="producao"&&tab==="nfe"&&productionSelection([row]).mode==="prepare","Exige pré-cadastro de NF-e de produção com número reservado."],
+ ["editDraft","Revisar dados","edit",prod&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state),"A ficha só pode ser reaberta antes do envio ou após uma rejeição confirmada."],
+ ["prepareSend","Enviar NF-e","send",env==="producao"&&tab==="nfe"&&productionSelection([row]).mode==="send","Exige nota de produção disponível para envio."],
  ["email","Enviar por e-mail","mail",active&&xml&&env==="producao",env==="homologacao"?"Não envie testes como documentos fiscais.":docReason],
  ["whatsapp","Enviar por WhatsApp","chat",active&&xml&&env==="producao",env==="homologacao"?"Não envie testes como documentos fiscais.":docReason],
  ["mirror","Enviar espelho NF","send",true,""],
@@ -468,7 +477,8 @@ async function runRowAction(row,action){
  if(!row||!rowActions(row).some(x=>x[0]===action&&x[3]))return;
  switch(action){
  case "details":info(row);break;
- case "prepareSend":xmlProd("",row.raw);break;
+ case "editDraft":reopenFiscal(row);break;
+ case "prepareSend":directSend([row]);break;
  case "email":await mailFiscal(row);break;
  case "mirror":await mailFiscal(row,true);break;
  case "whatsapp":whatsappFiscal(row);break;
@@ -497,8 +507,8 @@ async function info(row){
  if(token!==fiscalViewVersion||!dialog.open)return;
  try{
   const content=window.rpFiscalViewer.render(doc,row);
-  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+content+'<div class="formactions fv-footer">'+(row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.raw?.reservado?'<button data-nf-link="'+esc(row.id)+'">Vincular XML fiscal</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">Abrir documentos da OS</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
-  $("fvHeaderActions").innerHTML=(row.source==="pre"?'<button type="button" data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'" class="fv-header-link">Baixar XML</a>':"");
+  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+content+'<div class="formactions fv-footer">'+(row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.raw?.reservado&&productionSelection([row]).mode==="send"?'<button data-nf-link="'+esc(row.id)+'">Conferir e enviar NF-e</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">Abrir documentos da OS</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
+  $("fvHeaderActions").innerHTML=(row.source==="prod"&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state)?'<button type="button" data-fiscal-reopen="'+esc(row.id)+'" class="primary">Revisar dados</button>':"")+(row.source==="pre"?'<button type="button" data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'" class="fv-header-link">Baixar XML</a>':"");
   dialog.scrollTop=0;
  }catch(e){$("dialogBody").innerHTML='<p class="fv-notice fv-warning">'+esc(e.message)+'</p>'+window.rpFiscalViewer.fallback(row,null);}
 }
@@ -522,7 +532,14 @@ document.addEventListener("submit",async e=>{
  const manualForm=form.id==="nfManual";const buttons=[...new Set([...form.querySelectorAll("button"),...(manualForm?document.querySelectorAll('[form="nfManual"], [data-nf-cancel]'):[])])];const disabledBefore=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);$("error").textContent="";if(manualForm)nfSaveStatus("Salvando pré-cadastro…","saving");
  const fd=new FormData(form),v=Object.fromEntries(fd),type=form.dataset.form;
  try{
-  if(type==="fiscalConfigSave"){
+  if(type==="fiscalReopen"){
+   const row=rows().find(x=>x.id===form.dataset.row);
+   if(!row||row.source!=="prod"||row.raw?.fichaEditavel!==true||row.raw.hash!==form.dataset.hash)throw Error("A nota mudou. Atualize a lista e confira a versão atual.");
+   const result=await api("/fiscal/producao/notas/"+encodeURIComponent(row.key)+"/revisar-ficha",{hash:form.dataset.hash,confirmar:true});
+   if(!result.id||!result.dados||!result.versao)throw Error("Atualize a central para conferir a ficha reaberta.");
+   await refresh();manual({id:"pre:"+result.id,source:"pre",state:"preparacao",numero:result.reservado||result.dados.numero,serie:result.dados.serie,name:result.dados.cliente,doc:result.dados.documento,raw:result});
+  }
+  else if(type==="fiscalConfigSave"){
    const version=Number(form.dataset.version);
    if(!fiscalSettings||version!==fiscalSettings.versao)throw Error("Reabra as configurações para atualizar a versão.");
    const next=structuredClone(fiscalSettings.dados);
@@ -567,7 +584,7 @@ document.addEventListener("submit",async e=>{
  const pay=[...$("nfPayments").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-pay]")].map(x=>[x.dataset.nfPay,x.value])));const legacyPay=$("nfLegacyPayText")?.value.trim()||"";if(pay.length&&legacyPay)throw Error("Ainda há parcelas anteriores em texto. Na seção Pagamento, transcreva-as ou confirme “Usar somente as parcelas da tabela”.");dados.parcelas=pay.length?JSON.stringify(pay):legacyPay;
  for(const [key,box] of [["tributosInformados","nfTaxes"],["retencoesInformadas","nfRetentions"]])dados[key]=JSON.stringify(Object.fromEntries([...$(box).querySelectorAll("[data-nf-tax]")].map(x=>[x.dataset.nfTax,x.value])));
  const reservarNumero=ambiente==="producao"&&tipo!=="Serviço"&&tipo!=="Entrada"&&dados.tipoSaida!=="DANFE";if(reservarNumero&&!dados.itens)throw Error("Adicione ao menos um item antes de reservar uma NF-e.");if(reservarNumero&&!dados.numero)throw Error("Numeração oficial indisponível. Atualize a central e reabra o formulário.");
- const result=await api("/fiscal/central/preparacoes",{tipo,ambiente,dados,id,versao:id?Number(form.dataset.version):null,reservarNumero,chave:form.dataset.key||(form.dataset.key=crypto.randomUUID())});$("dialog").close();env=ambiente;await refresh();$("notice").textContent=result.numero?"Pré-cadastro nº "+String(result.numero).padStart(6,"0")+" salvo e reservado. Vincule o XML fiscal para transmitir.":"Pré-cadastro salvo.";const saved=rows().find(x=>x.id==="pre:"+result.id);if(saved?.raw?.reservado){selected.clear();selected.add(saved.id);render();}
+ const result=await api("/fiscal/central/preparacoes",{tipo,ambiente,dados,id,versao:id?Number(form.dataset.version):null,reservarNumero,chave:form.dataset.key||(form.dataset.key=crypto.randomUUID())});$("dialog").close();env=ambiente;await refresh();$("notice").textContent=result.numero?"Pré-cadastro nº "+String(result.numero).padStart(6,"0")+" salvo e reservado. Selecione Enviar NF-e selecionadas para conferir e transmitir.":"Pré-cadastro salvo.";const saved=rows().find(x=>x.id==="pre:"+result.id);if(saved?.raw?.reservado){selected.clear();selected.add(saved.id);render();}
  }
   else if(type==="avulsa"){
    const file=form.elements.original.files[0];if(!file||file.size>75000)throw Error("Selecione XML de até 75 KB.");
@@ -624,7 +641,7 @@ document.addEventListener("submit",async e=>{
    if(amb==="producao"&&op==="autorizar"&&(!v.confirmar||productionSelection(selRows()).mode!=="send"))throw Error("Confirme a transmissão em produção e selecione somente rascunhos aptos.");
    const out=$("batchResult");out.replaceChildren();
    for(const x of list){try{if(amb==="producao")await reconcile(x,"revisar-fiscal");
-   const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(amb==="producao"){try{const d=await reconcile(x,"conciliar");if(d)p.textContent+=" · OS: "+d.estado;}catch(err){p.textContent+=" · Conciliação pendente: "+err.message;}}if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
+   const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash,confirmar:op==="autorizar"?"1":undefined}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(amb==="producao"){try{const d=await reconcile(x,"conciliar");if(d)p.textContent+=" · OS: "+d.estado;}catch(err){p.textContent+=" · Conciliação pendente: "+err.message;}}if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
    await refresh();
   }
  }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";delete form.dataset.busy;buttons.forEach((b,i)=>b.disabled=disabledBefore[i]);if(manualForm&&$("nfSaveStatus")?.classList.contains("saving"))nfSaveStatus();}
@@ -661,9 +678,10 @@ document.addEventListener("click",async e=>{
  if(b.hasAttribute("data-nf-client")){try{await nfLookup("clients");}catch(err){error(err);}return;}
  if(Object.hasOwn(b.dataset,"nfCatalogPick")){nfSelectProduct(nfCatalogRows[Number(b.dataset.nfCatalogPick)],nfCatalogForm);return;}
  if(b.dataset.nfPick){try{await nfPick(b.dataset.nfPick,Number(b.dataset.index));}catch(err){error(err);}return;}
- if(b.dataset.nfLink){const row=rows().find(x=>x.id===b.dataset.nfLink);if(row?.raw?.reservado)xmlProd("",row.raw);return;}
+ if(b.dataset.nfLink){const row=rows().find(x=>x.id===b.dataset.nfLink);if(row?.raw?.reservado)directSend([row]);return;}
  if(b.hasAttribute("data-fv-close")){$("dialog").close();return;}
  if(b.dataset.fvEdit){const row=rows().find(x=>x.id===b.dataset.fvEdit);if(row?.source==="pre")manual(row);return;}
+ if(b.dataset.fiscalReopen){const row=rows().find(x=>x.id===b.dataset.fiscalReopen);if(row)reopenFiscal(row);return;}
  if(Object.hasOwn(b.dataset,"fvItem")){const panel=$("dialogBody").querySelector('[data-fv-item-panel="'+Number(b.dataset.fvItem)+'"]');if(panel){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus({preventScroll:true});}return;}
  if(b.hasAttribute("data-row-close")){closeRowMenu(true);return;}
  if(b.dataset.rowAction){const row=rows().find(x=>x.id===$("rowMenu").dataset.row),act=b.dataset.rowAction;closeRowMenu();try{await runRowAction(row,act);}catch(err){error(err);}return;}
