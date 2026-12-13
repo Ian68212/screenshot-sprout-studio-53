@@ -14,7 +14,7 @@ function ensure(){
  dialog.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||busy)return;
  if(b.dataset.tab){tab=b.dataset.tab;render();return;}
- if(b.id==="rpCertInstall"){dialog.querySelector("#rpCertUpload").hidden=false;dialog.querySelector("#rpCertFile").focus();return;}
+ if(b.id==="rpCertInstall"){const form=dialog.querySelector("#rpCertForm");if(!form){status("O formulário de instalação não está disponível. Atualize a página.","error");return;}form.hidden=false;form.scrollIntoView({block:"nearest",behavior:"smooth"});form.querySelector("#rpCertFile")?.focus({preventScroll:true});return;}
  if(b.id==="rpCertDelete"){if(!confirm("Remover o A1 armazenado do portal? As próximas notas precisarão de outro certificado configurado."))return;await execute(async()=>{await api(base+"/excluir",{confirmar:true});await refresh();},"Certificado removido.");return;}
  if(b.id==="rpCertTest"){await execute(async()=>{const form=new FormData();const environment=dialog.querySelector("#rpCertEnvironment").value;const result=await api(environment==="producao"?"/fiscal/producao/operar/status":"/fiscal/testar/status",form);status("Conexão SEFAZ-SP: "+(result.codigo||"—")+" · "+(result.mensagem||result.motivo||"Resposta recebida."),"ok");},"");return;}
  });
