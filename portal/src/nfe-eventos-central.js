@@ -20,7 +20,7 @@ export function eventoXml({chave,cnpj,ambiente,tipo,sequencia,protocolo,justific
  need(Number.isInteger(sequencia)&&sequencia>=1&&sequencia<=20&&(tipo!=="110111"||sequencia===1),"Sequência de evento inválida.");
  const msg=String(justificativa||"").trim();need(msg.length>=15&&msg.length<=(tipo==="110111"?255:1000),"Confira o tamanho da justificativa ou correção.");
  need(!/[\u0000-\u001f]/.test(msg),"Texto do evento inválido.");
- if(tipo==="110111")need(/^\d{15}$/.test(protocolo),"Informe o protocolo de autorização.");
+ if(tipo==="110111")need(/^\d{15}(?:\d{2})?$/.test(protocolo),"Informe o protocolo de autorização.");
  const dateText=new Date(date.getTime()-10800000).toISOString().slice(0,19)+"-03:00";
  const id="ID"+tipo+chave+String(sequencia).padStart(2,"0");
  const det=tipo==="110111"?tag("descEvento","Cancelamento")+tag("nProt",protocolo)+tag("xJust",msg):tag("descEvento","Carta de Correcao")+tag("xCorrecao",msg)+tag("xCondUso",condition);
@@ -39,11 +39,11 @@ export function respostaEvento(root,expected){
  const r=child(child(root,"retEvento"),"infEvento");
  if(!r||v(r,"chNFe")!==expected.chave||v(r,"tpAmb")!==expected.ambiente||v(r,"tpEvento")!==expected.tipo||Number(v(r,"nSeqEvento"))!==expected.sequencia)throw Error("Resposta não vinculada ao evento. Consulte antes de reenviar.");
  const codigo=v(r,"cStat"),protocolo=v(r,"nProt");
- const aceito=["135","155"].includes(codigo)&&/^\d{15}$/.test(protocolo);
+ const aceito=["135","155"].includes(codigo)&&/^\d{15}(?:\d{2})?$/.test(protocolo);
  return {codigo,protocolo:aceito?protocolo:null,mensagem:v(r,"xMotivo"),aceito};
 }
 let ready;
-const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_evento_nfe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) NOT NULL, ambiente CHAR(1) NOT NULL, tipo CHAR(6) NOT NULL, sequencia INT NOT NULL, justificativa TEXT NOT NULL, xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT NULL, retorno MEDIUMTEXT NULL, estado VARCHAR(24) NOT NULL, codigo VARCHAR(3), protocolo VARCHAR(20), mensagem VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY evento(chave,ambiente,tipo,sequencia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
+const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_evento_nfe (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(44) NOT NULL, ambiente CHAR(1) NOT NULL, tipo CHAR(6) NOT NULL, sequencia INT NOT NULL, justificativa TEXT NOT NULL, xml MEDIUMTEXT NOT NULL, assinada MEDIUMTEXT NULL, retorno MEDIUMTEXT NULL, estado VARCHAR(24) NOT NULL, codigo VARCHAR(4), protocolo VARCHAR(20), mensagem VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY evento(chave,ambiente,tipo,sequencia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").then(async()=>{const [column]=await q("SHOW COLUMNS FROM rp_fiscal_evento_nfe LIKE 'codigo'");if(String(column?.Type).toLowerCase()==="varchar(3)")await q("ALTER TABLE rp_fiscal_evento_nfe MODIFY codigo VARCHAR(4) NULL");}).catch(e=>{ready=null;throw e;});
 const upload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:2,fieldSize:512}}).single("certificado");
 async function nota(chave,ambiente,company){
  need(/^\d{44}$/.test(chave)&&chave.slice(6,20)===company,"Chave inválida.");
