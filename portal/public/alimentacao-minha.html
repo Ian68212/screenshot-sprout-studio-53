@@ -27,11 +27,11 @@
  back.hidden=false;
  back.addEventListener("click",function(event){
    // Voltar restaura a aba RH e seu estado anterior dentro do WebView.
-   if(history.length>1&&document.referrer.startsWith(location.origin+"/colaborador/")){
-     event.preventDefault();
-     history.back();
-   }
+   // Não reviver a rota ?rh=refeicao presente no histórico do app.
+   event.preventDefault();
+   location.replace("/colaborador/oficial/");
+  
  });
 })();
 </script>
-<script src="alimentacao-minha-assets.js?v=1" defer></script><script src="alimentacao-minha.js?v=portal-menu-3" defer></script></body></html>
+<script src="alimentacao-minha-assets.js?v=1" defer></script><script src="alimentacao-minha.js?v=android-sem-loop-20261213.1" defer></script></body></html>
