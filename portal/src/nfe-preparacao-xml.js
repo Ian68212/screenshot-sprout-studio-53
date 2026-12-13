@@ -466,9 +466,13 @@ function totalsXml(w, inf, c, d, rows) {
     if (field !== "vTotTrib" || amount !== 0n) w.add(icmsNode, field, fixed(amount));
   }
   const retained = retentions(c, d, rows);
-  if (Object.values(retained).some(amount => amount !== null)) {
+  // Os elementos opcionais de retTrib usam TDec_1302Opc: valores iguais a
+  // 0.00 não são permitidos no leiaute. Não criar o grupo se não houver
+  // nenhuma retenção positiva; preservar os valores informados na ficha.
+  const positiveRetained = Object.entries(retained).filter(([, amount]) => amount !== null && amount > 0n);
+  if (positiveRetained.length) {
     const ret = w.add(total, "retTrib");
-    for (const [field, amount] of Object.entries(retained)) if (amount !== null) w.add(ret, field, fixed(amount));
+    for (const [field, amount] of positiveRetained) w.add(ret, field, fixed(amount));
   }
   if (rows.some(row => row.rtc)) {
     const node = w.add(total, "IBSCBSTot"); w.add(node, "vBCIBSCBS", fixed(rtcTotals.base));

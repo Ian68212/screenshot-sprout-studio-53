@@ -164,6 +164,26 @@ test("retenções calculam CSLL e IR somente com bases e alíquotas explícitas"
   editItems(input, list => { list[0].detalhes.retencoes = { reterCSRF: "Sim" }; }); pending(input, "detalhes.retencoes.valorCSLL", 1);
 });
 
+test("retenções opcionais zeradas não aparecem como 0.00 no XML", () => {
+  const input=fixture();
+  input.preparacao.dados.retencoesInformadas=JSON.stringify({
+    "PIS retido":"0,00","COFINS retido":"0,00","CSLL retida":"0,00",
+    "Base IRRF":"0,00","IRRF":"0,00","Base Previdência":"0,00","Previdência retida":"0,00"
+  });
+  const xml=gerarXmlPreparacao(input).xml;
+  assert.equal(elements(xml,"retTrib").length,0);
+  for(const key of ["vRetPIS","vRetCOFINS","vRetCSLL","vBCIRRF","vIRRF","vBCRetPrev","vRetPrev"])
+    assert.equal(elements(xml,key).length,0,key);
+  input.preparacao.dados.retencoesInformadas=JSON.stringify({
+    "PIS retido":"0,00","CSLL retida":"0,00","Base IRRF":"0,00","IRRF":"0,00","COFINS retido":"0,23"
+  });
+  const partial=gerarXmlPreparacao(input).xml;
+  assert.equal(val(partial,"vRetCOFINS"),"0.23");
+  assert.equal(elements(partial,"vRetCSLL").length,0);
+  assert.equal(elements(partial,"vBCIRRF").length,0);
+  assert.equal(elements(partial,"vIRRF").length,0);
+});
+
 test("volumes de item ficam identificados sem alterar quantidade do transporte", () => {
   const input = fixture(); input.preparacao.dados.volumeQuantidade = "1";
   editItems(input, list => { list[0].detalhes.dados.volumes = "2"; });
@@ -193,6 +213,8 @@ test("NF-e gerada e assinada com certificado sintético atende XSD oficial nas v
     list[0].detalhes.pis = { cst: "03", valorFixo: "0.5", valor: "1" };
     list[0].detalhes.cofins = { cst: "99", valorFixo: "1", valor: "2" };
   }); variants.push(["tributos por quantidade", fixedTaxes]);
+  const retZero=fixture(); retZero.preparacao.dados.retencoesInformadas=JSON.stringify({ "CSLL retida":"0,00","Base IRRF":"0,00","IRRF":"0,00" }); variants.push(["retenções zeradas",retZero]);
+  const retMixed=fixture(); retMixed.preparacao.dados.retencoesInformadas=JSON.stringify({ "PIS retido":"0,00","CSLL retida":"0,00","Base IRRF":"0,00","IRRF":"0,00","COFINS retido":"0,23" }); variants.push(["retenções mistas",retMixed]);
   const rich = fixture(); Object.assign(rich.preparacao.dados, { presenca: "2", intermediador: "Sim", cnpjIntermediador: company, idIntermediador: "teste", autorizadosXml: "00000000000191", parcelas: JSON.stringify([{ data: "2026-12-20", valor: "100", forma: "Boleto" }]), modalidadeFrete: "0", nomeTransportadora: "Transportadora de Teste", documentoTransportadora: company, ieTransportadora: "ISENTO", ufTransportadora: "SP", municipioTransportadora: "São Paulo", enderecoTransportadora: "Rua Teste", placa: "ABC1D23", ufVeiculo: "SP", volumeQuantidade: "1", pesoBruto: "2,100", pesoLiquido: "2", especie: "Caixa", observacoes: "Observação & complemento", obsFisco: "Informação fiscal de teste", retencoesInformadas: JSON.stringify({ "PIS retido": "0.10", "COFINS retido": "0.20" }) });
   editItems(rich, list => { list[0].detalhes.estoque = { escalaRelevante: "S", lote: "L-1", fabricacao: "2026-12-01", validade: "2027-12-01" }; list[0].detalhes.dados.codigoBarras = "INTERNO123"; list[0].detalhes.icms.fcpAliquota = "2"; list[0].detalhes.icms.fcpValor = "2"; list[0].detalhes.retencoes = { reterCSRF: "Sim", valorCSLL: "0.30", reterIR: "Sim", baseIRCSLL: "100", aliquotaIR: "1", valorIR: "1" }; }); variants.push(["completo", rich]);
   for (const [name, input] of variants) await t.test(name, async () => {
