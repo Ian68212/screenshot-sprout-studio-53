@@ -32,6 +32,11 @@ def mock(route):
     elif path.endswith("/fechamentos") and req.method=="POST":
         data["fechamentos"].insert(0,{"id":8,"inicio":"2026-12-12","fim":"2026-12-12","total":"20.00","status":"revisao"})
         result={"id":8}
+    elif path.endswith("/fechamentos/8/detalhes"):
+        result={"fechamento":next(c for c in data["fechamentos"] if c["id"]==8),"quantidade":1,"valorPedidos":"20.00","pedidos":[{"id":1,"dia":"2026-12-12","colaborador":"Pessoa Intermediária A","refeicao":"Buchada","preco":"20.00"}],"mais":False}
+    elif path.endswith("/fechamentos/8/nf") and req.method=="POST":
+        c=next(c for c in data["fechamentos"] if c["id"]==8);c.update(status="aguardando_pagamento",tem_nf=1)
+        result={"status":"aguardando_pagamento"}
     elif path.endswith("/fechamentos/7/pagamento"):
         route.fulfill(status=200,content_type="application/pdf",body="%PDF-1.4\n%%EOF");return
     elif path.endswith("/api/alimentacao-fornecedor"):
@@ -84,6 +89,20 @@ try:
         page.locator("#confirmClosing").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #8")
         expect(page.locator("#closingList")).to_contain_text("Em revisão")
+        c=next(c for c in data["fechamentos"] if c["id"]==8)
+        c.update(status="aguardando_nf",tem_nf=0,quantidade=1)
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        expect(page.locator("#closingList")).to_contain_text("Anexe a nota fiscal para a Rodrinox realizar o seu pagamento.")
+        page.get_by_role("button",name="Ver marmitas do fechamento 8").click()
+        expect(page.locator(".closing-detail-table")).to_contain_text("Pessoa A")
+        expect(page.locator(".closing-detail-table")).to_contain_text("Buchada")
+        expect(page.locator(".closing-detail-table tbody tr")).to_have_count(1)
+        expect(page.locator(".closing-detail-view")).to_contain_text("20,00")
+        with page.expect_file_chooser() as chooser:
+            page.locator("#modal").get_by_role("button",name="Anexar nota fiscal").click()
+        chooser.value.set_files({"name":"nota.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\n%%EOF"})
+        expect(page.locator("#closingList")).to_contain_text("Nota fiscal recebida. Aguardando pagamento da Rodrinox.")
+        expect(page.locator("#closingList")).not_to_contain_text("Aguardando nota fiscal do restaurante")
         page.locator("#tabPaid").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #7")
         expect(page.locator("#closingList")).to_contain_text("11/12/2026")
