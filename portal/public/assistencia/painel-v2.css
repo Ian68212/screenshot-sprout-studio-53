@@ -906,3 +906,14 @@ main {
 .at-recebimento-card input,.at-recebimento-card select{width:100%;min-width:0}
 .at-recebimento-card small{overflow-wrap:anywhere;color:#526d80}
 @media(max-width:650px){.at-recebimento-form{grid-template-columns:minmax(0,1fr);padding:8px}.at-recebimento-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.at-recebimento-card{padding:6px}}
+
+/* ETR compacto, sem ampliar o formulário */
+.at-recebimento-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.at-recebimento-card{padding:7px;gap:5px;align-items:stretch}
+.at-recebimento-card canvas{width:100%;height:88px;aspect-ratio:auto;object-fit:contain}
+.at-recebimento-card strong{font-size:11px;line-height:1.3}
+.at-recebimento-card input[type=file]{font-size:10px;padding:4px;max-width:100%}
+.at-recebimento-card button{font-size:11px;padding:5px 7px}
+.at-recebimento-card small{font-size:10px}
+.at-recebimento-video{margin-top:10px;max-width:220px}
+@media(max-width:650px){.at-recebimento-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.at-recebimento-card canvas{height:80px}}
