@@ -408,10 +408,57 @@ function vendaGerar(r){
  modal("Conferir venda de homologação",'<p class="note warning">Perfil fiscal restrito ao modelo anterior. Nenhuma transmissão nem alteração do cadastro será efetuada. Confira os códigos e a operação com a contabilidade.</p><form data-form="vendaGerar"><div class="formgrid">'+input("sku","SKU",ref.sku,"text",true)+input("documento","CPF/CNPJ do destinatário original",ref.documento,"text",true)+input("quantidade","Quantidade",String(Number(ref.quantidade)),"text",true)+input("preco","Preço por unidade (R$)",p.preco||String(Number(ref.preco)),"text",true)+'</div><p><b>Produto:</b> '+esc(p.nome)+' · '+esc(p.unidade)+'<br><b>Cliente:</b> '+esc(ref.cliente)+' · '+esc(ref.uf)+'<br><b>NCM:</b> '+esc(p.ncm||"Não cadastrado")+" / referência "+esc(ref.ncm)+'<br><b>CEST:</b> '+esc(p.cest||"Não cadastrado")+" / referência "+esc(ref.cest)+'<br><b>CFOP do modelo:</b> '+esc(ref.cfop)+'</p><label><span><input name="confirmar" type="checkbox" required> Conferi o modelo fiscal e o vínculo com o produto.</span></label><div class="formactions"><button class="primary">Gerar XML de homologação</button></div></form>');
 }
 async function eventos(row,tipoInicial="110111"){
+ if(!row?.key)throw Error("Selecione uma NF-e própria autorizada.");
  const items=await api("/fiscal/central/eventos?chave="+encodeURIComponent(row.key));
- modal("Eventos fiscais · NF-e "+row.numero,'<p class="note warning">Cancelamento e CC-e: emissão de eventos disponível em homologação. Em produção, somente preparação e download do XML até validação. A CC-e não pode modificar tributos, valor, quantidade, destinatário/remetente ou datas fiscais.</p><form data-form="evento" data-key="'+esc(row.key)+'" data-amb="'+(row.source==="test"?"2":"1")+'">'+select("tipo","Evento",[["110111","Cancelamento"],["110110","Carta de correção"]],tipoInicial)+area("justificativa","Justificativa / texto da correção")+'<label><span><input name="confirmar" type="checkbox" required> Confirmei as condições legais, inclusive ausência de circulação para cancelamento e texto acumulado para nova CC-e.</span></label><div class="formactions"><button class="primary">Preparar evento</button></div></form><h3 class="formsection">Histórico de eventos</h3><div class="actions">'+items.map(x=>'<p>'+esc(x.tipo==="110111"?"Cancelamento":"CC-e")+" · "+esc(x.sequencia)+" · "+esc(x.estado)+" · "+esc(x.mensagem||"")+' <a href="'+root+'/fiscal/central/eventos/'+esc(x.id)+'/xml">XML</a> '+(x.ambiente==="2"&&x.estado==="rascunho"?'<button data-event-send="'+esc(x.id)+'">Enviar teste</button>':"")+'</p>').join("")+'</div>');
+ const ambient=row.source==="test"?"2":"1";
+ const busyEvent=items.find(x=>["rascunho","enviando","incerto"].includes(x.estado));
+ const cancel=items.find(x=>x.tipo==="110111"&&x.estado==="registrado");
+ const details=items.length?items.map(x=>{
+   const sendable=x.estado==="rascunho"&&(x.tipo==="110111"||x.ambiente==="2");
+   const consultable=x.tipo==="110111"&&x.ambiente==="1"&&["rascunho","enviando","incerto","rejeitado"].includes(x.estado);
+   return '<p><strong>'+esc(x.tipo==="110111"?"Cancelamento":"CC-e")+'</strong> · sequência '+esc(x.sequencia)+' · '+esc(x.estado)+
+    (x.protocolo?' · protocolo '+esc(x.protocolo):'')+(x.mensagem?' · '+esc(x.mensagem):'')+
+    ' <a href="'+root+'/fiscal/central/eventos/'+esc(x.id)+'/xml">XML do evento</a> '+
+    (sendable?'<button type="button" data-event-send="'+esc(x.id)+'" data-amb="'+esc(x.ambiente)+'" data-tipo="'+esc(x.tipo)+'" data-nf="'+esc(row.numero)+'">'+(x.ambiente==="1"?"Enviar cancelamento à SEFAZ":"Enviar teste")+'</button>':"")+
+    (consultable?'<button type="button" data-event-consult="'+esc(x.id)+'">Consultar cancelamento na SEFAZ</button>':"")+'</p>';
+ }).join(""):'<p>Nenhum evento registrado para esta NF-e.</p>';
+ const help=ambient==="1"
+  ?"Cancelamento em produção: será transmitido somente após confirmar a ausência de circulação e o envio. A NF-e só muda para Cancelada quando a SEFAZ devolve protocolo válido. O envio de CC-e em produção permanece indisponível."
+  :"Homologação: eventos enviados ao ambiente de testes.";
+ const create=busyEvent||cancel?''
+  :'<form data-form="evento" data-key="'+esc(row.key)+'" data-amb="'+ambient+'">'+
+   select("tipo","Evento",ambient==="1"?[["110111","Cancelamento"]]:[["110111","Cancelamento"],["110110","Carta de correção"]],tipoInicial)+
+   area("justificativa","Justificativa / texto da correção")+
+   '<label><span><input name="confirmar" type="checkbox" required> Confirmei as condições legais para preparar o evento. O preparo não o transmite.</span></label>'+
+   '<div class="formactions"><button class="primary">Preparar evento</button></div></form>';
+ modal("Eventos fiscais · NF-e "+row.numero,'<p class="note warning">'+esc(help)+'</p>'+
+  (busyEvent?'<p class="note">Já existe um evento em andamento. Utilize as ações no histórico; não crie outro.</p>':"")+
+  (cancel?'<p class="note">Cancelamento registrado: protocolo '+esc(cancel.protocolo||"—")+'.</p>':"")+
+  create+'<h3 class="formsection">Histórico de eventos</h3><div class="actions">'+details+'</div>');
 }
-function eventSend(id){modal("Transmitir evento · homologação",'<p class="note">Somente ambiente de testes. Se o A1 estiver no servidor, deixe os campos vazios.</p><form data-form="eventSend" data-id="'+esc(id)+'">'+certFields()+'<div class="formactions"><button class="primary">Confirmar envio de teste</button></div></form>');}
+function eventSend(id,amb="2",tipo="110111",numero=""){
+ const production=amb==="1";if(production&&tipo!=="110111")throw Error("CC-e em produção ainda não disponível.");
+ const warning=production
+  ?"Você está prestes a transmitir um cancelamento REAL à SEFAZ-SP. A mercadoria não pode ter circulado. Depois da autorização, a NF-e terá a situação cancelada. Se ocorrer falha de conexão, consulte o mesmo evento antes de qualquer outra tentativa."
+  :"Envio ao ambiente de testes. Se o certificado A1 estiver configurado no servidor, deixe os campos vazios.";
+ const confirms=production
+  ?'<label><span><input name="semCirculacao" type="checkbox" required> Confirmo que NÃO houve saída ou circulação da mercadoria desta NF-e.</span></label>'+
+   '<label><span><input name="confirmar" type="checkbox" required> Confirmo que desejo solicitar à SEFAZ o cancelamento da NF-e '+esc(numero)+'.</span></label>'+
+   '<label><span><input name="cienciaForaPrazo" type="checkbox"> Estou ciente de que, após 24 horas da autorização, o pedido está fora do prazo ordinário e pode gerar consequências fiscais.</span></label>'
+  :'';
+ modal("Transmitir evento · "+(production?"produção":"homologação"),'<p class="note warning">'+esc(warning)+'</p>'+
+  '<form data-form="eventSend" data-id="'+esc(id)+'" data-amb="'+esc(amb)+'">'+confirms+certFields()+
+  '<div class="formactions"><button class="primary">'+(production?"Confirmar cancelamento na SEFAZ":"Confirmar envio de teste")+'</button></div></form>');
+}
+async function eventConsult(id){
+ const response=await api("/fiscal/central/eventos/"+encodeURIComponent(id)+"/consultar",new FormData());
+ const registered=response.estado==="registrado";
+ modal("Consulta de cancelamento à SEFAZ",'<p class="note '+(registered?"":"warning")+'">'+
+  esc(registered?"Cancelamento confirmado oficialmente.":"Ainda não há protocolo de cancelamento confirmado. Não reenvie automaticamente o evento.")+'</p>'+
+  '<p>Situação: <strong>'+esc(response.estado||"Em consulta")+'</strong><br>SEFAZ: '+esc(response.codigo||"—")+
+  ' · '+esc(response.mensagem||"—")+'<br>Protocolo: '+esc(response.protocolo||"—")+'</p>');
+ await refresh();
+}
 
 let rowMenuAnchor=null;
 function closeRowMenu(focus=false){
@@ -650,10 +697,19 @@ document.addEventListener("submit",async e=>{
    modal("NF-e de teste gerada",'<p class="note">Rascunho de homologação nº '+esc(r.id)+' · série 888. Ainda não transmitido.</p><p>Valor: '+money(r.valor)+' · ICMS: '+money(r.tributos.icms)+' · IBS: '+money(r.tributos.ibs)+' · CBS: '+money(r.tributos.cbs)+'</p><div class="formactions"><a href="'+root+'/fiscal/rascunhos/'+esc(r.id)+'/xml">Baixar XML</a><button data-do="testform">Abrir homologação</button></div>');
   }
   else if(type==="evento"){
-   const r=await api("/fiscal/central/eventos",{chave:form.dataset.key,ambiente:form.dataset.amb,tipo:v.tipo,justificativa:v.justificativa,confirmar:v.confirmar==="on"});
-   modal("Evento preparado",'<p class="note">Rascunho do evento salvo. '+(r.transmissao?"Pronto para teste.":"Transmissão em produção bloqueada até validação.")+'</p><div class="formactions"><a href="'+root+'/fiscal/central/eventos/'+esc(r.id)+'/xml">Baixar XML</a>'+(r.transmissao?'<button data-event-send="'+esc(r.id)+'">Enviar em homologação</button>':"")+'</div>');
+   const response=await api("/fiscal/central/eventos",{chave:form.dataset.key,ambiente:form.dataset.amb,tipo:v.tipo,justificativa:v.justificativa,confirmar:v.confirmar==="on"});
+   modal("Evento preparado",'<p class="note">Rascunho salvo. Nenhum cancelamento foi transmitido à SEFAZ.</p><div class="formactions"><a href="'+root+'/fiscal/central/eventos/'+esc(response.id)+'/xml">Baixar XML</a><button type="button" data-event-send="'+esc(response.id)+'" data-amb="'+esc(form.dataset.amb)+'" data-tipo="'+esc(v.tipo)+'" data-nf="'+esc(Number(form.dataset.key.slice(25,34)))+'">'+(form.dataset.amb==="1"?"Revisar envio do cancelamento":"Enviar teste")+'</button></div>');
   }
-  else if(type==="eventSend"){const r=await api("/fiscal/central/eventos/"+form.dataset.id+"/enviar",multipart(form));modal("Retorno do evento",'<p>'+esc(r.codigo)+" · "+esc(r.mensagem)+" · "+esc(r.protocolo||"")+'</p>');await refresh();}
+  else if(type==="eventSend"){
+   const production=form.dataset.amb==="1";
+   if(production&&(!form.elements.semCirculacao.checked||!form.elements.confirmar.checked))throw Error("Confirme expressamente a ausência de circulação e o cancelamento real.");
+   const response=await api("/fiscal/central/eventos/"+form.dataset.id+"/enviar",multipart(form,production?{
+    confirmar:"sim",semCirculacao:"sim",...(form.elements.cienciaForaPrazo.checked?{cienciaForaPrazo:"sim"}:{})
+   }:{}));
+   modal("Retorno do evento",'<p class="note '+(response.estado==="registrado"?"":"warning")+'">'+esc(response.estado==="registrado"?"Cancelamento registrado pela SEFAZ.":"O cancelamento não foi confirmado. Consulte a situação antes de tentar novamente.")+'</p><p>'+
+    esc(response.codigo||"—")+" · "+esc(response.mensagem||"—")+" · protocolo "+esc(response.protocolo||"—")+'</p>');
+   await refresh();
+  }
   else if(type==="model"){const r=await api("/fiscal/producao/modelo",{...v,serieOrigem:Number(v.serieOrigem),numeroOrigem:Number(v.numeroOrigem),serie:Number(v.serie),numero:Number(v.numero)});xmlProd(r.xml);}
   else if(type==="digitalCertificate"){
    const file=form.elements.certificado.files[0],password=form.elements.senha.value;
@@ -749,7 +805,8 @@ document.addEventListener("click",async e=>{
  if(b.dataset.avulsaOp){avulsaOperar(rows().find(x=>x.id===b.dataset.avulsaOp),b.dataset.op);return;}
  if(b.dataset.venda){vendaModelo(rows().find(x=>x.id===b.dataset.venda));return;}
  if(b.dataset.events){try{await eventos(rows().find(x=>x.id===b.dataset.events));}catch(err){error(err);}return;}
- if(b.dataset.eventSend){eventSend(b.dataset.eventSend);return;}
+ if(b.dataset.eventSend){eventSend(b.dataset.eventSend,b.dataset.amb,b.dataset.tipo,b.dataset.nf);return;}
+ if(b.dataset.eventConsult){try{await eventConsult(b.dataset.eventConsult);}catch(err){error(err);}return;}
  if(b.dataset.do){switch(b.dataset.do){case "manual":manual();break;case "alternatives":fiscalAlternatives();break;case "avulsa":avulsa();break;case "os":osFrame();break;case "vendaModelo":vendaModelo();break;case "espelho":printSelected();break;case "xmlprod":xmlProd();break;case "model":model();break;case "testform":testForm();break;case "service":service();break;case "generate":try{b.disabled=true;await api("/fiscal/rascunho",{});await refresh();testForm();}catch(err){error(err);}finally{b.disabled=false;}break;}return;}
 });
 $("rows").addEventListener("change",e=>{const id=e.target.dataset.select;if(!id)return;e.target.checked?selected.add(id):selected.delete(id);render();});
