@@ -84,6 +84,11 @@ export async function testeBaseLocal() {
     escritaRevertida:!pendente, homologacao};
 }
 
+// Alimentação possui baixa própria, que exige os documentos e atualiza o fornecedor na mesma transação.
+async function tituloAlimentacao(run,id){
+ try{const [v]=await run("SELECT fechamento_id FROM alimentacao_erp_vinculos WHERE registro_id=?",[id]);return !!v;}
+ catch(e){if(e.code==="ER_NO_SUCH_TABLE")return false;throw e;}
+}
 export function mountLocal(router, wrap) {
   const raiz = "/local";
   router.get(raiz, wrap(async (_req,res) => {
@@ -112,6 +117,7 @@ export function mountLocal(router, wrap) {
     const result=await transaction(async run=>{
       const [r]=await run("SELECT dados,versao FROM rp_erp_registro WHERE id=? AND modulo=? FOR UPDATE",[id,m]);
       if(!r||r.versao!==versao)return false;
+      if(m==="contas_pagar"&&await tituloAlimentacao(run,id))return false;
       const baixa=prepararBaixa(m,base.resumo[m].colunas,JSON.parse(r.dados),valor,data,conta,base.resumo.caixa_bancos.colunas);
       if(!baixa)return false;
       await run("INSERT INTO rp_erp_registro (modulo,dados,operacao) VALUES ('caixa_bancos',?,?)",[JSON.stringify(baixa.caixa),operacao]);
@@ -134,6 +140,7 @@ export function mountLocal(router, wrap) {
       if (id!=null) {
         const [old]=await run("SELECT dados,operacao FROM rp_erp_registro WHERE modulo=? AND id=? AND versao=? FOR UPDATE",[m,id,versao]);
         if(!old)return null;
+        if(m==="contas_pagar"&&await tituloAlimentacao(run,id))return null;
         const antes=JSON.parse(old.dados);
         if(m==="saldos_estoque"){
           try{
