@@ -579,7 +579,7 @@ document.addEventListener("submit",async e=>{
  form.fiscalNatureza?.validateForSave();
  const {tipo,ambiente,...dados}=v,id=form.dataset.id?Number(form.dataset.id):null;
  if(dados.saida && !dados.horaEmissao){form.elements.horaEmissao.focus();throw Error("Informe a hora de emissão para comparar com a saída. Se o equipamento ainda não saiu, deixe a data e a hora de saída vazias.");}
- if(dados.saida && dados.horaEmissao && dados.horaSaida){const emitted=dados.emissao+"T"+dados.horaEmissao.padEnd(8,":00"),left=dados.saida+"T"+dados.horaSaida.padEnd(8,":00");if(left<emitted){form.elements.horaSaida.focus();throw Error("A saída não pode ser anterior à emissão. Confira data e hora antes de salvar.");}}
+ if(dados.saida && dados.horaEmissao && dados.horaSaida){const emitted=dados.emissao+"T"+(dados.horaEmissao.length===5?dados.horaEmissao+":00":dados.horaEmissao),left=dados.saida+"T"+(dados.horaSaida.length===5?dados.horaSaida+":00":dados.horaSaida);if(left<emitted){form.elements.horaSaida.focus();throw Error("A saída não pode ser anterior à emissão. Confira data e hora antes de salvar.");}}
  const items=nfItems(),legacy=$("nfLegacyText")?.value.trim()||"";
  const invalidItem=items.findIndex(x=>!x.descricao||!window.RodrinoxFiscalItemModel.line(x).valid);if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade, preço e ajustes.");
  if(legacy&&items.length)throw Error("Ainda há itens anteriores em texto. Na seção Itens da nota fiscal, transcreva-os e limpe o texto ou confirme “Usar somente os itens da tabela”.");
