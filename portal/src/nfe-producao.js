@@ -104,7 +104,7 @@ export function cancelamentoConsultado(resposta, chave) {
     const info = unico(unico(proc,"retEvento"),"infEvento");
     if (campo(info,"chNFe") === chave && campo(info,"tpAmb") === "1" &&
         campo(info,"tpEvento") === "110111" && ["135","155"].includes(campo(info,"cStat")) &&
-        /^\d{15}(?:\d{2})?$/.test(campo(info,"nProt") || "")) {
+        /^\d{15}$/.test(campo(info,"nProt") || "")) {
       return {codigo:campo(resposta,"cStat"), protocolo:campo(info,"nProt"), mensagem:campo(resposta,"xMotivo"),
         xml:new XMLSerializer().serializeToString(proc)};
     }

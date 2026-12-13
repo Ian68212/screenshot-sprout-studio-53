@@ -91,7 +91,7 @@ async function exchangeSP(ambiente, op, xml, identity) {
   });
   let response;
   try { response=parseXml(received).getElementsByTagNameNS(nfe,expected); } catch { /* classified below */ }
-  if(response?.length!==1 || field(response[0],"tpAmb")!==ambiente || !/^\d{3,4}$/.test(field(response[0],"cStat")||""))
+  if(response?.length!==1 || field(response[0],"tpAmb")!==ambiente || !/^\d{3}$/.test(field(response[0],"cStat")||""))
     throw new ErroHomologacao("RESPOSTA_INVALIDA","O retorno recebido não é uma resposta válida da SEFAZ-SP para o ambiente solicitado.",502);
   return response[0];
 }
@@ -113,7 +113,7 @@ async function consultarEAutorizar(signed,key,identity,ambiente,transmitir,call)
   if(!info && ["100","150"].includes(code))throw new ErroHomologacao("PROTOCOLO_AUSENTE","A SEFAZ informou autorização sem retornar o protocolo.",502);
   if(!info || !["100","150"].includes(code))return {codigo:code,mensagem:motivo,autorizada:false};
   const digest=parseXml(signed).getElementsByTagNameNS(ds,"DigestValue")[0]?.textContent;
-  if(field(info,"tpAmb")!==ambiente || field(info,"chNFe")!==key || !/^\d{15}(?:\d{2})?$/.test(field(info,"nProt")||"") || !digest ||
+  if(field(info,"tpAmb")!==ambiente || field(info,"chNFe")!==key || !/^\d{15}$/.test(field(info,"nProt")||"") || !digest ||
     field(info,"digVal")!==digest || !["100","150","104"].includes(field(received,"cStat"))) throw new ErroHomologacao("PROTOCOLO_DIVERGENTE","O protocolo retornado não corresponde à chave e à assinatura deste XML. A autorização não pôde ser confirmada.",502);
   return {codigo:code,mensagem:motivo,autorizada:true,protocolo:field(info,"nProt"),
     xml:'<nfeProc xmlns="'+nfe+'" versao="4.00">'+signed+serialize(protocol)+'</nfeProc>'};

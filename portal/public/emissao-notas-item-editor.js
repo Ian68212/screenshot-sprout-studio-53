@@ -212,7 +212,6 @@
     const copy = clone(object(item) ? item : {});
     if (!object(copy.detalhes)) copy.detalhes = {};
     for (const group of groups) if (!object(copy.detalhes[group])) copy.detalhes[group] = {};
-    if (!own(copy.detalhes.dados, "faturado")) copy.detalhes.dados.faturado = true;
     if (!own(copy.detalhes, "versao")) copy.detalhes.versao = 1;
     if (copy.tipo == null || copy.tipo === "") copy.tipo = context.tipo === "Serviço" ? "Serviço" : "Produto";
     if (!own(copy, "quantidade")) copy.quantidade = "1";

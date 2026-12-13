@@ -229,7 +229,6 @@ export async function revisarNfe(o, doc, atualizar, nota) {
     body.append("senha", senha.value);
     body.append("chave", n.chave);
     body.append("hash", n.hash);
-    if (op === "autorizar") body.append("confirmar", "1");
     senha.value = "";
     const r = await nfe("/operar/" + op, body);
     retorno.textContent = [r.codigo, r.mensagem, r.protocolo].filter(Boolean).join(" · ");

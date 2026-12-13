@@ -12,7 +12,7 @@ const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:900
   .fields([{name:"certificado",maxCount:1},{name:"nota",maxCount:1}]);
 let ready;
 function prepareTable(){
-  return ready??=q("CREATE TABLE IF NOT EXISTS rp_nfe_teste (chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, origem CHAR(64) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL, autorizada MEDIUMTEXT NULL, protocolo VARCHAR(20) NULL, codigo VARCHAR(4), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").then(async()=>{const [column]=await q("SHOW COLUMNS FROM rp_nfe_teste LIKE 'codigo'");if(String(column?.Type).toLowerCase()==="varchar(3)")await q("ALTER TABLE rp_nfe_teste MODIFY codigo VARCHAR(4) NULL");}).catch(e=>{ready=undefined;throw e;});
+  return ready??=q("CREATE TABLE IF NOT EXISTS rp_nfe_teste (chave CHAR(44) CHARACTER SET ascii PRIMARY KEY, origem CHAR(64) CHARACTER SET ascii NOT NULL, assinada MEDIUMTEXT NOT NULL, autorizada MEDIUMTEXT NULL, protocolo VARCHAR(20) NULL, codigo VARCHAR(3), motivo VARCHAR(250), autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=undefined;throw e;});
 }
 async function issuer(){
   if(/^\d{14}$/.test(process.env.SEFAZ_CNPJ||""))return process.env.SEFAZ_CNPJ;

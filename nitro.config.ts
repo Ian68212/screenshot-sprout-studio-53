@@ -15,9 +15,6 @@ export default defineConfig({
   ],
   serverDir: "./server",
   plugins: ["./portal/src/central-pedidos-worker.js"],
-  // O validador XSD roda em worker e resolve o motor em tempo de execução.
-  // Inclui o pacote completo também na distribuição isolada da Hostinger.
-  traceDeps: ["libxml2-wasm*"],
 
   // O Portal do Colaborador é um handler Node/Express, não um handler H3.
   // Registrar explicitamente como format "node" preserva req/res originais

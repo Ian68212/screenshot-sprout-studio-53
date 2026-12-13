@@ -179,7 +179,6 @@ async function operar(op){
   if(op==="autorizar"&&!confirm("Autorizar uma NF-e real na SEFAZ-SP?\nNº "+n.numero+" · Série "+n.serie+"\n"+n.destinatario+" · "+n.documento+"\n"+brl(n.valor)))return;
   const body=new FormData();body.append("certificado",file);body.append("senha",senha.value);
   if(n&&op!=="status"){body.append("chave",n.chave);body.append("hash",n.hash);}
-  if(op==="autorizar")body.append("confirmar","1");
   ocupado=true;controles();$("prodRetorno").textContent="Consultando a SEFAZ-SP em produção…";
   try{
     const r=await request(fiscal+"/operar/"+op,body);
