@@ -49,7 +49,7 @@ export async function danfePadrao(source,company,{informacoes={},primeira=0,dema
  }
  let page,y=13,printed=0,pageIndex=0;
  const txt=(s,x,t,size=7.3,font=regular)=>{const value=clean(s);if(value)page.drawText(value,{x,y:H-t-size,font,size,color:K});};
- const border=(x,t,w,h,width=.65)=>page.drawRectangle({x,y:H-t-h,width,height,borderColor:K,borderWidth:width});
+ const border=(x,t,w,h,width=.65)=>page.drawRectangle({x,y:H-t-h,width:w,height:h,borderColor:K,borderWidth:width});
  const line=(x,t,x2,t2,width=.65)=>page.drawLine({start:{x,y:H-t},end:{x:x2,y:H-t2},thickness:width,color:K});
  const clipped=(s,x,t,w,size=7.2,font=bold,maxRows=1,step=8.5)=>{words(s,font,size,w-5).slice(0,maxRows).forEach((v,i)=>txt(v,x+3,t+1+i*step,size,font));};
  const cell=(label,value,x,t,w,h=23,opts={})=>{
