@@ -2,7 +2,7 @@ import { q, transaction, auditar } from "./db.js";
 import { createHash } from "node:crypto";
 
 const url="/fiscal/central/informacoes-empresa";
-const empty=()=>({nomeExibicao:"",telefone:"",email:"",site:"",rodape:"",logo:null});
+const empty=()=>({nomeExibicao:"",telefone:"(11) 4863-1292",email:"contato@rodrinoxpro.com.br",site:"",rodape:"",logo:null});
 let ready;
 const ensure=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_danfe_empresa (id TINYINT UNSIGNED PRIMARY KEY, dados TEXT NOT NULL, logo MEDIUMBLOB NULL, tipo_logo VARCHAR(12) NULL, versao INT UNSIGNED NOT NULL DEFAULT 1, atualizado_por BIGINT UNSIGNED NOT NULL, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
 const clean=(v,n)=>typeof v==="string"&&v.length<=n&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v)?v.trim():null;
