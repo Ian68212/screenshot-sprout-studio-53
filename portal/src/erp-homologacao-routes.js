@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { operarRps, situacaoRps, xmlRps } from "./erp-nfse-teste.js";
 import { testarGiss } from "./nfse-giss-homologacao.js";
 import multer from "multer";
+import {credencialProducaoPersistida} from "./nfe-certificado-producao.js";
 import { exampleDraft } from "./nfe-teste-rascunho.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
@@ -69,8 +70,10 @@ export function mountFiscalTests(router,wrap){
     const err=await new Promise(resolve=>upload(req,res,resolve));
     if(err)return res.status(400).json({erro:"Confira os arquivos selecionados. O limite por arquivo é 900 KB."});
     const provided=req.files?.certificado?.[0]?.buffer;
-    const pfx=provided||Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");
-    const pass=provided?req.body?.senha:process.env.SEFAZ_PFX_PASSWORD;
+    let credential;
+    try{credential=await credencialProducaoPersistida(provided,req.body);}catch(e){return res.status(e.status||422).json({erro:e.message});}
+    const pfx=credential.pfx;
+    const pass=credential.senha;
     let identity;
     let stage="Leitura do A1";
     let pediuAutorizacao=false;

@@ -292,7 +292,8 @@ function fiscalAlternatives(){
  modal("Outras formas de inclusão",'<div class="actions">'+(tab==="nfe"?(env==="homologacao"?'<button data-do="vendaModelo">Gerar NF-e de teste pelo produto cadastrado</button><button data-do="testform">Importar XML de homologação</button>':'<button data-do="xmlprod">Importar XML de produção para revisão</button><button data-do="model">Preparar venda a partir de nota anterior</button>'):'<button data-do="service">NFS-e · fluxo municipal</button><button data-do="avulsa">RPS avulso</button>')+'</div>');
 }
 const certFields=()=>'<div class="formgrid"><label>Certificado A1 (.pfx / .p12)<input type="file" name="certificado" accept=".pfx,.p12"></label><label>Senha do A1<input type="password" name="senha" autocomplete="off"></label></div>';
-function digitalCertificate(){
+function digitalCertificate(){window.RodrinoxCertificado.open({api});return;
+
  modal("Certificado digital",'<p class="note">Confira o certificado A1 utilizado para assinar as notas fiscais da empresa.</p><form data-form="digitalCertificate">'+select("ambiente","Ambiente do teste",[["producao","Produção"],["homologacao","Homologação"]],env)+certFields()+'<p class="config-fiscal-footnote">Para testar o certificado já configurado no portal, deixe arquivo e senha em branco. Um arquivo selecionado nesta janela é utilizado somente neste teste.</p><p class="config-fiscal-footnote">O teste consulta a conexão com a SEFAZ-SP e não emite notas fiscais.</p><p id="digitalCertificateResult" class="note" role="status" aria-live="polite" hidden></p><div class="formactions"><button type="button" data-fv-close>Fechar</button><button class="primary" type="submit">Testar certificado</button></div></form>');
 }
 function testForm(){
