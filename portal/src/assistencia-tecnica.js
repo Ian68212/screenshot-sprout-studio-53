@@ -11,7 +11,7 @@ import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
 import {moduleActions,requireAction} from "./module-actions.js";
 import {podeAcessarMenu,podeAcessarAtendimento} from "./menu-permissoes.js";
-import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento} from "./assistencia/repositorio.js";
+import {preparar,abrir,editar,buscar,historico,registrar,anexos,anexar,arquivo,filtros,evento,moverChamados} from "./assistencia/repositorio.js";
 import {camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,json,uuid,texto,erro} from "./assistencia/modelo.js";
 import {modeloLaudo,laudoIlustrado} from "./assistencia/laudo-ilustrado.js";
 import {documento} from "./assistencia/pdf.js";
@@ -100,6 +100,17 @@ export function criarAssistencia({chamarDigiSac}){
   res.set("Content-Disposition",'inline; filename="modelo-'+tipo+'.pdf"').type("application/pdf").send(await modeloLaudo(tipo,res.app.locals.portalPublicDir));
  }));
  r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await acoesAssistencia(req.usuario)})));
+ r.get("/lixeira",acao("excluir"),wrap(async(req,res)=>{
+  const pagina=Math.max(1,Math.min(100000,Number(req.query.pagina)||1));if(!Number.isInteger(pagina))throw erro(400,"Página inválida.");
+  const lista=await q("SELECT c.id,c.protocolo,c.empresa,c.status,l.excluido_em,l.autor,l.motivo FROM at_lixeira l JOIN at_chamados c ON c.id=l.chamado_id ORDER BY l.excluido_em DESC,c.id DESC LIMIT 51 OFFSET "+((pagina-1)*50));
+  res.json({lista:lista.slice(0,50),mais:lista.length>50});
+ }));
+ r.get("/lixeira/historico",acao("excluir"),wrap(async(req,res)=>{
+  const pagina=Math.max(1,Math.min(100000,Number(req.query.pagina)||1));if(!Number.isInteger(pagina))throw erro(400,"Página inválida.");
+  const lista=await q("SELECT h.*,c.protocolo,c.empresa FROM at_lixeira_historico h JOIN at_chamados c ON c.id=h.chamado_id ORDER BY h.id DESC LIMIT 51 OFFSET "+((pagina-1)*50));
+  res.json({lista:lista.slice(0,50),mais:lista.length>50});
+ }));
+ for(const [rota,restaurar] of [["/lixeira/excluir",false],["/lixeira/restaurar",true]])r.post(rota,acao("excluir"),wrap(async(req,res)=>res.json(await moverChamados(req.body.ids,restaurar,req.body.motivo,req.usuario,req.ip))));
  r.get("/chamados",wrap(async(req,res)=>{
   const atrasados=await chamadosAtrasados();
   const {where,params}=await filtrosPainel(req.query,atrasados);
@@ -108,8 +119,8 @@ export function criarAssistencia({chamarDigiSac}){
   const late=new Set(atrasados);res.json({lista:list.map(c=>({...c,atrasado:late.has(c.id)})),total:Number(count.total),pagina,tamanhoPagina:5});
  }));
  r.get("/indicadores",wrap(async(_req,res)=>{
-  const [counts]=await q("SELECT COUNT(*) total,COALESCE(SUM(status NOT IN ('Concluído','Cancelado')),0) abertos,(SELECT COUNT(DISTINCT chamado_id) FROM at_registros WHERE tipo='recebimento' AND DATE(criado_em)=CURRENT_DATE) hoje FROM at_chamados");
-  res.json({...counts,atraso:(await chamadosAtrasados()).length,etapas:await q("SELECT status,COUNT(*) total FROM at_chamados GROUP BY status")});
+  const [counts]=await q("SELECT COUNT(*) total,COALESCE(SUM(status NOT IN ('Concluído','Cancelado')),0) abertos,(SELECT COUNT(DISTINCT chamado_id) FROM at_registros r WHERE tipo='recebimento' AND DATE(criado_em)=CURRENT_DATE AND NOT EXISTS(SELECT 1 FROM at_lixeira l WHERE l.chamado_id=r.chamado_id)) hoje FROM at_chamados c WHERE NOT EXISTS(SELECT 1 FROM at_lixeira l WHERE l.chamado_id=c.id)");
+  res.json({...counts,atraso:(await chamadosAtrasados()).length,etapas:await q("SELECT status,COUNT(*) total FROM at_chamados c WHERE NOT EXISTS(SELECT 1 FROM at_lixeira l WHERE l.chamado_id=c.id) GROUP BY status")});
  }));
  r.get("/exportar",acao("exportar"),wrap(async(req,res)=>{
   const {where,params}=await filtrosPainel(req.query);
