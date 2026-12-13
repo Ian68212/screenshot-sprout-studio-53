@@ -93,7 +93,7 @@ function closingPresentation(c,p){
  return result(p?.valor>0?"Pagamento parcial":"Aguardando pagamento","Nota fiscal e boleto recebidos. "+prazo,"aberto");
 }
 function closingDocuments(c,v){
- const doc=(sent,kind,label,confirmation)=>sent?'<div class="nf-document-stack"><span class="nf-sent-status">'+icon("check-circle")+'<span>'+confirmation+'</span></span>'+documentButton("Baixar "+label,kind,c.id,"download")+'</div>':v.anexar?'<div class="nf-document-stack"><span class="nf-waiting-status">'+icon("clock")+'<span>'+label.charAt(0).toUpperCase()+label.slice(1)+' ainda não enviado(a)</span></span>'+documentButton("Anexar "+label,kind,c.id,"upload")+'</div>':"—";
+ const doc=(sent,kind,label,confirmation)=>sent?'<div class="nf-document-stack"><span class="nf-sent-status">'+icon("check-circle")+'<span>'+confirmation+'</span></span>'+documentButton("Baixar "+label,kind,c.id,"download")+'</div>':v.anexar?'<div class="nf-document-stack"><span class="nf-waiting-status">'+icon("clock")+'<span>'+(kind==='nf'?'Nota fiscal ainda não enviada':'Boleto ainda não enviado')+'</span></span>'+documentButton("Anexar "+label,kind,c.id,"upload")+'</div>':"—";
  const nf=doc(v.temNf,"nf","nota fiscal","Nota fiscal já enviada para Rodrinox");
  const boleto=doc(v.temBoleto,"boleto","boleto","Boleto já enviado para Rodrinox");
  const comprovante=v.temComprovante?documentButton("Baixar comprovante","pagamento",c.id,"download"):"—";
