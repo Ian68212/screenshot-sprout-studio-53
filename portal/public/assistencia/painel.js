@@ -355,28 +355,37 @@ async function registro(tipo,c,novoStatus){
  }
  let fotosRecebimento=null;
  if(tipo==="recebimento"){
-  const group=el("fieldset",null,"at-recebimento-fotos");group.append(el("legend","Evidências técnicas de recebimento (ETR) — 4 fotos obrigatórias"),el("p","Anexe quatro fotografias distintas do equipamento na chegada (JPG ou PNG, até 15 MB cada)."));
+  const group=el("fieldset",null,"at-recebimento-fotos");group.append(el("legend","ETR — 4 fotos obrigatórias"),el("p","Fotografias feitas pela equipe Rodrinox na chegada do equipamento. JPG ou PNG, até 15 MB cada."));
   const grid=el("div",null,"at-recebimento-grid");group.append(grid);const slots=[];
-  for(const [i,label] of ["Vista frontal","Vista traseira","Lateral direita","Lateral esquerda"].entries()){
-   const card=el("div",null,"at-recebimento-card");card.append(el("strong","0"+(i+1)+" · "+label));
-   const canvas=el("canvas");canvas.width=320;canvas.height=220;card.append(canvas);const ctx=canvas.getContext("2d");
-   function vazio(){ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,320,220);ctx.fillStyle="#315c79";ctx.font="18px sans-serif";ctx.textAlign="center";ctx.fillText("＋ Anexar foto",160,110);}
-   vazio();
-   const input=field(card,"etr"+i,"Escolher fotografia",{type:"file"});input.accept="image/jpeg,image/png";
-   const select=field(card,"etrExistente"+i,"Ou usar foto da galeria",{items:[["","Selecione"],...c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime)).map(a=>[a.id,a.legenda||a.nome])]});
-   const status=el("small","Pendente");card.append(status);
-   const slot={input,select,label,id:null};slots.push(slot);
-   function draw(src,w,h){if(!w||!h)return;const scale=Math.min(320/w,220/h);vazio();ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,320,220);ctx.drawImage(src,(320-w*scale)/2,(220-h*scale)/2,w*scale,h*scale);}
-   input.onchange=async()=>{slot.id=null;select.value="";vazio();const file=input.files[0];if(!file){status.textContent="Pendente";return;}status.textContent=file.name;try{const image=await createImageBitmap(file);try{if(input.files[0]===file)draw(image,image.width,image.height);}finally{image.close();}}catch{status.textContent="Prévia indisponível. Verifique a imagem."; }};
-   select.onchange=()=>{input.value="";slot.id=null;vazio();const id=select.value;status.textContent=id?"Foto da galeria selecionada":"Pendente";if(id){const img=new Image();img.onload=()=>{if(select.value===id)draw(img,img.naturalWidth,img.naturalHeight);};img.src=base+"/chamados/"+c.id+"/anexos/"+id+"?miniatura=1";}};
-   card.append(btn("Remover",()=>{input.value="";select.value="";slot.id=null;vazio();status.textContent="Pendente";}));grid.append(card);
+  function criarCard(label,i,video=false){
+   const card=el("div",null,"at-recebimento-card");card.append(el("strong",label));
+   const canvas=el("canvas");canvas.width=360;canvas.height=240;canvas.setAttribute("aria-label",label);card.append(canvas);const ctx=canvas.getContext("2d");
+   const input=field(card,"etr"+i,video?"Selecionar vídeo":"Escolher foto",{type:"file"});input.accept=video?"video/mp4,video/webm":"image/jpeg,image/png";
+   const status=el("small",video?"Opcional":"Obrigatória");card.append(status);
+   const slot={input,label,id:null,video};let generation=0,videoUrl=null,player=null;
+   function liberar(){if(player){player.removeAttribute("src");player.load();player=null;}if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;}}
+   function vazio(txt=video?"＋ Vídeo":"＋ Foto"){ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,360,240);ctx.fillStyle="#315c79";ctx.font="22px sans-serif";ctx.textAlign="center";ctx.fillText(txt,180,124);}
+   function draw(src,w,h){if(!w||!h)return;const scale=Math.min(360/w,240/h);ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,360,240);ctx.drawImage(src,(360-w*scale)/2,(240-h*scale)/2,w*scale,h*scale);}
+   vazio();canvas.style.cursor="pointer";canvas.onclick=()=>input.click();
+   const abrir=btn("Visualizar vídeo",()=>{const file=input.files[0];if(!file)return;const d=el("dialog");d.style.cssText="width:min(650px,94vw);padding:12px;border:1px solid #a8becf;border-radius:10px";const v=el("video");v.controls=true;v.playsInline=true;v.style.width="100%";const url=URL.createObjectURL(file);v.src=url;d.append(el("h3","Vídeo do recebimento"),v,btn("Fechar",()=>d.close()));document.body.append(d);d.addEventListener("close",()=>{v.pause();v.removeAttribute("src");v.load();URL.revokeObjectURL(url);d.remove();},{once:true});d.showModal();});abrir.hidden=true;
+   input.onchange=async()=>{const seq=++generation;liberar();slot.id=null;vazio();const file=input.files[0];abrir.hidden=!video||!file;if(!file){status.textContent=video?"Opcional":"Obrigatória";return;}status.textContent=file.name;
+    if(video){player=el("video");player.preload="auto";player.muted=true;player.playsInline=true;videoUrl=URL.createObjectURL(file);const v=player;v.onloadeddata=()=>{if(seq!==generation)return;draw(v,v.videoWidth,v.videoHeight);};v.onerror=()=>{if(seq===generation)vazio("Vídeo anexado");};v.src=videoUrl;}
+    else try{const image=await createImageBitmap(file);try{if(seq===generation)draw(image,image.width,image.height);}finally{image.close();}}catch{if(seq===generation){vazio("Sem prévia");status.textContent="Confira a imagem selecionada.";}}
+   };
+   const remover=btn("Remover",()=>{generation++;liberar();input.value="";slot.id=null;abrir.hidden=true;vazio();status.textContent=video?"Opcional":"Obrigatória";});card.append(remover);if(video)card.append(abrir);
+   const observer=new MutationObserver(()=>{if(!card.isConnected){generation++;liberar();observer.disconnect();}});observer.observe(f,{childList:true,subtree:true});observer.observe($("modalCorpo"),{childList:true});
+   return {card,slot};
   }
+  for(const [i,label] of ["Vista frontal","Vista traseira","Lateral direita","Lateral esquerda"].entries()){const x=criarCard("0"+(i+1)+" · "+label,i);x.slot.label=label;slots.push(x.slot);grid.append(x.card);}
+  const v=criarCard("Vídeo do recebimento (opcional)","Video",true);v.card.classList.add("at-recebimento-video");group.append(v.card);
   fotosRecebimento=async()=>{
-   if(slots.some(x=>!x.input.files.length&&!x.select.value&&!x.id))throw Error("Preencha as quatro fotografias obrigatórias do recebimento.");
-   for(const x of slots)if(x.input.files.length){const file=x.input.files[0];if(!["image/jpeg","image/png"].includes(file.type)||file.size>15*1024*1024)throw Error("Use fotografias JPG ou PNG de até 15 MB.");}
-   for(const x of slots)if(x.input.files.length&&!x.id){const result=await uploadFile(c.id,x.input.files[0],x.label,"ETR — "+x.label);x.id=Number(result.id);}
-   const ids=slots.map(x=>x.id||Number(x.select.value));if(new Set(ids).size!==4)throw Error("Selecione quatro fotografias diferentes.");
-   const current=await api("/chamados/"+c.id);return {fotos:ids,versao:current.versao};
+   if(slots.some(x=>!x.input.files.length))throw Error("Anexe as quatro fotografias feitas pela equipe Rodrinox.");
+   for(const x of slots){const file=x.input.files[0];if(!["image/jpeg","image/png"].includes(file.type)||file.size>15*1024*1024)throw Error("Use fotografias JPG ou PNG de até 15 MB.");}
+   const video=v.slot.input.files[0];if(video&&(!["video/mp4","video/webm"].includes(video.type)||video.size>15*1024*1024))throw Error("Use vídeo MP4 ou WebM de até 15 MB.");
+   for(const x of slots)if(!x.id){const result=await uploadFile(c.id,x.input.files[0],x.label,"ETR — "+x.label);x.id=Number(result.id);}
+   const ids=slots.map(x=>x.id);if(new Set(ids).size!==4)throw Error("Selecione quatro fotografias diferentes.");
+   if(video&&!v.slot.id){const result=await uploadFile(c.id,video,"Documento","Vídeo do recebimento — Rodrinox");v.slot.id=Number(result.id);}
+   const current=await api("/chamados/"+c.id);return {fotos:ids,video:v.slot.id||null,versao:current.versao};
   };
   f.append(group);
  }
