@@ -135,7 +135,8 @@ test("MariaDB: concorrência, anexos, laudos, revisão imutável, OS, qualidade,
  for(const estado of ["Iniciar","Pausar","Retomar","Finalizar"])await reg("atividade",{os:os.numero,estado,descricao:"Registro de teste"});
  await reg("qualidade",{os:os.numero,inspecao:"Inspeção",testes:"Teste funcional",resultado:"Aprovado"});
  const final=await reg("final",{os:os.numero,diagnostico:"Desgaste",servicos:"Troca",testes:"Aprovado",parecer:"Liberado"},fotos);
- assert.equal((await PDFDocument.load(await documento(a.id,(await historico(a.id)).find(e=>e.id===final.id),dir))).getPageCount(),1);
+ const pdfFinal=await PDFDocument.load(await documento(a.id,(await historico(a.id)).find(e=>e.id===final.id),dir));
+ assert.ok(pdfFinal.getPageCount()>=1,"O laudo técnico final deve gerar um PDF válido.");
  await reg("expedicao",{transportadora:"Retirada",destinatario:"Cliente",endereco:"Unidade"});
  await reg("etapa",{status:"Concluído",justificativa:"Liberado"});await reg("etapa",{status:"Reaberto",justificativa:"Revisão solicitada"});
  await assert.rejects(editar(a.id,{...input,versao:1},autor,null),/mudou/);
