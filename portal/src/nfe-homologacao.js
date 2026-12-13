@@ -46,6 +46,7 @@ const services={
   consulta:["NFeConsultaProtocolo4","nfeConsultaNF","retConsSitNFe"],
   autorizar:["NFeAutorizacao4","nfeAutorizacaoLote","retEnviNFe"],
   status:["NFeStatusServico4","nfeStatusServicoNF","retConsStatServ"],
+  evento:["NFeRecepcaoEvento4","nfeRecepcaoEvento","retEnvEvento"],
 };
 export function transportError(error) {
   if (error instanceof ErroHomologacao) return error;
