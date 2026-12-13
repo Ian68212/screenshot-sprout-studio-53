@@ -47,6 +47,7 @@ export function mountFiscalCentral(router,wrap){
   if(id==null&&(typeof chave!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(chave)))return res.sendStatus(400);
   const reserve=req.body.reservarNumero===true;
   const eligible=data.ambiente==="producao"&&data.tipo!=="Serviço"&&data.tipo!=="Entrada"&&["","Emissão própria","NF-e","Exportação"].includes(data.dados.tipoSaida||"")&&String(data.dados.serie)==="1";
+  if(reserve&&!data.dados.itens)return res.status(422).json({erro:"Inclua ao menos um item antes de reservar o número."});
   if(reserve&&!eligible)return res.status(422).json({erro:"A reserva automática é exclusiva de NF-e de produção, série 1. Outros documentos precisam de revisão."});
   if(reserve&&!/^\d{11}$|^\d{14}$/.test(String(data.dados.documento||"").replace(/\D/g,"")))return res.status(422).json({erro:"Informe CPF ou CNPJ do destinatário antes de reservar a numeração."});
   await prepararReservaManual();
