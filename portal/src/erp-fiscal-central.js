@@ -10,7 +10,7 @@ import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-te
 import { catalogoFiscal } from "./fiscal-catalogo.js";
 import { validarItensPreparacao } from "./fiscal-itens-validacao.js";
 import { mountFiscalItemProdutos } from "./fiscal-item-produto.js";
-import { mountConfiguracoesFiscais } from "./fiscal-configuracoes.js";
+import { mountConfiguracoesFiscais, lerConfiguracaoFiscal } from "./fiscal-configuracoes.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -147,7 +147,7 @@ export function mountFiscalCentral(router,wrap){
    const [row]=await q(sql,origem==="prod"?[id,company]:[id]);xml=row?.autorizada?.toString("utf8");cancelada=row?.estado==="cancelada";
   }else return res.sendStatus(400);
   if(!xml)return res.status(404).json({erro:"XML autorizado não disponível. Nenhum DANFE foi criado."});
-  try{const d=lerDanfe(xml,company),pdf=await danfeConferencia(xml,company,{cancelada});res.set("X-DANFE-Origem","modelo-conferencia");res.attachment("DANFE-conferencia-"+d.key+".pdf").type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
+  try{const d=lerDanfe(xml,company),pdf=await danfeConferencia(xml,company,{cancelada,...(await lerConfiguracaoFiscal()).dados.nfe.impressao});res.set("X-DANFE-Origem","modelo-conferencia");res.attachment("DANFE-conferencia-"+d.key+".pdf").type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
  }));
  async function filaReady(){await prepare();await ensurePedidosSchema();await prepararOficina();await q("CREATE TABLE IF NOT EXISTS rp_fiscal_pedido (pedido BIGINT UNSIGNED PRIMARY KEY, versao_pedido BIGINT UNSIGNED NOT NULL, preparacao BIGINT UNSIGNED NOT NULL UNIQUE, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");}
  router.get(root+"/vendas",wrap(async(_req,res)=>{
