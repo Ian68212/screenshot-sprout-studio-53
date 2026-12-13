@@ -22,7 +22,7 @@ test("presentation HTML is prepared without calling createElement on a template"
  const dom=new JSDOM('<!doctype html><div></div>');
  try{
   const source=read("public/tv-player.js");
-  const start=source.indexOf("function isolated("),end=source.indexOf("async function tick(",start);
+  const start=source.indexOf("function isolated("),end=source.indexOf("async function loadVideo(",start);
   assert.ok(start>=0&&end>start);
   const isolated=new Function("document",source.slice(start,end)+";return isolated;")(dom.window.document);
   const result=isolated('<html><head><style>body{color:red}</style></head><body><h1>Evento</h1><script>document.body.dataset.ready="1"</script><iframe src="/private"></iframe></body></html>');
@@ -49,4 +49,12 @@ test("remote reload is individual, persistent and confirmed only after reload",a
  assert.equal(needsReload({...d,atualizacao:"b".repeat(32)}),true);
  assert.match(read("src/tv-publicacoes.js"),/WHERE dispositivo=\? AND pedido=\?/);
  assert.match(read("public/marketing-tv.js"),/act\("\/atualizar",\{id:t.id\}\)/);
+});
+
+test("TV modes inject bounded animation scheduling and preserve isolated media",()=>{
+ const player=read("public/tv-player.js"),server=read("src/tv-publicacoes.js");
+ assert.match(player,/requestAnimationFrame=fn/);assert.match(player,/fps=mode==="leve"\?30/);
+ assert.match(player,/requestFullscreen/);assert.match(player,/URL.createObjectURL/);
+ assert.match(server,/tv_video_blocos/);assert.match(server,/requireAction\("marketing","editar"\).*wrap/);
+ assert.match(read("public/tv-player.html"),/<video id="videoScreen"/);
 });
