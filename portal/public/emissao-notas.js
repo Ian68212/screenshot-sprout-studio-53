@@ -4,7 +4,9 @@ const money=v=>v==null||v===""||!Number.isFinite(Number(v))?"—":Number(v).toLo
 const day=v=>/^\d{4}-\d{2}-\d{2}/.test(String(v||""))?String(v).slice(0,10):"";
 const br=v=>day(v)?day(v).split("-").reverse().join("/"):"—";
 const normalize=v=>String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
-let tab="nfe",env="homologacao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,series:[]},cursor=null,loaded=false,locked=false;
+const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),contextDoc=entry.get("documento");
+let initialContext=!!(contextOS&&contextDoc&&[contextOS,contextDoc].every(v=>/^[1-9]\d{0,15}$/.test(v)));
+let tab="nfe",env=initialContext?"producao":"homologacao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,series:[]},cursor=null,loaded=false,locked=false;
 const types=["Venda","Remessa","Retorno","Devolução","Complementar"];
 async function api(path,body){
  let opts={credentials:"same-origin",cache:"no-store"};
@@ -19,7 +21,7 @@ function stateOf(x){const s=normalize(x);return /autorizad/.test(s)?"autorizada"
 function rows(){
  const pre=data.pre.filter(x=>x.ambiente===env&&(tab==="nfse"?x.tipo==="Serviço":x.tipo!=="Serviço")).map(x=>({id:"pre:"+x.id,source:"pre",type:x.tipo,numero:x.dados.numero,serie:x.dados.serie,date:x.dados.emissao||x.criado_em,name:x.dados.cliente,doc:x.dados.documento,nature:x.dados.natureza,state:"preparacao",raw:x}));
  if(tab==="nfse"){
-  if(env==="homologacao"){const x=data.nfse;return [...pre,...(x?[{id:"giss:test",source:"giss",type:"Serviço",numero:x.numero||x.rps||"",date:x.data||"",name:"Teste GissOnline",nature:"RPS de homologação",state:stateOf(x.estado),raw:x,xml:x.estado==="Autorizado"?root+"/fiscal/nfse-teste/xml":null}]:[])];}
+  if(env==="homologacao"){const x=data.nfse;return [...pre,...(x?[{id:"giss:test",source:"giss",type:"Serviço",numero:x.numero||x.rps||"",date:x.dia||"",name:"Teste GissOnline",nature:"RPS de homologação",state:stateOf(x.estado),raw:x,xml:x.estado==="Autorizado"?root+"/fiscal/nfse-teste/xml":null}]:[])];}
   return [...pre,...data.os.filter(x=>x.tipo==="NFS-e").map(osRow)];
  }
  if(env==="homologacao"){
@@ -63,6 +65,10 @@ async function refresh(){
  const tasks=[["pre",api("/fiscal/central/preparacoes")],["prod",api("/fiscal/producao")],["test",api("/fiscal/testes")],["drafts",api("/fiscal/rascunhos")],["os",api("/fiscal/central/oficina")],["nfse",api("/fiscal/nfse-teste")],["archive",loadArchive(false)]];
  const results=await Promise.allSettled(tasks.map(t=>t[1]));const failures=[];
  results.forEach((r,i)=>{const k=tasks[i][0];if(r.status==="rejected"){failures.push(k);return;}if(k==="prod"){data.prod=r.value.notas||[];data.series=r.value.series||[];}else if(k!=="archive")data[k]=r.value;});
+ if(initialContext){
+  initialContext=false;const d=data.os.find(x=>String(x.os)===contextOS&&String(x.id)===contextDoc);
+  if(d){tab=d.tipo==="NFS-e"?"nfse":"nfe";const row=rows().find(x=>d.chave&&x.key===d.chave)||rows().find(x=>x.id==="os:"+d.id);if(row){selected.add(row.id);info(row);}else osFrame(d.os);}
+ }
  loaded=failures.length<tasks.length;locked=false;$("reload").disabled=false;
  $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Listas paginadas por origem; o histórico pode ser ampliado em Produção.";
  render();
@@ -101,6 +107,12 @@ function batch(op){
  if(env==="homologacao"&&op==="consultar"){testForm();return;}
  modal(op==="consultar"?"Consultar situação fiscal":"Enviar notas selecionadas",'<p class="note '+(env==="producao"&&op==="autorizar"?"warning":"")+'">'+(env==="producao"&&op==="autorizar"?"ATENÇÃO: produção, com valor fiscal. A transmissão será sequencial. Confira destinatários, valores e numeração.":"Ambiente: "+esc(env))+'</p><div>'+list.map(x=>'<p>'+esc(x.numero)+" / "+esc(x.serie)+" · "+esc(x.name)+" · "+money(x.amount)+'</p>').join("")+'</div><form data-form="batch" data-op="'+op+'" data-env="'+env+'">'+certFields()+(env==="producao"&&op==="autorizar"?'<label><span><input type="checkbox" name="confirmar" required> Confirmo que são operações reais conferidas e autorizo a transmissão.</span></label>':"")+'<div class="formactions"><button class="primary">'+(op==="consultar"?"Consultar selecionadas":"Confirmar envio")+'</button></div><div id="batchResult" role="status"></div></form>');
 }
+async function reconcile(row,step){
+ const d=data.os.find(x=>x.chave&&x.chave===row.key&&["NF-e","Retorno"].includes(x.tipo));
+ if(!d)return null;
+ const r=await fetch("/colaborador/api/oficina/ordens/"+encodeURIComponent(d.os)+"/"+step,{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1","Content-Type":"application/json"},body:JSON.stringify({chave:crypto.randomUUID(),doc:String(d.id),chaveFiscal:row.key})});
+ const v=await r.json().catch(()=>({}));if(!r.ok)throw Error(v.erro||"Conciliação fiscal da OS indisponível.");return v;
+}
 function info(row){
  if(!row)return;if(row.source==="pre"){manual(row);return;}
  const parts=[["Número",row.numero],["Série",row.serie],["Destinatário",row.name],["Documento",row.doc],["Natureza",row.nature],["Situação",label(row.state)],["Valor",money(row.amount)],["Chave",row.key],["Protocolo",row.protocol],["Data",br(row.date)]];
@@ -131,7 +143,8 @@ document.addEventListener("submit",async e=>{
    if(amb==="producao"&&(!form.elements.certificado.files[0]||!form.elements.senha.value))throw Error("Selecione o A1 e informe a senha.");
    if(amb==="producao"&&op==="autorizar"&&!v.confirmar)throw Error("Confirme a transmissão em produção.");
    const out=$("batchResult");out.replaceChildren();
-   for(const x of list){try{const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
+   for(const x of list){try{if(amb==="producao")await reconcile(x,"revisar-fiscal");
+   const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(amb==="producao"){try{const d=await reconcile(x,"conciliar");if(d)p.textContent+=" · OS: "+d.estado;}catch(err){p.textContent+=" · Conciliação pendente: "+err.message;}}if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
    await refresh();
   }
  }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";delete form.dataset.busy;buttons.forEach(b=>b.disabled=false);}
@@ -151,6 +164,6 @@ $("rows").addEventListener("change",e=>{const id=e.target.dataset.select;if(!id)
 $("all").addEventListener("change",()=>{const checked=$("all").checked;for(const x of filtered().slice((pg-1)*12,pg*12))checked?selected.add(x.id):selected.delete(x.id);render();});
 $("filters").addEventListener("submit",e=>{e.preventDefault();pg=1;render();});
 $("search").addEventListener("input",()=>{pg=1;render();});$("status").addEventListener("change",()=>{pg=1;render();});
-$("include").onclick=include;$("reload").onclick=refresh;$("clear").onclick=clearFilters;$("close").onclick=()=>$("dialog").close();$("send").onclick=()=>batch("autorizar");$("consult").onclick=()=>batch("consultar");$("print").onclick=printSelected;$("export").onclick=exportSelected;$("test").onclick=()=>tab==="nfse"?service():testForm();$("os").onclick=()=>osFrame();
+$("include").onclick=include;$("reload").onclick=refresh;$("clear").onclick=clearFilters;$("close").onclick=()=>{if(!$("dialogBody").querySelector('[data-busy="1"]'))$("dialog").close();};$("dialog").addEventListener("cancel",e=>{if($("dialogBody").querySelector('[data-busy="1"]'))e.preventDefault();});$("send").onclick=()=>batch("autorizar");$("consult").onclick=()=>batch("consultar");$("print").onclick=printSelected;$("export").onclick=exportSelected;$("test").onclick=()=>tab==="nfse"?service():testForm();$("os").onclick=()=>osFrame();
 $("moreArchive").onclick=async()=>{try{$("moreArchive").disabled=true;await loadArchive(true);render();}catch(e){$("notice").textContent=e.message;}finally{$("moreArchive").disabled=false;}};
 render();refresh();
