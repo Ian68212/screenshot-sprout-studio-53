@@ -9,6 +9,8 @@ let preparando;
 export function preparar(){
  return preparando??=(async()=>{
   for(const statement of assistenciaSchema.split(";").map(s=>s.trim()).filter(Boolean))await q(statement);
+  await q("CREATE TABLE IF NOT EXISTS at_lixeira (chamado_id BIGINT PRIMARY KEY, excluido_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, autor_id BIGINT, autor VARCHAR(200) NOT NULL, motivo VARCHAR(1500) NOT NULL) ENGINE=InnoDB");
+  await q("CREATE TABLE IF NOT EXISTS at_lixeira_historico (id BIGINT AUTO_INCREMENT PRIMARY KEY, chamado_id BIGINT NOT NULL, acao VARCHAR(20) NOT NULL, autor VARCHAR(200) NOT NULL, motivo VARCHAR(1500) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(chamado_id)) ENGINE=InnoDB");
   await transaction(async db=>{
    const marker=await db("INSERT IGNORE INTO at_config(chave,dados) VALUES('v2_links_recebimento', '{}')");
    if(!marker.affectedRows)return;
@@ -195,7 +197,7 @@ export async function arquivo(id,anexo){
  return {...meta,buffer:Buffer.concat(partes.map(p=>p.conteudo))};
 }
 export function filtros(query){
- const cond=[],params=[];
+ const cond=["NOT EXISTS(SELECT 1 FROM at_lixeira l WHERE l.chamado_id=c.id)"],params=[];
  const termo=texto(query.q,180);
  if(termo){
   const pattern="%"+termo.replace(/[!%_]/g,"!$&")+"%";
@@ -210,4 +212,23 @@ export function filtros(query){
  if(query.hoje==="1")cond.push("EXISTS(SELECT 1 FROM at_registros h WHERE h.chamado_id=c.id AND h.tipo='recebimento' AND DATE(h.criado_em)=CURRENT_DATE)");
  if(query.abertos==="1")cond.push("c.status NOT IN ('Cancelado','Concluído')");
  return {where:cond.length?" WHERE "+cond.join(" AND "):"",params};
+}
+
+export async function moverChamados(ids,restaurar,motivo,autor,ip){
+ if(!Array.isArray(ids)||!ids.length||ids.length>100||ids.some(id=>!(/^[1-9]\d{0,14}$/).test(String(id))))throw erro(400,"Selecione de 1 a 100 chamados.");
+ const unicos=[...new Set(ids.map(Number))].sort((a,b)=>a-b);
+ motivo=texto(motivo,1500,true);
+ return transaction(async db=>{
+  for(const id of unicos){
+   const c=await buscar(id,db,true);
+   const [l]=await db("SELECT chamado_id FROM at_lixeira WHERE chamado_id=? FOR UPDATE",[id]);
+   if(Boolean(l)!==restaurar)throw erro(409,"A seleção mudou. Atualize a lista.");
+   if(restaurar)await db("DELETE FROM at_lixeira WHERE chamado_id=?",[id]);
+   else await db("INSERT INTO at_lixeira(chamado_id,autor_id,autor,motivo) VALUES(?,?,?,?)",[id,autor.id,autor.nome,motivo]);
+   await db("INSERT INTO at_lixeira_historico(chamado_id,acao,autor,motivo) VALUES(?,?,?,?)",[id,restaurar?"Restaurado":"Excluído",autor.nome,motivo]);
+   await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);
+   await auditar(autor.id,restaurar?"at_restaurar":"at_lixeira",c.protocolo,ip,db);
+  }
+  return {total:unicos.length};
+ });
 }
