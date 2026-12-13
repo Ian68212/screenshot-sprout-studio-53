@@ -26,6 +26,7 @@ function render(data){
  dialog.querySelector("#fdeBody").innerHTML=[
  '<div class="fde-banner"><h3>Informações da empresa</h3><p>Logo, contatos e apresentação do documento auxiliar de notas fiscais</p></div>',
  '<p class="fde-notice"><strong>Dados fiscais protegidos:</strong> razão social, CNPJ, IE, endereço fiscal e tributos vêm exclusivamente do XML autorizado. Este cadastro não modifica notas já emitidas.</p>',
+ '<div id="fdeFiscal" class="fde-legal"><strong>Dados fiscais oficiais</strong><p>Os campos legais são obtidos da nota fiscal autorizada e não podem ser alterados aqui.</p></div>',
  '<form id="fdeForm"><div class="fde-columns"><section class="fde-upload"><h4>Identidade visual</h4><div class="fde-image" id="fdeImage"></div><label>Enviar logo (PNG/JPEG, até 400 KB)<input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" name="logo"></label><button type="button" id="fdeRemove">Remover logo</button><p>Use a imagem corporativa que deseja imprimir no cabeçalho.</p></section>',
  '<section class="fde-details"><h4>Dados de apresentação</h4><div class="fde-fields">',
  input("nomeExibicao","Nome de apresentação",data.nomeExibicao,90),
@@ -60,6 +61,6 @@ function ensure(){
 }
 window.RodrinoxDanfeEmpresa={open:async(context)=>{
  api=context.api;ensure();dialog.showModal();dialog.querySelector("#fdeBody").innerHTML='<p class="fde-loading">Consultando informações da empresa…</p>';
- try{render(await api(endpoint));}catch(err){dialog.querySelector("#fdeBody").innerHTML='<p class="fde-error">'+esc(err.message||"Consulta indisponível.")+'</p>';}
+ try{render(await api(endpoint));const f=dialog.querySelector("#fdeFiscal");try{const status=await api("/fiscal/producao/envio/contexto");const e=status?.emitente||{};if(f&&e.cnpj){f.innerHTML="<strong>Dados fiscais oficiais (somente leitura)</strong><p>"+esc(e.nome||"Emitente")+" · CNPJ "+esc(e.cnpj)+" · IE "+esc(e.ie||"—")+"</p><small>"+esc(e.endereco||"Endereço fiscal obtido do XML")+"</small>";}}catch{/* O cadastro visual continua disponível sem a consulta fiscal. */}}catch(err){dialog.querySelector("#fdeBody").innerHTML='<p class="fde-error">'+esc(err.message||"Consulta indisponível.")+'</p>';}
 }};
 })();
