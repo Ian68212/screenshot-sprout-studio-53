@@ -148,9 +148,9 @@ export async function danfePadrao(source,company,{informacoes={},primeira=0,dema
    [name,.42],["CST "+(val(ic,"CST")||val(ic,"CSOSN"))+"\nCFOP "+val(p,"CFOP"),.10],
    [val(p,"qCom")+"\n"+val(p,"uCom"),.085],
    [money(val(p,"vUnCom")),.075],[money(val(p,"vProd")),.075],
-   ["ICMS "+money(val(ic,"vBC"))+"\nIBS/CBS "+money(val(rg,"vBC")),.095],
-   ["ICMS "+val(ic,"pICMS")+"%\nCBS "+val(cbs,"pCBS")+"%\nIBS UF "+val(uf,"pIBSUF")+"%",.075],
-   ["ICMS "+money(val(ic,"vICMS"))+"\nCBS "+money(val(cbs,"vCBS"))+"\nIBS UF "+money(val(uf,"vIBSUF")),.105]
+   ["ICMS "+money(val(ic,"vBC"))+"\nIBS/CBS "+money(val(rg,"vBC")),.09],
+   ["ICMS "+val(ic,"pICMS")+"%\nCBS "+val(cbs,"pCBS")+"%\nIBS UF "+val(uf,"pIBSUF")+"%",.08],
+   ["ICMS "+money(val(ic,"vICMS"))+"\nCBS "+money(val(cbs,"vCBS"))+"\nIBS UF "+money(val(uf,"vIBSUF")),.075]
   ];
  };
  const drawItem=det=>{
