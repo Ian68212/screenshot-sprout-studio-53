@@ -36,7 +36,7 @@
 #fiscalNaturezasDialog .fn-search .fn-icon{position:absolute;right:1px;top:1px;bottom:1px;background:transparent;border:0;min-height:0}
 #fiscalNaturezasDialog .fn-batch{margin-left:auto;color:#9ba7ae}
 .fn-filter-panel{padding:9px 0 9px 48px}
-.fn-filter-panel label{display:flex;align-items:center;gap:12px;max-width:400px}
+.fn-filter-panel label{display:flex;flex-direction:row;align-items:center;gap:12px;max-width:400px}
 #fiscalNaturezasDialog .fn-filter-panel select{width:180px}
 .fn-filter-summary{display:flex;align-items:center;gap:13px;padding-left:54px;color:#52646e;font-size:12px;min-height:30px}
 .fn-list-tools{display:flex;align-items:center;gap:14px;padding:10px 6px 12px;min-height:45px}
@@ -85,7 +85,7 @@
 .fn-field input{width:100%}
 .fn-field small{font-size:11px;line-height:1.45;color:#758691;font-weight:400}
 .fn-span-1{grid-column:span 1}.fn-span-2{grid-column:span 2}.fn-span-3{grid-column:span 3}.fn-span-4{grid-column:span 4}.fn-span-5{grid-column:span 5}.fn-span-6{grid-column:span 6}.fn-span-7{grid-column:span 7}.fn-span-8{grid-column:span 8}.fn-span-9{grid-column:span 9}.fn-span-10{grid-column:span 10}.fn-span-11{grid-column:span 11}.fn-span-12{grid-column:1/-1}
-.fn-toggle{display:flex;align-items:center;gap:9px;position:relative;min-height:35px;margin:0 0 5px;padding:0;color:#3a4b57;cursor:pointer;font-weight:400}
+.fn-toggle{display:flex;flex-direction:row;align-items:center;gap:9px;position:relative;min-height:35px;margin:0 0 5px;padding:0;color:#3a4b57;cursor:pointer;font-weight:400}
 #fiscalNaturezasDialog .fn-toggle input{position:absolute;left:0;top:8px;width:36px;height:20px;opacity:0;z-index:1;cursor:pointer}
 .fn-toggle>i{position:relative;flex:0 0 35px;width:35px;height:21px;border-radius:12px;background:#9caab5}
 .fn-toggle>i:after{content:"";position:absolute;top:2px;left:2px;height:17px;width:17px;border-radius:50%;background:white;box-shadow:0 1px 2px #0001}
@@ -114,7 +114,7 @@
 .fn-rule-add{display:flex;justify-content:flex-end;margin-top:5px}
 #fiscalNaturezasDialog .fn-rule-add button{font-size:12px;gap:3px}
 .fn-rule-add svg{width:15px!important;height:15px!important;flex-basis:15px!important}
-.fn-check{display:flex;align-items:center;gap:8px;cursor:pointer;color:#536773;font-size:12px;margin:16px 0 6px;font-weight:400}
+.fn-check{display:flex;flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:#536773;font-size:12px;margin:16px 0 6px;font-weight:400}
 .fn-other-fields{padding-top:20px;row-gap:29px;max-width:1220px}
 .fn-variables{margin-top:-3px;margin-bottom:16px}
 #fiscalNaturezasDialog .fn-variables>.fn-text{font-size:13px;min-height:22px;text-align:left;text-decoration:underline}
@@ -133,7 +133,7 @@
 .fn-rule-scope legend{font-size:13px;font-weight:600;color:#4d6758;padding:0 5px}
 .fn-rule-scope .fn-check{margin:0 0 12px}
 .fn-ufs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px 5px}
-.fn-ufs>label{display:flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;color:#516c5c;font-weight:400}
+.fn-ufs>label{display:flex;flex-direction:row;align-items:center;gap:5px;font-size:11px;cursor:pointer;color:#516c5c;font-weight:400}
 #fiscalNaturezasDialog .fn-ufs input{width:14px;height:14px}
 .fn-product-selected{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
 .fn-product-selected>span{display:inline-flex;align-items:center;gap:4px;background:#eaf5ef;border:1px solid #cce4d5;border-radius:4px;padding:2px 4px 2px 7px;max-width:100%;font-size:11px;overflow-wrap:anywhere}
