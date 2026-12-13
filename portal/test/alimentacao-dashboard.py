@@ -19,6 +19,9 @@ def mock(route):
     p=urlparse(req.url).path
     calls.append((req.method,p))
     if p.endswith("/indicadores"): response={"status":[],"custos":[]}
+    elif p.endswith("/catalogo/9"): response={"dia":"2026-12-13","refeicoes":data["refeicoes"],"semana":[],"indisponiveis":[]}
+    elif p.endswith("/catalogo/9/semana"): response={"ok":True}
+    elif p.endswith("/conta/9"): response={"conta":None} if req.method=="GET" else {"ok":True}
     elif p.endswith("/credencial/9"): response={"token":"a"*64}
     elif p.endswith("/visibilidade"): response={"ok":True}; data["restaurantes"][0]["pode_financeiro"]=1
     elif p.endswith("/fornecedores"): response={"registros":[{"id":7,"nome":"Fornecedor de teste","documento":"123","versao":1}],"mais":False}
@@ -52,6 +55,12 @@ try:
         page.locator(".kpi").first.wait_for()
         assert page.locator(".kpi").count()==6
         assert page.locator(".panel").count()==9
+        expect(page.locator("#weeklyAdmin .rp-week-tabs button")).to_have_count(7)
+        page.locator("#weeklyAdmin").get_by_role("button",name="Segunda",exact=True).click()
+        page.locator("#weeklyAdmin input[type=checkbox]").first.check()
+        page.locator("#weeklyAdmin input[type=time]").first.fill("10:00")
+        page.get_by_role("button",name="Salvar Segunda").click()
+        expect(page.locator("#weeklyAdmin .rp-catalog-status")).to_contain_text("Alterações salvas")
         expect(page.locator("#hero")).to_have_js_property("complete", True)
         assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
         assert page.locator(".kpi strong").first.inner_text()=="2"
