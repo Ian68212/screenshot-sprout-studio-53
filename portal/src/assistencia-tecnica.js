@@ -150,10 +150,14 @@ export function criarAssistencia({chamarDigiSac}){
    last=rows.at(-1).id;
   }res.end();
  }));
- r.post("/chamados",(req,res,next)=>(req.body.ticket?exigirConversa("protocolarConversa"):acao("criar"))(req,res,next),wrap(async(req,res)=>{
+ r.post("/chamados",(req,res,next)=>{
+  if(!req.is("multipart/form-data"))return next();
+  return multer({storage:multer.memoryStorage(),limits:{fileSize:15*1024*1024,files:8,fields:45,fieldSize:20000,parts:53}}).array("midias",8)(req,res,next);
+ },(req,res,next)=>(req.body?.ticket?exigirConversa("protocolarConversa"):acao("criar"))(req,res,next),wrap(async(req,res)=>{
   const ticket=req.body.ticket;
+  if(req.is("multipart/form-data")&&!["sim","nao"].includes(req.body.clienteEnviouMidia))throw erro(400,"Informe se o cliente enviou foto ou vídeo.");
   const vinculo=ticket?{ticket,contato:await verificarAtendimento(req,ticket,chamarDigiSac)}:null;
-  res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo));
+  res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo,req.files||[]));
  }));
  r.get("/chamados/:id/fluxo",wrap(async(req,res)=>res.json(await consultarFluxo(req.params.id))));
  r.post("/chamados/:id/fluxo",acao("editar"),wrap(async(req,res)=>res.json(await operarFluxo(req.params.id,req.body,req.usuario,req.ip))));
