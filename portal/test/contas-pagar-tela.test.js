@@ -137,3 +137,25 @@ test('filtro por origem usa somente vinculação informada pelo servidor',()=>{
   app.filters.origin='os';
   assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['3']);
 });
+
+test('pesquisa tem calendários inicial e final visíveis no próprio filtro',()=>{
+  assert.match(html, /id="filter-from" type="date"/);
+  assert.match(html, /id="filter-to" type="date"/);
+  assert.match(code, /App\.syncPeriodInputs = syncInputs/);
+});
+test('intervalo escolhido manualmente combina data de pagamento das pagas e vencimento das pendentes',()=>{
+  const {app,nodes}=setup();
+  const today='2026-12-13';
+  nodes.set('filter-from',{value:'2026-12-11'});
+  nodes.set('filter-to',{value:today});
+  app.today=today;
+  app.state.records=[
+    record(1,{status:'paid',paidAmount:10000,balance:0,paidDate:'2026-12-13',due:'2026-11-30'}),
+    record(2,{status:'open',due:'2026-12-12'}),
+    record(3,{status:'paid',paidAmount:10000,balance:0,paidDate:'2026-12-09'})
+  ];
+  app.filters.status='all';
+  app.filters.from='2026-12-11';app.filters.to=today;
+  assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['1','2']);
+  app.filters.from='2026-12-14';assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),[]);
+});

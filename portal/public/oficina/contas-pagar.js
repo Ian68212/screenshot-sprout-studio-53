@@ -7,7 +7,7 @@
   const defaults = () => ({ search: '', status: 'open', category: 'all', type: 'all', method: 'all', value: '', document: '', account: 'all', origin: 'all', from: '', to: '' });
   const formatMoney = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const formatAmount = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const inputs = { search: 'search', 'filter-status': 'status', 'filter-category': 'category', 'filter-type': 'type', 'filter-method': 'method', 'filter-value': 'value', 'filter-document': 'document', 'filter-origin': 'origin', 'account-filter': 'account' };
+  const inputs = { search: 'search', 'filter-status': 'status', 'filter-category': 'category', 'filter-type': 'type', 'filter-method': 'method', 'filter-value': 'value', 'filter-document': 'document', 'filter-origin': 'origin', 'filter-from': 'from', 'filter-to': 'to', 'account-filter': 'account' };
   const noPermissions = () => ({ create: false, edit: false, pay: false, delete: false, manage: false });
   let refreshPromise;
   let searchTimer;
@@ -149,6 +149,7 @@
     return records;
   };
   function syncInputs() { Object.entries(inputs).forEach(([id, field]) => { if ($(id)) $(id).value = App.filters[field]; }); }
+  App.syncPeriodInputs = syncInputs;
   function readInputs() { Object.entries(inputs).forEach(([id, field]) => { if ($(id)) App.filters[field] = $(id).value; }); }
   App.refreshOptions = function () {
     const options = [
@@ -372,6 +373,12 @@
     return refreshPromise;
   };
   function applyFilters(showMessage) {
+    const from = $('filter-from')?.value || '', to = $('filter-to')?.value || '';
+    if ((from && !App.validDate(from)) || (to && !App.validDate(to)) || (from && to && from > to)) {
+      App.toast('Confira o período: a data inicial não pode ser posterior à data final.', 'warning');
+      if (from && to && from > to) $('filter-to')?.focus();
+      return;
+    }
     readInputs();
     if (App.filters.value && (!Number.isFinite(App.parseMoney(App.filters.value)) || App.parseMoney(App.filters.value) < 0)) { App.toast('Informe um valor válido, por exemplo 2.188,05.', 'warning'); $('filter-value')?.focus(); return; }
     App.page = 1; App.render();
@@ -426,6 +433,7 @@
       if (event.target.id === 'select-all') { App.getFiltered().slice((App.page - 1) * App.pageSize, App.page * App.pageSize).forEach(r => event.target.checked ? App.selected.add(r.id) : App.selected.delete(r.id)); App.render(); return; }
       if (event.target.id === 'sort-mobile') { App.sort.key = event.target.value || null; App.page = 1; App.render(); return; }
       if (['filter-status', 'filter-category', 'filter-type', 'filter-method', 'filter-origin', 'account-filter'].includes(event.target.id)) applyFilters(false);
+      if (['filter-from','filter-to'].includes(event.target.id)) applyFilters(false);
     });
     $('search')?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => applyFilters(false), 160); });
     $('filter-form')?.addEventListener('submit', event => { event.preventDefault(); applyFilters(true); });
