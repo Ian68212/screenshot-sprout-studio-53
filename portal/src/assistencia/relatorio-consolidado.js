@@ -63,8 +63,7 @@ export function consolidarAtendimento(chamado,historico,oss=[],{orcamento=false}
   atualizadoEm:chamado.atualizado_em||historico[0]?.criado_em||chamado.criado_em,
   secoes,
   fotos:fotosConsolidadas(historico),
-  videos:diag?.dados?.video&&Number.isSafeInteger(Number(diag.dados.video))&&Number(diag.dados.video)>0
-   ?[{id:Number(diag.dados.video),titulo:"Vídeo da avaliação técnica"}]:[],
+  videos:[[rec,"Vídeo do recebimento"],[diag,"Vídeo da avaliação técnica"]].filter(([r])=>Number.isSafeInteger(Number(r?.dados?.video))&&Number(r?.dados?.video)>0).map(([r,titulo])=>({id:Number(r.dados.video),titulo})),
   versaoPublica:historico[0]?.id||0,
  };
 }
