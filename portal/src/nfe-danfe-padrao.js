@@ -11,7 +11,7 @@ const at=(n,...p)=>p.reduce((a,k)=>one(a,k),n);
 const money=x=>x===""?"":Number(x).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
 const date=x=>x?x.slice(0,10).split("-").reverse().join("/"):"";
 const clock=x=>x?.includes("T")?x.slice(11,19):"";
-const clean=x=>String(x??"").replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").trim();
+const clean=x=>String(x??"").replace(/[^\x20-\x7e\u00a0-\u00ff\u20ac\u2013\u2014\u2022]/g," ").replace(/\s+/g," ").trim();
 const fmtDoc=x=>/^\d{14}$/.test(x)?x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"):x;
 const widths=(all,parts)=>parts.map(n=>all*n/parts.reduce((a,b)=>a+b,0));
 function words(text,font,size,max){
