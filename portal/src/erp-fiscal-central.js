@@ -3,6 +3,7 @@ import { prepararOficina } from "./oficina/base.js";
 import { parseXml } from "./nfe-homologacao.js";
 import { emitenteProducao } from "./emitente-producao.js";
 import { randomUUID } from "node:crypto";
+import { historicoParaReserva, bloquearSequencia, proximoManual, prepararReservaManual } from "./erp-producao-routes.js";
 import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
 import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-teste.js";
@@ -13,12 +14,12 @@ let ready;
 const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_preparacao (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(36) UNIQUE, tipo VARCHAR(20) NOT NULL, ambiente VARCHAR(15) NOT NULL, dados MEDIUMTEXT NOT NULL, versao INT NOT NULL DEFAULT 1, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
 const types=new Set(["Venda","Remessa","Retorno","Devolução","Complementar","Entrada","Serviço"]);
 const envs=new Set(["homologacao","producao"]);
-const fields=["natureza","serie","numero","emissao","saida","crt","finalidade","presenca","cliente","pessoa","documento","ie","cep","uf","municipio","bairro","endereco","numeroEndereco","complemento","fone","email","consumidorFinal","compraGov","itens","frete","seguro","desconto","outras","pagamento","vencimento","transportador","referencia","observacoes","os"];
+const fields=["natureza","serie","numero","emissao","saida","crt","finalidade","presenca","cliente","pessoa","documento","ie","cep","uf","municipio","bairro","endereco","numeroEndereco","complemento","fone","email","consumidorFinal","compraGov","itens","frete","seguro","desconto","outras","pagamento","vencimento","transportador","referencia","observacoes","os","tipoSaida","loja","unidadeNegocio","horaEmissao","horaSaida","vendedor","indicadorIE","im","codigoMunicipio","tipoReferencia","modalidadeFrete","nomeTransportadora","placa","ufVeiculo","rntc","documentoTransportadora","ieTransportadora","ufTransportadora","municipioTransportadora","enderecoTransportadora","volumeQuantidade","pesoBruto","pesoLiquido","volumeNumero","especie","marcaVolume","condicaoPagamento","categoriaFinanceira","parcelas","autorizadosXml","intermediador","cnpjIntermediador","idIntermediador","numeroLoja","origemLoja","origemCanal","obsNatureza","obsFisco","tributosInformados","retencoesInformadas"];
 function normalize(body){
  if(!body||!types.has(body.tipo)||!envs.has(body.ambiente)||!body.dados||typeof body.dados!=="object"||Array.isArray(body.dados))return null;
  const dados={};
  for(const [k,v] of Object.entries(body.dados)){
-  if(!fields.includes(k)||typeof v!=="string"||v.length>(k==="itens"?16000:4000))return null;
+  if(!fields.includes(k)||typeof v!=="string"||v.length>(["itens","parcelas","tributosInformados","retencoesInformadas"].includes(k)?16000:4000))return null;
   dados[k]=v.trim();
  }
  if(!dados.natureza||!dados.cliente)return null;
@@ -36,7 +37,7 @@ function archiveSummary(raw,company){
 export function mountFiscalCentral(router,wrap){
  const root="/fiscal/central";
  router.get(root+"/preparacoes",wrap(async(_req,res)=>{
-  await prepare();const rows=await q("SELECT id,tipo,ambiente,dados,versao,criado_em FROM rp_fiscal_preparacao ORDER BY id DESC LIMIT 200");
+  await prepare();await prepararReservaManual();const rows=await q("SELECT p.id,p.tipo,p.ambiente,p.dados,p.versao,p.criado_em,r.numero reservado FROM rp_fiscal_preparacao p LEFT JOIN rp_nfe_reserva_manual r ON r.preparacao=p.id WHERE r.chave_fiscal IS NULL ORDER BY p.id DESC LIMIT 200");
   res.json(rows.map(r=>({...r,dados:JSON.parse(r.dados)})));
  }));
  router.post(root+"/preparacoes",wrap(async(req,res)=>{
@@ -44,11 +45,45 @@ export function mountFiscalCentral(router,wrap){
   await prepare();const id=req.body.id,versao=req.body.versao,chave=req.body.chave;
   if(id!=null&&(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(versao)))return res.sendStatus(400);
   if(id==null&&(typeof chave!=="string"||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(chave)))return res.sendStatus(400);
-  const saved=await transaction(async db=>{
-   if(id!=null){const x=await db("UPDATE rp_fiscal_preparacao SET tipo=?,ambiente=?,dados=?,versao=versao+1 WHERE id=? AND versao=?",[data.tipo,data.ambiente,JSON.stringify(data.dados),id,versao]);if(!x.affectedRows)return null;await auditar(req.usuario.id,"fiscal_preparacao_editar",String(id),req.ip,db);return id;}
-   const x=await db("INSERT INTO rp_fiscal_preparacao(chave,tipo,ambiente,dados,autor) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",[chave,data.tipo,data.ambiente,JSON.stringify(data.dados),req.usuario.id]);await auditar(req.usuario.id,"fiscal_preparacao",String(x.insertId),req.ip,db);return x.insertId;
-  });
-  if(saved==null)return res.status(409).json({erro:"Pré-cadastro alterado. Atualize a lista."});res.json({id:saved});
+  const reserve=req.body.reservarNumero===true;
+  const eligible=data.ambiente==="producao"&&data.tipo!=="Serviço"&&data.tipo!=="Entrada"&&["","Emissão própria","NF-e","Exportação"].includes(data.dados.tipoSaida||"")&&String(data.dados.serie)==="1";
+  if(reserve&&!data.dados.itens)return res.status(422).json({erro:"Inclua ao menos um item antes de reservar o número."});
+  if(reserve&&!eligible)return res.status(422).json({erro:"A reserva automática é exclusiva de NF-e de produção, série 1. Outros documentos precisam de revisão."});
+  if(reserve&&!/^\d{11}$|^\d{14}$/.test(String(data.dados.documento||"").replace(/\D/g,"")))return res.status(422).json({erro:"Informe CPF ou CNPJ do destinatário antes de reservar a numeração."});
+  await prepararReservaManual();
+  const cnpj=reserve?await emitenteProducao():null,hist=reserve?await historicoParaReserva(cnpj):null;
+  try{
+   const saved=await transaction(async db=>{
+    if(reserve)await bloquearSequencia(db,cnpj);
+    let target=id;
+    if(id!=null){
+     const [old]=await db("SELECT id,versao,ambiente,tipo,dados FROM rp_fiscal_preparacao WHERE id=? FOR UPDATE",[id]);
+     if(!old||Number(old.versao)!==versao)return null;
+    }else{
+     const [old]=await db("SELECT id FROM rp_fiscal_preparacao WHERE chave=?",[chave]);
+     if(old){const [r]=await db("SELECT numero FROM rp_nfe_reserva_manual WHERE preparacao=?",[old.id]);return {id:old.id,numero:r?.numero??null};}
+     const x=await db("INSERT INTO rp_fiscal_preparacao(chave,tipo,ambiente,dados,autor) VALUES(?,?,?,?,?)",[chave,data.tipo,data.ambiente,JSON.stringify(data.dados),req.usuario.id]);target=x.insertId;
+    }
+    const [existing]=await db("SELECT cnpj,numero,chave_fiscal FROM rp_nfe_reserva_manual WHERE preparacao=? FOR UPDATE",[target]);
+    if(existing){
+     if(existing.chave_fiscal||!eligible||String(existing.numero)!==String(Number(data.dados.numero)))throw Object.assign(Error("Não é permitido alterar a série, número ou ambiente reservado."),{status:409});
+     data.dados.numero=String(existing.numero);
+    }else if(reserve){
+     const next=await proximoManual(db,cnpj,hist);
+     if(Number(data.dados.numero)!==next)throw Object.assign(Error("A numeração mudou. Próximo número disponível: "+next+". Reabra o formulário."),{status:409});
+     data.dados.numero=String(next);
+     await db("INSERT INTO rp_nfe_reserva_manual(cnpj,numero,preparacao) VALUES(?,?,?)",[cnpj,next,target]);
+    }
+    await db("UPDATE rp_fiscal_preparacao SET tipo=?,ambiente=?,dados=?,versao=versao+1 WHERE id=?",[data.tipo,data.ambiente,JSON.stringify(data.dados),target]);
+    await auditar(req.usuario.id,reserve?"fiscal_numero_reservado":"fiscal_preparacao",String(target),req.ip,db);
+    return {id:target,numero:existing?.numero??(reserve?Number(data.dados.numero):null)};
+   });
+   if(saved==null)return res.status(409).json({erro:"Pré-cadastro alterado. Atualize a lista."});res.json(saved);
+  }catch(e){if(e.status===409||e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:e.status===409?e.message:"Numeração em uso. Atualize a lista."});throw e;}
+ }));
+ router.get(root+"/produto-fiscal",wrap(async(req,res)=>{
+  const sku=String(req.query.sku||"").trim();if(!sku||sku.length>100)return res.sendStatus(400);
+  try{const p=await produtoFiscal(q,sku);res.json({sku:p.sku,nome:p.nome,unidade:p.unidade,preco:p.ficha.precoVenda??"",ncm:p.ficha.ncm??"",cest:p.ficha.cest??"",origem:p.ficha.origem??""});}catch(e){res.status(422).json({erro:e.message||"Produto fiscal indisponível."});}
  }));
  router.get(root+"/arquivo",wrap(async(req,res)=>{
   const cursor=Number(req.query.cursor||Number.MAX_SAFE_INTEGER);

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Emissão de Notas Fiscais · Rodrinox Pro</title>
-<link rel="stylesheet" href="./emissao-notas.css?v=4"><script src="./emissao-notas-visualizacao.js?v=1" defer></script><script src="./emissao-notas.js?v=5" defer></script></head>
-<body><header class="head"><div><div class="eyebrow">FINANCEIRO / CENTRAL FISCAL</div><h1>Emissão de Notas Fiscais</h1><p>Produtos, remessas, retornos, devoluções e serviços</p></div><div class="head-actions"><button id="reload">Atualizar</button><button class="orange" id="include">＋ Incluir nota fiscal</button></div></header>
+<link rel="stylesheet" href="./emissao-notas.css?v=5"><script src="./emissao-notas-visualizacao.js?v=2" defer></script><script src="./emissao-notas.js?v=6" defer></script></head>
+<body><header class="head"><div><div class="eyebrow">FINANCEIRO / CENTRAL FISCAL</div><h1>Emissão de Notas Fiscais</h1><p>Produtos, remessas, retornos, devoluções e serviços</p></div><div class="head-actions"><button id="reload">Atualizar</button><button id="otherInclude">Importar / outras opções</button><button class="orange" id="include">＋ Incluir nota fiscal</button></div></header>
 <main><nav class="tabs" aria-label="Tipos de documento"><button class="selected" data-tab="nfe">▤ NF-e · Produtos e movimentações</button><button data-tab="nfse">▧ NFS-e · Serviços</button></nav>
-<div class="env"><strong>Ambiente fiscal</strong><button data-env="homologacao" class="selected">Homologação · sem valor fiscal</button><button data-env="producao">Produção · valor fiscal</button><span id="envHint"></span></div>
+<div class="env"><strong>Ambiente fiscal</strong><button data-env="homologacao">Homologação · sem valor fiscal</button><button data-env="producao" class="selected">Produção · valor fiscal</button><span id="envHint"></span></div>
 <div class="notice" id="notice" role="status">Consultando registros oficiais…</div>
 <div class="grid"><div class="left"><div class="kpis" id="kpis"></div>
 <section class="panel"><div class="sectionhead"><div><h2 id="title">Notas fiscais de saída</h2><p id="subtitle">Consulte e selecione os documentos.</p></div><button id="clear">Limpar filtros</button></div>

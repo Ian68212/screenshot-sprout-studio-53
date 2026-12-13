@@ -29,11 +29,28 @@ function validarMarco(serie,numero){
   if(Number(serie)===1 && Number(numero)<=ultimoExternoSerie1)
     throw new ErroHomologacao("NUMERACAO_MIGRACAO","Série 1: a última emissão externa informada é 476. Utilize a numeração a partir de 477.",409);
 }
+let reservasSchema;
+export async function prepararReservaManual(){
+ await tabela();
+ return reservasSchema??=(async()=>{
+  await q("CREATE TABLE IF NOT EXISTS rp_nfe_sequencia_lock (cnpj CHAR(14) PRIMARY KEY) ENGINE=InnoDB");
+  await q("CREATE TABLE IF NOT EXISTS rp_nfe_reserva_manual (cnpj CHAR(14) NOT NULL, numero INT UNSIGNED NOT NULL, preparacao BIGINT UNSIGNED NOT NULL UNIQUE, chave_fiscal CHAR(44) NULL, PRIMARY KEY(cnpj,numero)) ENGINE=InnoDB");
+ })().catch(e=>{reservasSchema=null;throw e;});
+}
+export async function bloquearSequencia(run,cnpj){
+ await run("INSERT IGNORE INTO rp_nfe_sequencia_lock(cnpj) VALUES(?)",[cnpj]);
+ await run("SELECT cnpj FROM rp_nfe_sequencia_lock WHERE cnpj=? FOR UPDATE",[cnpj]);
+}
+export async function proximoManual(run,cnpj,hist){
+ const [local]=await run("SELECT COALESCE(MAX(numero),0) ultimo FROM rp_nfe_producao WHERE cnpj=? AND serie=1",[cnpj]);
+ const [reservado]=await run("SELECT COALESCE(MAX(numero),0) ultimo FROM rp_nfe_reserva_manual WHERE cnpj=?",[cnpj]);
+ return proximoNumeroSerie1(hist.series.get(1),Math.max(Number(local?.ultimo)||0,Number(reservado?.ultimo)||0));
+}
+export async function historicoParaReserva(cnpj){await prepararReservaManual();return historico(cnpj);}
 async function validarNovaNumeracao(run,cnpj,hist,serie,numero){
   validarMarco(serie,numero);
   if(Number(serie)!==1)return;
-  const [local]=await run("SELECT COALESCE(MAX(numero),0) ultimo FROM rp_nfe_producao WHERE cnpj=? AND serie=1",[cnpj]);
-  const proximo=proximoNumeroSerie1(hist.series.get(1),local?.ultimo);
+  const proximo=await proximoManual(run,cnpj,hist);
   if(Number(numero)!==proximo)
     throw new ErroHomologacao("NUMERO_SEQUENCIAL","Próximo número disponível da série 1 na base local: "+proximo+". Atualize a numeração do XML e confira a última emissão externa.",409);
 }
@@ -90,19 +107,20 @@ async function receber(mw,req,res){
 }
 export function mountProducao(router,wrap){
   router.get(base,wrap(handle(async(_req,res)=>{
-    await tabela(); const cnpj=await emitente(), hist=await historico(cnpj);
+    await prepararReservaManual(); const cnpj=await emitente(), hist=await historico(cnpj);
     const registros=await q("SELECT "+resenha+",xml,criado_em FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
     const notas=registros.map(({xml,...n})=>{try{const d=notaProducao(xml,cnpj);return {...n,data:d.data,natureza:d.natureza,documento:d.documento};}catch{return n;}});
     const locais=await q("SELECT serie,MAX(numero) ultimo FROM rp_nfe_producao WHERE cnpj=? GROUP BY serie",[cnpj]);
+    const proximo=await proximoManual(q,cnpj,hist);
     res.json({cnpj,notas,series:[...new Set([1,...hist.series.keys(),...locais.map(l=>Number(l.serie))])].map(serie=>({
       serie,historico:hist.series.get(serie)||0,local:locais.find(l=>Number(l.serie)===serie)?.ultimo||0,
-      ...(serie===1?{ultimoExterno:ultimoExternoSerie1,proximo:proximoNumeroSerie1(hist.series.get(serie),locais.find(l=>Number(l.serie)===serie)?.ultimo)}:{})}))});
+      ...(serie===1?{ultimoExterno:ultimoExternoSerie1,proximo}:{})}))});
   })));
   router.post(base+"/modelo",wrap(handle(async(req,res)=>{
     const cnpj=await emitente(),hist=await historico(cnpj);
     const {serieOrigem,numeroOrigem,serie,numero,frete,pagamento,complemento=""}=req.body || {};
     if(!Number.isSafeInteger(numeroOrigem)||!Number.isSafeInteger(serieOrigem)||typeof complemento!=="string"||complemento.length>5000)return res.sendStatus(400);
-    await tabela();
+    await prepararReservaManual();
     await validarNovaNumeracao(q,cnpj,hist,serie,numero);
     if(hist.usadas.has(serie+"/"+numero))throw new ErroHomologacao("NUMERO_OCUPADO","O número escolhido já consta no histórico.",409);
     const id=hist.documentos.get(serieOrigem+"/"+numeroOrigem);
@@ -117,7 +135,7 @@ export function mountProducao(router,wrap){
     const cnpj=await emitente(), nota=notaProducao(req.file?.buffer.toString("utf8"),cnpj);
     const hist=await historico(cnpj);
     if(hist.usadas.has(nota.serie+"/"+nota.numero))return res.status(409).json({erro:"Esta numeração já consta no histórico fiscal importado."});
-    await tabela();
+    await prepararReservaManual();
     await prepararOficina();
     let pedido;
     if (req.body.oficina) {
@@ -128,9 +146,17 @@ export function mountProducao(router,wrap){
     let documento;
     await transaction(async run=>{
       if (pedido) await obter(run,pedido.os,true);
+      if(nota.serie===1)await bloquearSequencia(run,cnpj);
+      const [reserva]=nota.serie===1?await run("SELECT preparacao,chave_fiscal FROM rp_nfe_reserva_manual WHERE cnpj=? AND numero=? FOR UPDATE",[cnpj,nota.numero]):[];
+      if(req.body.preparacao||reserva&&!reserva.chave_fiscal){
+       if(!reserva||String(reserva.preparacao)!==String(req.body.preparacao)||pedido)throw new ErroHomologacao("RESERVA_MANUAL","Abra o pré-cadastro reservado desta nota e utilize Vincular XML fiscal.",409);
+       const [pre]=await run("SELECT dados FROM rp_fiscal_preparacao WHERE id=? FOR UPDATE",[reserva.preparacao]);
+       const d=pre&&JSON.parse(pre.dados);if(!d||!d.documento||String(d.documento).replace(/\D/g,"")!==String(nota.documento).replace(/\D/g,""))throw new ErroHomologacao("DESTINATARIO","Destinatário do XML diverge do pré-cadastro reservado. Confira a nota.",409);
+       if(reserva.chave_fiscal&&reserva.chave_fiscal!==nota.chave)throw new ErroHomologacao("RESERVA_MANUAL","Pré-cadastro já vinculado a outra chave.",409);
+      }
       const [old]=await run("SELECT chave,hash,estado FROM rp_nfe_producao WHERE cnpj=? AND serie=? AND numero=? FOR UPDATE",[cnpj,nota.serie,nota.numero]);
-      if(!old) await validarNovaNumeracao(run,cnpj,hist,nota.serie,nota.numero);
-      else if(old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
+      if(!old&&!reserva) await validarNovaNumeracao(run,cnpj,hist,nota.serie,nota.numero);
+      else if(old&&old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
       if(old?.hash!==nota.hash && old){
         const [vinculo] = await run("SELECT os FROM of_documento WHERE chave_oficial=?", [old.chave]);
         if(vinculo && (!pedido || Number(pedido.os)!==vinculo.os || old.chave!==nota.chave))
@@ -145,7 +171,7 @@ export function mountProducao(router,wrap){
         if (resultado.hash!==nota.hash) falhar(409,"Identificador de operação já utilizado.");
         documento=resultado.documento;
       }
-      if(old?.hash===nota.hash)return;
+      if(old?.hash===nota.hash){if(reserva&&!reserva.chave_fiscal)await run("UPDATE rp_nfe_reserva_manual SET chave_fiscal=? WHERE preparacao=?",[nota.chave,reserva.preparacao]);return;}
       if(old && (!["rascunho","rejeitada"].includes(old.estado) || old.hash!==req.body.substituir))
         throw new ErroHomologacao("NUMERO_RESERVADO","Série e número já reservados. Abra o rascunho existente para revisá-lo.",409);
       if(old){
@@ -154,6 +180,7 @@ export function mountProducao(router,wrap){
       }
       await run("INSERT INTO rp_nfe_producao(chave,cnpj,serie,numero,hash,xml,destinatario,valor,autor,estado) VALUES(?,?,?,?,?,?,?,?,?,'rascunho')",
         [nota.chave,cnpj,nota.serie,nota.numero,nota.hash,nota.xml,nota.destinatario,nota.valor,req.usuario.id]);
+      if(reserva)await run("UPDATE rp_nfe_reserva_manual SET chave_fiscal=? WHERE preparacao=?",[nota.chave,reserva.preparacao]);
       await auditar(req.usuario.id,"nfe_producao_rascunho",nota.chave,req.ip,run);
     });
     const {xml,...dados}=nota;res.json({...dados,documentoOficina:documento});
