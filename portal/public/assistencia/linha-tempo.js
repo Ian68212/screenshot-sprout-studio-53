@@ -54,9 +54,13 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
  }
  function open(key){
   if(key===1){
-   active=key;renderTrack();detail.hidden=true;detail.replaceChildren();
-   if(c.registros.some(r=>r.tipo==="recebimento")||laudos)return registrar("recebimento");
-   detail.hidden=false;detail.append(node("p","O laudo de recebimento ainda não foi emitido."));
+   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
+   const title=node("div",null,"at-timeline-detail-head");
+   title.append(node("h4","Recebimento"),btn("Fechar",()=>{active=null;detail.hidden=true;renderTrack();},"at-timeline-close"));detail.append(title);
+   const ultimo=c.registros.find(r=>r.tipo==="recebimento");
+   if(ultimo||(laudos&&!["Concluído","Cancelado"].includes(c.status)))detail.append(btn("Abrir laudo de recebimento",()=>registrar("recebimento"),"primary"));
+   detail.append(node("p",ultimo?"Laudo emitido · "+(ultimo.numero||"")+" · "+date(ultimo.criado_em):"O laudo de recebimento ainda não foi emitido.","at-timeline-empty"));
+   detail.scrollIntoView({block:"nearest",behavior:"smooth"});
    return;
   }
   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
