@@ -2,7 +2,7 @@ import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 import {painelFluxo} from "./fluxo.js?v=navegacao-etapas-2";
-import {linhaTempoSuperior} from "./linha-tempo.js?v=recebimento-direto-2";
+import {linhaTempoSuperior} from "./linha-tempo.js?v=recebimento-botao-3";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
