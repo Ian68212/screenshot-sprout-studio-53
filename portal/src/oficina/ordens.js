@@ -207,6 +207,33 @@ export async function importarAssistencia(db, os, u) {
   const preencher=(k,v)=>{if(!d[k]&&typeof v==="string"&&v.trim()){d[k]=v.slice(0,1200);mudou=true;}};
   for(const [k,v] of Object.entries({cliente:c.empresa,cnpj:c.documento,modelo:c.modelo,serieFabricante:/^RX-\d+$/i.test(c.serie||"")?"":c.serie,acessorios:rec.acessorios,estado:rec.estado,avarias:rec.avarias,observacoes:[origem.problema&&"Relato: "+origem.problema,rec.embalagem&&"Embalagem: "+rec.embalagem,rec.observacoes,diag.parecer&&"Avaliação: "+diag.parecer].filter(Boolean).join("\n"),chamadoProtocolo:c.protocolo}))preencher(k,v);
   if(!d.assistenciaOrigem){d.assistenciaOrigem={protocolo:c.protocolo,recebimento:rec,avaliacao:diag};mudou=true;}
+  // Resolve the restaurant by exact document and customer code, never by name alone.
+  const documento=String(c.documento||"").replace(/[^0-9A-Z]/gi,"").toUpperCase();
+  const codigo=String(origem.bling||"").trim().toUpperCase();
+  const rede=/ARCOS DOURADOS/i.test(c.empresa||"");
+  let unidadeId=os.unidade_id||null,sigla=os.sigla||d.sigla||"";
+  preencher("unidade",origem.fantasia||origem.local);
+  preencher("prioridade",["Normal","Alta"].includes(origem.prioridade)?origem.prioridade:"");
+  const cadastro={...origem,empresa:c.empresa,documento:c.documento};
+  if(JSON.stringify(d.assistenciaOrigem?.cadastro)!==JSON.stringify(cadastro)){d.assistenciaOrigem={...d.assistenciaOrigem,cadastro};mudou=true;}
+  if(!d.canal){
+    if(rede){d.canal="rede";mudou=true;}else if(documento&&(normalizeCnpj(documento)||normalizeCpf(documento))){d.canal="direto";mudou=true;}
+  }
+  if(usaRestaurante(d.canal)&&!unidadeId&&documento){
+    const unidades=await db("SELECT id,sigla,unidade,cliente,cnpj FROM of_unidade WHERE cnpj=? AND (?='' OR sigla=?)",[documento,codigo,codigo]);
+    if(unidades.length===1&&(!sigla||sigla===unidades[0].sigla)){
+      const un=unidades[0];unidadeId=un.id;sigla=un.sigla;d.sigla=sigla;
+      d.unidade=un.unidade;mudou=true;
+    }
+  }
+  const docOS=String(d.cnpj||"").replace(/[^0-9A-Z]/gi,"").toUpperCase();
+  const identidadeValida=!!d.cliente&&docOS===documento&&!!(normalizeCnpj(documento)||normalizeCpf(documento));
+  if(identidadeValida&&!d.conferido){
+    if(usaRestaurante(d.canal)&&unidadeId&&sigla){
+      const [un]=await db("SELECT id FROM of_unidade WHERE id=? AND sigla=? AND cnpj=?",[unidadeId,sigla,documento]);
+      if(un){d.conferido=true;mudou=true;}
+    }else if(d.canal==="direto"&&!rede){d.conferido=true;mudou=true;}
+  }
   const fotos=await db("SELECT id,hash FROM of_foto WHERE os=? AND item IS NULL ORDER BY id",[os.id]);
   const hashes=new Set(fotos.map(x=>x.hash));let total=fotos.length;
   for(const fid of [...new Set([...(diag.fotos||[]),...(rec.fotos||[])])]){
@@ -219,7 +246,17 @@ export async function importarAssistencia(db, os, u) {
     await db("INSERT INTO of_foto(os,chave,mime,arquivo,legenda,categoria,item,hash,autor) VALUES(?,?,?,?,?,?,NULL,?,?)",[os.id,randomUUID(),f.mime,bytes,"Foto "+(total+1)+" — Assistência Técnica "+c.protocolo,ETR,f.hash,u.id]);
     hashes.add(f.hash);total++;mudou=true;
   }
-  if(mudou){await db("UPDATE of_os SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(d),os.id]);await evento(db,os.id,"importacao-assistencia",randomUUID(),{chamado:c.id,fotos:total},u);}
+  if(mudou){await db("UPDATE of_os SET dados=?,sigla=?,unidade_id=?,versao=versao+1 WHERE id=?",[JSON.stringify(d),sigla,unidadeId,os.id]);await evento(db,os.id,"importacao-assistencia",randomUUID(),{chamado:c.id,fotos:total},u);}
+  // Only confirm when the physical receipt already exists and the OS identity is consistent.
+  if(registros.some(x=>x.tipo==="recebimento")&&total>=2&&identidadeValida&&d.conferido&&d.canal&&(!usaRestaurante(d.canal)||(unidadeId&&sigla))){
+    const atual=await obter(db,os.id);
+    if(atual.fase==="Rascunho"){
+      const resultado=await transicao(db,atual,{fase:"Recebida"},u);
+      await evento(db,os.id,"recebimento",randomUUID(),{...resultado,origem:"Assistência Técnica",protocolo:c.protocolo},u);
+      await db("UPDATE of_os SET versao=versao+1 WHERE id=?",[os.id]);
+      mudou=true;
+    }
+  }
   return mudou;
 }
 export async function abrir(db, b, u) {
@@ -363,8 +400,8 @@ export async function abrir(db, b, u) {
     await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
     await eventoPedido(db, pedido, u.id, "ordem_servico_local", { os: r.insertId });
   }
-  if(chamado)await importarAssistencia(db,{id:r.insertId,chamado,fase:"Rascunho",dados},u);
   await aplicarModelo(db,r.insertId);
+  if(chamado)await importarAssistencia(db,{id:r.insertId,chamado,fase:"Rascunho",dados},u);
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
 }
