@@ -12,7 +12,7 @@ async function api(path,body){
  let opts={credentials:"same-origin",cache:"no-store"};
  if(body!==undefined){opts.method="POST";opts.headers={"X-Portal":"1"};if(body instanceof FormData)opts.body=body;else {opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}}
  const response=await fetch(root+path,opts);const d=await response.json().catch(()=>({}));
- if(!response.ok)throw Error(d.erro||(response.status===403?"Acesso fiscal administrativo necessário.":"Falha na consulta ("+response.status+")."));
+ if(!response.ok){const e=Error(d.erro||(response.status===403?"Acesso fiscal administrativo necessário.":"Falha na consulta ("+response.status+")."));e.status=response.status;throw e;}
  return d;
 }
 function operation(v){const x=normalize(v);if(/devolu/.test(x))return "Devolução";if(/retorno/.test(x))return "Retorno";if(/remessa/.test(x))return "Remessa";if(/complement/.test(x))return "Complementar";if(/venda/.test(x))return "Venda";return "";}
@@ -124,8 +124,8 @@ function manual(row){
  sec("Documento referenciado",grid(f("tipoReferencia","Tipo",4,"Nenhum",["Nenhum","NF-e","Outro documento"]),f("referencia","Chave / referência",8)))+
  sec("Destinatário",grid(f("cliente","Nome do contato",4,"",null,"text",true),f("pessoa","Tipo da pessoa",2,"Jurídica",["Jurídica","Física","Estrangeira"]),f("documento","CNPJ / CPF",2),f("vendedor","Vendedor",4),f("consumidorFinal","Consumidor final",3,"Não",["Não","Sim"]),f("ie","Inscrição estadual",3),f("indicadorIE","Indicador IE",3,"",[["","Selecione"],["1","Contribuinte"],["2","Isento"],["9","Não contribuinte"]]),f("im","Inscrição municipal",3)), '<div class="nf-lookup"><button type="button" data-nf-client>Buscar contato cadastrado</button><span>Pesquise pelo nome ou CNPJ preenchido acima.</span><div id="nfClients"></div></div>',grid(f("cep","CEP",2),f("uf","UF",2,"",uf),f("municipio","Município",3),f("bairro","Bairro",5),f("endereco","Endereço",4),f("numeroEndereco","Número",2),f("complemento","Complemento",6),f("fone","Fone/FAX",3),f("email","E-mail",6,"",null,"email"),f("codigoMunicipio","Código IBGE",3)))+
  sec("Compra governamental",grid(f("compraGov","Ente governamental",3,"Não",["Não","União","Estado","Distrito Federal","Município"])))+
- sec("Itens da nota fiscal",'<div class="nf-lookup"><div class="nf-product-combo"><input id="nfProductQuery" placeholder="Digite o código ou nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="nfProducts" aria-expanded="false"><div id="nfProducts" role="listbox" hidden></div></div><button type="button" data-nf-product>⌕ Buscar produto</button></div><div class="fv-tablewrap"><table class="fv-table nf-items"><thead><tr><th>Produto ou serviço</th><th>Código</th><th>UN</th><th>Qtde</th><th>Preço un.</th><th>Preço total</th><th>NCM</th><th>CFOP</th><th>CEST</th><th>Origem</th><th>CST/CSOSN</th><th>Ações</th></tr></thead><tbody id="nfItems"></tbody></table></div><button type="button" data-nf-add>＋ Adicionar item</button><div id="nfLegacyItems"></div>')+
- sec("Cálculo de imposto",'<p class="fv-muted">Totais comerciais calculados automaticamente. Valores tributários abaixo são informados para revisão; não representam cálculo fiscal validado.</p>',grid(f("frete","Valor do frete (R$)",2,"0,00"),f("seguro","Valor do seguro (R$)",2,"0,00"),f("outras","Outras despesas (R$)",2,"0,00"),f("desconto","Desconto (R$)",2,"0,00"),'<label class="fv-field fv-span-2"><span>Total dos produtos</span><input id="nfSubtotal" readonly></label>','<label class="fv-field fv-span-2"><span>Total comercial</span><input id="nfTotal" readonly></label>'),'<div class="fv-grid" id="nfTaxes"></div>')+
+ sec("Itens da nota fiscal",'<div class="nf-lookup"><div class="nf-product-combo"><input id="nfProductQuery" placeholder="Digite o código ou nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="nfProducts" aria-expanded="false"><div id="nfProducts" role="listbox" hidden></div></div><button type="button" data-nf-product>⌕ Buscar produto</button></div><div class="fv-tablewrap nfi-table-wrap"><table class="fv-table nf-items"><thead><tr><th aria-label="Item"></th><th>Produto ou serviço</th><th>Código</th><th>UN</th><th>Qtde</th><th>Preço un.</th><th>Preço total</th><th>NCM</th><th>Ações do item</th><th aria-label="Remover"></th></tr></thead><tbody id="nfItems"></tbody></table></div><button type="button" data-nf-add>＋ Adicionar item</button><div id="nfLegacyItems"></div>')+
+ sec("Cálculo de imposto",'<p class="fv-muted">Os totais comerciais incluem os ajustes de cada item. Frete, seguro, despesas e desconto abaixo são valores adicionais da nota. Tributos são preenchidos para conferência.</p><p id="nfItemAdjustments" role="status"></p>',grid(f("frete","Valor do frete (R$)",2,"0,00"),f("seguro","Valor do seguro (R$)",2,"0,00"),f("outras","Outras despesas (R$)",2,"0,00"),f("desconto","Desconto (R$)",2,"0,00"),'<label class="fv-field fv-span-2"><span>Total dos produtos</span><input id="nfSubtotal" readonly></label>','<label class="fv-field fv-span-2"><span>Total comercial</span><input id="nfTotal" readonly></label>'),'<div class="nf-tax-actions"><button type="button" data-nf-sumtax title="Atualiza os totais com os valores tributários preenchidos nos itens">Somar tributos informados nos itens</button><span id="nfTaxSumStatus" role="status"></span></div><div class="fv-grid" id="nfTaxes"></div>')+
  det("Retenções",'<div class="fv-grid" id="nfRetentions"></div>')+
  sec("Transportador/Volumes",grid(f("transportador","Transporte",4),f("modalidadeFrete","Frete por conta",8,"9",[["0","0 - Remetente (CIF)"],["1","1 - Destinatário (FOB)"],["2","2 - Terceiros"],["3","3 - Próprio remetente"],["4","4 - Próprio destinatário"],["9","9 - Sem transporte"]])), '<h4>Dados da transportadora</h4>',grid(f("nomeTransportadora","Nome",4),f("placa","Placa veículo",2),f("ufVeiculo","UF veículo",2,"",uf),f("rntc","RNTC",4),f("documentoTransportadora","CNPJ/CPF",4),f("ieTransportadora","Inscrição estadual",2),f("ufTransportadora","UF",2,"",uf),f("municipioTransportadora","Município",4),f("enderecoTransportadora","Endereço da transportadora",12)), '<h4>Dados do volume</h4>',grid(f("volumeQuantidade","Quantidade",2),f("pesoBruto","Peso bruto",2),f("pesoLiquido","Peso líquido",2),f("volumeNumero","Numeração do volume",4),f("especie","Espécie",2),f("marcaVolume","Marca",3)))+
  sec("Pagamento",grid(f("condicaoPagamento","Condição de pagamento",6),f("categoriaFinanceira","Categoria",6),f("pagamento","Forma de pagamento",6),f("vencimento","Vencimento",6,"",null,"date")),'<div class="fv-tablewrap"><table class="fv-table"><thead><tr><th>Dias</th><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th></th></tr></thead><tbody id="nfPayments"></tbody></table></div><button type="button" data-nf-addpay>＋ Adicionar parcela</button><div id="nfLegacyPayments"></div>')+
@@ -147,13 +147,22 @@ function manual(row){
  if(isNew)sync();else if(raw?.reservado)el.elements.numero.value=String(raw.reservado).padStart(6,"0");nfTotals();$("dialog").scrollTop=0;
 }
 function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
-const nfKeys=["descricao","codigo","unidade","quantidade","preco","ncm","cfop","cest","origem","cst"];
+function nfContext(){const f=$("nfManual");return {tipo:f?.elements.tipo.value||"Venda",natureza:f?.elements.natureza.value||"",cliente:f?.elements.cliente.value||"",documento:f?.elements.documento.value||""};}
 function nfAddItem(item={}){
- const tr=document.createElement("tr");tr.innerHTML=nfKeys.map((k,i)=>'<td><input data-nf-key="'+k+'" aria-label="'+esc(k)+'" value="'+esc(item[k]??(k==="quantidade"?"1":""))+'"></td>'+(i===4?'<td><output class="nf-line-total">—</output></td>':"")).join("")+'<td><button type="button" data-nf-remove aria-label="Remover item">×</button></td>';$("nfItems").append(tr);nfTotals();
+ const tr=window.RodrinoxFiscalItems.append($("nfItems"),item,{api,changed:nfTotals,context:nfContext});nfTotals();return tr;
 }
-function nfItems(){return [...$("nfItems").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-key]")].map(x=>[x.dataset.nfKey,x.value.trim()])));}
-const nfNum=(s,precision=4)=>new RegExp("^\\d{1,9}(?:[.,]\\d{1,"+precision+"})?$").test(String(s??"").trim())?Number(String(s).replace(",",".")):NaN;
-function nfTotals(){if(!$("nfItems"))return;let sum=0,valid=true;for(const tr of $("nfItems").querySelectorAll("tr")){const a=nfNum(tr.querySelector('[data-nf-key="quantidade"]').value),b=nfNum(tr.querySelector('[data-nf-key="preco"]').value,10),n=Math.round(a*b*100);tr.querySelector("output").textContent=Number.isFinite(n)?money(n/100):"—";if(!Number.isFinite(n))valid=false;else sum+=n;}const f=$("nfManual");const extras=["frete","seguro","outras","desconto"].map(k=>nfNum(f.elements[k].value||"0"));$("nfSubtotal").value=valid?money(sum/100):"—";$("nfTotal").value=valid&&extras.every(Number.isFinite)?money((sum+Math.round((extras[0]+extras[1]+extras[2]-extras[3])*100))/100):"—";}
+function nfItems(){return window.RodrinoxFiscalItems.items($("nfItems"));}
+const nfNum=(s,precision=4)=>window.RodrinoxFiscalItemModel.number(s,precision);
+function nfTotals(){
+ if(!$("nfItems"))return;
+ const f=$("nfManual"),items=nfItems(),extra=Object.fromEntries(["frete","seguro","outras","desconto"].map(k=>[k,f.elements[k].value]));
+ for(const tr of $("nfItems").querySelectorAll("tr.nfi-row"))window.RodrinoxFiscalItems.update(tr);
+ const value=window.RodrinoxFiscalItemModel.totals(items,extra);
+ $("nfSubtotal").value=value.valid?money(value.gross/100):"—";
+ $("nfTotal").value=value.valid?money(value.total/100):"—";
+ const details=$("nfItemAdjustments");if(details)details.textContent=value.valid&&(value.freight||value.discount||value.expenses)?"Ajustes dos itens incluídos no total: frete "+money(value.freight/100)+" · outras despesas "+money(value.expenses/100)+" · descontos "+money(value.discount/100):"";
+}
+
 let nfLookups={clients:[],products:[]};
 let nfSearchTimer,nfSearchSeq=0,nfBrowseSeq=0,nfCatalogPage=1,nfCatalogRows=[],nfCatalogForm=null,nfSuggestForm=null,nfSuggestIndex=-1;
 const catalogPath=(term,page=1,size=25)=>"/fiscal/central/catalogo-produtos?busca="+encodeURIComponent(term)+"&pagina="+page+"&limite="+size;
@@ -162,7 +171,7 @@ function nfBalance(p){return (p.depositos||[]).map(x=>(x.deposito||"Depósito")+
 function nfPrice(p){return p.preco===""||p.preco==null?"Não informado":Number.isFinite(nfNum(p.preco,10))?money(nfNum(p.preco,10)):String(p.preco);}
 function nfSelectProduct(p,form){
  if(!p||form!==$("nfManual")||!$("dialog").open)return;
- nfAddItem({descricao:p.nome||"",codigo:p.codigo||"",unidade:p.unidade||"",quantidade:"1",preco:p.preco??"",ncm:p.ncm||"",cest:p.cest||"",origem:p.origem||""});
+ nfAddItem({productId:String(p.id),codigoVinculado:p.codigo||"",descricao:p.nome||"",codigo:p.codigo||"",unidade:p.unidade||"",quantidade:"1",preco:p.preco??"",ncm:p.ncm||"",cest:p.cest||"",origem:p.origem||""});
  nfHideSuggestions();$("nfProductQuery").value="";if($("nfCatalog").open)$("nfCatalog").close();
  $("nfProductQuery").focus({preventScroll:true});
 }
@@ -435,8 +444,9 @@ document.addEventListener("submit",async e=>{
    modal("Conciliação da OS",'<p>'+esc(result.estado||"Concluída")+'</p>');await refresh();
   }else if(type==="manual"){
  const {tipo,ambiente,...dados}=v,id=form.dataset.id?Number(form.dataset.id):null;
- const items=nfItems();const invalidItem=items.findIndex(x=>!x.descricao||!Number.isFinite(nfNum(x.quantidade))||nfNum(x.quantidade)<=0||!Number.isFinite(nfNum(x.preco,10)));if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade positiva e preço.");
+ const items=nfItems();const invalidItem=items.findIndex(x=>!x.descricao||!window.RodrinoxFiscalItemModel.line(x).valid);if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade, preço e ajustes.");if(!window.RodrinoxFiscalItemModel.totals(items,Object.fromEntries(["frete","seguro","outras","desconto"].map(k=>[k,form.elements[k].value]))).valid)throw Error("Confira os valores adicionais: o total da nota não pode ser negativo.");
  const legacy=$("nfLegacyText")?.value.trim()||"";if(legacy&&items.length)throw Error("Ainda há itens anteriores em texto. Na seção Itens da nota fiscal, transcreva-os e limpe o texto ou confirme “Usar somente os itens da tabela”.");
+
  dados.itens=items.length?JSON.stringify(items):legacy;
  const pay=[...$("nfPayments").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-pay]")].map(x=>[x.dataset.nfPay,x.value])));const legacyPay=$("nfLegacyPayText")?.value.trim()||"";if(pay.length&&legacyPay)throw Error("Ainda há parcelas anteriores em texto. Na seção Pagamento, transcreva-as ou confirme “Usar somente as parcelas da tabela”.");dados.parcelas=pay.length?JSON.stringify(pay):legacyPay;
  for(const [key,box] of [["tributosInformados","nfTaxes"],["retencoesInformadas","nfRetentions"]])dados[key]=JSON.stringify(Object.fromEntries([...$(box).querySelectorAll("[data-nf-tax]")].map(x=>[x.dataset.nfTax,x.value])));
@@ -498,6 +508,8 @@ document.addEventListener("click",async e=>{
   if(!confirm(isItems?"Confirma que somente os itens da tabela devem constar neste pré-cadastro? Os itens anteriores em texto não serão incluídos.":"Confirma que somente as parcelas da tabela devem constar neste pré-cadastro? As parcelas anteriores em texto não serão incluídas."))return;
   field.value="";b.closest(".nf-legacy-review").hidden=true;nfSaveStatus();return;
  }
+ if(b.hasAttribute("data-nf-sumtax")){try{const totals=window.RodrinoxFiscalItemModel.taxTotals(nfItems());let count=0;for(const [box,key] of [["nfTaxes","taxes"],["nfRetentions","retentions"]])for(const input of $(box).querySelectorAll("[data-nf-tax]")){const value=totals[key][input.dataset.nfTax];if(value!==undefined){input.value=(value/100).toFixed(2).replace(".",",");count++;}}$("nfTaxSumStatus").textContent=count?count+" totais atualizados. Confira os valores antes de salvar.":"Preencha os valores tributários nas abas dos itens para somar.";}catch(e){$("nfTaxSumStatus").textContent=e.message;}return;}
+
  if(b.hasAttribute("data-nf-addpay")){nfAddPayment();return;}
  if(b.hasAttribute("data-nf-remove-pay")){b.closest("tr").remove();return;}
  if(b.hasAttribute("data-nf-add")){nfAddItem();return;}

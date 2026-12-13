@@ -8,6 +8,8 @@ import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
 import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-teste.js";
 import { catalogoFiscal } from "./fiscal-catalogo.js";
+import { validarItensPreparacao } from "./fiscal-itens-validacao.js";
+import { mountFiscalItemProdutos } from "./fiscal-item-produto.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -20,7 +22,7 @@ function normalize(body){
  if(!body||!types.has(body.tipo)||!envs.has(body.ambiente)||!body.dados||typeof body.dados!=="object"||Array.isArray(body.dados))return null;
  const dados={};
  for(const [k,v] of Object.entries(body.dados)){
-  if(!fields.includes(k)||typeof v!=="string"||v.length>(["itens","parcelas","tributosInformados","retencoesInformadas"].includes(k)?16000:4000))return null;
+  if(!fields.includes(k)||typeof v!=="string"||(k==="itens"?!validarItensPreparacao(v):v.length>(["parcelas","tributosInformados","retencoesInformadas"].includes(k)?16000:4000)))return null;
   dados[k]=v.trim();
  }
  if(!dados.natureza||!dados.cliente)return null;
@@ -37,6 +39,7 @@ function archiveSummary(raw,company){
 }
 export function mountFiscalCentral(router,wrap){
  const root="/fiscal/central";
+ mountFiscalItemProdutos(router,wrap);
  router.get(root+"/preparacoes",wrap(async(_req,res)=>{
   await prepare();await prepararReservaManual();const rows=await q("SELECT p.id,p.tipo,p.ambiente,p.dados,p.versao,p.criado_em,r.numero reservado FROM rp_fiscal_preparacao p LEFT JOIN rp_nfe_reserva_manual r ON r.preparacao=p.id WHERE r.chave_fiscal IS NULL ORDER BY p.id DESC LIMIT 200");
   res.json(rows.map(r=>({...r,dados:JSON.parse(r.dados)})));

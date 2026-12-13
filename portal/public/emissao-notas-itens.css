@@ -1,0 +1,111 @@
+/* Linha compacta e atalhos dos itens — isolados da listagem fiscal. */
+#nfManual .nfi-table-wrap{overflow:visible;max-width:100%}
+#nfManual .nf-items{min-width:0;width:100%;table-layout:fixed;border-spacing:0 7px;margin:0}
+#nfManual .nf-items th{padding:5px 7px;white-space:normal;font-size:12px;font-weight:500;background:#fff;line-height:1.3}
+#nfManual .nf-items th:nth-child(1){width:32px}
+#nfManual .nf-items th:nth-child(2){width:auto}
+#nfManual .nf-items th:nth-child(3){width:102px}
+#nfManual .nf-items th:nth-child(4){width:48px}
+#nfManual .nf-items th:nth-child(5){width:70px}
+#nfManual .nf-items th:nth-child(6){width:82px}
+#nfManual .nf-items th:nth-child(7){width:94px;text-align:right}
+#nfManual .nf-items th:nth-child(8){width:100px}
+#nfManual .nf-items th:nth-child(9){width:169px;text-align:center}
+#nfManual .nf-items th:nth-child(10){width:38px}
+#nfManual .nf-items td{min-width:0;padding:0 4px;height:37px;background:#fff;border:1px solid #d4dadd;border-right:0;font-size:12px;white-space:normal;vertical-align:middle;border-radius:0;line-height:1.35}
+#nfManual .nf-items td:first-child{min-width:0;border:0;background:transparent;padding:0 5px 0 0}
+#nfManual .nf-items .nfi-name-cell{border-radius:8px 0 0 8px;padding:0}
+#nfManual .nf-items td:last-child{border-right:1px solid #d4dadd;border-radius:0 8px 8px 0}
+#nfManual .nf-items .nfi-index{height:35px;min-width:26px;border-radius:7px;display:grid;place-items:center;background:#ccd6dd;color:#fff;font-weight:700}
+#nfManual .nf-items input{font:400 12px/1.35 "Segoe UI",Arial,sans-serif;min-width:0;width:100%;max-width:100%;padding:6px!important;color:#354a57;height:35px;border-radius:3px}
+#nfManual .nf-items input:focus-visible{outline:2px solid #5aa6c8!important;background:#f4fafc!important;outline-offset:-2px}
+#nfManual .nf-items .nfi-name{display:block;min-height:35px;width:100%;text-align:left;color:#3f5360;background:transparent;border:0;border-radius:7px 0 0 7px;white-space:normal;overflow-wrap:anywhere;font-size:12px;font-weight:400;line-height:1.35;padding:7px 9px}
+#nfManual .nf-items .nfi-name:hover{background:#edf7f2;color:#24774e}
+#nfManual .nf-items .nfi-name:focus-visible{outline:2px solid #31a366;outline-offset:-2px}
+#nfManual .nf-items .nf-line-total{display:block;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 5px}
+#nfManual .nf-items .nfi-tools{display:flex;align-items:center;justify-content:center;gap:1px;flex-wrap:nowrap}
+#nfManual .nf-items .nfi-icon{padding:5px;border:0;background:transparent;min-width:29px;width:29px;height:33px;display:inline-grid;place-items:center;border-radius:5px;color:#50616b}
+#nfManual .nf-items .nfi-icon svg{width:20px;height:20px;display:block}
+#nfManual .nf-items .nfi-icon:hover{background:#edf3f5}
+#nfManual .nf-items .nfi-icon:focus-visible{outline:2px solid #6da9c5;outline-offset:-1px}
+#nfManual .nf-items .nfi-boxes{color:#359b66}
+#nfManual .nf-items .nfi-cube{color:#7b8d96}
+#nfManual .nf-items .nfi-info{color:#14a9cc}
+#nfManual .nf-items .nfi-trash{color:#dc554e}
+.nfi-stock-hint{position:fixed;z-index:1000;max-width:calc(100vw - 16px);padding:13px 15px;border:1px solid #cbdcd3;background:#fff;border-radius:9px;box-shadow:0 8px 24px #0e2d4830;font:13px/1.4 "Segoe UI",Arial,sans-serif;color:#3f5360;pointer-events:none}
+.nfi-stock-hint>strong{display:block;color:#24794e;padding-bottom:7px;border-bottom:1px solid #e3ede7}
+.nfi-stock-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.nfi-stock-summary>div{min-width:0;padding:13px;border:1px solid #dce7e2;border-radius:7px;background:#f7faf8}
+.nfi-stock-summary dt{font-size:12px;color:#526b60;line-height:1.4}
+.nfi-stock-summary dd{margin:5px 0 0;font-size:19px;color:#28764e;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nfi-stock-hint .nfi-stock-summary{display:block;margin:6px 0 0}
+.nfi-stock-hint .nfi-stock-summary>div{padding:5px 0;display:flex;justify-content:space-between;gap:10px;border:0;background:transparent}
+.nfi-stock-hint .nfi-stock-summary dd{margin:0;font-size:13px;text-align:right}
+.nfi-negative{color:#b64038!important}
+.nfi-action-dialog{font:13px/1.45 "Segoe UI",Arial,sans-serif;width:min(1060px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 30px);padding:0;border:1px solid #dae1e4;border-radius:9px;color:#40545f;background:#fff;box-shadow:0 14px 50px #0a253d35;overflow:hidden}
+.nfi-action-dialog[open]{display:flex;flex-direction:column}
+.nfi-action-dialog::backdrop{background:#1726345c}
+.nfi-action-dialog>header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex:none;background:#fff;padding:15px 20px;border-bottom:1px solid #e0e6e9;color:#40545f}
+.nfi-action-dialog>header h2{font-size:20px;line-height:1.3;margin:0;color:#40545f}
+.nfi-action-dialog .nfi-close{background:transparent;border:0;color:#8c9eaa;font-size:26px;line-height:1;width:35px;min-width:35px;height:35px;padding:3px}
+.nfi-action-dialog .nfi-body{padding:16px 20px;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.nfi-action-dialog>footer{display:flex;justify-content:flex-end;align-items:center;gap:9px;flex:none;margin:0;padding:13px 20px;border-top:1px solid #e1e8eb;flex-wrap:wrap;background:#fff}
+.nfi-action-dialog button{font-size:12px;padding:8px 13px;line-height:1.4;border:1px solid #cad5db;color:#40545f;border-radius:6px;background:#fff}
+.nfi-action-dialog button:focus-visible{outline:2px solid #4b9cb9;outline-offset:2px}
+.nfi-action-dialog .nfi-primary{background:#31a567;color:#fff;border-color:#31a567}
+.nfi-action-dialog .nfi-danger{color:#b54038;background:#fff7f6;border-color:#efd2d0}
+.nfi-action-dialog .nfi-status{font-size:12px;color:#547264;line-height:1.5;white-space:pre-wrap;margin:0 0 12px;overflow-wrap:anywhere}
+.nfi-action-dialog .nfi-product-title{margin:8px 0 15px;font-size:14px;font-weight:600;color:#334f5d;overflow-wrap:anywhere}
+.nfi-action-dialog .nfi-product-title small{display:block;margin-top:3px;font-weight:400;font-size:12px;color:#70838d}
+.nfi-action-dialog .nfi-depot{max-width:360px;font-size:12px}
+.nfi-action-dialog select,.nfi-action-dialog input{height:36px;padding:7px 9px;border:1px solid #d0d8dd;border-radius:7px;background:#f1f5f7;font-size:12px;color:#344e5a}
+.nfi-action-dialog .nfi-help{font-size:12px;color:#667f8a;line-height:1.5;margin:10px 0}
+.nfi-action-dialog .nfi-scroll{overflow:auto;border:1px solid #dfe6e9;border-radius:7px;max-width:100%}
+.nfi-action-dialog table{width:100%;min-width:540px;table-layout:auto;border-collapse:collapse;font-size:12px}
+.nfi-action-dialog th,.nfi-action-dialog td{padding:9px 10px;white-space:normal;text-align:left!important;border-bottom:1px solid #e2e9ed;line-height:1.4;overflow-wrap:anywhere}
+.nfi-action-dialog th{background:#f1f5f7;color:#48616d;font-weight:600}
+.nfi-action-dialog tr:last-child td{border-bottom:0}
+.nfi-action-dialog .nfi-history-detail{font-size:11px;max-width:320px;padding-top:6px;overflow-wrap:anywhere}
+.nfi-action-dialog summary{cursor:pointer}
+.nfi-action-dialog .nfi-components-lookup{display:flex;align-items:end;gap:10px;margin:14px 0}
+.nfi-action-dialog .nfi-components-lookup label{flex:1;min-width:0}
+.nfi-action-dialog .nfi-component-results{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;margin-bottom:10px}
+.nfi-action-dialog .nfi-component-results button{text-align:left;background:#f4f9f6}
+.nfi-action-dialog .nfi-components{table-layout:fixed;min-width:770px}
+.nfi-action-dialog .nfi-components th:nth-child(1){width:100px}
+.nfi-action-dialog .nfi-components th:nth-child(2){width:auto}
+.nfi-action-dialog .nfi-components th:nth-child(3){width:60px}
+.nfi-action-dialog .nfi-components th:nth-child(4),.nfi-action-dialog .nfi-components th:nth-child(5){width:90px}
+.nfi-action-dialog .nfi-components th:nth-child(6){width:100px}
+.nfi-action-dialog .nfi-components th:nth-child(7){width:90px}
+.nfi-action-dialog .nfi-components td{padding:5px}
+#nfItemAdjustments{font-size:12px;color:#446959;min-height:0;margin:7px 0 0}
+#nfItemAdjustments:empty{display:none}
+.nf-tax-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+.nf-tax-actions button{font-size:12px;color:#24794e;border-color:#8fbba5}
+@media(max-width:1050px){
+ #nfManual .nf-items thead{display:none}
+ #nfManual .nf-items,#nfManual .nf-items tbody{display:block;width:100%}
+ #nfManual .nf-items tr.nfi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid #d4dfe2;border-radius:9px;margin:10px 0;position:relative;background:#fff}
+ #nfManual .nf-items td{display:block;border:0!important;min-height:47px;height:auto;padding:4px 7px;border-radius:0!important}
+ #nfManual .nf-items td[data-label]::before{content:attr(data-label);display:block;font-size:10px;line-height:1.4;color:#6c7d85;padding:0 5px}
+ #nfManual .nf-items .nfi-index-cell{position:absolute;top:8px;left:8px;width:29px;min-height:0;padding:0}
+ #nfManual .nf-items .nfi-index{height:27px}
+ #nfManual .nf-items .nfi-name-cell{grid-column:1/-1;padding:4px 40px!important;border-bottom:1px solid #e4e9eb!important;min-height:42px;background:#f8fbfa}
+ #nfManual .nf-items .nfi-name{min-height:34px}
+ #nfManual .nf-items .nfi-delete-cell{position:absolute;right:4px;top:4px;min-height:0;padding:0}
+ #nfManual .nf-items .nfi-tools-cell{grid-column:3/5;display:flex;justify-content:flex-end;align-items:center;padding-right:9px}
+ #nfManual .nf-items .nf-line-total{text-align:left;min-height:33px;padding-top:7px}
+}
+@media(max-width:600px){
+ .nfi-action-dialog{width:calc(100vw - 10px);max-height:calc(100dvh - 10px)}
+ .nfi-action-dialog>header,.nfi-action-dialog>footer{padding:11px 13px}
+ .nfi-action-dialog>header h2{font-size:17px}
+ .nfi-action-dialog .nfi-body{padding:12px}
+ .nfi-stock-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .nfi-stock-summary>div{padding:10px}
+ .nfi-stock-summary dd{font-size:17px}
+ #nfManual .nf-items tr.nfi-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #nfManual .nf-items .nfi-tools-cell{grid-column:1/-1;justify-content:flex-end;border-top:1px solid #e4e9eb!important;min-height:44px}
+ #nfManual .nf-items .nfi-icon{width:34px;height:34px;min-width:34px}
+}
