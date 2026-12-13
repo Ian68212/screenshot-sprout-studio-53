@@ -78,7 +78,7 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
    title.append(node("h4","Aprovação"),btn("Fechar",()=>{active=null;detail.hidden=true;renderTrack();},"at-timeline-close"));detail.append(title);
    const orcamento=c.registros.find(r=>r.tipo==="orcamento");
    const ultimo=c.registros.find(r=>r.tipo==="aprovacao"&&r.dados.orcamento===orcamento?.numero);
-   if(orcamento&&orcamentos&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Abrir aprovação",()=>registrar("aprovacao"),"primary"));
+   if(orcamento&&orcamentos&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Aprovação",()=>registrar("aprovacao"),"primary"));
    detail.append(node("p",ultimo?"Decisão registrada: "+ultimo.dados.resultado+" · "+date(ultimo.dados.atualizadoEm||ultimo.criado_em):orcamento?"Nenhuma decisão registrada para o orçamento vigente.":"Registre primeiro o orçamento.","at-timeline-empty"));
    detail.scrollIntoView({block:"nearest",behavior:"smooth"});return;
   }
