@@ -2,10 +2,9 @@
 const phases=[
  ["Solicitação",["abertura"],["Chamado recebido","Triagem","Identificação pendente","Reaberto"],null],
  ["Recebimento",["recebimento"],["Equipamento recebido"],"recebimento"],
- ["Avaliação",["diagnostico","garantia"],["Em análise técnica","Em diagnóstico","Em análise de garantia"],"diagnostico"],
+ ["Avaliação",["diagnostico","garantia","qualidade","fluxo_at"],["Em análise técnica","Em diagnóstico","Em análise de garantia","Em teste de qualidade"],"diagnostico"],
  ["Orçamento",["orcamento"],["Aguardando orçamento"],"orcamento"],
  ["Aprovação",["aprovacao"],["Aguardando aprovação"],"aprovacao"],
- ["Testes",["qualidade","fluxo_at"],["Em teste de qualidade"],"qualidade"],
  ["Ordem de Serviço",["os","atividade"],["Manutenção programada","Em manutenção"],"os"],
  ["Conclusão",["final"],["Concluído"],"final"],
  ["Entrega",["expedicao"],["Equipamento expedido"],"expedicao"],
@@ -14,7 +13,7 @@ const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undef
 const date=s=>s?new Date(s).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
 const printable=x=>typeof x==="string"||typeof x==="number"?String(x):"";
 const registros=(c,p)=>c.registros.filter(x=>p[1].includes(x.tipo));
-export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionarAba,editar,laudos,orcamentos}){
+export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionarAba,abrirTestes,editar,laudos,orcamentos}){
  const box=node("section",null,"box at-timeline-top"),head=node("div",null,"at-timeline-head"),track=node("div",null,"timeline at-timeline-interactive"),detail=node("div",null,"at-timeline-detail");
  head.append(node("h3","Linha do tempo do atendimento"),node("small","Clique em qualquer etapa para visualizar os registros ou continuar o atendimento."));
  let active=null;
@@ -24,7 +23,7 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
  function renderTrack(){
   track.replaceChildren();
   phases.forEach((p,i)=>{
-   const record=registros(c,p)[0]||c.registros.find(x=>p[2].includes(x.dados?.transicao?.status));
+   const record=(p[0]==="Avaliação"?c.registros.find(x=>x.tipo==="diagnostico"):registros(c,p)[0])||c.registros.find(x=>p[2].includes(x.dados?.transicao?.status));
    const current=p[2].includes(c.status),done=!!record&&!current;
    const b=btn("",()=>open(i),"step at-timeline-step"+(current?" now":done?" done":""));
    b.setAttribute("aria-pressed",String(active===i));
@@ -69,6 +68,7 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
    title.append(node("h4","Avaliação"),btn("Fechar",()=>{active=null;detail.hidden=true;renderTrack();},"at-timeline-close"));detail.append(title);
    const ultimo=c.registros.find(r=>r.tipo==="diagnostico");
    if(editar&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Abrir avaliação",()=>registrar("diagnostico"),"primary"));
+   if(ultimo){detail.append(btn("Checklist e execução de testes",abrirTestes));if(editar&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Registrar teste de qualidade",()=>registrar("qualidade")));}
    detail.append(node("p",ultimo?"Avaliação registrada · "+date(ultimo.dados?.atualizadoEm||ultimo.criado_em):"Nenhuma avaliação registrada nesta etapa.","at-timeline-empty"));
    detail.scrollIntoView({block:"nearest",behavior:"smooth"});return;
   }
@@ -89,10 +89,7 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
   const rows=notesView?c.registros.filter(r=>r.tipo==="nota"):registros(c,p);
   const openCase=!["Concluído","Cancelado"].includes(c.status);
   if(notesView){if(editar&&openCase)detail.append(btn("+ Registrar anotação",()=>registrar("nota"),"primary"));}
-  else if(p[0]==="Testes"){
-   detail.append(btn("Abrir checklist e execução de testes",()=>selecionarAba("Fluxo de atendimento"),"primary"));
-   if(editar&&openCase)detail.append(btn("Registrar teste de qualidade",()=>registrar("qualidade")));
-  }else if(p[0]==="Ordem de Serviço"){
+  else if(p[0]==="Ordem de Serviço"){
    detail.append(btn("Abrir / consultar OS vinculada",abrirOS,"primary"));
   }else if(p[0]==="Solicitação"){
    detail.append(node("p","Protocolo "+c.protocolo+" · "+c.empresa));
