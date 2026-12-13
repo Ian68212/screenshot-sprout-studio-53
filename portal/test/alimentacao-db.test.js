@@ -149,7 +149,15 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const closeResponse=await post("/gestao/fechamentos",{restauranteId:restaurante,inicio:diaFoto,fim:diaFoto});
   assert.equal(closeResponse.status,201);const oldClosure=(await closeResponse.json()).id;
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Teste"})).status,409);
-  await aprovar(oldClosure,1,"127.0.0.1",diaFoto);
+  const oldTitle=await aprovar(oldClosure,1,"127.0.0.1",diaFoto);
+  await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true});
+  const [originalTitle]=await q("SELECT dados FROM rp_erp_registro WHERE id=?",[oldTitle.registroId]);
+  const partialTitle=JSON.parse(originalTitle.dados);partialTitle[4]="5,00";partialTitle[5]="parcial";
+  await q("UPDATE rp_erp_registro SET dados=? WHERE id=?",[JSON.stringify(partialTitle),oldTitle.registroId]);
+  const partialSummary=await (await fetch(external+"/resumo?inicio="+diaFoto+"&fim="+diaFoto,{headers:authHeaders})).json();
+  assert.equal(partialSummary.financeiro.periodo.valorPago,5);assert.equal(partialSummary.financeiro.periodo.valorAberto,15);assert.equal(partialSummary.financeiro.periodo.pagos,0);assert.equal(partialSummary.financeiro.periodo.abertos,1);
+  assert.equal(partialSummary.financeiro.pedidos[0].situacao,"parcial");
+  await q("UPDATE rp_erp_registro SET dados=? WHERE id=?",[originalTitle.dados,oldTitle.registroId]);
   await anexar({id:oldClosure,tipo:"nf",file:{buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"},usuario:1});
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/estornar",{motivo:"Corrigir lançamento",notaRegularizada:true})).status,200);
   assert.equal((await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true})).status,200);
