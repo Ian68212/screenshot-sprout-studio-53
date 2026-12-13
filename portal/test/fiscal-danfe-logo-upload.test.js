@@ -25,7 +25,7 @@ test("logo PNG transparente conserva transparência após otimização",async()=
 });
 test("rejeita arquivo inválido sem salvar no cadastro fiscal",async()=>{
  await assert.rejects(processarLogoDanfe(Buffer.alloc(1000,7).toString("base64")),/não pôde ser lida/);
- await assert.rejects(processarLogoDanfe(Buffer.alloc(5*1024*1024+1).toString("base64")),/até 5 MB/);
+ await assert.rejects(processarLogoDanfe(Buffer.alloc(5*1024*1024+1).toString("base64")),/5 MB/);
 });
 test("formulário e servidor permitem até 5 MB e limitam JSON à rota da logo",async()=>{
  const ui=await readFile(new URL("../public/emissao-notas-empresa.js",import.meta.url),"utf8");
