@@ -159,3 +159,9 @@ test('intervalo escolhido manualmente combina data de pagamento das pagas e venc
   assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),['1','2']);
   app.filters.from='2026-12-14';assert.deepEqual(Array.from(app.getFiltered(),r=>r.id),[]);
 });
+
+test('o nome do fornecedor abre a mesma ficha de detalhes do ícone de visualizar',()=>{
+ assert.ok(code.includes('class="payable-supplier-link" data-action="view" data-id='));
+ assert.ok(code.includes('class="icon-button" data-action="view" data-id='));
+ assert.match(code,/App\.esc\(r\.supplier \|\| 'Fornecedor não informado'\)/);
+});

@@ -481,3 +481,8 @@
  .app-shell .filter-grid .date-filter-field{grid-column:auto}
 }
 @media screen and (max-width:380px){.app-shell .filter-grid .date-filter-field{grid-column:1/-1}}
+
+/* Abre a mesma ficha de detalhes pelo nome do fornecedor. */
+.app-shell .accounts-table .payable-supplier-link{display:block;width:100%;min-height:0;border:0;border-radius:2px;background:transparent;color:#17354d;font:inherit;font-weight:650;line-height:inherit;letter-spacing:inherit;text-align:left;padding:0;margin:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer;box-shadow:none}
+.app-shell .accounts-table .payable-supplier-link:hover{color:#0968b8;text-decoration:underline;text-underline-offset:2px}
+.app-shell .accounts-table .payable-supplier-link:focus-visible{outline:2px solid #1782c9;outline-offset:3px;text-decoration:underline}

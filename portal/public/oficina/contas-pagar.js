@@ -193,7 +193,7 @@
     const methodMarkup = '<span class="payable-method">'+App.esc(methodName || bankName || '—')+'</span>'+(methodName && bankName && normalizeText(methodName)!==normalizeText(bankName) ? '<small class="payable-bank">'+App.esc(bankName)+'</small>' : '');
     return '<tr data-row-id="' + id + '" class="' + (checked ? 'selected' : '') + '">' +
       '<td class="select-cell"><input type="checkbox" data-select-id="' + id + '" aria-label="Selecionar conta de ' + App.esc(r.supplier) + ', documento ' + App.esc(r.document || r.id) + '" ' + (checked ? 'checked' : '') + '></td>' +
-      '<td class="supplier-cell" title="' + App.esc(r.supplier) + '">'  + '<span class="payable-supplier">'+App.esc(r.supplier || 'Fornecedor não informado')+'</span>' + (origin ? '<small class="origin-label">' + App.esc(origin) + '</small>' : '') + '</td>' +
+      '<td class="supplier-cell">' + '<button type="button" class="payable-supplier-link" data-action="view" data-id="' + id + '" aria-label="Abrir detalhes da conta de ' + App.esc(r.supplier || 'Fornecedor não informado') + '" title="Abrir detalhes da conta">' + App.esc(r.supplier || 'Fornecedor não informado') + '</button>' + (origin ? '<small class="origin-label">' + App.esc(origin) + '</small>' : '') + '</td>' +
       '<td class="history-cell" data-label="Histórico" title="' + App.esc(r.history) + '">' + App.esc(r.history || r.document || '—') + '</td>' +
       '<td class="method-cell" data-label="Forma de pagamento" title="' + App.esc(method) + '">' + methodMarkup + '</td>' +
       '<td class="category-cell" data-label="Categoria" title="' + App.esc(r.category) + '">' + App.esc(r.category || 'Sem categoria') + '</td>' +
