@@ -1,8 +1,8 @@
 import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
-import {painelFluxo} from "./fluxo.js?v=navegacao-etapas-2";
-import {linhaTempoSuperior} from "./linha-tempo.js?v=aprovacao-unica-6";
+import {painelFluxo} from "./fluxo.js?v=testes-na-avaliacao-3";
+import {linhaTempoSuperior} from "./linha-tempo.js?v=testes-na-avaliacao-7";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -600,7 +600,8 @@ function detalhar(){
  const abas=["Resumo","Fluxo de atendimento","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
  for(const aba of abas){const b=btn(aba,()=>selecionarAba(aba));b.setAttribute("aria-pressed",String(aba===abaDetalhe));tabs.append(b);}
  // A linha do tempo aparece imediatamente abaixo do cabeçalho, em todas as guias.
- const timeline=linhaTempoSuperior(c,corpo,{
+ const abrirTestes=()=>{const a=modal("Avaliação · Testes e checklist");painelFluxo(c,a,{api,btn,modal,refresh:async()=>{$("modal").close();await abrir(c.id);},registrar:tipo=>registro(tipo,c),editar:!!cat.acoes.editar&&!["Concluído","Cancelado"].includes(c.status),somenteTestes:true});};
+ const timeline=linhaTempoSuperior(c,corpo,{abrirTestes,
    btn,link,registrar:tipo=>registro(tipo,c),
    abrirOS:()=>{location.href="/colaborador/oficina/index.html?chamado="+encodeURIComponent(c.id);},
    selecionarAba,
@@ -681,9 +682,9 @@ function linhaDoTempo(c,parent){
  const box=secao(parent,"Linha do tempo"),linha=el("div",null,"timeline");box.append(linha);
  const marcos=[
   ["Solicitação",["abertura"],["Chamado recebido","Triagem","Identificação pendente","Reaberto"]],
-  ["Recebimento",["recebimento"],["Equipamento recebido"]],["Análise",["diagnostico"],["Em análise técnica","Em diagnóstico","Em análise de garantia"]],
+  ["Recebimento",["recebimento"],["Equipamento recebido"]],["Avaliação",["diagnostico","qualidade","fluxo_at"],["Em análise técnica","Em diagnóstico","Em análise de garantia","Em teste de qualidade"]],
   ["Orçamento",["orcamento"],["Aguardando orçamento"]],["Aprovação",["aprovacao"],["Aguardando aprovação"]],
-  ["Manutenção",["atividade"],["Manutenção programada","Em manutenção"]],["Testes",["qualidade"],["Em teste de qualidade"]],
+  ["Manutenção",["atividade"],["Manutenção programada","Em manutenção"]],
   ["Conclusão",["final"],["Concluído"]],["Entrega",["expedicao"],["Equipamento expedido"]]
  ];
  for(const [nome,tipos,etapas] of marcos){
