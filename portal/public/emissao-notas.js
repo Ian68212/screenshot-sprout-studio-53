@@ -157,7 +157,7 @@ function nfTotals(){
  if(!$("nfItems"))return;
  const f=$("nfManual"),items=nfItems(),extra=Object.fromEntries(["frete","seguro","outras","desconto"].map(k=>[k,f.elements[k].value]));
  for(const tr of $("nfItems").querySelectorAll("tr.nfi-row"))window.RodrinoxFiscalItems.update(tr);
- const value=window.RodrinoxFiscalItemModel.totals(items,extra);
+ const value=window.RodrinoxFiscalItemModel.totals(items,extra);if($("nfLegacyText")?.value.trim())value.valid=false;
  $("nfSubtotal").value=value.valid?money(value.gross/100):"—";
  $("nfTotal").value=value.valid?money(value.total/100):"—";
  const details=$("nfItemAdjustments");if(details)details.textContent=value.valid&&(value.freight||value.discount||value.expenses)?"Ajustes dos itens incluídos no total: frete "+money(value.freight/100)+" · outras despesas "+money(value.expenses/100)+" · descontos "+money(value.discount/100):"";
@@ -444,8 +444,12 @@ document.addEventListener("submit",async e=>{
    modal("Conciliação da OS",'<p>'+esc(result.estado||"Concluída")+'</p>');await refresh();
   }else if(type==="manual"){
  const {tipo,ambiente,...dados}=v,id=form.dataset.id?Number(form.dataset.id):null;
- const items=nfItems();const invalidItem=items.findIndex(x=>!x.descricao||!window.RodrinoxFiscalItemModel.line(x).valid);if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade, preço e ajustes.");if(!window.RodrinoxFiscalItemModel.totals(items,Object.fromEntries(["frete","seguro","outras","desconto"].map(k=>[k,form.elements[k].value]))).valid)throw Error("Confira os valores adicionais: o total da nota não pode ser negativo.");
- const legacy=$("nfLegacyText")?.value.trim()||"";if(legacy&&items.length)throw Error("Ainda há itens anteriores em texto. Na seção Itens da nota fiscal, transcreva-os e limpe o texto ou confirme “Usar somente os itens da tabela”.");
+ const items=nfItems(),legacy=$("nfLegacyText")?.value.trim()||"";
+ const invalidItem=items.findIndex(x=>!x.descricao||!window.RodrinoxFiscalItemModel.line(x).valid);if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade, preço e ajustes.");
+ if(legacy&&items.length)throw Error("Ainda há itens anteriores em texto. Na seção Itens da nota fiscal, transcreva-os e limpe o texto ou confirme “Usar somente os itens da tabela”.");
+ const extra=Object.fromEntries(["frete","seguro","outras","desconto"].map(k=>[k,form.elements[k].value]));
+ if(!Object.values(extra).every(value=>Number.isSafeInteger(window.RodrinoxFiscalItemModel.cents(value,true))))throw Error("Confira o formato dos valores de frete, seguro, outras despesas e desconto.");
+ if(!legacy&&!window.RodrinoxFiscalItemModel.totals(items,extra).valid)throw Error("Confira os valores adicionais: o total da nota não pode ser negativo.");
 
  dados.itens=items.length?JSON.stringify(items):legacy;
  const pay=[...$("nfPayments").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-pay]")].map(x=>[x.dataset.nfPay,x.value])));const legacyPay=$("nfLegacyPayText")?.value.trim()||"";if(pay.length&&legacyPay)throw Error("Ainda há parcelas anteriores em texto. Na seção Pagamento, transcreva-as ou confirme “Usar somente as parcelas da tabela”.");dados.parcelas=pay.length?JSON.stringify(pay):legacyPay;
@@ -506,7 +510,7 @@ document.addEventListener("click",async e=>{
   const field=$(isItems?"nfLegacyText":"nfLegacyPayText"),table=$(isItems?"nfItems":"nfPayments");
   if(!field||!table?.querySelector("tr")){nfSaveStatus(isItems?"Adicione os itens corretos na tabela antes de substituir o texto anterior.":"Adicione as parcelas corretas na tabela antes de substituir o texto anterior.");return;}
   if(!confirm(isItems?"Confirma que somente os itens da tabela devem constar neste pré-cadastro? Os itens anteriores em texto não serão incluídos.":"Confirma que somente as parcelas da tabela devem constar neste pré-cadastro? As parcelas anteriores em texto não serão incluídas."))return;
-  field.value="";b.closest(".nf-legacy-review").hidden=true;nfSaveStatus();return;
+  field.value="";b.closest(".nf-legacy-review").hidden=true;if(isItems)nfTotals();nfSaveStatus();return;
  }
  if(b.hasAttribute("data-nf-sumtax")){try{const totals=window.RodrinoxFiscalItemModel.taxTotals(nfItems());let count=0;for(const [box,key] of [["nfTaxes","taxes"],["nfRetentions","retentions"]])for(const input of $(box).querySelectorAll("[data-nf-tax]")){const value=totals[key][input.dataset.nfTax];if(value!==undefined){input.value=(value/100).toFixed(2).replace(".",",");count++;}}$("nfTaxSumStatus").textContent=count?count+" totais atualizados. Confira os valores antes de salvar.":"Preencha os valores tributários nas abas dos itens para somar.";}catch(e){$("nfTaxSumStatus").textContent=e.message;}return;}
 
