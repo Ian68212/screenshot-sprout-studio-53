@@ -63,6 +63,15 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
    detail.scrollIntoView({block:"nearest",behavior:"smooth"});
    return;
   }
+  if(key===2){
+   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
+   const title=node("div",null,"at-timeline-detail-head");
+   title.append(node("h4","Avaliação"),btn("Fechar",()=>{active=null;detail.hidden=true;renderTrack();},"at-timeline-close"));detail.append(title);
+   const ultimo=c.registros.find(r=>r.tipo==="diagnostico");
+   if(editar&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Abrir avaliação",()=>registrar("diagnostico"),"primary"));
+   detail.append(node("p",ultimo?"Avaliação registrada · "+date(ultimo.dados?.atualizadoEm||ultimo.criado_em):"Nenhuma avaliação registrada nesta etapa.","at-timeline-empty"));
+   detail.scrollIntoView({block:"nearest",behavior:"smooth"});return;
+  }
   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
   const notesView=key==="notas",p=notesView?null:phases[key];
   const title=node("div",null,"at-timeline-detail-head");
