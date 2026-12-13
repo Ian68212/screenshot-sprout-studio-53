@@ -84,8 +84,35 @@ function renderCadastro(c={}){
  }
  const aguardarCadastro=conectarCadastros(form,{api,cadastro:c});
  const upload=el("fieldset");upload.append(el("legend","Arquivos do atendimento"));
- const files=field(upload,"arquivos","Fotos, vídeos, áudios ou PDF (até 15 MB por arquivo)",{type:"file"});files.multiple=true;files.accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/*,application/pdf";
- if(cat.acoes.editar)form.append(upload);
+ const novo=!editing;
+ let resposta=null;
+ if(novo){
+  resposta=field(upload,"clienteEnviouMidia","O cliente enviou foto ou vídeo?",{items:[["","Selecione Sim ou Não"],["sim","Sim"],["nao","Não"]],val:c.clienteEnviouMidia||"",required:true});
+ }
+ const files=field(upload,"arquivos",novo?"Anexe as fotos ou vídeos enviados pelo cliente (até 15 MB por arquivo)":"Fotos, vídeos, áudios ou PDF (até 15 MB por arquivo)",{type:"file"});
+ files.multiple=true;files.accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"+(novo?"":",audio/*,application/pdf");
+ const previews=el("div");previews.style.cssText="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;margin-top:10px";
+ upload.append(previews);let urls=[];
+ const liberar=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[];};
+ const observer=new MutationObserver(()=>{if(!upload.isConnected){liberar();observer.disconnect();}});
+ function atualizarMidias(){
+  liberar();previews.replaceChildren();
+  for(const [i,f] of [...files.files].entries()){
+   const card=el("div");card.style.cssText="border:1px solid #c5d5e3;border-radius:8px;padding:7px;min-width:0;background:white";
+   const url=URL.createObjectURL(f);urls.push(url);
+   let visual;
+   if(f.type.startsWith("image/")){visual=el("img");visual.src=url;visual.alt=f.name;}
+   else if(f.type.startsWith("video/")){visual=el("video");visual.src=url;visual.preload="metadata";visual.muted=true;visual.playsInline=true;visual.onloadeddata=()=>{if(visual.duration>0)visual.currentTime=Math.min(.2,visual.duration/2);};}
+   else visual=el("span","Arquivo");
+   visual.style.cssText="display:block;width:100%;height:92px;object-fit:cover;background:#e8f0f6;border-radius:5px";
+   const nome=el("small",f.name);nome.style.cssText="display:block;overflow-wrap:anywhere;margin:5px 0";
+   const remover=btn("Remover",()=>{const dt=new DataTransfer();[...files.files].forEach((x,j)=>{if(j!==i)dt.items.add(x);});files.files=dt.files;atualizarMidias();});
+   card.append(visual,el("small",f.type.startsWith("video/")?"Vídeo":f.type.startsWith("image/")?"Foto":"Arquivo"),nome,remover);previews.append(card);
+  }
+ }
+ function alternarMidias(){const mostrar=!novo||resposta.value==="sim";files.parentElement.hidden=!mostrar;files.parentElement.style.display=mostrar?"":"none";previews.hidden=!mostrar;previews.style.display=mostrar?"grid":"none";files.disabled=!mostrar;files.required=novo&&mostrar;if(!mostrar){files.value="";atualizarMidias();}}
+ files.onchange=atualizarMidias;if(resposta)resposta.onchange=alternarMidias;
+ if(novo||cat.acoes.editar){form.append(upload);observer.observe(form,{childList:true,subtree:true});alternarMidias();}
  const save=el("button",editing?"Salvar alterações":"Abrir chamado e gerar protocolo","primary");save.type="submit";
  const rodape=el("div",null,"formend");rodape.append(save);
  if(!editing&&cat.acoes.criar){
@@ -99,10 +126,18 @@ function renderCadastro(c={}){
    if([...files.files].some(f=>f.size>15*1024*1024))throw Error("O limite por arquivo é 15 MB.");
    let saved;
    if(editing){await api("/chamados/"+editing.id,"PUT",{...values,versao:editing.versao});saved=editing;}
-   else saved=await api("/chamados","POST",{...values,chave:operacao,ticket});
+   else {
+    if(!["sim","nao"].includes(values.clienteEnviouMidia))throw Error("Informe se o cliente enviou foto ou vídeo.");
+    if(values.clienteEnviouMidia==="sim"&&!files.files.length)throw Error("Anexe pelo menos uma foto ou vídeo do cliente.");
+    if(files.files.length>8)throw Error("Selecione até 8 fotos ou vídeos por chamado.");
+    if([...files.files].some(f=>! /^(image|video)\//.test(f.type)))throw Error("Anexe apenas fotos ou vídeos.");
+    const body=new FormData();for(const [k,v] of Object.entries({...values,chave:operacao,ticket:ticket||""}))body.append(k,v??"");
+    for(const f of files.files)body.append("midias",f);
+    saved=await api("/chamados","POST",body);
+   }
    let pendente="";
    try{
-    for(const f of files.files)await uploadFile(saved.id,f,"Documento","");
+    if(editing)for(const f of files.files)await uploadFile(saved.id,f,"Documento","");
     if(ticket)await api("/chamados/"+saved.id+(editing?"/conversas":"/sincronizar"),"POST",{ticket});
    }catch(e){pendente=" Protocolo salvo. Confira anexos e conversa antes de reenviar. "+e.message;}
    editing=null;operacao=crypto.randomUUID();ticket=null;renderCadastro();await abrir(saved.id);await indicadores();aviso(saved.protocolo+" salvo."+pendente);
