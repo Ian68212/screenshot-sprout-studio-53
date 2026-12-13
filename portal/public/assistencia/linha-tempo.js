@@ -72,6 +72,16 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
    detail.append(node("p",ultimo?"Avaliação registrada · "+date(ultimo.dados?.atualizadoEm||ultimo.criado_em):"Nenhuma avaliação registrada nesta etapa.","at-timeline-empty"));
    detail.scrollIntoView({block:"nearest",behavior:"smooth"});return;
   }
+  if(key===4){
+   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
+   const title=node("div",null,"at-timeline-detail-head");
+   title.append(node("h4","Aprovação"),btn("Fechar",()=>{active=null;detail.hidden=true;renderTrack();},"at-timeline-close"));detail.append(title);
+   const orcamento=c.registros.find(r=>r.tipo==="orcamento");
+   const ultimo=c.registros.find(r=>r.tipo==="aprovacao"&&r.dados.orcamento===orcamento?.numero);
+   if(orcamento&&orcamentos&&!["Concluído","Cancelado"].includes(c.status))detail.append(btn("Abrir aprovação",()=>registrar("aprovacao"),"primary"));
+   detail.append(node("p",ultimo?"Decisão registrada: "+ultimo.dados.resultado+" · "+date(ultimo.dados.atualizadoEm||ultimo.criado_em):orcamento?"Nenhuma decisão registrada para o orçamento vigente.":"Registre primeiro o orçamento.","at-timeline-empty"));
+   detail.scrollIntoView({block:"nearest",behavior:"smooth"});return;
+  }
   active=key;renderTrack();detail.hidden=false;detail.replaceChildren();
   const notesView=key==="notas",p=notesView?null:phases[key];
   const title=node("div",null,"at-timeline-detail-head");
