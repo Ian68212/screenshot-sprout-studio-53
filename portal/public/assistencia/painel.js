@@ -30,7 +30,7 @@ function date(s){return s?new Date(s).toLocaleString("pt-BR",{dateStyle:"short",
 function status(s){const badge=el("span",s,"pill");badge.dataset.stage=s;return badge;}
 function situacao(c){const group=el("span",null,"stage-group");group.append(status(c.status));if(c.atrasado)group.append(status("Em atraso"));return group;}
 let abaDetalhe="Resumo",pedidoDetalhe=0,selecionado=null,fechado=false;
-function marcarSelecao(){for(const item of $("lista").children){if(item.dataset.id)item.setAttribute("aria-pressed",String(item.classList.toggle("selected",item.dataset.id===String(selecionado))));}}
+function marcarSelecao(){for(const item of $("lista").children){if(item.dataset.id){const row=item.querySelector(".lista-item")||item;row.setAttribute("aria-pressed",String(row.classList.toggle("selected",item.dataset.id===String(selecionado))));};}}
 function modal(title){$("modalTitulo").textContent=title;$("modalCorpo").replaceChildren();$("modalAviso").textContent="";if(!$("modal").open)$("modal").showModal();return $("modalCorpo");}
 function formSubmit(form,label,fn){
  const b=el("button",label,"primary");b.type="submit";form.append(b);
@@ -118,11 +118,49 @@ async function indicadores(){
   const b=btn("",()=>filtrar(param),"kpi");const ix=area.childElementCount,txt=el("span");txt.append(el("strong",total),el("small",nome));const icon=el("i",["▣","✓","∿","⚙","◷","✓"][ix]);icon.setAttribute("aria-hidden","true");b.append(icon,txt);area.append(b);
  }
 }
-async function filtrar(v){filtro=v;pagina=1;selecionado=null;fechado=false;pedidoDetalhe++;detalhe=null;$("detalhes").hidden=true;$("chamados").classList.remove("com-detalhe");$("filtros").elements.status.value=v.status||"";$("filtros").elements.prioridade.value=v.prioridade||"";$("pesquisa").elements.q.value=v.q||"";await show("chamados");}
+async function filtrar(v){chamadosMarcados.clear();filtro=v;pagina=1;selecionado=null;fechado=false;pedidoDetalhe++;detalhe=null;$("detalhes").hidden=true;$("chamados").classList.remove("com-detalhe");$("filtros").elements.status.value=v.status||"";$("filtros").elements.prioridade.value=v.prioridade||"";$("pesquisa").elements.q.value=v.q||"";await show("chamados");}
+const chamadosMarcados=new Set();
+function controlesLixeira(rows){
+ document.getElementById("at-lixeira-controles")?.remove();
+ if(!cat.acoes.excluir)return;
+ const bar=el("div",null,"buttons");bar.id="at-lixeira-controles";bar.style.cssText="display:flex;flex-wrap:wrap;gap:5px;padding:8px;align-items:center";
+ const todos=el("input");todos.type="checkbox";todos.setAttribute("aria-label","Selecionar chamados desta página");
+ const label=el("label");label.style.cssText="display:flex;align-items:center;gap:5px";label.append(todos,el("span","Selecionar página"));
+ const excluir=btn("Excluir selecionados",async()=>{
+  const ids=[...chamadosMarcados];if(!ids.length)return;
+  const area=modal("Mover chamados para a lixeira");area.append(el("p",ids.length+" chamado(s) selecionado(s). Os dados serão preservados."));
+  const f=el("form");area.append(f);field(f,"motivo","Motivo da exclusão",{type:"area",required:true,max:1500});
+  formSubmit(f,"Confirmar exclusão",async d=>{
+   await api("/lixeira/excluir","POST",{ids,motivo:d.motivo});chamadosMarcados.clear();selecionado=null;detalhe=null;pedidoDetalhe++;pagina=1;$("detalhes").hidden=true;$("modal").close();await Promise.all([listar(),indicadores()]);aviso("Chamados movidos para a lixeira.");
+  });
+ });
+ const count=el("small");
+ function sync(){count.textContent=chamadosMarcados.size+" selecionado(s)";excluir.disabled=!chamadosMarcados.size;todos.checked=rows.length>0&&rows.every(c=>chamadosMarcados.has(String(c.id)));todos.indeterminate=!todos.checked&&rows.some(c=>chamadosMarcados.has(String(c.id)));for(const cb of $("lista").querySelectorAll("[data-at-check]"))cb.checked=chamadosMarcados.has(cb.dataset.atCheck);}
+ todos.onchange=()=>{for(const c of rows){if(todos.checked)chamadosMarcados.add(String(c.id));else chamadosMarcados.delete(String(c.id));}sync();};
+ bar.append(label,count,excluir,btn("Histórico",()=>abrirLixeira(true)),btn("Lixeira",()=>abrirLixeira(false)));$("lista").before(bar);sync();return sync;
+}
+async function abrirLixeira(hist=false,n=1){
+ const area=modal(hist?"Histórico de exclusões e restaurações":"Lixeira de chamados");
+ const dados=await api("/lixeira"+(hist?"/historico":"")+"?pagina="+n);
+ if(!dados.lista.length)empty(area,hist?"Nenhuma movimentação registrada.":"A lixeira está vazia.");
+ const ids=new Set();
+ for(const c of dados.lista){
+  const row=el("div",null,"record");row.append(el("strong",c.protocolo+" · "+c.empresa),el("p",(hist?c.acao:c.status)+" · "+date(hist?c.criado_em:c.excluido_em)+" · "+c.autor),el("small",c.motivo));
+  if(!hist){const label=el("label","Selecionar para restaurar ");const cb=el("input");cb.type="checkbox";cb.onchange=()=>cb.checked?ids.add(c.id):ids.delete(c.id);label.append(cb);row.append(label);}
+  area.append(row);
+ }
+ if(!hist&&dados.lista.length)area.append(btn("Restaurar selecionados",async()=>{
+  if(!ids.size)throw Error("Selecione os chamados para restaurar.");
+  const f=el("form");area.replaceChildren(f);field(f,"motivo","Motivo da restauração",{required:true,max:1500});
+  formSubmit(f,"Confirmar restauração",async d=>{await api("/lixeira/restaurar","POST",{ids:[...ids],motivo:d.motivo});$("modal").close();await Promise.all([listar(),indicadores()]);aviso("Chamados restaurados.");});
+ }));
+ if(n>1)area.append(btn("Anterior",()=>abrirLixeira(hist,n-1)));if(dados.mais)area.append(btn("Próxima",()=>abrirLixeira(hist,n+1)));
+}
 async function listar(){
  const seq=++geracao,resp=await api("/chamados?"+new URLSearchParams({...filtro,pagina}));if(seq!==geracao||view!=="chamados")return;
  const area=$("lista");const rolagem=area.scrollTop;area.replaceChildren();$("paginas").replaceChildren();
  $("listTitle").textContent="Chamados ("+resp.total+")";
+ const sync=controlesLixeira(resp.lista);
  const tamanho=resp.tamanhoPagina||5;
  if(!resp.lista.length){empty(area,"Nenhum chamado encontrado.");if(!selecionado)$("detalhes").hidden=true;return;}
  for(const c of resp.lista){
@@ -132,7 +170,7 @@ async function listar(){
   const info=el("span"),lado=el("span",null,"right");
   info.append(el("strong",c.protocolo),el("small",c.empresa),el("small",[c.modelo,c.serie].filter(Boolean).join(" · ")),el("small",date(c.criado_em)));
   lado.append(situacao(c),el("small",c.prioridade));if(c.responsavel)lado.append(el("small",c.responsavel));if(c.prazo)lado.append(el("small","Prazo "+String(c.prazo).slice(0,10).split("-").reverse().join("/")));
-  row.append(info,lado);area.append(row);
+  row.append(info,lado);if(cat.acoes.excluir){const wrap=el("div");wrap.style.cssText="display:flex;align-items:center;gap:5px";const cb=el("input");cb.type="checkbox";cb.dataset.atCheck=String(c.id);cb.setAttribute("aria-label","Selecionar "+c.protocolo);cb.checked=chamadosMarcados.has(String(c.id));cb.onchange=()=>{if(cb.checked)chamadosMarcados.add(String(c.id));else chamadosMarcados.delete(String(c.id));sync();};row.style.flex="1";row.style.minWidth="0";wrap.dataset.id=c.id;wrap.append(cb,row);area.append(wrap);}else area.append(row);
  }
  function mudar(n){pagina=n;selecionado=null;detalhe=null;fechado=false;pedidoDetalhe++;return listar();}
  if(pagina>1)$("paginas").append(btn("Anterior",()=>mudar(pagina-1)));
