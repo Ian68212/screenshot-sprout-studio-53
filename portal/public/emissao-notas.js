@@ -697,10 +697,19 @@ document.addEventListener("submit",async e=>{
    modal("NF-e de teste gerada",'<p class="note">Rascunho de homologação nº '+esc(r.id)+' · série 888. Ainda não transmitido.</p><p>Valor: '+money(r.valor)+' · ICMS: '+money(r.tributos.icms)+' · IBS: '+money(r.tributos.ibs)+' · CBS: '+money(r.tributos.cbs)+'</p><div class="formactions"><a href="'+root+'/fiscal/rascunhos/'+esc(r.id)+'/xml">Baixar XML</a><button data-do="testform">Abrir homologação</button></div>');
   }
   else if(type==="evento"){
-   const r=await api("/fiscal/central/eventos",{chave:form.dataset.key,ambiente:form.dataset.amb,tipo:v.tipo,justificativa:v.justificativa,confirmar:v.confirmar==="on"});
-   modal("Evento preparado",'<p class="note">Rascunho do evento salvo. '+(r.transmissao?"Pronto para teste.":"Transmissão em produção bloqueada até validação.")+'</p><div class="formactions"><a href="'+root+'/fiscal/central/eventos/'+esc(r.id)+'/xml">Baixar XML</a>'+(r.transmissao?'<button data-event-send="'+esc(r.id)+'">Enviar em homologação</button>':"")+'</div>');
+   const response=await api("/fiscal/central/eventos",{chave:form.dataset.key,ambiente:form.dataset.amb,tipo:v.tipo,justificativa:v.justificativa,confirmar:v.confirmar==="on"});
+   modal("Evento preparado",'<p class="note">Rascunho salvo. Nenhum cancelamento foi transmitido à SEFAZ.</p><div class="formactions"><a href="'+root+'/fiscal/central/eventos/'+esc(response.id)+'/xml">Baixar XML</a><button type="button" data-event-send="'+esc(response.id)+'" data-amb="'+esc(form.dataset.amb)+'" data-tipo="'+esc(v.tipo)+'" data-nf="'+esc(Number(form.dataset.key.slice(25,34)))+'">'+(form.dataset.amb==="1"?"Revisar envio do cancelamento":"Enviar teste")+'</button></div>');
   }
-  else if(type==="eventSend"){const r=await api("/fiscal/central/eventos/"+form.dataset.id+"/enviar",multipart(form));modal("Retorno do evento",'<p>'+esc(r.codigo)+" · "+esc(r.mensagem)+" · "+esc(r.protocolo||"")+'</p>');await refresh();}
+  else if(type==="eventSend"){
+   const production=form.dataset.amb==="1";
+   if(production&&(!form.elements.semCirculacao.checked||!form.elements.confirmar.checked))throw Error("Confirme expressamente a ausência de circulação e o cancelamento real.");
+   const response=await api("/fiscal/central/eventos/"+form.dataset.id+"/enviar",multipart(form,production?{
+    confirmar:"sim",semCirculacao:"sim",...(form.elements.cienciaForaPrazo.checked?{cienciaForaPrazo:"sim"}:{})
+   }:{}));
+   modal("Retorno do evento",'<p class="note '+(response.estado==="registrado"?"":"warning")+'">'+esc(response.estado==="registrado"?"Cancelamento registrado pela SEFAZ.":"O cancelamento não foi confirmado. Consulte a situação antes de tentar novamente.")+'</p><p>'+
+    esc(response.codigo||"—")+" · "+esc(response.mensagem||"—")+" · protocolo "+esc(response.protocolo||"—")+'</p>');
+   await refresh();
+  }
   else if(type==="model"){const r=await api("/fiscal/producao/modelo",{...v,serieOrigem:Number(v.serieOrigem),numeroOrigem:Number(v.numeroOrigem),serie:Number(v.serie),numero:Number(v.numero)});xmlProd(r.xml);}
   else if(type==="digitalCertificate"){
    const file=form.elements.certificado.files[0],password=form.elements.senha.value;
@@ -796,7 +805,8 @@ document.addEventListener("click",async e=>{
  if(b.dataset.avulsaOp){avulsaOperar(rows().find(x=>x.id===b.dataset.avulsaOp),b.dataset.op);return;}
  if(b.dataset.venda){vendaModelo(rows().find(x=>x.id===b.dataset.venda));return;}
  if(b.dataset.events){try{await eventos(rows().find(x=>x.id===b.dataset.events));}catch(err){error(err);}return;}
- if(b.dataset.eventSend){eventSend(b.dataset.eventSend);return;}
+ if(b.dataset.eventSend){eventSend(b.dataset.eventSend,b.dataset.amb,b.dataset.tipo,b.dataset.nf);return;}
+ if(b.dataset.eventConsult){try{await eventConsult(b.dataset.eventConsult);}catch(err){error(err);}return;}
  if(b.dataset.do){switch(b.dataset.do){case "manual":manual();break;case "alternatives":fiscalAlternatives();break;case "avulsa":avulsa();break;case "os":osFrame();break;case "vendaModelo":vendaModelo();break;case "espelho":printSelected();break;case "xmlprod":xmlProd();break;case "model":model();break;case "testform":testForm();break;case "service":service();break;case "generate":try{b.disabled=true;await api("/fiscal/rascunho",{});await refresh();testForm();}catch(err){error(err);}finally{b.disabled=false;}break;}return;}
 });
 $("rows").addEventListener("change",e=>{const id=e.target.dataset.select;if(!id)return;e.target.checked?selected.add(id):selected.delete(id);render();});
