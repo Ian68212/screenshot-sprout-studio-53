@@ -1141,6 +1141,12 @@ function referenciaFolha(folha){
     }
 
     function abrirMinhaRefeicao() {
+      // No Android nativo, navegue na WebView principal: iframes aninhados
+      // podem ficar recortados pelo scroll/viewport do app.
+      if (/RodrinoxAndroid\/\d/i.test(navigator.userAgent)) {
+        location.assign("/colaborador/alimentacao-minha.html?app=1");
+        return;
+      }
       view = "refeicao";
       listaEmCurso++;
       detalhesEmCurso++;
