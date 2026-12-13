@@ -35,6 +35,8 @@ export default defineConfig({
   // Registrar explicitamente como format "node" preserva req/res originais
   // e evita respostas 200 vazias na conversão entre H3 e Express.
   routes: {
+    "/tv": { handler: "./portal/src/tv-entry.js", format: "node" },
+    "/tv/": { handler: "./portal/src/tv-entry.js", format: "node" },
     "/colaborador": {
       handler: "./portal/src/server.js",
       format: "node",
