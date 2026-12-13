@@ -68,11 +68,11 @@ export function mountEventosNfe(router,wrap){
    const result=await transaction(async db=>{
     const rows=await db("SELECT id,tipo,sequencia,estado FROM rp_fiscal_evento_nfe WHERE chave=? AND ambiente=? ORDER BY sequencia FOR UPDATE",[chave,ambiente]);
     need(!rows.some(x=>x.tipo==="110111"&&x.estado==="registrado"),"Nota já cancelada.");
-    need(!rows.some(x=>x.estado==="enviando"||x.estado==="incerto"),"Existe evento com resultado incerto; consulte a SEFAZ antes de preparar outro.");
+    need(!rows.some(x=>["rascunho","enviando","incerto"].includes(x.estado)),"Existe evento em rascunho ou com resultado incerto; conclua ou consulte antes de preparar outro.");
     if(tipo==="110111"){
      need(!rows.some(x=>x.tipo===tipo),"Já existe solicitação de cancelamento para esta nota. Abra o evento existente.");
      const authorized=new Date(v(d.prot,"dhRecbto")).getTime();
-     need(Number.isFinite(authorized)&&Date.now()-authorized<=24*3600000,"Cancelamento fora da janela de 24 horas deste fluxo.");
+     need(Number.isFinite(authorized)&&Date.now()>=authorized&&Date.now()-authorized<=24*3600000,"Cancelamento fora da janela de 24 horas deste fluxo.");
     }
     const sequencia=tipo==="110111"?1:Math.max(0,...rows.filter(x=>x.tipo===tipo).map(x=>Number(x.sequencia)))+1;
     const e=eventoXml({chave,cnpj:company,ambiente,tipo,sequencia,protocolo:v(d.prot,"nProt"),justificativa});
@@ -98,6 +98,7 @@ export function mountEventosNfe(router,wrap){
    need(e.ambiente==="2","Transmissão de eventos em produção ainda bloqueada até validação em homologação.");
    need(e.estado==="rascunho","Este evento já foi enviado ou possui retorno incerto.");
    await nota(e.chave,e.ambiente,company);
+   const [cancel]=await q("SELECT id FROM rp_fiscal_evento_nfe WHERE chave=? AND ambiente=? AND tipo='110111' AND estado='registrado'",[e.chave,e.ambiente]);need(!cancel,"Nota já cancelada em homologação.");
    const file=req.file?.buffer;pfx=file||Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");const pass=file?req.body.senha:process.env.SEFAZ_PFX_PASSWORD;
    need(pfx.length&&pass,"Informe o certificado A1 no portal.");
    identity=abrirA1(pfx,pass);const signed=assinarEvento(e.xml,identity);
