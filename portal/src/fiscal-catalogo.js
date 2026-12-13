@@ -24,7 +24,7 @@ export async function catalogoFiscal(db,{busca="",pagina=1,limite=25}={}){
  const where=conditions.replaceAll("? COLLATE utf8mb4_unicode_ci","CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci");
  const args=term?[term,term]:[];
  const [count]=await db("SELECT COUNT(*) total FROM rp_erp_registro p WHERE "+where,args);
- const rows=await db("SELECT p.id,p.dados,f.dados ficha,"+refSql+" origem FROM rp_erp_registro p LEFT JOIN ind_produto_ficha f ON f.produto=p.id WHERE "+where+" ORDER BY "+nameSql+" COLLATE utf8mb4_unicode_ci,p.id LIMIT "+size+" OFFSET "+((page-1)*size),args);
+ const rows=await db("SELECT p.id,p.dados,f.dados ficha,"+refSql+" origem FROM rp_erp_registro p LEFT JOIN ind_produto_ficha f ON f.produto=p.id WHERE "+where+" ORDER BY CONVERT("+nameSql+" USING utf8mb4) COLLATE utf8mb4_unicode_ci,p.id LIMIT "+size+" OFFSET "+((page-1)*size),args);
  const refs=[...new Set(rows.map(x=>String(x.origem||"")).filter(Boolean))],map=new Map();
  if(refs.length){
   const dep=locate(sc,["Depósito*"]),saldo=locate(sc,["Movimentação de Estoque*"]),sku=locate(sc,["Código SKU*"]);
