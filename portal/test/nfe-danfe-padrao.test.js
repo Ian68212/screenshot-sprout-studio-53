@@ -28,7 +28,7 @@ test("DANFE de protocolo autorizado usa dimensões do PDF mestre e modelo person
  const bytes=await danfePadrao(fixture(),company,{informacoes:{nomeExibicao:"EMPRESA TESTE",telefone:"(11) 4000-0000",rodape:"Contato comercial"},canhoto:true});
  assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
  const pdf=await PDFDocument.load(bytes);assert.equal(pdf.getPageCount(),1);
- const [w,h]=pdf.getPage(0).getSize();assert.equal(w,612);assert.equal(h,792);
+ const {width,height}=pdf.getPage(0).getSize();assert.equal(width,612);assert.equal(height,792);
  assert(bytes.length>3000);
 });
 test("DANFE exige XML autorizado correspondente ao emitente",async()=>{
