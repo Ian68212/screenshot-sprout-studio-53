@@ -238,7 +238,8 @@ function recipient(w, inf, d, c) {
   c.need(!/estrangeir/i.test(str(d.pessoa)), "pessoa", "Destinatário estrangeiro exige o perfil de exportação, ainda não configurado neste fluxo.");
   const document = nationalDocument(c, d.documento, "documento"), name = c.text(d.cliente, "cliente", 60), uf = c.code(d.uf, "uf", /^[A-Z]{2}$/);
   c.need(Object.hasOwn(UFS, uf), "uf", "Selecione a UF do destinatário.");
-  const city = c.code(digits(d.codigoMunicipio), "codigoMunicipio", /^\d{7}$/);
+  c.need(/^\d{7}$/.test(digits(d.codigoMunicipio)), "codigoMunicipio", "Informe o código IBGE de 7 dígitos do município do destinatário. Consulte pelo CEP na ficha da nota fiscal.");
+   const city = c.code(digits(d.codigoMunicipio), "codigoMunicipio", /^\d{7}$/);
   c.need(city.startsWith(UFS[uf]), "codigoMunicipio", "O código IBGE não corresponde à UF do destinatário.");
   const node = w.add(inf, "dest"); w.add(node, document.length === 14 ? "CNPJ" : "CPF", document); w.add(node, "xNome", name);
   const address = w.add(node, "enderDest");
