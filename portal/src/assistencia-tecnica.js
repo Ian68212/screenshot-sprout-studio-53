@@ -99,6 +99,19 @@ export function criarAssistencia({chamarDigiSac}){
   const tipo=req.params.tipo;if(!["recebimento","final"].includes(tipo))throw erro(404,"Modelo indisponível.");
   res.set("Content-Disposition",'inline; filename="modelo-'+tipo+'.pdf"').type("application/pdf").send(await modeloLaudo(tipo,res.app.locals.portalPublicDir));
  }));
+ r.get("/configuracao/recebimento",wrap(async(_req,res)=>{
+  const [row]=await q("SELECT dados FROM at_config WHERE chave='recebimento_opcoes'");
+  const padrao={embalagem:["Embalagem adequada e intacta","Embalagem danificada","Sem embalagem"],estado:["Bom estado aparente","Danificado","Desgaste aparente"],avarias:["Sem avarias aparentes","Amassados","Trincas","Riscos","Corrosão","Vazamento","Sinais de intervenção"],acessorios:["Completos","Incompletos","Sem acessórios","Cabos danificados","Conexões danificadas"],check:["Conforme","Não conforme","Não aplicável","Não verificado"]};
+  res.json({...padrao,...(row?json(row.dados):{})});
+ }));
+ r.put("/configuracao/recebimento",acao("configurar"),wrap(async(req,res)=>{
+  const dados={};
+  for(const k of ["embalagem","estado","avarias","acessorios","check"]){
+   const v=req.body[k];if(!Array.isArray(v)||!v.length||v.length>40||v.some(x=>typeof x!=="string"||!x.trim()||x.trim().length>140))throw erro(400,"Informe opções válidas para "+k+".");
+   dados[k]=[...new Set(v.map(x=>x.trim()).filter(x=>x!=="Outros, descreva"))];if(!dados[k].length)throw erro(400,"Informe pelo menos uma opção.");
+  }
+  await transaction(async db=>{await db("INSERT INTO at_config(chave,dados) VALUES('recebimento_opcoes',?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[JSON.stringify(dados)]);await auditar(req.usuario.id,"at_config_recebimento","Opções do laudo de recebimento",req.ip,db);});res.json(dados);
+ }));
  r.get("/catalogo",wrap(async(req,res)=>res.json({camposChamado,operacoes,etapas,prioridades,canais,motivos,categoriasFoto,itensRecebimento,acoes:await acoesAssistencia(req.usuario)})));
  r.get("/lixeira",acao("excluir"),wrap(async(req,res)=>{
   const pagina=Math.max(1,Math.min(100000,Number(req.query.pagina)||1));if(!Number.isInteger(pagina))throw erro(400,"Página inválida.");
