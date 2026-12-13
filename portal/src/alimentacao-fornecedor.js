@@ -1,5 +1,5 @@
 import {moduleLevel} from "./module-access.js";
-import {aprovar,anexar,baixar,receberPdf} from "./alimentacao-financeiro.js";
+import {aprovar,anexar,baixar,receberPdf,garantirComprovantes} from "./alimentacao-financeiro.js";
 import express from "express";
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
@@ -92,7 +92,8 @@ export async function painelFornecedor(restaurante){
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status,p.preco,p.criado_em,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto,DATE_FORMAT(p.dia,'%Y-%m-%d') dia FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
  if(!restaurante.pode_financeiro)for(const pedido of pedidos)delete pedido.preco;
- const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
+ if(restaurante.pode_financeiro)await garantirComprovantes();
+ const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
  const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
  return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro)};
@@ -177,6 +178,23 @@ router.post("/pedidos/:id/status",wrap(async(req,res)=>{
  res.json(await avancarPedido({id:req.params.id,status:req.body.status,ator:"restaurante:"+req.restaurante.id,restauranteId:req.restaurante.id}));
 }));
 router.post("/fechamentos/:id/nf",receberPdf,wrap(async(req,res)=>res.json(await anexar({id:req.params.id,tipo:"nf",file:req.file,restaurante:req.restaurante.id,ip:req.ip}))));
+// A relação usa o vínculo financeiro exato, e não todos os pedidos da mesma data.
+router.get("/fechamentos/:id/detalhes",wrap(async(req,res)=>{
+ if(!req.restaurante.pode_pedidos)return res.sendStatus(403);
+ const id=req.params.id,pagina=Number(req.query.pagina||1);
+ if(!/^[1-9][0-9]{0,18}$/.test(id)||!Number.isSafeInteger(pagina)||pagina<1||pagina>10000)return res.sendStatus(400);
+ await garantirComprovantes();
+ const data=await transaction(async run=>{
+  const [f]=await run("SELECT f.id,DATE_FORMAT(f.inicio,'%Y-%m-%d') inicio,DATE_FORMAT(f.fim,'%Y-%m-%d') fim,f.total,f.status,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante FROM alimentacao_fechamentos f WHERE f.id=? AND f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",[id,req.restaurante.id]);
+  if(!f)return null;
+  if(f.status==="estornado")return {fechamento:f,quantidade:0,pedidos:[],mais:false,pagina};
+  const [totais]=await run("SELECT COUNT(*) quantidade,COALESCE(SUM(p.preco),0) valor FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue'",[id,req.restaurante.id]);
+  const pedidos=await run("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,u.nome colaborador,m.nome refeicao,p.preco FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue' ORDER BY p.dia,p.id LIMIT 101 OFFSET "+((pagina-1)*100),[id,req.restaurante.id]);
+  return {fechamento:f,quantidade:Number(totais.quantidade),valorPedidos:totais.valor,pedidos:pedidos.slice(0,100),mais:pedidos.length>100,pagina};
+ });
+ if(!data)return res.sendStatus(404);
+ res.json(data);
+}));
 router.get("/fechamentos/:id/:tipo",wrap(async(req,res)=>baixar({id:req.params.id,tipo:req.params.tipo,restaurante:req.restaurante.id},res)));
 router.post("/fechamentos",wrap(async(req,res)=>{
  const {inicio,fim}=req.body||{};

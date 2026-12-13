@@ -9,6 +9,7 @@ async function init(){return ready??=(async()=>{
  await ensureAlimentacaoSchema();
  await q("CREATE TABLE IF NOT EXISTS alimentacao_comprovantes (fechamento_id BIGINT NOT NULL, tipo ENUM('nf','pagamento') NOT NULL, arquivo MEDIUMBLOB NOT NULL, sha256 CHAR(64) NOT NULL, autor VARCHAR(100) NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(fechamento_id,tipo), FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 })().catch(e=>{ready=null;throw e;});}
+export const garantirComprovantes=init;
 export const receberPdf=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:3,fieldSize:256}}).single("arquivo");
 function validId(id){if(!/^[1-9][0-9]{0,18}$/.test(String(id)))fail("Identificador inválido.");}
 export async function aprovar(id,usuario,ip,vencimento){
@@ -33,7 +34,11 @@ export async function anexar({id,tipo,file,usuario=null,restaurante=null,ip,info
  if(!f||(restaurante!==null&&String(restaurante)!==String(f.restaurante_id)))fail("Fechamento não encontrado.",404);
  const expected=tipo==="nf"?"aguardando_nf":"aguardando_pagamento";
  const status=tipo==="nf"?"aguardando_pagamento":"pago";
- if(f.status!==expected)fail("Etapa financeira inválida.",409);
+ const [nf]=await run("SELECT fechamento_id FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='nf' FOR UPDATE",[id]);
+ const repararNf=tipo==="nf"&&f.status==="aguardando_pagamento"&&!nf;
+ if(f.status!==expected&&!repararNf)fail("Etapa financeira inválida.",409);
+ if(tipo==="nf"&&nf)fail("Nota fiscal já anexada.",409);
+ if(tipo==="pagamento"&&!nf)fail("Anexe a nota fiscal do restaurante antes de registrar o pagamento.",409);
  if(tipo==="pagamento")await conciliarPagamento(run,f,base,info);
  await run("INSERT INTO alimentacao_comprovantes(fechamento_id,tipo,arquivo,sha256,autor) VALUES(?,?,?,?,?)",[id,tipo,file.buffer,crypto.createHash("sha256").update(file.buffer).digest("hex"),usuario?"usuario:"+usuario:"restaurante:"+restaurante]);
  await run("UPDATE alimentacao_fechamentos SET status=? WHERE id=?",[status,id]);

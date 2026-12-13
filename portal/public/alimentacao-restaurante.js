@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const api=new URL("api/alimentacao-fornecedor",location.href);
 const storageKey="rp.alimentacao.restaurante.token";
 const fragment=new URLSearchParams(location.hash.slice(1));
+let closingDetailSequence=0;
 let summarySequence=0,financialSummary=null,summaryPage=1,summaryRange=null,closingTab='aberto';
 let token="",busy=false,generation=0,state=null,filter="all",mealFilter="",search="",toastTimer,photoVersion=0;
 try{token=fragment.has("acesso")?fragment.get("acesso"):(sessionStorage.getItem(storageKey)||"");}catch{token=fragment.get("acesso")||"";}
@@ -15,7 +16,7 @@ const states={
  del:{label:"Entregue",icon:"truck",action:"Ver detalhes",event:"Pedido entregue"}
 };
 const statusMap={registrado:"reg",visualizado:"seen",producao:"prep",pronto:"ready",transporte:"trans",entregue:"del"};
-const finLabels={revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal",aguardando_pagamento:"Aguardando pagamento",pago:"Pagamento realizado",estornado:"Estornado"};
+const finLabels={revisao:"Em revisão",aguardando_nf:"Aguardando nota fiscal do restaurante",aguardando_pagamento:"Aguardando pagamento",pago:"Pagamento realizado",estornado:"Estornado"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const id=v=>/^[1-9][0-9]{0,18}$/.test(String(v))?String(v):"";
 const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -75,6 +76,22 @@ function renderActivities(){
  $("activities").innerHTML=state.activities.slice(0,4).map(a=>{const o=state.orders.find(o=>same(o.id,a.pedido_id)),s=statusMap[a.status],col=["prep","ready"].includes(s)?"#ff8300":"#0078c5",tint=col==="#ff8300"?"#fff0df":"#e1f1fe";if(!o)return "";return '<div class="activity" role="button" tabindex="0" data-action="details" data-id="'+id(o.id)+'" style="--ac:'+col+';--at:'+tint+'"><span class="activity-icon">'+icon(s==="reg"?"file":states[s].icon)+'</span><div class="activity-main"><strong>'+states[s].event+'</strong><p>'+esc(o.name)+' — '+esc(o.meal)+'</p></div><time>'+esc(timeBr(a.criado_em))+'</time></div>';}).join("")||empty("Nenhuma atividade registrada.");
 }
 function documentButton(label,t,i,action){return '<button class="primary invoice-btn" data-action="'+action+'" data-id="'+id(i)+'" data-tipo="'+t+'">'+icon(action==="upload"?"file":"download")+label+'</button>';}
+function closingPresentation(c,p){
+ const estornado=c.status==="estornado",pago=c.status==="pago"||p?.quitado===true;
+ const temNf=c.tem_nf==null?["aguardando_pagamento","pago"].includes(c.status)||estornado&&c.status_anterior==="aguardando_pagamento":Number(c.tem_nf)===1;
+ const temComprovante=c.tem_comprovante==null?c.status==="pago":Number(c.tem_comprovante)===1;
+ if(estornado)return {label:"Estornado",message:"Este fechamento foi estornado.",kind:"estornado",temNf,temComprovante,anexar:false};
+ if(pago)return {label:"Pagamento realizado",message:temNf?"Pagamento concluído pela Rodrinox.":"Pagamento registrado. Nota fiscal indisponível; contate a Rodrinox.",kind:"pago",temNf,temComprovante,anexar:false};
+ if(c.status==="revisao")return {label:"Em revisão",message:"Aguardando aprovação da Rodrinox para liberar o envio da nota fiscal.",kind:"revisao",temNf,temComprovante,anexar:false};
+ if(!temNf)return {label:"Aguardando nota fiscal do restaurante",message:"Anexe a nota fiscal para a Rodrinox realizar o seu pagamento.",kind:"nf",temNf,temComprovante,anexar:true};
+ return {label:p?.valor>0?"Pagamento parcial":"Aguardando pagamento",message:p?.valor>0?"Nota fiscal recebida. Aguardando pagamento do saldo pela Rodrinox.":"Nota fiscal recebida. Aguardando pagamento da Rodrinox.",kind:"aberto",temNf,temComprovante,anexar:false};
+}
+function closingDocuments(c,v){
+ const nf=v.anexar?documentButton("Anexar nota fiscal","nf",c.id,"upload"):v.temNf?documentButton("Baixar nota fiscal","nf",c.id,"download"):"—";
+ const comprovante=v.temComprovante?documentButton("Baixar comprovante","pagamento",c.id,"download"):"—";
+ return {nf,comprovante};
+}
+function closingStatusHtml(v){return '<span class="pay '+(v.kind==="pago"?"paid":v.kind==="revisao"?"review":v.kind==="nf"?"nf-pending":"")+'">'+esc(v.label)+'</span><small class="closing-guidance '+(v.kind==="nf"?"nf-guidance":"")+'">'+esc(v.message)+'</small>';}
 function renderClosings(){
  if(!state?.podeFinanceiro)return;
  const data=financialSummary,totals=data?.fechamentoTotais;
@@ -83,10 +100,24 @@ function renderClosings(){
  for(const [key,tab] of [["pago","tabPaid"],["aberto","tabOpen"],["estornado","tabReversed"],["todos","tabAll"]])$(tab).setAttribute("aria-pressed",String(closingTab===key));
  const rows=state.closings.filter(c=>closingTab==="todos"||status(c)===closingTab);
  $("closingList").innerHTML=rows.map(c=>{
-  const p=data?.pagamentos?.[c.id],kind=status(c),label=kind==="estornado"?"Estornado":kind==="pago"?"Pagamento realizado":p?.valor>0?"Pagamento parcial":finLabels[c.status]||c.status;
-  const nf=c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"—";
-  return '<tr><td><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></td><td>'+esc(c.quantidade??p?.quantidade??"—")+'</td><td><strong>'+money(c.total)+'</strong></td><td>'+(p?'<span class="finance-label paid">Pago: '+money(p.valor)+'</span><small>Saldo: '+money(p.aberto)+'</small>':"—")+'</td><td><span class="pay '+(kind==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+esc(label)+'</span>'+(p?.data?'<small>'+esc(p.data)+'</small>':"")+'</td><td>'+nf+'</td><td>'+(c.status==="pago"?documentButton("Baixar comprovante","pagamento",c.id,"download"):"—")+'</td></tr>';
+  const p=data?.pagamentos?.[c.id],v=closingPresentation(c,p),docs=closingDocuments(c,v);
+  const number=state.podePedidos?'<button type="button" class="closing-detail-link" data-action="closing-details" data-id="'+id(c.id)+'" aria-label="Ver marmitas do fechamento '+esc(c.id)+'">Fechamento #'+esc(c.id)+' '+icon("eye")+'</button>':'<strong>Fechamento #'+esc(c.id)+'</strong>';
+  return '<tr><td>'+number+'<small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small>'+(state.podePedidos?'<small>Clique para ver as marmitas</small>':"")+'</td><td>'+esc(c.quantidade??p?.quantidade??"—")+'</td><td><strong>'+money(c.total)+'</strong></td><td>'+(p?'<span class="finance-label paid">Pago: '+money(p.valor)+'</span><small>Saldo: '+money(p.aberto)+'</small>':"—")+'</td><td>'+closingStatusHtml(v)+(p?.data?'<small>'+esc(p.data)+'</small>':"")+'</td><td>'+docs.nf+'</td><td>'+docs.comprovante+'</td></tr>';
  }).join("")||'<tr><td colspan="7" class="empty">Nenhum fechamento nesta aba.</td></tr>';
+}
+async function closingDetails(i,page=1){
+ if(!state?.podeFinanceiro||!state.podePedidos||!id(i))return;
+ const c=state.closings.find(x=>same(x.id,i));if(!c)return;
+ const seq=++closingDetailSequence,g=generation;
+ modal('<h2>Fechamento #'+esc(i)+'</h2><p id="closingDetailLoading" role="status">Consultando as marmitas vinculadas…</p><div class="modal-buttons"><button data-close>Fechar</button></div>');
+ try{
+  const d=await request("fechamentos/"+id(i)+"/detalhes?"+new URLSearchParams({pagina:page}));
+  if(g!==generation||seq!==closingDetailSequence||!$("modal").open||!$("closingDetailLoading"))return;
+  const f={...c,...d.fechamento},p=financialSummary?.pagamentos?.[i],v=closingPresentation(f,p),docs=closingDocuments(f,v);
+  const items=d.pedidos.map(o=>'<tr><td>'+dateBr(o.dia)+'</td><td>'+esc(shortName(o.colaborador))+'</td><td>'+esc(o.refeicao)+'</td><td>1</td><td>'+money(o.preco)+'</td></tr>').join("");
+  const body=f.status==="estornado"?'<p>Os pedidos foram desvinculados neste estorno. Não há marmitas atualmente vinculadas.</p>':'<div class="table-wrap closing-detail-table"><table><thead><tr><th>Data</th><th>Colaborador</th><th>Prato</th><th>Qtd.</th><th>Valor</th></tr></thead><tbody>'+(items||'<tr><td colspan="5" class="empty">Nenhuma marmita vinculada.</td></tr>')+'</tbody></table></div>';
+  modal('<div class="closing-detail-view"><h2>Fechamento #'+esc(i)+'</h2><p>'+dateBr(f.inicio)+' a '+dateBr(f.fim)+'</p><div class="closing-detail-summary"><div><small>Marmitas vinculadas</small><strong>'+esc(d.quantidade)+'</strong></div><div><small>Valor total do fechamento</small><strong>'+money(f.total)+'</strong></div></div><div class="closing-detail-status">'+closingStatusHtml(v)+'</div>'+body+'<div class="period-page">'+(page>1?'<button type="button" data-action="closing-details" data-id="'+id(i)+'" data-page="'+(page-1)+'">Anterior</button>':"")+'<span>Página '+page+'</span>'+(d.mais?'<button type="button" data-action="closing-details" data-id="'+id(i)+'" data-page="'+(page+1)+'">Próxima</button>':"")+'</div><div class="modal-buttons">'+(docs.nf==="—"?"":docs.nf)+(docs.comprovante==="—"?"":docs.comprovante)+'<button data-close>Fechar</button></div></div>');
+ }catch(e){if(g===generation&&seq===closingDetailSequence&&$("modal").open&&$("closingDetailLoading"))$("closingDetailLoading").textContent=e.message;}
 }
 for(const [key,tab] of [["pago","tabPaid"],["aberto","tabOpen"],["estornado","tabReversed"],["todos","tabAll"]])$(tab).onclick=()=>{closingTab=key;renderClosings();};
 function render(){
@@ -156,12 +187,12 @@ $("closeDaily").onclick=()=>{
  $("confirmDaily").onclick=()=>operate(()=>request("pedidos/fechar-dia",{ids:pending.map(o=>o.id)}),"Pedidos fechados. Aguardando entrega.",true);
 };
 function modal(html){$("modalContent").innerHTML=html;if(!$("modal").open)$("modal").showModal();}
-function closeModal(){if($("modal").open)$("modal").close();$("modalContent").replaceChildren();}
+function closeModal(){closingDetailSequence++;if($("modal").open)$("modal").close();$("modalContent").replaceChildren();}
 function details(i){const o=state?.orders.find(x=>same(x.id,i));if(!o)return;const h=state.activities.filter(x=>same(x.pedido_id,i)).slice().reverse();modal('<h2>Detalhes do pedido #'+esc(i)+'</h2><div class="modal-row"><span>Colaborador</span><strong>'+esc(o.name)+'</strong></div><div class="modal-row"><span>Refeição</span><strong>'+esc(o.meal)+'</strong></div><div class="modal-row"><span>Data</span><strong>'+dateBr(o.date)+'</strong></div>'+(state.podeFinanceiro&&o.price!=null?'<div class="modal-row"><span>Valor</span><strong>'+money(o.price)+'</strong></div>':'')+'<div class="modal-row"><span>Status</span>'+statusHTML(o.status)+'</div><h3>Histórico de evolução</h3><div class="modal-history">'+(h.map(x=>'<div>'+icon("clock")+' <strong>'+esc(timeBr(x.criado_em))+'</strong> — '+states[statusMap[x.status]].event+'</div>').join("")||empty("Nenhum evento registrado."))+'</div>'+(o.status==="trans"?'<p>A confirmação de entrega é feita pela Rodrinox Pro.</p>':"")+'<div class="modal-buttons"><button data-close>Fechar</button>'+(states[o.status].next?'<button class="primary" data-action="advance" data-id="'+id(i)+'">'+states[o.status].action+'</button>':"")+'</div>');}
 function advance(i){const o=state?.orders.find(x=>same(x.id,i)),next=states[o?.status]?.next;if(next&&state.podePedidos)operate(()=>request("pedidos/"+id(i)+"/status",{status:next}),"Pedido atualizado.",true);}
 async function download(i,t){if(!state?.podeFinanceiro||!["nf","pagamento"].includes(t))return;try{const blob=await request("fechamentos/"+id(i)+"/"+t,undefined,true),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=t+"-"+id(i)+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);toast("Documento baixado.");}catch(e){toast(e.message);}}
-function upload(i){if(!state?.podeFinanceiro)return;const input=document.createElement("input");input.type="file";input.accept="application/pdf";input.onchange=()=>{const f=input.files[0];if(!f)return;if(f.size>5*1024*1024)return toast("Limite de 5 MB.");const form=new FormData();form.append("arquivo",f);operate(()=>request("fechamentos/"+id(i)+"/nf",form),"Nota fiscal anexada.");};input.click();}
-document.addEventListener("click",e=>{const el=e.target.closest("[data-filter],[data-meal],[data-action],[data-close],[data-confirm-logout]");if(!el)return;if(el.hasAttribute("data-close"))return closeModal();if(el.hasAttribute("data-confirm-logout"))return signedOut("Sessão encerrada neste navegador.");if(el.dataset.filter)return setFilter(el.dataset.filter);if(el.dataset.meal)return setFilter("all",el.dataset.meal);const i=el.dataset.id;if(el.dataset.action==="details")details(i);if(el.dataset.action==="advance")advance(i);if(el.dataset.action==="download")download(i,el.dataset.tipo);if(el.dataset.action==="upload")upload(i);});
+function upload(i){if(!state?.podeFinanceiro)return;const input=document.createElement("input");input.type="file";input.accept="application/pdf";input.onchange=()=>{const f=input.files[0];if(!f)return;if(f.size>5*1024*1024)return toast("Limite de 5 MB.");const form=new FormData();form.append("arquivo",f);operate(()=>request("fechamentos/"+id(i)+"/nf",form),"Nota fiscal recebida. Aguardando pagamento da Rodrinox.",true);};input.click();}
+document.addEventListener("click",e=>{const el=e.target.closest("[data-filter],[data-meal],[data-action],[data-close],[data-confirm-logout]");if(!el)return;if(el.hasAttribute("data-close"))return closeModal();if(el.hasAttribute("data-confirm-logout"))return signedOut("Sessão encerrada neste navegador.");if(el.dataset.filter)return setFilter(el.dataset.filter);if(el.dataset.meal)return setFilter("all",el.dataset.meal);const i=el.dataset.id;if(el.dataset.action==="closing-details")closingDetails(i,Number(el.dataset.page)||1);if(el.dataset.action==="details")details(i);if(el.dataset.action==="advance")advance(i);if(el.dataset.action==="download")download(i,el.dataset.tipo);if(el.dataset.action==="upload")upload(i);});
 document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches(".activity")){e.preventDefault();e.target.click();}});
 $("search").oninput=e=>{search=e.target.value;if(state)renderOrders();};$("statusFilter").onchange=e=>{filter=e.target.value;mealFilter="";if(state){renderOrders();renderMetrics();}};
 $("clearFilter").onclick=$("allOrders").onclick=()=>setFilter();$("refresh").onclick=()=>operate();

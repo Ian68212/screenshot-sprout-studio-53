@@ -151,6 +151,15 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Teste"})).status,409);
   const oldTitle=await aprovar(oldClosure,1,"127.0.0.1",diaFoto);
   await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true});
+  const detailUrl=external+"/fechamentos/"+oldClosure+"/detalhes";
+  const beforeNf=await (await fetch(external,{headers:authHeaders})).json();
+  assert.equal(Number(beforeNf.fechamentos.find(x=>String(x.id)===String(oldClosure)).tem_nf),0);
+  const details=await (await fetch(detailUrl,{headers:authHeaders})).json();
+  assert.equal(details.quantidade,1);assert.equal(String(details.pedidos[0].id),String(pid));assert.equal(Number(details.valorPedidos),20);
+  assert.equal((await fetch(detailUrl+"?pagina=0",{headers:authHeaders})).status,400);
+  await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:false,financeiro:true,fechar:true});
+  assert.equal((await fetch(detailUrl,{headers:authHeaders})).status,403);
+  await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true});
   const [originalTitle]=await q("SELECT dados FROM rp_erp_registro WHERE id=?",[oldTitle.registroId]);
   const partialTitle=JSON.parse(originalTitle.dados);partialTitle[4]="5,00";partialTitle[5]="parcial";
   await q("UPDATE rp_erp_registro SET dados=? WHERE id=?",[JSON.stringify(partialTitle),oldTitle.registroId]);
@@ -159,7 +168,10 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal(partialSummary.financeiro.pedidos[0].situacao,"parcial");
   await q("UPDATE rp_erp_registro SET dados=? WHERE id=?",[originalTitle.dados,oldTitle.registroId]);
   await anexar({id:oldClosure,tipo:"nf",file:{buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"},usuario:1});
+  const afterNf=await (await fetch(external,{headers:authHeaders})).json();
+  const receivedNf=afterNf.fechamentos.find(x=>String(x.id)===String(oldClosure));assert.equal(receivedNf.status,"aguardando_pagamento");assert.equal(Number(receivedNf.tem_nf),1);
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/estornar",{motivo:"Corrigir lançamento",notaRegularizada:true})).status,200);
+  const reversedDetails=await (await fetch(detailUrl,{headers:authHeaders})).json();assert.equal(reversedDetails.quantidade,0);assert.deepEqual(reversedDetails.pedidos,[]);
   assert.equal((await post("/gestao/restaurantes/"+restaurante+"/visibilidade",{pedidos:true,financeiro:true,fechar:true})).status,200);
   assert.equal((await fetch(external+"/fechamentos/"+oldClosure+"/nf",{headers})).status,200);
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Retirar dos painéis"})).status,200);
@@ -167,6 +179,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const dashboard=await (await fetch(url+"/gestao")).json();assert.ok(!dashboard.fechamentos.some(x=>String(x.id)===String(oldClosure)));
   const restaurantDashboard=await (await fetch(external,{headers})).json();assert.ok(!restaurantDashboard.fechamentos.some(x=>String(x.id)===String(oldClosure)));
   assert.equal((await fetch(external+"/fechamentos/"+oldClosure+"/nf",{headers})).status,404);
+  assert.equal((await fetch(detailUrl,{headers})).status,404);
   assert.equal((await fetch(url+"/gestao/fechamentos/"+oldClosure+"/nf")).status,404);
   assert.equal((await fetch(url+"/gestao/historico/fechamentos/"+oldClosure+"/nf")).status,200);
   const privateLog=await (await fetch(url+"/gestao/historico?tipo=excluidos")).json();
