@@ -57,7 +57,7 @@ function render(){
  $("sales").hidden=tab!=="nfe";$("avulsa").hidden=tab!=="nfse";$("print").disabled=!s.length;$("export").disabled=!s.some(x=>x.xml);
  $("series").textContent=env==="homologacao"?"Série de teste separada da produção.":data.series.map(x=>"Série "+x.serie+": histórico "+x.historico+", portal "+x.local+(x.proximo?" · última externa informada "+x.ultimoExterno+" · próximo número na base "+x.proximo:"")).join(" · ")||"Numeração ainda não consultada.";
 }
-function modal(title,body){closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
+function modal(title,body){fiscalViewVersion++;$("dialog").classList.remove("fiscal-view");$("fvHeaderActions").replaceChildren();closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
 function error(e){$("error").textContent=e.message||String(e);$("notice").textContent=e.message||String(e);}
 function reset(){pg=1;selected.clear();kind="";render();}
 function clearFilters(){["search","status","from","to"].forEach(id=>$(id).value="");reset();}
@@ -265,10 +265,20 @@ async function runRowAction(row,action){
  }
 }
 
-function info(row){
- if(!row)return;if(row.source==="pre"){manual(row);return;}
- const parts=[["Número",row.numero],["Série",row.serie],["Destinatário",row.name],["Documento",row.doc],["Natureza",row.nature],["Situação",label(row.state)],["Valor",money(row.amount)],["Chave",row.key],["Protocolo",row.protocol],["Data",br(row.date)]];
- modal("Detalhes do documento",'<div class="formgrid">'+parts.map(([k,v])=>'<div><span class="small">'+esc(k)+'</span><p><b>'+esc(v??"—")+'</b></p></div>').join("")+'</div><div class="formactions">'+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">Abrir documentos da OS</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'</div>');
+let fiscalViewVersion=0;
+async function info(row){
+ if(!row)return;
+ modal("Nota fiscal",'<p class="fv-notice">Consultando informações do documento…</p>');
+ const token=fiscalViewVersion,dialog=$("dialog");dialog.classList.add("fiscal-view");
+ let doc=null,warning="";
+ if(row.xml){try{doc=(await fiscalXml(row)).doc;}catch(e){warning=e.message||"XML indisponível.";}}
+ if(token!==fiscalViewVersion||!dialog.open)return;
+ try{
+  const content=window.rpFiscalViewer.render(doc,row);
+  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+content+'<div class="formactions fv-footer">'+(row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">Abrir documentos da OS</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
+  $("fvHeaderActions").innerHTML=(row.source==="pre"?'<button type="button" data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'" class="fv-header-link">Baixar XML</a>':"");
+  dialog.scrollTop=0;
+ }catch(e){$("dialogBody").innerHTML='<p class="fv-notice fv-warning">'+esc(e.message)+'</p>'+window.rpFiscalViewer.fallback(row,null);}
 }
 function printSelected(items=selRows()){
  if(!items.length)return;
@@ -352,6 +362,9 @@ document.addEventListener("click",async e=>{
  if(b.dataset.env){env=b.dataset.env;clearFilters();return;}
  if(Object.hasOwn(b.dataset,"kind")){kind=b.dataset.kind;pg=1;selected.clear();render();return;}
  if(b.dataset.page){pg=Number(b.dataset.page);render();return;}
+ if(b.hasAttribute("data-fv-close")){$("dialog").close();return;}
+ if(b.dataset.fvEdit){const row=rows().find(x=>x.id===b.dataset.fvEdit);if(row?.source==="pre")manual(row);return;}
+ if(Object.hasOwn(b.dataset,"fvItem")){const panel=$("dialogBody").querySelector('[data-fv-item-panel="'+Number(b.dataset.fvItem)+'"]');if(panel){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus({preventScroll:true});}return;}
  if(b.hasAttribute("data-row-close")){closeRowMenu(true);return;}
  if(b.dataset.rowAction){const row=rows().find(x=>x.id===$("rowMenu").dataset.row),act=b.dataset.rowAction;closeRowMenu();try{await runRowAction(row,act);}catch(err){error(err);}return;}
  if(b.dataset.open){openRowMenu(b,rows().find(x=>x.id===b.dataset.open));return;}
