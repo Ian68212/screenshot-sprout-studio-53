@@ -80,6 +80,10 @@ export function mountFiscalCentral(router,wrap){
    if(saved==null)return res.status(409).json({erro:"Pré-cadastro alterado. Atualize a lista."});res.json(saved);
   }catch(e){if(e.status===409||e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:e.status===409?e.message:"Numeração em uso. Atualize a lista."});throw e;}
  }));
+ router.get(root+"/produto-fiscal",wrap(async(req,res)=>{
+  const sku=String(req.query.sku||"").trim();if(!sku||sku.length>100)return res.sendStatus(400);
+  try{const p=await produtoFiscal(q,sku);res.json({sku:p.sku,nome:p.nome,unidade:p.unidade,preco:p.ficha.precoVenda??"",ncm:p.ficha.ncm??"",cest:p.ficha.cest??"",origem:p.ficha.origem??""});}catch(e){res.status(422).json({erro:e.message||"Produto fiscal indisponível."});}
+ }));
  router.get(root+"/arquivo",wrap(async(req,res)=>{
   const cursor=Number(req.query.cursor||Number.MAX_SAFE_INTEGER);
   if(!Number.isSafeInteger(cursor)||cursor<1)return res.sendStatus(400);
