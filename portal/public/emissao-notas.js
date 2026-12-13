@@ -179,6 +179,7 @@ async function queryCorrections(form,append=false){
 async function openFiscalConfig(which){
  configClose();
  if(which==="certificado"){digitalCertificate();return;}
+ if(which==="empresa"){await window.RodrinoxDanfeEmpresa.open({api});return;}
  if(which==="nfe"||which==="nfce"){await window.RodrinoxPrefs.open(which,{api,onSaved:settings=>{fiscalSettings=settings;render();}});return;}
  if(which==="naturezas"){await window.RodrinoxNaturezas.open({api,onSaved:()=>{}});return;}
  if(which==="correcoes"||which==="inutilizacao"){window.RodrinoxConsultas.open(which==="correcoes"?"correcoes":"inutilizacoes",{api,ambiente:env});return;}
