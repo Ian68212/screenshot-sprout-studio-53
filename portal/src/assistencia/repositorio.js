@@ -31,8 +31,15 @@ async function equipamento(db,c){
  await db("INSERT INTO at_equipamentos(serie,modelo) VALUES(?,?) ON DUPLICATE KEY UPDATE modelo=IF(VALUES(modelo)='',modelo,VALUES(modelo))",[c.serie,c.modelo]);
  const [item]=await db("SELECT id FROM at_equipamentos WHERE serie=?",[c.serie]);return item.id;
 }
-export async function abrir(input,autor,ip,vinculo=null){
+export async function abrir(input,autor,ip,vinculo=null,midias=[]){
  const c=chamado(input),chave=uuid(input.chave);
+ if(input.clienteEnviouMidia!==undefined){
+  if(!["sim","nao"].includes(input.clienteEnviouMidia))throw erro(400,"Informe se o cliente enviou foto ou vídeo.");
+  if(input.clienteEnviouMidia==="sim"&&!midias.length)throw erro(400,"Anexe pelo menos uma foto ou vídeo do cliente.");
+  if(input.clienteEnviouMidia==="nao"&&midias.length)throw erro(400,"Selecione Sim para anexar fotos ou vídeos.");
+  c.clienteEnviouMidia=input.clienteEnviouMidia;
+ }
+ for(const f of midias){const t=await fileTypeFromBuffer(f.buffer).catch(()=>null);if(!t||!mimes.includes(t.mime)||! /^(image|video)\//.test(t.mime))throw erro(415,"Anexe apenas fotos ou vídeos em formato aceito.");}
  async function existente(){
   if(vinculo){
    const [link]=await q("SELECT c.id,c.protocolo FROM at_chamados c JOIN at_conversas v ON v.chamado_id=c.id WHERE v.ticket=? AND v.contato=?",[vinculo.ticket,vinculo.contato]);
@@ -49,6 +56,7 @@ export async function abrir(input,autor,ip,vinculo=null){
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[protocolo,chave,autor.id,eq,c.empresa,c.documento,c.serie,c.modelo,c.serie?"Chamado recebido":"Identificação pendente",c.prioridade,c.responsavel,c.prazo,JSON.stringify(c)]);
   if(vinculo)await db("INSERT INTO at_conversas(ticket,contato,chamado_id) VALUES(?,?,?)",[vinculo.ticket,vinculo.contato,result.insertId]);
   const registro=await evento(db,result.insertId,"abertura",{origem:c.origem},autor);
+  for(const f of midias)await anexar(result.insertId,f,{categoria:"Documento",legenda:"Enviado pelo cliente na abertura"},autor,db);
   await enfileirar(db,result.insertId,registro.insertId,"abertura",{});
   await auditar(autor.id||null,"at_abertura",protocolo,ip,db);return {id:result.insertId,protocolo};
  });}catch(e){if(e.code==="ER_DUP_ENTRY"){const item=await existente();if(item)return item;}throw e;}
@@ -165,13 +173,13 @@ export async function registrar(id,input,autor,ip,previa=false){
 }
 export async function anexos(id){return q("SELECT a.id,a.nome,a.mime,COALESCE(f.categoria,a.categoria) categoria,COALESCE(f.legenda,a.legenda) legenda,a.tamanho,a.autor,a.criado_em,f.original_id,f.principal FROM at_anexos a LEFT JOIN at_fotos f ON f.anexo_id=a.id WHERE a.chamado_id=? AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=a.id) ORDER BY COALESCE(f.ordem,2147483647),a.id",[id]);}
 const mimes=["image/jpeg","image/png","image/webp","application/pdf","video/mp4","video/webm","audio/mpeg","audio/ogg","audio/mp4","audio/wav"];
-export async function anexar(id,file,input,autor){
+export async function anexar(id,file,input,autor,transacaoExistente=null){
  if(!file?.size)throw erro(400,"Selecione um arquivo.");
  const type=await fileTypeFromBuffer(file.buffer).catch(()=>null);
  if(!type||!mimes.includes(type.mime))throw erro(415,"Formato de arquivo não aceito.");
  const categoria=escolha(input.categoria,categoriasFoto),legenda=texto(input.legenda,400);
  const hash=createHash("sha256").update(file.buffer).digest("hex");
- return transaction(async db=>{
+ const gravar=async db=>{
   const row=await buscar(id,db,true);
   const [old]=await db("SELECT id FROM at_anexos WHERE chamado_id=? AND hash=?",[id,hash]);
   if(old){
@@ -189,7 +197,8 @@ export async function anexar(id,file,input,autor){
   for(let n=0;n*chunk<file.size;n++)await db("INSERT INTO at_anexo_blocos(anexo_id,posicao,conteudo) VALUES(?,?,?)",[r.insertId,n,file.buffer.subarray(n*chunk,(n+1)*chunk)]);
   await evento(db,id,"anexo",{id:r.insertId,nome,categoria},autor);
   await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);return {id:r.insertId};
- });
+ };
+ return transacaoExistente?gravar(transacaoExistente):transaction(gravar);
 }
 export async function arquivo(id,anexo){
  const [meta]=await q("SELECT id,nome,mime,legenda,categoria FROM at_anexos WHERE id=? AND chamado_id=?",[anexo,id]);if(!meta)throw erro(404,"Anexo não encontrado.");
