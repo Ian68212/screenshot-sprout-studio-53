@@ -2,7 +2,7 @@ import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 import {painelFluxo} from "./fluxo.js?v=navegacao-etapas-2";
-import {linhaTempoSuperior} from "./linha-tempo.js?v=recebimento-botao-3";
+import {linhaTempoSuperior} from "./linha-tempo.js?v=avaliacao-editar-4";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -266,11 +266,11 @@ function historicoDetalhado(c,area){
  }
 }
 async function registro(tipo,c,novoStatus,modo="consulta"){
- const anterior=tipo==="recebimento"?c.registros.find(r=>r.tipo==="recebimento"):null;
+ const anterior=["recebimento","diagnostico"].includes(tipo)?c.registros.find(r=>r.tipo===tipo):null;
  const dadosAnteriores=anterior?.dados||{};
- const somenteLeitura=!!anterior&&modo!=="revisao";
+ const somenteLeitura=tipo==="recebimento"&&!!anterior&&modo!=="revisao";
  const opcoesRecebimento=tipo==="recebimento"?await api("/configuracao/recebimento"):null;
- const def=cat.operacoes[tipo],area=modal(anterior?"Laudo de recebimento · "+anterior.numero:def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
+ const def=cat.operacoes[tipo],area=modal(tipo==="diagnostico"?"Avaliação técnica":anterior?"Laudo de recebimento · "+anterior.numero:def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
  if(["recebimento","final"].includes(tipo)){
   const header=el("div",null,"box");header.append(el("strong",c.protocolo+" · "+c.empresa),el("p",[c.modelo,c.serie,c.responsavel,date(c.registros.find(r=>r.tipo==="recebimento")?.criado_em||new Date())].filter(Boolean).join(" · ")));
   if(tipo==="recebimento")header.append(el("p",anterior?"Laudo emitido · "+date(anterior.criado_em)+" · Revisão "+(dadosAnteriores.revisao||1):"Equipamento recebido para análise técnica."));f.append(header);
@@ -321,7 +321,7 @@ async function registro(tipo,c,novoStatus,modo="consulta"){
   box.append(el("p","Selecione exatamente quatro fotos. Você pode usar fotos já armazenadas ou enviar novas imagens. Vídeo opcional (MP4 ou WebM, até 15 MB)."));
   const photos=el("div",null,"at-avaliacao-fotos");
   box.append(photos);
-  const chosen=new Set(),newFotos=[],imagens=c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime));
+  const chosen=new Set((dadosAnteriores.fotos||[]).map(Number)),newFotos=[],imagens=c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime));
   function addPhoto(a){
    const label=el("label",null,"check"),check=el("input");check.type="checkbox";check.checked=chosen.has(Number(a.id));check.onchange=()=>{
     if(check.checked){if(chosen.size>=4){check.checked=false;aviso("Selecione no máximo quatro fotos.");return;}chosen.add(Number(a.id));}
@@ -336,7 +336,7 @@ async function registro(tipo,c,novoStatus,modo="consulta"){
   const novas=field(box,"fotosNovas","Enviar novas fotos (JPG ou PNG)",{type:"file"});
   novas.multiple=true;novas.accept="image/jpeg,image/png";
   const listaVideos=c.anexos.filter(a=>["video/mp4","video/webm"].includes(a.mime));
-  const videoSelect=field(box,"videoExistente","Vídeo já armazenado (opcional)",{items:[["","Nenhum vídeo"],...listaVideos.map(a=>[a.id,a.legenda||a.nome])]});
+  const videoSelect=field(box,"videoExistente","Vídeo já armazenado (opcional)",{items:[["","Nenhum vídeo"],...listaVideos.map(a=>[a.id,a.legenda||a.nome])],val:dadosAnteriores.video||""});
   const videoNovo=field(box,"videoNovo","Enviar vídeo opcional (MP4 ou WebM, até 15 MB)",{type:"file"});
   videoNovo.accept="video/mp4,video/webm";
   anexosAvaliacao={chosen,novas,videoSelect,videoNovo,updateCount};
@@ -428,7 +428,7 @@ async function registro(tipo,c,novoStatus,modo="consulta"){
    const url=URL.createObjectURL(await resp.blob());preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),120000);
   }catch(e){preview.close();throw e;}
  }));
- formSubmit(f,anterior?"Salvar revisão":["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
+ formSubmit(f,tipo==="diagnostico"?(anterior?"Salvar alterações":"Salvar avaliação"):anterior?"Salvar revisão":["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
   const body=payload(dados);
   if(fotosRecebimento)Object.assign(body,await fotosRecebimento());
   if(tipo==="diagnostico"){
