@@ -11,7 +11,7 @@ const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===t
 const value=(node,tag)=>field(node,tag)?.textContent||"";
 let ready;
 const prepare=()=>ready??=q("CREATE TABLE IF NOT EXISTS rp_fiscal_preparacao (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(36) UNIQUE, tipo VARCHAR(20) NOT NULL, ambiente VARCHAR(15) NOT NULL, dados MEDIUMTEXT NOT NULL, versao INT NOT NULL DEFAULT 1, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{ready=null;throw e;});
-const types=new Set(["Venda","Remessa","Retorno","Devolução","Complementar","Serviço"]);
+const types=new Set(["Venda","Remessa","Retorno","Devolução","Complementar","Entrada","Serviço"]);
 const envs=new Set(["homologacao","producao"]);
 const fields=["natureza","serie","numero","emissao","saida","crt","finalidade","presenca","cliente","pessoa","documento","ie","cep","uf","municipio","bairro","endereco","numeroEndereco","complemento","fone","email","consumidorFinal","compraGov","itens","frete","seguro","desconto","outras","pagamento","vencimento","transportador","referencia","observacoes","os"];
 function normalize(body){
