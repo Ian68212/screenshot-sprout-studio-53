@@ -1,0 +1,1 @@
+"use strict";document.addEventListener("keydown",function(e){if(e.keyCode===10009&&window.tizen){try{tizen.application.getCurrentApplication().exit();}catch(err){}}});
