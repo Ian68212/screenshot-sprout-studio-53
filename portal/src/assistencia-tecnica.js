@@ -19,6 +19,7 @@ import {prazosChamado,padraoSla} from "./assistencia/sla.js";
 import {montarCadastrosBling} from "./assistencia/cadastros-bling.js";
 import {montarOperacional} from "./assistencia/operacional.js";
 import {montarDigiSac,verificarAtendimento} from "./assistencia/digisac.js";
+import {consultarFluxo,operarFluxo,validarConclusaoFluxo} from "./assistencia/fluxo.js";
 const modulo="assistencia-tecnica",acao=k=>requireAction(modulo,k);
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 async function acoesAssistencia(usuario) {
@@ -141,6 +142,8 @@ export function criarAssistencia({chamarDigiSac}){
   const vinculo=ticket?{ticket,contato:await verificarAtendimento(req,ticket,chamarDigiSac)}:null;
   res.status(201).json(await abrir(req.body,req.usuario,req.ip,vinculo));
  }));
+ r.get("/chamados/:id/fluxo",wrap(async(req,res)=>res.json(await consultarFluxo(req.params.id))));
+ r.post("/chamados/:id/fluxo",acao("editar"),wrap(async(req,res)=>res.json(await operarFluxo(req.params.id,req.body,req.usuario,req.ip))));
  r.get("/chamados/:id",wrap(async(req,res)=>{
   const c=await buscar(req.params.id);
   const [registros,files,conversas]=await Promise.all([historico(c.id),anexos(c.id),q("SELECT ticket,contato,sincronizado_em FROM at_conversas WHERE chamado_id=?",[c.id])]);
@@ -156,7 +159,11 @@ export function criarAssistencia({chamarDigiSac}){
  r.post("/chamados/:id/registros",(req,res,next)=>{
   const t=req.body?.tipo;if(t!=="etapa"&&!Object.hasOwn(operacoes,t))return res.status(400).json({erro:"Tipo de registro inválido."});
   acao(operacoes[t]?.acao||"editar")(req,res,next);
- },wrap(async(req,res)=>res.status(201).json(await registrar(req.params.id,req.body,req.usuario,req.ip))));
+ },wrap(async(req,res)=>{
+  if(req.body?.tipo==="final"||req.body?.tipo==="expedicao"||(req.body?.tipo==="etapa"&&req.body?.dados?.status==="Concluído"))
+   await validarConclusaoFluxo(req.params.id);
+  return res.status(201).json(await registrar(req.params.id,req.body,req.usuario,req.ip));
+ }));
  r.post("/chamados/:id/previa",acao("laudos"),wrap(async(req,res)=>{
   if(!["recebimento","final"].includes(req.body.tipo))throw erro(400,"Tipo de laudo inválido.");
   const reg=await registrar(req.params.id,req.body,req.usuario,req.ip,true);

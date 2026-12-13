@@ -1,6 +1,7 @@
 import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
+import {painelFluxo} from "./fluxo.js";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -364,7 +365,7 @@ function detalhar(){
   const topico=botao.dataset.tab,atalho=["Equipamentos","Documentos","Fotos e anexos"].includes(abaDetalhe);
   botao.setAttribute("aria-current",String(topico?topico===abaDetalhe:botao.dataset.view==="chamados"&&!atalho));
  }
- const abas=["Resumo","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
+ const abas=["Resumo","Fluxo de atendimento","Fotos e anexos","Documentos","Histórico","Laudos"];if(cat.acoes.integrar)abas.push("Acesso do cliente");
  for(const aba of abas){const b=btn(aba,()=>selecionarAba(aba));b.setAttribute("aria-pressed",String(aba===abaDetalhe));tabs.append(b);}
  const fotos=c.anexos.filter(a=>a.mime.startsWith("image/")),regs=c.registros.filter(r=>r.dados.cabecalho);
  const arquivos=c.anexos.filter(a=>!a.mime.startsWith("image/"));
@@ -401,13 +402,16 @@ function detalhar(){
   for(const [k,v] of [["Protocolo",c.protocolo],["Cliente",c.empresa],["Equipamento",c.modelo],["Nº de série",c.serie],["Descrição do problema",c.dados.problema],["Prazo",c.dados.prazo],...Object.entries(c.prazos||{})])if(v){const p=el("p");p.append(el("strong",k+" "),document.createTextNode(v));box.append(p);}
   box.append(situacao(c));return box;
  }
- if(abaDetalhe==="Resumo"){
+ if(abaDetalhe==="Fluxo de atendimento"){
+  painelFluxo(c,corpo,{api,btn,modal,refresh:()=>abrir(c.id),registrar:tipo=>registro(tipo,c),editar:!!cat.acoes.editar});
+ }else if(abaDetalhe==="Resumo"){
   const resumo=el("div",null,"summary"),left=el("div"),right=el("div");corpo.append(resumo);resumo.append(left,right);equipamento(left);
   const ult=c.registros[0],atual=secao(left,"▣ Última atualização");atual.append(el("p",ult?[nomeRegistro(ult),date(ult.criado_em),ult.autor].filter(Boolean).join(" · "):date(c.atualizado_em)));
   const gal=secao(right,"▧ Galeria de fotos ("+fotos.length+")");gal.prepend(btn("Ver todas",()=>selecionarAba("Fotos e anexos"),"document-link"));mostrarFotos(gal,4);
   const docs=secao(right,"▤ Documentos ("+(regs.length+arquivos.length)+")");docs.prepend(btn("Ver todos",()=>selecionarAba("Documentos"),"document-link"));mostrarDocs(docs,3);
   const primeiro=receb||regs.find(relatorioTecnico);if(primeiro&&cat.acoes.integrar)compartilharLaudo(c,primeiro,corpo);
   const actions=el("div",null,"actions");emitir(actions);if(cat.acoes.integrar)actions.append(btn("Acesso do cliente",()=>selecionarAba("Acesso do cliente")));actions.append(link("Ordem de Serviço", "/colaborador/oficina/index.html?chamado="+c.id));corpo.append(actions);
+  corpo.append(btn("Acompanhar fluxo completo e testes",()=>selecionarAba("Fluxo de atendimento"),"orange"));
   linhaDoTempo(c,corpo);
   const mais=el("details",null,"box");mais.append(el("summary","Mais ações do atendimento"));mais.ontoggle=()=>{if(mais.open&&mais.childElementCount===1)operacoesExistentes(c,mais);};corpo.append(mais);
  }else if(abaDetalhe==="Fotos e anexos"){
