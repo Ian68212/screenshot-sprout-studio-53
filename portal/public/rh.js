@@ -1151,21 +1151,31 @@ function referenciaFolha(folha){
       const frame = document.createElement("iframe");
       frame.className = "rh-meal-frame";
       frame.title = "Minha Refeição";
-      frame.src = "/colaborador/alimentacao-minha.html?v=portal-menu-3";
+      frame.src = "/colaborador/alimentacao-minha.html?v=android-cardapio-20261213.1";
+      // The Android WebView can render an iframe before load/ResizeObserver runs.
+      // Keep a visible, scrollable viewport instead of the previous 0px height.
+      frame.style.height = "max(680px, 82dvh)";
       frame.addEventListener("load", () => {
         refeicaoObserver?.disconnect();
-        const app = frame.contentDocument?.querySelector(".app");
-        if (!frame.isConnected || !app) return;
+        if (!frame.isConnected) return;
+        let app;
+        try { app = frame.contentDocument?.querySelector(".app"); } catch { app = null; }
+        // Login/temporary error documents can be shown at the fallback height too.
+        if (!app) return;
         const resize = () => {
-          if (!frame.isConnected) { refeicaoObserver?.disconnect(); return; }
-          // Measure the content, not the body's viewport-dependent min-height.
-          frame.style.height = Math.ceil(app.getBoundingClientRect().height) + "px";
+          if (!frame.isConnected || view !== "refeicao") { refeicaoObserver?.disconnect(); return; }
+          // Avoid shrinking to zero when WebView momentarily reports empty bounds.
+          const h = Math.ceil(app.getBoundingClientRect().height || app.scrollHeight || 0);
+          if (Number.isFinite(h) && h > 0) frame.style.height = Math.max(680, h + 8) + "px";
         };
-        const observer = new ResizeObserver(resize);
-        refeicaoObserver = observer;
-        observer.observe(app);
-        frame.contentWindow.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+        if (typeof ResizeObserver === "function") {
+          const observer = new ResizeObserver(resize);
+          refeicaoObserver = observer;
+          observer.observe(app);
+          frame.contentWindow?.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+        }
         resize();
+        requestAnimationFrame(() => { if (frame.isConnected) resize(); });
         const title = app.querySelector("h1");
         if (title && ativo()) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
       });
