@@ -72,7 +72,8 @@ async function receber(mw,req,res){
 export function mountProducao(router,wrap){
   router.get(base,wrap(handle(async(_req,res)=>{
     await tabela(); const cnpj=await emitente(), hist=await historico(cnpj);
-    const notas=await q("SELECT "+resenha+" FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
+    const registros=await q("SELECT "+resenha+",xml,criado_em FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
+    const notas=registros.map(({xml,...n})=>{try{const d=notaProducao(xml,cnpj);return {...n,data:d.data,natureza:d.natureza,documento:d.documento};}catch{return n;}});
     const locais=await q("SELECT serie,MAX(numero) ultimo FROM rp_nfe_producao WHERE cnpj=? GROUP BY serie",[cnpj]);
     res.json({cnpj,notas,series:[...new Set([...hist.series.keys(),...locais.map(l=>l.serie)])].map(serie=>({
       serie,historico:hist.series.get(serie)||0,local:locais.find(l=>l.serie===serie)?.ultimo||0}))});

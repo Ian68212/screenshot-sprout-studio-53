@@ -1,5 +1,5 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
-import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=iud-1";
+import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=central-fiscal-20261212";
 import { camposPrazo } from "./prazo.js";
 import {
   api,
@@ -527,16 +527,9 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         ["NF-e", "Retorno"].includes(d.tipo) &&
         d.estado !== "Cancelado"
       ) {
-        grupo.append(
-          link(
-            "Abrir documento " + d.id + " no emissor da Rodrinox",
-            "/colaborador/historico-empresarial.html?os=" +
-              o.id +
-              "&documento=" +
-              d.id +
-              "#nfe-producao",
-          ),
-        );
+        const acessoFiscal=link("Abrir documento "+d.id+" na central fiscal","/colaborador/emissao-notas.html?os="+o.id+"&documento="+d.id);
+        acessoFiscal.onclick=ev=>{try{if(window.top.rpOpenFiscal?.(o.id,d.id))ev.preventDefault();}catch{}};
+        grupo.append(acessoFiscal);
       }
       if (g.emitir && ["NF-e", "Retorno", "NFS-e"].includes(d.tipo) && d.estado !== "Cancelado")
         grupo.append(

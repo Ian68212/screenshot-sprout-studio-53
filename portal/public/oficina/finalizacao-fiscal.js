@@ -142,6 +142,7 @@ export function prepararNfe(o, atualizar, anterior, retorno) {
         const r = await nfe("/rascunhos", body);
         const nota = await nfe("/notas/" + r.chave);
         await atualizar(o.id);
+        try{if(r.documentoOficina&&window.top.rpOpenFiscal?.(o.id,r.documentoOficina))return;}catch{}
         revisarNfe(
           o,
           { id: r.documentoOficina, chave_oficial: r.chave, tipo: retorno ? "Retorno" : "NF-e" },

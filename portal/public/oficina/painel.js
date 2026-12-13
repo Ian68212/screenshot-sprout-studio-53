@@ -20,7 +20,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=camera-recebimento-1";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
-import { operacao } from "./operacao.js?v=dispensa-fiscal-2";
+import { operacao } from "./operacao.js?v=central-fiscal-20261212";
 import { catalogoEstoque } from "./catalogo.js";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",
@@ -310,6 +310,7 @@ async function iniciar() {
   roteiro = a.fases;
   document.querySelector("#titulo").textContent = nomes[mod] || "Oficina";
   if (!g[mod]) throw Error("Acesso a este módulo não autorizado.");
+  if(mod==="emissao-notas" && g.emissorAdministrativo && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")){location.replace("../emissao-notas.html");return;}
   if (params.get("os")) return abrir(params.get("os"));
   for (const origem of ["pedido", "chamado"])
     if (params.get(origem)) {

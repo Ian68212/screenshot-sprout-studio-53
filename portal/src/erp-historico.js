@@ -2,6 +2,7 @@ import { Router } from "express";
 import { mountLocal } from "./erp-local.js";
 import { mountProducao } from "./erp-producao-routes.js";
 import { mountFiscalTests } from "./erp-homologacao-routes.js";
+import { mountFiscalCentral } from "./erp-fiscal-central.js";
 import { q, transaction } from "./db.js";
 import { blingServiceOrders } from "./bling-oauth.js";
 import { isBlingId } from "./bling-finance.js";
@@ -120,4 +121,5 @@ router.get("/ordens/:id",wrap(async(req,res)=>{
 mountLocal(router,wrap);
 mountProducao(router,wrap);
 mountFiscalTests(router,wrap);
+mountFiscalCentral(router,wrap);
 export default router;
