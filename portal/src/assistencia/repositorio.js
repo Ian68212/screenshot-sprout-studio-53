@@ -94,6 +94,8 @@ export async function registrar(id,input,autor,ip,previa=false){
   const [old]=await db("SELECT id,numero FROM at_registros WHERE chave=? AND chamado_id=? AND tipo=? AND autor=?",[chave,id,tipo,autor.nome]);if(old&&!previa)return old;
   conferir(row,input.versao);
   const events=await historico(id,db);
+  const recebimentoAnterior=tipo==="recebimento"?events.find(e=>e.tipo==="recebimento"):null;
+  if(input.revisaoDe!=null&&(!recebimentoAnterior||String(recebimentoAnterior.id)!==String(input.revisaoDe)))throw erro(409,"O laudo foi revisado. Reabra o recebimento antes de salvar.");
   const fechado=["Cancelado","Concluído"].includes(row.status);
   let status=row.status,dados,numeroDoc=null;
   if(tipo==="etapa"){
@@ -161,7 +163,7 @@ export async function registrar(id,input,autor,ip,previa=false){
    const posterior={recebimento:"Equipamento recebido",diagnostico:"Em diagnóstico",garantia:"Em análise de garantia",orcamento:"Aguardando aprovação",expedicao:"Equipamento expedido"};
    if(tipo==="qualidade")status=dados.resultado==="Reprovado"?"Em manutenção":"Aguardando expedição";
    else if(tipo==="atividade"&&["Iniciar","Retomar"].includes(dados.estado))status="Em manutenção";
-   else if(posterior[tipo])status=posterior[tipo];
+   else if(posterior[tipo]&&!recebimentoAnterior)status=posterior[tipo];
   }
   if(status!==row.status)dados.transicao={anterior:row.status,status};
   if(previa)return {tipo,numero:"PRÉVIA",autor:autor.nome,criado_em:new Date(),dados};
