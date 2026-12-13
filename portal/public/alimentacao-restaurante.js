@@ -130,7 +130,7 @@ async function closingDetails(i,page=1){
 }
 for(const [key,tab] of [["pago","tabPaid"],["aberto","tabOpen"],["estornado","tabReversed"],["todos","tabAll"]])$(tab).onclick=()=>{closingTab=key;renderClosings();};
 function render(){
- if(state){const panel=$("restaurantCatalogPanel");panel.hidden=!state.podeCardapio;if(state.podeCardapio){if(!catalogUnmount)catalogUnmount=window.AlimentacaoSemanal.mount($("restaurantCatalog"),{request:(path,body,raw)=>request("catalogo"+(path?"/"+path:""),body,raw),editar:true});}else{catalogUnmount?.();catalogUnmount=null;$("restaurantCatalog").replaceChildren();}}
+ if(state){const panel=$("restaurantCatalogPanel");panel.hidden=!state.podeCardapio;if(state.podeCardapio){if(!catalogUnmount)catalogUnmount=window.AlimentacaoSemanal.mount($("restaurantCatalog"),{request:(path,body,raw)=>request("catalogo"+(path?"/"+path:""),body,raw),editar:true,restaurantName:state.restaurante});}else{catalogUnmount?.();catalogUnmount=null;$("restaurantCatalog").replaceChildren();}}
  renderQuickSummary();
  if(!state)return;const p=Boolean(state.podePedidos),f=Boolean(state.podeFinanceiro);
  $("metrics").hidden=!p;document.querySelector(".upper").hidden=!p;$("ordersPanel").hidden=!p;document.querySelector(".activities").hidden=!p;$("allOrders").hidden=!p;document.querySelector(".finance").hidden=!f;$("closingForm").hidden=!f||!state.podeFechar;document.querySelector(".lower").hidden=!p;document.querySelectorAll("[data-fin-col]").forEach(el=>el.hidden=!f);
