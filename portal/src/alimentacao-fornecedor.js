@@ -2,6 +2,9 @@ import {moduleLevel} from "./module-access.js";
 import {aprovar,anexar,baixar,receberPdf,garantirComprovantes} from "./alimentacao-financeiro.js";
 import express from "express";
 import crypto from "node:crypto";
+import {promisify} from "node:util";
+import {catalogoRestaurante,salvarSemana,disponibilidadeHoje,editarCatalogo,fotoCatalogo,receberFotoCatalogo} from "./alimentacao-cardapio.js";
+const scrypt=promisify(crypto.scrypt);
 import rateLimit from "express-rate-limit";
 import {q,transaction,auditar} from "./db.js";
 import {prepararErp} from "./alimentacao-erp.js";
@@ -82,12 +85,62 @@ router.post("/revogar/:id",wrap(async(req,res)=>{
  if(!/^[1-9][0-9]{0,18}$/.test(req.params.id))return res.sendStatus(400);
  await transaction(async run=>{await run("DELETE FROM alimentacao_credenciais WHERE restaurante_id=?",[req.params.id]);await auditar(req.usuario.id,"alimentacao_revogar_acesso",req.params.id,req.ip,run);});res.json({ok:true});
 }));
+// Conta externa independente do cadastro de colaboradores. Apenas hashes de senha e de sessão são persistidos.
+const loginValido=v=>typeof v==="string"&&/^[a-z0-9][a-z0-9._@-]{2,99}$/.test(v);
+const contaId=v=>/^[1-9][0-9]{0,17}$/.test(String(v));
+router.get("/conta/:id",wrap(async(req,res)=>{
+ if(!await admin(req))return res.sendStatus(403);
+ if(!contaId(req.params.id))return res.sendStatus(400);
+ const [c]=await q("SELECT login,ativo,pode_cardapio FROM alimentacao_contas_restaurante WHERE restaurante_id=?",[req.params.id]);res.json({conta:c||null});
+}));
+router.post("/conta/:id",wrap(async(req,res)=>{
+ if(!await admin(req))return res.sendStatus(403);
+ const id=req.params.id,b=req.body||{},login=typeof b.login==="string"?b.login.trim().toLowerCase():"";
+ if(!contaId(id)||!loginValido(login)||typeof b.ativo!=="boolean"||typeof b.podeCardapio!=="boolean"||typeof b.senha!=="string"||b.senha.length>128||(b.senha.length>0&&b.senha.length<12))return res.status(400).json({erro:"Informe usuário válido e senha de no mínimo 12 caracteres."});
+ const salt=crypto.randomBytes(16).toString("hex"),senhaHash=b.senha?Buffer.from(await scrypt(b.senha,salt,64)).toString("hex"):null;
+ try{
+ await transaction(async run=>{
+ const [r]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? AND ativo=1 FOR UPDATE",[id]);if(!r)throw Object.assign(Error("Restaurante indisponível."),{status:404});
+ const [old]=await run("SELECT login,salt,senha_hash FROM alimentacao_contas_restaurante WHERE restaurante_id=? FOR UPDATE",[id]);
+ if(!old&&!senhaHash)throw Object.assign(Error("Defina uma senha para criar a conta."),{status:400});
+ if(old)await run("UPDATE alimentacao_contas_restaurante SET login=?,salt=?,senha_hash=?,ativo=?,pode_cardapio=? WHERE restaurante_id=?",[login,senhaHash?salt:old.salt,senhaHash||old.senha_hash,b.ativo,b.podeCardapio,id]);
+ else await run("INSERT INTO alimentacao_contas_restaurante(restaurante_id,login,salt,senha_hash,ativo,pode_cardapio) VALUES(?,?,?,?,?,?)",[id,login,salt,senhaHash,b.ativo,b.podeCardapio]);
+ await run("DELETE FROM alimentacao_sessoes_restaurante WHERE restaurante_id=?",[id]);
+ await auditar(req.usuario.id,"alimentacao_conta_restaurante",id+":"+login,req.ip,run);
+ });}catch(e){if(e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:"Este usuário já está em uso."});throw e;}
+ res.json({ok:true});
+}));
+router.post("/login",rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false}),wrap(async(req,res)=>{
+ const b=req.body||{},login=typeof b.login==="string"?b.login.trim().toLowerCase():"";
+ if(!loginValido(login)||typeof b.senha!=="string"||b.senha.length<1||b.senha.length>128)return res.status(401).json({erro:"Usuário ou senha inválidos."});
+ const [c]=await q("SELECT c.* FROM alimentacao_contas_restaurante c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id WHERE c.login=? AND c.ativo=1 AND r.ativo=1",[login]);
+ const computed=Buffer.from(await scrypt(b.senha,c?.salt||"00000000000000000000000000000000",64));
+ if(!c||!crypto.timingSafeEqual(computed,Buffer.from(c.senha_hash,"hex")))return res.status(401).json({erro:"Usuário ou senha inválidos."});
+ const token=crypto.randomBytes(32).toString("hex");
+ const ok=await transaction(async run=>{
+ const [current]=await run("SELECT senha_hash,ativo FROM alimentacao_contas_restaurante WHERE restaurante_id=? FOR UPDATE",[c.restaurante_id]);
+ if(!current?.ativo||current.senha_hash!==c.senha_hash)return false;
+ await run("DELETE FROM alimentacao_sessoes_restaurante WHERE restaurante_id=? AND expira_em<=NOW()",[c.restaurante_id]);
+ await run("INSERT INTO alimentacao_sessoes_restaurante(token_hash,restaurante_id,expira_em) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 12 HOUR))",[hash(token),c.restaurante_id]);return true;
+ });
+ if(!ok)return res.sendStatus(401);res.json({token});
+}));
 router.use(wrap(async(req,res,next)=>{
  const token=req.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
  if(!token)return res.sendStatus(401);
- const [f]=await q("SELECT r.id,r.nome,COALESCE(v.pedidos,1) pode_pedidos,COALESCE(v.financeiro,1) pode_financeiro FROM alimentacao_credenciais c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id LEFT JOIN alimentacao_visibilidade_fornecedor v ON v.restaurante_id=r.id WHERE c.token_hash=? AND c.expira_em>NOW() AND r.ativo=1",[hash(token)]);
+ let [f]=await q("SELECT r.id,r.nome,COALESCE(v.pedidos,1) pode_pedidos,COALESCE(v.financeiro,1) pode_financeiro,c.pode_cardapio,1 sessao_conta FROM alimentacao_sessoes_restaurante s JOIN alimentacao_contas_restaurante c ON c.restaurante_id=s.restaurante_id JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id LEFT JOIN alimentacao_visibilidade_fornecedor v ON v.restaurante_id=r.id WHERE s.token_hash=? AND s.expira_em>NOW() AND c.ativo=1 AND r.ativo=1",[hash(token)]);
+ if(!f)[f]=await q("SELECT r.id,r.nome,COALESCE(v.pedidos,1) pode_pedidos,COALESCE(v.financeiro,1) pode_financeiro,0 pode_cardapio,0 sessao_conta FROM alimentacao_credenciais c JOIN alimentacao_restaurantes r ON r.id=c.restaurante_id LEFT JOIN alimentacao_visibilidade_fornecedor v ON v.restaurante_id=r.id WHERE c.token_hash=? AND c.expira_em>NOW() AND r.ativo=1",[hash(token)]);
  if(!f)return res.sendStatus(401);req.restaurante=f;next();
 }));
+router.post("/logout",wrap(async(req,res)=>{if(req.restaurante.sessao_conta){const token=req.get("Authorization").slice(7);await q("DELETE FROM alimentacao_sessoes_restaurante WHERE token_hash=?",[hash(token)]);}res.json({ok:true});}));
+router.use("/catalogo",(req,res,next)=>Number(req.restaurante.pode_cardapio)===1?next():res.sendStatus(403));
+router.get("/catalogo",wrap(async(req,res)=>res.json(await catalogoRestaurante(req.restaurante.id))));
+router.post("/catalogo/semana",wrap(async(req,res)=>res.json(await salvarSemana({restauranteId:req.restaurante.id,semana:req.body?.semana,opcoes:req.body?.opcoes,ip:req.ip}))));
+router.post("/catalogo/disponibilidade",wrap(async(req,res)=>res.json(await disponibilidadeHoje({restauranteId:req.restaurante.id,refeicaoId:req.body?.refeicaoId,disponivel:req.body?.disponivel,ip:req.ip}))));
+router.post("/catalogo/refeicoes",receberFotoCatalogo,wrap(async(req,res)=>res.json(await editarCatalogo({restauranteId:req.restaurante.id,body:req.body,file:req.file,ip:req.ip}))));
+router.post("/catalogo/refeicoes/:id/editar",receberFotoCatalogo,wrap(async(req,res)=>res.json(await editarCatalogo({restauranteId:req.restaurante.id,refeicaoId:req.params.id,body:req.body,file:req.file,ip:req.ip}))));
+router.post("/catalogo/refeicoes/:id/excluir",wrap(async(req,res)=>res.json(await editarCatalogo({restauranteId:req.restaurante.id,refeicaoId:req.params.id,excluir:true,ip:req.ip}))));
+router.get("/catalogo/refeicoes/:id/foto",wrap(async(req,res)=>fotoCatalogo(req.restaurante.id,req.params.id,res)));
 export async function painelFornecedor(restaurante){
  const dia=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
  const pedidos=restaurante.pode_pedidos?await q("SELECT p.id,u.nome colaborador,r.nome refeicao,p.status,p.preco,p.criado_em,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto,DATE_FORMAT(p.dia,'%Y-%m-%d') dia FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY p.id",[restaurante.id,dia]):[];
@@ -96,7 +149,7 @@ export async function painelFornecedor(restaurante){
  const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='boleto') tem_boleto,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
  const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
- return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro)};
+ return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro),podeCardapio:Number(restaurante.pode_cardapio)===1,sessaoConta:Number(restaurante.sessao_conta)===1};
 }
 router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaurante))));
 

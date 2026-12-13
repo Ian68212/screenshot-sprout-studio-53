@@ -1,4 +1,5 @@
 import { q, transaction, auditar } from "./db.js";
+import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
@@ -7,8 +8,9 @@ const localNow = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_P
 export async function cardapioHoje(usuarioId) {
   await ensureAlimentacaoSchema();
   const dia=date();
+  await transaction(run=>sincronizarDia(run,dia));
   const [cardapio,pedido,mimos]=await Promise.all([
-    q("SELECT c.id,c.preco,c.limite,DATE_FORMAT(c.limite,'%H:%i') hora_limite,(c.limite>=?) disponivel,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 ORDER BY c.id",[localNow(),dia]),
+    q("SELECT c.id,c.preco,c.limite,DATE_FORMAT(c.limite,'%H:%i') hora_limite,(c.limite>=?) disponivel,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) ORDER BY c.id",[localNow(),dia]),
     q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
     q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
   ]);
@@ -18,7 +20,7 @@ export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=nu
   await ensureAlimentacaoSchema();
   return transaction(async run=>{
     const dia=date();
-    const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 FOR UPDATE",[cardapioId,dia,localNow()]);
+    const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) FOR UPDATE",[cardapioId,dia,localNow()]);
     if(!menu)fail("Cardápio indisponível ou prazo encerrado.",409);
     const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
     let id;

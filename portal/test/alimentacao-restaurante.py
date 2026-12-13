@@ -135,6 +135,7 @@ try:
         expect(page.locator("#periodPanel")).to_be_hidden()
         page.get_by_role("button",name="Sair",exact=True).click()
         page.locator("[data-confirm-logout]").click()
+        page.get_by_text("Usar link ou credencial antiga",exact=True).click()
         expect(page.locator("#loginForm")).to_be_visible()
         page.locator("#credential").fill(token)
         page.get_by_role("button",name="Acessar portal").click()
