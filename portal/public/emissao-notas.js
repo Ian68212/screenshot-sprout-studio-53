@@ -57,8 +57,8 @@ function render(){
  $("sales").hidden=tab!=="nfe";$("avulsa").hidden=tab!=="nfse";$("print").disabled=!s.length;$("export").disabled=!s.some(x=>x.xml);
  $("series").textContent=env==="homologacao"?"Série de teste separada da produção.":data.series.map(x=>"Série "+x.serie+": histórico "+x.historico+", portal "+x.local+(x.proximo?" · última externa informada "+x.ultimoExterno+" · próximo número na base "+x.proximo:"")).join(" · ")||"Numeração ainda não consultada.";
 }
-function modal(title,body){fiscalViewVersion++;$("close").textContent="×";$("dialog").classList.remove("fiscal-view","fiscal-edit");$("fvHeaderActions").replaceChildren();closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
-function error(e){$("error").textContent=e.message||String(e);$("notice").textContent=e.message||String(e);}
+function modal(title,body){nfSaveStatus();fiscalViewVersion++;$("close").textContent="×";$("dialog").classList.remove("fiscal-view","fiscal-edit");$("fvHeaderActions").replaceChildren();closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
+function error(e){const message=e.message||String(e);$("error").textContent=message;$("notice").textContent=message;if($("nfManual")&&$("dialog").open)nfSaveStatus(message);}
 function reset(){pg=1;selected.clear();kind="";render();}
 function clearFilters(){["search","status","from","to"].forEach(id=>$(id).value="");reset();}
 async function loadArchive(next=false){const path="/fiscal/central/arquivo"+(next&&cursor?"?cursor="+cursor:"");const res=await api(path);const m=new Map((next?data.archive:[]).map(x=>[x.chave,x]));for(const x of res.notas||[])if(!m.has(x.chave))m.set(x.chave,x);data.archive=[...m.values()];cursor=res.proximo;}
@@ -79,6 +79,33 @@ const input=(name,label,value="",type="text",required=false)=>'<label>'+esc(labe
 const select=(name,label,opts,value="")=>'<label>'+esc(label)+'<select name="'+name+'">'+opts.map(x=>'<option value="'+esc(Array.isArray(x)?x[0]:x)+'" '+(String(Array.isArray(x)?x[0]:x)===String(value)?"selected":"")+'>'+esc(Array.isArray(x)?x[1]:x)+'</option>').join("")+'</select></label>';
 const area=(name,label,value="")=>'<label class="wide">'+esc(label)+'<textarea name="'+name+'" rows="4">'+esc(value)+'</textarea></label>';
 const proximaSerie1=()=>data.series.find(x=>Number(x.serie)===1)?.proximo??"";
+
+// Converte apenas o formato histórico de sete campos gerado por invoiceData.
+// Texto de pedidos ou linhas ambíguas continua preservado para conferência.
+function nfReadLegacyItems(text){
+ const raw=String(text??"").trim();if(!raw)return [];
+ const lines=raw.split(/\r?\n/).filter(line=>line.trim());const result=[];
+ for(const line of lines){
+  const parts=line.split(";").map(x=>x.trim());if(parts.length!==7)return null;
+  const [codigo,descricao,unidade,quantidade,preco,ncm,cfop]=parts;
+  if(!codigo||!descricao||!unidade||!Number.isFinite(nfNum(quantidade))||nfNum(quantidade)<=0||!Number.isFinite(nfNum(preco,10)))return null;
+  if(ncm&&!/^(?:\d{8}|\d{2}|\d{4}\.\d{2}\.\d{2})$/.test(ncm))return null;
+  if(cfop&&!/^\d{4}$/.test(cfop))return null;
+  result.push({codigo,descricao,unidade,quantidade,preco,ncm,cfop,cest:"",origem:"",cst:""});
+ }
+ return result;
+}
+function nfLoadItems(value){
+ const raw=String(value??"").trim();if(!raw)return {items:[],legacy:""};
+ try{const parsed=JSON.parse(raw);if(Array.isArray(parsed)&&parsed.every(item=>item&&typeof item==="object"&&!Array.isArray(item)))return {items:parsed,legacy:""};}catch{}
+ const converted=nfReadLegacyItems(raw);
+ return converted===null?{items:[],legacy:raw}:{items:converted,legacy:"",converted:true};
+}
+function nfSaveStatus(message="",type="error"){
+ const box=$("nfSaveStatus");if(!box)return;
+ box.textContent=message;box.hidden=!message;box.classList.toggle("saving",type==="saving");
+}
+
 function manual(row){
  const raw=row?.raw,d=raw?.dados||{},tp=raw?.tipo||(tab==="nfse"?"Serviço":kind||"Venda"),amb=raw?.ambiente||env,isNew=!raw?.id,serviceNote=tp==="Serviço";
  const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date()),today=now.slice(0,10),clock=now.slice(11,19);
@@ -108,10 +135,11 @@ function manual(row){
  '<div class="formactions"><button type="button" data-nf-cancel>Cancelar</button><button class="primary" type="submit">Salvar</button></div></form>';
  modal("Nota fiscal",form);$("dialog").classList.add("fiscal-view","fiscal-edit");$("close").textContent="×";
  $("fvHeaderActions").innerHTML='<button type="button" data-nf-cancel>Cancelar</button><button type="submit" form="nfManual" class="nf-save">Salvar</button>';
- const el=$("nfManual");let items=[];try{const parsed=JSON.parse(d.itens||"[]");if(Array.isArray(parsed))items=parsed;}catch{}
- if(d.itens&&!items.length)$("nfLegacyItems").innerHTML='<label class="fv-field">Itens anteriores (texto preservado)<textarea id="nfLegacyText">'+esc(d.itens)+'</textarea></label>';
- for(const item of items)nfAddItem(item);
- let payments=[];try{const parsed=JSON.parse(d.parcelas||"[]");if(Array.isArray(parsed))payments=parsed;}catch{}for(const payment of payments)nfAddPayment(payment);if(d.parcelas&&!payments.length)$("nfLegacyPayments").innerHTML='<label class="fv-field">Parcelas anteriores (texto preservado)<textarea id="nfLegacyPayText">'+esc(d.parcelas)+'</textarea></label>';
+ const el=$("nfManual"),loadedItems=nfLoadItems(d.itens);
+ if(loadedItems.legacy)$("nfLegacyItems").innerHTML='<div class="nf-legacy-review"><p>Itens anteriores em texto. Transcreva-os para a tabela ou, se a intenção for substituí-los, confirme a utilização exclusiva dos itens da tabela.</p><label class="fv-field">Itens anteriores (texto preservado)<textarea id="nfLegacyText">'+esc(loadedItems.legacy)+'</textarea></label><button type="button" data-nf-replace-legacy="items">Usar somente os itens da tabela</button></div>';
+ if(loadedItems.converted||(isNew&&loadedItems.items.length))$("nfLegacyItems").innerHTML='<p class="nf-imported-note">Os itens do documento anterior estão na tabela. Confira produtos, quantidades, preços e tributação; remova pelo × os itens que não devem constar nesta nota.</p>';
+ for(const item of loadedItems.items)nfAddItem(item);
+ let payments=[];try{const parsed=JSON.parse(d.parcelas||"[]");if(Array.isArray(parsed))payments=parsed;}catch{}for(const payment of payments)nfAddPayment(payment);if(d.parcelas&&!payments.length&&String(d.parcelas).trim()!=="[]")$("nfLegacyPayments").innerHTML='<div class="nf-legacy-review"><p>Parcelas anteriores em texto. Transcreva-as ou confirme a substituição pelas parcelas da tabela.</p><label class="fv-field">Parcelas anteriores (texto preservado)<textarea id="nfLegacyPayText">'+esc(d.parcelas)+'</textarea></label><button type="button" data-nf-replace-legacy="payments">Usar somente as parcelas da tabela</button></div>';
  const taxes=["Base ICMS","Valor ICMS","Base ICMS ST","Valor ICMS ST","Valor IPI","Total IS","Total IBS","Total CBS","Total dos serviços","Valor ISSQN","Valor Funrural","Total faturado","Total A. Tributos","Base IBS/CBS","PIS","COFINS"],ret=["PIS retido","COFINS retido","CSLL retida","Base IRRF","IRRF","Base Previdência","Previdência retida"];
  for(const [id,names,stored] of [["nfTaxes",taxes,d.tributosInformados],["nfRetentions",ret,d.retencoesInformadas]]){let old={};try{old=JSON.parse(stored||"{}");}catch{}$(id).innerHTML=names.map(name=>'<label class="fv-field"><span>'+esc(name)+' (R$)</span><input data-nf-tax="'+esc(name)+'" value="'+esc(old?.[name]??"")+'"></label>').join("");}
  const sync=()=>{const production=el.elements.ambiente.value==="producao"&&el.elements.tipo.value!=="Serviço"&&el.elements.tipo.value!=="Entrada"&&el.elements.tipoSaida.value!=="DANFE";if(!raw?.reservado){el.elements.serie.value=production?"1":el.elements.ambiente.value==="homologacao"&&el.elements.tipo.value!=="Serviço"?"888":"";el.elements.numero.value=production&&proximaSerie1()?String(proximaSerie1()).padStart(6,"0"):"";}};
@@ -124,14 +152,14 @@ function nfAddItem(item={}){
  const tr=document.createElement("tr");tr.innerHTML=nfKeys.map((k,i)=>'<td><input data-nf-key="'+k+'" aria-label="'+esc(k)+'" value="'+esc(item[k]??(k==="quantidade"?"1":""))+'"></td>'+(i===4?'<td><output class="nf-line-total">—</output></td>':"")).join("")+'<td><button type="button" data-nf-remove aria-label="Remover item">×</button></td>';$("nfItems").append(tr);nfTotals();
 }
 function nfItems(){return [...$("nfItems").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-key]")].map(x=>[x.dataset.nfKey,x.value.trim()])));}
-const nfNum=s=>/^\d{1,9}(?:[.,]\d{1,4})?$/.test(String(s||"").trim())?Number(String(s).replace(",",".")):NaN;
-function nfTotals(){if(!$("nfItems"))return;let sum=0,valid=true;for(const tr of $("nfItems").querySelectorAll("tr")){const a=nfNum(tr.querySelector('[data-nf-key="quantidade"]').value),b=nfNum(tr.querySelector('[data-nf-key="preco"]').value),n=Math.round(a*b*100);tr.querySelector("output").textContent=Number.isFinite(n)?money(n/100):"—";if(!Number.isFinite(n))valid=false;else sum+=n;}const f=$("nfManual");const extras=["frete","seguro","outras","desconto"].map(k=>nfNum(f.elements[k].value||"0"));$("nfSubtotal").value=valid?money(sum/100):"—";$("nfTotal").value=valid&&extras.every(Number.isFinite)?money((sum+Math.round((extras[0]+extras[1]+extras[2]-extras[3])*100))/100):"—";}
+const nfNum=(s,precision=4)=>new RegExp("^\\d{1,9}(?:[.,]\\d{1,"+precision+"})?$").test(String(s??"").trim())?Number(String(s).replace(",",".")):NaN;
+function nfTotals(){if(!$("nfItems"))return;let sum=0,valid=true;for(const tr of $("nfItems").querySelectorAll("tr")){const a=nfNum(tr.querySelector('[data-nf-key="quantidade"]').value),b=nfNum(tr.querySelector('[data-nf-key="preco"]').value,10),n=Math.round(a*b*100);tr.querySelector("output").textContent=Number.isFinite(n)?money(n/100):"—";if(!Number.isFinite(n))valid=false;else sum+=n;}const f=$("nfManual");const extras=["frete","seguro","outras","desconto"].map(k=>nfNum(f.elements[k].value||"0"));$("nfSubtotal").value=valid?money(sum/100):"—";$("nfTotal").value=valid&&extras.every(Number.isFinite)?money((sum+Math.round((extras[0]+extras[1]+extras[2]-extras[3])*100))/100):"—";}
 let nfLookups={clients:[],products:[]};
 let nfSearchTimer,nfSearchSeq=0,nfBrowseSeq=0,nfCatalogPage=1,nfCatalogRows=[],nfCatalogForm=null,nfSuggestForm=null,nfSuggestIndex=-1;
 const catalogPath=(term,page=1,size=25)=>"/fiscal/central/catalogo-produtos?busca="+encodeURIComponent(term)+"&pagina="+page+"&limite="+size;
 function nfHideSuggestions(){clearTimeout(nfSearchTimer);nfSearchSeq++;const box=$("nfProducts"),input=$("nfProductQuery");if(box){box.hidden=true;box.replaceChildren();}if(input){input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");}nfSuggestIndex=-1;}
 function nfBalance(p){return (p.depositos||[]).map(x=>(x.deposito||"Depósito")+": "+(x.saldo===""?"não informado":x.saldo)).join(" · ")||"Sem saldo vinculado";}
-function nfPrice(p){return p.preco===""||p.preco==null?"Não informado":Number.isFinite(nfNum(p.preco))?money(nfNum(p.preco)):String(p.preco);}
+function nfPrice(p){return p.preco===""||p.preco==null?"Não informado":Number.isFinite(nfNum(p.preco,10))?money(nfNum(p.preco,10)):String(p.preco);}
 function nfSelectProduct(p,form){
  if(!p||form!==$("nfManual")||!$("dialog").open)return;
  nfAddItem({descricao:p.nome||"",codigo:p.codigo||"",unidade:p.unidade||"",quantidade:"1",preco:p.preco??"",ncm:p.ncm||"",cest:p.cest||"",origem:p.origem||""});
@@ -292,7 +320,7 @@ function childNode(node,key){return Array.from(node?.children||[]).find(x=>x.loc
 function invoiceData(doc){
  const inf=doc.getElementsByTagNameNS("http://www.portalfiscal.inf.br/nfe","infNFe")[0];if(!inf)throw Error("Este XML não é uma NF-e modelo 55.");
  const ide=childNode(inf,"ide"),dest=childNode(inf,"dest"),addr=childNode(dest,"enderDest"),emit=childNode(inf,"emit"),total=childNode(childNode(inf,"total"),"ICMSTot");
- const d={natureza:nodeValue(ide,"natOp"),cliente:nodeValue(dest,"xNome"),documento:nodeValue(dest,"CNPJ")||nodeValue(dest,"CPF"),pessoa:nodeValue(dest,"CNPJ")?"Jurídica":"Física",ie:nodeValue(dest,"IE"),cep:nodeValue(addr,"CEP"),uf:nodeValue(addr,"UF"),municipio:nodeValue(addr,"xMun"),bairro:nodeValue(addr,"xBairro"),endereco:nodeValue(addr,"xLgr"),numeroEndereco:nodeValue(addr,"nro"),complemento:nodeValue(addr,"xCpl"),fone:nodeValue(addr,"fone"),email:nodeValue(dest,"email"),crt:({"1":"1 - Simples Nacional","2":"2 - Excesso de sublimite","3":"3 - Regime normal","4":"4 - MEI"})[nodeValue(emit,"CRT")]||"",presenca:nodeValue(ide,"indPres"),consumidorFinal:nodeValue(ide,"indFinal")==="1"?"Sim":"Não",frete:nodeValue(total,"vFrete"),seguro:nodeValue(total,"vSeg"),desconto:nodeValue(total,"vDesc"),outras:nodeValue(total,"vOutro"),itens:Array.from(inf.children).filter(x=>x.localName==="det").map(x=>{const p=childNode(x,"prod");return ["cProd","xProd","uCom","qCom","vUnCom","NCM","CFOP"].map(k=>nodeValue(p,k)).join("; ");}).join("\n")};
+ const d={natureza:nodeValue(ide,"natOp"),cliente:nodeValue(dest,"xNome"),documento:nodeValue(dest,"CNPJ")||nodeValue(dest,"CPF"),pessoa:nodeValue(dest,"CNPJ")?"Jurídica":"Física",ie:nodeValue(dest,"IE"),cep:nodeValue(addr,"CEP"),uf:nodeValue(addr,"UF"),municipio:nodeValue(addr,"xMun"),bairro:nodeValue(addr,"xBairro"),endereco:nodeValue(addr,"xLgr"),numeroEndereco:nodeValue(addr,"nro"),complemento:nodeValue(addr,"xCpl"),fone:nodeValue(addr,"fone"),email:nodeValue(dest,"email"),crt:({"1":"1 - Simples Nacional","2":"2 - Excesso de sublimite","3":"3 - Regime normal","4":"4 - MEI"})[nodeValue(emit,"CRT")]||"",presenca:nodeValue(ide,"indPres"),consumidorFinal:nodeValue(ide,"indFinal")==="1"?"Sim":"Não",frete:nodeValue(total,"vFrete"),seguro:nodeValue(total,"vSeg"),desconto:nodeValue(total,"vDesc"),outras:nodeValue(total,"vOutro"),itens:JSON.stringify(Array.from(inf.children).filter(x=>x.localName==="det").map(x=>{const p=childNode(x,"prod");return Object.fromEntries(Object.entries({codigo:"cProd",descricao:"xProd",unidade:"uCom",quantidade:"qCom",preco:"vUnCom",ncm:"NCM",cfop:"CFOP",cest:"CEST"}).map(([k,v])=>[k,nodeValue(p,v)]));}))};
  return d;
 }
 async function cloneFiscal(row,type){
@@ -374,9 +402,14 @@ function multipart(form,extra={}){
  if(cert){fd.append("certificado",cert);if(!senha)throw Error("Informe a senha do A1.");fd.append("senha",senha);}
  for(const [k,v] of Object.entries(extra))if(v!=null&&v!=="")fd.append(k,v);return fd;
 }
+document.addEventListener("invalid",e=>{
+ const el=e.target,form=el.closest?.("#nfManual");if(!form||form.querySelector(":invalid")!==el)return;
+ const label=el.closest("label")?.querySelector("span")?.textContent?.replace(/\s*\*\s*$/,"").trim()||el.name||"campo obrigatório";
+ nfSaveStatus("Confira o campo "+label+": "+(el.validationMessage||"preenchimento obrigatório."));
+},true);
 document.addEventListener("submit",async e=>{
  const form=e.target.closest("[data-form]");if(!form)return;e.preventDefault();if(form.dataset.busy)return;form.dataset.busy="1";
- const buttons=[...form.querySelectorAll("button")];buttons.forEach(b=>b.disabled=true);$("error").textContent="";
+ const manualForm=form.id==="nfManual";const buttons=[...new Set([...form.querySelectorAll("button"),...(manualForm?document.querySelectorAll('[form="nfManual"], [data-nf-cancel]'):[])])];const disabledBefore=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);$("error").textContent="";if(manualForm)nfSaveStatus("Salvando pré-cadastro…","saving");
  const fd=new FormData(form),v=Object.fromEntries(fd),type=form.dataset.form;
  try{
   if(type==="fiscalMail"){
@@ -402,10 +435,10 @@ document.addEventListener("submit",async e=>{
    modal("Conciliação da OS",'<p>'+esc(result.estado||"Concluída")+'</p>');await refresh();
   }else if(type==="manual"){
  const {tipo,ambiente,...dados}=v,id=form.dataset.id?Number(form.dataset.id):null;
- const items=nfItems();if(items.some(x=>!x.descricao||!Number.isFinite(nfNum(x.quantidade))||nfNum(x.quantidade)<=0||!Number.isFinite(nfNum(x.preco))))throw Error("Confira descrição, quantidade e preço de cada item.");
- const legacy=$("nfLegacyText")?.value||"";if(legacy&&items.length)throw Error("Transcreva os itens anteriores para a tabela e limpe o texto anterior antes de salvar.");
+ const items=nfItems();const invalidItem=items.findIndex(x=>!x.descricao||!Number.isFinite(nfNum(x.quantidade))||nfNum(x.quantidade)<=0||!Number.isFinite(nfNum(x.preco,10)));if(invalidItem>=0)throw Error("Item "+(invalidItem+1)+": confira descrição, quantidade positiva e preço.");
+ const legacy=$("nfLegacyText")?.value.trim()||"";if(legacy&&items.length)throw Error("Ainda há itens anteriores em texto. Na seção Itens da nota fiscal, transcreva-os e limpe o texto ou confirme “Usar somente os itens da tabela”.");
  dados.itens=items.length?JSON.stringify(items):legacy;
- const pay=[...$("nfPayments").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-pay]")].map(x=>[x.dataset.nfPay,x.value])));const legacyPay=$("nfLegacyPayText")?.value||"";if(pay.length&&legacyPay)throw Error("Transcreva as parcelas anteriores e limpe o texto anterior.");dados.parcelas=pay.length?JSON.stringify(pay):legacyPay;
+ const pay=[...$("nfPayments").querySelectorAll("tr")].map(tr=>Object.fromEntries([...tr.querySelectorAll("[data-nf-pay]")].map(x=>[x.dataset.nfPay,x.value])));const legacyPay=$("nfLegacyPayText")?.value.trim()||"";if(pay.length&&legacyPay)throw Error("Ainda há parcelas anteriores em texto. Na seção Pagamento, transcreva-as ou confirme “Usar somente as parcelas da tabela”.");dados.parcelas=pay.length?JSON.stringify(pay):legacyPay;
  for(const [key,box] of [["tributosInformados","nfTaxes"],["retencoesInformadas","nfRetentions"]])dados[key]=JSON.stringify(Object.fromEntries([...$(box).querySelectorAll("[data-nf-tax]")].map(x=>[x.dataset.nfTax,x.value])));
  const reservarNumero=ambiente==="producao"&&tipo!=="Serviço"&&tipo!=="Entrada"&&dados.tipoSaida!=="DANFE";if(reservarNumero&&!dados.itens)throw Error("Adicione ao menos um item antes de reservar uma NF-e.");if(reservarNumero&&!dados.numero)throw Error("Numeração oficial indisponível. Atualize a central e reabra o formulário.");
  const result=await api("/fiscal/central/preparacoes",{tipo,ambiente,dados,id,versao:id?Number(form.dataset.version):null,reservarNumero,chave:form.dataset.key||(form.dataset.key=crypto.randomUUID())});$("dialog").close();env=ambiente;await refresh();$("notice").textContent=result.numero?"Pré-cadastro nº "+String(result.numero).padStart(6,"0")+" salvo e reservado. Vincule o XML fiscal para transmitir.":"Pré-cadastro salvo.";const saved=rows().find(x=>x.id==="pre:"+result.id);if(saved?.raw?.reservado){selected.clear();selected.add(saved.id);render();}
@@ -447,7 +480,7 @@ document.addEventListener("submit",async e=>{
    const r=await api(amb==="producao"?"/fiscal/producao/operar/"+op:"/fiscal/testar/autorizar",multipart(form,amb==="producao"?{chave:x.key,hash:x.raw.hash}:{rascunho:String(x.raw.id)}));const p=document.createElement("p");p.textContent=x.numero+": "+(r.codigo||"")+" "+(r.mensagem||"")+" "+(r.protocolo||"");out.append(p);if(amb==="producao"){try{const d=await reconcile(x,"conciliar");if(d)p.textContent+=" · OS: "+d.estado;}catch(err){p.textContent+=" · Conciliação pendente: "+err.message;}}if(op==="autorizar"&&!r.protocolo){const msg=document.createElement("p");msg.textContent="Envio interrompido. Consulte a situação antes de repetir.";out.append(msg);break;}}catch(err){const p=document.createElement("p");p.textContent=x.numero+": "+err.message+" · Lote interrompido.";out.append(p);break;}}
    await refresh();
   }
- }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";delete form.dataset.busy;buttons.forEach(b=>b.disabled=false);}
+ }catch(err){error(err);}finally{if(form.elements.senha)form.elements.senha.value="";delete form.dataset.busy;buttons.forEach((b,i)=>b.disabled=disabledBefore[i]);if(manualForm&&$("nfSaveStatus")?.classList.contains("saving"))nfSaveStatus();}
 });
 document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;
@@ -456,6 +489,15 @@ document.addEventListener("click",async e=>{
  if(Object.hasOwn(b.dataset,"kind")){kind=b.dataset.kind;pg=1;selected.clear();render();return;}
  if(b.dataset.page){pg=Number(b.dataset.page);render();return;}
  if(b.hasAttribute("data-nf-cancel")){if(!$("nfManual")?.dataset.busy)$("dialog").close();return;}
+ if(b.dataset.nfReplaceLegacy){
+  const form=$("nfManual");if(!form||form.dataset.busy)return;
+  const isItems=b.dataset.nfReplaceLegacy==="items",isPayments=b.dataset.nfReplaceLegacy==="payments";
+  if(!isItems&&!isPayments)return;
+  const field=$(isItems?"nfLegacyText":"nfLegacyPayText"),table=$(isItems?"nfItems":"nfPayments");
+  if(!field||!table?.querySelector("tr")){nfSaveStatus(isItems?"Adicione os itens corretos na tabela antes de substituir o texto anterior.":"Adicione as parcelas corretas na tabela antes de substituir o texto anterior.");return;}
+  if(!confirm(isItems?"Confirma que somente os itens da tabela devem constar neste pré-cadastro? Os itens anteriores em texto não serão incluídos.":"Confirma que somente as parcelas da tabela devem constar neste pré-cadastro? As parcelas anteriores em texto não serão incluídas."))return;
+  field.value="";b.closest(".nf-legacy-review").hidden=true;nfSaveStatus();return;
+ }
  if(b.hasAttribute("data-nf-addpay")){nfAddPayment();return;}
  if(b.hasAttribute("data-nf-remove-pay")){b.closest("tr").remove();return;}
  if(b.hasAttribute("data-nf-add")){nfAddItem();return;}
