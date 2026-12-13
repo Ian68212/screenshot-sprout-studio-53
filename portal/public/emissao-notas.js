@@ -57,7 +57,7 @@ function render(){
  $("sales").hidden=tab!=="nfe";$("avulsa").hidden=tab!=="nfse";$("print").disabled=!s.length;$("export").disabled=!s.some(x=>x.xml);
  $("series").textContent=env==="homologacao"?"Série de teste separada da produção.":data.series.map(x=>"Série "+x.serie+": histórico "+x.historico+", portal "+x.local+(x.proximo?" · última externa informada "+x.ultimoExterno+" · próximo número na base "+x.proximo:"")).join(" · ")||"Numeração ainda não consultada.";
 }
-function modal(title,body){fiscalViewVersion++;$("dialog").classList.remove("fiscal-view");$("fvHeaderActions").replaceChildren();closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
+function modal(title,body){fiscalViewVersion++;$("close").textContent="×";$("dialog").classList.remove("fiscal-view");$("fvHeaderActions").replaceChildren();closeRowMenu();$("dialogTitle").textContent=title;$("dialogBody").innerHTML=body;$("error").textContent="";if(!$("dialog").open)$("dialog").showModal();}
 function error(e){$("error").textContent=e.message||String(e);$("notice").textContent=e.message||String(e);}
 function reset(){pg=1;selected.clear();kind="";render();}
 function clearFilters(){["search","status","from","to"].forEach(id=>$(id).value="");reset();}
@@ -269,7 +269,7 @@ let fiscalViewVersion=0;
 async function info(row){
  if(!row)return;
  modal("Nota fiscal",'<p class="fv-notice">Consultando informações do documento…</p>');
- const token=fiscalViewVersion,dialog=$("dialog");dialog.classList.add("fiscal-view");
+ const token=fiscalViewVersion,dialog=$("dialog");dialog.classList.add("fiscal-view");$("close").textContent="Fechar";
  let doc=null,warning="";
  if(row.xml){try{doc=(await fiscalXml(row)).doc;}catch(e){warning=e.message||"XML indisponível.";}}
  if(token!==fiscalViewVersion||!dialog.open)return;
