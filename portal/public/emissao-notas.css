@@ -216,3 +216,19 @@ body>.head .fiscal-config-menu button:hover,body>.head .fiscal-config-menu butto
 .config-cce-table td:nth-child(7){white-space:nowrap;text-align:left}
 #configCceMore{margin:10px 0}
 @media screen and (max-width:600px){.fiscal-config-wrap{flex:1 1 auto}.fiscal-config-wrap>#fiscalConfigToggle{width:100%}.fiscal-config-menu{left:0;right:auto;max-width:calc(100vw - 24px)}}
+
+
+/* Downloads fiscais: botões de documento no padrão Rodrinox Pro. */
+.nf-document-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px;margin:16px 0 4px;max-width:760px}
+.nf-document-download{display:flex;align-items:center;gap:13px;min-width:0;min-height:76px;padding:14px 16px;border:1px solid #c9d9e7;border-radius:11px;text-decoration:none;color:#13496d;background:linear-gradient(145deg,#fff,#f0f7fc);box-shadow:0 2px 7px #123d6012;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s}
+.nf-document-download:hover{transform:translateY(-2px);border-color:#73a8ce;box-shadow:0 7px 16px #13395720;background:#eaf5fc}
+.nf-document-download:focus-visible{outline:3px solid #338cc6;outline-offset:3px}
+.nf-document-download>svg:first-child{width:35px;height:35px;flex:none;padding:7px;color:#1476aa;background:#e0f1fa;border-radius:9px}
+.nf-document-pdf>svg:first-child{color:#bd483d;background:#fff0eb}
+.nf-document-copy{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.nf-document-copy strong{font-size:14px;line-height:1.25;font-weight:700;color:#173d58}
+.nf-document-copy small{font-size:11px;line-height:1.35;color:#607e94;font-weight:500}
+.nf-document-download .nf-download-arrow{width:17px;height:17px;flex:none;color:#387da9}
+.nf-document-pdf .nf-download-arrow{color:#bd6454}
+@media(max-width:600px){.nf-document-actions{grid-template-columns:1fr}.nf-document-download{min-height:70px;padding:12px 14px}}
+@media(prefers-reduced-motion:reduce){.nf-document-download{transition:none}.nf-document-download:hover{transform:none}}
