@@ -179,3 +179,12 @@
 .nf-legacy-review textarea{background:#fff!important;margin-bottom:8px}
 .nf-legacy-review button{font-size:12px;border-color:#c99b55;color:#6f471b;background:#fff}
 .nf-imported-note{margin:8px 0;color:#42637b;font-size:12px;line-height:1.45}
+
+/* Fluxo explícito de preparo e autorização real da NF-e. */
+body>main aside .actions .fiscal-send-hint{font-size:11px;line-height:1.45;color:#425f77;background:#eef5fa;border-radius:5px;padding:7px 8px;margin:3px 0 6px;overflow-wrap:anywhere}
+body>main aside #send:not(:disabled){color:#075b95;font-weight:700}
+body>main aside #prodStatus{color:#075b95;font-weight:650}
+.nf-production-steps{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;align-items:center;font-size:12px}
+.nf-production-steps>*{background:#edf4f8;border:1px solid #d6e3ec;border-radius:6px;padding:7px 9px;color:#49677c;font-weight:500}
+.nf-production-steps>b{background:#e6f4eb;color:#19653d;border-color:#c6e3d1}
+.nf-production-steps>strong{background:#e1eef9;color:#0b548b;border-color:#b8d6eb;font-weight:700}
