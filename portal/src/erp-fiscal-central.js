@@ -3,6 +3,7 @@ import { prepararOficina } from "./oficina/base.js";
 import { parseXml } from "./nfe-homologacao.js";
 import { emitenteProducao } from "./emitente-producao.js";
 import { randomUUID } from "node:crypto";
+import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
 import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-teste.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
@@ -102,6 +103,33 @@ export function mountFiscalCentral(router,wrap){
   }else return res.sendStatus(400);
   if(!xml)return res.status(404).json({erro:"XML autorizado não disponível. Nenhum DANFE foi criado."});
   try{const d=lerDanfe(xml,company),pdf=await danfeConferencia(xml,company,{cancelada});res.set("X-DANFE-Origem","modelo-conferencia");res.attachment("DANFE-conferencia-"+d.key+".pdf").type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
+ }));
+ async function filaReady(){await prepare();await ensurePedidosSchema();await prepararOficina();await q("CREATE TABLE IF NOT EXISTS rp_fiscal_pedido (pedido BIGINT UNSIGNED PRIMARY KEY, versao_pedido BIGINT UNSIGNED NOT NULL, preparacao BIGINT UNSIGNED NOT NULL UNIQUE, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");}
+ router.get(root+"/vendas",wrap(async(_req,res)=>{
+  await filaReady();
+  const rows=await q("SELECT p.id,p.numero,p.cnpj,p.versao_id,v.restaurante,DATE_FORMAT(v.emissao,'%Y-%m-%d') emissao,f.preparacao FROM cp_pedidos p JOIN cp_versoes v ON v.id=p.versao_id LEFT JOIN rp_fiscal_pedido f ON f.pedido=p.id WHERE p.status='concluido' AND p.tipo='fabricacao' AND p.arquivado=0 AND NOT EXISTS(SELECT 1 FROM of_os o WHERE o.pedido=p.id AND o.excluida_em IS NULL) AND NOT EXISTS(SELECT 1 FROM cp_ordens_servico os WHERE os.pedido_id=p.id) ORDER BY p.id DESC LIMIT 200");
+  res.json(rows);
+ }));
+ router.post(root+"/vendas/:id/preparar",wrap(async(req,res)=>{
+  if(!/^[1-9]\d{0,15}$/.test(req.params.id)||req.body?.confirmar!==true)return res.status(422).json({erro:"Confirme que verificou o faturamento anterior deste pedido."});
+  await filaReady();
+  const result=await transaction(async db=>{
+   const [p]=await db("SELECT p.id,p.numero,p.cnpj,p.versao_id,v.restaurante FROM cp_pedidos p JOIN cp_versoes v ON v.id=p.versao_id WHERE p.id=? AND p.status='concluido' AND p.tipo='fabricacao' AND p.arquivado=0 FOR UPDATE",[req.params.id]);
+   if(!p)return null;
+   const [of]=await db("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL",[p.id]);
+   const [os]=await db("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=?",[p.id]);if(of||os)return null;
+   const [old]=await db("SELECT preparacao,versao_pedido FROM rp_fiscal_pedido WHERE pedido=?",[p.id]);
+   if(old)return {id:old.preparacao,existente:true,versaoDivergente:String(old.versao_pedido)!==String(p.versao_id)};
+   const itens=await db("SELECT codigo,quantidade,descricao,reais FROM cp_itens WHERE versao_id=? ORDER BY ordem",[p.versao_id]);
+   if(!itens.length||itens.length>100)return null;
+   const lines=itens.map(i=>[i.codigo,i.descricao||"",i.quantidade??"",i.reais==null?"":"Valor informado no pedido: "+i.reais].join("; ")).join("\n");
+   if(lines.length>16000)return null;
+   const dados={natureza:"Venda de mercadoria",cliente:p.restaurante,documento:p.cnpj,itens:lines,os:"Pedido "+p.numero,observacoes:"Origem: pedido concluído #"+p.id+". Conferir faturamento anterior, preços unitários, endereço fiscal e tributação antes de emitir."};
+   const row=await db("INSERT INTO rp_fiscal_preparacao(chave,tipo,ambiente,dados,autor) VALUES(?,'Venda','producao',?,?)",[randomUUID(),JSON.stringify(dados),req.usuario.id]);
+   await db("INSERT INTO rp_fiscal_pedido(pedido,versao_pedido,preparacao) VALUES(?,?,?)",[p.id,p.versao_id,row.insertId]);
+   await auditar(req.usuario.id,"fiscal_pedido_preparado",String(p.id),req.ip,db);return {id:row.insertId};
+  });
+  if(!result)return res.status(409).json({erro:"Pedido não elegível para preparação de venda; confira a origem."});res.json(result);
  }));
  router.get(root+"/oficina",wrap(async(_req,res)=>{
   await prepararOficina();
