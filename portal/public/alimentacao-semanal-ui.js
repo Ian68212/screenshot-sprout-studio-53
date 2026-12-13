@@ -115,7 +115,7 @@ window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false,photoUrl=nu
   });
   const footer=el("div",null,"rp-week-mini-footer");
   const total=data.semana.length;
-  footer.append(el("span",total+" opção"+(total===1?"":"ões")+" programada"+(total===1?"":"s")+" na semana"));
+  footer.append(el("span",total+(total===1?" opção":" opções")+" programada"+(total===1?"":"s")+" na semana"));
   footer.append(el("small","Clique no título para editar"));
   host.append(grid,footer,status);
  }
