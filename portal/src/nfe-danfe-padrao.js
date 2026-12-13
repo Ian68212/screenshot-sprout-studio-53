@@ -1,4 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { lerDanfe, barcode128 } from "./nfe-danfe.js";
 
 const ns="http://www.portalfiscal.inf.br/nfe";
@@ -34,6 +36,16 @@ export async function danfePadrao(source,company,{informacoes={},primeira=0,dema
  if(informacoes?.logo?.base64){
   try{const image=Buffer.from(informacoes.logo.base64,"base64");logo=informacoes.logo.mime==="image/png"?await pdf.embedPng(image):await pdf.embedJpg(image);}
   catch{logo=null;}
+ }
+ if(!logo){
+  // Logotipo oficial já distribuído com o portal, usado enquanto o
+  // administrador não enviar a imagem de apresentação personalizada.
+  for(const candidate of [
+   path.resolve(process.cwd(),"portal/public/assets/rodrinox-logo-oficial.png"),
+   path.resolve(process.cwd(),"public/colaborador/assets/rodrinox-logo-oficial.png"),
+   path.resolve(process.cwd(),".output/public/colaborador/assets/rodrinox-logo-oficial.png"),
+   path.resolve(process.cwd(),"public/assets/rodrinox-logo-oficial.png")
+  ]){try{logo=await pdf.embedPng(await readFile(candidate));break;}catch{/* sem logo local; não inventar marca */}}
  }
  let page,y=13,printed=0,pageIndex=0;
  const txt=(s,x,t,size=7.3,font=regular)=>{const value=clean(s);if(value)page.drawText(value,{x,y:H-t-size,font,size,color:K});};
@@ -126,16 +138,16 @@ export async function danfePadrao(source,company,{informacoes={},primeira=0,dema
  y=grid(y,[["Nome",val(carrier,"xNome"),.30],["Frete por conta",val(tr,"modFrete"),.19],["Código ANTT",val(vehicle,"RNTC"),.13],["Placa do veículo",val(vehicle,"placa"),.13],["UF",val(vehicle,"UF"),.07],["CNPJ/CPF",fmtDoc(val(carrier,"CNPJ")||val(carrier,"CPF")),.18]],24);
  y=grid(y,[["Endereço",val(carrier,"xEnder"),.41],["Município",val(carrier,"xMun"),.29],["UF",val(carrier,"UF"),.08],["Inscrição Estadual",val(carrier,"IE"),.22]],21);
  y=grid(y,[["Quantidade",val(vol,"qVol")||"0",.17],["Espécie",val(vol,"esp"),.17],["Marca",val(vol,"marca"),.17],["Numeração",val(vol,"nVol"),.17],["Peso bruto",val(vol,"pesoB")||"0,000",.16],["Peso líquido",val(vol,"pesoL")||"0,000",.16]],23);
- const itemHeaders=[["Descrição do produto/serviço",.42],["CST/CFOP",.105],["Qtd/UN",.09],["Vlr unit",.085],["Vlr total",.085],["Bases de cálculo",.095],["Alíquotas",.075],["Valor dos tributos",.105]];
+ const itemHeaders=[["Descrição do produto/serviço",.42],["CST/CFOP",.10],["Qtd/UN",.085],["Vlr unit",.075],["Vlr total",.075],["Bases de cálculo",.09],["Alíquotas",.08],["Valor dos tributos",.075]];
  function itemTitle(){y+=3;title("Dados dos produtos / serviços");let x=M;for(const [t,n] of itemHeaders){const w=C*n;border(x,y,w,17);clipped(t,x,y+5,w,5.6,bold,1);x+=w;}y+=17;}
  itemTitle();
  const makeItem=(det)=>{
   const p=one(det,"prod"),ic=Array.from(one(one(det,"imposto"),"ICMS")?.childNodes||[]).find(n=>n.nodeType===1),im=one(det,"imposto"),r=one(im,"IBSCBS"),rg=one(r,"gIBSCBS"),uf=one(rg,"gIBSUF"),mun=one(rg,"gIBSMun"),cbs=one(rg,"gCBS");
   const name=val(p,"xProd")+"\n"+["[Cód "+val(p,"cProd")+"]","[NCM "+val(p,"NCM")+"]",val(r,"cClassTrib")&&"[cClassTrib "+val(r,"cClassTrib")+"]"].filter(Boolean).join(" ");
   return [
-   [name,.42],["CST "+(val(ic,"CST")||val(ic,"CSOSN"))+"\nCFOP "+val(p,"CFOP"),.105],
-   [val(p,"qCom")+"\n"+val(p,"uCom"),.09],
-   [money(val(p,"vUnCom")),.085],[money(val(p,"vProd")),.085],
+   [name,.42],["CST "+(val(ic,"CST")||val(ic,"CSOSN"))+"\nCFOP "+val(p,"CFOP"),.10],
+   [val(p,"qCom")+"\n"+val(p,"uCom"),.085],
+   [money(val(p,"vUnCom")),.075],[money(val(p,"vProd")),.075],
    ["ICMS "+money(val(ic,"vBC"))+"\nIBS/CBS "+money(val(rg,"vBC")),.095],
    ["ICMS "+val(ic,"pICMS")+"%\nCBS "+val(cbs,"pCBS")+"%\nIBS UF "+val(uf,"pIBSUF")+"%",.075],
    ["ICMS "+money(val(ic,"vICMS"))+"\nCBS "+money(val(cbs,"vCBS"))+"\nIBS UF "+money(val(uf,"vIBSUF")),.105]
