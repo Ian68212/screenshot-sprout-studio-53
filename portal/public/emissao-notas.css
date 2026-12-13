@@ -188,3 +188,31 @@ body>main aside #prodStatus{color:#075b95;font-weight:650}
 .nf-production-steps>*{background:#edf4f8;border:1px solid #d6e3ec;border-radius:6px;padding:7px 9px;color:#49677c;font-weight:500}
 .nf-production-steps>b{background:#e6f4eb;color:#19653d;border-color:#c6e3d1}
 .nf-production-steps>strong{background:#e1eef9;color:#0b548b;border-color:#b8d6eb;font-weight:700}
+
+/* Configurações fiscais: menu ancorado e agrupado no cabeçalho. */
+body>.head{position:relative;z-index:3;overflow:visible}
+.fiscal-config-wrap{position:relative;flex:0 0 auto}
+body>.head #fiscalConfigToggle{white-space:nowrap}
+#fiscalConfigToggle[aria-expanded=true]{background:#1b5178;border-color:#79b3d9}
+#fiscalConfigToggle .config-chevron{width:12px;height:12px}
+.fiscal-config-menu{position:absolute;z-index:120;top:calc(100% + 7px);right:0;width:min(308px,calc(100vw - 24px));background:#fff;border:1px solid #c9dce9;border-radius:8px;box-shadow:0 10px 28px #0b2a4833;color:#17354d;overflow:hidden;padding:5px 0;text-align:left}
+.fiscal-config-menu section+section{border-top:1px solid #dce7ef;margin-top:5px;padding-top:5px}
+.fiscal-config-menu h3{margin:0;padding:7px 12px;background:#f1f6fa;color:#4a6379;font-size:11px;line-height:1.4;letter-spacing:.15px;font-weight:650}
+body>.head .fiscal-config-menu button{display:flex;align-items:center;justify-content:flex-start;text-align:left;width:100%;min-height:34px;border:0;border-radius:0;background:#fff;color:#183a53;padding:8px 12px;font-size:12px;font-weight:500;white-space:normal;line-height:1.4}
+body>.head .fiscal-config-menu button:hover,body>.head .fiscal-config-menu button:focus-visible{background:#e8f2fa;color:#075e9c;outline:2px solid #93c3e2;outline-offset:-2px}
+.config-fiscal-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:0 0 14px}
+.config-fiscal-facts>div{display:grid;gap:4px;min-width:0;border:1px solid #d5e3ed;background:#f2f7fb;border-radius:7px;padding:10px}
+.config-fiscal-facts span{font-size:12px;color:#546e82}.config-fiscal-facts b{font-size:15px;color:#143b57;overflow-wrap:anywhere}
+.config-fiscal-footnote{font-size:12px;line-height:1.5;color:#536e82;margin:12px 0}
+.config-nature-table,.config-cce-table{max-width:100%;overflow:auto;border:1px solid #dce6ee;border-radius:6px;margin-top:10px}
+.config-nature-table table{min-width:360px;table-layout:fixed}
+.config-nature-table th:first-child{width:30%}
+.config-nature-table td{padding:6px 8px;white-space:normal;overflow-wrap:anywhere}
+.config-nature-table input{height:34px}
+.config-cce-table table{min-width:850px;font-size:11px}
+.config-cce-table td{padding:7px 8px;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.config-cce-table td:first-child{width:190px}
+.config-cce-table td small{display:block;font-size:10px;color:#526b80;overflow-wrap:anywhere}
+.config-cce-table td:nth-child(7){white-space:nowrap;text-align:left}
+#configCceMore{margin:10px 0}
+@media screen and (max-width:600px){.fiscal-config-wrap{flex:1 1 auto}.fiscal-config-wrap>#fiscalConfigToggle{width:100%}.fiscal-config-menu{left:0;right:auto;max-width:calc(100vw - 24px)}}

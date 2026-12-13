@@ -123,8 +123,74 @@ function nfSaveStatus(message="",type="error"){
  box.textContent=message;box.hidden=!message;box.classList.toggle("saving",type==="saving");
 }
 
+
+let fiscalSettings=null;
+const fiscalSettingsPath="/fiscal/central/configuracoes";
+const fiscalTypeDefault=t=>t==="Venda"?"Venda de Mercadoria":t;
+function natureDefault(t,settings){return settings?.naturezas?.[t]||fiscalTypeDefault(t)}
+function configClose(restore=false){
+ $("fiscalConfigMenu").hidden=true;$("fiscalConfigToggle").setAttribute("aria-expanded","false");
+ if(restore)$("fiscalConfigToggle").focus();
+}
+function configToggle(){
+ if(!$("fiscalConfigMenu").hidden){configClose(true);return;}
+ $("fiscalConfigMenu").hidden=false;$("fiscalConfigToggle").setAttribute("aria-expanded","true");
+ $("fiscalConfigMenu").querySelector("button")?.focus();
+}
+const configOptions={
+ frete:[["","Manter padrão atual"],["0","0 · Remetente (CIF)"],["1","1 · Destinatário (FOB)"],["2","2 · Terceiros"],["3","3 · Próprio remetente"],["4","4 · Próprio destinatário"],["9","9 · Sem transporte"]],
+ presenca:[["","Manter padrão atual"],["0","0 · Não se aplica"],["1","1 · Presencial"],["2","2 · Internet"],["3","3 · Teleatendimento"],["4","4 · Entrega a domicílio"],["5","5 · Presencial fora do estabelecimento"],["9","9 · Não presencial, outros"]]
+};
+async function configSettings(which){
+ modal(which==="nfe"?"Configurações de NF-e":"Naturezas de operação",'<p class="note" role="status">Consultando parâmetros da empresa…</p>');
+ const token=fiscalViewVersion;
+ try{
+  const saved=await api(fiscalSettingsPath);if(token!==fiscalViewVersion||!$("dialog").open)return;
+  fiscalSettings=saved;const v=saved.dados;
+  const series=data.series.find(x=>Number(x.serie)===1);
+  const field=(name,label,options,value)=>'<label>'+esc(label)+'<select name="'+name+'">'+options.map(([id,text])=>'<option value="'+esc(id)+'" '+(id===value?"selected":"")+'>'+esc(text)+'</option>').join("")+'</select></label>';
+  const summary='<div class="config-fiscal-facts"><div><span>Modelo</span><b>55 · NF-e</b></div><div><span>Produção</span><b>Série 1</b></div><div><span>Próximo número na base</span><b>'+esc(series?.proximo??"Não consultado")+'</b></div><div><span>Homologação</span><b>Série 888</b></div></div>';
+  const content=which==="nfe"?summary+'<h3 class="formsection">Padrões de preenchimento</h3><div class="formgrid">'+field("frete","Modalidade de frete",configOptions.frete,v.frete)+field("presenca","Indicador de presença",configOptions.presenca,v.presenca)+'</div><p class="config-fiscal-footnote">Certificado A1 e senha continuam sendo solicitados no fluxo de envio. O ambiente, a numeração e as validações fiscais não são alterados nesta tela.</p>':'<p class="note">Defina a descrição inicial para cada tipo de operação. Deixe em branco para manter a descrição atual. CFOP, tributos e enquadramentos continuam sujeitos à conferência na nota.</p><div class="config-nature-table"><table><thead><tr><th>Tipo de operação</th><th>Natureza padrão</th></tr></thead><tbody>'+types.map(t=>'<tr><td>'+esc(t)+'</td><td><input name="natureza-'+esc(t)+'" maxlength="60" value="'+esc(v.naturezas[t]||"")+'" placeholder="'+esc(fiscalTypeDefault(t))+'" aria-label="Natureza padrão de '+esc(t)+'"></td></tr>').join("")+'</tbody></table></div>';
+  $("dialogBody").innerHTML='<form data-form="fiscalConfigSave" data-section="'+esc(which)+'" data-version="'+esc(saved.versao)+'">'+content+'<p class="config-fiscal-footnote">Aplicado somente às novas fichas de NF-e. Não altera notas existentes nem gera, assina ou transmite XML.</p><div class="formactions"><button type="button" data-config-fiscal="'+(which==="nfe"?"naturezas":"nfe")+'">'+(which==="nfe"?"Naturezas de operação":"Configurações de NF-e")+'</button><button class="primary" type="submit">Salvar configurações</button></div></form>';
+ }catch(e){if(token===fiscalViewVersion&&$("dialog").open)error(e);}
+}
+function configCorrections(){
+ modal("Consulta de correção de NF-e",'<p class="note">Cartas de correção eletrônicas (CC-e) registradas neste portal. A consulta é à base local; não recupera eventos emitidos fora do sistema nem transmite eventos.</p><form id="configCceForm" data-form="fiscalCce"><div class="formgrid"><label>Ambiente<select name="ambiente"><option value="1" '+(env==="producao"?"selected":"")+'>Produção</option><option value="2" '+(env==="homologacao"?"selected":"")+'>Homologação</option></select></label><label class="wide">Chave de acesso (opcional)<input name="chave" inputmode="numeric" maxlength="44" pattern="[0-9]{44}" placeholder="44 dígitos"></label></div><div class="formactions"><button type="submit" class="primary">Consultar correções</button></div><div id="configCceResults" role="status">Selecione o ambiente e clique em Consultar correções.</div><button type="button" id="configCceMore" data-config-cce-more hidden>Carregar mais</button></form>');
+}
+async function queryCorrections(form,append=false){
+ const values=Object.fromEntries(new FormData(form));
+ const cursor=append?form.dataset.cursor:"";
+ const params=new URLSearchParams({ambiente:values.ambiente,chave:values.chave.trim()});
+ if(cursor)params.set("cursor",cursor);
+ const signature=params.get("ambiente")+"|"+params.get("chave");
+ if(append&&signature!==form.dataset.signature)throw Error("Os filtros mudaram. Clique em Consultar correções novamente.");
+ const token=fiscalViewVersion,out=$("configCceResults"),more=$("configCceMore");
+ more.hidden=true;
+ const result=await api("/fiscal/central/eventos/correcoes?"+params.toString());
+ if(token!==fiscalViewVersion||!form.isConnected||!$("dialog").open)return;
+ if(!Array.isArray(result.registros))throw Error("Resposta da consulta inválida.");
+ const records=result.registros;
+ const body=records.map(x=>'<tr><td><b>'+esc(x.chave.slice(25,34).replace(/^0+/,"")||"0")+'</b><small>'+esc(x.chave)+'</small></td><td>'+esc(x.sequencia)+'</td><td>'+esc(x.estado)+'</td><td>'+esc(x.codigo||"—")+'</td><td>'+esc(x.protocolo||"—")+'</td><td>'+esc(x.mensagem||"—")+'</td><td>'+br(x.criado_em)+'</td><td><a href="'+root+'/fiscal/central/eventos/'+encodeURIComponent(x.id)+'/xml">XML</a></td></tr>').join("");
+ if(!append)out.innerHTML=records.length?'<div class="config-cce-table"><table><thead><tr><th>Nota / chave</th><th>Seq.</th><th>Situação</th><th>Cód.</th><th>Protocolo</th><th>Retorno</th><th>Registro</th><th>Arquivo</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="note">Nenhuma carta de correção encontrada nesta consulta à base do portal.</p>';
+ else out.querySelector("tbody")?.insertAdjacentHTML("beforeend",body);
+ form.dataset.cursor=result.proximo||"";form.dataset.signature=signature;more.hidden=!result.proximo;
+}
+async function openFiscalConfig(which){
+ configClose();
+ if(which==="nfe"||which==="naturezas"){await configSettings(which);return;}
+ if(which==="correcoes"){configCorrections();return;}
+ if(which==="nfce"){
+  modal("Configurações de NFC-e",'<div class="config-fiscal-facts"><div><span>Modelo</span><b>65 · NFC-e</b></div><div><span>Integração</span><b>Não habilitada</b></div></div><p class="note warning">O emissor atual trabalha com NF-e modelo 55 e NFS-e. A integração da NFC-e ainda não existe. Nenhum parâmetro será gravado ou aplicado a uma emissão até a implementação do modelo 65.</p><p class="config-fiscal-footnote">Nesta seção serão tratados os parâmetros próprios da NFC-e, incluindo credenciamento, série e numeração, certificado e CSC. Os parâmetros da NF-e não são reutilizados automaticamente.</p>');
+  return;
+ }
+ if(which==="inutilizacao"){
+  modal("Consulta de inutilização de NF-e",'<p class="note warning">Consulta de inutilização ainda não integrada à base fiscal ou à SEFAZ. Não é possível confirmar por este portal se uma faixa de numeração foi inutilizada.</p><p>Esta consulta é diferente de cancelamento de uma NF-e autorizada. Nenhuma faixa de numeração será alterada nesta janela.</p><div class="config-fiscal-facts"><div><span>Controle da série 1</span><b>'+esc(proximaSerie1()||"Não consultado")+'</b></div></div><p class="config-fiscal-footnote">O número acima é a próxima numeração calculada pela base local, não um resultado de consulta de inutilização.</p>');
+ }
+}
+
 function manual(row){
  const raw=row?.raw,d=raw?.dados||{},tp=raw?.tipo||(tab==="nfse"?"Serviço":kind||"Venda"),amb=raw?.ambiente||env,isNew=!raw?.id,serviceNote=tp==="Serviço";
+ const defaultsForNew=!raw&&!serviceNote?fiscalSettings?.dados:null;
  const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date()),today=now.slice(0,10),clock=now.slice(11,19);
  const f=(name,label,span=3,def="",opts=null,type="text",required=false,readonly=false)=>{
  const value=d[name]??def;
@@ -135,8 +201,8 @@ function manual(row){
  const form='<form id="nfManual" data-form="manual" data-id="'+esc(raw?.id||"")+'" data-version="'+esc(raw?.versao||"")+'" data-reserved="'+esc(raw?.reservado||"")+'">'+
  '<p class="fv-notice nf-save-info">Salvar registra a ficha. NF-e de produção série 1 recebe número reservado na base oficial; a transmissão exige XML fiscal conferido e autorização da SEFAZ. DANFE é documento auxiliar, não uma modalidade de emissão.</p>'+
  grid(f("tipoSaida","Tipo de saída",3,"Emissão própria",["Emissão própria","NF-e","Exportação","DANFE"]),f("serie","Série",2,serviceNote?"":amb==="producao"?"1":"888",null,"text",!serviceNote,!!raw?.reservado),f("numero","Número",2,amb==="producao"&&!serviceNote?String(proximaSerie1()):"",null,"text",false,true),f("loja","Loja",3,"Todas as lojas"),f("unidadeNegocio","Unidade de negócio",2,"Nenhuma unidade"),
- f("natureza","Natureza de operação",4,tp==="Venda"?"Venda de Mercadoria":tp,null,"text",true),f("emissao","Data de emissão",2,today,null,"date",true),f("horaEmissao","Hora de emissão",2,"",null,"time"),f("saida","Data saída",2,today,null,"date"),f("horaSaida","Hora saída",2,clock,null,"time"),
- f("crt","Código do regime tributário",4,"3 - Regime normal",["","1 - Simples Nacional","2 - Excesso de sublimite","3 - Regime normal","4 - MEI"]),f("finalidade","Finalidade",4,"1", [["1","NF-e normal"],["2","NF-e complementar"],["3","NF-e de ajuste"],["4","Devolução"],["5","Nota de crédito"],["6","Nota de débito"]]),f("presenca","Indicador de presença",4,"9",[["0","0 - Não se aplica"],["1","1 - Presencial"],["2","2 - Internet"],["3","3 - Teleatendimento"],["4","4 - Entrega a domicílio"],["5","5 - Presencial fora do estabelecimento"],["9","9 - Operação não presencial, outros"]]),
+ f("natureza","Natureza de operação",4,natureDefault(tp,defaultsForNew),null,"text",true),f("emissao","Data de emissão",2,today,null,"date",true),f("horaEmissao","Hora de emissão",2,"",null,"time"),f("saida","Data saída",2,today,null,"date"),f("horaSaida","Hora saída",2,clock,null,"time"),
+ f("crt","Código do regime tributário",4,"3 - Regime normal",["","1 - Simples Nacional","2 - Excesso de sublimite","3 - Regime normal","4 - MEI"]),f("finalidade","Finalidade",4,"1", [["1","NF-e normal"],["2","NF-e complementar"],["3","NF-e de ajuste"],["4","Devolução"],["5","Nota de crédito"],["6","Nota de débito"]]),f("presenca","Indicador de presença",4,defaultsForNew?.presenca||"9",[["0","0 - Não se aplica"],["1","1 - Presencial"],["2","2 - Internet"],["3","3 - Teleatendimento"],["4","4 - Entrega a domicílio"],["5","5 - Presencial fora do estabelecimento"],["9","9 - Operação não presencial, outros"]]),
  f("tipo","Tipo de operação",6,tp,serviceNote?["Serviço"]:types),f("ambiente","Ambiente fiscal",6,amb,[["homologacao","Homologação — sem valor fiscal"],["producao","Produção — valor fiscal"]]))+
  sec("Documento referenciado",grid(f("tipoReferencia","Tipo",4,"Nenhum",["Nenhum","NF-e","Outro documento"]),f("referencia","Chave / referência",8)))+
  sec("Destinatário",grid(f("cliente","Nome do contato",4,"",null,"text",true),f("pessoa","Tipo da pessoa",2,"Jurídica",["Jurídica","Física","Estrangeira"]),f("documento","CNPJ / CPF",2),f("vendedor","Vendedor",4),f("consumidorFinal","Consumidor final",3,"Não",["Não","Sim"]),f("ie","Inscrição estadual",3),f("indicadorIE","Indicador IE",3,"",[["","Selecione"],["1","Contribuinte"],["2","Isento"],["9","Não contribuinte"]]),f("im","Inscrição municipal",3)), '<div class="nf-lookup"><button type="button" data-nf-client>Buscar contato cadastrado</button><span>Pesquise pelo nome ou CNPJ preenchido acima.</span><div id="nfClients"></div></div>',grid(f("cep","CEP",2),f("uf","UF",2,"",uf),f("municipio","Município",3),f("bairro","Bairro",5),f("endereco","Endereço",4),f("numeroEndereco","Número",2),f("complemento","Complemento",6),f("fone","Fone/FAX",3),f("email","E-mail",6,"",null,"email"),f("codigoMunicipio","Código IBGE",3)))+
@@ -144,7 +210,7 @@ function manual(row){
  sec("Itens da nota fiscal",'<div class="nf-lookup"><div class="nf-product-combo"><input id="nfProductQuery" placeholder="Digite o código ou nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="nfProducts" aria-expanded="false"><div id="nfProducts" role="listbox" hidden></div></div><button type="button" data-nf-product>⌕ Buscar produto</button></div><div class="fv-tablewrap nfi-table-wrap"><table class="fv-table nf-items"><thead><tr><th aria-label="Item"></th><th>Produto ou serviço</th><th>Código</th><th>UN</th><th>Qtde</th><th>Preço un.</th><th>Preço total</th><th>NCM</th><th>Ações do item</th><th aria-label="Remover"></th></tr></thead><tbody id="nfItems"></tbody></table></div><button type="button" data-nf-add>＋ Adicionar item</button><div id="nfLegacyItems"></div>')+
  sec("Cálculo de imposto",'<p class="fv-muted">Os totais comerciais incluem os ajustes de cada item. Frete, seguro, despesas e desconto abaixo são valores adicionais da nota. Tributos são preenchidos para conferência.</p><p id="nfItemAdjustments" role="status"></p>',grid(f("frete","Valor do frete (R$)",2,"0,00"),f("seguro","Valor do seguro (R$)",2,"0,00"),f("outras","Outras despesas (R$)",2,"0,00"),f("desconto","Desconto (R$)",2,"0,00"),'<label class="fv-field fv-span-2"><span>Total dos produtos</span><input id="nfSubtotal" readonly></label>','<label class="fv-field fv-span-2"><span>Total comercial</span><input id="nfTotal" readonly></label>'),'<div class="nf-tax-actions"><button type="button" data-nf-sumtax title="Atualiza os totais com os valores tributários preenchidos nos itens">Somar tributos informados nos itens</button><span id="nfTaxSumStatus" role="status"></span></div><div class="fv-grid" id="nfTaxes"></div>')+
  det("Retenções",'<div class="fv-grid" id="nfRetentions"></div>')+
- sec("Transportador/Volumes",grid(f("transportador","Transporte",4),f("modalidadeFrete","Frete por conta",8,"9",[["0","0 - Remetente (CIF)"],["1","1 - Destinatário (FOB)"],["2","2 - Terceiros"],["3","3 - Próprio remetente"],["4","4 - Próprio destinatário"],["9","9 - Sem transporte"]])), '<h4>Dados da transportadora</h4>',grid(f("nomeTransportadora","Nome",4),f("placa","Placa veículo",2),f("ufVeiculo","UF veículo",2,"",uf),f("rntc","RNTC",4),f("documentoTransportadora","CNPJ/CPF",4),f("ieTransportadora","Inscrição estadual",2),f("ufTransportadora","UF",2,"",uf),f("municipioTransportadora","Município",4),f("enderecoTransportadora","Endereço da transportadora",12)), '<h4>Dados do volume</h4>',grid(f("volumeQuantidade","Quantidade",2),f("pesoBruto","Peso bruto",2),f("pesoLiquido","Peso líquido",2),f("volumeNumero","Numeração do volume",4),f("especie","Espécie",2),f("marcaVolume","Marca",3)))+
+ sec("Transportador/Volumes",grid(f("transportador","Transporte",4),f("modalidadeFrete","Frete por conta",8,defaultsForNew?.frete||"9",[["0","0 - Remetente (CIF)"],["1","1 - Destinatário (FOB)"],["2","2 - Terceiros"],["3","3 - Próprio remetente"],["4","4 - Próprio destinatário"],["9","9 - Sem transporte"]])), '<h4>Dados da transportadora</h4>',grid(f("nomeTransportadora","Nome",4),f("placa","Placa veículo",2),f("ufVeiculo","UF veículo",2,"",uf),f("rntc","RNTC",4),f("documentoTransportadora","CNPJ/CPF",4),f("ieTransportadora","Inscrição estadual",2),f("ufTransportadora","UF",2,"",uf),f("municipioTransportadora","Município",4),f("enderecoTransportadora","Endereço da transportadora",12)), '<h4>Dados do volume</h4>',grid(f("volumeQuantidade","Quantidade",2),f("pesoBruto","Peso bruto",2),f("pesoLiquido","Peso líquido",2),f("volumeNumero","Numeração do volume",4),f("especie","Espécie",2),f("marcaVolume","Marca",3)))+
  sec("Pagamento",grid(f("condicaoPagamento","Condição de pagamento",6),f("categoriaFinanceira","Categoria",6),f("pagamento","Forma de pagamento",6),f("vencimento","Vencimento",6,"",null,"date")),'<div class="fv-tablewrap"><table class="fv-table"><thead><tr><th>Dias</th><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th></th></tr></thead><tbody id="nfPayments"></tbody></table></div><button type="button" data-nf-addpay>＋ Adicionar parcela</button><div id="nfLegacyPayments"></div>')+
  det("Pessoas autorizadas a acessar o XML da nota",grid(f("autorizadosXml","CPF/CNPJ (um por linha)",12,"",null,"area")))+
  sec("Intermediador",grid(f("intermediador","Intermediador",4,"Não",["Não","Sim"]),f("cnpjIntermediador","CNPJ",4),f("idIntermediador","Identificador",4)))+
@@ -161,6 +227,7 @@ function manual(row){
  for(const [id,names,stored] of [["nfTaxes",taxes,d.tributosInformados],["nfRetentions",ret,d.retencoesInformadas]]){let old={};try{old=JSON.parse(stored||"{}");}catch{}$(id).innerHTML=names.map(name=>'<label class="fv-field"><span>'+esc(name)+' (R$)</span><input data-nf-tax="'+esc(name)+'" value="'+esc(old?.[name]??"")+'"></label>').join("");}
  const sync=()=>{const production=el.elements.ambiente.value==="producao"&&el.elements.tipo.value!=="Serviço"&&el.elements.tipo.value!=="Entrada"&&el.elements.tipoSaida.value!=="DANFE";if(!raw?.reservado){el.elements.serie.value=production?"1":el.elements.ambiente.value==="homologacao"&&el.elements.tipo.value!=="Serviço"?"888":"";el.elements.numero.value=production&&proximaSerie1()?String(proximaSerie1()).padStart(6,"0"):"";}};
  for(const k of ["ambiente","tipoSaida","tipo"])el.elements[k].addEventListener("change",sync);
+ if(!raw&&!serviceNote){let previous=tp;el.elements.tipo.addEventListener("change",()=>{const nature=el.elements.natureza,current=el.elements.tipo.value;if(!nature.value.trim()||nature.value===natureDefault(previous,defaultsForNew))nature.value=natureDefault(current,defaultsForNew);previous=current;});}
  if(isNew)sync();else if(raw?.reservado)el.elements.numero.value=String(raw.reservado).padStart(6,"0");nfTotals();$("dialog").scrollTop=0;
 }
 function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
@@ -220,7 +287,7 @@ function nfOpenCatalog(){
 async function nfLookup(type){const form=$("nfManual");if(!form)return;const term=type==="clients"?(form.elements.cliente.value||form.elements.documento.value).trim():$("nfProductQuery").value.trim();if(!term)throw Error("Informe um termo de pesquisa.");const path=type==="clients"?"/clientes?busca=":"/equipamentos/produtos?busca=";const res=await fetch("/colaborador/api/oficina"+path+encodeURIComponent(term),{credentials:"same-origin",cache:"no-store"});const x=await res.json();if(!res.ok)throw Error(x.erro||"Consulta indisponível.");if(form!==$("nfManual"))return;const list=Array.isArray(x)?x:x.registros||[];nfLookups[type]=list;$(type==="clients"?"nfClients":"nfProducts").innerHTML=list.map((p,i)=>'<button type="button" data-nf-pick="'+type+'" data-index="'+i+'">'+esc([p.codigo,p.nome||p.razaoSocial,p.documento||p.cnpj].filter(Boolean).join(" · "))+'</button>').join("")||'<p>Nenhum registro encontrado.</p>';}
 async function nfPick(type,i){const p=nfLookups[type]?.[i],form=$("nfManual");if(!p||!form)return;if(type==="products"){if(nfSuggestForm===form)nfSelectProduct(p,form);return;}
  const res=await fetch("/colaborador/api/oficina/clientes/"+encodeURIComponent(p.id),{credentials:"same-origin",cache:"no-store"}),d=await res.json();if(!res.ok)throw Error(d.erro||"Cliente indisponível.");if(form!==$("nfManual"))return;const map={cliente:d.nome,documento:d.documento||d.cnpj||d.cpf,ie:d.ie,cep:d.cep,uf:d.uf,municipio:d.cidade,bairro:d.bairro,endereco:d.endereco,numeroEndereco:d.numero,complemento:d.complemento,fone:d.telefone||d.celular,email:d.email};for(const [k,v] of Object.entries(map))if(v!=null)form.elements[k].value=String(v);$("nfClients").replaceChildren();}
-async function include(){if(env==="producao"&&tab==="nfe"&&!proximaSerie1()){await refresh();}manual();}
+async function include(){if(tab==="nfe"){fiscalSettings=await api(fiscalSettingsPath);if(env==="producao"&&!proximaSerie1())await refresh();}manual();}
 function fiscalAlternatives(){
  modal("Outras formas de inclusão",'<div class="actions">'+(tab==="nfe"?(env==="homologacao"?'<button data-do="vendaModelo">Gerar NF-e de teste pelo produto cadastrado</button><button data-do="testform">Importar XML de homologação</button>':'<button data-do="xmlprod">Importar XML de produção para revisão</button><button data-do="model">Preparar venda a partir de nota anterior</button>'):'<button data-do="service">NFS-e · fluxo municipal</button><button data-do="avulsa">RPS avulso</button>')+'</div>');
 }
@@ -452,7 +519,18 @@ document.addEventListener("submit",async e=>{
  const manualForm=form.id==="nfManual";const buttons=[...new Set([...form.querySelectorAll("button"),...(manualForm?document.querySelectorAll('[form="nfManual"], [data-nf-cancel]'):[])])];const disabledBefore=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);$("error").textContent="";if(manualForm)nfSaveStatus("Salvando pré-cadastro…","saving");
  const fd=new FormData(form),v=Object.fromEntries(fd),type=form.dataset.form;
  try{
-  if(type==="fiscalMail"){
+  if(type==="fiscalConfigSave"){
+   const version=Number(form.dataset.version);
+   if(!fiscalSettings||version!==fiscalSettings.versao)throw Error("Reabra as configurações para atualizar a versão.");
+   const next=structuredClone(fiscalSettings.dados);
+   if(form.dataset.section==="nfe"){next.frete=v.frete;next.presenca=v.presenca;}
+   else if(form.dataset.section==="naturezas"){for(const t of types)next.naturezas[t]=String(v["natureza-"+t]||"").trim();}
+   else throw Error("Seção de configuração inválida.");
+   fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
+   modal("Configurações salvas",'<p class="note">Padrões de preenchimento gravados na base da empresa. Serão utilizados nas novas fichas de NF-e.</p><div class="formactions"><button type="button" data-config-fiscal="'+esc(form.dataset.section)+'">Voltar às configurações</button></div>');
+  }
+  else if(type==="fiscalCce"){await queryCorrections(form);}
+  else if(type==="fiscalMail"){
    const row=rows().find(x=>x.id===form.dataset.row),mirror=form.dataset.mirror==="1";
    if(!row||v.confirmar!=="on"||!/^\d+$/.test(v.caixa))throw Error("Confira a nota, a caixa e o destinatário.");
    if(!rowActions(row).some(x=>x[0]===(mirror?"mirror":"email")&&x[3]))throw Error("Envio indisponível para este documento.");
@@ -550,6 +628,12 @@ document.addEventListener("submit",async e=>{
 });
 document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;
+ if(b.id==="fiscalConfigToggle"){configToggle();return;}
+ if(b.dataset.configFiscal){if($("dialogBody").querySelector('[data-busy="1"]'))return;try{await openFiscalConfig(b.dataset.configFiscal);}catch(err){error(err);}return;}
+ if(b.hasAttribute("data-config-cce-more")){
+  const f=$("configCceForm");if(!f||f.dataset.busy)return;f.dataset.busy="1";b.disabled=true;$("error").textContent="";
+  try{await queryCorrections(f,true);}catch(err){error(err);b.hidden=false;}finally{delete f.dataset.busy;b.disabled=false;}return;
+ }
  if(b.dataset.tab){tab=b.dataset.tab;clearFilters();return;}
  if(b.dataset.env){env=b.dataset.env;clearFilters();return;}
  if(Object.hasOwn(b.dataset,"kind")){kind=b.dataset.kind;pg=1;selected.clear();render();return;}
@@ -612,4 +696,7 @@ $("nfCatalogNext").onclick=()=>nfBrowse(nfCatalogPage+1);
 $("nfCatalogQuery").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(nfSearchTimer);nfBrowse(1);}});
 $("nfCatalog").addEventListener("close",()=>{nfBrowseSeq++;clearTimeout(nfSearchTimer);nfCatalogForm=null;if($("dialog").open)$("nfProductQuery")?.focus({preventScroll:true});});
 $("dialog").addEventListener("close",()=>{nfHideSuggestions();if($("nfCatalog").open)$("nfCatalog").close();});
+document.addEventListener("pointerdown",e=>{if(!e.target.closest(".fiscal-config-wrap")&&!$("fiscalConfigMenu").hidden)configClose();});
+document.addEventListener("keydown",e=>{if($("fiscalConfigMenu").hidden)return;if(e.key==="Escape"){e.preventDefault();configClose(true);return;}if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)&&e.target.closest(".fiscal-config-wrap")){e.preventDefault();const items=[...$("fiscalConfigMenu").querySelectorAll("button")],i=items.indexOf(document.activeElement);items[e.key==="Home"?0:e.key==="End"?items.length-1:e.key==="ArrowDown"?(i+1)%items.length:(i<=0?items.length-1:i-1)].focus();}});
+document.addEventListener("focusin",e=>{if(!$("fiscalConfigMenu").hidden&&!e.target.closest(".fiscal-config-wrap"))configClose();});
 render();refresh();

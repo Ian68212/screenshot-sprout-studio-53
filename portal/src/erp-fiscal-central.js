@@ -10,6 +10,7 @@ import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-te
 import { catalogoFiscal } from "./fiscal-catalogo.js";
 import { validarItensPreparacao } from "./fiscal-itens-validacao.js";
 import { mountFiscalItemProdutos } from "./fiscal-item-produto.js";
+import { mountConfiguracoesFiscais } from "./fiscal-configuracoes.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -40,6 +41,7 @@ function archiveSummary(raw,company){
 export function mountFiscalCentral(router,wrap){
  const root="/fiscal/central";
  mountFiscalItemProdutos(router,wrap);
+ mountConfiguracoesFiscais(router,wrap);
  router.get(root+"/preparacoes",wrap(async(_req,res)=>{
   await prepare();await prepararReservaManual();const rows=await q("SELECT p.id,p.tipo,p.ambiente,p.dados,p.versao,p.criado_em,r.numero reservado FROM rp_fiscal_preparacao p LEFT JOIN rp_nfe_reserva_manual r ON r.preparacao=p.id WHERE r.chave_fiscal IS NULL ORDER BY p.id DESC LIMIT 200");
   res.json(rows.map(r=>({...r,dados:JSON.parse(r.dados)})));

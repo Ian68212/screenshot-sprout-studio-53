@@ -55,6 +55,17 @@ async function nota(chave,ambiente,company){
 }
 export function mountEventosNfe(router,wrap){
  const root="/fiscal/central/eventos";
+ // Consulta exclusiva dos registros locais de CC-e; não solicita novo evento à SEFAZ.
+ router.get(root+"/correcoes",wrap(async(req,res)=>{
+  if(!req.usuario?.ativo||req.usuario.perfil!=="admin"||req.usuario.senha_provisoria)return res.sendStatus(403);
+  const amb=String(req.query.ambiente||"1"),key=String(req.query.chave||"").trim(),cursor=String(req.query.cursor||"");
+  if(!["1","2"].includes(amb)||key&&!/^\d{44}$/.test(key)||cursor&&!/^[1-9]\d{0,15}$/.test(cursor))return res.status(422).json({erro:"Confira ambiente, chave de acesso e paginação."});
+  const company=await emitenteProducao();if(key&&key.slice(6,20)!==company)return res.status(422).json({erro:"A chave não pertence ao emitente configurado."});
+  await prepare();res.set("Cache-Control","private, no-store");
+  const args=[company,amb,...(key?[key]:[]),...(cursor?[cursor]:[])];
+  const rows=await q("SELECT id,chave,ambiente,sequencia,estado,codigo,protocolo,mensagem,criado_em FROM rp_fiscal_evento_nfe WHERE SUBSTRING(chave,7,14)=? AND ambiente=? AND tipo='110110'"+(key?" AND chave=?":"")+(cursor?" AND id<?":"")+" ORDER BY id DESC LIMIT 51",args);
+  const page=rows.slice(0,50);res.json({registros:page,proximo:rows.length>50?String(page.at(-1).id):null});
+ }));
  router.get(root,wrap(async(req,res)=>{
   await prepare();const company=await emitenteProducao(),chave=String(req.query.chave||"");
   if(!/^\d{44}$/.test(chave)||chave.slice(6,20)!==company)return res.sendStatus(400);
