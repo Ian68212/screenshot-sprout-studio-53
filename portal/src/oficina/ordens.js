@@ -137,6 +137,17 @@ function vinculada(os) {
 
 export async function moverLixeira(db, id, b, u, excluir) {
   const key = chave(b.chave);
+  if (!excluir) {
+    const [vinculo] = await db("SELECT chamado FROM of_os WHERE id=?", [natural(id)]);
+    if (vinculo?.chamado) {
+      await db("SELECT id FROM at_chamados WHERE id=? FOR UPDATE", [vinculo.chamado]);
+      const [tabela] = await db("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='at_lixeira'");
+      if (tabela) {
+        const [lixeira] = await db("SELECT chamado_id FROM at_lixeira WHERE chamado_id=? FOR UPDATE", [vinculo.chamado]);
+        if (lixeira) falhar(409, "Restaure primeiro o chamado de assistência técnica vinculado.");
+      }
+    }
+  }
   const [os] = await db("SELECT id,versao,excluida_em FROM of_os WHERE id=? FOR UPDATE", [
     natural(id),
   ]);
@@ -250,6 +261,11 @@ export async function abrir(db, b, u) {
       [chamado],
     );
     if (!c) falhar(404, "Chamado não localizado.");
+    const [tabela] = await db("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='at_lixeira'");
+    if (tabela) {
+      const [lixeira] = await db("SELECT chamado_id FROM at_lixeira WHERE chamado_id=? FOR UPDATE", [chamado]);
+      if (lixeira) falhar(409, "Restaure primeiro o chamado de assistência técnica vinculado.");
+    }
     const [anterior] = await db("SELECT id,excluida_em FROM of_os WHERE chamado=?", [chamado]);
     if (anterior) return vinculada(anterior);
     // Um chamado pode trazer no campo de série a plaqueta aplicada na oficina.
