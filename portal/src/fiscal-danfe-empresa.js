@@ -1,5 +1,6 @@
 import { q, transaction, auditar } from "./db.js";
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 
 const url="/fiscal/central/informacoes-empresa";
 const empty=()=>({nomeExibicao:"",telefone:"(11) 4863-1292",email:"contato@rodrinoxpro.com.br",site:"",rodape:"",logo:null});
@@ -16,15 +17,38 @@ export function validarInformacoesEmpresa(body){
  if(x.site&&!/^(?:https:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(x.site))return null;
  return x;
 }
-function decodeLogo(raw){
- if(raw==null)return {data:null,mime:null};
- if(typeof raw!=="string"||raw.length>600000||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))throw Error("Imagem inválida: use PNG ou JPEG com até 400 KB.");
- const image=Buffer.from(raw,"base64");if(image.length>400000||image.length<100)throw Error("Logo deve ter no máximo 400 KB.");
- const png=image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
- const jpg=image[0]===255&&image[1]===216&&image[image.length-2]===255&&image[image.length-1]===217;
- if(!png&&!jpg)throw Error("Apenas arquivos PNG ou JPEG são aceitos.");
- return {data:image,mime:png?"image/png":"image/jpeg"};
+export async function processarLogoDanfe(raw){
+ // O arquivo original pode chegar com até 5 MB. Apenas a versão reduzida é
+ // armazenada, sem metadados EXIF, para manter o PDF e a prévia leves.
+ const maxOriginal=5*1024*1024;
+ if(typeof raw!=="string"||raw.length>Math.ceil(maxOriginal*4/3)+8||!/^[A-Za-z0-9+/]+={0,2}$/.test(raw))
+  throw Error("Escolha uma imagem PNG, JPEG ou WebP de até 5 MB.");
+ const image=Buffer.from(raw,"base64");
+ if(image.length<100||image.length>maxOriginal)
+  throw Error("A imagem deve ter no máximo 5 MB.");
+ let meta;
+ try{meta=await sharp(image,{limitInputPixels:24000000,failOn:"error"}).metadata();}
+ catch{throw Error("A imagem não pôde ser lida. Utilize um PNG, JPEG ou WebP válido.");}
+ if(!["png","jpeg","webp"].includes(meta.format)||!meta.width||!meta.height||meta.pages>1)
+  throw Error("Use uma imagem PNG, JPEG ou WebP estática.");
+ let data,mime;
+ try{
+  const pipeline=()=>sharp(image,{limitInputPixels:24000000,failOn:"error"}).rotate().resize({
+   width:1400,height:900,fit:"inside",withoutEnlargement:true
+  });
+  if(meta.hasAlpha){
+   data=await pipeline().png({compressionLevel:9,effort:8}).toBuffer();mime="image/png";
+   // Preserva a transparência da logo; evita, porém, arquivos excessivamente
+   // grandes ao gerar os documentos.
+   if(data.length>3*1024*1024)data=await sharp(image,{limitInputPixels:24000000,failOn:"error"}).rotate().resize({width:900,height:600,fit:"inside",withoutEnlargement:true}).png({compressionLevel:9,effort:8}).toBuffer();
+   if(data.length>3*1024*1024)throw Error("A imagem PNG é muito complexa para uso na DANFE. Utilize uma logo com fundo simples.");
+  }else{
+   data=await pipeline().jpeg({quality:85,mozjpeg:true}).toBuffer();mime="image/jpeg";
+  }
+ }catch(e){throw Error(e.message?.includes("complexa")?e.message:"Não foi possível otimizar a imagem para a DANFE.");}
+ return {data,mime};
 }
+
 export async function lerInformacoesDanfe(includeImage=false){
  await ensure();const [row]=await q("SELECT dados,logo,tipo_logo,versao FROM rp_fiscal_danfe_empresa WHERE id=1");
  if(!row)return {...empty(),versao:0};
@@ -39,7 +63,7 @@ export function montarInformacoesDanfe(router,wrap){
   const dados=validarInformacoesEmpresa(req.body?.dados),version=req.body?.versao,logoAction=req.body?.logoAction??"manter";
   if(!dados||!Number.isSafeInteger(version)||version<0||!["manter","trocar","excluir"].includes(logoAction))return res.status(422).json({erro:"Confira os campos da empresa e a versão dos dados."});
   let logo;
-  try {logo=logoAction==="trocar"?decodeLogo(req.body?.logoBase64):{data:null,mime:null};}
+  try {logo=logoAction==="trocar"?await processarLogoDanfe(req.body?.logoBase64):{data:null,mime:null};}
   catch(e){return res.status(422).json({erro:e.message});}
   await ensure();
   const saved=await transaction(async run=>{
