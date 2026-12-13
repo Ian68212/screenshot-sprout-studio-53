@@ -3,7 +3,7 @@ import { filtros } from "./repositorio.js";
 import { json } from "./modelo.js";
 import { padraoSla, prazosChamado } from "./sla.js";
 
-const abertos = "c.status NOT IN ('Concluído','Cancelado')";
+const abertos = "c.status NOT IN ('Concluído','Cancelado') AND NOT EXISTS(SELECT 1 FROM at_lixeira l WHERE l.chamado_id=c.id)";
 const agoraSP = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo",
   dateStyle: "short",
