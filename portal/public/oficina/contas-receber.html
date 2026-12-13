@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contas a Receber | Rodrinox Pro</title>
+<link rel="stylesheet" href="contas-receber.css?v=20261213.1">
+</head>
+<body>
+<main class="shell">
+  <header class="hero">
+    <div class="hero-symbol" data-icon="wallet"></div>
+    <div class="hero-title">
+      <h1>Contas a Receber</h1>
+      <p>Financeiro · Controle de recebimentos e títulos em aberto</p>
+    </div>
+    <div class="hero-actions">
+      <button class="btn success" id="newBtn" disabled><span data-icon="plus"></span> Incluir conta</button>
+      <button class="btn-ghost" id="importBtn" disabled><span data-icon="upload"></span> Importar</button>
+    </div>
+  </header>
+
+  <section class="kpis" aria-label="Indicadores de contas a receber">
+    <button class="kpi" data-kpi="abertas"><div class="kpi-symbol" data-icon="file"></div><div class="kpi-main"><div class="kpi-label">Contas abertas</div><div class="kpi-value"><strong id="kOpen">—</strong><span class="trend">Ativas</span></div></div></button>
+    <button class="kpi" data-kpi="atrasadas"><div class="kpi-symbol rose" data-icon="alert"></div><div class="kpi-main"><div class="kpi-label">Em atraso</div><div class="kpi-value"><strong id="kLate">—</strong><span class="trend rose">Cobrança</span></div></div></button>
+    <button class="kpi" data-kpi="recebidas"><div class="kpi-symbol green" data-icon="check-circle"></div><div class="kpi-main"><div class="kpi-label">Recebidas</div><div class="kpi-value"><strong id="kPaid">—</strong><span class="trend">Liquidadas</span></div></div></button>
+    <button class="kpi" data-kpi="valor"><div class="kpi-symbol amber" data-icon="coins"></div><div class="kpi-main"><div class="kpi-label">Saldo a receber</div><div class="kpi-value"><strong id="kTotal">—</strong><span class="trend amber">Em aberto</span></div></div></button>
+  </section>
+
+  <section class="panel" aria-label="Consulta de contas a receber">
+    <div class="heading-row"><h2>Consultar contas a receber</h2><div class="inline-tools"><a class="btn-soft" href="/colaborador/oficina/index.html?modulo=contas-receber">Financeiro por OS</a><button type="button" class="btn-soft" id="refreshBtn"><span data-icon="refresh"></span> Atualizar</button></div></div><p class="notice" id="loadStatus" role="status" aria-live="polite">Consultando a base operacional do ERP…</p>
+    <div class="toolbar">
+      <div class="search-row">
+        <form class="search-form" id="searchForm">
+          <div class="searchbox"><span class="icon-chip" data-icon="search"></span><input id="search" type="search" placeholder="Pesquise por cliente, e-mail, CPF/CNPJ, histórico ou forma de pagamento"></div>
+          <div class="datebox"><span class="icon-chip" data-icon="calendar"></span><button type="button" id="period" class="period-btn" aria-label="Filtrar período de vencimento">Todos os vencimentos</button></div>
+        </form>
+        <div class="top-actions">
+          <button class="icon-btn" title="Imprimir" id="printBtn"><span data-icon="printer"></span></button>
+          <button class="icon-btn" title="Limpar filtros" id="resetBtn"><span data-icon="trash"></span></button>
+        </div>
+      </div>
+      <div class="filters">
+        <button class="pill active" data-filter="todos">Todos</button>
+        <button class="pill" data-filter="aberta">Em aberto</button>
+        <button class="pill" data-filter="atrasada">Atrasadas</button>
+        <button class="pill" data-filter="recebida">Recebidas</button>
+        <button class="pill" data-quick="pix">Pix</button>
+        <button class="pill" data-quick="boleto">Boleto</button>
+        <button class="pill" data-quick="servicos">Serviços</button>
+        <button class="pill" data-quick="alimentacao">Alimentação</button>
+      </div>
+    </div>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-title"><h3>Filtrar</h3><button class="clear-link" id="clearFilters">Limpar</button></div>
+        <div class="filter-block"><label for="fStatus">Opção</label><select class="field" id="fStatus"><option value="">Todas</option><option value="Em aberto">Em aberto</option><option value="Atrasada">Atrasada</option><option value="Recebida">Recebida</option><option value="Parcial">Parcial</option><option value="Cancelada">Cancelada</option><option value="Conferir">Conferir</option></select></div>
+        <div class="filter-block"><label for="fCategory">Categoria</label><select class="field" id="fCategory"><option value="">Todas categorias</option><option>Serviços</option><option>Materiais</option><option>Alimentação</option><option>Projetos</option></select></div>
+        <div class="filter-block"><label for="fType">Tipo de pagamento</label><select class="field" id="fType"><option value="">Todos</option><option>Pix</option><option>Boleto</option><option>Cartão</option><option>Transferência</option></select></div>
+        <div class="filter-block"><label for="fMethod">Forma de pagamento</label><select class="field" id="fMethod"><option value="">Todas</option><option>Banco C6 S.A.</option><option>Banco Itaú</option><option>Banco do Brasil</option><option>Caixa</option></select></div>
+        <div class="filter-block"><label for="fRemessa">Em remessa</label><select class="field" id="fRemessa"><option value="">Todas</option><option>Sim</option><option>Não</option></select></div>
+        <div class="duo">
+          <div class="filter-block"><label for="fMin">Valor mín.</label><input class="field" id="fMin" placeholder="0,00"></div>
+          <div class="filter-block"><label for="fSeller">Vendedor</label><input class="field" id="fSeller" placeholder="Nome"></div>
+        </div>
+        <div class="duo">
+          <button class="btn success" id="applyFilters">Filtrar</button>
+          <button class="btn-soft" id="clearFilters2">Limpar filtros</button>
+        </div>
+      </aside>
+
+      <div class="table-card">
+        <div class="resultbar">
+          <p class="count" id="count" aria-live="polite">Carregando contas</p>
+          <div class="view-controls">
+            <label for="sort">Ordenar por:</label>
+            <select class="sort" id="sort">
+              <option value="name">Cliente (A – Z)</option>
+              <option value="due">Vencimento</option>
+              <option value="value-desc">Maior valor</option>
+              <option value="value-asc">Menor valor</option>
+              <option value="status">Situação</option>
+            </select>
+            <div class="view-toggle">
+              <button class="tiny-btn active" id="tableViewBtn" title="Visualizar em tabela"><span data-icon="list"></span></button>
+              <button class="tiny-btn" id="cardsViewBtn" title="Visualizar em cartões"><span data-icon="grid"></span></button>
+            </div>
+          </div>
+        </div>
+        <div class="table-wrap" id="tableWrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:3rem"><label class="table-check"><input type="checkbox" id="selectAll"><span><span data-icon="check"></span></span></label></th>
+                <th>Cliente</th>
+                <th>Histórico</th>
+                <th>Forma de pagamento</th>
+                <th>Vencimento</th>
+                <th>Saldo</th>
+                <th>Situação</th>
+                <th style="width:3rem"></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div id="cardsWrap" class="hidden" style="padding:1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:.85rem"></div><div class="pagination"><button class="btn-soft" id="prevPage">Anterior</button><span id="pageLabel">Página 1</span><button class="btn-soft" id="nextPage">Próxima</button></div>
+      </div>
+
+      <aside class="summary">
+        <div class="side-actions">
+          <button class="side-action active" data-batch="baixar"><i data-icon="check-circle"></i><span>Baixar selecionados</span></button>
+          <button class="side-action" data-batch="categorias"><i data-icon="bookmark"></i><span>Alterar categorias</span></button>
+          <button class="side-action" data-batch="remessa" disabled title="Integração bancária ou de envio pendente"><i data-icon="send"></i><span>Gerar remessa</span></button>
+          <button class="side-action" data-batch="boletos" disabled title="Integração bancária ou de envio pendente"><i data-icon="barcode"></i><span>Gerar boletos em PDF</span></button>
+          <button class="side-action" data-batch="emails" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail"></i><span>Enviar boletos por e-mail</span></button>
+          <button class="side-action" data-batch="recibos"><i data-icon="printer"></i><span>Imprimir demonstrativos</span></button>
+          <button class="side-action" data-batch="cobranca" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail-open"></i><span>Enviar e-mail de cobrança</span></button>
+        </div>
+        <div class="summary-title"><h3>Informações</h3><span class="summary-icon" data-icon="info"></span></div>
+        <div class="stat-block"><div class="label">Quantidade de contas</div><div class="value" id="infoCount">—</div></div>
+        <div class="stat-block"><div class="label">Saldo da consulta</div><div class="value" id="infoTotal">—</div><div class="stat-block"><div class="label">Valor recebido</div><div class="value" id="infoPaid">—</div></div></div>
+        <div class="summary-title"><h3>Ferramentas de apoio</h3></div>
+        <div class="support-links">
+          <button id="manageReceipts">Gerenciar recebimentos</button>
+          <button id="manageRecurring" disabled title="Configuração de recorrências pendente">Gerenciar contas recorrentes</button>
+          <button id="manageCategories">Gerenciar categorias</button>
+        </div>
+        <p class="note">Base operacional do ERP Rodrinox. Recebimentos vinculados à OS e à produção seguem os fluxos de origem. Remessa, boletos bancários e envio automático exigem integração específica.</p>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<dialog id="accountDialog">
+  <form id="accountForm">
+    <div class="modal-header">
+      <div><h2 id="formTitle">Nova conta a receber</h2><p>Cadastro financeiro, cobrança e classificação</p></div>
+      <button type="button" class="icon-btn" data-close="accountDialog" aria-label="Fechar"><span data-icon="x"></span></button>
+    </div>
+    <div class="modal-body">
+      <div id="formAlert" class="warning hidden" role="alert"></div><p class="note" id="formOrigin"></p>
+      <div class="form-grid">
+        <label class="span2">Cliente / Razão social<input class="field" name="cliente" maxlength="180" required></label>
+        <label>Fantasia / Sigla<input class="field" name="fantasia" maxlength="90"></label>
+        <label>CPF/CNPJ<input class="field" name="documento" maxlength="30"></label>
+        <label class="span2">Histórico<input class="field" name="historico" maxlength="220"></label><label>Número do documento<input class="field" name="numero" maxlength="100"></label><label>Data de emissão<input class="field" name="emissao" type="date"></label>
+        <label>Categoria<input class="field" name="categoria" maxlength="120" list="list-categoria"><datalist id="list-categoria"></datalist></label>
+        <label>Vendedor<input class="field" name="vendedor" maxlength="120"></label>
+        <label>Tipo de pagamento<input class="field" name="tipoPagamento" maxlength="120" list="list-tipoPagamento"><datalist id="list-tipoPagamento"></datalist></label>
+        <label>Banco / Forma<input class="field" name="formaPagamento" maxlength="120" list="list-formaPagamento"><datalist id="list-formaPagamento"></datalist></label>
+        <label>Vencimento<input class="field" name="vencimento" type="date" required></label>
+        <label>Valor<input class="field" name="valor" placeholder="0,00" required></label>
+        <label>Situação<select class="field" name="situacao" disabled><option>Em aberto</option><option>Atrasada</option><option>Recebida</option><option>Parcial</option><option>Cancelada</option><option>Conferir</option></select></label>
+        <label>Em remessa<input class="field" name="remessa" maxlength="120" list="list-remessa"><datalist id="list-remessa"></datalist></label>
+        <label>E-mail<input class="field" name="email" type="email" maxlength="150"></label>
+        <label>Telefone<input class="field" name="telefone" maxlength="40"></label>
+        <label class="full">Observações<textarea class="field" name="observacoes" maxlength="1000"></textarea></label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn-soft" id="markReceivedBtn">Registrar recebimento</button>
+      <button type="button" class="btn-soft" id="duplicateBtn">Duplicar</button>
+      <button type="submit" class="btn success" id="saveAccount">Salvar conta</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="importDialog">
+  <div class="modal-header">
+    <div><h2>Importar contas</h2><p>Adicione várias contas a receber via CSV ou JSON</p></div>
+    <button type="button" class="icon-btn" data-close="importDialog"><span data-icon="x"></span></button>
+  </div>
+  <div class="modal-body">
+    <p class="warning">A importação cria títulos reais em aberto no ERP. Confira os dados antes de confirmar. Contas recebidas não podem ser importadas como baixadas.</p><p class="note">Campos aceitos: cliente, fantasia, documento, historico, categoria, vendedor, tipoPagamento, formaPagamento, vencimento, valor, situacao, remessa, email, telefone e observacoes.</p>
+    <div class="inline-tools">
+      <input class="field" id="importFile" type="file" accept=".csv,.json,application/json,text/csv" style="max-width:26rem">
+      <button class="btn-soft" id="templateBtn"><span data-icon="download"></span> Baixar modelo CSV</button>
+    </div>
+    <div id="importPreview" class="warning hidden"></div>
+  </div>
+  <div class="modal-footer">
+    <button class="btn success" id="applyImport" disabled>Confirmar importação</button>
+  </div>
+</dialog>
+
+<dialog id="dateDialog"><form id="dateForm"><div class="modal-header"><div><h2>Período de vencimento</h2><p>Selecione as datas da consulta.</p></div><button type="button" class="icon-btn" data-close="dateDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body"><div class="duo"><label>De<input class="field" type="date" id="dateFrom"></label><label>Até<input class="field" type="date" id="dateTo"></label></div></div><div class="modal-footer"><button type="button" id="clearPeriod" class="btn-soft">Todos os vencimentos</button><button class="btn">Aplicar</button></div></form></dialog>
+<dialog id="receiptDialog"><form id="receiptForm"><div class="modal-header"><div><h2>Registrar recebimento</h2><p>Confirme somente valores efetivamente recebidos.</p></div><button type="button" class="icon-btn" data-close="receiptDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body"><p id="receiptSummary"></p><div class="form-grid"><label>Data do recebimento<input class="field" name="data" type="date" required></label><label class="span2">Conta financeira<input class="field" name="conta" list="list-formaPagamento" maxlength="120" required></label><label>Valor recebido (R$)<input class="field" name="valor" required inputmode="decimal"></label></div><p class="warning">A baixa será gravada no ERP e no caixa. Para várias contas, será utilizado o saldo integral de cada título.</p><p id="receiptError" role="alert" class="warning hidden"></p></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="receiptDialog">Cancelar</button><button class="btn success" id="confirmReceipt">Confirmar recebimento</button></div></form></dialog>
+<dialog id="categoryDialog"><form id="categoryForm"><div class="modal-header"><h2>Alterar categorias</h2><button type="button" class="icon-btn" data-close="categoryDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body"><p id="categorySummary"></p><label>Categoria<input class="field" name="categoria" list="list-categoria" maxlength="120" required></label><p id="categoryError" class="warning hidden" role="alert"></p></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="categoryDialog">Cancelar</button><button class="btn" id="confirmCategory">Salvar categorias</button></div></form></dialog>
+<dialog id="toolsDialog"><div class="modal-header"><h2 id="toolsTitle">Ferramentas</h2><button type="button" class="icon-btn" data-close="toolsDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body" id="toolsContent"></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="toolsDialog">Fechar</button></div></dialog>
+<div id="receiptPrint" hidden></div><div class="toast" id="toast" hidden role="status">
+  <div class="toast-icon" data-icon="check-circle"></div>
+  <div id="toastText">Alteração salva.</div>
+</div>
+
+<script src="contas-receber.js?v=20261213.1" defer></script>
+</body>
+</html>

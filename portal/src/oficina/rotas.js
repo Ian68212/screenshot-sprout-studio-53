@@ -7,6 +7,7 @@ import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { montarAnexos } from "./contas-pagar-anexos.js";
 import { mountContasPagar } from "./contas-pagar.js";
+import { mountContasReceber } from "./contas-receber.js";
 import { operarServicoGiss } from "./servico-giss.js";
 import { ErroHomologacao } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
@@ -271,6 +272,7 @@ export function rotasOficina(dir) {
   rotasEntrega(r, exigir, wrap, dir);
   montarAnexos(r, exigir, wrap);
   mountContasPagar(r);
+  mountContasReceber(r);
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
     acoes: req.of,
