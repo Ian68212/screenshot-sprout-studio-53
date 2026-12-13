@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import { aplicarModelo, prepararProcesso, gravarProcesso } from "./processos.js";
 import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { atualizarPrazo } from "./prazo.js";
@@ -193,6 +194,34 @@ export async function excluirEmLote(db, b, u) {
   return { ordens: movidas };
 }
 
+// Importação idempotente das evidências já registradas pela assistência.
+export async function importarAssistencia(db, os, u) {
+  if (!os.chamado || os.fase !== "Rascunho") return false;
+  const [c] = await db("SELECT id,empresa,documento,serie,modelo,protocolo,dados FROM at_chamados WHERE id=?", [os.chamado]);
+  if (!c) return false;
+  const registros = await db("SELECT tipo,dados FROM at_registros WHERE chamado_id=? AND tipo IN ('recebimento','diagnostico') ORDER BY id DESC", [c.id]);
+  const parse = v => typeof v === "string" ? JSON.parse(v) : v;
+  const origem = parse(c.dados)||{}, rec = parse(registros.find(x=>x.tipo==="recebimento")?.dados)||{}, diag = parse(registros.find(x=>x.tipo==="diagnostico")?.dados)||{};
+  const d = {...os.dados};
+  let mudou=false;
+  const preencher=(k,v)=>{if(!d[k]&&typeof v==="string"&&v.trim()){d[k]=v.slice(0,1200);mudou=true;}};
+  for(const [k,v] of Object.entries({cliente:c.empresa,cnpj:c.documento,modelo:c.modelo,serieFabricante:/^RX-\d+$/i.test(c.serie||"")?"":c.serie,acessorios:rec.acessorios,estado:rec.estado,avarias:rec.avarias,observacoes:[origem.problema&&"Relato: "+origem.problema,rec.embalagem&&"Embalagem: "+rec.embalagem,rec.observacoes,diag.parecer&&"Avaliação: "+diag.parecer].filter(Boolean).join("\n"),chamadoProtocolo:c.protocolo}))preencher(k,v);
+  if(!d.assistenciaOrigem){d.assistenciaOrigem={protocolo:c.protocolo,recebimento:rec,avaliacao:diag};mudou=true;}
+  const fotos=await db("SELECT id,hash FROM of_foto WHERE os=? AND item IS NULL ORDER BY id",[os.id]);
+  const hashes=new Set(fotos.map(x=>x.hash));let total=fotos.length;
+  for(const fid of [...new Set([...(diag.fotos||[]),...(rec.fotos||[])])]){
+    if(total>=2)break;
+    const [f]=await db("SELECT id,mime,hash FROM at_anexos WHERE id=? AND chamado_id=? AND mime IN ('image/jpeg','image/png') AND NOT EXISTS(SELECT 1 FROM at_fotos_retiradas x WHERE x.anexo_id=at_anexos.id)",[fid,c.id]);
+    if(!f||hashes.has(f.hash))continue;
+    const blocos=await db("SELECT conteudo FROM at_anexo_blocos WHERE anexo_id=? ORDER BY posicao",[f.id]);
+    const bytes=Buffer.concat(blocos.map(x=>x.conteudo));
+    if(!bytes.length||hash(bytes)!==f.hash)continue;
+    await db("INSERT INTO of_foto(os,chave,mime,arquivo,legenda,categoria,item,hash,autor) VALUES(?,?,?,?,?,?,NULL,?,?)",[os.id,randomUUID(),f.mime,bytes,"Foto "+(total+1)+" — Assistência Técnica "+c.protocolo,ETR,f.hash,u.id]);
+    hashes.add(f.hash);total++;mudou=true;
+  }
+  if(mudou){await db("UPDATE of_os SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(d),os.id]);await evento(db,os.id,"importacao-assistencia",randomUUID(),{chamado:c.id,fotos:total},u);}
+  return mudou;
+}
 export async function abrir(db, b, u) {
   const op = chave(b.chave);
   // Serializa a primeira abertura e as repetições do mesmo colaborador.
@@ -334,6 +363,7 @@ export async function abrir(db, b, u) {
     await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
     await eventoPedido(db, pedido, u.id, "ordem_servico_local", { os: r.insertId });
   }
+  if(chamado)await importarAssistencia(db,{id:r.insertId,chamado,fase:"Rascunho",dados},u);
   await aplicarModelo(db,r.insertId);
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
