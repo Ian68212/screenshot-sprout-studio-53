@@ -3,7 +3,7 @@ const dias=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
 const btn=(label,fn,cls)=>{const b=el("button",label,cls);b.type="button";b.onclick=fn;return b;};
 const money=x=>Number(x).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false})=>{
+window.AlimentacaoSemanal={mount(host,{request,onChange,editar=false}){
  let data=null,day=null,busy=false,alive=true,urls=[];
  const status=el("p","","rp-catalog-status");status.setAttribute("role","status");
  const error=e=>status.textContent=e.message||String(e);
