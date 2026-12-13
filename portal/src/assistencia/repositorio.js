@@ -223,6 +223,13 @@ export async function moverChamados(ids,restaurar,motivo,autor,ip){
    const c=await buscar(id,db,true);
    const [l]=await db("SELECT chamado_id FROM at_lixeira WHERE chamado_id=? FOR UPDATE",[id]);
    if(Boolean(l)!==restaurar)throw erro(409,"A seleção mudou. Atualize a lista.");
+   if(!restaurar){
+    const [tabela]=await db("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='of_os'");
+    if(tabela){
+     const [os]=await db("SELECT id FROM of_os WHERE chamado=? AND excluida_em IS NULL FOR UPDATE",[id]);
+     if(os)throw erro(409,"O chamado "+c.protocolo+" possui a OS RX-"+String(os.id).padStart(6,"0")+" vinculada. Exclua primeiro a ordem de serviço e depois o chamado. Nenhum chamado da seleção foi excluído.");
+    }
+   }
    if(restaurar)await db("DELETE FROM at_lixeira WHERE chamado_id=?",[id]);
    else await db("INSERT INTO at_lixeira(chamado_id,autor_id,autor,motivo) VALUES(?,?,?,?)",[id,autor.id,autor.nome,motivo]);
    await db("INSERT INTO at_lixeira_historico(chamado_id,acao,autor,motivo) VALUES(?,?,?,?)",[id,restaurar?"Restaurado":"Excluído",autor.nome,motivo]);
