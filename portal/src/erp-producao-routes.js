@@ -18,6 +18,25 @@ async function exigirOficina(usuario) {
 }
 
 const base="/fiscal/producao";
+// Marco de migração informado pelo administrador em 12/12/2026.
+// Restrito à NF-e modelo 55 de produção do emitente configurado, série 1.
+// Não representa importação nem comprovação da autorização da nota 476.
+const ultimoExternoSerie1=476;
+export function proximoNumeroSerie1(historico,local){
+  return Math.max(ultimoExternoSerie1,Number(historico)||0,Number(local)||0)+1;
+}
+function validarMarco(serie,numero){
+  if(Number(serie)===1 && Number(numero)<=ultimoExternoSerie1)
+    throw new ErroHomologacao("NUMERACAO_MIGRACAO","Série 1: a última emissão externa informada é 476. Utilize a numeração a partir de 477.",409);
+}
+async function validarNovaNumeracao(run,cnpj,hist,serie,numero){
+  validarMarco(serie,numero);
+  if(Number(serie)!==1)return;
+  const [local]=await run("SELECT COALESCE(MAX(numero),0) ultimo FROM rp_nfe_producao WHERE cnpj=? AND serie=1",[cnpj]);
+  const proximo=proximoNumeroSerie1(hist.series.get(1),local?.ultimo);
+  if(Number(numero)!==proximo)
+    throw new ErroHomologacao("NUMERO_SEQUENCIAL","Próximo número disponível da série 1 na base local: "+proximo+". Atualize a numeração do XML e confira a última emissão externa.",409);
+}
 const arquivo=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:900000,fields:4,fieldSize:18000,parts:5}});
 const resenha="chave,serie,numero,destinatario,valor,estado,codigo,motivo,protocolo,hash";
 let schema, cache;
@@ -75,13 +94,16 @@ export function mountProducao(router,wrap){
     const registros=await q("SELECT "+resenha+",xml,criado_em FROM rp_nfe_producao WHERE cnpj=? ORDER BY criado_em DESC,chave DESC LIMIT 100",[cnpj]);
     const notas=registros.map(({xml,...n})=>{try{const d=notaProducao(xml,cnpj);return {...n,data:d.data,natureza:d.natureza,documento:d.documento};}catch{return n;}});
     const locais=await q("SELECT serie,MAX(numero) ultimo FROM rp_nfe_producao WHERE cnpj=? GROUP BY serie",[cnpj]);
-    res.json({cnpj,notas,series:[...new Set([...hist.series.keys(),...locais.map(l=>l.serie)])].map(serie=>({
-      serie,historico:hist.series.get(serie)||0,local:locais.find(l=>l.serie===serie)?.ultimo||0}))});
+    res.json({cnpj,notas,series:[...new Set([1,...hist.series.keys(),...locais.map(l=>Number(l.serie))])].map(serie=>({
+      serie,historico:hist.series.get(serie)||0,local:locais.find(l=>Number(l.serie)===serie)?.ultimo||0,
+      ...(serie===1?{ultimoExterno:ultimoExternoSerie1,proximo:proximoNumeroSerie1(hist.series.get(serie),locais.find(l=>Number(l.serie)===serie)?.ultimo)}:{})}))});
   })));
   router.post(base+"/modelo",wrap(handle(async(req,res)=>{
     const cnpj=await emitente(),hist=await historico(cnpj);
     const {serieOrigem,numeroOrigem,serie,numero,frete,pagamento,complemento=""}=req.body || {};
     if(!Number.isSafeInteger(numeroOrigem)||!Number.isSafeInteger(serieOrigem)||typeof complemento!=="string"||complemento.length>5000)return res.sendStatus(400);
+    await tabela();
+    await validarNovaNumeracao(q,cnpj,hist,serie,numero);
     if(hist.usadas.has(serie+"/"+numero))throw new ErroHomologacao("NUMERO_OCUPADO","O número escolhido já consta no histórico.",409);
     const id=hist.documentos.get(serieOrigem+"/"+numeroOrigem);
     if(!id)throw new ErroHomologacao("ORIGEM","A série e o número de referência não foram encontrados no arquivo de NF-e da Rodrinox.",404);
@@ -107,6 +129,8 @@ export function mountProducao(router,wrap){
     await transaction(async run=>{
       if (pedido) await obter(run,pedido.os,true);
       const [old]=await run("SELECT chave,hash,estado FROM rp_nfe_producao WHERE cnpj=? AND serie=? AND numero=? FOR UPDATE",[cnpj,nota.serie,nota.numero]);
+      if(!old) await validarNovaNumeracao(run,cnpj,hist,nota.serie,nota.numero);
+      else if(old.hash!==nota.hash) validarMarco(nota.serie,nota.numero);
       if(old?.hash!==nota.hash && old){
         const [vinculo] = await run("SELECT os FROM of_documento WHERE chave_oficial=?", [old.chave]);
         if(vinculo && (!pedido || Number(pedido.os)!==vinculo.os || old.chave!==nota.chave))
@@ -198,6 +222,7 @@ export function mountProducao(router,wrap){
         return res.json({...atual,protocolo:["100","150"].includes(atual.codigo) ? r.protocolo : null});
       }
       if(r.protocolo)return res.json({codigo:r.codigo,mensagem:r.motivo,protocolo:r.protocolo});
+      if(op==="autorizar") validarMarco(r.serie,r.numero);
       if(op==="autorizar" && hist.usadas.has(r.serie+"/"+r.numero))return res.status(409).json({erro:"Esta numeração consta no histórico fiscal importado."});
       if(!r.assinada && op==="consultar")return res.status(409).json({erro:"Este rascunho ainda não foi enviado."});
       const assinada=r.assinada || signInvoice(notaProducao(r.xml,cnpj),identity);
