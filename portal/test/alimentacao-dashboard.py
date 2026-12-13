@@ -141,6 +141,26 @@ try:
         expect(page.locator("#modalBack")).to_be_hidden()
         page.get_by_role("button",name="Cadastro de Fornecedores",exact=True).click()
         page.locator("#supList").get_by_text("Fornecedor de teste").wait_for()
+        # Com 30 colaboradores, todos os pedidos cabem na área do dashboard
+        # sem rolagem interna; a janela ampla permite consultar e pesquisar.
+        page.get_by_role("button",name="Fechar",exact=True).click()
+        data["pedidos"]=[{
+            "id":100+i,"usuario_id":100+i,"refeicao":"Buchada",
+            "colaborador":f"Colaborador {i:02d}","status":"registrado",
+            "preco":"20.00","restaurante_id":9,"fechamento_id":None
+        } for i in range(1,31)]
+        page.get_by_role("button",name="Atualizar painel").click()
+        expect(page.locator("#orderRows tr")).to_have_count(30)
+        assert page.locator("#orders .content").evaluate(
+            "(el) => getComputedStyle(el).overflowY !== 'auto' && el.scrollHeight <= el.clientHeight + 2"
+        )
+        page.get_by_role("button",name="Abrir lista completa de pedidos do dia").click()
+        expect(page.locator("#orderList tbody tr")).to_have_count(30)
+        expect(page.locator("#ordersModalCount")).to_contain_text("30 pedidos")
+        page.locator("#orderSearch").fill("Colaborador 29")
+        expect(page.locator("#orderList tbody tr")).to_have_count(1)
+        expect(page.locator("#orderList")).to_contain_text("Colaborador 29")
+        page.get_by_role("button",name="Fechar",exact=True).click()
         assert not errors, errors
         assert any(p.endswith("/refeicoes/10/editar") for _,p in calls)
         browser.close()

@@ -23,3 +23,69 @@
 .meal-editor-save{margin-left:auto}.meal-editor-footer button{font-size:13px;padding:10px 16px}
 #mealRows .meal .opts{flex-direction:row}
 @media(max-width:620px){#modalBack.meal-editor-wide{padding:8px}.meal-editor-grid{grid-template-columns:1fr;gap:12px}.meal-editor-preview{height:150px;min-height:150px}}
+
+/* Pedidos do dia: até 30 linhas legíveis, sem rolagem interna. */
+#orders{height:auto!important;max-height:none!important;min-height:218px}
+#orders .content{height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;flex:0 0 auto;padding:6px 9px 8px}
+#orders table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:10px}
+#orders th{font-size:9px;padding:5px 3px;line-height:1.15;white-space:normal}
+#orders td{padding:3px 4px;height:28px;line-height:1.15;font-size:10px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#orders tr[data-click]:nth-child(2n){background:#f5f9fd}
+#orders tr[data-click]:hover{background:#e9f4ff}
+#orders th:nth-child(1){width:26%}
+#orders th:nth-child(2){width:32%}
+#orders th:nth-child(3){width:20%}
+#orders th:nth-child(4){width:13%}
+#orders th:nth-child(5){width:9%;text-align:center}
+#orders .order-meal-cell{font-weight:650}
+#orders .order-meal-name{display:inline-block;max-width:calc(100% - 25px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+#orders .order-row-number{display:inline-grid;place-items:center;background:#e6f1fa;color:#2e6693;width:20px;height:19px;border-radius:4px;margin-right:4px;font-size:9px}
+#orders .order-person-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#orders .order-price-cell{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+#orders .pill{padding:2px 5px;gap:3px;font-size:9px;max-width:100%;line-height:1.1}
+#orders .pill svg{height:11px;width:11px}
+#orders .order-delete{width:20px;min-width:20px;min-height:21px;height:21px;padding:2px;margin:0 auto}
+#orders .order-delete svg{height:12px;width:12px}
+#orders .orders-heading-btn{appearance:none;background:none;border:0;color:inherit;font:inherit;font-weight:inherit;padding:0;margin:0;display:inline-flex;align-items:center;gap:6px;min-height:0}
+#orders .orders-heading-btn span{font-size:12px;opacity:.8}
+#orders .orders-heading-btn:hover{text-decoration:underline;text-underline-offset:3px}
+#orders .orders-more{width:100%;min-height:25px;display:block;margin:5px 0 0;padding:4px 6px;border:1px solid #d8e7f3;background:#edf5fc;border-radius:6px;color:#23628f;font-size:10px;text-align:center;font-weight:650}
+@media(min-width:1251px){
+ .row.one{align-items:start}
+ .row.one .panel#orders{height:auto!important;min-height:218px!important;max-height:none!important}
+ .row.one .panel#orders .content{max-height:none!important;overflow:visible!important}
+}
+@media(max-width:1250px){
+ .row.one #orders .content{overflow:visible!important}
+}
+@media(max-width:590px){
+ #orders th,#orders td{font-size:9px;padding:3px}
+ #orders .pill{font-size:8px}
+}
+/* Modal ampla com pesquisa e tabela completa do dia. */
+#modalBack.orders-modal-wide .modal{width:min(1200px,96vw);max-width:96vw;max-height:94vh}
+#modalBack.orders-modal-wide .modal-body{min-height:180px;padding:15px;overflow:auto}
+.orders-modal-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:0 0 12px}
+.orders-modal-toolbar .field:first-child{flex:2 1 260px}
+.orders-modal-toolbar .field:nth-child(2){flex:1 1 160px}
+.orders-modal-toolbar button{min-width:112px}
+.orders-modal-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:9px;font-size:12px;color:#45647e}
+.orders-modal-meta strong{color:#123b60}
+.orders-modal-list{overflow:auto;max-height:65vh;border:1px solid #dce7ef;border-radius:9px;background:white}
+.orders-full-table{border-collapse:collapse;min-width:700px;width:100%;font-size:12px}
+.orders-full-table thead{position:sticky;top:0;z-index:1}
+.orders-full-table th{padding:10px 9px;font-size:11px;white-space:nowrap}
+.orders-full-table td{padding:8px 9px;white-space:normal;vertical-align:middle}
+.orders-full-table tr:nth-child(even){background:#f7fbfe}
+.orders-full-table tr:hover{background:#e9f4ff}
+.orders-full-table .pill{font-size:10px}
+.orders-full-table .orders-full-id{font-weight:700;color:#21618f;white-space:nowrap}
+.orders-full-table .order-consult-btn{min-height:25px;padding:4px 8px;font-size:11px}
+.orders-full-table .order-delete{display:inline-flex;margin-left:6px}
+@media(max-width:620px){
+ #modalBack.orders-modal-wide{padding:6px}
+ #modalBack.orders-modal-wide .modal{width:100%;max-width:100%;max-height:96vh}
+ #modalBack.orders-modal-wide .modal-body{padding:9px}
+ .orders-modal-toolbar .field{flex:1 1 100%}
+ .orders-modal-toolbar button{width:100%}
+}

@@ -24,8 +24,8 @@ function icons(root=document){root.querySelectorAll("[data-icon]").forEach(e=>e.
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),4500);}
 let mealPreviewUrl=null;
 function clearMealPreview(){if(mealPreviewUrl){URL.revokeObjectURL(mealPreviewUrl);mealPreviewUrl=null;}}
-function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
-function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide");$("modalBody").replaceChildren();}
+function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
+function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide");$("modalBody").replaceChildren();}
 function focusPanel(key){const p=$(key);p.scrollIntoView({behavior:"smooth",block:"nearest"});p.classList.remove("flash");void p.offsetWidth;p.classList.add("flash");}
 function pill(s){return '<span class="pill '+(classes[s]||"wait")+'">'+ico(["producao","aguardando_pagamento","aguardando_nf"].includes(s)?"clock":"check")+esc(labels[s]||s)+'</span>';}
 const linked=()=>state.restaurantes.filter(r=>Number(r.ativo));
@@ -79,7 +79,11 @@ function render(){
  const p=state.pedidos.filter(x=>x.status!=="cancelado"),r=linked(),m=activeMeals();
  const k=[["Pedidos do dia",p.length,"openOrders",""],["Em produção",p.filter(x=>x.status==="producao").length,"openOrders","producao"],["Entregues",p.filter(x=>x.status==="entregue").length,"openOrders","entregue"],["Restaurantes vinculados",r.length,"openSuppliers",""],["Refeições cadastradas",m.length,"openMeals",""],["Custo previsto",money(p.reduce((a,b)=>a+Number(b.preco),0)),"focusPanel","finance"]];
  $("kpis").innerHTML=k.map((x,i)=>'<button class="kpi"'+attr(x[2],x[3])+'><img src="'+ASSETS["k"+i]+'" alt=""><span class="kv"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></span></button>').join("");
- $("orderRows").innerHTML=state.pedidos.slice(0,3).map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td><span class="mini-icon">'+ico("bowl")+'</span>'+esc(o.refeicao)+'</td><td>'+ico("user")+' '+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</td><td>'+pill(o.status)+'</td><td>'+money(o.preco)+'</td><td>'+orderDeleteButton(o)+'</td></tr>').join("")||'<tr><td colspan="5" class="muted">Nenhum pedido nesta data.</td></tr>';
+ const pedidosDia=state.pedidos.filter(o=>o.status!=="cancelado");
+ $("orderRows").innerHTML=pedidosDia.slice(0,30).map((o,i)=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+' title="Abrir pedido #'+esc(o.id)+'"><td class="order-meal-cell"><span class="order-row-number">'+String(i+1).padStart(2,"0")+'</span><span class="order-meal-name">'+esc(o.refeicao)+'</span></td><td class="order-person-cell" title="'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'">'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+orderDeleteButton(o)+'</td></tr>').join("")||'<tr><td colspan="5" class="muted">Nenhum pedido nesta data.</td></tr>';
+ const extra=pedidosDia.length>30?pedidosDia.length-30:0;
+ $("ordersMore").textContent=extra?"+"+extra+" pedidos — ver todos":pedidosDia.length+" pedido"+(pedidosDia.length===1?"":"s")+" listado"+(pedidosDia.length===1?"":"s");
+ $("ordersMore").setAttribute("aria-label","Abrir todos os pedidos do dia: "+pedidosDia.length+" pedidos");
  $("restaurantRows").innerHTML=r.map((x,i)=>'<div class="restaurant" role="button" tabindex="0"'+attr("selectRest",id(x.id))+'><span class="rest-icon">'+ico("utensils")+'</span><div class="details"><strong>'+esc(x.nome)+'</strong>'+(i===0?'<small>'+esc(x.cnpj||"")+'</small><small>Fornecedor central #'+esc(x.contato_id||"Não vinculado")+'</small>':"")+'</div><span class="pill">'+ico("check")+' Vinculado</span>'+ico("chevron")+'</div>').join("")||empty("Nenhum restaurante vinculado.");
  if(!currentRest())selected=String(r[0]?.id||"");renderAccess();updateSelect("finRest",r);updateSelect("weekRest",r);if(!$("weekRest").value&&r.length)$("weekRest").value=String(r[0].id);mountWeekly();updateSelect("menuMeal",m.filter(x=>r.some(t=>same(t.id,x.restaurante_id))));
  $("mealRows").innerHTML=m.map(x=>'<div class="meal">'+imgMeal(x)+'<div class="text"><strong>'+esc(x.nome)+'</strong><b>'+money(x.preco)+'</b></div><div class="opts">'+btn("","editMeal",id(x.id),"iconbtn","edit")+btn("","deleteMeal",id(x.id),"iconbtn danger","trash")+'</div></div>').join("")||empty("Nenhuma refeição cadastrada.");
@@ -147,8 +151,35 @@ async function renderSuppliers(){try{const term=val("supplierSearch"),page=suppl
 function supplierPrev(){if(supplierPage>1){supplierPage--;renderSuppliers();}}function supplierNext(){if(supplierMore){supplierPage++;renderSuppliers();}}
 function linkSupplier(i){mutate(()=>request("restaurantes",{contatoId:i}),"Restaurante vinculado.",()=>renderSuppliers());}
 function unlinkSupplier(i){if(confirm("Desvincular restaurante e revogar seu acesso? O histórico será preservado."))mutate(()=>request("restaurantes/"+i+"/desvincular",{}),"Restaurante desvinculado.",()=>renderSuppliers());}
-async function openOrders(filter="",period="today"){modal("Pedidos",'<div class="formline">'+field("Pesquisar",'<input id="orderSearch" placeholder="Refeição ou colaborador">')+field("Status",'<select id="orderFilter">'+opt("","Todos",filter)+groups.map(x=>opt(x[0],labels[x[0]],filter)).join("")+'</select>')+btn("Novo pedido","newOrder","","primary","plus")+'</div><div id="orderList">Consultando...</div>');$("orderSearch").oninput=renderOrderModal;$("orderFilter").onchange=renderOrderModal;try{const d=await request("pedidos",undefined,api,{dia:val("opDate"),periodo:period});if(!$("orderList"))return;orders=d.pedidos;renderOrderModal();if(d.mais)$("orderList").insertAdjacentHTML("beforebegin",'<p class="muted">Exibindo os 500 registros mais recentes.</p>');}catch(e){toast(e.message);}}
-function renderOrderModal(){const list=$("orderList");if(!list)return;const q=val("orderSearch").toLowerCase(),f=val("orderFilter");list.innerHTML=orders.filter(x=>(!f||x.status===f)&&(x.refeicao+" "+x.colaborador).toLowerCase().includes(q)).map(o=>'<div class="list-row"><span><b>'+esc(o.refeicao)+'</b><small>'+esc(o.colaborador)+' • '+dateBR(o.data||o.dia)+' • '+money(o.preco)+'</small></span>'+pill(o.status)+btn("Editar","editOrder",id(o.id))+orderDeleteButton(o)+'</div>').join("")||empty("Nenhum pedido encontrado.");}
+async function openOrders(filter="",period="today"){
+ const day=val("opDate");
+ modal("Pedidos do dia · "+dateBR(day),
+  '<div class="orders-modal-toolbar">'+field("Pesquisar colaborador ou refeição",'<input id="orderSearch" type="search" autocomplete="off" placeholder="Digite o nome, prato ou nº do pedido">')
+  +field("Situação",'<select id="orderFilter">'+opt("","Todos os status",filter)+groups.map(x=>opt(x[0],labels[x[0]],filter)).join("")+'</select>')
+  +btn("Novo pedido","newOrder","","primary","plus")+'</div>'
+  +'<div class="orders-modal-meta"><strong id="ordersModalCount">Carregando pedidos…</strong><span>Selecione uma linha para consultar os detalhes.</span></div>'
+  +'<div id="orderList" class="orders-modal-list" role="region" aria-label="Lista completa dos pedidos do dia">Consultando…</div>',true);
+ $("modalBack").classList.add("orders-modal-wide");
+ $("orderSearch").oninput=renderOrderModal;
+ $("orderFilter").onchange=renderOrderModal;
+ try{
+  const d=await request("pedidos",undefined,api,{dia:day,periodo:period});
+  if(!$("orderList"))return;
+  orders=Array.isArray(d.pedidos)?d.pedidos:[];
+  renderOrderModal();
+  if(d.mais)$("ordersModalCount").insertAdjacentHTML("afterend",'<small class="muted">Exibindo até 500 registros mais recentes.</small>');
+ }catch(e){if($("orderList"))$("orderList").textContent=e.message;toast(e.message);}
+}
+function renderOrderModal(){
+ const list=$("orderList");if(!list)return;
+ const q=val("orderSearch").trim().toLocaleLowerCase("pt-BR"),f=val("orderFilter");
+ const visible=orders.filter(o=>(!f||o.status===f)&&[o.id,o.refeicao,o.colaborador,restName(o.restaurante_id)].some(v=>String(v??"").toLocaleLowerCase("pt-BR").includes(q)));
+ $("ordersModalCount").textContent=visible.length+" pedido"+(visible.length===1?"":"s")+" encontrado"+(visible.length===1?"":"s")+" · "+orders.length+" no período";
+ list.innerHTML='<table class="orders-full-table"><thead><tr><th>Pedido</th><th>Colaborador</th><th>Refeição</th><th>Restaurante</th><th>Estado</th><th>Valor</th><th>Ações</th></tr></thead><tbody>'
+ +visible.map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td class="orders-full-id">#'+esc(o.id)+'</td><td><strong>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</strong></td><td>'+esc(o.refeicao)+'</td><td>'+esc(restName(o.restaurante_id))+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+btn("Consultar","editOrder",id(o.id),"order-consult-btn")+orderDeleteButton(o)+'</td></tr>').join("")
+ +'</tbody></table>';
+ if(!visible.length)list.innerHTML=empty("Nenhum pedido encontrado para esses filtros.");
+}
 function editOrder(i){const o=orders.find(x=>same(x.id,i))||state.pedidos.find(x=>same(x.id,i));if(!o)return;const n=next[o.status];modal("Detalhes do pedido #"+o.id,'<p><b>'+esc(o.refeicao)+'</b> · '+esc(o.colaborador)+'</p><p>'+esc(restName(o.restaurante_id))+' · '+money(o.preco)+'</p>'+pill(o.status)+'<p class="muted">Valor original e colaborador preservados no histórico.</p><div class="actions-row">'+(!o.fechamento_id&&n?btn("Marcar: "+labels[n],"advanceOrder",i,"primary"):"")+(!o.fechamento_id&&["registrado","visualizado"].includes(o.status)?btn("Cancelar pedido","deleteOrder",i,"danger"):"")+(!o.fechamento_id?btn("Excluir pedido","excludeOrder",i,"danger","trash"):'<small class="muted">Exclusão bloqueada: pedido vinculado a fechamento financeiro.</small>')+btn("Ver todos","openOrders")+'</div>');}
 function advanceOrder(i){const o=orders.find(x=>same(x.id,i))||state.pedidos.find(x=>same(x.id,i));if(o&&next[o.status])mutate(()=>request("pedidos/"+i+"/status",{status:next[o.status]}),"Pedido atualizado.");}
 function excludeOrder(i){
