@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const api=new URL("api/alimentacao-fornecedor",location.href);
 const storageKey="rp.alimentacao.restaurante.token";
 const fragment=new URLSearchParams(location.hash.slice(1));
-let summarySequence=0,financialSummary=null;
+let summarySequence=0,financialSummary=null,summaryPage=1,summaryRange=null,closingTab='aberto';
 let token="",busy=false,generation=0,state=null,filter="all",mealFilter="",search="",toastTimer,photoVersion=0;
 try{token=fragment.has("acesso")?fragment.get("acesso"):(sessionStorage.getItem(storageKey)||"");}catch{token=fragment.get("acesso")||"";}
 const states={
@@ -22,11 +22,12 @@ const money=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"B
 const dateBr=v=>String(v||"").slice(0,10).split("-").reverse().join("/");
 const timeBr=v=>{const d=new Date(v);return Number.isNaN(d.getTime())?"—":d.toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});};
 const same=(a,b)=>String(a)===String(b);
+const shortName=v=>{const a=String(v??'').trim().split(/\s+/).filter(Boolean);return a.length>1?a[0]+' '+a.at(-1):a[0]||'—';};
 const empty=t=>'<p class="empty">'+esc(t)+'</p>';
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),5000);}
 function sync(text,kind=""){ $("syncStatus").textContent=text;document.querySelector(".sync").className="sync "+kind;}
 function preserve(){try{sessionStorage.setItem(storageKey,token);history.replaceState(null,"",location.pathname+location.search);}catch{}}
-function signedOut(message=""){generation++;photoVersion++;summarySequence++;financialSummary=null;state=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList"])$(i).replaceChildren();}
+function signedOut(message=""){generation++;photoVersion++;summarySequence++;financialSummary=null;summaryPage=1;summaryRange=null;closingTab="aberto";state=null;token="";busy=false;try{sessionStorage.removeItem(storageKey);}catch{}history.replaceState(null,"",location.pathname+location.search);closeModal();$("dashboard").classList.add("hidden");$("heroBottom").classList.add("hidden");$("signedOut").classList.remove("hidden");$("restaurantName").textContent="Rodrinox Pro";$("operationDate").textContent="—";document.title="Portal do Restaurante | Rodrinox Pro";$("credential").value="";$("loginMessage").textContent=message;for(const i of ["metrics","legend","steps","mealList","orderRows","activities","closingList","dailyList","periodOrderRows"])$(i).replaceChildren();}
 async function request(path="",body,raw=false){
  const current=token,g=generation,form=body instanceof FormData;
  const r=await fetch(api.href+(path?"/"+path:""),{credentials:"omit",cache:"no-store",headers:{Authorization:"Bearer "+current,"X-Portal":"1",...(body===undefined||form?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{method:"POST",body:form?body:JSON.stringify(body)})});
@@ -37,12 +38,12 @@ async function request(path="",body,raw=false){
 }
 async function load(){
  const g=generation,d=await request();if(g!==generation)return;
- state={...d,orders:(d.pedidos||[]).filter(o=>statusMap[o.status]).map(o=>({id:o.id,name:o.colaborador,meal:o.refeicao,mealId:o.refeicao_id,photo:Boolean(Number(o.tem_foto)),status:statusMap[o.status],date:o.dia||d.dia,price:o.preco})),activities:(d.eventos||[]).filter(e=>statusMap[e.status]),closings:d.fechamentos||[]};
+ state={...d,orders:(d.pedidos||[]).filter(o=>statusMap[o.status]).map(o=>({id:o.id,name:o.colaborador,meal:o.refeicao,mealId:o.refeicao_id,photo:Boolean(Number(o.tem_foto)),status:statusMap[o.status],date:o.dia||d.dia,price:o.preco,created:o.criado_em})),activities:(d.eventos||[]).filter(e=>statusMap[e.status]),closings:d.fechamentos||[]};
  preserve();$("signedOut").classList.add("hidden");$("dashboard").classList.remove("hidden");$("heroBottom").classList.remove("hidden");
  $("restaurantName").textContent=d.restaurante.toLocaleUpperCase("pt-BR");$("operationDate").textContent=dateBr(d.dia);document.title="Portal do Restaurante | "+d.restaurante;
  if(!$("start").value)$("start").value=d.dia;if(!$("end").value)$("end").value=d.dia;$("start").max=$("end").max=d.dia;
  $("lastUpdate").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
- financialSummary=null;render();loadSummary();sync("Dados atualizados.");
+ financialSummary=null;render();loadSummary(summaryPage);sync("Dados atualizados.");
 }
 async function operate(fn=async()=>{},message="Dados atualizados.",close=false){if(busy)return;busy=true;const g=generation;sync("Atualizando...","loading");$("refresh").disabled=true;try{await fn();if(g!==generation)return;if(close)closeModal();await load();if(g===generation)toast(message);}catch(e){if(g===generation){sync("Falha na atualização","error");if(!state)$("loginMessage").textContent=e.message;toast(e.message);}}finally{if(g===generation)busy=false;$("refresh").disabled=false;}}
 function statusHTML(s){const st=states[s];return st?'<span class="status '+s+'">'+icon(st.icon)+esc(st.label)+'</span>':"";}
@@ -62,7 +63,7 @@ function renderMetrics(){
 function renderOrders(){
  const rows=state.orders.filter(o=>(filter==="all"||(filter==="pending"?["reg","seen"].includes(o.status):o.status===filter))&&(!mealFilter||same(o.mealId||o.meal,mealFilter))&&(!search||(o.name+" "+o.meal).toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR"))));
  $("filterNote").textContent=mealFilter?state.orders.find(o=>same(o.mealId||o.meal,mealFilter))?.meal||"":filter==="pending"?"Registrados / visualizados":filter!=="all"?states[filter]?.label||"":"";
- $("orderRows").innerHTML=rows.length?rows.map(o=>'<tr><td><span class="person"><span class="avatar">'+icon("user")+'</span>'+esc(o.name)+'</span></td><td><span class="food-cell">'+icon("utensils")+esc(o.meal)+'</span></td><td>'+statusHTML(o.status)+'</td><td><button class="action-btn '+(states[o.status].next?"primary":"")+'" data-action="'+(states[o.status].next?"advance":"details")+'" data-id="'+id(o.id)+'">'+icon(states[o.status].next?"check":"eye")+states[o.status].action+'</button></td></tr>').join(""):'<tr><td colspan="4" class="empty">Nenhum pedido encontrado.</td></tr>';
+ $("orderRows").innerHTML=rows.length?rows.map(o=>'<tr><td><span class="person"><span class="avatar">'+icon("user")+'</span>'+esc(o.name)+'</span></td><td><span class="food-cell">'+icon("utensils")+esc(o.meal)+'</span></td><td>1</td>'+(state.podeFinanceiro?'<td>'+money(o.price)+'</td>':'')+'<td>'+esc(timeBr(o.created))+'</td><td>'+statusHTML(o.status)+'</td><td><button class="action-btn '+(states[o.status].next?"primary":"")+'" data-action="'+(states[o.status].next?"advance":"details")+'" data-id="'+id(o.id)+'">'+icon(states[o.status].next?"check":"eye")+states[o.status].action+'</button></td></tr>').join(""):'<tr><td colspan="'+(state.podeFinanceiro?7:6)+'" class="empty">Nenhum pedido encontrado.</td></tr>';
 }
 function renderMeals(){
  const groups=new Map();for(const o of state.orders){const k=String(o.mealId||o.meal),g=groups.get(k);if(g)g.n++;else groups.set(k,{...o,n:1});}
@@ -75,45 +76,77 @@ function renderActivities(){
 }
 function documentButton(label,t,i,action){return '<button class="primary invoice-btn" data-action="'+action+'" data-id="'+id(i)+'" data-tipo="'+t+'">'+icon(action==="upload"?"file":"download")+label+'</button>';}
 function renderClosings(){
- $("closingList").innerHTML=state.closings.map(c=>'<div class="closing"><div class="closing-left"><span class="closing-icon">'+icon("file")+'</span><div><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></div></div><div class="closing-right"><small>Valor total</small><b>'+money(c.total)+'</b>'+(financialSummary?.pagamentos?.[c.id]?.valor>0?'<small>Pago: '+money(financialSummary.pagamentos[c.id].valor)+' · '+esc(financialSummary.pagamentos[c.id].data||'Data não registrada')+'</small>':'')+'</div><div style="padding-left:3.75rem"><span class="pay '+(c.status==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+icon(c.status==="pago"?"check":"clock")+esc(finLabels[c.status]||c.status)+'</span></div>'+(c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"")+(c.status==="pago"?'<div class="closing-actions">'+documentButton("Baixar comprovante","pagamento",c.id,"download")+'</div>':"")+'</div>').join("")||empty("Nenhum fechamento registrado.");
+ if(!state?.podeFinanceiro)return;
+ const data=financialSummary,totals=data?.fechamentoTotais;
+ $("countPaid").textContent=totals?String(totals.pagos):"—";$("countOpen").textContent=totals?String(totals.abertos):"—";
+ const status=c=>c.status==="estornado"?"estornado":data?.pagamentos?.[c.id]?.quitado||c.status==="pago"?"pago":"aberto";
+ for(const [key,tab] of [["pago","tabPaid"],["aberto","tabOpen"],["estornado","tabReversed"],["todos","tabAll"]])$(tab).setAttribute("aria-pressed",String(closingTab===key));
+ const rows=state.closings.filter(c=>closingTab==="todos"||status(c)===closingTab);
+ $("closingList").innerHTML=rows.map(c=>{
+  const p=data?.pagamentos?.[c.id],kind=status(c),label=kind==="estornado"?"Estornado":kind==="pago"?"Pagamento realizado":p?.valor>0?"Pagamento parcial":finLabels[c.status]||c.status;
+  const nf=c.status==="aguardando_nf"?documentButton("Anexar nota fiscal","nf",c.id,"upload"):(["aguardando_pagamento","pago"].includes(c.status)||c.status==="estornado"&&c.status_anterior==="aguardando_pagamento")?documentButton("Baixar nota fiscal","nf",c.id,"download"):"—";
+  return '<tr><td><strong>Fechamento #'+esc(c.id)+'</strong><small>'+dateBr(c.inicio)+' a '+dateBr(c.fim)+'</small></td><td>'+esc(c.quantidade??p?.quantidade??"—")+'</td><td><strong>'+money(c.total)+'</strong></td><td>'+(p?'<span class="finance-label paid">Pago: '+money(p.valor)+'</span><small>Saldo: '+money(p.aberto)+'</small>':"—")+'</td><td><span class="pay '+(kind==="pago"?"paid":c.status==="revisao"?"review":"")+'">'+esc(label)+'</span>'+(p?.data?'<small>'+esc(p.data)+'</small>':"")+'</td><td>'+nf+'</td><td>'+(c.status==="pago"?documentButton("Baixar comprovante","pagamento",c.id,"download"):"—")+'</td></tr>';
+ }).join("")||'<tr><td colspan="7" class="empty">Nenhum fechamento nesta aba.</td></tr>';
 }
+for(const [key,tab] of [["pago","tabPaid"],["aberto","tabOpen"],["estornado","tabReversed"],["todos","tabAll"]])$(tab).onclick=()=>{closingTab=key;renderClosings();};
 function render(){
  renderQuickSummary();
  if(!state)return;const p=Boolean(state.podePedidos),f=Boolean(state.podeFinanceiro);
- $("metrics").hidden=!p;document.querySelector(".upper").hidden=!p;$("ordersPanel").hidden=!p;document.querySelector(".activities").hidden=!p;$("allOrders").hidden=!p;document.querySelector(".finance").hidden=!f;$("closingForm").hidden=!f||!state.podeFechar;document.querySelector(".lower").classList.toggle("finance-only",!p);
+ $("metrics").hidden=!p;document.querySelector(".upper").hidden=!p;$("ordersPanel").hidden=!p;document.querySelector(".activities").hidden=!p;$("allOrders").hidden=!p;document.querySelector(".finance").hidden=!f;$("closingForm").hidden=!f||!state.podeFechar;document.querySelector(".lower").hidden=!p;document.querySelectorAll("[data-fin-col]").forEach(el=>el.hidden=!f);
  if(p){renderMetrics();renderOrders();renderMeals();renderActivities();}else for(const i of ["metrics","legend","steps","mealList","orderRows","activities"])$(i).replaceChildren();
  if(f)renderClosings();else $("closingList").replaceChildren();
 }
 function renderQuickSummary(){
  if(!state)return;
  const p=!!state.podePedidos,f=!!state.podeFinanceiro;
- $("summaryPanel").hidden=!p&&!f;$("batchPanel").hidden=!p;
- $("summaryToday").hidden=$("summaryPeriod").hidden=!p;$("summaryForm").hidden=!p;
- $("summaryOpen").hidden=$("summaryPaid").hidden=!f;
+ $("summaryPanel").hidden=!p&&!f;$("periodPanel").hidden=!p&&!f;
+ for(const id of ["dailyListPanel","summaryToday","summaryDelivered","summaryPeriod","closeDaily","batchText"])$(id).hidden=!p;
+ for(const id of ["summaryTodayOpen","summaryPaidCount","summaryOpenCount","summaryOpen","summaryPaid"])$(id).hidden=!f;
+ $("summaryForm").hidden=!p&&!f;
  $("summaryTodayValue").textContent=String(state.orders.length);
+ $("summaryDeliveredValue").textContent=String(count("del"));
+ $("dailyList").innerHTML=state.orders.map(o=>'<div class="daily-line"><span><b>'+esc(shortName(o.name))+'</b> — '+esc(o.meal)+'</span><small>1 un. · '+esc(states[o.status]?.label||"")+'</small></div>').join("")||empty("Nenhum pedido hoje.");
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
  $("batchText").textContent=pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
  $("closeDaily").disabled=!pending.length;
+ if(!f||!p){$("periodOrders").hidden=true;$("periodOrderRows").replaceChildren();}
 }
-async function loadSummary(){
+async function loadSummary(page=1){
  if(!state||!state.podePedidos&&!state.podeFinanceiro)return;
- const g=generation,seq=++summarySequence;
- const start=$("summaryStart"),end=$("summaryEnd");
+ const g=generation,seq=++summarySequence,start=$("summaryStart"),end=$("summaryEnd");
  if(!start.value)start.value=state.dia.slice(0,7)+"-01";
  if(!end.value)end.value=state.dia;
  start.max=end.max=state.dia;
+ const range=start.value+"|"+end.value;
+ if(range!==summaryRange)page=1;
+ summaryRange=range;summaryPage=page;
+ for(const id of ["summaryPeriodValue","summaryOpenValue","summaryPaidValue","summaryPaidCountValue","summaryOpenCountValue","summaryTodayOpenValue"])$(id).textContent="—";
+ $("summaryTodayOpenCount").textContent="";$("periodOrderRows").replaceChildren();$("periodOrders").hidden=true;$("allocationNote").hidden=true;
+ financialSummary=null;renderClosings();
  if(!start.value||!end.value||start.value>end.value||end.value>state.dia){$("summaryError").textContent="Período inválido.";return;}
- for(const i of ["summaryPeriodValue","summaryOpenValue","summaryPaidValue"])$(i).textContent="—";
- financialSummary=null;$("summaryError").textContent="Consultando resumo…";
+ $("summaryError").textContent="Consultando resumo…";
  try{
-  const d=await request("resumo?"+new URLSearchParams({inicio:start.value,fim:end.value}));
+  const d=await request("resumo?"+new URLSearchParams({inicio:start.value,fim:end.value,pagina:page}));
   if(g!==generation||seq!==summarySequence||!state)return;
   if(state.podePedidos)$("summaryPeriodValue").textContent=String(d.quantidade??"—");
-  if(state.podeFinanceiro&&d.financeiro){financialSummary=d.financeiro;$("summaryOpenValue").textContent=money(d.financeiro.aberto);$("summaryPaidValue").textContent=money(d.financeiro.pago);renderClosings();}
+  if(state.podeFinanceiro&&d.financeiro){
+   financialSummary=d.financeiro;const period=d.financeiro.periodo,day=d.financeiro.hoje;
+   if(period){$("summaryOpenValue").textContent=money(period.valorAberto);$("summaryPaidValue").textContent=money(period.valorPago);$("summaryPaidCountValue").textContent=String(period.pagos);$("summaryOpenCountValue").textContent=String(period.abertos);}
+   if(day){$("summaryTodayOpenValue").textContent=money(day.valorAberto);$("summaryTodayOpenCount").textContent=day.abertos+" marmita(s) com pagamento pendente";}
+   $("allocationNote").hidden=!(period?.rateio||day?.rateio);
+   if(state.podePedidos&&Array.isArray(d.financeiro.pedidos)){
+    $("periodOrders").hidden=false;
+    $("periodOrderRows").innerHTML=d.financeiro.pedidos.map(p=>'<tr><td>'+dateBr(p.dia)+'</td><td>'+esc(shortName(p.colaborador))+' — '+esc(p.refeicao)+'</td><td>1</td><td>'+money(p.preco)+'</td><td><span class="finance-label '+(p.situacao==="pago"?"paid":"open")+'">'+(p.situacao==="pago"?"Pago":p.situacao==="parcial"?"Fechamento parcialmente pago":"Em aberto")+'</span></td></tr>').join("")||'<tr><td colspan="5" class="empty">Nenhum pedido entregue neste período.</td></tr>';
+    $("periodPage").textContent="Página "+page;$("periodPrev").disabled=page===1;$("periodNext").disabled=!d.financeiro.mais;
+   }
+   renderClosings();
+  }
   $("summaryError").textContent="";
  }catch(e){if(g===generation&&seq===summarySequence)$("summaryError").textContent="Resumo indisponível: "+e.message;}
 }
-$("summaryForm").onsubmit=e=>{e.preventDefault();loadSummary();};
+$("summaryForm").onsubmit=e=>{e.preventDefault();loadSummary(1);};
+$("periodPrev").onclick=()=>loadSummary(Math.max(1,summaryPage-1));
+$("periodNext").onclick=()=>loadSummary(summaryPage+1);
 $("closeDaily").onclick=()=>{
  if(busy||!state?.podePedidos)return;
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
