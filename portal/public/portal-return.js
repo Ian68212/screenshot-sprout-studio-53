@@ -31,6 +31,15 @@ window.rpOpenIndustrial=function(section){
  frame.src="/colaborador/industrial/index.html#"+encodeURIComponent(section);
  return true;
 };
+window.rpOpenFiscal=function(os,doc){
+ if(!industrialAllowed("emissao-notas")||typeof window.openTab!=="function")return false;
+ const ids=[os,doc].map(String);if(!ids.every(v=>/^[1-9]\d{0,15}$/.test(v)))return false;
+ window.openTab("emissao-notas");
+ const items=document.getElementById("items");if(!items)return false;
+ const frame=document.createElement("iframe");frame.id="ppFrame";frame.title="Emissão de Notas Fiscais";frame.dataset.fiscal="central";
+ frame.src="/colaborador/emissao-notas.html?os="+ids[0]+"&documento="+ids[1];
+ items.classList.remove("contacts-list","ge-area");items.replaceChildren(frame);return true;
+};
 const entryParams=new URLSearchParams(location.search);
 if(entryParams.get("abrir")==="industrial"&&industrialSections.has(entryParams.get("secao"))){
  let tries=0;
