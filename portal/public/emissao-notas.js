@@ -97,7 +97,7 @@ function manual(row){
  sec("Documento referenciado",grid(f("tipoReferencia","Tipo",4,"Nenhum",["Nenhum","NF-e","Outro documento"]),f("referencia","Chave / referência",8)))+
  sec("Destinatário",grid(f("cliente","Nome do contato",4,"",null,"text",true),f("pessoa","Tipo da pessoa",2,"Jurídica",["Jurídica","Física","Estrangeira"]),f("documento","CNPJ / CPF",2),f("vendedor","Vendedor",4),f("consumidorFinal","Consumidor final",3,"Não",["Não","Sim"]),f("ie","Inscrição estadual",3),f("indicadorIE","Indicador IE",3,"",[["","Selecione"],["1","Contribuinte"],["2","Isento"],["9","Não contribuinte"]]),f("im","Inscrição municipal",3)), '<div class="nf-lookup"><button type="button" data-nf-client>Buscar contato cadastrado</button><span>Pesquise pelo nome ou CNPJ preenchido acima.</span><div id="nfClients"></div></div>',grid(f("cep","CEP",2),f("uf","UF",2,"",uf),f("municipio","Município",3),f("bairro","Bairro",5),f("endereco","Endereço",4),f("numeroEndereco","Número",2),f("complemento","Complemento",6),f("fone","Fone/FAX",3),f("email","E-mail",6,"",null,"email"),f("codigoMunicipio","Código IBGE",3)))+
  sec("Compra governamental",grid(f("compraGov","Ente governamental",3,"Não",["Não","União","Estado","Distrito Federal","Município"])))+
- sec("Itens da nota fiscal",'<div class="nf-lookup"><input id="nfProductQuery" placeholder="Buscar produto cadastrado pelo código ou descrição"><button type="button" data-nf-product>Buscar produto</button><div id="nfProducts"></div></div><div class="fv-tablewrap"><table class="fv-table nf-items"><thead><tr><th>Produto ou serviço</th><th>Código</th><th>UN</th><th>Qtde</th><th>Preço un.</th><th>Preço total</th><th>NCM</th><th>CFOP</th><th>CEST</th><th>Origem</th><th>CST/CSOSN</th><th>Ações</th></tr></thead><tbody id="nfItems"></tbody></table></div><button type="button" data-nf-add>＋ Adicionar item</button><div id="nfLegacyItems"></div>')+
+ sec("Itens da nota fiscal",'<div class="nf-lookup"><div class="nf-product-combo"><input id="nfProductQuery" placeholder="Digite o código ou nome do produto" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="nfProducts" aria-expanded="false"><div id="nfProducts" role="listbox" hidden></div></div><button type="button" data-nf-product>⌕ Buscar produto</button></div><div class="fv-tablewrap"><table class="fv-table nf-items"><thead><tr><th>Produto ou serviço</th><th>Código</th><th>UN</th><th>Qtde</th><th>Preço un.</th><th>Preço total</th><th>NCM</th><th>CFOP</th><th>CEST</th><th>Origem</th><th>CST/CSOSN</th><th>Ações</th></tr></thead><tbody id="nfItems"></tbody></table></div><button type="button" data-nf-add>＋ Adicionar item</button><div id="nfLegacyItems"></div>')+
  sec("Cálculo de imposto",'<p class="fv-muted">Totais comerciais calculados automaticamente. Valores tributários abaixo são informados para revisão; não representam cálculo fiscal validado.</p>',grid(f("frete","Valor do frete (R$)",2,"0,00"),f("seguro","Valor do seguro (R$)",2,"0,00"),f("outras","Outras despesas (R$)",2,"0,00"),f("desconto","Desconto (R$)",2,"0,00"),'<label class="fv-field fv-span-2"><span>Total dos produtos</span><input id="nfSubtotal" readonly></label>','<label class="fv-field fv-span-2"><span>Total comercial</span><input id="nfTotal" readonly></label>'),'<div class="fv-grid" id="nfTaxes"></div>')+
  det("Retenções",'<div class="fv-grid" id="nfRetentions"></div>')+
  sec("Transportador/Volumes",grid(f("transportador","Transporte",4),f("modalidadeFrete","Frete por conta",8,"9",[["0","0 - Remetente (CIF)"],["1","1 - Destinatário (FOB)"],["2","2 - Terceiros"],["3","3 - Próprio remetente"],["4","4 - Próprio destinatário"],["9","9 - Sem transporte"]])), '<h4>Dados da transportadora</h4>',grid(f("nomeTransportadora","Nome",4),f("placa","Placa veículo",2),f("ufVeiculo","UF veículo",2,"",uf),f("rntc","RNTC",4),f("documentoTransportadora","CNPJ/CPF",4),f("ieTransportadora","Inscrição estadual",2),f("ufTransportadora","UF",2,"",uf),f("municipioTransportadora","Município",4),f("enderecoTransportadora","Endereço da transportadora",12)), '<h4>Dados do volume</h4>',grid(f("volumeQuantidade","Quantidade",2),f("pesoBruto","Peso bruto",2),f("pesoLiquido","Peso líquido",2),f("volumeNumero","Numeração do volume",4),f("especie","Espécie",2),f("marcaVolume","Marca",3)))+
@@ -127,8 +127,44 @@ function nfItems(){return [...$("nfItems").querySelectorAll("tr")].map(tr=>Objec
 const nfNum=s=>/^\d{1,9}(?:[.,]\d{1,4})?$/.test(String(s||"").trim())?Number(String(s).replace(",",".")):NaN;
 function nfTotals(){if(!$("nfItems"))return;let sum=0,valid=true;for(const tr of $("nfItems").querySelectorAll("tr")){const a=nfNum(tr.querySelector('[data-nf-key="quantidade"]').value),b=nfNum(tr.querySelector('[data-nf-key="preco"]').value),n=Math.round(a*b*100);tr.querySelector("output").textContent=Number.isFinite(n)?money(n/100):"—";if(!Number.isFinite(n))valid=false;else sum+=n;}const f=$("nfManual");const extras=["frete","seguro","outras","desconto"].map(k=>nfNum(f.elements[k].value||"0"));$("nfSubtotal").value=valid?money(sum/100):"—";$("nfTotal").value=valid&&extras.every(Number.isFinite)?money((sum+Math.round((extras[0]+extras[1]+extras[2]-extras[3])*100))/100):"—";}
 let nfLookups={clients:[],products:[]};
+let nfSearchTimer,nfSearchSeq=0,nfBrowseSeq=0,nfCatalogPage=1,nfCatalogRows=[],nfCatalogForm=null,nfSuggestForm=null,nfSuggestIndex=-1;
+const catalogPath=(term,page=1,size=25)=>"/fiscal/central/catalogo-produtos?busca="+encodeURIComponent(term)+"&pagina="+page+"&limite="+size;
+function nfHideSuggestions(){clearTimeout(nfSearchTimer);nfSearchSeq++;const box=$("nfProducts"),input=$("nfProductQuery");if(box){box.hidden=true;box.replaceChildren();}if(input){input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");}nfSuggestIndex=-1;}
+function nfBalance(p){return (p.depositos||[]).map(x=>(x.deposito||"Depósito")+": "+(x.saldo===""?"não informado":x.saldo)).join(" · ")||"Sem saldo vinculado";}
+function nfPrice(p){return p.preco===""||p.preco==null?"Não informado":Number.isFinite(nfNum(p.preco))?money(nfNum(p.preco)):String(p.preco);}
+function nfSelectProduct(p,form){
+ if(!p||form!==$("nfManual")||!$("dialog").open)return;
+ nfAddItem({descricao:p.nome||"",codigo:p.codigo||"",unidade:p.unidade||"",quantidade:"1",preco:p.preco??"",ncm:p.ncm||"",cest:p.cest||"",origem:p.origem||""});
+ nfHideSuggestions();$("nfProductQuery").value="";if($("nfCatalog").open)$("nfCatalog").close();
+ $("nfProductQuery").focus({preventScroll:true});
+}
+async function nfSuggest(){
+ const input=$("nfProductQuery"),box=$("nfProducts"),form=$("nfManual");if(!input||!box||!form)return;
+ const term=input.value.trim();if(!term){nfHideSuggestions();return;}
+ const seq=++nfSearchSeq;nfSuggestForm=form;box.hidden=false;box.textContent="Consultando estoque…";input.setAttribute("aria-expanded","true");
+ try{
+  const result=await api(catalogPath(term,1,8));
+  if(seq!==nfSearchSeq||form!==$("nfManual")||input.value.trim()!==term||!$("dialog").open)return;
+  nfLookups.products=result.registros||[];nfSuggestIndex=-1;
+  box.innerHTML=nfLookups.products.map((p,i)=>'<button type="button" role="option" aria-selected="false" id="nfSuggestion'+i+'" data-nf-pick="products" data-index="'+i+'"><strong>'+esc(p.nome||"Sem descrição")+'</strong><small>'+esc([p.codigo||"Sem código",p.unidade,nfPrice(p)].filter(Boolean).join(" · "))+'</small></button>').join("")+'<button type="button" class="nf-show-all" data-nf-product>'+ (nfLookups.products.length?"Consultar catálogo completo ("+Number(result.total)+")":"Nenhum resultado. Consultar todos os produtos")+'</button>';
+ }catch(e){if(seq===nfSearchSeq&&form===$("nfManual"))box.innerHTML='<p>'+esc(e.message)+'</p><button type="button" data-nf-product>Consultar catálogo completo</button>';}
+}
+async function nfBrowse(page=1){
+ const dialog=$("nfCatalog"),term=$("nfCatalogQuery").value.trim(),seq=++nfBrowseSeq;nfCatalogPage=page;$("nfCatalogStatus").textContent="Consultando produtos…";$("nfCatalogRows").replaceChildren();$("nfCatalogPrev").disabled=true;$("nfCatalogNext").disabled=true;
+ try{const result=await api(catalogPath(term,page,25));if(seq!==nfBrowseSeq||!dialog.open||nfCatalogForm!==$("nfManual"))return;
+ nfCatalogRows=result.registros||[];const total=Number(result.total)||0,pages=Math.max(1,Math.ceil(total/25));
+ if(page>pages){await nfBrowse(pages);return;}
+ $("nfCatalogStatus").textContent=total.toLocaleString("pt-BR")+" produtos · Página "+page+" de "+pages;
+ $("nfCatalogRows").innerHTML=nfCatalogRows.map((p,i)=>'<tr><td>'+esc(p.codigo||"—")+'</td><td><strong>'+esc(p.nome||"Sem descrição")+'</strong>'+(p.situacao?'<small>'+esc(p.situacao)+'</small>':"")+'</td><td>'+esc(p.unidade||"—")+'</td><td>'+esc(nfBalance(p))+'</td><td>'+esc(nfPrice(p))+'</td><td>'+esc(p.ncm||"—")+'</td><td><button type="button" data-nf-catalog-pick="'+i+'">Selecionar</button></td></tr>').join("")||'<tr><td colspan="7">Nenhum produto encontrado. Limpe a pesquisa para consultar todos.</td></tr>';
+ $("nfCatalogPrev").disabled=page<=1;$("nfCatalogNext").disabled=page>=pages;
+ }catch(e){if(seq===nfBrowseSeq)$("nfCatalogStatus").textContent=e.message;}
+}
+function nfOpenCatalog(){
+ const form=$("nfManual");if(!form)return;nfHideSuggestions();nfCatalogForm=form;nfCatalogRows=[];$("nfCatalogQuery").value="";$("nfCatalog").showModal();$("nfCatalogQuery").focus();nfBrowse(1);
+}
+
 async function nfLookup(type){const form=$("nfManual");if(!form)return;const term=type==="clients"?(form.elements.cliente.value||form.elements.documento.value).trim():$("nfProductQuery").value.trim();if(!term)throw Error("Informe um termo de pesquisa.");const path=type==="clients"?"/clientes?busca=":"/equipamentos/produtos?busca=";const res=await fetch("/colaborador/api/oficina"+path+encodeURIComponent(term),{credentials:"same-origin",cache:"no-store"});const x=await res.json();if(!res.ok)throw Error(x.erro||"Consulta indisponível.");if(form!==$("nfManual"))return;const list=Array.isArray(x)?x:x.registros||[];nfLookups[type]=list;$(type==="clients"?"nfClients":"nfProducts").innerHTML=list.map((p,i)=>'<button type="button" data-nf-pick="'+type+'" data-index="'+i+'">'+esc([p.codigo,p.nome||p.razaoSocial,p.documento||p.cnpj].filter(Boolean).join(" · "))+'</button>').join("")||'<p>Nenhum registro encontrado.</p>';}
-async function nfPick(type,i){const p=nfLookups[type]?.[i],form=$("nfManual");if(!p||!form)return;if(type==="products"){let fiscal={};try{fiscal=await api("/fiscal/central/produto-fiscal?sku="+encodeURIComponent(p.codigo||""));}catch(e){$("error").textContent="Ficha fiscal do produto indisponível: "+e.message;}if(form!==$("nfManual"))return;nfAddItem({descricao:p.nome,codigo:p.codigo,unidade:fiscal.unidade||"",preco:fiscal.preco??"",ncm:fiscal.ncm||"",cest:fiscal.cest||"",origem:fiscal.origem||""});$("nfProducts").replaceChildren();return;}
+async function nfPick(type,i){const p=nfLookups[type]?.[i],form=$("nfManual");if(!p||!form)return;if(type==="products"){if(nfSuggestForm===form)nfSelectProduct(p,form);return;}
  const res=await fetch("/colaborador/api/oficina/clientes/"+encodeURIComponent(p.id),{credentials:"same-origin",cache:"no-store"}),d=await res.json();if(!res.ok)throw Error(d.erro||"Cliente indisponível.");if(form!==$("nfManual"))return;const map={cliente:d.nome,documento:d.documento||d.cnpj||d.cpf,ie:d.ie,cep:d.cep,uf:d.uf,municipio:d.cidade,bairro:d.bairro,endereco:d.endereco,numeroEndereco:d.numero,complemento:d.complemento,fone:d.telefone||d.celular,email:d.email};for(const [k,v] of Object.entries(map))if(v!=null)form.elements[k].value=String(v);$("nfClients").replaceChildren();}
 async function include(){if(env==="producao"&&tab==="nfe"&&!proximaSerie1()){await refresh();}manual();}
 function fiscalAlternatives(){
@@ -424,7 +460,9 @@ document.addEventListener("click",async e=>{
  if(b.hasAttribute("data-nf-remove-pay")){b.closest("tr").remove();return;}
  if(b.hasAttribute("data-nf-add")){nfAddItem();return;}
  if(b.hasAttribute("data-nf-remove")){b.closest("tr").remove();nfTotals();return;}
- if(b.hasAttribute("data-nf-client")||b.hasAttribute("data-nf-product")){try{await nfLookup(b.hasAttribute("data-nf-client")?"clients":"products");}catch(err){error(err);}return;}
+ if(b.hasAttribute("data-nf-product")){nfOpenCatalog();return;}
+ if(b.hasAttribute("data-nf-client")){try{await nfLookup("clients");}catch(err){error(err);}return;}
+ if(Object.hasOwn(b.dataset,"nfCatalogPick")){nfSelectProduct(nfCatalogRows[Number(b.dataset.nfCatalogPick)],nfCatalogForm);return;}
  if(b.dataset.nfPick){try{await nfPick(b.dataset.nfPick,Number(b.dataset.index));}catch(err){error(err);}return;}
  if(b.dataset.nfLink){const row=rows().find(x=>x.id===b.dataset.nfLink);if(row?.raw?.reservado)xmlProd("",row.raw);return;}
  if(b.hasAttribute("data-fv-close")){$("dialog").close();return;}
@@ -453,5 +491,15 @@ $("moreArchive").onclick=async()=>{try{$("moreArchive").disabled=true;await load
 document.addEventListener("pointerdown",e=>{if(!$("rowMenu").hidden&&!$("rowMenu").contains(e.target)&&!e.target.closest("[data-open]"))closeRowMenu();});
 document.addEventListener("keydown",e=>{const m=$("rowMenu");if(m.hidden)return;if(e.key==="Escape"){e.preventDefault();closeRowMenu(true);return;}if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){const items=[...m.querySelectorAll("[data-row-action]:not(:disabled)")];if(!items.length)return;e.preventDefault();const i=items.indexOf(document.activeElement);items[e.key==="Home"?0:e.key==="End"?items.length-1:e.key==="ArrowDown"?(i+1)%items.length:(i<=0?items.length-1:i-1)].focus();}else if(e.key==="Tab")closeRowMenu();});
 window.addEventListener("resize",()=>closeRowMenu());window.addEventListener("scroll",e=>{if(!(e.target instanceof Node)||!$("rowMenu").contains(e.target))closeRowMenu();},true);
-document.addEventListener("input",e=>{if(e.target.closest("#nfManual"))nfTotals();});
+document.addEventListener("input",e=>{if(e.target.closest("#nfManual"))nfTotals();if(e.target.id==="nfProductQuery"){nfHideSuggestions();if(e.target.value.trim())nfSearchTimer=setTimeout(nfSuggest,220);}if(e.target.id==="nfCatalogQuery"){clearTimeout(nfSearchTimer);nfBrowseSeq++;nfSearchTimer=setTimeout(()=>nfBrowse(1),220);}});
+document.addEventListener("pointerdown",e=>{if(!e.target.closest(".nf-product-combo")&&!e.target.closest("[data-nf-product]"))nfHideSuggestions();});
+document.addEventListener("keydown",e=>{if(e.target.id!=="nfProductQuery")return;const box=$("nfProducts"),buttons=[...box.querySelectorAll('[role="option"]')];if(e.key==="Enter"){e.preventDefault();if(!box.hidden&&nfSuggestIndex>=0&&buttons[nfSuggestIndex])buttons[nfSuggestIndex].click();else nfOpenCatalog();}else if(e.key==="Escape"&&!box.hidden){e.preventDefault();e.stopPropagation();nfHideSuggestions();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&buttons.length){e.preventDefault();nfSuggestIndex=e.key==="ArrowDown"?(nfSuggestIndex+1)%buttons.length:(nfSuggestIndex<=0?buttons.length-1:nfSuggestIndex-1);buttons.forEach((b,i)=>b.setAttribute("aria-selected",String(i===nfSuggestIndex)));e.target.setAttribute("aria-activedescendant",buttons[nfSuggestIndex].id);buttons[nfSuggestIndex].scrollIntoView({block:"nearest"});}});
+$("nfCatalogClose").onclick=()=>$("nfCatalog").close();
+$("nfCatalogSearch").onclick=()=>{clearTimeout(nfSearchTimer);nfBrowse(1);};
+$("nfCatalogClear").onclick=()=>{$("nfCatalogQuery").value="";clearTimeout(nfSearchTimer);nfBrowse(1);};
+$("nfCatalogPrev").onclick=()=>nfBrowse(nfCatalogPage-1);
+$("nfCatalogNext").onclick=()=>nfBrowse(nfCatalogPage+1);
+$("nfCatalogQuery").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(nfSearchTimer);nfBrowse(1);}});
+$("nfCatalog").addEventListener("close",()=>{nfBrowseSeq++;clearTimeout(nfSearchTimer);nfCatalogForm=null;if($("dialog").open)$("nfProductQuery")?.focus({preventScroll:true});});
+$("dialog").addEventListener("close",()=>{nfHideSuggestions();if($("nfCatalog").open)$("nfCatalog").close();});
 render();refresh();

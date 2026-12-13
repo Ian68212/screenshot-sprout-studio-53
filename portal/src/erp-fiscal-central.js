@@ -7,6 +7,7 @@ import { historicoParaReserva, bloquearSequencia, proximoManual, prepararReserva
 import { ensurePedidosSchema } from "../migrations/20261201-central-pedidos.js";
 import { danfeConferencia, lerDanfe } from "./nfe-danfe.js";
 import { referenciaFiscal, produtoFiscal, gerarVendaTeste } from "./nfe-venda-teste.js";
+import { catalogoFiscal } from "./fiscal-catalogo.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -80,6 +81,10 @@ export function mountFiscalCentral(router,wrap){
    });
    if(saved==null)return res.status(409).json({erro:"Pré-cadastro alterado. Atualize a lista."});res.json(saved);
   }catch(e){if(e.status===409||e.code==="ER_DUP_ENTRY")return res.status(409).json({erro:e.status===409?e.message:"Numeração em uso. Atualize a lista."});throw e;}
+ }));
+ router.get(root+"/catalogo-produtos",wrap(async(req,res)=>{
+  const pagina=Number(req.query.pagina||1),limite=Number(req.query.limite||25);if(!Number.isSafeInteger(pagina)||pagina<1||pagina>100000||!Number.isInteger(limite)||limite<1||limite>50)return res.sendStatus(400);
+  try{res.json(await catalogoFiscal(q,{busca:String(req.query.busca||""),pagina,limite}));}catch(e){console.warn("[catalogo-fiscal]",e.code||e.name);res.status(422).json({erro:"Catálogo oficial indisponível. Confira a base do estoque."});}
  }));
  router.get(root+"/produto-fiscal",wrap(async(req,res)=>{
   const sku=String(req.query.sku||"").trim();if(!sku||sku.length>100)return res.sendStatus(400);
