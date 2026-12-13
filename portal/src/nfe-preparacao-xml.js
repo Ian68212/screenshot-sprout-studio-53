@@ -295,6 +295,9 @@ function commercialRows(c, d) {
 function tributary(item, row) {
   const c = row.c, g = item.detalhes?.outros || {}, has = ["unidadeTributaria", "quantidadeTributaria", "valorUnitarioTributario"].some(k => supplied(g[k]));
   if (!has) return { unit: c.text(item.unidade, "unidade", 6), qty: row.quantity, price: row.price };
+  for (const [key, label] of [["unidadeTributaria", "unidade tributária"], ["quantidadeTributaria", "quantidade tributária"], ["valorUnitarioTributario", "valor unitário tributário"]]) {
+    c.need(supplied(g[key]), "detalhes.outros." + key, "Informe " + label + " na aba Outros do item, ou limpe os três campos tributários para utilizar a unidade e os valores comerciais.");
+  }
   const unit = c.text(g.unidadeTributaria, "detalhes.outros.unidadeTributaria", 6), qty = c.decimal(g.quantidadeTributaria, "detalhes.outros.quantidadeTributaria", 4), price = c.decimal(g.valorUnitarioTributario, "detalhes.outros.valorUnitarioTributario", 10);
   c.need(qty.units > 0n && qty.text.split(".")[0].length <= 11 && price.text.split(".")[0].length <= 11, "detalhes.outros.quantidadeTributaria", "Confira os limites da unidade tributária.");
   c.need(abs(multiplyCents(qty, price) - row.gross) <= 1n, "detalhes.outros.valorUnitarioTributario", "A quantidade e o valor unitário tributáveis divergem do valor comercial do produto.");

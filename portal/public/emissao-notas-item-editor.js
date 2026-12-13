@@ -63,7 +63,7 @@
       option("outros.tipoItem", "Tipo do item", [["", "Selecione"], ["00", "Mercadoria para Revenda"], ["01", "Matéria-Prima"], ["02", "Embalagem"], ["03", "Produto em Processo"], ["04", "Produto Acabado"], ["05", "Subproduto"], ["06", "Produto Intermediário"], ["07", "Material de Uso e Consumo"], ["08", "Ativo Imobilizado"], ["09", "Serviços"], ["10", "Outros insumos"], ["99", "Outras"]], 4), amount("outros.baseComissao", "Base Comissão", 5), { spacer: 3 },
       number("outros.aliquotaComissao", "Alíquota Comissão", 4), amount("outros.valorComissao", "Valor Comissão", 4), d("outros.numeroPedidoCompra", "Número do Pedido de Compra", 4),
       d("outros.itemPedidoCompra", "Nr. Item Pedido de Compra", 4, { help: "Número deste item no pedido de compra do destinatário." }), number("outros.percentualIBPT", "% Aprox. Trib. IBPT"), amount("outros.valorAproximadoTributos", "Valor Aprox. Trib."),
-      d("outros.unidadeTributaria", "Unidade tributária", 2, { help: "Unidade utilizada para a tributação do item." }), number("outros.quantidadeTributaria", "Quantidade tributária", 2, { help: "Quantidade expressa na unidade tributária." }),
+      heading("Unidade de tributação (preenchimento opcional)"), d("outros.unidadeTributaria", "Unidade tributária", 2, { maxLength: 6, help: "Preencha os três campos tributários somente quando diferirem da unidade comercial. Se não houver conversão, use o botão abaixo." }), number("outros.quantidadeTributaria", "Quantidade tributária", 2, { help: "Obrigatória junto com unidade e preço tributários quando uma conversão for informada." }),
       number("outros.valorUnitarioTributario", "Valor unitário tributário", 2, { precision: 10, help: "Preço unitário expresso na unidade tributária, até 10 casas decimais." }), amount("outros.valorOutrasDespesas", "Valor outras despesas", 2),
       heading("Documento referenciado"), d("outros.chaveReferencia", "Chave de acesso", 6, { maxLength: 44, code: "key", placeholder: "Digite a chave de acesso da nota referenciada (44 dígitos)", counter: 44 }),
       d("outros.numeroReferencia", "Número", 2, { code: "digits" }), d("outros.serieReferencia", "Série", 2, { code: "digits" }), d("outros.itemReferencia", "Nº do item de origem", 2, { code: "digits", help: "Número do item no documento de origem." })
@@ -185,6 +185,13 @@
       if (f.code === "ncm" && !/^(?:\d{8}|00)$/.test(digits)) return { f, message: "Confira o NCM informado (oito dígitos; 00 quando aplicável)." };
       if (f.code === "cest" && !/^\d{7}$/.test(digits)) return { f, message: "O CEST deve conter sete dígitos." };
     }
+    const taxFields=["unidadeTributaria","quantidadeTributaria","valorUnitarioTributario"];
+    const taxPresent=taxFields.filter(key=>String(get(data,"detalhes.outros."+key)??"").trim()!=="");
+    if(taxPresent.length>0 && taxPresent.length<taxFields.length){
+      const missing=taxFields.find(key=>!taxPresent.includes(key));
+      return { f: descriptors.get("detalhes.outros."+missing),
+        message:"Conversão tributária incompleta: preencha unidade, quantidade e preço unitário tributários juntos, ou use ‘Utilizar unidade comercial’ para limpar os três campos e aproveitar a unidade comercial." };
+    }
     const q = decimal(data.quantidade, 4), p = decimal(data.preco, 10), discount = decimal(get(data, "detalhes.dados.desconto"), 2);
     if (q * p > 999999999999.99) return { f: descriptors.get("preco"), message: "O valor total do item excede o limite suportado. Confira quantidade e preço." };
     const commercial = window.RodrinoxFiscalItemModel?.line(data);
@@ -223,7 +230,7 @@
     dialog.innerHTML = '<form class="nfi-form" novalidate><header class="nfi-header"><h2 id="nfItemEditorTitle">Item da nota fiscal</h2><button type="button" class="nfi-close" data-nfi-close aria-label="Fechar item da nota fiscal" title="Fechar sem aplicar">×</button></header>' +
       '<div class="nfi-grid nfi-identity">' + identity.map(f => fieldMarkup(f, copy)).join("") + '</div>' +
       '<nav class="nfi-tabs" role="tablist" aria-label="Dados e tributos do item">' + tabs.map((t, i) => '<button type="button" role="tab" id="nfi-tab-' + t.id + '" aria-controls="nfi-panel-' + t.id + '" aria-selected="' + !i + '" tabindex="' + (i ? -1 : 0) + '" data-nfi-tab="' + t.id + '">' + t.label + '</button>').join("") + '</nav>' +
-      '<div class="nfi-panels">' + tabs.map((t, i) => '<section class="nfi-panel" role="tabpanel" aria-labelledby="nfi-tab-' + t.id + '" id="nfi-panel-' + t.id + '" data-nfi-panel="' + t.id + '"' + (i ? ' hidden' : '') + '><div class="nfi-grid">' + gridMarkup(t.fields, copy) + '</div></section>').join("") + '</div>' +
+      '<div class="nfi-panels">' + tabs.map((t, i) => '<section class="nfi-panel" role="tabpanel" aria-labelledby="nfi-tab-' + t.id + '" id="nfi-panel-' + t.id + '" data-nfi-panel="' + t.id + '"' + (i ? ' hidden' : '') + '><div class="nfi-grid">' + gridMarkup(t.fields, copy) + '</div>' + (t.id === "outros" ? '<p class="nfi-tax-unit-help">Se a unidade tributável for igual à comercial, não é necessário informar conversão tributária. O XML utilizará os valores comerciais.</p><button type="button" class="nfi-unit-reset" data-nfi-reset-unit>Utilizar unidade comercial</button>' : '') + '</section>').join("") + '</div>' +
       '<footer class="nfi-footer"><p class="nfi-error" role="alert" hidden></p><div class="nfi-footer-actions"><button type="button" class="nfi-cancel" data-nfi-close>Cancelar</button><button type="submit" class="nfi-save">Salvar</button></div></footer></form>';
     const current = { dialog, item: copy, active: "dados", onSave, opener: document.activeElement, busy: false };
     instance = current;
@@ -236,6 +243,19 @@
     dialog.addEventListener("click", event => {
       const target = event.target.closest("button");
       if (!target) return;
+      if (target.hasAttribute("data-nfi-reset-unit")) {
+        const keys=["unidadeTributaria","quantidadeTributaria","valorUnitarioTributario"];
+        if(keys.some(key=>String(get(copy,"detalhes.outros."+key)??"").trim()) &&
+           !confirm("Usar a mesma unidade, quantidade e valor comercial para tributação? Os três campos de conversão tributária informados serão limpos desta ficha."))return;
+        for(const key of keys){
+          set(copy,"detalhes.outros."+key,"");
+          const control=dialog.querySelector('[data-nfi-field="detalhes.outros.'+key+'"]');
+          if(control){control.value="";control.removeAttribute("aria-invalid");}
+        }
+        const error=dialog.querySelector(".nfi-error");
+        if(error){error.hidden=true;error.textContent="";}
+        return;
+      }
       if (target.hasAttribute("data-nfi-close")) close(current);
       if (target.dataset.nfiTab) activate(current, target.dataset.nfiTab);
     });

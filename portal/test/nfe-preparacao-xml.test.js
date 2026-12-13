@@ -67,6 +67,19 @@ test("data de saída exige hora de emissão explícita e compara os horários re
   pending(previousDay,"saida");
 });
 
+test("unidade tributária parcialmente preenchida identifica o campo faltante sem presumir conversão", () => {
+ const input=fixture();
+ editItems(input, items=>{items[0].detalhes.outros={quantidadeTributaria:"1"};});
+ pending(input,"detalhes.outros.unidadeTributaria",1);
+ editItems(input, items=>{items[0].detalhes.outros.unidadeTributaria="Pç";});
+ pending(input,"detalhes.outros.valorUnitarioTributario",1);
+ editItems(input, items=>{items[0].detalhes.outros={};});
+ const xml=gerarXmlPreparacao(input).xml;
+ assert.equal(val(xml,"uTrib"),"Pç");
+ assert.equal(val(xml,"qTrib"),"1.0000");
+ assert.equal(val(xml,"vUnTrib"),"100.0000000000");
+});
+
 test("serialização DOM escapa textos sem permitir injeção de elementos fiscais", () => {
   const input = fixture(); input.preparacao.dados.cliente = 'Cliente & <Outro>'; input.preparacao.dados.observacoes = 'Dados <total><vNF>0</vNF></total> & texto';
   editItems(input, list => { list[0].descricao = 'Kit "A" & <peça>'; });
