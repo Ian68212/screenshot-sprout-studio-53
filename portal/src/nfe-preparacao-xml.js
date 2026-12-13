@@ -532,6 +532,7 @@ export function gerarXmlPreparacao({ preparacao, emitenteXml, cnpj, codigoNumeri
   const seriesRaw = c.code(d.serie, "serie", /^\d{1,3}$/), numberRaw = c.code(d.numero, "numero", /^\d{1,9}$/);
   const series = String(Number(seriesRaw)), number = String(Number(numberRaw));
   c.need(Number(series) <= 889 && Number(number) > 0, "numero", "Confira a série de emissão própria (0 a 889) e o número positivo reservado para esta nota.");
+  if (supplied(d.saida) && !supplied(d.horaEmissao)) invalid("horaEmissao", "Informe a hora de emissão para comparar com a data e a hora de saída. O horário da ficha não será presumido.");
   const issued = stamp(c, d, agora), destination = c.code(d.uf, "uf", /^[A-Z]{2}$/);
   c.need(Object.hasOwn(UFS, destination), "uf", "Informe a UF do destinatário.");
   const presence = c.code(d.presenca, "presenca", /^[0-59]$/);
@@ -547,7 +548,7 @@ export function gerarXmlPreparacao({ preparacao, emitenteXml, cnpj, codigoNumeri
     const day = date(c, d.saida, "saida");
     const time = c.code(d.horaSaida, "horaSaida", /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/);
     const stampOut = day + "T" + (time.length === 5 ? time + ":00" : time) + "-03:00";
-    c.need(stampOut >= issued, "saida", "A saída não pode ser anterior à emissão."); w.add(ide, "dhSaiEnt", stampOut);
+    c.need(stampOut >= issued, day === issued.slice(0, 10) ? "horaSaida" : "saida", "A saída não pode ser anterior à emissão. Confira a data e os horários informados na ficha."); w.add(ide, "dhSaiEnt", stampOut);
   } else c.need(!supplied(d.horaSaida), "saida", "Informe a data correspondente à hora de saída.");
   const operation = { tpNF: "1", idDest: destination === "SP" ? "1" : "2", cMunFG: profile.municipality, tpImp: "1", tpEmis: "1", cDV: dv, tpAmb: "1", finNFe: "1", indFinal: final, indPres: presence };
   for (const [field, val] of Object.entries(operation)) w.add(ide, field, val);
