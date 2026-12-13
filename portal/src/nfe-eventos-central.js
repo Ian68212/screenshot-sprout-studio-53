@@ -104,7 +104,7 @@ export function mountEventosNfe(router,wrap){
     if(tipo==="110111"){
      need(!rows.some(x=>x.tipo===tipo),"Já existe solicitação de cancelamento para esta nota. Abra o evento existente.");
      const authorized=new Date(v(d.prot,"dhRecbto")).getTime();
-     need(Number.isFinite(authorized)&&Date.now()>=authorized&&Date.now()-authorized<=24*3600000,"Cancelamento fora da janela de 24 horas deste fluxo.");
+     need(Number.isFinite(authorized)&&Date.now()>=authorized&&Date.now()-authorized<=480*3600000,"O prazo de recepção de cancelamento em SP de 480 horas expirou; consulte o procedimento fiscal extemporâneo.");
     }
     const sequencia=tipo==="110111"?1:Math.max(0,...rows.filter(x=>x.tipo===tipo).map(x=>Number(x.sequencia)))+1;
     const e=eventoXml({chave,cnpj:company,ambiente,tipo,sequencia,protocolo:v(d.prot,"nProt"),justificativa});
@@ -125,7 +125,7 @@ export function mountEventosNfe(router,wrap){
   if(!exigirAdmin(req,res))return;
   let pfx,identity;
   try {
-    if(!/^[1-9]\\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
+    if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
     const err=await new Promise(resolve=>upload(req,res,resolve));
     if(err)return res.status(422).json({erro:"Confira o arquivo de certificado."});
     await prepare();await prepararReservaManual();
@@ -141,7 +141,8 @@ export function mountEventosNfe(router,wrap){
     need(!already,"O cancelamento desta NF-e já foi registrado. Consulte a situação.");
     if(event.ambiente==="1"){
       const authorized=Date.parse(v(invoice.prot,"dhRecbto"));
-      need(Number.isFinite(authorized)&&Date.now()>=authorized&&Date.now()-authorized<=24*3600000,"O cancelamento está fora da janela ordinária de 24 horas deste fluxo. Confirme as regras aplicáveis e utilize o procedimento fiscal adequado.");
+      need(Number.isFinite(authorized)&&Date.now()>=authorized&&Date.now()-authorized<=480*3600000,"O prazo de recepção de 480 horas expirou. Utilize o procedimento fiscal extemporâneo.");
+      if(Date.now()-authorized>24*3600000)need(req.body?.cienciaForaPrazo==="sim","O cancelamento está fora do prazo regulamentar de 24 horas. Confirme a ciência das consequências fiscais antes de enviar.");
     }
     const credential=await credencialProducaoPersistida(req.file?.buffer,req.body||{});
     pfx=credential.pfx;identity=abrirA1(pfx,credential.senha);
@@ -175,7 +176,7 @@ export function mountEventosNfe(router,wrap){
   if(!exigirAdmin(req,res))return;
   let pfx,identity;
   try{
-    if(!/^[1-9]\\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
+    if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
     const err=await new Promise(resolve=>upload(req,res,resolve));
     if(err)return res.status(422).json({erro:"Confira o certificado."});
     await prepare();await prepararReservaManual();
