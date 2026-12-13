@@ -292,9 +292,7 @@ async function nfBuscarIbge(){
  const previous={cep:form.elements.cep.value,uf:form.elements.uf.value,cidade:form.elements.municipio.value};
  const button=form.querySelector("[data-nf-ibge]");if(button)button.disabled=true;if(status)status.textContent="Consultando município e código IBGE do CEP…";
  try{
-  const response=await fetch("https://viacep.com.br/ws/"+cep+"/json/",{method:"GET",cache:"no-store"});
-  if(!response.ok)throw Error("Consulta de CEP indisponível.");
-  const data=await response.json();
+  const data=await api("/fiscal/central/cep-ibge?cep="+encodeURIComponent(cep));
   if(data.erro||!/^[0-9]{7}$/.test(String(data.ibge||""))||!/^[A-Z]{2}$/.test(String(data.uf||""))||!data.localidade)throw Error("O CEP não retornou um município e código IBGE válidos.");
   if(form!==$("nfManual")||form.elements.cep.value!==previous.cep||form.elements.uf.value!==previous.uf||form.elements.municipio.value!==previous.cidade)return;
   if(previous.uf&&previous.uf!==data.uf)throw Error("A UF cadastrada ("+previous.uf+") difere da UF do CEP ("+data.uf+"). Confira o endereço.");
