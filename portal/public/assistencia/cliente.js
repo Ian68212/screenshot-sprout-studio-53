@@ -7,21 +7,67 @@ async function req(path,body,pdf=false){
  return pdf?response.blob():response.json();
 }
 function agir(fn){return async e=>{e?.preventDefault();const b=e?.submitter||e?.currentTarget;if(b)b.disabled=true;try{await fn();}catch(error){$("aviso").textContent=error.message;}finally{if(b)b.disabled=false;}};}
+let imagensAtivas=[];
+function criar(tag,conteudo,classe){
+ const n=document.createElement(tag);if(conteudo!==undefined&&conteudo!==null)n.textContent=String(conteudo);if(classe)n.className=classe;return n;
+}
+async function pdfAcao(download=false){
+ const tab=download?null:window.open("about:blank","_blank");
+ try{
+  const blob=await req("/laudo-unico",undefined,true),url=URL.createObjectURL(blob);
+  if(download){
+   const a=criar("a");a.href=url;a.download="Laudo-Consolidado-"+chamado.protocolo+".pdf";document.body.append(a);a.click();a.remove();
+  }else if(tab){tab.opener=null;tab.location.replace(url);}
+  else{
+   const a=criar("a","Abrir laudo em PDF");a.href=url;a.target="_blank";a.rel="noopener noreferrer";$("aviso").replaceChildren(a);
+  }
+  setTimeout(()=>URL.revokeObjectURL(url),120000);
+ }catch(e){tab?.close();throw e;}
+}
 async function carregar(){
  chamado=await req("/");$("aviso").textContent="";$("chamado").hidden=false;
- $("protocolo").textContent=chamado.protocolo;$("equipamento").textContent=[chamado.modelo,chamado.serie].filter(Boolean).join(" · ");$("situacao").textContent="Etapa atual · "+chamado.status;
- $("documentos").replaceChildren();
- for(const doc of chamado.documentos){
-  const linha=document.createElement("div"),titulo=document.createElement("strong");
-  linha.className="documento-cliente";titulo.textContent=[doc.nome,doc.numero].filter(Boolean).join(" · ");linha.append(titulo);
-  for(const [label,sufixo] of [[["recebimento","final"].includes(doc.tipo)?"Visualizar laudo":"Visualizar PDF",""],["Baixar PDF","?baixar=1"]]){
-   const a=document.createElement("a");a.className="link";a.href=doc.url+sufixo;a.textContent=label;a.target="_blank";a.rel="noopener noreferrer";linha.append(a);
-  }
-  $("documentos").append(linha);
-  if(doc.tipo==="orcamento"&&doc.id===chamado.documentos.find(d=>d.tipo==="orcamento")?.id){for(const resultado of ["Aprovado","Recusado"]){const d=document.createElement("button");d.textContent=(resultado==="Aprovado"?"Aprovar ":"Recusar ")+doc.numero;d.onclick=agir(async()=>{if(!confirm(d.textContent+"?"))return;await req("/respostas",{tipo:"aprovacao",dados:{orcamento:doc.numero,resultado},versao:chamado.versao,chave:crypto.randomUUID()});await carregar();$("aviso").textContent="Decisão registrada.";});$("documentos").append(d);}}
+ $("protocolo").textContent=chamado.protocolo;
+ $("equipamento").textContent=[chamado.modelo,chamado.serie].filter(Boolean).join(" · ");
+ $("situacao").textContent="Etapa atual · "+chamado.status;
+ $("atualizado").textContent="Atualizado em "+new Date(chamado.atualizadoEm).toLocaleString("pt-BR");
+ const documentos=$("documentos");documentos.replaceChildren();
+ const unico=criar("section",null,"cliente-laudo-card");
+ unico.append(criar("strong","Laudo técnico consolidado"),criar("p","Um único relatório com todas as informações atualizadas deste atendimento."));
+ const actions=criar("div",null,"cliente-laudo-actions");
+ for(const [label,download] of [["Visualizar laudo atualizado",false],["Baixar PDF atualizado",true]]){
+  const b=criar("button",label);b.type="button";b.onclick=agir(()=>pdfAcao(download));actions.append(b);
+ }
+ unico.append(actions);documentos.append(unico);
+ const area=$("relatorio");area.replaceChildren();
+ for(const section of chamado.relatorio?.secoes||[]){
+  const d=criar("details",null,"cliente-relatorio-secao");
+  d.open=true;d.append(criar("summary",section.titulo));
+  const dl=criar("dl");
+  for(const [label,value] of section.linhas){dl.append(criar("dt",label),criar("dd",value));}
+  d.append(dl);area.append(d);
+ }
+ imagensAtivas.forEach(u=>URL.revokeObjectURL(u));imagensAtivas=[];
+ const galeria=$("galeria");galeria.replaceChildren();
+ for(const id of chamado.relatorio?.fotos||[]){
+  try{
+   const blob=await req("/fotos/"+id,undefined,true),url=URL.createObjectURL(blob);
+   imagensAtivas.push(url);
+   const a=criar("a"),img=criar("img");a.href=url;a.target="_blank";a.rel="noopener noreferrer";img.src=url;img.alt="Evidência fotográfica do atendimento";img.loading="lazy";a.append(img);galeria.append(a);
+  }catch{/* Fotos antigas ou indisponíveis não ocultam o laudo atualizado. */}
+ }
+ const doc=chamado.documentos?.find(x=>x.tipo==="orcamento");
+ if(doc){
+  const box=criar("section",null,"cliente-orcamento"),title=criar("strong","Decisão sobre orçamento · "+doc.numero);
+  box.append(title);
+  for(const resultado of ["Aprovado","Recusado"]){
+   const b=criar("button",(resultado==="Aprovado"?"Aprovar":"Recusar")+" orçamento");
+   b.onclick=agir(async()=>{if(!confirm(b.textContent+"?"))return;await req("/respostas",{tipo:"aprovacao",dados:{orcamento:doc.numero,resultado},versao:chamado.versao,chave:crypto.randomUUID()});await carregar();$("aviso").textContent="Decisão registrada.";});
+   box.append(b);
+  }documentos.append(box);
  }
  $("avaliacao").hidden=chamado.status!=="Concluído"||chamado.avaliado;
 }
+$("atualizar").onclick=agir(carregar);
 $("resposta").onsubmit=agir(async()=>{await req("/respostas",{tipo:"resposta",texto:$("resposta").elements.texto.value});$("resposta").reset();await carregar();$("aviso").textContent="Mensagem registrada.";});
 $("anexar").onsubmit=agir(async()=>{await req("/anexos",new FormData($("anexar")));$("anexar").reset();await carregar();$("aviso").textContent="Anexo recebido.";});
 $("avaliacao").onsubmit=agir(async()=>{await req("/respostas",{tipo:"satisfacao",versao:chamado.versao,chave:crypto.randomUUID(),dados:Object.fromEntries(new FormData($("avaliacao")))});await carregar();$("aviso").textContent="Avaliação registrada.";});

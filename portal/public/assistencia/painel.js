@@ -238,37 +238,40 @@ function anexarModal(c){
  const camera=field(f,"camera","Fotografar com o celular",{type:"file"});camera.accept="image/*";camera.setAttribute("capture","environment");
  formSubmit(f,"Salvar arquivos",async d=>{const list=[...files.files,...camera.files];if(!list.length)throw Error("Selecione pelo menos um arquivo.");for(const x of list)await uploadFile(c.id,x,d.categoria,d.legenda);$("modal").close();await abrir(c.id);});
 }
-function acessoCliente(c,selecionados=[]){
- const body=modal("Acesso privativo do cliente");
- function gerador(titulo,descricao,acao,obter){
-  const box=el("section"),saida=el("div");
-  box.append(el("h3",titulo),el("p",descricao));
-  const botao=btn(acao,async()=>{
-   botao.disabled=true;
-   try{
-    const result=await obter();
-    saida.replaceChildren();
-    const input=field(saida,"url","Link para enviar ao cliente",{val:new URL(result.url,location.origin).href});
-    input.readOnly=true;input.select();
-    saida.append(btn("Copiar link",async()=>{await navigator.clipboard.writeText(input.value);$("modalAviso").textContent="Link copiado.";}));
-   }finally{botao.disabled=false;}
-  });
-  box.append(botao,saida);body.append(box);return {box,botao,saida};
+async function acessoCliente(c){
+ const body=modal("Acesso único do cliente · "+c.protocolo);
+ const info=await api("/chamados/"+c.id+"/acesso-cliente");
+ body.append(el("p","Um único endereço abre o painel do cliente e o laudo consolidado, atualizado automaticamente. O link não muda a cada revisão; revogue-o apenas quando desejar encerrar o acesso."));
+ const box=el("section",null,"record"),url="/chamados/"+c.id+"/acesso-cliente";
+ box.append(el("h3",info.ativo?"Link único ativo":"Link ainda não criado"));
+ const docs=c.registros.filter(r=>["orcamento","garantia"].includes(r.tipo));
+ const choices=[];
+ if(docs.length){
+  const options=el("details");options.append(el("summary","Permissões de documentos comerciais"));
+  for(const doc of docs){
+   const line=el("label",null,"check"),input=el("input");input.type="checkbox";input.value=doc.id;
+   input.checked=(info.documentos||[]).includes(doc.id);
+   line.append(input,el("span",(doc.numero||"Documento")+" · "+cat.operacoes[doc.tipo].nome));
+   options.append(line);choices.push(input);
+  }box.append(options);
  }
- const docs=()=>[...servico.box.querySelectorAll("input:checked")].map(x=>Number(x.value));
- const servico=gerador("Atendimento do cliente","Mensagens, fotos, documentos e abertura de outro chamado para esta empresa. Validade de sete dias.","Gerar link de atendimento",()=>api("/chamados/"+c.id+"/acesso-cliente","POST",{documentos:docs()}));
- for(const doc of c.registros.filter(r=>["orcamento","garantia"].includes(r.tipo))){
-  const label=el("label",null,"check"),check=el("input");check.type="checkbox";check.value=doc.id;
-  label.append(check,el("span","Incluir "+doc.numero+" · "+cat.operacoes[doc.tipo].nome));servico.box.insertBefore(label,servico.botao);
+ const selected=()=>choices.filter(i=>i.checked).map(i=>Number(i.value));
+ async function atualizarLink(){
+  const r=await api(url,"POST",{documentos:selected()});
+  await acessoCliente(c);
+  aviso(r.ativo?"Acesso único disponível. Copie o link e envie ao cliente.":"");
  }
- const laudos=c.registros.filter(r=>["recebimento","final"].includes(r.tipo));
- if(!laudos.length)return;
- const relatorio=gerador("Laudo para consulta","O cliente pode ampliar as fotos e baixar o PDF completo. Gerar outro link substitui apenas o deste laudo. Validade de sete dias.","Gerar link do laudo",()=>api("/chamados/"+c.id+"/documentos/"+select.value+"/link","POST",{}));
- const label=el("label","Selecione o laudo"),select=el("select");
- options(select,laudos.map(r=>[r.id,r.numero+" · "+cat.operacoes[r.tipo].nome]));
- if(selecionados.length)select.value=selecionados[0];
- select.onchange=()=>relatorio.saida.replaceChildren();
- label.append(select);relatorio.box.insertBefore(label,relatorio.botao);
+ if(info.ativo){
+  const input=field(box,"url","Link permanente do dashboard do cliente",{val:new URL(info.url,location.origin).href});input.readOnly=true;input.onclick=()=>input.select();
+  box.append(btn("Copiar link",async()=>{try{await navigator.clipboard.writeText(input.value);$("modalAviso").textContent="Link copiado.";}catch{input.select();$("modalAviso").textContent="Selecione e copie o endereço.";}}));
+  box.append(link("Visualizar dashboard do cliente",input.value));
+  if(choices.length)box.append(btn("Salvar permissões",atualizarLink));
+  box.append(btn("Revogar acesso",async()=>{
+   if(!confirm("Revogar o único link deste atendimento? O cliente deixará de acessar o painel."))return;
+   await api(url,"DELETE");await acessoCliente(c);aviso("Acesso revogado.");
+  }));
+ }else box.append(btn("Ativar link único do atendimento",atualizarLink,"primary"));
+ body.append(box);
 }
 async function pedido(c){const body=modal("Pedido "+c.dados.pedido);const result=await http("/colaborador/api/central-pedidos/oficial/pedidos?numero="+encodeURIComponent(c.dados.pedido));const rows=result.itens||result.pedidos||result.rows||[];const match=rows.filter(x=>String(x.numero)===c.dados.pedido);if(!match.length)empty(body,"Pedido não localizado na Central de Pedidos.");for(const x of match)body.append(el("p",[x.numero,x.restaurante,x.status].filter(Boolean).join(" · ")));}
 async function mensagens(c){
@@ -418,7 +421,7 @@ function detalhar(){
   const ult=c.registros[0],atual=secao(left,"▣ Última atualização");atual.append(el("p",ult?[nomeRegistro(ult),date(ult.criado_em),ult.autor].filter(Boolean).join(" · "):date(c.atualizado_em)));
   const gal=secao(right,"▧ Galeria de fotos ("+fotos.length+")");gal.prepend(btn("Ver todas",()=>selecionarAba("Fotos e anexos"),"document-link"));mostrarFotos(gal,4);
   const docs=secao(right,"▤ Documentos ("+(regs.length+arquivos.length)+")");docs.prepend(btn("Ver todos",()=>selecionarAba("Documentos"),"document-link"));mostrarDocs(docs,3);
-  const primeiro=receb||regs.find(relatorioTecnico);if(primeiro&&cat.acoes.integrar)compartilharLaudo(c,primeiro,corpo);
+  if(cat.acoes.integrar)corpo.append(btn("Gerenciar link único do cliente",()=>acessoCliente(c),"orange"));
   const actions=el("div",null,"actions");emitir(actions);if(cat.acoes.integrar)actions.append(btn("Acesso do cliente",()=>selecionarAba("Acesso do cliente")));actions.append(link("Ordem de Serviço", "/colaborador/oficina/index.html?chamado="+c.id));corpo.append(actions);
   corpo.append(btn("Acompanhar fluxo completo e testes",()=>selecionarAba("Fluxo de atendimento"),"orange"));
   const mais=el("details",null,"box");mais.append(el("summary","Mais ações do atendimento"));mais.ontoggle=()=>{if(mais.open&&mais.childElementCount===1)operacoesExistentes(c,mais);};corpo.append(mais);
@@ -431,7 +434,7 @@ function detalhar(){
   const box=secao(corpo,abaDetalhe==="Laudos"?"Laudos do equipamento":"Documentos do chamado"),actions=el("div",null,"actions");box.append(actions);emitir(actions);
   if(cat.acoes.editar&&abaDetalhe==="Documentos")actions.append(btn("Anexar arquivos",()=>anexarModal(c)));
   mostrarDocs(box,Infinity,abaDetalhe==="Laudos");
-  if(cat.acoes.integrar)regs.filter(relatorioTecnico).forEach(r=>compartilharLaudo(c,r,corpo));
+  if(cat.acoes.integrar)corpo.append(btn("Gerenciar acesso único do cliente",()=>acessoCliente(c)));
  }else if(abaDetalhe==="Histórico"){
   const box=secao(corpo,"Histórico do atendimento");if(cat.acoes.editar)box.append(btn("Registrar observação",()=>registro("nota",c)));historicoDetalhado(c,box);
  }else if(abaDetalhe==="Equipamentos"){
