@@ -96,7 +96,9 @@ export async function registrar(id,input,autor,ip,previa=false){
   const events=await historico(id,db);
   const recebimentoAnterior=tipo==="recebimento"?events.find(e=>e.tipo==="recebimento"):null;
   const avaliacaoAnterior=tipo==="diagnostico"?events.find(e=>e.tipo==="diagnostico"):null;
-  const anterior=recebimentoAnterior||avaliacaoAnterior;
+  const aprovacaoAnterior=tipo==="aprovacao"?events.find(e=>e.tipo==="aprovacao"&&e.dados.orcamento===input.dados?.orcamento):null;
+  const anterior=recebimentoAnterior||avaliacaoAnterior||aprovacaoAnterior;
+  if(aprovacaoAnterior&&input.revisaoDe==null)throw erro(409,"Abra a aprovação existente para atualizar.");
   if(input.revisaoDe!=null&&(!anterior||String(anterior.id)!==String(input.revisaoDe)))throw erro(409,"O registro foi atualizado. Reabra a etapa antes de salvar.");
   if(avaliacaoAnterior&&input.revisaoDe==null)throw erro(409,"Abra a avaliação existente para atualizar.");
   const fechado=["Cancelado","Concluído"].includes(row.status);
@@ -113,7 +115,7 @@ export async function registrar(id,input,autor,ip,previa=false){
    if(requisitos[status]&&!events.some(e=>e.tipo===requisitos[status]))throw erro(422,"Registre o documento da etapa primeiro.");
   }else{
    if(fechado&&tipo!=="satisfacao")throw erro(422,"Reabra o protocolo antes de registrar esta operação.");
-   dados=camposRegistro(tipo,input.dados||{});validarFluxo(tipo,dados,events);
+   dados=camposRegistro(tipo,input.dados||{});validarFluxo(tipo,dados,aprovacaoAnterior?events.filter(e=>e.id!==aprovacaoAnterior.id):events);
    if(tipo==="recebimento"&&input.checklist!=null){
     if(!Array.isArray(input.checklist)||input.checklist.length>itensRecebimento.length)throw erro(400,"Checklist inválido.");
     const keys=new Set();dados.checklist=[];
@@ -170,6 +172,12 @@ export async function registrar(id,input,autor,ip,previa=false){
   }
   if(status!==row.status)dados.transicao={anterior:row.status,status};
   if(previa)return {tipo,numero:"PRÉVIA",autor:autor.nome,criado_em:new Date(),dados};
+  if(aprovacaoAnterior){
+   await evento(db,id,"aprovacao_atualizada",{registro:aprovacaoAnterior.id,anterior:aprovacaoAnterior.dados,atual:dados},autor,chave);
+   await db("UPDATE at_registros SET dados=? WHERE id=? AND chamado_id=? AND tipo='aprovacao'",[JSON.stringify({...dados,transicao:aprovacaoAnterior.dados.transicao,atualizadoEm:new Date().toISOString(),atualizadoPor:autor.nome}),aprovacaoAnterior.id,id]);
+   await db("UPDATE at_chamados SET versao=versao+1 WHERE id=?",[id]);
+   await auditar(autor.id||null,"at_atualizar_aprovacao",row.protocolo,ip,db);return {id:aprovacaoAnterior.id,numero:aprovacaoAnterior.numero};
+  }
   if(avaliacaoAnterior){
    await evento(db,id,"avaliacao_atualizada",{registro:avaliacaoAnterior.id,anterior:avaliacaoAnterior.dados,atual:dados},autor,chave);
    await db("UPDATE at_registros SET dados=? WHERE id=? AND chamado_id=? AND tipo='diagnostico'",[JSON.stringify({...dados,transicao:avaliacaoAnterior.dados.transicao,atualizadoEm:new Date().toISOString(),atualizadoPor:autor.nome}),avaliacaoAnterior.id,id]);
