@@ -3,6 +3,8 @@ import { ErroHomologacao } from "./nfe-a1.js";
 import { gerarXmlPreparacao, ErroFiscalPreparacao } from "./nfe-preparacao-xml.js";
 import { carregarEmitenteFiscal } from "./nfe-emitente-fiscal.js";
 import { certificadoProducaoDisponivel } from "./nfe-certificado-producao.js";
+import { aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
+import { ErroNaturezaFiscal } from "./fiscal-naturezas-model.js";
 
 const base = "/fiscal/producao";
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -61,6 +63,14 @@ export function servicoEnvioPreparacoes(deps) {
       reject("NUMERO_OCUPADO", "Esta numeração já consta no histórico fiscal. Reserve o próximo número disponível para esta ficha.");
   }
   async function candidate(run, pre, cnpj) {
+    // Resolve immutable rules again before XML generation; browser snapshots
+    // are an audit reference, never a source of tax authority.
+    if(pre.dados.naturezaId||pre.dados.naturezaVersao||pre.dados.naturezaSnapshot){
+      const apply=deps.aplicarNatureza||aplicarNaturezaNaFicha;
+      pre={...pre,dados:await apply(run,pre.tipo,pre.dados,{cnpj})};
+      if(String(pre.dados.serie)!=="1"||Number(pre.dados.numero)!==Number(pre.reservation.numero))
+        reject("NATUREZA_RESERVA", "A série ou o número resultante da natureza diverge da reserva desta nota. Revise a natureza antes de emitir.", 422);
+    }
     const issuer = await profile(run, cnpj);
     const note = generate({ preparacao: pre, emitenteXml: issuer.xml, cnpj, ambiente: "1",
       codigoNumerico: codigoNumericoPreparacao(cnpj, pre.chave), agora: pre.atualizado_em || pre.criado_em });
@@ -162,7 +172,7 @@ export function mountEnvioPreparacoes(router, wrap, deps) {
   const handle = handler => wrap(async (req, res) => {
     try { return res.json(await handler(req)); }
     catch (error) {
-      if (error instanceof ErroHomologacao || error instanceof ErroFiscalPreparacao)
+      if (error instanceof ErroHomologacao || (error instanceof ErroFiscalPreparacao || error instanceof ErroNaturezaFiscal))
         return res.status(error.status || 422).json({ erro: error.message, codigo: error.codigo, ...(error.pendencias ? { pendencias: error.pendencias } : {}) });
       if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ codigo: "NUMERO_OCUPADO", erro: "A numeração já pertence a outra nota. Atualize a lista para consultar a reserva." });
       const ref = randomUUID().slice(0, 8);

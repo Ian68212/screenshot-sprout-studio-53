@@ -489,7 +489,7 @@ function authorizedReaders(w, inf, d, c) {
   }
 }
 function additionalInfo(w, inf, d, c, rows, paymentNotes) {
-  const fiscal = [str(d.obsFisco)];
+  const fiscal = [str(d.obsFisco), str(d.obsFiscoNatureza)];
   for (const row of rows) {
     for (const key of ["dados", "icms", "ipi", "pis", "cofins", "retencoes", "is", "ibs", "cbs"]) {
       const note = str(row.item.detalhes?.[key]?.fisco); if (note) fiscal.push("Item " + row.c.item + ": " + note);
