@@ -8,7 +8,7 @@ function mount(t){
  dom.window.HTMLElement.prototype.scrollIntoView=function(){};
  t.after(()=>{global.document=old;dom.window.close()});
  const events=[],tabs=[];
- const chamado={id:1,protocolo:"AT-2026-000001",empresa:"Exemplo",status:"Em diagnóstico",registros:[
+ const chamado={id:1,protocolo:"AT-2026-000001",empresa:"Exemplo",dados:{problema:"Vazamento do tubo"},status:"Em diagnóstico",registros:[
   {id:5,tipo:"recebimento",numero:"LT-2026-000005",dados:{embalagem:"Sem danos",checklist:[{item:"Embalagem",resultado:"Conforme"}]},criado_em:"2026-12-13T10:00:00Z",autor:"Equipe"},
   {id:4,tipo:"abertura",dados:{origem:"E-mail"},criado_em:"2026-12-13T09:00:00Z",autor:"Equipe"}
  ]};
@@ -27,3 +27,9 @@ test("anotações cadastram uma nota e testes levam ao fluxo de atendimento",t=>
  assert.deepEqual(m.events,["nota"]);m.click("Testes");document.querySelector(".at-timeline-detail button.primary").click();assert.deepEqual(m.tabs,["Fluxo de atendimento"]);
 });
 test("ordem de serviço acessa a OS vinculada, sem alterar o status",t=>{const m=mount(t);m.click("Ordem de Serviço");document.querySelector(".at-timeline-detail button.primary").click();assert.deepEqual(m.events,["os"]);});
+
+test("solicitação mostra a ocorrência original do cliente",t=>{
+ const m=mount(t);m.click("Solicitação");
+ assert.match(document.querySelector(".at-solicitacao-relato").textContent,/Ocorrência · Relato do cliente/);
+ assert.match(document.querySelector(".at-solicitacao-relato").textContent,/Vazamento do tubo/);
+});

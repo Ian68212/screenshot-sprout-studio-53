@@ -67,6 +67,10 @@ export function linhaTempoSuperior(c,area,{btn,link,registrar,abrirOS,selecionar
    detail.append(btn("Abrir / consultar OS vinculada",abrirOS,"primary"));
   }else if(p[0]==="Solicitação"){
    detail.append(node("p","Protocolo "+c.protocolo+" · "+c.empresa));
+   const bloco=node("section",null,"at-solicitacao-relato");
+   bloco.append(node("strong","Ocorrência · Relato do cliente"));
+   bloco.append(node("p",c.dados?.problema||"Nenhum relato registrado."));
+   detail.append(bloco);
   }else if(p[3]&&openCase&&(editar||p[3]==="final"&&laudos||p[3]==="orcamento"&&orcamentos)){
    detail.append(btn(rows.length?"Registrar novo documento ou revisão":"Abrir "+p[0].toLowerCase(),()=>registrar(p[3]),"primary"));
   }
