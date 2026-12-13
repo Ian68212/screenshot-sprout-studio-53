@@ -78,16 +78,16 @@ function renderActivities(){
 function documentButton(label,t,i,action){return '<button class="primary invoice-btn" data-action="'+action+'" data-id="'+id(i)+'" data-tipo="'+t+'">'+icon(action==="upload"?"file":"download")+label+'</button>';}
 function closingPresentation(c,p){
  const estornado=c.status==="estornado",pago=c.status==="pago"||p?.quitado===true;
- const temNf=c.tem_nf==null?["aguardando_pagamento","pago"].includes(c.status)||estornado&&c.status_anterior==="aguardando_pagamento":Number(c.tem_nf)===1;
+ const temNf=Number(c.tem_nf)===1;
  const temComprovante=c.tem_comprovante==null?c.status==="pago":Number(c.tem_comprovante)===1;
  if(estornado)return {label:"Estornado",message:"Este fechamento foi estornado.",kind:"estornado",temNf,temComprovante,anexar:false};
  if(pago)return {label:"Pagamento realizado",message:temNf?"Pagamento concluído pela Rodrinox.":"Pagamento registrado. Nota fiscal indisponível; contate a Rodrinox.",kind:"pago",temNf,temComprovante,anexar:false};
  if(c.status==="revisao")return {label:"Em revisão",message:"Aguardando aprovação da Rodrinox para liberar o envio da nota fiscal.",kind:"revisao",temNf,temComprovante,anexar:false};
- if(!temNf)return {label:"Aguardando nota fiscal do restaurante",message:"Anexe a nota fiscal para a Rodrinox realizar o seu pagamento.",kind:"nf",temNf,temComprovante,anexar:true};
+ if(!temNf)return {label:"Aguardando nota fiscal do restaurante",message:"Para a Rodrinox efetuar o pagamento, envie a nota fiscal.",kind:"nf",temNf,temComprovante,anexar:true};
  return {label:p?.valor>0?"Pagamento parcial":"Aguardando pagamento",message:p?.valor>0?"Nota fiscal recebida. Aguardando pagamento do saldo pela Rodrinox.":"Nota fiscal recebida. Aguardando pagamento da Rodrinox.",kind:"aberto",temNf,temComprovante,anexar:false};
 }
 function closingDocuments(c,v){
- const nf=v.anexar?documentButton("Anexar nota fiscal","nf",c.id,"upload"):v.temNf?documentButton("Baixar nota fiscal","nf",c.id,"download"):"—";
+ const nf=v.temNf?'<div class="nf-document-stack"><span class="nf-sent-status">'+icon("check-circle")+'<span>Nota fiscal já enviada para Rodrinox</span></span>'+documentButton("Baixar nota fiscal","nf",c.id,"download")+'</div>':v.anexar?'<div class="nf-document-stack"><span class="nf-waiting-status">'+icon("clock")+'<span>Nota fiscal ainda não enviada</span></span>'+documentButton("Anexar nota fiscal","nf",c.id,"upload")+'</div>':"—";
  const comprovante=v.temComprovante?documentButton("Baixar comprovante","pagamento",c.id,"download"):"—";
  return {nf,comprovante};
 }
