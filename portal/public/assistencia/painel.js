@@ -2,7 +2,7 @@ import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 import {painelFluxo} from "./fluxo.js?v=navegacao-etapas-2";
-import {linhaTempoSuperior} from "./linha-tempo.js";
+import {linhaTempoSuperior} from "./linha-tempo.js?v=recebimento-direto-2";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -265,16 +265,19 @@ function historicoDetalhado(c,area){
   if(r.dados.cabecalho)d.append(link("Abrir PDF",base+"/chamados/"+c.id+"/documentos/"+r.id));area.append(d);
  }
 }
-async function registro(tipo,c,novoStatus){
+async function registro(tipo,c,novoStatus,modo="consulta"){
+ const anterior=tipo==="recebimento"?c.registros.find(r=>r.tipo==="recebimento"):null;
+ const dadosAnteriores=anterior?.dados||{};
+ const somenteLeitura=!!anterior&&modo!=="revisao";
  const opcoesRecebimento=tipo==="recebimento"?await api("/configuracao/recebimento"):null;
- const def=cat.operacoes[tipo],area=modal(def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
+ const def=cat.operacoes[tipo],area=modal(anterior?"Laudo de recebimento · "+anterior.numero:def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
  if(["recebimento","final"].includes(tipo)){
   const header=el("div",null,"box");header.append(el("strong",c.protocolo+" · "+c.empresa),el("p",[c.modelo,c.serie,c.responsavel,date(c.registros.find(r=>r.tipo==="recebimento")?.criado_em||new Date())].filter(Boolean).join(" · ")));
-  if(tipo==="recebimento")header.append(el("p","Equipamento recebido para análise técnica."));f.append(header);
+  if(tipo==="recebimento")header.append(el("p",anterior?"Laudo emitido · "+date(anterior.criado_em)+" · Revisão "+(dadosAnteriores.revisao||1):"Equipamento recebido para análise técnica."));f.append(header);
  }
  if(tipo==="recebimento"){
   f.classList.add("at-recebimento-form");
-  if(cat.acoes.configurar){
+  if(cat.acoes.configurar&&!somenteLeitura){
    const config=btn("⚙ Configuração",async()=>{
     const atual=await api("/configuracao/recebimento");
     const d=el("dialog");d.style.cssText="width:min(650px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #a8becf;border-radius:12px";
@@ -295,19 +298,19 @@ async function registro(tipo,c,novoStatus){
   const ref=k==="os"?"os":k==="orcamento"?"orcamento":null;
   const nums=ref?[["","Selecione"],...c.registros.filter(x=>x.tipo===ref).map(x=>x.numero)]:null;
   if(opcoesRecebimento?.[k]){
-   const select=field(f,k,s.replace(/\*$/,""),{items:[["","Selecione"],...opcoesRecebimento[k],...(k==="check"?[]:[["__outros","Outros, descreva"]])],required:s.endsWith("*")});
+   const original=String(dadosAnteriores[k]||"");const outros=k!=="check"&&original.startsWith("Outros: ");const escolhas=[...opcoesRecebimento[k]];if(original&&!outros&&!escolhas.includes(original))escolhas.push(original);const select=field(f,k,s.replace(/\*$/,""),{items:[["","Selecione"],...escolhas,...(k==="check"?[]:[["__outros","Outros, descreva"]])],val:outros?"__outros":original,required:s.endsWith("*")});
    if(k!=="check"){
-    const desc=field(f,k+"Descricao","Descreva — "+s.replace(/\*$/,""),{type:"area",max:1350});
+    const desc=field(f,k+"Descricao","Descreva — "+s.replace(/\*$/,""),{type:"area",max:1350,val:outros?original.slice(8):""});
     const sync=()=>{const show=select.value==="__outros";desc.parentElement.hidden=!show;desc.parentElement.style.display=show?"":"none";desc.disabled=!show;desc.required=show;};select.onchange=sync;sync();
    }
    continue;
   }
-  field(f,k,s.replace(/\*$/,""),{items:def.opcoes?.[k]||nums,required:s.endsWith("*"),max:1500,type:["data","validade"].includes(k)?"date":k==="hora"?"time":/servicos|parecer|texto|solucao|observacoes|testes|diagnostico|justificativa|evidencia/.test(k)?"area":"text"});
+  field(f,k,s.replace(/\*$/,""),{items:def.opcoes?.[k]||nums,val:dadosAnteriores[k]||"",required:s.endsWith("*"),max:1500,type:["data","validade"].includes(k)?"date":k==="hora"?"time":/servicos|parecer|texto|solucao|observacoes|testes|diagnostico|justificativa|evidencia/.test(k)?"area":"text"});
  }
  let checklist;
  if(tipo==="recebimento"){
   const group=el("details",null,"record");group.append(el("summary","Checklist de inspeção por item"));f.append(group);const rows=[];
-  for(const item of cat.itensRecebimento){const row=el("fieldset");row.append(el("legend",item));const result=field(row,"resultadoItem","Condição",{items:["Não verificado","Conforme","Não conforme","Não aplicável"]}),obs=field(row,"obsItem","Observação",{max:400}),foto=field(row,"fotoItem","Evidência",{items:[["","Sem foto"],...c.anexos.filter(a=>a.mime.startsWith("image/")).map(a=>[a.id,a.legenda||a.nome])]});group.append(row);rows.push(()=>({item,resultado:result.value,obs:obs.value,foto:foto.value}));}
+  for(const item of cat.itensRecebimento){const salvo=(dadosAnteriores.checklist||[]).find(x=>x.item===item)||{};const row=el("fieldset");row.append(el("legend",item));const result=field(row,"resultadoItem","Condição",{items:["Não verificado","Conforme","Não conforme","Não aplicável"],val:salvo.resultado||"Não verificado"}),obs=field(row,"obsItem","Observação",{max:400,val:salvo.obs||""}),foto=field(row,"fotoItem","Evidência",{items:[["","Sem foto"],...c.anexos.filter(a=>a.mime.startsWith("image/")).map(a=>[a.id,a.legenda||a.nome])],val:salvo.foto||""});group.append(row);rows.push(()=>({item,resultado:result.value,obs:obs.value,foto:foto.value}));}
   checklist=()=>rows.map(fn=>fn());
  }
  // Na avaliação, fotos obrigatórias e vídeo opcional podem ser anexados sem sair do formulário.
@@ -357,35 +360,38 @@ async function registro(tipo,c,novoStatus){
  if(tipo==="recebimento"){
   const group=el("fieldset",null,"at-recebimento-fotos");group.append(el("legend","ETR — 4 fotos obrigatórias"),el("p","Fotografias feitas pela equipe Rodrinox na chegada do equipamento. JPG ou PNG, até 15 MB cada."));
   const grid=el("div",null,"at-recebimento-grid");group.append(grid);const slots=[];
-  function criarCard(label,i,video=false,opcional=false){
+  function criarCard(label,i,video=false,opcional=false,salvoId=null){
    const card=el("div",null,"at-recebimento-card");card.append(el("strong",label));
    const canvas=el("canvas");canvas.width=360;canvas.height=240;canvas.setAttribute("aria-label",label);card.append(canvas);const ctx=canvas.getContext("2d");
    const input=field(card,"etr"+i,video?"Selecionar vídeo":"Escolher foto",{type:"file"});input.accept=video?"video/mp4,video/webm":"image/jpeg,image/png";
    const status=el("small",(video||opcional)?"Opcional":"Obrigatória");card.append(status);
-   const slot={input,label,id:null,video};let generation=0,videoUrl=null,player=null;
+   const slot={input,label,id:salvoId?Number(salvoId):null,video};let generation=0,videoUrl=null,player=null;
    function liberar(){if(player){player.removeAttribute("src");player.load();player=null;}if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;}}
    function vazio(txt=video?"＋ Vídeo":"＋ Foto"){ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,360,240);ctx.fillStyle="#315c79";ctx.font="22px sans-serif";ctx.textAlign="center";ctx.fillText(txt,180,124);}
    function draw(src,w,h){if(!w||!h)return;const scale=Math.min(360/w,240/h);ctx.fillStyle="#e6eef5";ctx.fillRect(0,0,360,240);ctx.drawImage(src,(360-w*scale)/2,(240-h*scale)/2,w*scale,h*scale);}
    vazio();canvas.style.cursor="pointer";canvas.onclick=()=>input.click();
-   const abrir=btn("Visualizar vídeo",()=>{const file=input.files[0];if(!file)return;const d=el("dialog");d.style.cssText="width:min(650px,94vw);padding:12px;border:1px solid #a8becf;border-radius:10px";const v=el("video");v.controls=true;v.playsInline=true;v.style.width="100%";const url=URL.createObjectURL(file);v.src=url;d.append(el("h3","Vídeo do recebimento"),v,btn("Fechar",()=>d.close()));document.body.append(d);d.addEventListener("close",()=>{v.pause();v.removeAttribute("src");v.load();URL.revokeObjectURL(url);d.remove();},{once:true});d.showModal();});abrir.hidden=true;
+   const abrir=btn("Visualizar vídeo",()=>{const file=input.files[0];if(!file&&!slot.id)return;const d=el("dialog");d.style.cssText="width:min(650px,94vw);padding:12px;border:1px solid #a8becf;border-radius:10px";const v=el("video");v.controls=true;v.playsInline=true;v.style.width="100%";const url=file?URL.createObjectURL(file):base+"/chamados/"+c.id+"/anexos/"+slot.id;v.src=url;d.append(el("h3","Vídeo do recebimento"),v,btn("Fechar",()=>d.close()));document.body.append(d);d.addEventListener("close",()=>{v.pause();v.removeAttribute("src");v.load();if(file)URL.revokeObjectURL(url);d.remove();},{once:true});d.showModal();});abrir.hidden=true;
    input.onchange=async()=>{const seq=++generation;liberar();slot.id=null;vazio();const file=input.files[0];abrir.hidden=!video||!file;if(!file){status.textContent=(video||opcional)?"Opcional":"Obrigatória";return;}status.textContent=file.name;
     if(video){player=el("video");player.preload="auto";player.muted=true;player.playsInline=true;videoUrl=URL.createObjectURL(file);const v=player;v.onloadeddata=()=>{if(seq!==generation)return;draw(v,v.videoWidth,v.videoHeight);};v.onerror=()=>{if(seq===generation)vazio("Vídeo anexado");};v.src=videoUrl;}
     else try{const image=await createImageBitmap(file);try{if(seq===generation)draw(image,image.width,image.height);}finally{image.close();}}catch{if(seq===generation){vazio("Sem prévia");status.textContent="Confira a imagem selecionada.";}}
    };
    const remover=btn("Remover",()=>{generation++;liberar();input.value="";slot.id=null;abrir.hidden=true;vazio();status.textContent=(video||opcional)?"Opcional":"Obrigatória";});card.append(remover);if(video)card.append(abrir);
    const observer=new MutationObserver(()=>{if(!card.isConnected){generation++;liberar();observer.disconnect();}});observer.observe(f,{childList:true,subtree:true});observer.observe($("modalCorpo"),{childList:true});
+   if(slot.id){status.textContent="Anexo registrado";if(video){vazio("▶ Vídeo salvo");abrir.hidden=false;}else{const img=new Image();const id=slot.id;img.onload=()=>{if(slot.id===id)draw(img,img.naturalWidth,img.naturalHeight);};img.onerror=()=>vazio("Foto registrada");img.src=base+"/chamados/"+c.id+"/anexos/"+id+"?miniatura=1";}}
    return {card,slot};
   }
-  for(let i=0;i<4;i++){const x=criarCard("Foto "+(i+1),i);slots.push(x.slot);grid.append(x.card);}
+  for(let i=0;i<4;i++){const x=criarCard("Foto "+(i+1),i,false,false,dadosAnteriores.fotos?.[i]);slots.push(x.slot);grid.append(x.card);}
   const extras=[],extraGrid=el("div",null,"at-recebimento-grid");let extraSeq=0;
   const extraBox=el("section");extraBox.style.cssText="margin:12px 0;display:grid;gap:6px";extraBox.append(el("strong","Fotografias complementares (opcional)"),el("small","Adicione fotos extras quando necessário. As quatro fotos principais continuam obrigatórias."));
-  const addExtra=btn("+ Adicionar mais fotos",()=>{if(extras.length>=20)throw Error("Limite de 20 fotos complementares por recebimento.");const x=criarCard("Foto complementar "+(++extraSeq),"Extra"+extraSeq,false,true);extras.push(x);x.card.append(btn("Excluir campo",()=>{extras.splice(extras.indexOf(x),1);x.card.remove();}));extraGrid.append(x.card);});
+  function adicionarExtra(id=null){if(extras.length>=20)throw Error("Limite de 20 fotos complementares por recebimento.");const x=criarCard("Foto complementar "+(++extraSeq),"Extra"+extraSeq,false,true,id);extras.push(x);x.card.append(btn("Excluir campo",()=>{extras.splice(extras.indexOf(x),1);x.card.remove();}));extraGrid.append(x.card);}
+  for(const id of dadosAnteriores.fotosComplementares||[])adicionarExtra(id);
+  const addExtra=btn("+ Adicionar mais fotos",()=>adicionarExtra());
   extraBox.append(addExtra,extraGrid);group.append(extraBox);
-  const v=criarCard("Vídeo do recebimento (opcional)","Video",true);v.card.classList.add("at-recebimento-video");group.append(v.card);
+  const v=criarCard("Vídeo do recebimento (opcional)","Video",true,true,dadosAnteriores.video);v.card.classList.add("at-recebimento-video");group.append(v.card);
   fotosRecebimento=async()=>{
-   if(slots.some(x=>!x.input.files.length))throw Error("Anexe as quatro fotografias feitas pela equipe Rodrinox.");
-   const complementares=extras.map(x=>x.slot).filter(x=>x.input.files.length);
-   for(const x of [...slots,...complementares]){const file=x.input.files[0];if(!["image/jpeg","image/png"].includes(file.type)||file.size>15*1024*1024)throw Error("Use fotografias JPG ou PNG de até 15 MB.");}
+   if(slots.some(x=>!x.input.files.length&&!x.id))throw Error("Anexe as quatro fotografias feitas pela equipe Rodrinox.");
+   const complementares=extras.map(x=>x.slot).filter(x=>x.input.files.length||x.id);
+   for(const x of [...slots,...complementares]){const file=x.input.files[0];if(file&&(!["image/jpeg","image/png"].includes(file.type)||file.size>15*1024*1024))throw Error("Use fotografias JPG ou PNG de até 15 MB.");}
    const video=v.slot.input.files[0];if(video&&(!["video/mp4","video/webm"].includes(video.type)||video.size>15*1024*1024))throw Error("Use vídeo MP4 ou WebM de até 15 MB.");
    for(const x of [...slots,...complementares])if(!x.id){const result=await uploadFile(c.id,x.input.files[0],"Documento","ETR — "+x.label);x.id=Number(result.id);}
    const ids=slots.map(x=>x.id),fotosComplementares=complementares.map(x=>x.id);if(new Set([...ids,...fotosComplementares]).size!==ids.length+fotosComplementares.length)throw Error("Selecione fotografias diferentes, inclusive nas complementares.");
@@ -401,7 +407,15 @@ async function registro(tipo,c,novoStatus){
  function payload(dados){
   const fotos=[...f.querySelectorAll('[name="foto"]:checked')].map(x=>Number(x.value));delete dados.foto;
   if(tipo==="recebimento"){for(const k of ["embalagem","estado","avarias","acessorios"]){if(dados[k]==="__outros")dados[k]="Outros: "+String(dados[k+"Descricao"]||"").trim();delete dados[k+"Descricao"];}for(const k of Object.keys(dados))if(/^etr/.test(k))delete dados[k];}
-  return {tipo,dados,fotos,chave,versao:c.versao,...(precos?precos():{}),...(checklist?{checklist:checklist()}:{})};
+  return {tipo,dados,fotos,chave,versao:c.versao,...(anterior?{revisaoDe:anterior.id}:{}),...(precos?precos():{}),...(checklist?{checklist:checklist()}:{})};
+ }
+ if(somenteLeitura){
+  for(const input of f.querySelectorAll("input,select,textarea"))input.disabled=true;
+  for(const b of f.querySelectorAll("button"))if(b.textContent!=="Visualizar vídeo")b.hidden=true;
+  for(const canvas of f.querySelectorAll("canvas")){canvas.onclick=null;canvas.style.cursor="default";}
+  const a=link("Visualizar laudo emitido",base+"/chamados/"+c.id+"/documentos/"+anterior.id);f.append(a);
+  if(cat.acoes.laudos&& !["Concluído","Cancelado"].includes(c.status))f.append(btn("Revisão",()=>registro(tipo,c,null,"revisao"),"primary"));
+  return;
  }
  if(["recebimento","final"].includes(tipo))f.append(btn("Visualizar antes de emitir",async()=>{
   if(!f.reportValidity())return;
@@ -414,7 +428,7 @@ async function registro(tipo,c,novoStatus){
    const url=URL.createObjectURL(await resp.blob());preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),120000);
   }catch(e){preview.close();throw e;}
  }));
- formSubmit(f,["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
+ formSubmit(f,anterior?"Salvar revisão":["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
   const body=payload(dados);
   if(fotosRecebimento)Object.assign(body,await fotosRecebimento());
   if(tipo==="diagnostico"){
