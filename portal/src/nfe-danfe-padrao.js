@@ -98,7 +98,7 @@ export async function danfePadrao(source,company,{informacoes={},primeira=0,dema
    ["Documento Auxiliar","da Nota Fiscal","Eletrônica"].forEach((v,i)=>txt(v,M+lc+6,y+29+i*8,6.5));
    txt("0 - Entrada",M+lc+7,y+57,6.4);txt("1 - Saída",M+lc+7,y+67,6.4);
    txt("Nº "+val(d.ide,"nNF").padStart(6,"0"),M+lc+5,y+79,7.3,bold);
-   txt("Série "+val(d.ide,"serie")+"  Folha 1/1",M+lc+5,y+90,6);
+   txt("Série "+val(d.ide,"serie"),M+lc+5,y+90,6);
    const bx=M+lc+mc+3,barcode=barcode128(d.key);
    const units=[...barcode].reduce((a,n)=>a+Number(n),0)+20,scale=(rc-8)/units;let pos=bx+10*scale;
    [...barcode].forEach((n,i)=>{const width=Number(n)*scale;if(i%2===0)page.drawRectangle({x:pos,y:H-y-43,width,height:33,color:K});pos+=width;});
