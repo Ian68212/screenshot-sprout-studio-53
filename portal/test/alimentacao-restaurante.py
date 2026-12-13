@@ -19,7 +19,9 @@ def mock(route):
     path=urlparse(req.url).path
     assert req.headers.get("authorization")=="Bearer "+token
     calls.append((req.method,path))
-    if path.endswith("/resumo"):
+    if path.endswith("/catalogo"):
+        result={"dia":"2026-12-12","refeicoes":[{"id":10,"nome":"Buchada","preco":"20.00","tem_foto":0}],"semana":[],"indisponiveis":[]}
+    elif path.endswith("/resumo"):
         result={"quantidade":2,"financeiro":{"aberto":20,"pago":40,"periodo":{"pagos":2,"abertos":1,"valorPago":40,"valorAberto":20},"hoje":{"abertos":1,"valorAberto":20},"fechamentoTotais":{"pagos":1,"abertos":int(len(data["fechamentos"])>1)},"pagamentos":{"7":{"valor":40,"aberto":0,"data":"11/12/2026","quantidade":2,"quitado":True}},"pedidos":[{"dia":"2026-12-12","colaborador":"Pessoa Intermediária A","refeicao":"Buchada","preco":"20.00","situacao":"aberto"}],"mais":False}}
     elif path.endswith("/pedidos/fechar-dia"):
         assert req.post_data_json["ids"] == [2]
@@ -140,6 +142,19 @@ try:
         page.locator("#credential").fill(token)
         page.get_by_role("button",name="Acessar portal").click()
         expect(page.locator("#dashboard")).to_be_visible()
+        data.update(podeCardapio=True)
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        catalog=page.locator("#restaurantCatalog")
+        expect(catalog.locator(".rp-week-tabs button")).to_have_count(7)
+        catalog.get_by_role("button",name="Segunda",exact=True).click()
+        editor=page.locator("dialog.rp-expanded-editor[open]")
+        expect(editor).to_be_visible()
+        assert editor.bounding_box()["width"]>=900
+        editor.get_by_role("button",name="Cancelar").click()
+        catalog.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
+        expect(editor.get_by_label("Nome do prato")).to_be_visible()
+        assert editor.bounding_box()["width"]>=900
+        editor.get_by_role("button",name="Cancelar").click()
         assert not errors,errors
         browser.close()
 finally:
