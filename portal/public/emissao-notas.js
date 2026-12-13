@@ -395,7 +395,10 @@ async function reconcile(row,step){
 }
 function danfeLink(row){
  if(!row?.protocol||!["archive","prod","test"].includes(row.source))return "";
- return root+"/fiscal/central/danfe/"+row.source+"/"+encodeURIComponent(row.source==="archive"?row.raw.arquivo:row.key);
+ const origem=row.source==="archive"?"arquivo":row.source;
+ const id=row.source==="archive"?row.raw?.arquivo:row.key;
+ if(row.source==="archive"&&!/^[1-9]\d{0,15}$/.test(String(id??"")))return "";
+ return root+"/fiscal/central/danfe/"+origem+"/"+encodeURIComponent(id);
 }
 function danfeSelected(){const items=selRows().filter(x=>danfeLink(x));if(!items.length){printSelected();return;}modal("DANFE e documentos auxiliares",'<p class="note">O PDF original é utilizado quando disponível no histórico. Novos PDFs gerados pelo portal são modelos de conferência até a validação do leiaute fiscal. Rascunhos não possuem DANFE.</p><div class="actions">'+items.map(x=>'<a href="'+esc(danfeLink(x))+'">Baixar PDF · NF-e '+esc(x.numero)+' / '+esc(x.serie)+'</a>').join("")+'</div><div class="formactions"><button data-do="espelho">Imprimir espelho</button></div>');}
 let vendaSource=null;
