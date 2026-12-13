@@ -36,10 +36,11 @@ export async function processarLogoDanfe(raw){
   const pipeline=()=>sharp(image,{limitInputPixels:24000000,failOn:"error"}).rotate().resize({
    width:1400,height:900,fit:"inside",withoutEnlargement:true
   });
-  if(meta.format==="png"||meta.hasAlpha){
+  if(meta.hasAlpha){
    data=await pipeline().png({compressionLevel:9,effort:8}).toBuffer();mime="image/png";
    // Preserva a transparência da logo; evita, porém, arquivos excessivamente
    // grandes ao gerar os documentos.
+   if(data.length>3*1024*1024)data=await sharp(image,{limitInputPixels:24000000,failOn:"error"}).rotate().resize({width:900,height:600,fit:"inside",withoutEnlargement:true}).png({compressionLevel:9,effort:8}).toBuffer();
    if(data.length>3*1024*1024)throw Error("A imagem PNG é muito complexa para uso na DANFE. Utilize uma logo com fundo simples.");
   }else{
    data=await pipeline().jpeg({quality:85,mozjpeg:true}).toBuffer();mime="image/jpeg";
