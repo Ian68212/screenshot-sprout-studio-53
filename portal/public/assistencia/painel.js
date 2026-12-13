@@ -195,6 +195,35 @@ function registro(tipo,c,novoStatus){
   for(const item of cat.itensRecebimento){const row=el("fieldset");row.append(el("legend",item));const result=field(row,"resultadoItem","Condição",{items:["Não verificado","Conforme","Não conforme","Não aplicável"]}),obs=field(row,"obsItem","Observação",{max:400}),foto=field(row,"fotoItem","Evidência",{items:[["","Sem foto"],...c.anexos.filter(a=>a.mime.startsWith("image/")).map(a=>[a.id,a.legenda||a.nome])]});group.append(row);rows.push(()=>({item,resultado:result.value,obs:obs.value,foto:foto.value}));}
   checklist=()=>rows.map(fn=>fn());
  }
+ // Na avaliação, fotos obrigatórias e vídeo opcional podem ser anexados sem sair do formulário.
+ let anexosAvaliacao=null;
+ if(tipo==="diagnostico"){
+  const box=el("fieldset",null,"at-avaliacao-evidencias");
+  box.append(el("legend","Evidências da avaliação técnica"));
+  box.append(el("p","Selecione exatamente quatro fotos. Você pode usar fotos já armazenadas ou enviar novas imagens. Vídeo opcional (MP4 ou WebM, até 15 MB)."));
+  const photos=el("div",null,"at-avaliacao-fotos");
+  box.append(photos);
+  const chosen=new Set(),newFotos=[],imagens=c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime));
+  function addPhoto(a){
+   const label=el("label",null,"check"),check=el("input");check.type="checkbox";check.checked=chosen.has(Number(a.id));check.onchange=()=>{
+    if(check.checked){if(chosen.size>=4){check.checked=false;aviso("Selecione no máximo quatro fotos.");return;}chosen.add(Number(a.id));}
+    else chosen.delete(Number(a.id));updateCount();
+   };
+   check.value=a.id;const img=el("img");img.src=base+"/chamados/"+c.id+"/anexos/"+a.id+"?miniatura=1";img.alt="";img.loading="lazy";
+   label.append(check,img,el("span",a.legenda||a.nome));photos.append(label);
+  }
+  const count=el("p",null,"at-avaliacao-count");
+  function updateCount(){count.textContent="Fotos selecionadas: "+chosen.size+" de 4 obrigatórias";count.dataset.ok=String(chosen.size===4);}
+  imagens.forEach(addPhoto);box.append(count);updateCount();
+  const novas=field(box,"fotosNovas","Enviar novas fotos (JPG ou PNG)",{type:"file"});
+  novas.multiple=true;novas.accept="image/jpeg,image/png";
+  const listaVideos=c.anexos.filter(a=>["video/mp4","video/webm"].includes(a.mime));
+  const videoSelect=field(box,"videoExistente","Vídeo já armazenado (opcional)",{items:[["","Nenhum vídeo"],...listaVideos.map(a=>[a.id,a.legenda||a.nome])]});
+  const videoNovo=field(box,"videoNovo","Enviar vídeo opcional (MP4 ou WebM, até 15 MB)",{type:"file"});
+  videoNovo.accept="video/mp4,video/webm";
+  anexosAvaliacao={chosen,novas,videoSelect,videoNovo,updateCount};
+  f.append(box);
+ }
  let precos;
  if(tipo==="orcamento"){
   const grid=el("fieldset"),rows=el("div");grid.append(el("legend","Composição do orçamento"),rows);f.append(grid);
@@ -209,7 +238,7 @@ function registro(tipo,c,novoStatus){
   add();grid.append(btn("Adicionar item",add));for(const [k,n] of [["deslocamento","Deslocamento"],["desconto","Desconto"],["tributos","Tributos informados"]])field(grid,k,n+" (R$)",{val:"0,00"}).pattern="[0-9]+([,.][0-9]{1,2})?";
   f.elements.total.readOnly=true;grid.oninput=calcular;precos=calcular;calcular();
  }
- if(def&&["LT","OS","OR"].includes(def.sigla)||tipo==="garantia"){
+ if(tipo!=="diagnostico"&&(def&&["LT","OS","OR"].includes(def.sigla)||tipo==="garantia")){
   const imagens=c.anexos.filter(a=>["image/jpeg","image/png"].includes(a.mime));
   if(imagens.length){const group=el("fieldset");group.append(el("legend","Fotografias no documento (até quatro)"));for(const a of imagens){const l=el("label",null,"check"),b=el("input");b.type="checkbox";b.name="foto";b.value=a.id;const im=el("img");im.src=base+"/chamados/"+c.id+"/anexos/"+a.id+"?miniatura=1";im.alt="";im.loading="lazy";l.append(b,im,el("span",a.legenda||a.nome));group.append(l);}f.append(group);}
  }
@@ -228,7 +257,31 @@ function registro(tipo,c,novoStatus){
   }catch(e){preview.close();throw e;}
  }));
  formSubmit(f,["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
-  await api("/chamados/"+c.id+"/registros","POST",payload(dados));$("modal").close();await abrir(c.id);await Promise.all([indicadores(),listar()]);
+  const body=payload(dados);
+  if(tipo==="diagnostico"){
+   const a=anexosAvaliacao;
+   if(a.chosen.size+a.novas.files.length!==4)throw Error("A avaliação exige exatamente quatro fotos.");
+   if(a.videoNovo.files.length&&a.videoNovo.files[0].size>15*1024*1024)throw Error("O vídeo deve ter até 15 MB.");
+   for(const f of a.novas.files)if(!["image/jpeg","image/png"].includes(f.type)||f.size>15*1024*1024)throw Error("Use fotos JPG ou PNG de até 15 MB cada.");
+   const previews=[...a.novas.files];
+   for(const file of previews){
+    const result=await uploadFile(c.id,file,"Local do defeito","Avaliação técnica");
+    a.chosen.add(Number(result.id));
+   }
+   let video=a.videoSelect.value||null;
+   if(a.videoNovo.files.length){
+    const file=a.videoNovo.files[0];
+    if(!["video/mp4","video/webm"].includes(file.type))throw Error("Use vídeo MP4 ou WebM.");
+    const result=await uploadFile(c.id,file,"Documento","Vídeo da avaliação técnica");
+    video=Number(result.id);
+   }
+   if(a.chosen.size!==4)throw Error("Selecione quatro fotos diferentes.");
+   body.fotos=[...a.chosen];body.video=video;
+   // Anexar arquivo incrementa a versão do chamado. Consulte a versão atual antes do registro.
+   const current=await api("/chamados/"+c.id);
+   body.versao=current.versao;
+  }
+  await api("/chamados/"+c.id+"/registros","POST",body);$("modal").close();await abrir(c.id);await Promise.all([indicadores(),listar()]);
  });
 }
 function anexarModal(c){

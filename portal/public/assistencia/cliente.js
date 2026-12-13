@@ -55,6 +55,28 @@ async function carregar(){
    const a=criar("a"),img=criar("img");a.href=url;a.target="_blank";a.rel="noopener noreferrer";img.src=url;img.alt="Evidência fotográfica do atendimento";img.loading="lazy";a.append(img);galeria.append(a);
   }catch{/* Fotos antigas ou indisponíveis não ocultam o laudo atualizado. */}
  }
+ for(const video of chamado.relatorio?.videos||[]){
+  const card=criar("button",null,"cliente-video-link");card.type="button";
+  const symbol=criar("span","▶","cliente-video-icon");
+  const description=criar("span",null);
+  description.append(criar("strong","Assistir vídeo"),criar("small",video.titulo||"Evidência da avaliação"));
+  card.append(symbol,description);
+  card.onclick=agir(async()=>{
+   const blob=await req("/videos/"+video.id,undefined,true),url=URL.createObjectURL(blob);
+   const dialog=criar("dialog",null,"cliente-video-dialog");
+   const heading=criar("div",null,"cliente-video-heading");
+   heading.append(criar("strong",video.titulo||"Vídeo da avaliação"));
+   const close=criar("button","Fechar");close.type="button";heading.append(close);
+   const player=criar("video");player.controls=true;player.preload="metadata";
+   player.playsInline=true;player.src=url;
+   dialog.append(heading,player);document.body.append(dialog);
+   const encerrar=()=>{player.pause();player.removeAttribute("src");player.load();URL.revokeObjectURL(url);dialog.remove();};
+   close.onclick=()=>dialog.close();
+   dialog.addEventListener("close",encerrar,{once:true});
+   dialog.showModal();
+  });
+  galeria.append(card);
+ }
  const doc=chamado.documentos?.find(x=>x.tipo==="orcamento");
  if(doc){
   const box=criar("section",null,"cliente-orcamento"),title=criar("strong","Decisão sobre orçamento · "+doc.numero);

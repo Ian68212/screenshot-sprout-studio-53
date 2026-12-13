@@ -8,11 +8,11 @@ const ultimo=(historico,tipo)=>historico.find(r=>r.tipo===tipo);
 const datas=v=>v?new Date(v).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"}):"—";
 export function fotosConsolidadas(historico){
  const ids=[];
- for(const tipo of ["recebimento","final"]){
+ for(const tipo of ["diagnostico","recebimento","final"]){
   const registro=ultimo(historico,tipo);
   for(const id of registro?.dados?.fotos||[])if(Number.isSafeInteger(Number(id))&&Number(id)>0&&!ids.includes(Number(id)))ids.push(Number(id));
  }
- return ids.slice(0,6);
+ return ids.slice(0,10);
 }
 export function consolidarAtendimento(chamado,historico,oss=[],{orcamento=false}={}){
  const d=chamado.dados||{},secoes=[];
@@ -63,6 +63,8 @@ export function consolidarAtendimento(chamado,historico,oss=[],{orcamento=false}
   atualizadoEm:chamado.atualizado_em||historico[0]?.criado_em||chamado.criado_em,
   secoes,
   fotos:fotosConsolidadas(historico),
+  videos:diag?.dados?.video&&Number.isSafeInteger(Number(diag.dados.video))&&Number(diag.dados.video)>0
+   ?[{id:Number(diag.dados.video),titulo:"Vídeo da avaliação técnica"}]:[],
   versaoPublica:historico[0]?.id||0,
  };
 }
