@@ -110,6 +110,35 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const otherMeal=(await q("INSERT INTO alimentacao_refeicoes(restaurante_id,nome,preco) VALUES(?,'Outra refeição',10)",[other])).insertId;
   await q("INSERT INTO alimentacao_refeicao_fotos(refeicao_id,imagem) VALUES(?,?)",[otherMeal,img]);
   assert.equal((await fetch(external+"/pedidos/foto/"+otherMeal,{headers:authHeaders})).status,404);
+  // Login externo é isolado dos links e das contas de colaboradores.
+  const account={login:"restaurante.teste",senha:"SenhaTeste-2026!",ativo:true,podeCardapio:true};
+  const accountPost=(ref,body,headers={})=>fetch(external+"/conta/"+ref,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
+  assert.equal((await accountPost(restaurante,account,ownHeaders)).status,403);
+  assert.equal((await accountPost(restaurante,account)).status,200);
+  assert.equal((await accountPost(other,account)).status,409);
+  const accountInfo=await (await fetch(external+"/conta/"+restaurante)).json();assert.equal(accountInfo.conta.login,account.login);assert.ok(!("senha_hash" in accountInfo.conta));
+  assert.equal((await fetch(external+"/catalogo",{headers:authHeaders})).status,403);
+  const loginResponse=await fetch(external+"/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login:account.login,senha:account.senha})});assert.equal(loginResponse.status,200);
+  const accountHeaders={Authorization:"Bearer "+(await loginResponse.json()).token,"Content-Type":"application/json"};
+  const catalog=await (await fetch(external+"/catalogo",{headers:accountHeaders})).json();assert.ok(catalog.refeicoes.some(x=>String(x.id)===String(meal)));assert.ok(!catalog.refeicoes.some(x=>String(x.id)===String(otherMeal)));
+  const vendorPost=(path,b)=>fetch(external+"/catalogo/"+path,{method:"POST",headers:accountHeaders,body:JSON.stringify(b)});
+  const w=(new Date(diaFoto+"T12:00:00Z").getUTCDay()+6)%7;
+  assert.equal((await vendorPost("semana",{semana:w,opcoes:[{refeicaoId:otherMeal,hora:"10:00"}]})).status,403);
+  const newDish=new FormData();newDish.set("nome","Prato semanal teste");newDish.set("preco","18.00");newDish.set("descricao","Teste");
+  const newDishResponse=await fetch(external+"/catalogo/refeicoes",{method:"POST",headers:{Authorization:accountHeaders.Authorization},body:newDish});assert.equal(newDishResponse.status,200);const dish=(await newDishResponse.json()).id;
+  assert.equal((await vendorPost("semana",{semana:w,opcoes:[{refeicaoId:dish,hora:"23:59"}]})).status,200);
+  assert.equal((await vendorPost("semana",{semana:(w+1)%7,opcoes:[{refeicaoId:dish,hora:"10:00"}]})).status,200);
+  const weekly=await (await fetch(url+"/minha")).json();assert.ok(weekly.cardapio.some(x=>String(x.refeicao_id)===String(dish)&&x.hora_limite==="23:59"));
+  assert.equal((await vendorPost("disponibilidade",{refeicaoId:dish,disponivel:false})).status,200);
+  const unavailable=await (await fetch(url+"/minha")).json();assert.ok(!unavailable.cardapio.some(x=>String(x.refeicao_id)===String(dish)));
+  assert.equal((await q("SELECT semana FROM alimentacao_cardapio_semanal WHERE refeicao_id=?",[dish])).length,2);
+  assert.equal((await vendorPost("disponibilidade",{refeicaoId:dish,disponivel:true})).status,200);
+  const restored=await (await fetch(url+"/minha")).json();assert.ok(restored.cardapio.some(x=>String(x.refeicao_id)===String(dish)));
+  assert.equal((await vendorPost("refeicoes/"+dish+"/excluir",{})).status,200);
+  assert.equal((await accountPost(restaurante,{...account,senha:"",ativo:false})).status,200);
+  assert.equal((await fetch(external+"/catalogo",{headers:accountHeaders})).status,401);
+  assert.equal((await fetch(external,{headers:authHeaders})).status,200);
+
   const previewBody={inicio:diaFoto,fim:diaFoto};
   const pre=()=>fetch(external+"/fechamentos/previa",{method:"POST",headers:authHeaders,body:JSON.stringify(previewBody)});
   assert.equal((await pre()).status,403);
