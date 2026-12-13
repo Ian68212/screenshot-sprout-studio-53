@@ -201,7 +201,8 @@ test("erro XSD permite reabrir ficha após confirmação explícita, sem upload 
   }, [row()], context, { onEdit: value => { edited = value; } });
   await until(() => f.dialog.querySelector(".state-ready")); f.submit();
   await until(() => f.dialog.querySelector(".state-invalid .nfe-send-edit"));
-  assert.match(f.dialog.querySelector(".nfe-send-notice").textContent, /não foi transmitida/);
+  assert.match(f.dialog.querySelector(".nfe-send-notice").textContent, /XML preparado precisa ser recriado/);
+  assert.match(f.dialog.querySelector(".state-invalid .nfe-send-number-note").textContent, /O número reservado será mantido/);
   assert.equal(f.dialog.querySelector('input[name="nota"]'), null);
   f.dialog.querySelector(".nfe-send-edit").click();
   assert.equal(f.calls.some(c => c.path.endsWith("/revisar-ficha")), false);
