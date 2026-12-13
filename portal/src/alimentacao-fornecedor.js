@@ -183,8 +183,9 @@ router.get("/fechamentos/:id/detalhes",wrap(async(req,res)=>{
  if(!req.restaurante.pode_pedidos)return res.sendStatus(403);
  const id=req.params.id,pagina=Number(req.query.pagina||1);
  if(!/^[1-9][0-9]{0,18}$/.test(id)||!Number.isSafeInteger(pagina)||pagina<1||pagina>10000)return res.sendStatus(400);
+ await garantirComprovantes();
  const data=await transaction(async run=>{
-  const [f]=await run("SELECT f.id,DATE_FORMAT(f.inicio,'%Y-%m-%d') inicio,DATE_FORMAT(f.fim,'%Y-%m-%d') fim,f.total,f.status FROM alimentacao_fechamentos f WHERE f.id=? AND f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",[id,req.restaurante.id]);
+  const [f]=await run("SELECT f.id,DATE_FORMAT(f.inicio,'%Y-%m-%d') inicio,DATE_FORMAT(f.fim,'%Y-%m-%d') fim,f.total,f.status,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante FROM alimentacao_fechamentos f WHERE f.id=? AND f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id)",[id,req.restaurante.id]);
   if(!f)return null;
   if(f.status==="estornado")return {fechamento:f,quantidade:0,pedidos:[],mais:false,pagina};
   const [totais]=await run("SELECT COUNT(*) quantidade,COALESCE(SUM(p.preco),0) valor FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue'",[id,req.restaurante.id]);
