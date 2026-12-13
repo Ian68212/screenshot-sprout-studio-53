@@ -44,6 +44,8 @@ def mock(route):
         assert req.post_data_json["motivo"] == "Pedido incorreto"
         data["pedidos"]=[o for o in data["pedidos"] if o["id"]!=11]; response={"ok":True}
     elif p.endswith("/pedidos"): response={"pedidos":data["pedidos"],"mais":False}
+    elif p.endswith("/gestao/refeicoes") and req.method=="POST":
+        data["refeicoes"].append({"id":20,"restaurante_id":9,"nome":"Novo prato","descricao":"Teste","preco":"25.00","ativo":1,"tem_foto":0}); response={"id":20}
     elif p.endswith("/refeicoes/10/editar"): response={"ok":True}; data["refeicoes"][0]["nome"]="Refeição alterada"
     elif p.endswith("/gestao"): response=data
     else: route.fulfill(status=404,body="{}"); return
@@ -83,6 +85,12 @@ try:
         assert editor.bounding_box()["width"]<=390
         editor.get_by_role("button",name="Cancelar").click()
         page.set_viewport_size({"width":1500,"height":950})
+        page.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
+        page.locator("#mealRest").select_option("9")
+        page.locator("#mealName").fill("Novo prato")
+        page.locator("#mealPrice").fill("25.00")
+        page.get_by_role("button",name="Salvar refeição").click()
+        expect(page.locator("#mealRows")).to_contain_text("Novo prato")
         expect(page.locator("#hero")).to_have_js_property("complete", True)
         assert page.locator("#hero").evaluate("el => el.naturalWidth") > 0
         assert page.locator(".kpi strong").first.inner_text()=="2"
@@ -116,7 +124,7 @@ try:
         page.get_by_role("button",name="Salvar permissões").click()
         expect(page.locator("#toast")).to_contain_text("Permissões salvas")
         assert any(method=="POST" and p.endswith("/visibilidade") for method,p in calls)
-        page.get_by_role("button",name="Editar refeição").click()
+        page.locator("#mealRows .meal").filter(has_text="Refeição de teste").get_by_role("button",name="Editar refeição").click()
         assert page.locator("#modalBack .modal").bounding_box()["width"]>=900
         page.locator("#editMealName").fill("Refeição alterada")
         page.get_by_role("button",name="Salvar refeição").click()
