@@ -19,3 +19,35 @@ dialog.rp-expanded-editor{box-sizing:border-box;width:min(1050px,94vw);max-width
 .rp-editor-photo{height:clamp(180px,29vh,300px);display:grid;place-items:center;background:#edf4fa;border:1px dashed #b3c9da;border-radius:10px;margin-bottom:12px;overflow:hidden}
 .rp-editor-photo img{width:100%;height:100%;object-fit:contain}.rp-editor-photo .rp-photo-placeholder{font-size:42px}
 @media(max-width:600px){dialog.rp-expanded-editor{width:96vw;max-width:96vw;max-height:94dvh}.rp-editor-body{padding:12px}.rp-editor-heading{padding:12px}.rp-editor-heading h2{font-size:16px}.rp-meal-form-grid{grid-template-columns:1fr;gap:10px}.rp-editor-photo{height:150px}.rp-expanded-week-row{gap:7px;font-size:12px}.rp-expanded-week-row .rp-mini-meal{width:30px;height:30px;flex-basis:30px}.rp-expanded-week-row input[type=time]{width:86px;font-size:12px}.rp-week-price{font-size:11px}.rp-editor-footer button{font-size:12px}}
+
+/* O cartão do dashboard é exclusivamente informativo.
+   Toda a edição fica acessível pelo título "Cardápio semanal". */
+#menu .rp-week-title-button{appearance:none;background:transparent;border:0;color:inherit;font:inherit;font-weight:inherit;font-size:inherit;padding:0;display:inline-flex;gap:8px;align-items:center;text-align:left;cursor:pointer}
+#menu .rp-week-title-button:hover{text-decoration:underline;text-underline-offset:4px}
+#menu .rp-week-title-button:focus-visible{outline:2px solid #fff;outline-offset:4px;border-radius:3px}
+#menu .rp-week-title-button span{font-size:13px;opacity:.8}
+#menu .manual-menu[hidden]{display:none!important}
+#menu #weeklyAdmin{min-width:0}
+.rp-week-mini-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:7px 0 5px}
+.rp-week-mini-day{display:flex;min-width:0;flex-direction:column;gap:3px;padding:7px 6px;min-height:72px;border:1px solid #d8e4ec;border-radius:7px;background:#f8fbff;color:#163a55}
+.rp-week-mini-day.current{border-color:#88b6d5;background:#eaf5fd;box-shadow:inset 0 2px 0 #1677b8}
+.rp-week-mini-heading{display:flex;justify-content:space-between;gap:3px;align-items:center}
+.rp-week-mini-heading strong{font-size:11px;line-height:1.1}
+.rp-week-mini-heading span{font-size:9px;color:#56738a;white-space:nowrap}
+.rp-week-mini-meal{font-size:10px;line-height:1.25;font-weight:650;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.rp-week-mini-day small,.rp-week-mini-empty{font-size:9px;line-height:1.3;color:#6a8194}
+.rp-week-mini-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0 0;color:#5a7184;font-size:10px}
+.rp-week-mini-footer small{font-size:10px;color:#1970a7}
+.rp-week-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rp-week-editor-day{padding:14px;border:1px solid #d6e4ed;background:#f9fcff;border-radius:9px;min-width:0}
+.rp-week-editor-day-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:5px;border-bottom:1px solid #e0eaf1}
+.rp-week-editor-day-heading strong{font-size:14px;color:#17466a}
+.rp-week-editor-day-heading button{font-size:12px;padding:6px 12px;white-space:nowrap}
+.rp-week-editor-meal{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #ecf0f4;font-size:12px}
+.rp-week-editor-meal>span{min-width:0;overflow-wrap:anywhere}.rp-week-editor-meal small{white-space:nowrap;color:#547891;font-size:11px}
+.rp-week-editor-empty{color:#6a8092;font-size:12px}
+.rp-week-editor-manual{margin-top:18px;border:1px solid #d6e4ed;padding:10px 14px;border-radius:9px;background:#fff}
+.rp-week-editor-manual>summary{font-size:13px;color:#175a8c;cursor:pointer;font-weight:700}
+.rp-week-editor-manual form{margin-top:12px}
+@media(max-width:650px){.rp-week-mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.rp-week-editor-grid{grid-template-columns:1fr}.rp-week-mini-footer{flex-wrap:wrap}}
+@media(max-width:410px){.rp-week-mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-week-mini-day{min-height:60px}}
