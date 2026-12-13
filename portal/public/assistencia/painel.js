@@ -2,7 +2,7 @@ import {miniaturaPdf,liberarMiniaturas} from "./documentos.js";
 import {conectarCadastros,historicoEquipamento,registrarNaOs} from "./cadastros.js";
 import {abrirGaleria} from "./fotos.js";
 import {painelFluxo} from "./fluxo.js?v=navegacao-etapas-2";
-import {linhaTempoSuperior} from "./linha-tempo.js?v=avaliacao-editar-4";
+import {linhaTempoSuperior} from "./linha-tempo.js?v=aprovacao-editar-5";
 const $=id=>document.getElementById(id),base="/colaborador/api/assistencia-tecnica";
 const views=["novo","chamados","caixa","garantias","laudos","quadro","agenda","base","integracoes","relatorios"];
 const entrada=new URLSearchParams(location.search);
@@ -266,11 +266,12 @@ function historicoDetalhado(c,area){
  }
 }
 async function registro(tipo,c,novoStatus,modo="consulta"){
- const anterior=["recebimento","diagnostico"].includes(tipo)?c.registros.find(r=>r.tipo===tipo):null;
+ const orcamentoAtual=tipo==="aprovacao"?c.registros.find(r=>r.tipo==="orcamento"):null;
+ const anterior=tipo==="aprovacao"?c.registros.find(r=>r.tipo==="aprovacao"&&r.dados.orcamento===orcamentoAtual?.numero):["recebimento","diagnostico"].includes(tipo)?c.registros.find(r=>r.tipo===tipo):null;
  const dadosAnteriores=anterior?.dados||{};
  const somenteLeitura=tipo==="recebimento"&&!!anterior&&modo!=="revisao";
  const opcoesRecebimento=tipo==="recebimento"?await api("/configuracao/recebimento"):null;
- const def=cat.operacoes[tipo],area=modal(tipo==="diagnostico"?"Avaliação técnica":anterior?"Laudo de recebimento · "+anterior.numero:def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
+ const def=cat.operacoes[tipo],area=modal(tipo==="aprovacao"?"Aprovação do orçamento":tipo==="diagnostico"?"Avaliação técnica":anterior?"Laudo de recebimento · "+anterior.numero:def?.nome||"Alterar etapa"),f=el("form");area.append(f);const chave=crypto.randomUUID();
  if(["recebimento","final"].includes(tipo)){
   const header=el("div",null,"box");header.append(el("strong",c.protocolo+" · "+c.empresa),el("p",[c.modelo,c.serie,c.responsavel,date(c.registros.find(r=>r.tipo==="recebimento")?.criado_em||new Date())].filter(Boolean).join(" · ")));
   if(tipo==="recebimento")header.append(el("p",anterior?"Laudo emitido · "+date(anterior.criado_em)+" · Revisão "+(dadosAnteriores.revisao||1):"Equipamento recebido para análise técnica."));f.append(header);
@@ -305,6 +306,7 @@ async function registro(tipo,c,novoStatus,modo="consulta"){
    }
    continue;
   }
+  if(tipo==="aprovacao"&&k==="orcamento"){const select=field(f,k,"Número do orçamento",{items:orcamentoAtual?[[orcamentoAtual.numero,orcamentoAtual.numero]]:[["","Nenhum orçamento registrado"]],val:orcamentoAtual?.numero||"",required:true});continue;}
   field(f,k,s.replace(/\*$/,""),{items:def.opcoes?.[k]||nums,val:dadosAnteriores[k]||"",required:s.endsWith("*"),max:1500,type:["data","validade"].includes(k)?"date":k==="hora"?"time":/servicos|parecer|texto|solucao|observacoes|testes|diagnostico|justificativa|evidencia/.test(k)?"area":"text"});
  }
  let checklist;
@@ -428,7 +430,7 @@ async function registro(tipo,c,novoStatus,modo="consulta"){
    const url=URL.createObjectURL(await resp.blob());preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),120000);
   }catch(e){preview.close();throw e;}
  }));
- formSubmit(f,tipo==="diagnostico"?(anterior?"Salvar alterações":"Salvar avaliação"):anterior?"Salvar revisão":["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
+ formSubmit(f,tipo==="aprovacao"?(anterior?"Salvar alterações":"Salvar aprovação"):tipo==="diagnostico"?(anterior?"Salvar alterações":"Salvar avaliação"):anterior?"Salvar revisão":["recebimento","final"].includes(tipo)?"Emitir laudo":"Confirmar registro",async dados=>{
   const body=payload(dados);
   if(fotosRecebimento)Object.assign(body,await fotosRecebimento());
   if(tipo==="diagnostico"){
