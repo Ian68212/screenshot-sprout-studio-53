@@ -184,13 +184,29 @@ async function openFiscalConfig(which){
  if(which==="correcoes"||which==="inutilizacao"){window.RodrinoxConsultas.open(which==="correcoes"?"correcoes":"inutilizacoes",{api,ambiente:env});return;}
 }
 
+const nfPaymentOptions=[["","Selecione a forma de pagamento"],["Dinheiro","Dinheiro"],["Cheque","Cheque"],["Boleto","Boleto bancário"],["Depósito bancário","Depósito bancário"],["PIX","PIX"],["Transferência bancária","Transferência bancária"],["Sem pagamento","Sem pagamento (quando aplicável)"]];
+function nfPaymentSelection(value){
+ const v=String(value??"").trim();
+ if(!v)return "";
+ const normalized=normalize(v);
+ const match=normalized.match(/^(01|02|15|16|17|18|90)(?:\s*-.*)?$/);
+ const byCode={"01":"Dinheiro","02":"Cheque","15":"Boleto","16":"Depósito bancário","17":"PIX","18":"Transferência bancária","90":"Sem pagamento"};
+ const aliases={"boleto bancario":"Boleto","deposito":"Depósito bancário","transferencia":"Transferência bancária"};
+ return match&&byCode[match[1]]||aliases[normalized]||nfPaymentOptions.find(([id])=>normalize(id)===normalized)?.[0]||v;
+}
+function nfPaymentOptionMarkup(value){
+ const saved=nfPaymentSelection(value);
+ const options=nfPaymentOptions.map(([id,label])=>'<option value="'+esc(id)+'"'+(id===saved?' selected':'')+'>'+esc(label)+'</option>');
+ if(saved&&!nfPaymentOptions.some(([id])=>id===saved))options.push('<option selected value="'+esc(saved)+'">Valor anterior: '+esc(saved)+' (revise)</option>');
+ return options.join("");
+}
 function manual(row){
  const raw=row?.raw,d=raw?.dados||{},tp=raw?.tipo||(tab==="nfse"?"Serviço":kind||"Venda"),amb=raw?.ambiente||env,isNew=!raw?.id,serviceNote=tp==="Serviço";
  const defaultsForNew=!raw&&!serviceNote?fiscalSettings?.dados:null;
  const now=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(new Date()),today=now.slice(0,10),clock=now.slice(11,16);
  const f=(name,label,span=3,def="",opts=null,type="text",required=false,readonly=false)=>{
  const value=d[name]??def;
- return '<label class="fv-field fv-span-'+span+'"><span>'+esc(label)+(required?' <b class="nf-required">*</b>':'')+'</span>'+(opts?'<select name="'+name+'" '+(readonly?"disabled":"")+'>'+opts.map(x=>{const [v,t]=Array.isArray(x)?x:[x,x];return '<option value="'+esc(v)+'" '+(String(v)===String(value)?"selected":"")+'>'+esc(t)+'</option>';}).join("")+'</select>':type==="area"?'<textarea name="'+name+'" rows="3">'+esc(value)+'</textarea>':'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required ":"")+(readonly?"readonly ":"")+' autocomplete="off">')+'</label>';
+ return '<label class="fv-field fv-span-'+span+'"><span>'+esc(label)+(required?' <b class="nf-required">*</b>':'')+'</span>'+(opts?'<select name="'+name+'" '+(readonly?"disabled":"")+'>'+(name==="pagamento"?nfPaymentOptionMarkup(value):opts.map(x=>{const [v,t]=Array.isArray(x)?x:[x,x];return '<option value="'+esc(v)+'" '+(String(v)===String(value)?"selected":"")+'>'+esc(t)+'</option>';}).join(""))+'</select>':type==="area"?'<textarea name="'+name+'" rows="3">'+esc(value)+'</textarea>':'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required ":"")+(readonly?"readonly ":"")+' autocomplete="off">')+'</label>';
  };
  const grid=(...x)=>'<div class="fv-grid">'+x.join("")+'</div>',sec=(title,...x)=>'<section class="fv-section"><h3>'+title+'</h3>'+x.join("")+'</section>',det=(title,...x)=>'<details class="fv-details"><summary>'+title+'</summary><div>'+x.join("")+'</div></details>';
  const uf=["","AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -208,7 +224,7 @@ function manual(row){
  sec("Cálculo de imposto",'<p class="fv-muted">Os totais comerciais incluem os ajustes de cada item. Frete, seguro, despesas e desconto abaixo são valores adicionais da nota. Tributos são preenchidos para conferência.</p><p id="nfItemAdjustments" role="status"></p>',grid(f("frete","Valor do frete (R$)",2,"0,00"),f("seguro","Valor do seguro (R$)",2,"0,00"),f("outras","Outras despesas (R$)",2,"0,00"),f("desconto","Desconto (R$)",2,"0,00"),'<label class="fv-field fv-span-2"><span>Total dos produtos</span><input id="nfSubtotal" readonly></label>','<label class="fv-field fv-span-2"><span>Total comercial</span><input id="nfTotal" readonly></label>'),'<div class="nf-tax-actions"><button type="button" data-nf-sumtax title="Atualiza os totais com os valores tributários preenchidos nos itens">Somar tributos informados nos itens</button><span id="nfTaxSumStatus" role="status"></span></div><div class="fv-grid" id="nfTaxes"></div>')+
  det("Retenções",'<div class="fv-grid" id="nfRetentions"></div>')+
  sec("Transportador/Volumes",grid(f("transportador","Transporte",4),f("modalidadeFrete","Frete por conta",8,defaultsForNew?.frete||"9",[["0","0 - Remetente (CIF)"],["1","1 - Destinatário (FOB)"],["2","2 - Terceiros"],["3","3 - Próprio remetente"],["4","4 - Próprio destinatário"],["9","9 - Sem transporte"]])), '<h4>Dados da transportadora</h4>',grid(f("nomeTransportadora","Nome",4),f("placa","Placa veículo",2),f("ufVeiculo","UF veículo",2,"",uf),f("rntc","RNTC",4),f("documentoTransportadora","CNPJ/CPF",4),f("ieTransportadora","Inscrição estadual",2),f("ufTransportadora","UF",2,"",uf),f("municipioTransportadora","Município",4),f("enderecoTransportadora","Endereço da transportadora",12)), '<h4>Dados do volume</h4>',grid(f("volumeQuantidade","Quantidade",2),f("pesoBruto","Peso bruto",2),f("pesoLiquido","Peso líquido",2),f("volumeNumero","Numeração do volume",4),f("especie","Espécie",2,defaultsForNew?.nfe?.especie||""),f("marcaVolume","Marca",3)))+
- sec("Pagamento",grid(f("condicaoPagamento","Condição de pagamento",6),f("categoriaFinanceira","Categoria",6),f("pagamento","Forma de pagamento",6),f("vencimento","Vencimento",6,"",null,"date")),'<div class="fv-tablewrap"><table class="fv-table"><thead><tr><th>Dias</th><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th></th></tr></thead><tbody id="nfPayments"></tbody></table></div><button type="button" data-nf-addpay>＋ Adicionar parcela</button><div id="nfLegacyPayments"></div>')+
+ sec("Pagamento",grid(f("condicaoPagamento","Condição de pagamento",6),f("categoriaFinanceira","Categoria",6),f("pagamento","Forma de pagamento",6,"",nfPaymentOptions),f("vencimento","Vencimento",6,"",null,"date")),'<div class="fv-tablewrap"><table class="fv-table"><thead><tr><th>Dias</th><th>Data</th><th>Valor</th><th>Forma</th><th>Observação</th><th></th></tr></thead><tbody id="nfPayments"></tbody></table></div><button type="button" data-nf-addpay>＋ Adicionar parcela</button><div id="nfLegacyPayments"></div>')+
  det("Pessoas autorizadas a acessar o XML da nota",grid(f("autorizadosXml","CPF/CNPJ (um por linha)",12,(defaultsForNew?.nfe?.autorizados||[]).map(x=>x.documento).join("\n"),null,"area")))+
  sec("Intermediador",grid(f("intermediador","Intermediador",4,"Não",["Não","Sim"]),f("cnpjIntermediador","CNPJ",4),f("idIntermediador","Identificador",4)))+
  sec("Informações adicionais",grid(f("numeroLoja","Número loja virtual",4),f("origemLoja","Origem loja virtual",4),f("origemCanal","Origem canal venda",4),f("os","Pedido / OS",12),f("observacoes","Informações complementares",12,"",null,"area"),f("obsNatureza","Informações complementares (natureza)",12,"",null,"area"),f("obsFisco","Informações adicionais de interesse do fisco",12,"",null,"area"),f("obsFiscoNatureza","Informações do fisco (natureza)",12,"",null,"area")))+
@@ -229,7 +245,7 @@ function manual(row){
  if(isNew)sync();else if(raw?.reservado)el.elements.numero.value=String(raw.reservado).padStart(6,"0");nfTotals();$("dialog").scrollTop=0;
  if(!serviceNote)el.fiscalNatureza=window.RodrinoxNaturezaVinculo.attach({form:el,api,saved:d,items:nfItems,replaceItems:items=>{$("nfItems").replaceChildren();items.forEach(nfAddItem);},changed:nfTotals,useDefault:!raw?.id});
 }
-function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
+function nfAddPayment(item={}){const tr=document.createElement("tr");tr.innerHTML=["dias","data","valor","forma","observacao"].map(k=>k==="forma"?'<td><select data-nf-pay="forma" aria-label="Forma de pagamento da parcela">'+nfPaymentOptionMarkup(item.forma||"")+'</select></td>':'<td><input data-nf-pay="'+k+'" type="'+(k==="data"?"date":"text")+'" aria-label="'+k+'" value="'+esc(item[k]??"")+'"></td>').join("")+'<td><button type="button" data-nf-remove-pay>×</button></td>';$("nfPayments").append(tr);}
 function nfContext(){const f=$("nfManual");return {tipo:f?.elements.tipo.value||"Venda",natureza:f?.elements.natureza.value||"",cliente:f?.elements.cliente.value||"",documento:f?.elements.documento.value||""};}
 function nfAddItem(item={}){
  const tr=window.RodrinoxFiscalItems.append($("nfItems"),item,{api,changed:nfTotals,context:nfContext});nfTotals();return tr;
