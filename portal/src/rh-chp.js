@@ -37,3 +37,17 @@ export async function equipeCHP(db=q){
  WHERE x.usuario_id=u.id AND x.vigencia<=CURDATE() ORDER BY x.vigencia DESC,x.id DESC LIMIT 1)
  WHERE u.ativo=1 ORDER BY u.nome`);
 }
+
+ // Planejamento por cargo: somente colaboradores ativos com CHP vigente validado.
+ // A tarifa anterior permanece identificada como legada, nunca como apuração RH.
+export async function custosCargosCHP(db=q){
+ const equipe=await equipeCHP(db);
+ const cargos=await db("SELECT c.id,c.nome,t.custo_hora,t.atualizado_em FROM cargos c LEFT JOIN of_custo_cargo t ON t.cargo=c.id ORDER BY c.nome");
+ return cargos.map(c=>{
+  const ativos=equipe.filter(u=>String(u.cargo_id)===String(c.id));
+  const validos=ativos.filter(u=>u.estado==="configurado"&&u.chp_centavos!=null);
+  return {...c,custo_hora:validos.length?Math.round(validos.reduce((n,u)=>n+Number(u.chp_centavos),0)/validos.length):c.custo_hora,
+   origem:validos.length?"rh_chp":c.custo_hora!=null?"legado":"pendente",apurados:validos.length,total_ativos:ativos.length,
+   versoes:validos.map(u=>({usuario_id:u.id,versao:u.versao,chp_centavos:Number(u.chp_centavos),vigencia:u.vigencia}))};
+ });
+}
