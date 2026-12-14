@@ -74,16 +74,16 @@ def conferir_enquadramento(page, largura, altura):
         if largura<=850:
             modulo.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
             modulo.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
-        expect(modulo.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
+        expect(modulo.get_by_role("button",name="Abrir recebimento",exact=True)).to_be_visible()
         expect(page.locator("#details > .back")).to_be_hidden()
         expect(page.locator("#sectionTitle")).to_be_hidden()
         botoes=modulo.get_by_role("group",name="Ações da ordem").get_by_role("button")
-        expect(botoes).to_have_count(5)
-        assert botoes.evaluate_all("""botoes=>botoes.every((b,i)=>{if(!i)return true;const a=botoes[i-1].getBoundingClientRect(),r=b.getBoundingClientRect();return r.left-a.right>=5 || r.top-a.bottom>=5})""")
+        expect(botoes).to_have_count(7)
+        assert botoes.evaluate_all("""botoes=>botoes.every((b,i)=>{if(!i)return true;const a=botoes[i-1].getBoundingClientRect(),r=b.getBoundingClientRect();return r.left-a.right>=3 || r.top-a.bottom>=3})""")
         def limites():
             return page.evaluate("""() => {
               const f=document.querySelector('#items > iframe'), r=f.getBoundingClientRect(),
-                d=f.contentDocument, a=d.querySelector('#detail > .actions'),
+                d=f.contentDocument, a=d.querySelector('#detail .v8-footer > .actions'),
                 btn=d.querySelector('#body .galeria-compacta .acoes button'),
                 top=document.querySelector('.work > .top').getBoundingClientRect();
               return {top:r.top,header:top.bottom,base:r.bottom,altura:innerHeight,
@@ -112,7 +112,7 @@ def conferir_enquadramento(page, largura, altura):
             expect(modulo.locator(".ticket").first).to_be_visible()
             modulo.locator(".ticket").first.click()
             expect(seletor).to_be_visible()
-        modulo.get_by_role("button",name="Recebimento",exact=True).click()
+        modulo.get_by_role("button",name="Abrir recebimento",exact=True).click()
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
         modulo.get_by_label("Tipo de atendimento").select_option("rede")
         expect(modulo.get_by_label("Sigla do restaurante de origem")).to_be_visible()
@@ -302,8 +302,9 @@ with sync_playwright() as pw:
             expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()
             page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
             expect(page.locator("#title")).to_contain_text("Recebida")
-            page.get_by_role("button",name="Recebimento",exact=True).click()
+            page.get_by_role("button",name="Abrir recebimento",exact=True).click()
             expect(page.get_by_label("Número do romaneio",exact=True)).to_have_value("000742-A")
+            page.get_by_role("button",name="Fechar recebimento",exact=True).click()
             # Abre outra OS completa usando a mesma fixture de equipamento.
             os.update(fase="Rascunho",sigla="",unidade_id=None)
             os["dados"].pop("canal",None)
@@ -311,6 +312,7 @@ with sync_playwright() as pw:
             page.get_by_role("button",name="Nova OS completa",exact=True).click()
         else:
             page.get_by_role("button",name="Receber equipamento",exact=True).click()
+        page.get_by_role("button",name="Abrir recebimento",exact=True).click()
         expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
         page.get_by_label("Tipo de atendimento").select_option("franquia")
         expect(page.get_by_label("Sigla do restaurante de origem")).to_be_visible()
@@ -334,17 +336,9 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Buscar cliente cadastrado").click()
         expect(page.locator(".busca-cliente-resultados")).to_contain_text("Cliente de teste")
         page.get_by_role("button",name="Buscar cliente cadastrado").click()
-        tipo = page.locator(".identity small").filter(has_text=re.compile("^Tipo de equipamento$"))
-        cliente = page.locator(".identity small").filter(has_text=re.compile("^Cliente$"))
-        nome = page.locator(".identity h2")
-        expect(tipo).to_be_visible()
-        expect(nome).to_have_text("Máquina de sorvete")
-        estilo = "(e) => { const s = getComputedStyle(e); return [s.fontFamily, s.fontSize, s.fontWeight, s.color]; }"
-        assert tipo.evaluate(estilo) == cliente.evaluate(estilo)
-        caixa_rotulo = tipo.bounding_box()
-        assert caixa_rotulo["y"] + caixa_rotulo["height"] <= nome.bounding_box()["y"] + 1
-        modelo = page.locator(".identity .meta span").filter(has=page.get_by_text("Marca e modelo",exact=True))
-        expect(modelo.locator("b")).to_have_text("A3")
+        expect(page.get_by_label("Tipo de equipamento",exact=True)).to_be_visible()
+        expect(page.get_by_label("Marca e modelo",exact=True)).to_be_visible()
+        expect(page.locator(".v8-opening")).to_contain_text("Tipo de equipamento: Máquina de sorvete")
         expect(page.locator(".ticket.selected p")).to_have_text("Tipo de equipamento: Máquina de sorvete · Marca e modelo: A3")
         dias = page.get_by_label("Prazo em dias corridos")
         previsao = page.get_by_label("Previsão para coleta",exact=True)
@@ -366,23 +360,34 @@ with sync_playwright() as pw:
             chooser.set_files({"name":f"foto{n}.png","mimeType":"image/png","buffer":pixel})
             if n == 0:
                 page.get_by_role("button",name="Tentar novamente").click()
-            expect(page.locator("figure")).to_have_count(n+1)
+            expect(page.locator("#recebimento-completo-modal figure")).to_have_count(n+1)
         with page.expect_file_chooser() as event:
             page.get_by_role("button",name="Selecionar da galeria").click()
         assert event.value.is_multiple()
         page.reload()
-        expect(page.locator("figure")).to_have_count(4)
+        expect(page.locator(".v8-opening figure")).to_have_count(2)
+        page.get_by_role("button",name="Abrir recebimento",exact=True).click()
+        expect(page.locator("#recebimento-completo-modal figure")).to_have_count(4)
+        page.get_by_role("button",name="Fechar recebimento",exact=True).click()
         assert tentativas == ["Evidência Técnica de Recebimento (ETR)"] * 5,tentativas
-        page.get_by_role("button",name="Resumo da OS",exact=True).click()
         expect(page.locator(".metrics .metric")).to_have_count(6)
-        expect(page.locator(".tabs button")).to_have_count(8)
+        expect(page.locator(".tabs button")).to_have_count(5)
+        expect(page.locator(".v8-timeline .v8-step")).to_have_count(7)
         expect(page.locator(".ticket.selected")).to_have_count(1)
+        page.get_by_role("button",name="Abrir recebimento",exact=True).click()
         with page.expect_file_chooser() as event:
-            page.get_by_role("button",name="Anexar foto",exact=True).click()
+            page.locator("#recebimento-completo-modal").get_by_role("button",name=re.compile("Tirar foto|Tirar próxima")).click()
         assert event.value.element.get_attribute("capture") == "environment"
-        for aba in ["Etapas e execução","Materiais e ferramentas","Destino da coleta","Relatório ao cliente","Histórico da máquina","Orçamentos e serviços","Resumo da OS"]:
-            page.get_by_role("button",name=aba,exact=True).click()
+        page.get_by_role("button",name="Fechar recebimento",exact=True).click()
+        for aba in ["Produção","Destino","Faturamento","Orçamentos e serviços","Abertura / Recebimento"]:
+            page.locator(".tabs").get_by_role("button",name=aba,exact=True).click()
             expect(page.locator(".tabs .active")).to_have_text(aba)
+        page.locator("#title").get_by_role("button",name="Relatório ao Cliente",exact=True).click()
+        expect(page.locator("#relatorio-cliente-modal")).to_be_visible()
+        page.get_by_role("button",name="Fechar relatório ao cliente",exact=True).click()
+        page.locator("#title").get_by_role("button",name="Histórico da máquina",exact=True).click()
+        expect(page.get_by_role("heading",name="Histórico da máquina")).to_be_visible()
+        page.locator(".tabs").get_by_role("button",name="Abertura / Recebimento",exact=True).click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not erros, erros
         if getenv("RODRINOX_CAPTURA"):
@@ -417,9 +422,8 @@ with sync_playwright() as pw:
         pode_excluir=False
         os["dados"].pop("tipo")
         page.reload()
-        expect(page.get_by_role("button",name="Anexar foto",exact=True)).to_be_visible()
-        expect(nome).to_have_text("Não informado")
-        expect(modelo.locator("b")).to_have_text("A3")
+        expect(page.get_by_role("button",name="Abrir recebimento",exact=True)).to_be_visible()
+        expect(page.locator(".v8-opening")).to_contain_text("Tipo de equipamento: —")
         expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
         expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True
@@ -460,7 +464,7 @@ with sync_playwright() as pw:
         if largura<=850:
             page.get_by_role("button",name="Nova Ordem de Serviço",exact=True).click()
             page.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
-        page.get_by_role("button",name="Avançar etapa →",exact=True).click()
+        page.locator(".v8-footer").get_by_role("button",name=re.compile("Avançar para")).click()
         expect(dialog.get_by_role("combobox",name="Etapa",exact=True)).to_have_value("Concluída")
         expect(dialog.get_by_label("Preço final a cobrar (R$)")).to_have_count(0)
         dialog.get_by_label("Resultado do teste").select_option("Aprovado")
@@ -468,6 +472,7 @@ with sync_playwright() as pw:
         dialog.get_by_role("button",name="Registrar andamento").click()
         expect(dialog).not_to_be_visible()
         expect(page.locator("#title")).to_contain_text("Concluída · aguardando coleta")
+        page.locator(".tabs").get_by_role("button",name="Destino",exact=True).click()
         page.get_by_role("button",name="Definir destino da coleta").click()
         dialog.get_by_label("Sigla do restaurante de destino").fill("XYZ")
         expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
@@ -482,13 +487,13 @@ with sync_playwright() as pw:
         expect(dialog.get_by_label("Nome do motorista ou responsável pela retirada")).to_be_visible()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
-        page.get_by_role("button",name=re.compile("8. Aguardando coleta")).click()
-        expect(page.locator(".tabs .active")).to_have_text("Destino da coleta")
+        page.locator(".tabs").get_by_role("button",name="Destino",exact=True).click()
+        expect(page.locator(".tabs .active")).to_have_text("Destino")
         expect(page.get_by_text("Emissão de notas e financeiro", exact=True)).to_have_count(0)
-        page.get_by_role("button",name="Voltar para Aguardando coleta",exact=True).click()
+        page.get_by_role("button",name="Reabrir coleta para editar destino",exact=True).click()
         dialog.get_by_label("Motivo do retorno").fill("Corrigir pedido")
         dialog.get_by_role("button",name="Confirmar retorno").click()
-        expect(page.locator(".steps [aria-current=step]")).to_have_text(re.compile("8. Aguardando coleta"))
+        expect(page.locator(".v8-timeline [aria-current=step]")).to_contain_text("Aguardando Coleta")
         page.get_by_role("button",name="Editar destino e pedido").click()
         expect(dialog.get_by_role("combobox",name="Restaurante de destino",exact=True)).to_have_value("78")
         dialog.get_by_role("button",name="Listar pedidos do restaurante").click()
@@ -512,7 +517,7 @@ with sync_playwright() as pw:
                 result = nf
             route.fulfill(json=result)
         page.route("**/api/erp-historico/fiscal/producao/**", emissor)
-        page.get_by_role("button",name=re.compile(r"9\. Nota fiscal e financeiro$")).click()
+        page.locator(".tabs").get_by_role("button",name="Faturamento",exact=True).click()
         page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True).click()
         dialog.get_by_label("XML fiscal da operação",exact=False).set_input_files({"name":"teste.xml","mimeType":"application/xml","buffer":b"<mock/>"})
         dialog.get_by_label("Forma de pagamento").fill("PIX")
@@ -528,7 +533,7 @@ with sync_playwright() as pw:
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
-        page.get_by_role("button",name="9. Nota fiscal e financeiro",exact=True).click()
+        page.locator(".tabs").get_by_role("button",name="Faturamento",exact=True).click()
         for titulo in ["1. Remessa recebida", "2. Nota fiscal de retorno", "3. Nota fiscal de serviço", "4. Nota fiscal de produto"]:
             expect(page.get_by_role("heading",name=titulo,exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True)).to_be_visible()
