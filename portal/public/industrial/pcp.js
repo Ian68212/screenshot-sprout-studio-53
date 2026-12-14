@@ -1,4 +1,4 @@
-import { createDashboard } from "./dashboard.js?v=op-execucao-1";
+import { createDashboard } from "./dashboard.js?v=op-excluir-1";
 import { createExecution } from "./execucao.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
@@ -1637,7 +1637,14 @@ function cancelarDashboard(o) {
     (b) => execute("cancelar", {id:o.id,...b})
   );
 }
-const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,isDetail:()=>!!detail});
+function excluirOrdemDashboard(o) {
+  if (!g.excluirOrdem || o.os || o.pai || o.status === "Concluída") return;
+  modal("Excluir ordem de produção • " + ord(o),
+    "<p>Confirma a exclusão desta ordem da lista de produção? O registro será preservado para auditoria. Ordens com movimentações ou vínculos protegidos não poderão ser excluídas.</p>" +
+    fields([["motivo", "Justificativa da exclusão"]]),
+    (b) => execute("excluirOrdem", {id:o.id,...b}), "Confirmar exclusão");
+}
+const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail});
 
 const execution = createExecution({ api, execute, guard, modal, inspecionar });
 

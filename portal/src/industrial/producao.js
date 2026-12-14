@@ -329,6 +329,23 @@ export async function operar(db, s, u, b, anexo) {
       s.compras = copia.compras;
       break;
     }
+    case "excluirOrdem": {
+      ok(o && !o.excluida && !o.os && !o.pai, "Exclua somente ordens independentes não excluídas.");
+      ok(!Object.values(s.ordens).some(x => x.pai === id), "Há ordens vinculadas. Preserve a ordem de origem.");
+      ok(o.status !== "Concluída" && !o.prontas && !(o.linhas || []).some(l => l.usado || l.saidas?.length),
+        "Há produção ou movimentações de materiais. Preserve o histórico da ordem.");
+      ok(!(o.etapas || []).some(e => (e.historico || []).some(h => h.comando !== "Cancelar")),
+        "Há registros de execução. Preserve o histórico da ordem.");
+      ok(!Object.values(s.compras).some(c => c.ordem === id && !["Cotação", "Em análise", "Revisão", "Cancelada"].includes(c.status)),
+        "Há compras vinculadas. Confira os compromissos antes de excluir.");
+      ok(!Object.values(s.series).some(x => x.ordem === id || x.op === id) &&
+        !Object.values(s.titulos).some(x => x.ordem === id || x.op === id) && !o.documento,
+        "Há registros de estoque ou financeiros vinculados.");
+      const motivo = nome(b.motivo);
+      if (aberto(o)) liberar(s, o, u, log.em);
+      o.excluida = { ...log, usuario: u.id, motivo };
+      break;
+    }
     case "cancelar":
       ok(o && !o.os && !o.pai && aberto(o), "Revise pela ordem de origem.");
       liberar(s, o, u, log.em);
