@@ -102,7 +102,6 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
   }
   if (mostrar("orcamento") && (g.configurar || g.orcamento || g.aprovar || o.orcamentos.length)) {
     const or = bloco(p, "Orçamentos e serviços");
-    or.append(planejamento());
     for (const v of o.orcamentos)
       or.append(
         el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),

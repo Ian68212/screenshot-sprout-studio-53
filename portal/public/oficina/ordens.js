@@ -19,7 +19,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-desmontagem-1";
 import { coleta } from "./destino.js?v=iud-previa-20261214";
-import { operacao } from "./operacao.js?v=central-fiscal-20261212";
+import { operacao } from "./operacao.js?v=v8-orcamento-sem-atalho-20261214";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
