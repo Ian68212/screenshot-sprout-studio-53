@@ -12,7 +12,7 @@ function payload(){const data={vigencia:$("date").value,salario_centavos:$("sala
 function preview(){const d=payload();const total=d.salario_centavos==null?null:d.salario_centavos+Object.keys(groups).flatMap(k=>d[k]).reduce((sum,x)=>sum+Math.round((x.centavos-x.participacao_centavos)/(x.periodicidade==="anual"?12:1)),0);$("total").textContent=money(total);$("rate").textContent=total==null||!d.minutos_produtivos?"Pendente":money(Math.round(total*60/d.minutos_produtivos))+"/h (prévia)";}
 function fill(d={}){$("salary").value=d.salario_centavos==null?"":d.salario_centavos/100;$("hours").value=d.minutos_produtivos==null?"":d.minutos_produtivos/60;$("validated").checked=false;for(const key of Object.keys(groups)){$(key).replaceChildren();for(const x of d.itens?.[key]||[])add(key,x);}preview();}
 async function load(){const id=$("employee").value,seq=++generation;$("form").hidden=true;$("history").textContent="";$("summary").textContent="";if(!id)return;try{const rows=await api("/"+encodeURIComponent(id));if(seq!==generation)return;const u=staff.find(x=>String(x.id)===id);$("summary").textContent=[u?.cargo,u?.departamento,u?.estado].filter(Boolean).join(" · ");$("date").value=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});fill(rows[0]?.dados);for(const r of rows){const p=document.createElement("p");p.textContent=r.vigencia+" · "+r.dados.status+" · "+money(r.dados.chp_centavos)+" · versão "+r.id;$("history").append(p);}if(!rows.length)$("history").textContent="Sem apurações."; $("form").hidden=false;msg("");}catch(e){if(seq===generation)msg(e.message);}}
-$("employee").onchange=load;$("form").oninput=preview;$("form").onsubmit=async e=>{e.preventDefault();const id=$("employee").value,b=$("form").querySelector("button[type=submit]");b.disabled=true;$("employee").disabled=true;try{await api("/"+encodeURIComponent(id),payload());await load();await refreshDashboard();await refreshDrafts();msg("Nova versão salva.");}catch(e){msg(e.message);}finally{b.disabled=false;$("employee").disabled=false;}};
+$("employee").onchange=load;$("form").oninput=preview;$("form").onsubmit=async e=>{e.preventDefault();const id=$("employee").value,b=$("form").querySelector("button[type=submit]");b.disabled=true;$("employee").disabled=true;try{await api("/"+encodeURIComponent(id),payload());await load();await refreshDashboard();await refreshTrend();await refreshDrafts();msg("Nova versão salva.");}catch(e){msg(e.message);}finally{b.disabled=false;$("employee").disabled=false;}};
 (async()=>{try{staff=await api("");for(const x of staff)$("employee").add(new Option(x.nome+" — "+(x.cargo||"Sem cargo"),x.id));batchFilters();}catch(e){msg(e.message);}})();
 
 let dash=[];
@@ -77,3 +77,24 @@ async function downloadCHP(formato){
 }
 $("exportXlsx").onclick=()=>downloadCHP("xlsx");
 $("exportPdf").onclick=()=>downloadCHP("pdf");
+
+let trendSeq=0;
+async function refreshTrend(){
+ const seq=++trendSeq;const note=$("trendMessage");if(!note)return;
+ note.textContent="Consultando evolução...";$("trendRows").replaceChildren();$("trendChart").replaceChildren();
+ try{
+  const rows=await api("/evolucao?"+new URLSearchParams({cargo:$("dashRole").value,departamento:$("dashDept").value}));if(seq!==trendSeq)return;
+  const max=Math.max(1,...rows.map(x=>Number(x.custo_mensal_centavos)||0));
+  const chart=document.createElement("div");chart.style.cssText="display:flex;align-items:flex-end;gap:5px;height:180px;border-bottom:1px solid #dce4ee";
+  let previous=null;
+  for(const row of rows){
+   const value=row.custo_mensal_centavos,change=previous!=null&&previous>0&&value!=null?(100*(value-previous)/previous).toFixed(1)+"%":"—";
+   const tr=document.createElement("tr");for(const v of [row.competencia,money(value),row.chp_centavos==null?"—":money(row.chp_centavos)+"/h",row.apurados+" / "+row.total_ativos,change]){const td=document.createElement("td");td.textContent=v;tr.append(td);}$("trendRows").append(tr);
+   const col=document.createElement("div");col.style.cssText="flex:1;min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:5px";
+   const bar=document.createElement("div");bar.style.cssText="background:#2775b3;border-radius:3px 3px 0 0;height:"+ (value==null?0:Math.max(2,Number(value)/max*145))+"px";bar.title=row.competencia+" · "+money(value);const label=document.createElement("small");label.textContent=row.competencia.slice(5);col.append(bar,label);chart.append(col);previous=value;
+  }
+  $("trendChart").append(chart);note.textContent="Série baseada nas vigências da equipe atualmente ativa. Variações podem refletir cobertura de apuração, não apenas aumento de custos.";
+ }catch(e){if(seq===trendSeq)note.textContent=e.message;}
+}
+for(const id of ["dashDept","dashRole"])$(id).addEventListener("change",refreshTrend);
+refreshTrend();
