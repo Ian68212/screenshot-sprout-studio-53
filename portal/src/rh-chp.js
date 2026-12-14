@@ -51,3 +51,12 @@ export async function custosCargosCHP(db=q){
    versoes:validos.map(u=>({usuario_id:u.id,versao:u.versao,chp_centavos:Number(u.chp_centavos),vigencia:u.vigencia}))};
  });
 }
+
+export async function dashboardCHP(){
+ await prepararCHP();
+ const rows=await q(`SELECT u.id,u.nome,c.nome cargo,s.nome departamento,v.dados,v.estado
+ FROM usuarios u LEFT JOIN cargos c ON c.id=u.cargo_id LEFT JOIN setores s ON s.id=u.setor_id
+ LEFT JOIN rp_rh_chp_versoes v ON v.id=(SELECT x.id FROM rp_rh_chp_versoes x WHERE x.usuario_id=u.id AND x.vigencia<=CURDATE() ORDER BY x.vigencia DESC,x.id DESC LIMIT 1)
+ WHERE u.ativo=1 ORDER BY u.nome`);
+ return rows.map(({dados,...u})=>{const d=json(dados)||{};return {...u,estado:u.estado||"pendente",custo_mensal_centavos:u.estado==="configurado"?d.custo_mensal_centavos:null,minutos_produtivos:u.estado==="configurado"?d.minutos_produtivos:null,chp_centavos:u.estado==="configurado"?d.chp_centavos:null};});
+}
