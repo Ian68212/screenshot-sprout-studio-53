@@ -198,6 +198,8 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const closeResponse=await post("/gestao/fechamentos",{restauranteId:restaurante,inicio:diaFoto,fim:diaFoto});
   assert.equal(closeResponse.status,201);const oldClosure=(await closeResponse.json()).id;
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Teste"})).status,409);
+  // O título financeiro nasce na aprovação, não na geração do fechamento.
+  assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/aprovar",{})).status,200);
   const [oldData]=await q("SELECT registro_id FROM alimentacao_erp_vinculos WHERE fechamento_id=?",[oldClosure]);
   const oldTitle={registroId:oldData.registro_id,vencimento:vencimentoAlimentacao(diaFoto)};
   assert.equal((await q("SELECT status FROM alimentacao_fechamentos WHERE id=?",[oldClosure]))[0].status,"aguardando_nf");
