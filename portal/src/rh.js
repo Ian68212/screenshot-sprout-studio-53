@@ -1,3 +1,4 @@
+import {listarModelosCHP,salvarModeloCHP} from "./rh-chp-modelos.js";
 import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP} from "./rh-chp.js";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
@@ -1253,6 +1254,8 @@ const exigirCHP=(req,res,next)=>moduleLevel(req.usuario,"rh.gerenciar").then(lev
 const chpWrap=fn=>wrap(async(req,res)=>{try{await fn(req,res);}catch(e){if([400,404,422].includes(e.status))throw new ErroRh(e.status,e.message);throw e;}});
 router.get("/chp",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await equipeCHP())));
 router.get("/chp/dashboard",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await dashboardCHP())));
+router.get("/chp/modelos",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await listarModelosCHP())));
+router.post("/chp/modelos",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarModeloCHP(req.body,req.usuario.id,req.ip))));
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
 router.use((error, req, res, _next) => {
