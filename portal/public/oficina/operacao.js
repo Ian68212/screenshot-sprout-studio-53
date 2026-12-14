@@ -1,6 +1,7 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=envio-fiscal-20261213";
 import { camposPrazo } from "./prazo.js";
+import { painelServicos } from "./cadastro-servicos.js?v=1";
 import {
   api,
   raiz,
@@ -39,7 +40,7 @@ async function editorServico(o, g, enviar, modelo = false) {
         modelos = await api("/modelos"),
         mod = sel(m, "Usar composição", [
           ["", "Personalizado"],
-          ...modelos.map((r) => [r.id, r.nome]),
+          ...modelos.filter(r=>r.config?.ativo!==false).map((r) => [r.id, r.nome]),
         ]);
       const nome = campo(m, "Serviço"),
         preco = campo(m, "Preço comercial (R$)"),
@@ -98,7 +99,8 @@ async function editorServico(o, g, enviar, modelo = false) {
         linhas.replaceChildren();
         if (t) {
           nome.value = t.nome;
-          t.materiais.forEach(add);
+          if(t.config)preco.value=(t.config.preco/100).toFixed(2);
+          t.materiais.forEach(x=>add({...x,custo:""}));
         }
       };
       m.append(
@@ -135,7 +137,7 @@ async function editorServico(o, g, enviar, modelo = false) {
 
 export function cadastrarServicos(g) {
   if (!g.configurar) throw Error("Acesso não autorizado.");
-  return editorServico(null, g, null, true);
+  return painelServicos();
 }
 
 export async function operacao(p, o, g, reabrir, aba = "todas") {
@@ -210,6 +212,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       or.append(
         el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),
       );
+    for(const v of o.orcamentos){if(v.config){const c=v.config;or.append(el("p","Análise interna · "+v.nome+" | Tempo: "+c.minutos+" min | Mão de obra: "+moeda(c.maoObra)+" | Custo total: "+moeda(c.custo)+" | Resultado: "+moeda(c.lucro)+" | Margem: "+(c.margem==null?"A avaliar":c.margem.toFixed(2)+"%")));}}
     if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editorServico(o, g, enviar)));
   }
   if (mostrar("execucao")) {

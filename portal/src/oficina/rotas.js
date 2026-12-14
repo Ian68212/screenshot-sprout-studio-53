@@ -51,7 +51,9 @@ import {
   excluirEmLote,
   importarAssistencia,
 } from "./ordens.js";
-import { buscarMaterial, composicao, orcar, movimentar, ferramenta } from "./materiais.js";
+import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMaterial } from "./materiais.js";
+import { calcularServico, entradaServico } from "./servicos.js";
+import { numero } from "./base.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import {
   publicar,
@@ -691,7 +693,7 @@ export function rotasOficina(dir) {
       publicacao: pub ? { ...JSON.parse(pub.dados), url: urlPublicada(os.id, pub.token) } : null,
       fotos,
       itens: itens.map(i=>({...i,processo:i.processo ? JSON.parse(i.processo) : {passos:[],responsaveis:[]}})),
-      orcamentos: orcamentos.map((r) => ({ ...r, materiais: JSON.parse(r.materiais) })),
+      orcamentos: await Promise.all(orcamentos.map(async (r) => {const [c]=of.configurar||of.orcamento||of.aprovar||of["contas-receber"]?await q("SELECT dados FROM of_orcamento_config WHERE orcamento=?",[r.id]):[];return {...r,materiais:JSON.parse(r.materiais),...(c?{config:JSON.parse(c.dados)}:{})};})),
       materiais,
       ferramentas,
       documentos: documentos.map((r) => ({ ...r, dados: JSON.parse(r.dados) })),
@@ -805,7 +807,9 @@ export function rotasOficina(dir) {
   mut("orcamento", ["orcamento", "aprovar"], async (db, o, b, u, req) => {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
+    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
     const r = await orcar(db, o, b);
+    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=calcularServico(entradaServico(JSON.parse(s.dados)),r.previsto,r.preco);await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(config)]);}}
     await vincularOS(db,o,b,u,r,req.of.aprovar);
     return r;
   });
@@ -845,22 +849,25 @@ export function rotasOficina(dir) {
     const itens = await buscarMaterial(q, req.query.busca || "", req.query.cursor ?? 0);
     return { itens, proximo: itens.length === 400 ? Number(itens.at(-1).id) : null };
   });
-  get("/modelos", ["ordem-servico"], async () =>
-    (await q("SELECT * FROM of_modelo ORDER BY nome")).map((r) => ({
-      ...r,
-      materiais: JSON.parse(r.materiais),
-    })),
+  get("/modelos", ["ordem-servico"], async (req) =>
+    (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config?JSON.parse(config):null})),
   );
-  post("/modelos", ["configurar"], async (req) => {
-    const nome = texto(req.body.nome, 180);
-    if (!nome) falhar(422, "Informe o serviço.");
-    const { materiais } = await composicao(q, req.body.materiais);
-    await q(
-      "INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",
-      [nome, JSON.stringify(materiais)],
-    );
-    return { nome };
+  get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
+    const s=await saldoMaterial(q,req.params.id);
+    return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo};
   });
+  get("/servicos/materiais", ["configurar","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
+  post("/modelos", ["configurar"], req=>transaction(async db=>{
+    const b=req.body,nome=texto(b.nome,180);
+    if(!nome)falhar(422,"Informe o serviço.");
+    const {materiais,previsto}=await composicao(db,b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade})));
+    const config=calcularServico(b,previsto,numero(b.preco??0));
+    let id;
+    if(b.id){id=natural(b.id);const [atual]=await db("SELECT id FROM of_modelo WHERE id=? FOR UPDATE",[id]);if(!atual)falhar(404,"Serviço não localizado.");await db("UPDATE of_modelo SET nome=?,materiais=? WHERE id=?",[nome,JSON.stringify(materiais),id]);}
+    else {await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",[nome,JSON.stringify(materiais)]);const [v]=await db("SELECT id FROM of_modelo WHERE nome=?",[nome]);id=v.id;}
+    await db("INSERT INTO of_servico_config(modelo,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[id,JSON.stringify(config)]);
+    return {id,nome,materiais,config};
+  }));
   get("/ferramentas", ["almoxarifado", "ferramenta"], () =>
     q("SELECT * FROM of_ferramenta ORDER BY codigo"),
   );
