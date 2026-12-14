@@ -32,7 +32,7 @@ def mock(route):
         result={"ok":True}
     elif path.endswith("/fechamentos/previa"): result={"quantidade":1,"total":"20.00"}
     elif path.endswith("/fechamentos") and req.method=="POST":
-        data["fechamentos"].insert(0,{"id":8,"inicio":"2026-12-12","fim":"2026-12-12","total":"20.00","status":"revisao"})
+        data["fechamentos"].insert(0,{"id":8,"inicio":"2026-12-12","fim":"2026-12-12","total":"20.00","status":"aguardando_nf"})
         result={"id":8}
     elif path.endswith("/fechamentos/8/detalhes"):
         result={"fechamento":next(c for c in data["fechamentos"] if c["id"]==8),"quantidade":1,"valorPedidos":"20.00","pedidos":[{"id":1,"dia":"2026-12-12","colaborador":"Pessoa Intermediária A","refeicao":"Buchada","preco":"20.00"}],"mais":False}

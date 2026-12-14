@@ -197,7 +197,10 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   const closeResponse=await post("/gestao/fechamentos",{restauranteId:restaurante,inicio:diaFoto,fim:diaFoto});
   assert.equal(closeResponse.status,201);const oldClosure=(await closeResponse.json()).id;
   assert.equal((await post("/gestao/fechamentos/"+oldClosure+"/excluir",{motivo:"Teste"})).status,409);
-  const oldTitle=await aprovar(oldClosure,1,"127.0.0.1",diaFoto);
+  const [oldData]=await q("SELECT registro_id FROM alimentacao_erp_vinculos WHERE fechamento_id=?",[oldClosure]);
+  const oldTitle={registroId:oldData.registro_id,vencimento:vencimentoAlimentacao(diaFoto)};
+  assert.equal((await q("SELECT status FROM alimentacao_fechamentos WHERE id=?",[oldClosure]))[0].status,"aguardando_nf");
+  await assert.rejects(aprovar(oldClosure,1,"127.0.0.1",diaFoto),e=>e.status===409);
   assert.equal(vencimentoAlimentacao("2026-12-12"),"2026-12-15");assert.equal(vencimentoAlimentacao("2026-12-31"),"2027-01-15");
   assert.equal(oldTitle.vencimento,vencimentoAlimentacao(diaFoto));
   assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[oldTitle.registroId]))[0].modulo,"contas_pagar_pendente");
@@ -266,7 +269,8 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  const fechamento=await criarFechamento(input);assert.equal(fechamento.total,"22.50");
  await assert.rejects(excluirPedido({id:p.id,usuarioId:1,motivo:"Teste de bloqueio",ip:"127.0.0.1"}),e=>e.status===409);
  await assert.rejects(criarFechamento(input),e=>e.status===409);
- const a=await aprovar(fechamento.id,1,"127.0.0.1",dia);assert.ok(a.registroId);
+ assert.equal(fechamento.status,"aguardando_nf");assert.ok(fechamento.registroId);
+ assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[fechamento.registroId]))[0].modulo,"contas_pagar_pendente");
  await assert.rejects(aprovar(fechamento.id,1,"127.0.0.1",dia),e=>e.status===409);
  const file={buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"};
  await assert.rejects(anexar({id:fechamento.id,tipo:"nf",file,restaurante:outro}),e=>e.status===404);
@@ -284,10 +288,15 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await assert.rejects(arquivarFechamento({...rev,id:fechamento.id}),e=>e.status===409);
  const novo=(await q("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco,status) VALUES(3,?,?,22.50,'entregue')",[c,dia])).insertId;
  const revisao=await criarFechamento({restauranteId:f,inicio:dia,fim:dia,usuarioId:1});
+ assert.equal(revisao.status,"aguardando_nf");
  await estornar({...rev,id:revisao.id});
  assert.equal((await q("SELECT fechamento_id FROM alimentacao_pedidos WHERE id=?",[novo]))[0].fechamento_id,null);
+ const legacyId=(await q("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por,status) VALUES(?,?,?,?,1,'revisao')",[f,dia,dia,"1.00"])).insertId;
+ await anexar({id:legacyId,tipo:"nf",file:{buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"},restaurante:f});
+ assert.equal((await q("SELECT status FROM alimentacao_fechamentos WHERE id=?",[legacyId]))[0].status,"aguardando_nf");
+ assert.equal(Number((await q("SELECT COUNT(*) n FROM alimentacao_erp_vinculos WHERE fechamento_id=?",[legacyId]))[0].n),1);
  const aberto=await criarFechamento({restauranteId:f,inicio:dia,fim:dia,usuarioId:1});
- const titulo=await aprovar(aberto.id,1,"127.0.0.1",dia);
+ const titulo={registroId:aberto.registroId};
  await anexar({id:aberto.id,tipo:"nf",file,restaurante:f});
  await assert.rejects(estornar({...rev,id:aberto.id,notaRegularizada:false}),e=>e.status===409);
  const [original]=await q("SELECT dados FROM rp_erp_registro WHERE id=?",[titulo.registroId]);

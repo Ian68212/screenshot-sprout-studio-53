@@ -1,6 +1,7 @@
 import { q, transaction, auditar } from "./db.js";
 import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
+import { prepararErp, criarTitulo, vencimentoAlimentacao } from "./alimentacao-erp.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
@@ -122,6 +123,7 @@ export async function excluirPedido({id,usuarioId,motivo,ip}){
 export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||fim>date())fail("Período inválido.");
   await ensureAlimentacaoSchema();
+  const erp=await prepararErp();
   return transaction(async run=>{
     const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[restauranteId]);
     if(!f)fail("Restaurante não encontrado.",404);
@@ -131,9 +133,11 @@ export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,i
     if(!pedidos.length)fail("Nenhum pedido entregue disponível para fechamento.",409);
     const cents=pedidos.reduce((sum,p)=>sum+Math.round(Number(p.preco)*100),0);
     const total=(cents/100).toFixed(2);
-    const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por) VALUES(?,?,?,?,?)",[restauranteId,inicio,fim,total,usuarioId]);
+    const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por,status) VALUES(?,?,?,?,?,'aguardando_nf')",[restauranteId,inicio,fim,total,usuarioId]);
     for(const p of pedidos)await run("UPDATE alimentacao_pedidos SET fechamento_id=? WHERE id=?",[result.insertId,p.id]);
-    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:""),ip,run);
-    return {id:result.insertId,total,quantidade:pedidos.length,status:"revisao"};
+    const vencimento=vencimentoAlimentacao(fim);
+    const registroId=await criarTitulo(run,{id:result.insertId,restaurante_id:restauranteId,total},vencimento,erp.cols);
+    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:"")+" direto_documentos",ip,run);
+    return {id:result.insertId,total,quantidade:pedidos.length,status:"aguardando_nf",registroId,vencimento};
   });
 }

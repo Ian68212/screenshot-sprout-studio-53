@@ -89,7 +89,7 @@ function render(){
  $("mealRows").innerHTML=m.map(x=>'<div class="meal">'+imgMeal(x)+'<div class="text"><strong>'+esc(x.nome)+'</strong><b>'+money(x.preco)+'</b></div><div class="opts">'+btn("","editMeal",id(x.id),"iconbtn","edit")+btn("","deleteMeal",id(x.id),"iconbtn danger","trash")+'</div></div>').join("")||empty("Nenhuma refeição cadastrada.");
  $("menuRows").innerHTML=state.cardapios.map(x=>{const m=mealBy(x.refeicao_id);return '<div class="menuitem">'+imgMeal(m)+'<div class="desc"><strong>'+esc(m?.nome||"Refeição")+'</strong><b>'+money(x.preco)+'</b></div><div class="time">'+ico("clock")+' <span>Horário limite<br>'+dateBR(x.data||x.dia)+' '+esc(x.hora||"")+'</span></div>'+btn("•••","menuOptions",id(x.id),"link")+'</div>';}).join("")||empty("Nenhuma opção publicada nesta data.");
  $("giftRows").innerHTML=state.mimos.map(x=>'<div class="restaurant"><span class="rest-icon">'+ico("gift")+'</span><div class="details"><strong>'+esc(x.nome)+'</strong><small>'+esc(x.descricao)+' • '+esc(x.aceitos)+' de '+esc(x.quantidade)+' aceitos</small></div>'+btn("","deleteGift",id(x.id),"iconbtn danger","trash")+'</div>').join("")||'<div class="empty">'+ico("gift")+'<strong>Nenhuma cortesia publicada</strong><span>Cadastre uma cortesia ou mimo para esta data.</span></div>';
- $("closingRows").innerHTML=state.fechamentos.map(x=>'<div class="closing"><div class="close-info" role="button" tabindex="0"'+attr("closingDetails",id(x.id))+'><span class="symbol">'+ico("file")+'</span><div class="who"><strong>Fechamento #'+esc(x.id)+'</strong><small>'+esc(restName(x.restaurante_id))+'</small></div><div class="money"><b>'+money(x.total)+'</b>'+pill(x.status)+'</div></div><div class="close-buttons">'+closingActions(x)+'</div></div>').join("")||empty("Nenhum fechamento registrado.");
+ $("closingRows").innerHTML=state.fechamentos.map(x=>'<div class="closing"><div class="close-info" role="button" tabindex="0"'+attr("closingDetails",id(x.id))+'><span class="symbol">'+ico("file")+'</span><div class="who"><strong>Fechamento #'+esc(x.id)+'</strong><small>'+esc(restName(x.restaurante_id))+'</small></div><div class="money"><b>'+money(x.total)+'</b>'+pill(x.status==="revisao"?"aguardando_nf":x.status)+'</div></div><div class="close-buttons">'+closingActions(x)+'</div></div>').join("")||empty("Nenhum fechamento registrado.");
  renderCharts();document.querySelectorAll(".opts button,.restaurant button.iconbtn").forEach(b=>{const label={editMeal:"Editar refeição",deleteMeal:"Desativar refeição",deleteGift:"Remover cortesia"}[b.dataset.action];if(label){b.title=label;b.setAttribute("aria-label",label);}});
 }
 function renderAccess(){
@@ -260,8 +260,8 @@ function removeMenu(i){if(confirm("Remover esta publicação?"))mutate(()=>reque
 function deleteGift(i){if(confirm("Remover esta cortesia?"))mutate(()=>request("mimos/"+i+"/excluir",{}),"Cortesia removida.");}
 function closingActions(c){
  const i=id(c.id);
- let buttons=c.status==="revisao"?btn("Aprovar fechamento","approve",i,"primary","check"):"";
- const active=["aguardando_nf","aguardando_pagamento"].includes(c.status);
+ let buttons="";
+ const active=["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status);
  if(Number(c.tem_nf)===1||c.tem_nf==null&&["aguardando_pagamento","pago"].includes(c.status))buttons+=btn("Baixar nota fiscal","downloadNote",i,"primary","download");
  else if(active)buttons+=btn("Anexar nota fiscal","attachNote",i,"primary","clip");
  if(Number(c.tem_boleto)===1)buttons+=btn("Baixar boleto","downloadBoleto",i,"primary","download");else if(active)buttons+=btn("Anexar boleto","attachBoleto",i,"primary","clip");
@@ -271,7 +271,7 @@ function closingActions(c){
  if(c.status==="estornado"){buttons+=btn("Ver estorno","closingDetails",i);if(state.podeHistoricoPrivado)buttons+=btn("Excluir do painel","archiveClosing",i,"danger","trash");}
  return buttons;
 }
-function closingDetails(i){const c=closeBy(i);if(!c)return;modal("Fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b></p><p>Período: '+dateBR(c.inicio)+' a '+dateBR(c.fim)+' • Total original: <b>'+money(c.total)+'</b></p>'+pill(c.status)+(c.status==="estornado"?'<p>Motivo: '+esc(c.motivo_estorno)+'</p><p>Estornado em '+dateBR(c.estornado_em)+' · Responsável #'+esc(c.estornado_por)+'</p>':"")+'<div class="actions-row">'+closingActions(c)+'</div>');}
+function closingDetails(i){const c=closeBy(i);if(!c)return;modal("Fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b></p><p>Período: '+dateBR(c.inicio)+' a '+dateBR(c.fim)+' • Total original: <b>'+money(c.total)+'</b></p>'+pill(c.status==="revisao"?"aguardando_nf":c.status)+(c.status==="estornado"?'<p>Motivo: '+esc(c.motivo_estorno)+'</p><p>Estornado em '+dateBR(c.estornado_em)+' · Responsável #'+esc(c.estornado_por)+'</p>':"")+'<div class="actions-row">'+closingActions(c)+'</div>');}
 function reverseClosing(i){
  const c=closeBy(i);if(!c||busy||!["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status))return;
  const nf=c.status==="aguardando_pagamento";
@@ -292,7 +292,7 @@ async function privateHistory(kind="excluidos",page=1){
   if(historyKind==="fechamentos")historyClosings=d.registros;
   const rows=d.registros.map(r=>{
    if(historyKind==="pedidos")return '<div class="list-row"><span><b>Pedido #'+esc(r.id)+' · '+esc(r.refeicao)+'</b><small>'+esc(r.colaborador)+' · '+dateBR(r.data)+'</small></span>'+money(r.preco)+pill(r.status)+btn("Detalhes","editOrder",id(r.id))+orderDeleteButton(r)+'</div>';
-   if(historyKind==="fechamentos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.inicio)+' a '+dateBR(r.fim)+'</small></span>'+money(r.total)+pill(r.status)+btn("Detalhes","closingDetails",id(r.id))+(r.status==="estornado"?btn("Excluir","archiveClosing",id(r.id),"danger","trash"):"")+'</div>';
+   if(historyKind==="fechamentos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.inicio)+' a '+dateBR(r.fim)+'</small></span>'+money(r.total)+pill(r.status==="revisao"?"aguardando_nf":r.status)+btn("Detalhes","closingDetails",id(r.id))+(r.status==="estornado"?btn("Excluir","archiveClosing",id(r.id),"danger","trash"):"")+'</div>';
    if(historyKind==="estornos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.fechamento_id)+' · '+esc(r.restaurante)+'</b><small>'+esc(r.motivo)+' · '+dateBR(r.criado_em)+' · '+esc(r.responsavel||"Usuário #"+r.usuario_id)+'</small></span>'+money(r.total)+btn("Excluir","archiveClosing",id(r.fechamento_id),"danger","trash")+'</div>';
    return '<div class="list-row"><span><b>'+esc(r.tipo==="pedido"?"Pedido":"Fechamento")+' #'+esc(r.id)+' · '+esc(r.item)+'</b><small>'+esc(r.descricao)+' · '+dateBR(r.data)+' · '+money(r.valor)+'</small><small>Motivo: '+esc(r.motivo)+'</small><small>Excluído em '+dateBR(r.excluido_em)+' · '+esc(r.responsavel||"Usuário #"+r.excluido_por)+'</small></span><span class="pill late">Excluído</span>'+(r.tipo==="fechamento"?btn("Nota fiscal arquivada","archivedNote",id(r.id),"","download"):"")+'</div>';
   }).join("");

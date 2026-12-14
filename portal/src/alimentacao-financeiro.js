@@ -35,7 +35,13 @@ export async function anexar({id,tipo,file,usuario=null,restaurante=null,ip,info
  return transaction(async run=>{
   const [f]=await run("SELECT id,restaurante_id,status,total,DATE_FORMAT(fim,'%Y-%m-%d') fim_iso FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[id]);
   if(!f||(restaurante!==null&&String(restaurante)!==String(f.restaurante_id)))fail("Fechamento não encontrado.",404);
-  if(!["aguardando_nf","aguardando_pagamento"].includes(f.status))fail("Etapa financeira inválida.",409);
+  if(!["revisao","aguardando_nf","aguardando_pagamento"].includes(f.status))fail("Etapa financeira inválida.",409);
+  if(f.status==="revisao"){
+   // Fechamentos anteriores: criar título apenas no primeiro anexo, na mesma transação.
+   await criarTitulo(run,f,vencimentoAlimentacao(f.fim_iso),base.cols);
+   await run("UPDATE alimentacao_fechamentos SET status='aguardando_nf' WHERE id=? AND status='revisao'",[id]);
+   f.status="aguardando_nf";
+  }
   const docs=await run("SELECT tipo FROM alimentacao_comprovantes WHERE fechamento_id=? FOR UPDATE",[id]);
   const tipos=new Set(docs.map(d=>d.tipo));
   if(tipos.has(tipo))fail("Documento já anexado.",409);
