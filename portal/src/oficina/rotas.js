@@ -921,7 +921,7 @@ export function rotasOficina(dir) {
     for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo)config.atividades[i].cargo=natural(b.maoObra[i].cargo);
     let id;
     if(b.id){id=natural(b.id);const [atual]=await db("SELECT id FROM of_modelo WHERE id=? FOR UPDATE",[id]);if(!atual)falhar(404,"Serviço não localizado.");await db("UPDATE of_modelo SET nome=?,materiais=? WHERE id=?",[nome,JSON.stringify(materiais),id]);}
-    else {await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",[nome,JSON.stringify(materiais)]);const [v]=await db("SELECT id FROM of_modelo WHERE nome=?",[nome]);id=v.id;}
+    else {try{const v=await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?)",[nome,JSON.stringify(materiais)]);id=v.insertId;}catch(e){if(e.code==="ER_DUP_ENTRY")falhar(409,"Já existe um serviço com este nome. Selecione-o para editar ou use outro nome.");throw e;}}
     await db("INSERT INTO of_servico_config(modelo,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[id,JSON.stringify(config)]);
     await db("INSERT INTO of_servico_historico(modelo,autor,nome_autor,dados) VALUES(?,?,?,?)",[id,req.usuario.id,req.usuario.nome,JSON.stringify({nome,materiais,config})]);
     return {id,nome,materiais,config};
