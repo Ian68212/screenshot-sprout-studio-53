@@ -1038,7 +1038,35 @@ async function exibir() {
     corpo.append(abrir,painel);
   }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
-    if(guia==="orcamento"||guia==="financeiro"){
+    if(guia==="financeiro" && g["contas-receber"]){
+      const f=el("div",null,"subcard");
+      Object.assign(f.style,{display:"flex",alignItems:"center",gap:"16px",flexWrap:"wrap"});
+      const valor=Number(o.dados.precoFinal ?? o.orcamentos.find(x=>x.situacao==="Aprovado")?.preco ?? 0);
+      const registrado=totalFinanceiro(o).faturado;
+      const v=el("div"); v.style.flex="1";
+      v.append(el("small","Valor total a faturar"),el("h3",moeda(valor)));
+      const status=(texto,ok)=>{const s=el("span",texto,"tag");Object.assign(s.style,{color:ok?"#166534":"#854d0e",background:ok?"#dcfce7":"#fef3c7",padding:"7px 10px",borderRadius:"6px"});return s;};
+      const emitida=Number(o.situacaoFiscal?.emitidas||0)>0;
+      f.append(v,status(emitida?"Nota fiscal emitida":"Nota fiscal não emitida",emitida));
+      if(valor>0 && registrado>=valor) f.append(status("Enviado para Contas a Receber",true));
+      else if(g.enviarReceber && g.emissorAdministrativo){
+        const enviar=btn("Enviar para Contas a Receber",()=>{
+          const m=modal("Enviar para Contas a Receber");
+          m.append(el("p","Valor do lançamento: "+moeda(valor-registrado)));
+          const venc=campo(m,"Vencimento","date");
+          const forma=campo(m,"Forma de pagamento");
+          m.append(btn("Confirmar envio",async()=>{
+            if(!venc.value||!forma.value.trim())throw Error("Informe vencimento e forma de pagamento.");
+            await acao(o.id,"enviar-contas-receber",{vencimento:venc.value,forma:forma.value});
+            fecha();await atualizar(o.id);
+          },true));
+        },true);
+        enviar.disabled=valor<=0||!["Concluída","Entregue"].includes(o.fase);
+        f.append(enviar);
+      }
+      corpo.append(f);
+    }
+    if(guia==="orcamento"){
       const f=card(corpo,"Resumo financeiro");
       if(g["contas-receber"]){const t=totalFinanceiro(o);for(const [n,k] of [["Faturado","faturado"],["Recebido","recebido"],["A receber","saldo"]])linha(f,n,moeda(t[k]));}
       else f.append(el("p","Consulta financeira restrita ao setor autorizado."));

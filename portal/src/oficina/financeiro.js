@@ -376,13 +376,27 @@ export async function conciliar(db, os, b) {
   return { id, estado: "Autorizado", protocolo: f.protocolo };
 }
 
+export async function enviarContasReceber(db, os, b) {
+  if (!["Concluída", "Entregue"].includes(os.fase))
+    falhar(409, "Conclua o serviço antes de enviar ao financeiro.");
+  const [orc] = await db("SELECT preco FROM of_orcamento WHERE os=? AND situacao='Aprovado' ORDER BY id DESC LIMIT 1", [os.id]);
+  const total = Number(os.dados.precoFinal ?? orc?.preco ?? 0);
+  if (!Number.isSafeInteger(total) || total <= 0) falhar(422, "Informe um orçamento aprovado ou valor final válido.");
+  const existentes = await titulos(db, os.id, "contas_receber");
+  const registrado = existentes.filter(t => !String(t.situacao).startsWith("cancelado")).reduce((s,t)=>s+t.total,0);
+  if (registrado >= total) return { total, registrado, enviado: true };
+  const destino = os.dados.destinatarioFiscal || os.dados.destino || {cliente:os.dados.cliente};
+  const pessoa = texto(destino.cliente || os.dados.cliente, 200);
+  const forma = texto(b.forma, 100);
+  if (!pessoa || !forma) falhar(422, "Informe cliente e forma de pagamento.");
+  const data = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const parcela = {data:dia(b.vencimento),valor:total-registrado};
+  const id = await criarTitulo(db, os, null, "contas_receber", parcela, 1, {pessoa, forma, data, numero:"OS RX-"+os.id});
+  return {id,total,registrado:total,enviado:true};
+}
 export async function autorizarDocumento(db, os, r, dados, chave, protocolo) {
   if (r.tipo !== "Retorno") {
-    for (const [j, p] of dados.parcelas.entries())
-      await criarTitulo(db, os, r.id, "contas_receber", p, j + 1, {
-        ...dados,
-        numero: dados.numero || chave,
-      });
+    // A autorização fiscal é independente do lançamento financeiro explícito da OS.
     const dadosOs = { ...os.dados, faturamento: "Autorizado" };
     if (os.fase === "Entregue") {
       dadosOs.finalizacao = "com-nota";

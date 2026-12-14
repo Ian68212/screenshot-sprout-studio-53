@@ -57,7 +57,7 @@ import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMateria
 import { calcularServico, entradaServico } from "./servicos.js";
 import { numero } from "./base.js";
 import { solicitarMaterial, atenderMaterial, listarRequisicoes } from "./requisicoes.js";
-import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
+import { documento, conciliar, revisarDocumento, titulos, baixar, enviarContasReceber } from "./financeiro.js";
 import {
   publicar,
   publicado,
@@ -119,6 +119,7 @@ const gates = {
   estoque: ["estoque-local", "movimentar"],
   ferramenta: ["almoxarifado", "emprestar"],
   emitir: ["emissao-notas", "emitir"],
+  enviarReceber: ["contas-receber", "criar"],
   receberValor: ["contas-receber", "baixar"],
   pagar: ["contas-pagar", "baixar"],
   comprar: ["contas-pagar", "criar"],
@@ -592,7 +593,7 @@ export function rotasOficina(dir) {
       financeiro = of["contas-receber"] || of["contas-pagar"] || of["emissao-notas"];
     const dados = { modelo: os.dados.modelo, cliente: os.dados.cliente, unidade: os.dados.unidade };
     if (financeiro) Object.assign(dados, {
-      canal: os.dados.canal, destino: os.dados.destino,
+      canal: os.dados.canal, destino: os.dados.destino, precoFinal: os.dados.precoFinal,
       destinatarioFiscal: os.dados.destinatarioFiscal || os.dados.destino || {cliente: os.dados.cliente, documento: os.dados.cnpj},
     });
     if (oficina) Object.assign(dados, os.dados);
@@ -843,6 +844,10 @@ export function rotasOficina(dir) {
     revisarDocumento(q, await obter(q, req.params.id), req.body),
   );
   mut("conciliar", ["emitir"], conciliar);
+  mut("enviar-contas-receber", ["enviarReceber"], async (db, os, b, u) => {
+    if (u.perfil !== "admin") falhar(403, "Somente administradores podem criar títulos financeiros.");
+    return enviarContasReceber(db, os, b);
+  });
   mut("recebimento", ["receberValor"], (db, o, b, u) => baixar(db, o, b, u, "contas_receber"));
   mut("pagamento", ["pagar"], (db, o, b, u) => baixar(db, o, b, u, "contas_pagar"));
   get("/titulos/:tipo", ["contas-pagar", "contas-receber"], (req) => {
