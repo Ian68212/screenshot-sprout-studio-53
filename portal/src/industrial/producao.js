@@ -297,6 +297,13 @@ export async function operar(db, s, u, b, anexo) {
       m.ficha = { ...f, ...log };
       break;
     }
+    case "excluirPrevisao": {
+      const p = ok(s.previsoes[id], "Previsão não encontrada.");
+      ok(!p.excluida, "Previsão já excluída.");
+      ok(!p.op, "Esta previsão já gerou uma ordem de produção. Preserve o vínculo.");
+      p.excluida = { ...log, usuario: u.id, motivo: nome(b.motivo) };
+      return true;
+    }
     case "previsao":
     case "confirmar": {
       const { ordens, compras, op, copia } = prever(s, b);
@@ -318,6 +325,7 @@ export async function operar(db, s, u, b, anexo) {
       );
       if (b.previsao != null) {
         const p = ok(s.previsoes[natural(b.previsao)], "Previsão não encontrada.");
+        ok(!p.excluida, "Esta previsão foi excluída. Atualize o painel.");
         ok(!p.op, "Esta previsão já gerou uma ordem. Atualize o painel.");
         ok(p.ordens[0].produto === op.produto, "O produto deve ser o da previsão original.");
         p.op = op.id;

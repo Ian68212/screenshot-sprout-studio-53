@@ -1492,20 +1492,27 @@ function previsoesSalvas() {
                   date(o.prazo),
               ) +
               "</div>" +
-              (op
-                ? tag("Convertida • " + op.status) + ordemLink(op)
+              (p.op
+                ? (op ? tag("Convertida • " + op.status) + ordemLink(op) : tag("Convertida • OP-" + p.op))
                 : g.confirmar
                   ? button(
                       "Usar previsão",
                       async () => {
                         await load();
                         const salva = s.previsoes[p.id];
+                        if (!salva) throw Error("Previsão excluída. Atualize o painel.");
                         if (salva.op) return go("Ordens", salva.op);
                         previsao(o.quantidade, o.produto, salva);
                       },
                       "primary",
                     )
                   : "") +
+              (g.excluirPrevisao && !p.op ? button("Excluir previsão", () =>
+                modal("Excluir previsão " + p.id,
+                  "<p>Confirma a exclusão desta previsão salva? Nenhuma ordem ou saldo de estoque será alterado. O histórico será preservado.</p>" +
+                  fields([["motivo", "Justificativa da exclusão"]]),
+                  b => execute("excluirPrevisao", { id: p.id, ...b }), "Confirmar exclusão"),
+                "danger") : "") +
               "</div><details><summary>Ver previsão original</summary>" +
               resumo(p) +
               "</details></section>"
