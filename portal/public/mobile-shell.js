@@ -5,12 +5,34 @@ const bell=document.createElement("button");bell.id="rp-mobile-bell";bell.type="
 const panel=document.createElement("div");panel.id="rp-mobile-notifications";panel.innerHTML='<button type="button" data-notice="email"><span>E-mail corporativo</span><span class="rp-notice-count" data-count="email">0</span></button><button type="button" data-notice="whatsapp"><span>Central de Atendimento · WhatsApp</span><span class="rp-notice-count" data-count="whatsapp">0</span></button><button type="button" data-notice="chat"><span>Chat interno</span><span class="rp-notice-count" data-count="chat">0</span></button>';
 const menuButton=header.querySelector("#menuToggle");if(menuButton)menuButton.insertAdjacentElement("afterend",logo);else header.prepend(logo);
 header.append(bell,panel);
-const counts={email:0,whatsapp:0,chat:0,pedidos:0};
-function render(){const total=counts.email+counts.whatsapp+counts.chat+counts.pedidos;bell.querySelector(".rp-bell-count").textContent=total>99?"99+":String(total);bell.classList.toggle("has-unread",total>0);bell.setAttribute("aria-label",total?total+" notificações não lidas":"Notificações");panel.querySelectorAll("[data-count]").forEach(el=>{const n=counts[el.dataset.count];el.textContent=n>99?"99+":String(n);el.style.display=n?"inline-block":"none"})}
+const counts={email:0,whatsapp:0,chat:0,pedidos:0,almoxarifado:0,retirada:0};
+let materiaisProntos=[];
+for(const [key,title] of [["almoxarifado","Solicitações ao almoxarifado"],["retirada","Materiais disponíveis para retirada"]]){
+ const row=document.createElement("button");row.type="button";row.dataset.notice=key;row.hidden=true;row.style.display="none";
+ const label=document.createElement("span");label.textContent=title;
+ const count=document.createElement("span");count.className="rp-notice-count";count.dataset.count=key;count.textContent="0";row.append(label,count);panel.append(row);
+}
+const detalhes=document.createElement("div");detalhes.hidden=true;detalhes.style.cssText="max-height:260px;overflow:auto;padding:6px;";panel.append(detalhes);
+async function checkMateriais(){
+ try{
+ const r=await fetch("/colaborador/api/oficina/avisos-materiais",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json","X-Portal":"1"}});
+ if(!r.ok){if([401,403].includes(r.status)){counts.almoxarifado=counts.retirada=0;materiaisProntos=[];for(const k of ["almoxarifado","retirada"]){const el=panel.querySelector('[data-notice="'+k+'"]');el.hidden=true;el.style.display="none";}detalhes.hidden=true;detalhes.replaceChildren();render();}return;}
+ const d=await r.json();counts.almoxarifado=Math.max(0,Number(d.aguardando)||0);counts.retirada=Math.max(0,Number(d.prontos)||0);materiaisProntos=Array.isArray(d.materiais)?d.materiais:[];
+ for(const [k,allowed] of [["almoxarifado",d.estoque],["retirada",d.producao]]){const el=panel.querySelector('[data-notice="'+k+'"]');el.hidden=!allowed;el.style.display=allowed?"":"none";}
+ render();if(!detalhes.hidden)mostrarRetiradas();
+ }catch{}
+}
+function mostrarRetiradas(){
+ detalhes.replaceChildren();
+ if(!materiaisProntos.length){const p=document.createElement("p");p.textContent="Nenhum material disponível para retirada.";detalhes.append(p);}
+ for(const m of materiaisProntos){const a=document.createElement("a");a.style.cssText="display:block;padding:8px;color:inherit;border-bottom:1px solid #b5c5d2";a.href="/colaborador/oficina/ordens.html?os="+encodeURIComponent(m.os)+"&aba=execucao";a.textContent="OS RX-"+String(m.os).padStart(6,"0")+" · "+m.material+" · "+Number(m.quantidade)/10000+" "+m.unidade;detalhes.append(a);}
+ detalhes.hidden=false;
+}
+function render(){const total=Object.values(counts).reduce((a,b)=>a+b,0);bell.querySelector(".rp-bell-count").textContent=total>99?"99+":String(total);bell.classList.toggle("has-unread",total>0);bell.setAttribute("aria-label",total?total+" notificações não lidas":"Notificações");panel.querySelectorAll("[data-count]").forEach(el=>{const n=counts[el.dataset.count];el.textContent=n>99?"99+":String(n);el.style.display=n?"inline-block":"none"})}
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(counts,d.source)){counts[d.source]=Math.max(0,Number(d.count)||0);render()}});
 async function checkEmail(){try{const r=await fetch("/colaborador/api/email-corporativo/notificacoes",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)return;const d=await r.json();counts.email=Math.max(0,Number(d.naoLidas)||0);render()}catch{}}
 bell.addEventListener("click",()=>{panel.classList.toggle("open");bell.setAttribute("aria-expanded",String(panel.classList.contains("open")))});
 document.addEventListener("click",e=>{if(!panel.contains(e.target)&&!bell.contains(e.target)){panel.classList.remove("open");bell.setAttribute("aria-expanded","false")}});
-panel.addEventListener("click",e=>{const b=e.target.closest("[data-notice]");if(!b)return;const k=b.dataset.notice;panel.classList.remove("open");if(k==="email")location.assign("/colaborador/"+(location.pathname.includes("/homologacao/")?"homologacao":"oficial")+"/email-corporativo.html");else if(k==="whatsapp"){const t=document.getElementById("ca-global-alert");if(t)t.click();else location.assign((location.pathname.includes("/painel/")?"/colaborador/painel/oficial/":"/colaborador/oficial/")+"?abrir=atendimento")}else if(window.__rpChatNavReady)window.dispatchEvent(new Event("rp-open-internal-chat"));else location.assign("/colaborador/chat-interno.html")});
-checkEmail();setInterval(checkEmail,60000);
+panel.addEventListener("click",e=>{const b=e.target.closest("[data-notice]");if(!b)return;const k=b.dataset.notice;if(k==="retirada"){mostrarRetiradas();return;}panel.classList.remove("open");bell.setAttribute("aria-expanded","false");if(k==="almoxarifado"){location.assign("/colaborador/oficina/estoque-dashboard.html?solicitacoes=1");return;}if(k==="email")location.assign("/colaborador/"+(location.pathname.includes("/homologacao/")?"homologacao":"oficial")+"/email-corporativo.html");else if(k==="whatsapp"){const t=document.getElementById("ca-global-alert");if(t)t.click();else location.assign((location.pathname.includes("/painel/")?"/colaborador/painel/oficial/":"/colaborador/oficial/")+"?abrir=atendimento")}else if(window.__rpChatNavReady)window.dispatchEvent(new Event("rp-open-internal-chat"));else location.assign("/colaborador/chat-interno.html")});
+checkEmail();setInterval(checkEmail,60000);checkMateriais();setInterval(()=>{if(!document.hidden)checkMateriais();},15000);window.addEventListener("focus",checkMateriais);
 })();

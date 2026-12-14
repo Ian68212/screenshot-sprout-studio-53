@@ -817,6 +817,12 @@ export function rotasOficina(dir) {
     await vincularOS(db,o,b,u,r,req.of.aprovar);
     return r;
   });
+  get("/avisos-materiais", ["executar","estoque"], async req => {
+    const [fila] = req.of.estoque ? await q("SELECT COUNT(*) n FROM of_requisicao_material r JOIN of_os o ON o.id=r.os WHERE o.excluida_em IS NULL AND o.fase NOT IN ('Concluída','Entregue','Rascunho') AND r.estado='Aguardando'") : [{n:0}];
+    const prontos = req.of.executar ? await q("SELECT r.id,r.os,r.material,r.quantidade,r.unidade FROM of_requisicao_material r JOIN of_os o ON o.id=r.os WHERE o.excluida_em IS NULL AND o.fase NOT IN ('Concluída','Entregue','Rascunho') AND r.solicitante=? AND r.estado='Pronto para retirada' ORDER BY r.id DESC LIMIT 100",[req.usuario.id]) : [];
+    const [total] = req.of.executar ? await q("SELECT COUNT(*) n FROM of_requisicao_material r JOIN of_os o ON o.id=r.os WHERE o.excluida_em IS NULL AND o.fase NOT IN ('Concluída','Entregue','Rascunho') AND r.solicitante=? AND r.estado='Pronto para retirada'",[req.usuario.id]) : [{n:0}];
+    return {estoque:!!req.of.estoque,producao:!!req.of.executar,aguardando:Number(fila.n),prontos:Number(total.n),materiais:prontos};
+  });
   get("/requisicoes-materiais", ["estoque"], req => listarRequisicoes(q, null));
   get("/ordens/:id/requisicoes-materiais", ["executar","estoque"], async req => {
     const os = await obter(q, req.params.id);

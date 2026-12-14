@@ -224,3 +224,7 @@ async function atualizarContadorRMP(){
 }
 setInterval(atualizarContadorRMP,15000);
 setTimeout(atualizarContadorRMP,2000);
+if(new URL(location.href).searchParams.get("solicitacoes")==="1"){
+ const abrirQuandoPronto=setInterval(()=>{if(access){clearInterval(abrirQuandoPronto);abrirRequisicoes();}},300);
+ setTimeout(()=>clearInterval(abrirQuandoPronto),15000);
+}
