@@ -1,3 +1,4 @@
+import { custosCargosCHP, prepararCHP } from "../rh-chp.js";
 import { registrarCustoEtapa, apurarCustoEquipe } from "./custo-equipe.js";
 import {preparar as prepararIndustrial} from "../industrial/base.js";
 import {vincularOS,avulso} from "../industrial/producao.js";
@@ -258,6 +259,7 @@ export function rotasOficina(dir) {
         ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
       };
       await prepararOficina();
+      await prepararCHP();
       if(req.method==="POST" && /\/(orcamento|movimento|atender-material)$/.test(req.path))await prepararIndustrial();
       next();
     }),
@@ -872,7 +874,7 @@ export function rotasOficina(dir) {
   get("/servicos/:id/historico", ["configurar"], async req=> (await q("SELECT id,nome_autor,criado_em,dados FROM of_servico_historico WHERE modelo=? ORDER BY id DESC LIMIT 100",[natural(req.params.id)])).map(({dados,...v})=>({...v,...JSON.parse(dados)})));
   get("/servicos/categorias", ["configurar"], ()=>q("SELECT nome FROM of_servico_categoria ORDER BY nome"));
   post("/servicos/categorias", ["configurar"], async req=>{const nome=texto(req.body.nome,100);if(!nome)falhar(422,"Informe a categoria.");await q("INSERT IGNORE INTO of_servico_categoria(nome) VALUES(?)",[nome]);return {nome};});
-  get("/servicos/custos-cargos", ["configurar"], async ()=>q("SELECT c.id,c.nome,t.custo_hora,t.atualizado_em FROM cargos c LEFT JOIN of_custo_cargo t ON t.cargo=c.id ORDER BY c.nome"));
+  get("/servicos/custos-cargos", ["configurar"], async ()=> (await custosCargosCHP()).map(({versoes,...cargo})=>cargo));
   post("/servicos/custos-cargos", ["configurar"], req=>transaction(async db=>{
     const id=natural(req.body.cargo), custo=numero(req.body.custo);
     const [cargo]=await db("SELECT id FROM cargos WHERE id=?",[id]);
@@ -926,9 +928,9 @@ export function rotasOficina(dir) {
     if(!Array.isArray(b.materiais)||b.materiais.length>100)falhar(422,"Confira os materiais.");
     if(!nome)falhar(422,"Informe o serviço.");
     const {materiais,previsto}=await composicao(db,b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade})));
-    if(Array.isArray(b.maoObra))for(const a of b.maoObra){if(a.cargo){const [cargo]=await db("SELECT c.nome,t.custo_hora FROM cargos c JOIN of_custo_cargo t ON t.cargo=c.id WHERE c.id=?",[natural(a.cargo)]);if(!cargo)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);}}
+    if(Array.isArray(b.maoObra))for(const a of b.maoObra){if(a.cargo){const cargo=(await custosCargosCHP(db)).find(c=>String(c.id)===String(natural(a.cargo)));if(!cargo||cargo.custo_hora==null)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);a.referenciaCHP={origem:cargo.origem,apurados:cargo.apurados,total_ativos:cargo.total_ativos,versoes:cargo.versoes};}}
     const config=calcularServico(b,previsto,numero(b.preco??0));
-    for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo)config.atividades[i].cargo=natural(b.maoObra[i].cargo);
+    for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo){config.atividades[i].cargo=natural(b.maoObra[i].cargo);config.atividades[i].referenciaCHP=b.maoObra[i].referenciaCHP;}
     if(b.foto!==undefined){if(typeof b.foto!=="string"||b.foto.length>150000||(b.foto&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(b.foto)))falhar(422,"Fotografia inválida.");config.foto=b.foto;}
     if(b.extras!==undefined){if(!Array.isArray(b.extras)||b.extras.length>100)falhar(422,"Confira os custos adicionais.");config.extras=b.extras.map(x=>{const nome=texto(x.nome,180);if(!nome||!["operacional","terceiro"].includes(x.tipo))falhar(422,"Custo adicional inválido.");return {nome,tipo:x.tipo,custo:numero(x.custo)};});if(config.extras.filter(x=>x.tipo==="operacional").reduce((n,x)=>n+x.custo,0)!==config.operacional||config.extras.filter(x=>x.tipo==="terceiro").reduce((n,x)=>n+x.custo,0)!==config.terceiros)falhar(422,"Confira totais de custos adicionais.");}
     let id;
