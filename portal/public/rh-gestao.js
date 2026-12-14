@@ -94,25 +94,26 @@ function renderRows(){
 }
 let timerRetomada, periodoExibido="", lendoConfirmados=false;
 async function mostrarConfirmados(){
- if(lendoConfirmados)return;
+ if(lendoConfirmados||ocupado)return;
  const periodo=inicio+"/"+fim;
  lendoConfirmados=true;
  try{
-   const salvos=await api("/ponto/calculos-confirmados?"+new URLSearchParams({inicio,fim}));
-   if(periodo!==inicio+"/"+fim||!salvos.length)return;
+   const [salvos,fila]=await Promise.all([api("/ponto/calculos-confirmados?"+new URLSearchParams({inicio,fim})),api("/ponto/pendencias")]);
+   if(periodo!==inicio+"/"+fim||ocupado)return;
+   filaPonto=fila;
    if(!lista.length){
      lista=salvos.map(x=>resumir({...x,calculoAnterior:true,calculoDisponivel:false}));
    }else{
      const porId=new Map(salvos.map(x=>[Number(x.id),x]));
      lista=lista.map(atual=>{
        const salvo=porId.get(Number(atual.id));
-       if(!salvo||salvo.em<=(atual.calculadoEm||0))return atual;
+       if(!salvo||salvo.em<=(atual.calculadoEm||0))return resumir(atual);
        return resumir({...salvo,calculoAnterior:true,calculoDisponivel:false});
      });
    }
    render();
- }catch(error){/* A consulta principal também verifica o acesso e informa falhas. */
-   if(error.status===401||error.status===403){lista=[];acoes={};carregado=false;render();}
+ }catch(error){
+   if(error.status===401||error.status===403){lista=[];acoes={};carregado=false;filaPonto=null;render();}
  }finally{lendoConfirmados=false;}
 }
 setInterval(()=>{if(!document.hidden)mostrarConfirmados();},20000);

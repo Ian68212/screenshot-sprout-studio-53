@@ -7,6 +7,7 @@ import { fontesMarcacoes, listarFuncionariosSecullum, listarBatidasSecullum, cal
 import * as secullumOnline from "./secullum-client.js";
 import { moduleLevel } from "./module-access.js";
 import { relatorioOficial, somarDuracoes } from "./rh-ponto-relatorio.js";
+import { avaliarPendencias, fontesRecentes, transicaoAutomatica, motivoAutomatico } from "./rh-ponto-pendencias.js";
 import {moduleActions,requireAction} from "./module-actions.js";
 import path from "node:path";
 import { Router } from "express";
@@ -877,22 +878,34 @@ const tabelaPendenciasPonto = `CREATE TABLE IF NOT EXISTS rp_rh_ponto_pendencias
  estado ENUM('pendente','concluido') NOT NULL DEFAULT 'pendente',motivo VARCHAR(500),autor_id INT,
  criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,tratado_em DATETIME NULL,
  PRIMARY KEY(secullum_id,dia,tipo),INDEX(estado,dia)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
-async function registrarPendenciasDiarias(f,marcacoes,calculo){
+async function registrarPendenciasDiarias(f,batidas,calculo,inicio,fim){
+ const agora=Date.now();
+ if(!fontesRecentes({inicio,fim,marcacoesAte:batidas.consultadoAte,calculadoAte:calculo?.calculadoAte,marcacoesEm:batidas.consultadoEm,calculosEm:calculo?.consultadoEm,agora})||!Array.isArray(batidas.confirmadas))return;
+ const hoje=new Date(agora).toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const adm=String(f.Admissao??"").slice(0,10),dem=String(f.Demissao??"").slice(0,10);
+ const de=dataRhValida(adm)&&adm>inicio?adm:inicio,ate=dataRhValida(dem)&&dem<fim?dem:fim;
+ const marcacoes=batidas.confirmadas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])}));
+ const evidencias=avaliarPendencias({inicio:de,fim:ate,hoje,marcacoes,calculo});
+ if(!evidencias.length)return;
  await q(tabelaPendenciasPonto);
- const hoje=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
- const hora=v=>/^\d{2}:\d{2}(:\d{2})?$/.test(String(v??"").trim());
- const dur=v=>{const m=/^(\d+):([0-5]\d)$/.exec(String(v??"").trim());return m?Number(m[1])*60+Number(m[2]):0;};
- const mapa=new Map(marcacoes.map(d=>[d.dia,d.pares]));
- const colunas=calculo?.Colunas||[];
- const idx=colunas.findIndex(c=>String(c).trim().toLowerCase()==="faltas");
- const incluir=async(dia,tipo)=>q("INSERT IGNORE INTO rp_rh_ponto_pendencias(secullum_id,dia,tipo,nome) VALUES(?,?,?,?)",[f.Id,dia,tipo,f.Nome]);
- for(const [dia,pares] of mapa)if(dia<hoje&&pares.some(([a,b])=>hora(a)!==hora(b)))await incluir(dia,"ajuste");
- if(idx>=0)for(const l of calculo?.Linhas||[]){
- const dia=String(l.Key??"").slice(0,10);
- if(!dataRhValida(dia)||dia>=hoje||!Array.isArray(l.Value)||dur(l.Value[idx])<=0)continue;
- const pares=mapa.get(dia)||[];
- if(!pares.flat().some(v=>String(v??"").trim()))await incluir(dia,"ausencia");
- }
+ await transaction(async exec=>{
+   // Changes not yet confirmed, conflicts, or operations newer than either snapshot
+   // are not grounds for closing or reopening an attendance occurrence.
+   const [sync]=await exec("SELECT id FROM rp_rh_secullum_fila WHERE banco=? AND sid=? AND (estado IN ('pendente','enviando','conflito') OR (estado='confirmado' AND em>=?)) LIMIT 1 FOR UPDATE",[String(process.env.SECULLUM_DATABASE_ID||""),f.Id,Math.min(batidas.consultadoEm,calculo.consultadoEm)]);
+   if(sync)return;
+   for(const e of evidencias){
+     const args=[f.Id,e.dia,e.tipo];
+     const [atual]=await exec("SELECT estado,motivo,autor_id,tratado_em FROM rp_rh_ponto_pendencias WHERE secullum_id=? AND dia=? AND tipo=? FOR UPDATE",args);
+     const acao=transicaoAutomatica(atual,e.pendente);
+     if(acao==="inserir"){
+       await exec("INSERT IGNORE INTO rp_rh_ponto_pendencias(secullum_id,dia,tipo,nome) VALUES(?,?,?,?)",[...args,f.Nome]);
+     }else if(acao==="concluir"||acao==="reabrir"){
+       const estado=acao==="concluir"?"concluido":"pendente";
+       await exec("UPDATE rp_rh_ponto_pendencias SET estado=?,motivo=?,autor_id=NULL,tratado_em=? WHERE secullum_id=? AND dia=? AND tipo=?",[estado,acao==="concluir"?motivoAutomatico:"Pendência voltou a constar na Secullum.",acao==="concluir"?new Date():null,...args]);
+       await auditar(null,"rh_ponto_reconciliacao",args.join(":")+":"+estado+":marcações="+batidas.consultadoEm+":cálculos="+calculo.consultadoEm,null,exec);
+     }
+   }
+ });
 }
 router.get("/ponto/pendencias",exigirEquipe,wrap(async(req,res)=>{
  await q(tabelaPendenciasPonto);
@@ -957,7 +970,7 @@ async function calcularEquipe(inicio,fim,mostrarMarcacoes,historico,selecionados
     const marcacoes=batidas.filter(b=>Number(b.FuncionarioId)===Number(f.Id)).map(b=>({
       dia:String(b.Data).slice(0,10),pares:Array.from({length:5},(_,i)=>[b["Entrada"+(i+1)]??null,b["Saida"+(i+1)]??null])
     })).sort((a,b)=>a.dia.localeCompare(b.dia));
-    if(mostrarMarcacoes&&historico&&calculoDisponivel&&!calculoAnterior&&Date.now()-batidas.consultadoEm<300000)await registrarPendenciasDiarias(f,marcacoes,calculoDiario);
+    if(mostrarMarcacoes&&historico&&calculoDisponivel&&!calculoAnterior)await registrarPendenciasDiarias(f,batidas,calculoDiario,inicio,fim);
     const linha={...(mostrarMarcacoes?{id:f.Id,setor:f.DepartamentoDescricao??"",marcacoes,calculoDisponivel,calculoAnterior,calculadoAte,calculadoEm:calculoDisponivel?consultadoEm:anterior?.em}:{}),nome:f.Nome,numeroFolha:f.NumeroFolha??null,colunas,totais};
     if(historico && calculoDisponivel && calculadoAte===fim && batidas.consultadoAte===fim){
       await q(`INSERT INTO rp_rh_calculos_confirmados (inicio,fim,funcionario_id,consultado_ms,resultado)

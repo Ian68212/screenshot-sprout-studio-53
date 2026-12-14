@@ -107,6 +107,8 @@ export async function listarBatidasSecullum(i,z){
     if(op.tipo==="mover"){aplicar(p.dia,p.coluna,null);aplicar(p.diaDestino,p.destino,p.origem);}
     if(op.tipo==="justificar")for(const k of ["Entrada","Saida"])aplicar(p.data,k+p.grupo,p.codigo);
   }
+  // Reconciliation must use original Secullum data, never optimistic local overlays.
+  Object.defineProperty(rows,"confirmadas",{value:r.dados,enumerable:false});
   rows.consultadoEm=r.em;
   rows.consultadoAte=r.fim;
   return rows;
