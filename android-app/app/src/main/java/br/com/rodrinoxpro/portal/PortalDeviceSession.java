@@ -38,22 +38,29 @@ final class PortalDeviceSession {
         }
     }
 
-    static synchronized boolean restore(String previousCookie) {
+    enum RestoreResult { RESTORED, REJECTED, RETRY }
+
+    static synchronized RestoreResult restore(String previousCookie) {
         try {
             CookieManager cookies = CookieManager.getInstance();
-            if (!Objects.equals(previousCookie, cookies.getCookie(PortalRequest.API))) return false;
+            if (!Objects.equals(previousCookie, cookies.getCookie(PortalRequest.API))) return RestoreResult.RETRY;
             KeyStore keys = loadKeys();
             KeyStore.Entry stored = keys.getEntry(KEY_ALIAS, null);
-            if (!(stored instanceof KeyStore.PrivateKeyEntry)) return false;
+            if (!(stored instanceof KeyStore.PrivateKeyEntry)) return RestoreResult.REJECTED;
             KeyStore.PrivateKeyEntry key = (KeyStore.PrivateKeyEntry) stored;
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getCertificate().getPublicKey().getEncoded());
             StringBuilder identifier = new StringBuilder(64);
             for (byte value : digest) identifier.append(Character.forDigit((value >>> 4) & 15, 16))
                 .append(Character.forDigit(value & 15, 16));
-            JSONObject response = (JSONObject) PortalRequest.deviceSession("desafio",
-                new JSONObject().put("id", identifier.toString()), null);
+            JSONObject response;
+            try {
+                response = (JSONObject) PortalRequest.deviceSession("desafio",
+                    new JSONObject().put("id", identifier.toString()), null);
+            } catch (PortalRequest.StatusException error) {
+                return error.status == 401 ? RestoreResult.REJECTED : RestoreResult.RETRY;
+            }
             String challenge = response.getString("desafio");
-            if (!challenge.matches("[a-f0-9]{64}")) return false;
+            if (!challenge.matches("[a-f0-9]{64}")) return RestoreResult.RETRY;
 
             Signature proof = Signature.getInstance("SHA256withECDSA");
             proof.initSign(key.getPrivateKey());
@@ -62,12 +69,12 @@ final class PortalDeviceSession {
                 .put("assinatura", Base64.encodeToString(proof.sign(), Base64.NO_WRAP));
             String[] sessionCookie = new String[1];
             PortalRequest.deviceSession("renovar", body, sessionCookie);
-            if (sessionCookie[0] == null || !Objects.equals(previousCookie, cookies.getCookie(PortalRequest.API))) return false;
+            if (sessionCookie[0] == null || !Objects.equals(previousCookie, cookies.getCookie(PortalRequest.API))) return RestoreResult.RETRY;
             cookies.setCookie(PortalRequest.ORIGIN + "/colaborador/", sessionCookie[0]);
             cookies.flush();
-            return true;
+            return RestoreResult.RESTORED;
         } catch (GeneralSecurityException | IOException | JSONException | RuntimeException unavailable) {
-            return false;
+            return RestoreResult.RETRY;
         }
     }
 

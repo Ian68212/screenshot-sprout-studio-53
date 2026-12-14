@@ -56,6 +56,7 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { q, auditar, pool, transaction } from "./db.js";
+import { cookieOptions } from "./session-persistence.js";
 import { chaveDispositivo, criarDesafio, renovarDispositivo } from "./auth-dispositivo.js";
 import { COOKIE, login, logout, criarSessaoDispositivo, carregarUsuario, exigir, gerarHash, alterarSenha, usernameValido, senhaValida, mensagemSenha } from "./auth.js";
 import { PERFIS, podeVerFerramenta } from "./permissions.js";
@@ -373,9 +374,7 @@ const limiteLogin = rateLimit({ windowMs: 15 * 60000, limit: 20, standardHeaders
 
 function cookieSessao(res, sessao) {
   res.set("Cache-Control", "no-store");
-  res.cookie(COOKIE, sessao.token, {
-    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: BASE, maxAge: sessao.maxAge,
-  });
+  res.cookie(COOKIE, sessao.token, cookieOptions(sessao.maxAge));
 }
 
 const clienteDispositivo = req => /(?:^|\s)RodrinoxDevice\/1(?:\s|$)/.test(req.get("User-Agent") || "");
@@ -1244,6 +1243,24 @@ r.patch("/api/admin/usuarios/:id",requireAction("admin.pessoas","editar"), exigi
     return { ok: true };
   });
   if (result.status) return res.status(result.status).json({ erro: result.erro });
+  res.json(result);
+}));
+
+// Revogação explícita de todos os dispositivos sem alterar a senha ou permissões.
+r.post("/api/admin/usuarios/:id/revogar-sessoes", requireAction("admin.pessoas","editar"), exigir("admin.usuarios"), wrap(async (req,res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ erro:"Identificador inválido." });
+  await ensureAuthSchema();
+  const result = await transaction(async execute => {
+    const [alvo] = await execute("SELECT id FROM usuarios WHERE id=? FOR UPDATE", [id]);
+    if (!alvo) return null;
+    await execute("UPDATE usuarios SET auth_revision=auth_revision+1 WHERE id=?", [id]);
+    const removidas = await execute("DELETE FROM sessoes WHERE usuario_id=?", [id]);
+    await auditar(req.usuario.id,"revogou_sessoes",String(id),req.ip,execute);
+    return { ok:true, sessoes:removidas.affectedRows };
+  });
+  if (!result) return res.status(404).json({ erro:"Colaborador não encontrado." });
+  if (id === req.usuario.id) res.clearCookie(COOKIE,{path:BASE});
   res.json(result);
 }));
 

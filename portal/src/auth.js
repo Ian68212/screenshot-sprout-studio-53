@@ -6,8 +6,11 @@ import { ensureAuthSchema } from "./auth-schema.js";
 import { pode, MAX_TENTATIVAS, BLOQUEIO_MINUTOS } from "./permissions.js";
 import { validarSenhaHostinger, EmailAuthUnavailableError } from "./hostinger-auth.js";
 
+import { sessionPolicy, cookieOptions, shouldRenew, renewSession } from "./session-persistence.js";
+
 export const COOKIE = "rp_sessao";
-const HORAS = Math.min(720, Math.max(1, Number(process.env.SESSION_HOURS || 720)));
+const POLICY = sessionPolicy();
+const MAX_AGE = POLICY.seconds * 1000;
 const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
 const dummyHash = "$2a$12$C6UzMDM.H6dfI/f/IKcEe.3dS1MGwu3tUy.CjG3qS7xY9l7N5A0bG";
 export const usernameValido = (username) => /^[a-z0-9][a-z0-9._-]{2,63}$/.test(username);
@@ -61,19 +64,19 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
       id: atual.id, email: atual.email.trim().toLowerCase(), perfil: atual.perfil,
       setor_id: atual.setor_id, cargo_id: atual.cargo_id, auth_revision: atual.auth_revision,
     } : null;
-    return { token, maxAge: HORAS * 3600000, usuario };
+    return { token, maxAge: MAX_AGE, usuario };
   });
 }
 
 async function criarSessao(id, execute) {
   const token = crypto.randomBytes(32).toString("hex");
-  await execute("INSERT INTO sessoes (token_hash, usuario_id, expira_em) VALUES (?,?,?)",
-    [hash(token), id, new Date(Date.now() + HORAS * 3600000)]);
+  await execute("INSERT INTO sessoes (token_hash, usuario_id, expira_em) VALUES (?,?,DATE_ADD(NOW(), INTERVAL ? SECOND))",
+    [hash(token), id, POLICY.seconds]);
   return token;
 }
 
 export async function criarSessaoDispositivo(id, execute) {
-  return { token: await criarSessao(id, execute), maxAge: HORAS * 3600000 };
+  return { token: await criarSessao(id, execute), maxAge: MAX_AGE };
 }
 
 export async function alterarSenha(usuario, token, atual, nova, ip, dispositivo = null) {
@@ -94,7 +97,7 @@ export async function alterarSenha(usuario, token, atual, nova, ip, dispositivo 
       id: usuario.id, auth_revision: conta.auth_revision + 1,
     }, novoToken);
     await auditar(usuario.id, "alterou_senha_interna", null, ip, execute);
-    return { token: novoToken, maxAge: HORAS * 3600000 };
+    return { token: novoToken, maxAge: MAX_AGE };
   });
 }
 
@@ -111,20 +114,44 @@ export async function logout(token, doApp = false) {
   });
 }
 
-export async function carregarUsuario(req, _res, next) {
+export async function carregarUsuario(req, res, next) {
   const token = req.cookies?.[COOKIE];
   req.usuario = null;
-  if (token) {
+  if (typeof token === "string" && /^[a-f0-9]{64}$/.test(token)) {
     await ensureAuthSchema();
-    const [u] = await q(
+    const tokenHash = hash(token);
+    const selecionar = () => q(
       `SELECT u.id, u.nome, u.email, u.username, u.perfil, u.setor_id, u.cargo_id, u.ativo,
-              u.senha_provisoria, s.nome AS setor, c.nome AS cargo
+              u.senha_provisoria, s.nome AS setor, c.nome AS cargo,
+              TIMESTAMPDIFF(MICROSECOND, NOW(6), x.expira_em)/1000000 AS sessao_restante
          FROM sessoes x JOIN usuarios u ON u.id = x.usuario_id
          LEFT JOIN setores s ON s.id = u.setor_id LEFT JOIN cargos c ON c.id = u.cargo_id
-        WHERE x.token_hash = ? AND x.expira_em > NOW()`,
-      [hash(token)],
+        WHERE x.token_hash = ? AND x.expira_em > NOW()
+          AND u.ativo=1 AND (u.bloqueado_ate IS NULL OR u.bloqueado_ate<=NOW())`,
+      [tokenHash],
     );
-    if (u?.ativo) req.usuario = { ...u, ativo: true, senha_provisoria: !u.email && !!u.senha_provisoria };
+    let [u] = await selecionar();
+    // Não reemite o cookie nas rotas que fazem a troca ou revogação de credenciais.
+    const rota = (req.originalUrl || req.url || "").split("?")[0].replace(/\/+$/, "");
+    const controlaSessao = /\/api\/(?:login|logout|senha|sessao-app\/[^/]+)$/i.test(rota);
+    if (u?.ativo && !u.senha_provisoria && !controlaSessao && !req.sessaoRenovada) {
+      req.sessaoRenovada = true;
+      const renovar = shouldRenew(Number(u.sessao_restante), POLICY);
+      if (renovar) {
+        await renewSession(q, tokenHash, POLICY);
+        [u] = await selecionar();
+      }
+      // Reemite o mesmo token para sincronizar o vencimento do navegador e WebView,
+      // mesmo se outra aba ou cliente nativo já tiver prorrogado o registro.
+      if (u?.ativo && (renovar || /\/api\/eu$/i.test(rota))) {
+        res.set("Cache-Control", "no-store");
+        res.cookie(COOKIE, token, cookieOptions(Math.max(1, Math.floor(Number(u.sessao_restante) * 1000))));
+      }
+    }
+    if (u?.ativo) {
+      const { sessao_restante, ...usuario } = u;
+      req.usuario = { ...usuario, ativo: true, senha_provisoria: !u.email && !!u.senha_provisoria };
+    }
   }
   next();
 }

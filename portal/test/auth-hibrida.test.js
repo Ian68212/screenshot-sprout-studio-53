@@ -67,6 +67,22 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   assert.equal(troca.status, 200);
   assert.equal((await chamar("api/eu", { cookie: primeiroCookie })).status, 401);
   const interno = cookieDe(troca);
+  // Simula sessão legada perto do vencimento: a atividade renova o mesmo token.
+  const hashInterno = crypto.createHash("sha256").update(interno.split("=")[1]).digest("hex");
+  await q("UPDATE sessoes SET expira_em=DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE token_hash=?", [hashInterno]);
+  const renovada = await chamar("api/eu", { cookie: interno });
+  assert.equal(renovada.status, 200);
+  assert.equal(cookieDe(renovada), interno);
+  assert.match(renovada.headers.get("set-cookie"), /HttpOnly/i);
+  const [prazo] = await q("SELECT TIMESTAMPDIFF(SECOND,NOW(),expira_em) AS segundos FROM sessoes WHERE token_hash=?", [hashInterno]);
+  assert.ok(prazo.segundos > 1800);
+  const temporaria = cookieDe(await entrar("matheus.silva", senhaNova));
+  const hashTemporaria = crypto.createHash("sha256").update(temporaria.split("=")[1]).digest("hex");
+  await q("UPDATE sessoes SET expira_em=DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE token_hash=?", [hashTemporaria]);
+  assert.equal((await chamar("api/eu", { cookie: temporaria })).status, 401);
+  const outraSessao = cookieDe(await entrar("matheus.silva", senhaNova));
+  assert.equal((await chamar("api/logout", { method: "POST", cookie: outraSessao })).status, 200);
+  assert.equal((await chamar("api/eu", { cookie: outraSessao })).status, 401);
   assert.equal((await chamar("oficial/", { cookie: interno })).status, 200);
   const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const der = publicKey.export({ type: "spki", format: "der" });
@@ -115,6 +131,11 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   assert.equal((await grant({ "bling.financeiro.baixar": true })).status, 200);
   assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 400);
 
+  const revogarTodas = () => chamar("api/admin/usuarios/" + id + "/revogar-sessoes", { method: "POST", cookie: adminCookie });
+  assert.equal((await chamar("api/admin/usuarios/" + id + "/revogar-sessoes", { method: "POST", cookie: interno })).status, 403);
+  assert.equal((await revogarTodas()).status, 200);
+  assert.equal((await chamar("api/eu", { cookie: interno })).status, 401);
+  assert.equal((await appPost("sessao-app/desafio", { id: deviceId })).status, 401);
   const editar = (body) => chamar("api/admin/usuarios/" + id, { method: "PATCH", cookie: adminCookie, body });
   assert.equal((await editar({ senha: provisoria })).status, 200);
   assert.equal((await appPost("sessao-app/desafio", { id: deviceId })).status, 401);

@@ -1,6 +1,8 @@
 package br.com.rodrinoxpro.portal;
 
 import java.io.ByteArrayOutputStream;
+import android.webkit.CookieManager;
+import java.util.Objects;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -18,11 +20,25 @@ final class PortalRequest {
 
     static Object json(String path, String cookie, JSONObject body) throws IOException, JSONException {
         if (cookie == null || cookie.isEmpty()) throw new IOException("Sessão do portal indisponível");
-        return request(path, cookie, body, null);
+        String[] renewed = "eu".equals(path) && body == null ? new String[1] : null;
+        Object result = request(path, cookie, body, renewed);
+        if (renewed != null && renewed[0] != null) {
+            CookieManager manager = CookieManager.getInstance();
+            if (Objects.equals(cookie, manager.getCookie(API))) {
+                manager.setCookie(ORIGIN + "/colaborador/", renewed[0]);
+                manager.flush();
+            }
+        }
+        return result;
     }
 
     static Object deviceSession(String action, JSONObject body, String[] sessionCookie) throws IOException, JSONException {
         return request("sessao-app/" + action, null, body, sessionCookie);
+    }
+
+    static final class StatusException extends IOException {
+        final int status;
+        StatusException(int status) { super("Portal respondeu " + status); this.status = status; }
     }
 
     private static Object request(String path, String cookie, JSONObject body, String[] sessionCookie)
@@ -47,7 +63,7 @@ final class PortalRequest {
                 }
             }
             int status = connection.getResponseCode();
-            if (status != HttpURLConnection.HTTP_OK) throw new IOException("Portal respondeu " + status);
+            if (status != HttpURLConnection.HTTP_OK) throw new StatusException(status);
             if (sessionCookie != null) {
                 for (var field : connection.getHeaderFields().entrySet()) {
                     if (!"Set-Cookie".equalsIgnoreCase(field.getKey())) continue;

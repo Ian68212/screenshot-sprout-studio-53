@@ -101,6 +101,7 @@ async function carregar() {
     <td>${u.ativo ? "Ativo" : "Inativo"}</td><td class="acoes-usuario">
       <button class="sec" data-acao="editar" data-id="${u.id}">Editar</button>
       ${u.email ? `<button class="sec" data-acao="assinatura" data-id="${u.id}">Visualizar assinatura de e-mail</button>` : `<button class="sec" data-acao="redefinir" data-id="${u.id}">Redefinir senha</button>`}
+      <button class="sec" data-acao="revogar-sessoes" data-id="${u.id}" data-nome="${esc(u.nome)}">Encerrar sessões</button>
       <button class="sec" data-acao="status" data-id="${u.id}" data-ativo="${u.ativo ? 0 : 1}">${u.ativo ? "Desativar" : "Ativar"}</button>
       <button class="perigo" data-acao="excluir" data-id="${u.id}" data-nome="${esc(u.nome)}">Excluir</button>
     </td></tr>`).join("");
@@ -295,6 +296,16 @@ const enviar = (f, url, erroEl, montar = form) => f.addEventListener("submit", a
           editarForm.elements.cargo_id.value = u.cargo_id || "";
           dialog.showModal();
           if (b.dataset.acao === "redefinir") editarForm.elements.senha.focus();
+          return;
+        }
+        if (b.dataset.acao === "revogar-sessoes") {
+          if (!confirm("Encerrar todas as sessões de " + b.dataset.nome + "? O próximo acesso exigirá login. A senha e as permissões não serão alteradas.")) return;
+          b.disabled = true;
+          try {
+            await api(`admin/usuarios/${id}/revogar-sessoes`, { method: "POST" });
+            if (String(eu.id) === String(id)) location.replace("/colaborador/");
+            else alert("Sessões encerradas com sucesso.");
+          } finally { b.disabled = false; }
           return;
         }
         if (b.dataset.acao === "status") {

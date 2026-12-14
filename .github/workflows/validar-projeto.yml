@@ -53,6 +53,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 15
     env:
       BLING_TEST_MYSQL_URL: mysql://bling_test:disposable-test@127.0.0.1:3306/rodrinox_bling_test
+      SESSION_TEST_MYSQL_URL: mysql://bling_test:disposable-test@127.0.0.1:3306/rodrinox_bling_test
     defaults:
       run:
         working-directory: portal

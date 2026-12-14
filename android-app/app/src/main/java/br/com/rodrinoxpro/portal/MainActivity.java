@@ -473,37 +473,45 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(verifySession);
         if (isFinishing() || isDestroyed() || portalView == null || sessionCheck) return;
         String cookie = CookieManager.getInstance().getCookie(PortalRequest.API);
-        if (cookie == null || cookie.isEmpty()) {
-            if (portalUser > 0) signOutNative();
-            return;
-        }
         sessionCheck = true;
         directoryExecutor.execute(() -> {
             long owner = -1;
             JSONObject phoneSettings = null;
-            try {
-                owner = ((JSONObject) PortalRequest.json("eu", cookie, null)).getLong("id");
-                phoneSettings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
-            } catch (IOException error) {
-                if ("Portal respondeu 401".equals(error.getMessage())) {
-                    owner = 0;
-                    if (PortalDeviceSession.restore(cookie)) {
-                        handler.post(() -> {
-                            sessionCheck = false;
-                            if (isFinishing() || isDestroyed() || portalView == null) return;
-                            if (isLoginPage(pageUri(portalView))) portalView.reload();
-                            else verifyPortalSession();
-                        });
-                        return;
-                    }
+            boolean restore = cookie == null || cookie.isEmpty();
+            if (!restore) {
+                try {
+                    owner = ((JSONObject) PortalRequest.json("eu", cookie, null)).getLong("id");
+                } catch (PortalRequest.StatusException error) {
+                    restore = error.status == 401;
+                } catch (Exception ignored) {}
+            }
+            if (restore) {
+                PortalDeviceSession.RestoreResult restored = PortalDeviceSession.restore(cookie);
+                if (restored == PortalDeviceSession.RestoreResult.RESTORED) {
+                    handler.post(() -> {
+                        sessionCheck = false;
+                        if (isFinishing() || isDestroyed() || portalView == null) return;
+                        if (isLoginPage(pageUri(portalView))) portalView.reload();
+                        else verifyPortalSession();
+                    });
+                    return;
                 }
-            } catch (Exception ignored) {}
+                // Falha de rede, limite ou indisponibilidade não significam logout.
+                owner = restored == PortalDeviceSession.RestoreResult.REJECTED ? 0 : -1;
+            }
+            if (owner > 0) {
+                try {
+                    phoneSettings = (JSONObject) PortalRequest.json("telefonia/meu-ramal", cookie, null);
+                } catch (Exception ignored) {
+                    // Uma falha do módulo de telefonia não invalida o login do portal.
+                }
+            }
             final long checkedUser = owner;
             final JSONObject checkedPhoneSettings = phoneSettings;
             handler.post(() -> {
                 sessionCheck = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (!cookie.equals(CookieManager.getInstance().getCookie(PortalRequest.API))) {
+                if (!java.util.Objects.equals(cookie, CookieManager.getInstance().getCookie(PortalRequest.API))) {
                     verifyPortalSession();
                     return;
                 }
@@ -530,7 +538,7 @@ public class MainActivity extends Activity {
                     keepBackgroundNotifications();
                     handlePortalSection();
                 }
-                if (portalUser > 0) handler.postDelayed(verifySession, 90000L);
+                if (checkedUser != 0) handler.postDelayed(verifySession, checkedUser < 0 ? 30000L : 90000L);
             });
         });
     }
