@@ -22,7 +22,7 @@ test("presentation HTML is prepared without calling createElement on a template"
  const dom=new JSDOM('<!doctype html><div></div>');
  try{
   const source=read("public/tv-player.js");
-  const start=source.indexOf("function isolated("),end=source.indexOf("async function loadVideo(",start);
+  const start=source.indexOf("function isolated("),end=source.indexOf("function status(",start);
   assert.ok(start>=0&&end>start);
   const isolated=new Function("document",source.slice(start,end)+";return isolated;")(dom.window.document);
   const result=isolated('<html><head><style>body{color:red}</style></head><body><h1>Evento</h1><script>document.body.dataset.ready="1"</script><iframe src="/private"></iframe></body></html>');
