@@ -69,3 +69,11 @@ $("batchConfirm").onclick=async()=>{if(!batch)return;const b=$("batchConfirm");b
 async function refreshDrafts(){const id=$("employee").value;batchDrafts=[];$("draftSelect").replaceChildren(new Option("Nenhum selecionado",""));if(!id)return;try{const rows=await api("/"+encodeURIComponent(id)+"/rascunhos");if($("employee").value!==id)return;batchDrafts=rows;for(const r of rows)$("draftSelect").add(new Option(r.vigencia+" · modelo "+r.modelo_id+" · rascunho "+r.id,r.id));}catch(e){msg(e.message);}}
 $("employee").addEventListener("change",refreshDrafts);
 $("draftLoad").onclick=()=>{const r=batchDrafts.find(x=>String(x.id)===$("draftSelect").value);if(!r||$("form").hidden)return msg("Selecione um rascunho e aguarde o cadastro carregar.");$("date").value=r.vigencia;fill(r.dados);msg("Rascunho carregado para revisão; nenhuma versão vigente foi alterada.");};
+
+async function downloadCHP(formato){
+ const btn=$(formato==="xlsx"?"exportXlsx":"exportPdf");btn.disabled=true;
+ try{const params=new URLSearchParams({departamento:$("dashDept").value,cargo:$("dashRole").value,estado:$("dashStatus").value});const res=await fetch("/colaborador/api/rh/chp/exportar/"+formato+"?"+params,{credentials:"same-origin",cache:"no-store"});if(!res.ok){const d=await res.json().catch(()=>({}));throw Error(d.erro||"Falha na exportação ("+res.status+")");}const blob=await res.blob();const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="rodrinox-chp."+formato;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+ catch(e){msg(e.message);}finally{btn.disabled=false;}
+}
+$("exportXlsx").onclick=()=>downloadCHP("xlsx");
+$("exportPdf").onclick=()=>downloadCHP("pdf");
