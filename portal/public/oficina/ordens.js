@@ -1061,7 +1061,7 @@ async function exibir() {
             fecha();await atualizar(o.id);
           },true));
         },true);
-        enviar.disabled=valor<=0||!["Concluída","Entregue"].includes(o.fase)||!(Number(o.dados.precoFinal)>0||o.orcamentos.some(x=>x.situacao==="Aprovado")); if(enviar.disabled) enviar.title="Conclua o serviço e aprove o orçamento antes de enviar.";
+        enviar.disabled=valor<=0||!["Concluída","Entregue"].includes(o.fase); if(enviar.disabled) enviar.title="Conclua o serviço e informe um valor positivo antes de enviar.";
         f.append(enviar);
       }
       corpo.append(f);
