@@ -994,9 +994,10 @@ test(
       "rede acompanha apenas chegadas confirmadas e preserva o escopo de cada unidade",
       async () => {
         await q(
-          "CREATE TABLE at_chamados(id BIGINT PRIMARY KEY,empresa VARCHAR(80),documento VARCHAR(25),serie VARCHAR(40),modelo VARCHAR(80),protocolo VARCHAR(40))",
+          "CREATE TABLE at_chamados(id BIGINT PRIMARY KEY,empresa VARCHAR(80),documento VARCHAR(25),serie VARCHAR(40),modelo VARCHAR(80),protocolo VARCHAR(40),dados LONGTEXT NOT NULL)",
         );
-        await q("INSERT INTO at_chamados VALUES(1,'Oficina de teste',NULL,?,'Teste','CH-1')", [
+        await q("CREATE TABLE at_registros(id BIGINT PRIMARY KEY,chamado_id BIGINT NOT NULL,tipo VARCHAR(40) NOT NULL,dados LONGTEXT NOT NULL)");
+        await q("INSERT INTO at_chamados(id,empresa,documento,serie,modelo,protocolo,dados) VALUES(1,'Oficina de teste',NULL,?,'Teste','CH-1','{}')", [
           original.plaqueta,
         ]);
         const retorno = await obter(q, (await create({ chamado: 1 })).id);
