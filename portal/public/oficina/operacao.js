@@ -213,6 +213,31 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),
       );
     for(const v of o.orcamentos){if(v.config){const c=v.config;or.append(el("p","Análise interna · "+v.nome+" | Tempo: "+c.minutos+" min | Mão de obra: "+moeda(c.maoObra)+" | Custo total: "+moeda(c.custo)+" | Resultado: "+moeda(c.lucro)+" | Margem: "+(c.margem==null?"A avaliar":c.margem.toFixed(2)+"%")));}}
+    if (g.configurar || g.orcamento || g.aprovar || g["contas-receber"]) {
+      const aprovado=o.orcamentos.find(v=>v.situacao==="Aprovado");
+      const c=aprovado?.config;
+      if(c){
+        const painel=bloco(p,"Análise de custos e rentabilidade · previsto × registrado");
+        const mov=o.materiais.filter(m=>["Entrega","Consumo","Devolução"].includes(m.tipo));
+        const custoMov=mov.reduce((n,m)=>n+Math.round(Number(m.qtd)*Number(m.custo)/10000)*(m.tipo==="Devolução"?-1:1),0);
+        const itens=o.itens.filter(i=>Number(i.segundos)>0), segundos=itens.reduce((n,i)=>n+Number(i.segundos),0);
+        const f=v=>v==null?"Não apurado":moeda(v);
+        const dur=s=>Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"min";
+        const diferenca=(a,b)=>a==null||b==null?"—":(b-a>0?"+":"")+moeda(b-a);
+        painel.append(el("p","Referência: último orçamento aprovado #"+aprovado.id+" · "+aprovado.nome+". Movimentações e tempos são totais da OS, não atribuídos individualmente ao serviço."));
+        tabela(painel,["Indicador","Previsto no orçamento","Registrado na OS","Variação"],[
+          ["Materiais",f(c.materiais),f(custoMov),diferenca(c.materiais,custoMov)],
+          ["Tempo das etapas",dur(c.minutos*60),itens.length?dur(segundos):"Sem apontamentos",itens.length?(segundos>=c.minutos*60?"+":"−")+dur(Math.abs(segundos-c.minutos*60)):"—"],
+          ["Mão de obra",f(c.maoObra),"Não apurada","—"],
+          ["Operacional",f(c.operacional),"Não apurado","—"],
+          ["Terceiros",f(c.terceiros),"Não apurado","—"],
+          ["Tributos",f(c.tributos),"Não apurados","—"],
+          ["Custo total",f(c.custo),"Não apurado","—"],
+          ["Resultado",f(c.lucro),"Não apurado","—"]
+        ]);
+        painel.append(el("p","Materiais registrados = entregas e consumos menos devoluções. Reservas e instalações não são somadas. Tempo registrado é a soma dos cronômetros das etapas, não horas-homem. Resultado real depende da apuração integral dos demais custos."));
+      }
+    }
     if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editorServico(o, g, enviar)));
   }
   if (mostrar("execucao")) {
