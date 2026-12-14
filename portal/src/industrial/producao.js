@@ -162,6 +162,7 @@ export async function operar(db, s, u, b, anexo) {
     repor = [];
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const log = { autor: u.nome, em: new Date().toISOString(), acao: b.acao };
+  if (o?.excluida && ["cancelar","excluirOrdem","retirar","devolver","roteiro","etapa","qualidade"].includes(b.acao)) ok(false, "Ordem excluída.");
   switch (b.acao) {
     case "produto": {
       const classe = nome(b.classe);
@@ -330,20 +331,61 @@ export async function operar(db, s, u, b, anexo) {
       break;
     }
     case "excluirOrdem": {
-      ok(o && !o.excluida && !o.os && !o.pai, "Exclua somente ordens independentes não excluídas.");
-      ok(!Object.values(s.ordens).some(x => x.pai === id), "Há ordens vinculadas. Preserve a ordem de origem.");
-      ok(o.status !== "Concluída" && !o.prontas && !(o.linhas || []).some(l => l.usado || l.saidas?.length),
-        "Há produção ou movimentações de materiais. Preserve o histórico da ordem.");
-      ok(!(o.etapas || []).some(e => (e.historico || []).some(h => h.comando !== "Cancelar")),
-        "Há registros de execução. Preserve o histórico da ordem.");
-      ok(!Object.values(s.compras).some(c => c.ordem === id && !["Cotação", "Em análise", "Revisão", "Cancelada"].includes(c.status)),
-        "Há compras vinculadas. Confira os compromissos antes de excluir.");
-      ok(!Object.values(s.series).some(x => x.ordem === id || x.op === id) &&
-        !Object.values(s.titulos).some(x => x.ordem === id || x.op === id) && !o.documento,
-        "Há registros de estoque ou financeiros vinculados.");
+      ok(o && !o.excluida && !o.os && !o.pai, "Exclua pela ordem principal.");
       const motivo = nome(b.motivo);
-      if (aberto(o)) liberar(s, o, u, log.em);
-      o.excluida = { ...log, usuario: u.id, motivo };
+      ok(["estornar", "manter"].includes(b.tratamento), "Selecione o tratamento dos materiais.");
+      const grupo = [], visitados = new Set();
+      function visitar(x) {
+        ok(!visitados.has(x.id), "Vínculo circular entre ordens.");
+        visitados.add(x.id);
+        grupo.push(x);
+        for (const sub of Object.values(s.ordens)) if (sub.pai === x.id && !sub.excluida) visitar(sub);
+      }
+      visitar(o);
+      ok(grupo.length === 1 || b.vinculadas === "sim", "Confirme a exclusão das ordens vinculadas.");
+      for (const x of grupo) {
+        ok(!x.os && x.status !== "Concluída" && !x.prontas, "Há ordem vinculada com produto concluído ou OS. Preserve o registro.");
+        ok(!Object.values(s.compras).some(c => c.ordem === x.id && !["Cotação", "Em análise", "Revisão", "Cancelada"].includes(c.status)),
+          "Há compras vinculadas com compromissos. Confira antes de excluir.");
+        ok(!Object.values(s.series).some(z => z.ordem === x.id || z.op === x.id) &&
+          !Object.values(s.titulos).some(z => z.ordem === x.id || z.op === x.id) && !x.documento,
+          "Há registros de produto acabado ou financeiros vinculados.");
+        if (b.tratamento === "estornar") for (const l of x.linhas || []) {
+          const pendentes = (l.saidas || []).reduce((a,m) => a + m.n - m.devolvido, 0);
+          ok(pendentes === l.usado, "Consumo sem rastreabilidade. Utilize a devolução específica.");
+          if (pendentes) ok(!l.corte && !s.itens[l.item]?.barra, "Cortes e barras exigem devolução por retalho.");
+        }
+      }
+      for (const x of grupo) {
+        if (b.tratamento === "estornar") for (const l of x.linhas || []) for (const mov of l.saidas || []) {
+          const n = mov.n - mov.devolvido;
+          if (n > 0) {
+            const mat = ok(s.itens[l.item], "Material não encontrado.");
+            const v = mov.valor - Math.round(mov.valor * mov.devolvido / mov.n);
+            entrada(mat, n, v);
+            mat.fontes.pop();
+            let falta = n;
+            for (const f of [...mov.origens].reverse()) {
+              const q = Math.min(falta, f.n - (f.devolvido || 0));
+              if (!q) continue;
+              mat.fontes.push({ ...f, n:q, devolvido:0 });
+              f.devolvido = (f.devolvido || 0) + q;
+              falta -= q;
+            }
+            ok(!falta, "Confira a origem dos materiais.");
+            mov.devolvido += n;
+            l.usado -= n;
+            l.gasto -= v;
+            (l.devolucoes ??= []).push({ ...log, n, motivo, origem:"Exclusão OP" });
+          }
+        }
+        for (const c of Object.values(s.compras)) if (c.ordem === x.id && ["Cotação", "Em análise", "Revisão"].includes(c.status)) c.status = "Cancelada";
+        registrarCancelamento(x, u, log.em);
+        x.status = "Cancelada";
+        for (const l of x.linhas) { l.reserva = 0; l.falta = 0; l.coberto = 0; }
+        x.excluida = { ...log, usuario:u.id, motivo, tratamento:b.tratamento, raiz:id };
+      }
+      b.ordensExcluidas = grupo.map(x => x.id);
       break;
     }
     case "cancelar":
