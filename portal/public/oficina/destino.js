@@ -39,13 +39,24 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
           : "Destino da coleta · " + (o.dados.cliente || "A definir"),
       ),
     );
+  const compacto = visualizarAntes;
+  function botaoDestino(fn) {
+    const b = btn("Abrir destino", fn, true);
+    b.setAttribute("aria-haspopup", "dialog");
+    b.style.cssText = "display:block;width:100%;margin:14px 0 0;padding:15px;font-size:1.1rem;font-weight:600";
+    box.append(b);
+  }
   if (antecipado) {
-    box.append(el("p", "Prévia do formulário de destino. A confirmação estará disponível após a ETPM. Nenhum dado será gravado nesta prévia."));
-    abrir(true);
+    if (compacto) botaoDestino(() => abrir(true, true));
+    else {
+      box.append(el("p", "Prévia do formulário de destino. A confirmação estará disponível após a ETPM. Nenhum dado será gravado nesta prévia."));
+      abrir(true);
+    }
     return;
   }
-  if (!(g.receber || g.executar)) return;
+  if (!(g.receber || g.executar)) { if (compacto) botaoDestino(() => abrir(true, true)); return; }
   if (o.fase === "Entregue" && d) {
+    if (compacto) botaoDestino(() => abrir(true, true));
     if (g.executar)
       box.append(
         btn("Reabrir coleta para editar destino", () =>
@@ -54,7 +65,8 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
       );
     return;
   }
-  box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
+  if (compacto) botaoDestino(() => abrir(false, true));
+  else box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
   if (d?.pedido)
     box.append(
       btn("Remover pedido vinculado", () => {
@@ -77,9 +89,19 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
       }),
     );
 
-  function abrir(previa = false) {
-    const m = previa === true ? el("fieldset") : modal("Destino da coleta");
-    if (previa === true) { m.disabled = true; m.style.cssText = "border:0;padding:0;margin:8px 0;min-width:0"; box.append(m); m.append(el("legend","Campos do destino")); }
+  function abrir(previa = false, emJanela = false) {
+    const painel = emJanela ? modal("Identificação da Unidade Destinatária (IUD)") : null;
+    if (painel) {
+      painel.append(el("p", "OS RX-" + String(o.id).padStart(6,"0")));
+      if (previa === true) painel.append(el("p", antecipado ? "Prévia do formulário. A confirmação estará disponível após a ETPM. Nenhum dado será gravado." : "Consulta do destino. Alterações indisponíveis nesta situação ou para este perfil."));
+    }
+    const m = previa === true ? el("fieldset") : (painel || modal("Destino da coleta"));
+    if (previa === true) {
+      m.disabled = true;
+      m.style.cssText = "border:0;padding:0;margin:8px 0;min-width:0";
+      (painel || box).append(m);
+      m.append(el("legend","Campos do destino"));
+    }
     const dados = el("div");
     m.append(dados);
     let unidade = null,
@@ -270,7 +292,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
       };
       invalidar();
       if (previa === true) { emissao.parentElement.hidden = false; baixar.parentElement.hidden = false; if (cancelar) cancelar.parentElement.hidden = false; }
-      else if (d?.sigla) buscarRestaurantes().catch((e) => (situacao.textContent = e.message));
+      if (d?.sigla && (previa !== true || emJanela)) buscarRestaurantes().catch((e) => (situacao.textContent = e.message));
     }
     m.append(
       btn(
