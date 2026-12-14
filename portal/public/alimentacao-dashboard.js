@@ -24,8 +24,8 @@ function icons(root=document){root.querySelectorAll("[data-icon]").forEach(e=>e.
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),4500);}
 let mealPreviewUrl=null;
 function clearMealPreview(){if(mealPreviewUrl){URL.revokeObjectURL(mealPreviewUrl);mealPreviewUrl=null;}}
-function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide","schedule-editor-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
-function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide","schedule-editor-wide");$("modalBody").replaceChildren();}
+function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide","schedule-editor-wide","daily-operations-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
+function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide","schedule-editor-wide","daily-operations-wide");$("modalBody").replaceChildren();}
 function focusPanel(key){const p=$(key);p.scrollIntoView({behavior:"smooth",block:"nearest"});p.classList.remove("flash");void p.offsetWidth;p.classList.add("flash");}
 function pill(s){return '<span class="pill '+(classes[s]||"wait")+'">'+ico(["producao","aguardando_pagamento","aguardando_nf"].includes(s)?"clock":"check")+esc(labels[s]||s)+'</span>';}
 const linked=()=>state.restaurantes.filter(r=>Number(r.ativo));
@@ -44,7 +44,7 @@ async function request(path="",body,root=api,query={}){
 }
 async function refresh(){
  const run=++sequence,dia=val("opDate");document.querySelector("main").classList.add("loading");
- try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];historyClosings=[];loaded=true;render();return true;}
+ try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];historyClosings=[];loaded=true;render();loadDailySummary();return true;}
  catch(e){if(run===sequence){toast(e.message);if(!loaded){$("orderRows").innerHTML='<tr><td colspan="5">'+esc(e.message)+'</td></tr>';$("accessContent").textContent="Não foi possível carregar os dados.";}}return false;}
  finally{if(run===sequence)document.querySelector("main").classList.remove("loading");}
 }
@@ -141,6 +141,89 @@ async function renderMealSchedule(){
    }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
   };
  }catch(err){if(host.isConnected)host.textContent=err.message;}
+}
+let operacaoDia=null;
+function presenceLabel(k){return {escolhido:"Escolha manual",automatico:"Pedido automático",pendente:"Ainda não pediu",ausente:"Ausente — não solicitar"}[k]||k;}
+function presenceCounts(rows){
+ const stats={escolhido:0,automatico:0,pendente:0,ausente:0};
+ for(const p of rows||[])if(Object.hasOwn(stats,p.situacao))stats[p.situacao]++;
+ return stats;
+}
+async function loadDailySummary(){
+ try{
+  const data=await request("operacao-dia");
+  operacaoDia=data;
+  const host=$("attendanceStrip");
+  if(!host)return;
+  const stats=presenceCounts(data.pessoas);
+  host.innerHTML='<div class="attendance-summary-head"><strong>Presença e pedidos dos colaboradores</strong><span>Hoje · '+dateBR(data.dia)+' · Ausências até 08h30</span></div>'
+  +'<div class="attendance-summary-grid">'
+  +[["escolhido","Já escolheram","check"],["automatico","Automáticos","clock"],["pendente","Ainda não pediram","user"],["ausente","Ausentes","x"]].map(([k,label,icon])=>'<button type="button" class="attendance-summary-item '+k+'" data-action="openDailyOperations" data-arg="'+k+'"><span>'+ico(icon)+esc(label)+'</span><strong>'+stats[k]+'</strong></button>').join("")
+  +'</div>';
+ }catch(e){const host=$("attendanceStrip");if(host)host.textContent="Presença indisponível. Abra o painel de operação diária para consultar."; }
+}
+async function openDailyOperations(filtro=""){
+ modal("Operação diária · Presença, extras e fechamento",'<div id="dailyOperations" class="daily-operations">Consultando colaboradores e restaurantes…</div>',true);
+ $("modalBack").classList.add("daily-operations-wide");
+ await renderDailyOperations(filtro);
+}
+async function renderDailyOperations(filtro=""){
+ const host=$("dailyOperations");if(!host)return;
+ try{
+  const data=await request("operacao-dia");operacaoDia=data;
+  if(!$("dailyOperations"))return;
+  const summary=presenceCounts(data.pessoas);
+  const absenceAvailable=data.agora<=data.ausenciaLimite;
+  const defaults=data.restaurantes.map(r=>'<form class="daily-close-row" data-restaurante="'+esc(r.id)+'"><strong>'+esc(r.nome)+'</strong><label>Fechar pedidos a partir das <input name="hora" type="time" min="09:00" required value="'+esc(r.fecharHora)+'"></label><button type="submit">Salvar horário</button><small role="status"></small></form>').join("");
+  const meals=state.cardapios.filter(c=>dateKey(c.dia||c.data)===data.dia).map(c=>{
+   const meal=mealBy(c.refeicao_id);
+   return '<option value="'+esc(c.id)+'">'+esc(meal?.nome||"Refeição")+' · '+esc(restName(meal?.restaurante_id))+' · '+money(c.preco)+'</option>';
+  }).join("");
+  const rows=data.pessoas.filter(p=>!filtro||filtro==="todos"||p.situacao===filtro);
+  const people=rows.map(p=>{
+   const canUndo=absenceAvailable&&p.situacao==="ausente";
+   const canMark=absenceAvailable&&p.situacao!=="ausente";
+   return '<div class="daily-person"><div class="daily-person-name"><strong>'+esc(p.nome)+'</strong><small>'+esc(p.refeicao||"Sem refeição registrada")+'</small></div>'
+    +'<span class="daily-presence-status '+esc(p.situacao)+'">'+esc(presenceLabel(p.situacao))+'</span>'
+    +'<div class="daily-person-actions">'+(canMark?'<button type="button" class="danger" data-absence="'+esc(p.id)+'" data-value="true">Não compareceu</button>':canUndo?'<button type="button" data-absence="'+esc(p.id)+'" data-value="false">Desfazer ausência</button>':'<small>'+(absenceAvailable?"":"Prazo de ausência encerrado")+'</small>')+'</div></div>';
+  }).join("");
+  host.innerHTML='<div class="daily-info"><strong>Operação de '+dateBR(data.dia)+'</strong><p>O pedido padrão é efetivado às 8h. Ausências podem ser marcadas até 8h30, desde que o restaurante não tenha iniciado o preparo. O restaurante só pode fechar pedidos após o horário configurado.</p></div>'
+   +'<div class="daily-tabs">'+[["todos","Todos",data.pessoas.length],["escolhido","Escolha manual",summary.escolhido],["automatico","Automáticos",summary.automatico],["pendente","Pendentes",summary.pendente],["ausente","Ausentes",summary.ausente]].map(([key,name,count])=>'<button type="button" class="'+(filtro===key||!filtro&&key==="todos"?"selected":"")+'" data-presence-filter="'+key+'">'+esc(name)+' <b>'+count+'</b></button>').join("")+'</div>'
+   +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Colaboradores escalados</h3><span>'+data.pessoas.length+' previstos para hoje</span></div><input id="dailySearchPerson" type="search" placeholder="Pesquisar colaborador" aria-label="Pesquisar colaborador"><div id="dailyPeopleList">'+(people||empty("Nenhum colaborador nesta situação."))+'</div></section>'
+   +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Marmitas extras avulsas</h3><span>Sem vínculo com colaborador</span></div><form id="dailyExtraForm"><label>Refeição<select id="dailyExtraMeal" required><option value="">Selecione o prato do dia</option>'+meals+'</select></label><label>Quantidade<input id="dailyExtraQty" type="number" min="1" max="30" value="1" required></label><button type="submit" class="primary">Adicionar marmita extra</button></form><p class="muted">Cada unidade será registrada como Marmita extra avulsa, aparecerá no restaurante e no fechamento financeiro.</p></section>'
+   +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Horário do restaurante</h3><span>Escolha o limite de cada estabelecimento</span></div><div class="daily-closing-grid">'+defaults+'</div></section>';
+  host.querySelectorAll("[data-presence-filter]").forEach(b=>b.onclick=()=>renderDailyOperations(b.dataset.presenceFilter));
+  const search=host.querySelector("#dailySearchPerson");
+  search.oninput=()=>host.querySelectorAll(".daily-person").forEach(row=>{row.hidden=!row.querySelector("strong").textContent.toLocaleLowerCase("pt-BR").includes(search.value.trim().toLocaleLowerCase("pt-BR"));});
+  host.querySelectorAll("[data-absence]").forEach(button=>button.onclick=async()=>{
+   const absent=button.dataset.value==="true";
+   if(!confirm(absent?"Confirmar que o colaborador não compareceu? Pedidos ainda não iniciados serão retirados do restaurante e registrados no histórico.":"Retirar a marcação de ausência deste colaborador?"))return;
+   button.disabled=true;
+   try{
+    const result=await request("operacao-dia/ausencias/"+button.dataset.absence,{ausente:absent});
+    toast(result.pedidoRemovido?"Ausência registrada. Pedido retirado do restaurante.":absent?"Ausência registrada. Nenhuma marmita será solicitada.":"Ausência desfeita.");
+    await refresh();await renderDailyOperations(filtro);
+   }catch(e){toast(e.message);button.disabled=false;}
+  });
+  host.querySelectorAll(".daily-close-row").forEach(form=>form.onsubmit=async event=>{
+   event.preventDefault();const b=form.querySelector("button"),msg=form.querySelector('[role="status"]');
+   b.disabled=true;try{
+    const result=await request("operacao-dia/horario/"+form.dataset.restaurante,{hora:form.elements.hora.value});
+    msg.textContent="Liberação às "+result.hora+".";toast("Horário salvo para "+form.querySelector("strong").textContent+".");
+   }catch(e){msg.textContent=e.message;}finally{b.disabled=false;}
+  });
+  host.querySelector("#dailyExtraForm").onsubmit=async event=>{
+   event.preventDefault();
+   const form=event.currentTarget,id=host.querySelector("#dailyExtraMeal").value,quantidade=Number(host.querySelector("#dailyExtraQty").value);
+   if(!id||!quantidade)return;
+   if(!confirm("Adicionar "+quantidade+" marmita(s) extra(s) avulsa(s), sem colaborador vinculado?"))return;
+   const button=form.querySelector('[type="submit"]');button.disabled=true;
+   try{
+    const result=await request("pedidos-avulsos",{cardapioId:id,quantidade});
+    toast(result.quantidade+" marmita(s) extra(s) registrada(s).");await refresh();await renderDailyOperations(filtro);
+   }catch(e){toast(e.message);button.disabled=false;}
+  };
+ }catch(e){if(host.isConnected)host.textContent=e.message;}
 }
 function openWeeklyEditor(){
  if(typeof weeklyOpenEditor==="function")weeklyOpenEditor();
@@ -401,7 +484,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMealSchedule,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
+const actions={openDailyOperations,restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMealSchedule,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});

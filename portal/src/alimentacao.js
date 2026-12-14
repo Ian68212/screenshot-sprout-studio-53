@@ -10,6 +10,7 @@ import {listarFornecedores,fornecedorPorId} from "./fornecedores.js";
 import { q, auditar, transaction } from "./db.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 import {listarEscalas,salvarEscala,salvarPadrao,executarPedidosAutomaticos} from "./alimentacao-automatico.js";
+import {listarOperacaoDia,configurarHorarioFechamento,registrarAusencia,criarPedidosAvulsos} from "./alimentacao-operacao.js";
 import { cardapioHoje, confirmarPedido, responderMimo, avancarPedido, excluirPedido, criarFechamento, pedidosParaReceber, receberPedidos, historicoRecebimentos } from "./alimentacao-service.js";
 
 const router=express.Router();
@@ -72,6 +73,16 @@ router.post("/gestao/recebimentos",wrap(async(req,res)=>res.json(await receberPe
  entregador:str(req.body?.entregador,180),usuarioId:req.usuario.id,ip:req.ip
 }))));
 
+router.get("/gestao/operacao-dia",wrap(async(req,res)=>res.json(await listarOperacaoDia())));
+router.post("/gestao/operacao-dia/horario/:id",wrap(async(req,res)=>res.json(await configurarHorarioFechamento({
+ restauranteId:id(req.params.id),hora:req.body?.hora,usuarioId:req.usuario.id,ip:req.ip
+}))));
+router.post("/gestao/operacao-dia/ausencias/:id",wrap(async(req,res)=>res.json(await registrarAusencia({
+ usuarioId:id(req.params.id),usuarioGestor:req.usuario.id,ip:req.ip,ausente:req.body?.ausente
+}))));
+router.post("/gestao/pedidos-avulsos",wrap(async(req,res)=>res.status(201).json(await criarPedidosAvulsos({
+ cardapioId:id(req.body?.cardapioId),quantidade:req.body?.quantidade,usuarioGestor:req.usuario.id,ip:req.ip
+}))));
 router.get("/gestao/escalas",wrap(async(req,res)=>res.json(await listarEscalas())));
 router.post("/gestao/escalas/:id",wrap(async(req,res)=>res.json(await salvarEscala({
  usuarioId:id(req.params.id),dias:req.body?.dias,automatico:req.body?.automatico,autor:req.usuario.id,ip:req.ip
@@ -94,7 +105,7 @@ router.get("/gestao",wrap(async(req,res)=>{
     q("SELECT r.*,v.contato_id,cr.login conta_login,COALESCE(cr.ativo,0) conta_ativa,COALESCE(cr.pode_cardapio,0) conta_cardapio,COALESCE(p.fechar,0) pode_fechar,COALESCE(a.pedidos,1) pode_pedidos,COALESCE(a.financeiro,1) pode_financeiro,CASE WHEN r.ativo=1 AND c.expira_em>NOW() THEN 1 ELSE 0 END acesso_ativo,c.expira_em FROM alimentacao_restaurantes r LEFT JOIN alimentacao_fornecedor_vinculo v ON v.restaurante_id=r.id LEFT JOIN alimentacao_permissoes_fornecedor p ON p.restaurante_id=r.id LEFT JOIN alimentacao_visibilidade_fornecedor a ON a.restaurante_id=r.id LEFT JOIN alimentacao_credenciais c ON c.restaurante_id=r.id LEFT JOIN alimentacao_contas_restaurante cr ON cr.restaurante_id=r.id ORDER BY r.nome"),
     q("SELECT r.*,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos f WHERE f.refeicao_id=r.id) tem_foto FROM alimentacao_refeicoes r ORDER BY nome"),
     q("SELECT *,DATE_FORMAT(dia,'%Y-%m-%d') data,DATE_FORMAT(limite,'%H:%i') hora FROM alimentacao_cardapios c WHERE dia=? AND publicado=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=c.refeicao_id AND x.dia=c.dia)",[dia]),
-    q("SELECT p.*,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
+    q("SELECT p.*,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico,r.nome refeicao,r.restaurante_id,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.dia=? ORDER BY p.id",[dia]),
     q("SELECT m.*, (SELECT COUNT(*) FROM alimentacao_mimo_respostas a WHERE a.mimo_id=m.id AND a.aceitou=1) aceitos FROM alimentacao_mimos m WHERE dia=?",[dia]),
     q("SELECT f.*,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='boleto') tem_boleto FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 200")
   ]);
@@ -178,13 +189,13 @@ router.get("/gestao/historico",historicoPrivado,wrap(async(req,res)=>{
  const limit=" LIMIT 101 OFFSET "+((pagina-1)*100);
  let rows;
  if(tipo==="pedidos"){
-  rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id ORDER BY p.dia DESC,p.id DESC"+limit);
+  rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico,r.nome refeicao,r.restaurante_id,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id ORDER BY p.dia DESC,p.id DESC"+limit);
  }else if(tipo==="fechamentos"){
   rows=await q("SELECT f.*,r.nome restaurante,e.status_anterior,e.motivo motivo_estorno,e.criado_em estornado_em,e.usuario_id estornado_por FROM alimentacao_fechamentos f JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC"+limit);
  }else if(tipo==="estornos"){
   rows=await q("SELECT e.fechamento_id,e.motivo,e.status_anterior,e.criado_em,e.usuario_id,u.nome responsavel,f.total,r.nome restaurante FROM alimentacao_fechamentos_estornos e JOIN alimentacao_fechamentos f ON f.id=e.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios u ON u.id=e.usuario_id WHERE NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY e.criado_em DESC,e.fechamento_id DESC"+limit);
  }else{
-  rows=await q("SELECT * FROM (SELECT 'pedido' tipo,x.pedido_id id,x.excluido_em,x.motivo,x.excluido_por,a.nome responsavel,COALESCE(u.nome,CONCAT('Colaborador #',x.usuario_id)) descricao,COALESCE(m.nome,'Refeição') item,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.preco')) valor,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.dia')) data,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.status')) status_anterior FROM alimentacao_pedidos_excluidos x LEFT JOIN usuarios a ON a.id=x.excluido_por LEFT JOIN usuarios u ON u.id=x.usuario_id LEFT JOIN alimentacao_cardapios c ON c.id=JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.cardapio_id')) LEFT JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id UNION ALL SELECT 'fechamento',x.fechamento_id,x.excluido_em,x.motivo,x.excluido_por,a.nome,r.nome,'Fechamento estornado',CAST(f.total AS CHAR),DATE_FORMAT(f.inicio,'%Y-%m-%d'),'estornado' FROM alimentacao_fechamentos_excluidos x JOIN alimentacao_fechamentos f ON f.id=x.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios a ON a.id=x.excluido_por) h ORDER BY excluido_em DESC,tipo,id DESC"+limit);
+  rows=await q("SELECT * FROM (SELECT 'pedido' tipo,x.pedido_id id,x.excluido_em,x.motivo,x.excluido_por,a.nome responsavel,COALESCE(u.nome,IF(JSON_EXTRACT(x.registro,'$.avulso')=true,'Marmita extra avulsa',CONCAT('Colaborador #',x.usuario_id))) descricao,COALESCE(m.nome,'Refeição') item,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.preco')) valor,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.dia')) data,JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.status')) status_anterior FROM alimentacao_pedidos_excluidos x LEFT JOIN usuarios a ON a.id=x.excluido_por LEFT JOIN usuarios u ON u.id=x.usuario_id LEFT JOIN alimentacao_cardapios c ON c.id=JSON_UNQUOTE(JSON_EXTRACT(x.registro,'$.cardapio_id')) LEFT JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id UNION ALL SELECT 'fechamento',x.fechamento_id,x.excluido_em,x.motivo,x.excluido_por,a.nome,r.nome,'Fechamento estornado',CAST(f.total AS CHAR),DATE_FORMAT(f.inicio,'%Y-%m-%d'),'estornado' FROM alimentacao_fechamentos_excluidos x JOIN alimentacao_fechamentos f ON f.id=x.fechamento_id JOIN alimentacao_restaurantes r ON r.id=f.restaurante_id LEFT JOIN usuarios a ON a.id=x.excluido_por) h ORDER BY excluido_em DESC,tipo,id DESC"+limit);
  }
  res.json({registros:rows.slice(0,100),mais:rows.length>100,pagina,tipo});
 }));
@@ -240,7 +251,7 @@ router.get("/gestao/pedidos",wrap(async(req,res)=>{
  if(!["today","week","all"].includes(periodo))invalid();
  const where=periodo==="today"?"p.dia=?":periodo==="week"?"p.dia BETWEEN DATE_SUB(?,INTERVAL 6 DAY) AND ?":"p.dia<=?";
  const params=periodo==="week"?[dia,dia]:[dia];
- const rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,r.nome refeicao,r.restaurante_id,u.nome colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN usuarios u ON u.id=p.usuario_id WHERE "+where+" ORDER BY p.dia DESC,p.id DESC LIMIT 501",params);
+ const rows=await q("SELECT p.id,p.usuario_id,p.status,p.preco,p.fechamento_id,DATE_FORMAT(p.dia,'%Y-%m-%d') data,r.nome refeicao,r.restaurante_id,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE "+where+" ORDER BY p.dia DESC,p.id DESC LIMIT 501",params);
  res.json({pedidos:rows.slice(0,500),mais:rows.length>500});
 }));
 router.get("/gestao/colaboradores",wrap(async(req,res)=>{

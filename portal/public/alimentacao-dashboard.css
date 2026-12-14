@@ -172,3 +172,61 @@ header .actions .meal-schedule-action{background:#0d5686;color:white;border:1px 
 }
 
 .orders-full-table .auto-order-tag{display:block;font-size:9px;color:#126999;font-weight:700;margin-top:2px}
+
+/* Operação diária: indicadores claros e gestão de faltas até 08h30. */
+.daily-ops-top-button{background:#0b7093;color:#fff;border:1px solid #89c8d8;padding:8px 11px;font-weight:700;white-space:nowrap;font-size:11px}
+.attendance-summary{background:#fff;border:1px solid #d6e5ef;border-radius:11px;padding:11px 13px;margin:10px 0;box-shadow:0 3px 10px #1d527612}
+.attendance-summary-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px;font-size:12px;color:#173c5e}
+.attendance-summary-head span{font-size:10px;color:#617c8e}
+.attendance-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.attendance-summary-item{display:flex;align-items:center;justify-content:space-between;gap:9px;min-width:0;padding:9px 11px;border:1px solid #d6e5ef;border-radius:8px;background:#f7fbff;color:#164364;text-align:left}
+.attendance-summary-item span{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;min-width:0}
+.attendance-summary-item svg{width:15px;height:15px;flex:none}
+.attendance-summary-item strong{font-size:21px;line-height:1}
+.attendance-summary-item.escolhido{background:#effaf2;border-color:#b7dfc5;color:#18734b}
+.attendance-summary-item.automatico{background:#edf5fe;border-color:#c0dcf1;color:#186aa9}
+.attendance-summary-item.pendente{background:#fff8e9;border-color:#f1d99c;color:#945c09}
+.attendance-summary-item.ausente{background:#fbf0f0;border-color:#edcaca;color:#a43f3f}
+.attendance-summary-item:hover{filter:brightness(.97)}
+#orders .orders-extra-button{font-size:10px;min-height:24px;padding:4px 8px;margin-left:3px;border:1px solid #a5c8e8;color:#105b8e;background:#e8f4ff;white-space:nowrap}
+#modalBack.daily-operations-wide .modal{width:min(1200px,97vw);max-width:97vw;max-height:96dvh}
+#modalBack.daily-operations-wide .modal-body{padding:13px;max-height:calc(96dvh - 65px);overflow:auto}
+.daily-operations{display:grid;gap:13px;min-width:0;font-size:12px}
+.daily-info{padding:11px;border:1px solid #bad5e8;background:#f2f8fd;border-radius:9px}
+.daily-info strong{font-size:14px;color:#154b70}
+.daily-info p{margin:4px 0 0;line-height:1.5;color:#587388}
+.daily-tabs{display:flex;gap:5px;flex-wrap:wrap}
+.daily-tabs button{font-size:11px;min-height:32px;border:1px solid #c9dce9;border-radius:7px;background:#f8fbfe;color:#275672;padding:6px 9px}
+.daily-tabs button.selected{background:#176a9e;color:white;border-color:#176a9e}
+.daily-tabs b{margin-left:4px}
+.daily-panel{padding:13px;border:1px solid #d7e4ed;border-radius:10px;background:#fff;min-width:0}
+.daily-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.daily-panel-heading h3{margin:0;font-size:15px;color:#17415f}
+.daily-panel-heading span{color:#658091;font-size:11px}
+#dailySearchPerson{min-height:35px;margin-bottom:8px}
+#dailyPeopleList{display:grid;gap:5px;max-height:40vh;overflow:auto}
+.daily-person{display:grid;grid-template-columns:minmax(0,2fr) minmax(150px,1fr) auto;align-items:center;gap:10px;padding:8px;border:1px solid #e1eaf0;border-radius:7px;background:#fafcfe}
+.daily-person[hidden]{display:none}
+.daily-person-name strong{display:block;font-size:12px;color:#214861}
+.daily-person-name small{display:block;margin-top:3px;font-size:10px;color:#648197}
+.daily-presence-status{display:inline-block;width:fit-content;padding:4px 7px;border-radius:6px;font-size:10px;font-weight:750;background:#eef2f6;color:#44627a}
+.daily-presence-status.escolhido{background:#ddf4e6;color:#157a45}
+.daily-presence-status.automatico{background:#e1f0ff;color:#136eaa}
+.daily-presence-status.pendente{background:#fff1d4;color:#9a610d}
+.daily-presence-status.ausente{background:#fbe3e3;color:#a7363d}
+.daily-person-actions button{padding:5px 9px;min-height:26px;font-size:10px}
+.daily-person-actions small{color:#788c9b;font-size:10px}
+#dailyExtraForm{display:flex;flex-wrap:wrap;align-items:end;gap:9px}
+#dailyExtraForm label{display:grid;gap:5px;flex:1 1 200px;font-size:11px;color:#305a75}
+#dailyExtraForm label:nth-child(2){flex:0 0 90px}
+#dailyExtraForm input,#dailyExtraForm select{min-height:36px;font-size:12px}
+#dailyExtraForm button{min-height:36px;background:#0e7b50;font-size:11px}
+.daily-closing-grid{display:grid;gap:6px}
+.daily-close-row{display:grid;grid-template-columns:minmax(160px,1.7fr) minmax(200px,1fr) auto minmax(80px,.5fr);align-items:center;gap:10px;padding:8px;border:1px solid #e1eaf0;border-radius:7px;background:#fafcfe}
+.daily-close-row strong{font-size:12px;color:#204968}
+.daily-close-row label{display:flex;gap:7px;align-items:center;font-size:11px;color:#30536d}
+.daily-close-row input{width:106px;height:33px}
+.daily-close-row button{min-height:32px;padding:6px 9px;font-size:11px}
+.daily-close-row small{font-size:10px;color:#18774c}
+@media(max-width:900px){.attendance-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-close-row{grid-template-columns:1fr 1fr}.daily-person{grid-template-columns:1fr auto}.daily-presence-status{grid-column:1}.daily-person-actions{grid-column:2;grid-row:1/3}}
+@media(max-width:540px){.attendance-summary-grid{gap:5px}.attendance-summary-item{padding:7px}.attendance-summary-item span{font-size:10px}.attendance-summary-item strong{font-size:17px}.daily-close-row{grid-template-columns:1fr}.daily-person{gap:5px}.daily-person-actions button{font-size:9px}#dailyExtraForm label:nth-child(2){flex:1 1 100px}}
