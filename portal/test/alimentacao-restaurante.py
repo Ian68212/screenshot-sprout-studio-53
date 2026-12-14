@@ -93,7 +93,7 @@ try:
         expect(page.locator("#confirmClosing")).to_be_visible()
         page.locator("#confirmClosing").click()
         expect(page.locator("#closingList")).to_contain_text("Fechamento #8")
-        expect(page.locator("#closingList")).to_contain_text("Em revisão")
+        expect(page.locator("#closingList")).to_contain_text("Aguardando nota fiscal e boleto")
         c=next(c for c in data["fechamentos"] if c["id"]==8)
         c.update(status="aguardando_nf",tem_nf=0,quantidade=1)
         page.get_by_role("button",name="Atualizar",exact=True).click()
