@@ -99,6 +99,14 @@ export function instalarCatalogo(input, atual) {
     produtos().catch(informar);
   };
   input.addEventListener("input", mudarTipo);
+  input.addEventListener("oficina:selecionar-produto", (event) => {
+    const p=event.detail;
+    if(!p?.id || !p.nome)return;
+    input.value=p.nome;
+    mudarTipo();
+    produto={id:p.id,nome:p.nome,codigo:p.codigo};
+    exibirProduto(p.id).catch(informar);
+  });
   input.addEventListener("focus", () => carregarTipos(input.value.trim()).catch(informar));
   busca.oninput = () => {
     ++rodada;
