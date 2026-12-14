@@ -18,7 +18,7 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-desmontagem-1";
-import { coleta } from "./destino.js?v=iud-1";
+import { coleta } from "./destino.js?v=iud-previa-20261214";
 import { operacao } from "./operacao.js?v=central-fiscal-20261212";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
@@ -845,8 +845,8 @@ async function exibir() {
   det.replaceChildren(etapas, abas, corpo, footer);
   corpo.append(tecnicas);
   if (["destino","coleta"].includes(guia)) {
-    coleta(corpo,o,g,atualizar);
-    if (!["Concluída","Entregue"].includes(o.fase)) corpo.append(el("p","O destino pode ser confirmado após a etapa ETPM."));
+    coleta(corpo,o,g,atualizar,{visualizarAntes:guia==="destino"});
+    if (guia==="coleta"&&!["Concluída","Entregue"].includes(o.fase)) corpo.append(el("p","O destino pode ser confirmado após a etapa ETPM."));
     if(guia==="coleta") { const box=card(corpo,"Aguardando Coleta"); linha(box,"Previsão para coleta",o.dados.prazo); linha(box,"Situação",faseDoCartao(o)); if(o.fase==="Concluída"&&g.executar)box.append(botao("Registrar retirada",()=>retirar(o,atualizar),"green")); }
   }
   if(guia==="entrega"){const box=card(corpo,"Entrega / registro de retirada");comprovantes(box,o);if(o.fase==="Concluída"&&g.executar)box.append(botao("Confirmar entrega",()=>retirar(o,atualizar),"green"));else linha(box,"Situação",faseDoCartao(o));}

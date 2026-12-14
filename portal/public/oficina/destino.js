@@ -2,8 +2,9 @@ import { confirmarRetorno } from "./reabrir-etapa.js";
 import { api, acao, el, btn, campo, sel, bloco, modal, fecha } from "./ui.js";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 
-export function coleta(root, o, g, atualizar) {
-  if (!["Concluída", "Entregue"].includes(o.fase)) return;
+export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) {
+  const antecipado = !["Concluída", "Entregue"].includes(o.fase);
+  if (antecipado && !visualizarAntes) return;
   const d = o.dados.destino,
     arcos = ["rede", "franquia"].includes(o.dados.canal);
   const box = bloco(root, "Identificação da Unidade Destinatária (IUD)", true);
@@ -38,6 +39,11 @@ export function coleta(root, o, g, atualizar) {
           : "Destino da coleta · " + (o.dados.cliente || "A definir"),
       ),
     );
+  if (antecipado) {
+    box.append(el("p", "Prévia do formulário de destino. A confirmação estará disponível após a ETPM. Nenhum dado será gravado nesta prévia."));
+    abrir(true);
+    return;
+  }
   if (!(g.receber || g.executar)) return;
   if (o.fase === "Entregue" && d) {
     if (g.executar)
@@ -71,8 +77,9 @@ export function coleta(root, o, g, atualizar) {
       }),
     );
 
-  function abrir() {
-    const m = modal("Destino da coleta");
+  function abrir(previa = false) {
+    const m = previa === true ? el("fieldset") : modal("Destino da coleta");
+    if (previa === true) { m.disabled = true; m.style.cssText = "border:0;padding:0;margin:8px 0;min-width:0"; box.append(m); m.append(el("legend","Campos do destino")); }
     const dados = el("div");
     m.append(dados);
     let unidade = null,
@@ -130,6 +137,7 @@ export function coleta(root, o, g, atualizar) {
     });
     alternativa.onchange = exibirAdquirente;
     exibirAdquirente();
+    if (previa === true) area.hidden = false;
     if (arcos) {
       numero = campo(
         dados,
@@ -261,12 +269,14 @@ export function coleta(root, o, g, atualizar) {
           );
       };
       invalidar();
-      if (d?.sigla) buscarRestaurantes().catch((e) => (situacao.textContent = e.message));
+      if (previa === true) { emissao.parentElement.hidden = false; baixar.parentElement.hidden = false; if (cancelar) cancelar.parentElement.hidden = false; }
+      else if (d?.sigla) buscarRestaurantes().catch((e) => (situacao.textContent = e.message));
     }
     m.append(
       btn(
         "Confirmar destino",
         async () => {
+          if (previa === true) return;
           if (arcos && !unidade) throw Error("Selecione o restaurante de destino.");
           const manterPedido = d?.pedido && String(d.unidadeId) === String(unidade?.id) && numero?.value.trim() === d.pedido.numero;
           if (numero?.value.trim() && !consultada && !manterPedido)
