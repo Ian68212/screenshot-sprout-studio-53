@@ -1,3 +1,4 @@
+import {historicoCHP,salvarCHP,equipeCHP} from "./rh-chp.js";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
 import bcrypt from "bcryptjs";
@@ -1247,6 +1248,12 @@ router.post("/ponto/assinaturas/:id/assinar",limiteAssinarFolha,uploadFolha,wrap
  await transaction(async run=>{const r=await run("UPDATE rp_rh_folhas_assinatura SET assinado_em=?,provas=?,evidencia=? WHERE id=? AND usuario_id=? AND revisao=? AND assinado_em IS NULL",[instante,JSON.stringify({...prova,pdf:pdf.toString("base64")}),evidencia,a.id,u.id,a.revisao]);if(!r.affectedRows)throw new ErroRh(409,"Folha já assinada.");await auditar(u.id,"rh_folha_assinada",String(a.id),req.ip,run);});res.json({ok:true,evidencia});
 }));
 
+// CHP: composição financeira restrita a administradores do RH.
+const exigirCHP=(req,res,next)=>moduleLevel(req.usuario,"rh.gerenciar").then(level=>{if(level!=="admin")throw new ErroRh(403,"Acesso restrito à composição de custos do RH.");next();}).catch(next);
+const chpWrap=fn=>wrap(async(req,res)=>{try{await fn(req,res);}catch(e){if([400,404,422].includes(e.status))throw new ErroRh(e.status,e.message);throw e;}});
+router.get("/chp",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await equipeCHP())));
+router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
+router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
   if (error instanceof multer.MulterError) {
