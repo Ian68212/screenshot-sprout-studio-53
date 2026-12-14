@@ -177,7 +177,9 @@ function renderQuickSummary(){
  $("batchText").textContent=antesDasNove?aviso:pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
  $("closeDaily").disabled=!pending.length&&!antesDasNove;
  $("closeDaily").classList.toggle("cutoff-locked",antesDasNove);
- $("closeDaily").setAttribute("aria-disabled",String(antesDasNove));
+ $("closeDaily").removeAttribute("aria-disabled");
+ $("closeDaily").dataset.locked=String(antesDasNove);
+ $("closeDaily").setAttribute("aria-describedby","closeScheduleNote");
  $("closeDaily").title=antesDasNove?aviso:"Fechar os pedidos para entrega";
  if($("closeScheduleNote")){
    $("closeScheduleNote").textContent=antesDasNove?"🔒 Fechamento liberado a partir das 9h. A lista ainda está recebendo as escolhas dos colaboradores.":"✓ Horário de fechamento liberado (a partir das 9h).";
