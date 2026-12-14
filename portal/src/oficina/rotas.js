@@ -852,6 +852,7 @@ export function rotasOficina(dir) {
   get("/modelos", ["ordem-servico"], async (req) =>
     (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config&&(req.of.configurar||req.of.orcamento||req.of.aprovar)?JSON.parse(config):null})),
   );
+  get("/servicos/:id/historico", ["configurar"], async req=> (await q("SELECT id,nome_autor,criado_em,dados FROM of_servico_historico WHERE modelo=? ORDER BY id DESC LIMIT 100",[natural(req.params.id)])).map(({dados,...v})=>({...v,...JSON.parse(dados)})));
   get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
     const s=await saldoMaterial(q,req.params.id);
     return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo};
@@ -867,6 +868,7 @@ export function rotasOficina(dir) {
     if(b.id){id=natural(b.id);const [atual]=await db("SELECT id FROM of_modelo WHERE id=? FOR UPDATE",[id]);if(!atual)falhar(404,"Serviço não localizado.");await db("UPDATE of_modelo SET nome=?,materiais=? WHERE id=?",[nome,JSON.stringify(materiais),id]);}
     else {await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",[nome,JSON.stringify(materiais)]);const [v]=await db("SELECT id FROM of_modelo WHERE nome=?",[nome]);id=v.id;}
     await db("INSERT INTO of_servico_config(modelo,dados) VALUES(?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[id,JSON.stringify(config)]);
+    await db("INSERT INTO of_servico_historico(modelo,autor,nome_autor,dados) VALUES(?,?,?,?)",[id,req.usuario.id,req.usuario.nome,JSON.stringify({nome,materiais,config})]);
     return {id,nome,materiais,config};
   }));
   get("/ferramentas", ["almoxarifado", "ferramenta"], () =>
