@@ -6,6 +6,14 @@ import { natural, texto, dia, falhar } from "./base.js";
 import { obterCliente } from "./clientes.js";
 import { usaRestaurante } from "./rede.js";
 
+function tipoDestino(os, b) {
+  const salvo = os.dados.destinoPreparado || os.dados.destino;
+  const tipo = b.tipoDestino ?? salvo?.tipoDestino ?? (salvo?.unidadeId ? "rede" : os.dados.canal);
+  if (b.tipoDestino != null && !["rede","franquia","outros"].includes(tipo))
+    falhar(422, "Selecione um tipo de destinatário válido.");
+  return usaRestaurante(tipo) ? tipo : "outros";
+}
+
 function numeroPedido(valor) {
   const numero = texto(valor, 30);
   if (!/^\d{1,30}$/.test(numero)) falhar(422, "Informe o número do pedido do McDonald’s.");
@@ -62,8 +70,8 @@ async function pedidosDoRestaurante(db, unidade, numero, bloquear = false) {
 }
 
 export async function consultarPedidoDestino(db, os, b) {
-  if (!usaRestaurante(os.dados.canal))
-    falhar(409, "Identifique o atendimento como Rede Arcos Dourados no recebimento.");
+  if (!usaRestaurante(tipoDestino(os, b)))
+    falhar(409, "Selecione Rede Arcos Dourados ou Franquia como tipo de destinatário.");
   const unidade = await restaurante(db, b.unidadeId);
   if (b.numero == null) return { pedidos: await pedidosDoRestaurante(db, unidade) };
   const [pedido] = await pedidosDoRestaurante(db, unidade, numeroPedido(b.numero));
@@ -224,7 +232,8 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
   if (b.preparar === true) {
     if (os.fase === "Entregue" || Number(b.versao) !== os.versao)
       falhar(409, "Reabra a OS atualizada antes de salvar a preparação.");
-    const rede = usaRestaurante(os.dados.canal);
+    const tipo = tipoDestino(os, b);
+    const rede = usaRestaurante(tipo);
     const u = rede && b.unidadeId ? await restaurante(db, b.unidadeId) : null;
     const c = b.clienteId ? await obterCliente(db, natural(b.clienteId), true) : null;
     const numero = rede && b.numero ? numeroPedido(b.numero) : "";
@@ -235,6 +244,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
         pedido = {id:p.id, numero:p.numero, baixado:false};
     }
     const destinoPreparado = {
+      tipoDestino:tipo,
       unidadeId:u?.id || null, sigla:u?.sigla || "", unidade:u?.unidade || "",
       clienteId:c?.id || null, cliente:c?.nome || u?.cliente || u?.unidade || os.dados.cliente || "",
       documento:c?.documento || u?.cnpj || os.dados.cnpj || "", pedido,
@@ -247,7 +257,8 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
   }
   conferirEdicao(os, b);
   const anterior = os.dados.destino;
-  const rede = usaRestaurante(os.dados.canal);
+  const tipo = tipoDestino(os, b);
+    const rede = usaRestaurante(tipo);
   const u = rede ? await restaurante(db, b.unidadeId) : null;
   const c = b.clienteId ? await obterCliente(db, natural(b.clienteId), true) : null;
   const nome = c?.nome || u?.cliente || u?.unidade || os.dados.cliente;
@@ -265,6 +276,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
   if (anterior?.pedido && anterior.pedido.id !== pedido?.id)
     await desvincularPedido(db, os, b, usuario, direitos);
   const destino = {
+    tipoDestino:tipo,
     unidadeId: u?.id || null,
     sigla: u?.sigla || "",
     unidade: u?.unidade || "",
