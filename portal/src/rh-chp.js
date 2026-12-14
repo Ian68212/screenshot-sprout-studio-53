@@ -1,0 +1,39 @@
+import {q,transaction,auditar} from "./db.js";
+import {calcularCHP} from "./rh-chp-calculo.js";
+let schema;
+export function prepararCHP(){
+ return schema??=q(`CREATE TABLE IF NOT EXISTS rp_rh_chp_versoes (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, usuario_id INT NOT NULL, vigencia DATE NOT NULL,
+ dados JSON NOT NULL, chp_centavos BIGINT UNSIGNED NULL, estado VARCHAR(16) NOT NULL,
+ autor INT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX chp_usuario_vigencia(usuario_id,vigencia,id)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch(e=>{schema=null;throw e;});
+}
+const json=v=>typeof v==="string"?JSON.parse(v):v;
+export async function historicoCHP(id){
+ await prepararCHP();
+ return (await q("SELECT id,DATE_FORMAT(vigencia,'%Y-%m-%d') vigencia,dados,autor,criado_em FROM rp_rh_chp_versoes WHERE usuario_id=? ORDER BY vigencia DESC,id DESC",[id])).map(x=>({...x,dados:json(x.dados)}));
+}
+export async function salvarCHP(id,body,autor,ip){
+ const vigencia=body?.vigencia;
+ if(typeof vigencia!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(vigencia)||!Number.isFinite(Date.parse(vigencia))||new Date(vigencia).toISOString().slice(0,10)!==vigencia)throw Object.assign(new Error("Vigência inválida"),{status:422});
+ const calculo=calcularCHP(body);
+ await prepararCHP();
+ return transaction(async db=>{
+  const [u]=await db("SELECT id FROM usuarios WHERE id=? FOR UPDATE",[id]);
+  if(!u)throw Object.assign(new Error("Colaborador não encontrado"),{status:404});
+  const v=await db("INSERT INTO rp_rh_chp_versoes(usuario_id,vigencia,dados,chp_centavos,estado,autor) VALUES(?,?,?,?,?,?)",[id,vigencia,JSON.stringify(calculo),calculo.chp_centavos,calculo.status,autor]);
+  await auditar(autor,"rh_chp_atualizado",String(id),ip,db);
+  return {id:v.insertId,vigencia,...calculo};
+ });
+}
+export async function equipeCHP(db=q){
+ await prepararCHP();
+ return db(`SELECT u.id,u.nome,u.cargo_id,u.setor_id,c.nome cargo,s.nome departamento,
+ v.id versao,DATE_FORMAT(v.vigencia,'%Y-%m-%d') vigencia,v.chp_centavos,
+ COALESCE(v.estado,'pendente') estado
+ FROM usuarios u LEFT JOIN cargos c ON c.id=u.cargo_id LEFT JOIN setores s ON s.id=u.setor_id
+ LEFT JOIN rp_rh_chp_versoes v ON v.id=(SELECT x.id FROM rp_rh_chp_versoes x
+ WHERE x.usuario_id=u.id AND x.vigencia<=CURDATE() ORDER BY x.vigencia DESC,x.id DESC LIMIT 1)
+ WHERE u.ativo=1 ORDER BY u.nome`);
+}
