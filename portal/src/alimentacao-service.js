@@ -2,6 +2,7 @@ import { q, transaction, auditar } from "./db.js";
 import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 import {clockAt,permitido,executarPedidosAutomaticos} from "./alimentacao-automatico.js";
+import {obterHorarioFechamento,FECHAMENTO_PADRAO} from "./alimentacao-operacao.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
@@ -71,7 +72,10 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
     const [p]=await run("SELECT p.id,p.status,p.fechamento_id,r.restaurante_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.id=? FOR UPDATE",[id]);
     if(!p||(restauranteId!==null&&String(restauranteId)!==String(p.restaurante_id)))fail("Pedido não encontrado.",404);
     if(restauranteId!==null&&["entregue","cancelado"].includes(status))fail("Confirmação reservada à administração.",403);
-    if(restauranteId!==null&&status==="transporte"&&!fechamentoLiberado())fail(avisoFechamento,409);
+    if(restauranteId!==null&&status==="transporte"){
+      const hora=await obterHorarioFechamento(restauranteId,run);
+      if(!fechamentoLiberado(new Date(),hora))fail(avisoFechamentoHorario(hora),409);
+    }
     if(p.fechamento_id||!transitions[p.status]?.includes(status))fail("Transição inválida.",409);
     await run("UPDATE alimentacao_pedidos SET status=? WHERE id=?",[status,id]);
     await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,String(ator).slice(0,100),status]);
@@ -84,11 +88,14 @@ function idsLote(ids){
  const list=ids.map(String);if(new Set(list).size!==list.length)fail("Pedidos repetidos.");
  return list;
 }
-export const FECHAMENTO_RESTAURANTE_HORA="09:00";
-export const avisoFechamento="Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.";
-export function fechamentoLiberado(now=new Date()){return clockAt(now).hora>=FECHAMENTO_RESTAURANTE_HORA;}
+export const FECHAMENTO_RESTAURANTE_HORA=FECHAMENTO_PADRAO;
+export const avisoFechamento="Você pode fechar os pedidos a partir das 9h da manhã. Estamos aguardando todos os colaboradores concluírem seus pedidos.";
+export function avisoFechamentoHorario(hora="09:00"){return "O pedido pode ser fechado a partir das "+hora+". Ainda temos colaboradores que farão pedidos. Estamos aguardando todos concluírem suas escolhas.";}
+export function fechamentoLiberado(now=new Date(),hora=FECHAMENTO_RESTAURANTE_HORA){return clockAt(now).hora>=hora;}
 export async function fecharPedidosDia({restauranteId,ids,ip}){
- if(!fechamentoLiberado())fail(avisoFechamento,409);
+ await ensureAlimentacaoSchema();
+ const close=await obterHorarioFechamento(restauranteId);
+ if(!fechamentoLiberado(new Date(),close))fail(avisoFechamentoHorario(close),409);
  // Se o agendador atrasou, regularize antes de confirmar o lote exibido.
  // O restaurante precisa atualizar a lista caso surjam novos pedidos.
  const automatica=await executarPedidosAutomaticos(new Date(),{forcar:true});
@@ -105,7 +112,7 @@ export async function fecharPedidosDia({restauranteId,ids,ip}){
 }
 export async function pedidosParaReceber(){
  await ensureAlimentacaoSchema();
- return q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,r.nome refeicao,r.restaurante_id,f.nome restaurante,u.nome colaborador FROM alimentacao_pedidos p JOIN usuarios u ON u.id=p.usuario_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? ORDER BY p.dia,r.restaurante_id,p.id LIMIT 501",[date()]);
+ return q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,r.nome refeicao,r.restaurante_id,f.nome restaurante,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador FROM alimentacao_pedidos p LEFT JOIN usuarios u ON u.id=p.usuario_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? ORDER BY p.dia,r.restaurante_id,p.id LIMIT 501",[date()]);
 }
 export async function historicoRecebimentos({limit=30}={}){
  await ensureAlimentacaoSchema();

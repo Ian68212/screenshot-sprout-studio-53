@@ -79,6 +79,8 @@ export async function executarPedidosAutomaticos(now=new Date(),{forcar=false}={
     const result=await transaction(async run=>{
      const [u]=await run("SELECT u.id FROM usuarios u JOIN alimentacao_escala s ON s.usuario_id=u.id WHERE u.id=? AND u.ativo=1 AND s.automatico=1 AND (s.dias_mask & ?)<>0 FOR UPDATE",[person.usuario_id,1<<c.semana]);
      if(!u)return "pulado";
+     const [ausencia]=await run("SELECT usuario_id FROM alimentacao_ausencias WHERE usuario_id=? AND dia=?",[person.usuario_id,c.dia]);
+     if(ausencia)return "ausente";
      const [old]=await run("SELECT id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[person.usuario_id,c.dia]);
      if(old)return "existente";
      const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id LEFT JOIN alimentacao_indisponibilidades x ON x.refeicao_id=r.id AND x.dia=c.dia WHERE c.dia=? AND c.refeicao_id=? AND c.publicado=1 AND c.limite>=TIMESTAMP(c.dia,'08:00:00') AND r.ativo=1 AND f.ativo=1 AND x.refeicao_id IS NULL FOR UPDATE",[c.dia,padrao.refeicao_id]);

@@ -50,6 +50,20 @@ export function ensureAlimentacaoSchema() {
         refeicao_id BIGINT NOT NULL, semana TINYINT UNSIGNED NOT NULL, hora TIME NOT NULL,
         PRIMARY KEY(refeicao_id,semana), FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_config_restaurante (
+        restaurante_id BIGINT NOT NULL PRIMARY KEY,
+        fechar_hora TIME NOT NULL DEFAULT '09:00:00',
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_ausencias (
+        usuario_id BIGINT NOT NULL,
+        dia DATE NOT NULL,
+        motivo VARCHAR(180) NOT NULL DEFAULT 'Não compareceu à empresa',
+        registrado_por BIGINT NOT NULL,
+        registrado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(usuario_id,dia)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_escala (
         usuario_id BIGINT NOT NULL PRIMARY KEY,
         dias_mask TINYINT UNSIGNED NOT NULL DEFAULT 127,
@@ -96,7 +110,8 @@ export function ensureAlimentacaoSchema() {
         FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_pedidos (
-        id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id BIGINT NOT NULL,
+        id BIGINT AUTO_INCREMENT PRIMARY KEY, usuario_id BIGINT NULL,
+        avulso BOOLEAN NOT NULL DEFAULT FALSE,
         cardapio_id BIGINT NOT NULL, dia DATE NOT NULL, preco DECIMAL(12,2) NOT NULL,
         status ENUM('registrado','visualizado','producao','pronto','transporte','entregue','cancelado') NOT NULL DEFAULT 'registrado',
         fechamento_id BIGINT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -105,7 +120,7 @@ export function ensureAlimentacaoSchema() {
         FOREIGN KEY(fechamento_id) REFERENCES alimentacao_fechamentos(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_pedidos_excluidos (
-        pedido_id BIGINT PRIMARY KEY, usuario_id BIGINT NOT NULL,
+        pedido_id BIGINT PRIMARY KEY, usuario_id BIGINT NULL,
         excluido_por BIGINT NOT NULL, motivo VARCHAR(500) NOT NULL,
         registro JSON NOT NULL, eventos JSON NOT NULL,
         excluido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -134,6 +149,12 @@ export function ensureAlimentacaoSchema() {
     for (const sql of tables) await q(sql);
     const [semanal]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'alimentacao_cardapios\' AND COLUMN_NAME=\'semanal\'");
     if(!semanal)await q("ALTER TABLE alimentacao_cardapios ADD COLUMN semanal BOOLEAN NOT NULL DEFAULT FALSE");
+    const [pedidoUser]=await q("SELECT IS_NULLABLE nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_pedidos' AND COLUMN_NAME='usuario_id'");
+    if(pedidoUser?.nullable==="NO")await q("ALTER TABLE alimentacao_pedidos MODIFY usuario_id BIGINT NULL");
+    const [avulso]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_pedidos' AND COLUMN_NAME='avulso'");
+    if(!avulso)await q("ALTER TABLE alimentacao_pedidos ADD COLUMN avulso BOOLEAN NOT NULL DEFAULT FALSE AFTER usuario_id");
+    const [archiveUser]=await q("SELECT IS_NULLABLE nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_pedidos_excluidos' AND COLUMN_NAME='usuario_id'");
+    if(archiveUser?.nullable==="NO")await q("ALTER TABLE alimentacao_pedidos_excluidos MODIFY usuario_id BIGINT NULL");
     // Existing installations need the additional status; avoid repeated DDL on every restart.
     const [status]=await q("SELECT COLUMN_TYPE tipo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_fechamentos' AND COLUMN_NAME='status'");
     if(status && !status.tipo.includes("'estornado'"))await q("ALTER TABLE alimentacao_fechamentos MODIFY status ENUM('revisao','aguardando_nf','aguardando_pagamento','pago','estornado') NOT NULL DEFAULT 'revisao'");

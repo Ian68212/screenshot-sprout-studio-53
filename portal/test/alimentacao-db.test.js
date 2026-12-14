@@ -10,6 +10,7 @@ import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
 import {salvarEscala,salvarPadrao,executarPedidosAutomaticos,clockAt,permitido} from "../src/alimentacao-automatico.js";
 import {fechamentoLiberado,FECHAMENTO_RESTAURANTE_HORA} from "../src/alimentacao-service.js";
+import {horarioFechamentoPermitido,configurarHorarioFechamento,obterHorarioFechamento,registrarAusencia,criarPedidosAvulsos,listarOperacaoDia} from "../src/alimentacao-operacao.js";
 import {confirmarPedido,avancarPedido,criarFechamento,responderMimo, excluirPedido} from "../src/alimentacao-service.js";
 import {aprovar,anexar,estornar,arquivarFechamento} from "../src/alimentacao-financeiro.js";
 import {titulosAlimentacao,vencimentoAlimentacao} from "../src/alimentacao-erp.js";
@@ -349,4 +350,25 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  assert.equal(event.autor,"sistema:automatico_0800");
  const tooLate=await executarPedidosAutomaticos(new Date(dia+"T10:00:00-03:00"));
  assert.equal(tooLate.ignorado,true);
+
+ // Horário individual do restaurante, marmita extra sem usuário e ausência após pedido das 08h.
+ assert.equal(horarioFechamentoPermitido("08:59"),false);
+ assert.equal(horarioFechamentoPermitido("10:30"),true);
+ await configurarHorarioFechamento({restauranteId:f,hora:"10:30",usuarioId:1});
+ assert.equal(await obterHorarioFechamento(f),"10:30");
+ assert.equal(fechamentoLiberado(new Date(dia+"T09:00:00-03:00"),"10:30"),false);
+ assert.equal(fechamentoLiberado(new Date(dia+"T10:30:00-03:00"),"10:30"),true);
+ const extras=await criarPedidosAvulsos({cardapioId:c,quantidade:2,usuarioGestor:1,now:new Date(dia+"T08:12:00-03:00")});
+ assert.equal(extras.quantidade,2);
+ const extrasSaved=await q("SELECT id,usuario_id,avulso FROM alimentacao_pedidos WHERE id IN (?,?) ORDER BY id",extras.pedidos);
+ assert.equal(extrasSaved.length,2);
+ assert.ok(extrasSaved.every(e=>e.usuario_id===null&&Number(e.avulso)===1));
+ const absence=await registrarAusencia({usuarioId:91,usuarioGestor:1,ausente:true,now:new Date(dia+"T08:15:00-03:00")});
+ assert.equal(String(absence.pedidoRemovido),String(automaticOrders[0].id));
+ assert.equal((await q("SELECT id FROM alimentacao_pedidos WHERE usuario_id=91 AND dia=?",[dia])).length,0);
+ const afterAbsence=await executarPedidosAutomaticos(new Date(dia+"T08:16:00-03:00"));
+ assert.equal(afterAbsence.executados,0);
+ const status=await listarOperacaoDia(new Date(dia+"T08:16:00-03:00"));
+ assert.equal(status.pessoas.find(x=>Number(x.id)===91)?.situacao,"ausente");
+ await assert.rejects(registrarAusencia({usuarioId:91,usuarioGestor:1,ausente:false,now:new Date(dia+"T08:31:00-03:00")}),e=>e.status===409);
 });
