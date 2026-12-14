@@ -32,7 +32,7 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="M12 6v7l4 2"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
-import { configurarExecucao, escolherProcessos } from "./processos.js?v=estoque-20261214";
+import { configurarExecucao, escolherProcessos } from "./processos.js?v=estoque-tabela-20261214";
 import { execucao } from "./ordem-execucao.js?v=v4-workspace";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
