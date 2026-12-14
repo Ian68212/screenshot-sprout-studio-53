@@ -87,7 +87,7 @@ import {
   ordemDoAcesso,
 } from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino, retirarPedidoDestino } from "./destino.js";
-import { tiposEquipamento, produtosEquipamento, produtoEquipamento } from "./catalogo.js";
+import { tiposEquipamento, produtosEquipamento, produtoEquipamento, equipamentosAcabados } from "./catalogo.js";
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve()
     .then(() => fn(req, res, next))
@@ -435,6 +435,10 @@ export function rotasOficina(dir) {
     return consultarPedidoDestino(q, await obter(q, req.params.id), req.query);
   });
   get("/rede/acessos", ["configurar"], () => listarAcessos(q));
+  get("/equipamentos/acabados", ["receber", "estoque-local"], async (req) => {
+    await prepararIndustrial();
+    return equipamentosAcabados(q, req.query.busca || "");
+  });
   get("/equipamentos/tipos", ["receber", "estoque-local"], (req) =>
     tiposEquipamento(q, req.query.busca || ""),
   );
