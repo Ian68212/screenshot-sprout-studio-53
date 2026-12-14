@@ -880,11 +880,11 @@ export function rotasOficina(dir) {
     await db("INSERT INTO of_custo_cargo(cargo,custo_hora,autor) VALUES(?,?,?) ON DUPLICATE KEY UPDATE custo_hora=VALUES(custo_hora),autor=VALUES(autor)",[id,custo,req.usuario.id]);
     return {id,custo_hora:custo};
   }));
-  get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
+  get("/servicos/material/:id", ["configurar","configurarExecucao","orcamento","aprovar"], async req=>{
     const s=await saldoMaterial(q,req.params.id);
     return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo,saldo:s.saldo===null?null:Number(s.saldo)/10000};
   });
-  get("/servicos/materiais", ["configurar","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
+  get("/servicos/materiais", ["configurar","configurarExecucao","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
   post("/servicos/importar", ["configurar"], req=>transaction(async db=>{
     const b=req.body;
     if(b.formato!=="rodrinox-servicos-v1"||!Array.isArray(b.servicos)||!b.servicos.length||b.servicos.length>100)falhar(422,"Escolha um arquivo de serviços válido com até 100 registros.");
