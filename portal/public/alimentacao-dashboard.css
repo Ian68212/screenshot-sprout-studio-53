@@ -388,3 +388,18 @@ body>header .hero{
   .row.three .donut{align-self:center}
   .row.three #finance .formline .field{flex-basis:100%}
 }
+
+
+/* Financeiro: fechamento do restaurante aguarda NF e boleto, sem etapa visual de aprovação. */
+#finance .closing-awaiting-documents{
+ display:flex;align-items:center;justify-content:center;text-align:center;
+ padding:9px 11px;min-height:38px;
+ color:#87560a;background:#fff5dc;border:1px solid #f0d48d;
+ border-radius:8px;font-size:11px;font-weight:750;line-height:1.35;
+}
+#finance .closing-awaiting-documents::before{
+ content:"";display:inline-block;width:7px;height:7px;flex:none;
+ margin-right:7px;background:#d9920c;border-radius:50%;
+}
+#finance .close-buttons{min-width:0}
+#finance .close-buttons button{min-width:0;white-space:normal}
