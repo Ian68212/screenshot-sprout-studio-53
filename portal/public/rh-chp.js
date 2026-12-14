@@ -27,3 +27,26 @@ function renderDashboard(){
 async function refreshDashboard(){try{dash=await api("/dashboard");for(const [id,key] of [["dashDept","departamento"],["dashRole","cargo"]]){const el=$(id),v=el.value;el.replaceChildren(new Option("Todos",""));for(const x of [...new Set(dash.map(r=>r[key]).filter(Boolean))].sort())el.add(new Option(x,x));el.value=v;if(el.selectedIndex<0)el.selectedIndex=0;}renderDashboard();}catch(e){$("dashNote").textContent=e.message;}}
 for(const id of ["dashDept","dashRole","dashStatus"])$(id).onchange=renderDashboard;
 refreshDashboard();
+
+let modelosCHP=[];
+const modelMsg=s=>$("modelMessage").textContent=s;
+function modelOption(label,choices){const l=document.createElement("label");l.textContent=label;const s=document.createElement("select");for(const [v,t] of choices)s.add(new Option(t,v));l.append(s);return l;}
+function addModelItem(){
+ const row=document.createElement("div");row.className="grid";
+ row.append(field("Descrição","text",""),modelOption("Categoria",[["encargos","Encargos"],["provisoes","Provisões"],["beneficios","Benefícios"]]),modelOption("Tipo",[["fixo","Valor fixo (R$)"],["percentual","Percentual (%)"]]),field("Valor","number",""),modelOption("Base",[["salario","Salário base"],["remuneracao","Remuneração"]]),modelOption("Periodicidade",[["mensal","Mensal"],["anual","Anual"]]));
+ const b=document.createElement("button");b.type="button";b.textContent="Remover parâmetro";b.onclick=()=>row.remove();row.append(b);$("modelItems").append(row);
+}
+$("modelDate").value=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+$("modelAdd").onclick=addModelItem;addModelItem();
+async function refreshModels(){try{modelosCHP=await api("/modelos");const el=$("modelSelect"),v=el.value;el.replaceChildren(new Option("Selecione",""));for(const m of modelosCHP)el.add(new Option(m.nome+" · "+m.vigencia,m.id));el.value=v;if(el.selectedIndex<0)el.selectedIndex=0;}catch(e){modelMsg(e.message);}}
+$("modelForm").onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector("button[type=submit]");b.disabled=true;try{const itens=Array.from($("modelItems").children).map(row=>{const [nome,grupo,tipo,valor,base,periodicidade]=row.querySelectorAll("input,select");return {nome:nome.value,grupo:grupo.value,tipo:tipo.value,valor:cents(valor.value),base:base.value,periodicidade:periodicidade.value};});const m=await api("/modelos",{nome:$("modelName").value,vigencia:$("modelDate").value,itens});await refreshModels();$("modelSelect").value=String(m.id);modelMsg("Modelo salvo. Nenhuma composição individual foi alterada.");}catch(e){modelMsg(e.message);}finally{b.disabled=false;}};
+$("modelApply").onclick=()=>{
+ const m=modelosCHP.find(x=>String(x.id)===$("modelSelect").value);if(!m||$("form").hidden){modelMsg("Selecione um modelo e um colaborador.");return;}
+ const d=payload();if(m.vigencia>d.vigencia){modelMsg("Modelo ainda não vigente na data da composição.");return;}
+ const remuneracao=(d.salario_centavos??0)+d.remuneracao.reduce((n,x)=>n+Math.round((x.centavos-x.participacao_centavos)/(x.periodicidade==="anual"?12:1)),0);
+ if(d.salario_centavos===null&&m.itens.some(x=>x.tipo==="percentual")){modelMsg("Informe o salário antes de aplicar os percentuais.");return;}
+ const norm=x=>x.trim().toLocaleLowerCase("pt-BR");let added=0,skipped=0;
+ for(const x of m.itens){if(d[x.grupo].some(i=>norm(i.nome)===norm(x.nome))){skipped++;continue;}const valor=x.tipo==="fixo"?x.valor:Math.round((x.base==="salario"?d.salario_centavos:remuneracao)*x.valor/10000);add(x.grupo,{nome:x.nome,centavos:valor,periodicidade:x.periodicidade});added++;}
+ $("validated").checked=false;preview();modelMsg(added+" parâmetro(s) incluído(s) na prévia; "+skipped+" existente(s) preservado(s). Confira os valores e salve a composição individual.");
+};
+refreshModels();
