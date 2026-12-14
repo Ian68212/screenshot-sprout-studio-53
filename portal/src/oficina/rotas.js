@@ -807,7 +807,7 @@ export function rotasOficina(dir) {
   mut("orcamento", ["orcamento", "aprovar"], async (db, o, b, u, req) => {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
-    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
+    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");if(!Array.isArray(b.materiais))falhar(422,"Confira os materiais.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
     const r = await orcar(db, o, b);
     if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=calcularServico(entradaServico(JSON.parse(s.dados)),r.previsto,r.preco);await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(config)]);}}
     await vincularOS(db,o,b,u,r,req.of.aprovar);
@@ -850,7 +850,7 @@ export function rotasOficina(dir) {
     return { itens, proximo: itens.length === 400 ? Number(itens.at(-1).id) : null };
   });
   get("/modelos", ["ordem-servico"], async (req) =>
-    (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config?JSON.parse(config):null})),
+    (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config&&(req.of.configurar||req.of.orcamento||req.of.aprovar)?JSON.parse(config):null})),
   );
   get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
     const s=await saldoMaterial(q,req.params.id);
@@ -859,6 +859,7 @@ export function rotasOficina(dir) {
   get("/servicos/materiais", ["configurar","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
   post("/modelos", ["configurar"], req=>transaction(async db=>{
     const b=req.body,nome=texto(b.nome,180);
+    if(!Array.isArray(b.materiais)||b.materiais.length>100)falhar(422,"Confira os materiais.");
     if(!nome)falhar(422,"Informe o serviço.");
     const {materiais,previsto}=await composicao(db,b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade})));
     const config=calcularServico(b,previsto,numero(b.preco??0));
