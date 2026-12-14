@@ -77,6 +77,24 @@ async function direitos(u) {
     os,
   };
 }
+// Pendências de compras: projeção somente de leitura, sem disparar replanejamento.
+router.get("/avisos-compras", wrap(async (req,res) => {
+  res.set("Cache-Control","private, no-store");
+  const g=await direitos(req.usuario);
+  const allowed={cotacao:!!g.proposta,aprovacao:!!g.decidir,emissao:!!g.pedido,recebimento:!!g.receber,financeiro:!!g.pagar};
+  const counts={cotacao:0,aprovacao:0,emissao:0,recebimento:0,financeiro:0};
+  if(Object.values(allowed).some(Boolean)){
+    await preparar();
+    await transaction(async db=>{
+      const s=await carregar(db,false);
+      for(const c of Object.values(s.compras)){
+        const k=["Cotação","Revisão"].includes(c.status)?"cotacao":c.status==="Em análise"?"aprovacao":c.status==="Aprovada"?"emissao":["A receber","Parcial"].includes(c.status)?"recebimento":c.status==="Recebida"&&!c.documento?"financeiro":null;
+        if(k&&allowed[k])counts[k]++;
+      }
+    });
+  }
+  res.json({allowed,counts});
+}));
 // Projeção de leitura do estoque: não concede acesso à produção nem a mutações.
 router.get("/estoque-resumo", wrap(async (req,res) => {
   res.set("Cache-Control","private, no-store");

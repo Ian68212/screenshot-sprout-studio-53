@@ -12,7 +12,7 @@ let s,
   g,
   loading = false,
   page = contextoCompras ? "Compras" : contextoEstoque ? "Materiais" : location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
-  filter = "",
+  filter = contextoCompras ? (new URLSearchParams(location.search).get("pendencia") || "") : "",
   detail,
   actions = [],
   save;
@@ -1173,7 +1173,7 @@ function compras() {
         "Solicitação / OC|Material|Origem|Quantidade|Propostas|Situação",
         all(s.compras)
           .reverse()
-          .filter((x) => !filter || x.status === filter)
+          .filter((x) => !filter || (filter==="cotacao"?["Cotação","Revisão"].includes(x.status):filter==="aprovacao"?x.status==="Em análise":filter==="emissao"?x.status==="Aprovada":filter==="recebimento"?["A receber","Parcial"].includes(x.status):filter==="financeiro"?x.status==="Recebida"&&!x.documento:x.status===filter))
           .map((x) => [
             button("SC-" + x.id, () => go("Compras", x.id)) + (x.pedido ? hint("OC-"+x.pedido) : ""),
             item(x.item),
