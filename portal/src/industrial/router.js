@@ -49,6 +49,7 @@ async function direitos(u) {
     previsao: p,
     confirmar: p,
     cancelar: p,
+    excluirOrdem: a,
     retirar: e,
     devolver: e,
     etapa: p,
@@ -221,7 +222,10 @@ router.get(
         );
       s.g = g;
       s.agora = new Date().toISOString();
-      for (const [id, o] of Object.entries(s.ordens)) s.ordens[id] = projetarExecucao(o, s.agora);
+      for (const [id, o] of Object.entries(s.ordens)) {
+        if (o.excluida) delete s.ordens[id];
+        else s.ordens[id] = projetarExecucao(o, s.agora);
+      }
       return s;
     });
     res.json(s);

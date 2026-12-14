@@ -83,10 +83,11 @@ function action(a,el){
  case 'more':{
  document.querySelector('.popover')?.remove();
  const d=document.createElement('div');d.className='popover';
- d.innerHTML=`<button data-act="detail:${id}">${I('eye')} Visualizar</button><button data-act="detail:${id}">${I('edit')} Gerenciar ordem</button>${g.prever&&orig?.produto&&!orig.os?`<button data-act="duplicate:${id}">${I('copy')} Nova previsão a partir desta OP</button>`:''}${g.cancelar&&orig&&!orig.pai&&!orig.os&&!['Concluída','Cancelada'].includes(orig.status)?`<button data-act="cancel:${id}">${I('x')} Cancelar planejamento</button>`:''}`;
+ d.innerHTML=`<button data-act="detail:${id}">${I('eye')} Visualizar</button><button data-act="detail:${id}">${I('edit')} Gerenciar ordem</button>${g.prever&&orig?.produto&&!orig.os?`<button data-act="duplicate:${id}">${I('copy')} Nova previsão a partir desta OP</button>`:''}${g.cancelar&&orig&&!orig.pai&&!orig.os&&!['Concluída','Cancelada'].includes(orig.status)?`<button data-act="cancel:${id}">${I('x')} Cancelar planejamento</button>` : ''}${g.excluirOrdem&&orig&&!orig.os&&!orig.pai&&orig.status!=='Concluída'?`<button style="color:#b91c1c" data-act="deleteorder:${id}">${I('trash')} Excluir ordem de produção</button>`:''}`;
  document.body.append(d);const r=el.getBoundingClientRect();d.style.left=Math.max(0,Math.min(r.left,innerWidth-d.offsetWidth-10))+'px';d.style.top=Math.max(0,Math.min(r.bottom,innerHeight-d.offsetHeight-10))+'px';break}
  case 'duplicate': if(g.prever&&orig?.produto&&!orig.os)ctx.previsao(orig.quantidade,orig.produto);break;
  case 'cancel': if(g.cancelar&&orig&&!orig.pai&&!orig.os&&!['Concluída','Cancelada'].includes(orig.status))ctx.cancelar(orig);break;
+ case 'deleteorder': if(g.excluirOrdem&&orig&&!orig.os&&!orig.pai&&orig.status!=='Concluída')ctx.excluirOrdem(orig);break;
  case 'kanban':openKanban();break;
  case 'tab':ctx.go(v);break;
  case 'material':if(raw.itens[id])ctx.consultarSaldo(raw.itens[id]);break;
