@@ -228,13 +228,14 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         tabela(painel,["Indicador","Previsto no orçamento","Registrado na OS","Variação"],[
           ["Materiais",f(c.materiais),f(custoMov),diferenca(c.materiais,custoMov)],
           ["Tempo das etapas",dur(c.minutos*60),itens.length?dur(segundos):"Sem apontamentos",itens.length?(segundos>=c.minutos*60?"+":"−")+dur(Math.abs(segundos-c.minutos*60)):"—"],
-          ["Mão de obra",f(c.maoObra),"Não apurada","—"],
+          ["Mão de obra por referência de cargo",f(c.maoObra),o.custoEquipe?.segundosCobertos?f(o.custoEquipe.custo)+(o.custoEquipe.completo?"":" (parcial)"):"Não apurada",o.custoEquipe?.completo?diferenca(c.maoObra,o.custoEquipe.custo):"—"],
           ["Operacional",f(c.operacional),"Não apurado","—"],
           ["Terceiros",f(c.terceiros),"Não apurado","—"],
           ["Tributos",f(c.tributos),"Não apurados","—"],
           ["Custo total",f(c.custo),"Não apurado","—"],
           ["Resultado",f(c.lucro),"Não apurado","—"]
         ]);
+        if(o.custoEquipe)painel.append(el("p","Cobertura de custos de equipe: "+dur(o.custoEquipe.segundosCobertos)+" de "+dur(o.custoEquipe.segundosTotais)+". O cálculo assume que a equipe atribuída trabalha durante o cronômetro da etapa; não equivale à folha salarial nem ao ponto individual. Tempos anteriores à ativação ou sem tarifa são excluídos."));
         painel.append(el("p","Materiais registrados = entregas e consumos menos devoluções. Reservas e instalações não são somadas. Tempo registrado é a soma dos cronômetros das etapas, não horas-homem. Resultado real depende da apuração integral dos demais custos."));
       }
     }

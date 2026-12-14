@@ -1,3 +1,4 @@
+import { registrarCustoEtapa, apurarCustoEquipe } from "./custo-equipe.js";
 import {preparar as prepararIndustrial} from "../industrial/base.js";
 import {vincularOS,avulso} from "../industrial/producao.js";
 import {titulosAlimentacao} from "../alimentacao-erp.js";
@@ -694,6 +695,7 @@ export function rotasOficina(dir) {
       publicacao: pub ? { ...JSON.parse(pub.dados), url: urlPublicada(os.id, pub.token) } : null,
       fotos,
       itens: itens.map(i=>({...i,processo:i.processo ? JSON.parse(i.processo) : {passos:[],responsaveis:[]}})),
+      ...((of.configurar||of.orcamento||of.aprovar||of["contas-receber"])&&oficina?{custoEquipe:apurarCustoEquipe(itens,await run("SELECT c.item,c.dados FROM of_custo_etapa c JOIN of_item i ON i.id=c.item WHERE i.os=?"))}:{}),
       orcamentos: await Promise.all(orcamentos.map(async (r) => {const [c]=of.configurar||of.orcamento||of.aprovar||of["contas-receber"]?await q("SELECT dados FROM of_orcamento_config WHERE orcamento=?",[r.id]):[];return {...r,materiais:JSON.parse(r.materiais),...(c?{config:JSON.parse(c.dados)}:{})};})),
       materiais,
       ferramentas,
@@ -762,6 +764,7 @@ export function rotasOficina(dir) {
     if (!Array.isArray(b.responsaveis) || !b.responsaveis.length) falhar(422,"Selecione a equipe.");
     const processo = await prepararProcesso(db,{id:i.id,responsaveis:b.responsaveis});
     await gravarProcesso(db,i.id,processo);
+    await registrarCustoEtapa(db,i.id,processo,i.situacao==="Em execução");
     await db("UPDATE of_item SET executor=? WHERE id=?",[processo.responsaveis.map(p=>p.nome).join(", ").slice(0,180),i.id]);
     return {id:i.id,responsaveis:processo.responsaveis.map(p=>p.id)};
   });

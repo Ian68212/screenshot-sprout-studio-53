@@ -1,3 +1,4 @@
+import { registrarCustoEtapa } from "./custo-equipe.js";
 import {randomUUID} from "node:crypto";
 import { aplicarModelo, prepararProcesso, gravarProcesso } from "./processos.js";
 import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
@@ -653,6 +654,7 @@ export async function item(db, os, b, usuario) {
       executando,
     ]);
   await gravarProcesso(db,b.id || r.insertId,processo);
+  await registrarCustoEtapa(db,b.id || r.insertId,processo,executando);
   return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
 }
 export async function foto(db, os, b, u, file) {
