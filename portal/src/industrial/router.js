@@ -47,6 +47,7 @@ async function direitos(u) {
     gas: p,
     prever: p,
     previsao: p,
+    excluirPrevisao: a,
     confirmar: p,
     cancelar: p,
     excluirOrdem: a,
@@ -192,6 +193,7 @@ router.get(
           delete s.titulos[t.id];
       await titulos(db, s);
       if (!g.prever) s.previsoes = {};
+      else for (const [id, p] of Object.entries(s.previsoes)) if (p.excluida) delete s.previsoes[id];
       for (const o of Object.values(s.ordens)) {
         if (!g.faturar && !g.contas_receber) delete o.documento;
         if (!g.prever && !g.material && !g.proposta && !g.os) {
