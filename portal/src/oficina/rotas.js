@@ -1,4 +1,4 @@
-import { custosCargosCHP, prepararCHP } from "../rh-chp.js";
+import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
 import { registrarCustoEtapa, apurarCustoEquipe } from "./custo-equipe.js";
 import {preparar as prepararIndustrial} from "../industrial/base.js";
 import {vincularOS,avulso} from "../industrial/producao.js";
@@ -880,6 +880,7 @@ export function rotasOficina(dir) {
   get("/servicos/categorias", ["configurar"], ()=>q("SELECT nome FROM of_servico_categoria ORDER BY nome"));
   post("/servicos/categorias", ["configurar"], async req=>{const nome=texto(req.body.nome,100);if(!nome)falhar(422,"Informe a categoria.");await q("INSERT IGNORE INTO of_servico_categoria(nome) VALUES(?)",[nome]);return {nome};});
   get("/servicos/custos-cargos", ["configurar"], async ()=> (await custosCargosCHP()).map(({versoes,...cargo})=>cargo));
+  get("/servicos/profissionais-chp", ["configurar"], async ()=> (await equipeCHP()).map(u=>({id:u.id,nome:u.nome,cargo:u.cargo,departamento:u.departamento,chp_centavos:u.chp_centavos,estado:u.estado,versao:u.versao,vigencia:u.vigencia})));
   post("/servicos/custos-cargos", ["configurar"], req=>transaction(async db=>{
     const id=natural(req.body.cargo), custo=numero(req.body.custo);
     const [cargo]=await db("SELECT id FROM cargos WHERE id=?",[id]);
@@ -933,8 +934,16 @@ export function rotasOficina(dir) {
     if(!Array.isArray(b.materiais)||b.materiais.length>100)falhar(422,"Confira os materiais.");
     if(!nome)falhar(422,"Informe o serviço.");
     const {materiais,previsto}=await composicao(db,b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade})));
-    if(Array.isArray(b.maoObra))for(const a of b.maoObra){if(a.cargo){const cargo=(await custosCargosCHP(db)).find(c=>String(c.id)===String(natural(a.cargo)));if(!cargo||cargo.custo_hora==null)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);a.referenciaCHP={origem:cargo.origem,apurados:cargo.apurados,total_ativos:cargo.total_ativos,versoes:cargo.versoes};}}
+    if(Array.isArray(b.maoObra))for(const a of b.maoObra){delete a.tarifaEquipe;delete a.referenciaCHP;if(Array.isArray(a.profissionais)&&a.profissionais.length){
+      if(a.profissionais.length>100||a.cargo)falhar(422,"Selecione profissionais ou cargo, não ambos.");
+      const ids=[...new Set(a.profissionais.map(natural))];if(ids.length!==a.profissionais.length)falhar(422,"Profissionais repetidos.");
+      const equipe=(await equipeCHP(db)).filter(u=>ids.includes(Number(u.id)));
+      if(equipe.length!==ids.length||equipe.some(u=>u.estado!=="configurado"||u.chp_centavos==null))falhar(422,"Todos os profissionais devem ter CHP válido no RH.");
+      a.pessoas=equipe.length;a.funcao="Equipe selecionada";a.hora=(equipe.reduce((n,u)=>n+Number(u.chp_centavos),0)/100).toFixed(2);a.tarifaEquipe=true;
+      a.referenciaCHP={origem:"rh_individual",versoes:equipe.map(u=>({usuario_id:u.id,versao:u.versao,chp_centavos:Number(u.chp_centavos),vigencia:u.vigencia}))};
+    }else if(a.cargo){const cargo=(await custosCargosCHP(db)).find(c=>String(c.id)===String(natural(a.cargo)));if(!cargo||cargo.custo_hora==null)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);a.referenciaCHP={origem:cargo.origem,apurados:cargo.apurados,total_ativos:cargo.total_ativos,versoes:cargo.versoes};}}
     const config=calcularServico(b,previsto,numero(b.preco??0));
+    for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].referenciaCHP?.origem==="rh_individual"){config.atividades[i].profissionais=b.maoObra[i].profissionais.map(natural);config.atividades[i].referenciaCHP=b.maoObra[i].referenciaCHP;config.atividades[i].tarifaEquipe=true;}
     for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo){config.atividades[i].cargo=natural(b.maoObra[i].cargo);config.atividades[i].referenciaCHP=b.maoObra[i].referenciaCHP;}
     if(b.foto!==undefined){if(typeof b.foto!=="string"||b.foto.length>150000||(b.foto&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(b.foto)))falhar(422,"Fotografia inválida.");config.foto=b.foto;}
     if(b.extras!==undefined){if(!Array.isArray(b.extras)||b.extras.length>100)falhar(422,"Confira os custos adicionais.");config.extras=b.extras.map(x=>{const nome=texto(x.nome,180);if(!nome||!["operacional","terceiro"].includes(x.tipo))falhar(422,"Custo adicional inválido.");return {nome,tipo:x.tipo,custo:numero(x.custo)};});if(config.extras.filter(x=>x.tipo==="operacional").reduce((n,x)=>n+x.custo,0)!==config.operacional||config.extras.filter(x=>x.tipo==="terceiro").reduce((n,x)=>n+x.custo,0)!==config.terceiros)falhar(422,"Confira totais de custos adicionais.");}
