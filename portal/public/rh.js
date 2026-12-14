@@ -215,11 +215,31 @@ function referenciaFolha(folha){
           for(const ps of groups.values()){
             const form=document.createElement("form");form.style.cssText="padding:12px;margin:12px 0;border:1px solid #517895;border-radius:10px;display:grid;gap:9px";
             const byMeal=new Map();for(const p of ps)byMeal.set(p.refeicao,(byMeal.get(p.refeicao)||0)+1);
-            form.innerHTML='<strong>'+escape(ps[0].restaurante)+' · '+date(ps[0].dia)+'</strong><p>'+ps.length+' marmita(s): '+[...byMeal].map(([m,n])=>escape(m)+" ("+n+")").join(" · ")+'</p><label>Nome de quem entregou <input name="entregador" required maxlength="180" style="width:100%;padding:10px" autocomplete="off"></label><button type="submit" class="rh-primary">Confirmar recebimento de '+ps.length+' marmita(s)</button><small role="status"></small>';
-            form.onsubmit=async e=>{e.preventDefault();const nome=form.elements.entregador.value.trim();if(!nome)return;const b=form.querySelector("button");b.disabled=true;try{await recebimentos({restauranteId:ps[0].restaurante_id,ids:ps.map(p=>p.id),entregador:nome});await draw();const quick=root.querySelector('[data-rh-do="receberRefeicoes"]');if(quick){quick.remove();atalhoReceber();}}catch(err){form.querySelector("small").textContent=err.message;b.disabled=false;}};
+            form.innerHTML='<strong>'+escape(ps[0].restaurante)+' · '+date(ps[0].dia)+'</strong><p>'+ps.length+' marmita(s): '+[...byMeal].map(([m,n])=>escape(m)+" ("+n+")").join(" · ")+'</p>'
+              +'<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-all checked> Selecionar todos</label>'
+              +'<div class="rh-receipt-rows" style="display:grid;gap:5px;max-height:35vh;overflow:auto">'
+              +ps.map(p=>'<label style="display:flex;gap:8px;align-items:center;padding:7px;border:1px solid #52728e;border-radius:6px"><input type="checkbox" name="pedido" value="'+escape(p.id)+'" checked><span>'+escape(p.colaborador||"Colaborador")+'<small style="display:block">'+escape(p.refeicao)+' · #'+escape(p.id)+'</small></span></label>').join("")
+              +'</div><label>Nome de quem entregou <input name="entregador" required maxlength="180" style="width:100%;padding:10px" autocomplete="off" placeholder="Motorista ou motoboy"></label>'
+              +'<button type="submit" class="rh-primary">Confirmar recebimento de '+ps.length+' marmita(s)</button><small role="status"></small>';
+            const marks=[...form.querySelectorAll('[name="pedido"]')],selectAll=form.querySelector("[data-all]"),confirm=form.querySelector('button[type="submit"]');
+            function update(){const count=marks.filter(x=>x.checked).length;selectAll.checked=count===marks.length;selectAll.indeterminate=count>0&&count<marks.length;confirm.disabled=count===0;confirm.textContent="Confirmar recebimento de "+count+" marmita(s)";}
+            selectAll.onchange=()=>{marks.forEach(x=>x.checked=selectAll.checked);update();};marks.forEach(x=>x.onchange=update);update();
+            form.onsubmit=async e=>{e.preventDefault();const nome=form.elements.entregador.value.trim();if(!nome)return;const b=form.querySelector("button");b.disabled=true;try{
+              const ids=marks.filter(x=>x.checked).map(x=>Number(x.value));
+              if(!ids.length){b.disabled=false;return;}
+              const r=await recebimentos({restauranteId:ps[0].restaurante_id,ids,entregador:nome});
+              await draw();
+              const status=dialog.querySelector("[data-rh-receber-list]");
+              if(status){const info=document.createElement("p");info.setAttribute("role","status");info.textContent=r.quantidade+" marmita(s) entregue(s) por "+r.entregador+" em "+r.recebidoEm;status.prepend(info);}
+              const quick=root.querySelector('[data-rh-do="receberRefeicoes"]');if(quick){quick.remove();atalhoReceber();}}catch(err){form.querySelector("small").textContent=err.message;b.disabled=false;}};
             list.append(form);
           }
           if(!groups.size)list.textContent="Nenhuma entrega pendente.";
+          const historico=dialog.querySelector("[data-rh-receber-history]")||document.createElement("section");
+          historico.dataset.rhReceberHistory="";
+          historico.style.cssText="margin:12px 0;padding:10px;border:1px solid #476b85;border-radius:9px;font-size:12px";
+          historico.innerHTML='<strong>Últimas entregas confirmadas</strong>'+(d.historico||[]).slice(0,8).map(x=>'<p>'+escape(x.restaurante)+' · '+escape(x.quantidade)+' marmitas · '+escape(x.recebidoEm)+'<br>Entregador: '+escape(x.entregador)+'</p>').join("")||'<p>Sem registros recentes.</p>';
+          list.after(historico);
         }catch(err){dialog.innerHTML='<h2>Receber pedidos</h2><p>'+escape(err.message)+'</p><button type="button">Fechar</button>';dialog.querySelector("button").onclick=()=>dialog.close();}
       };
       dialog.showModal();draw();
