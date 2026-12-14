@@ -67,3 +67,40 @@ export async function aplicarLoteCHP(b,autor,ip){
  });
 }
 export async function listarRascunhosCHP(uid){await preparar();return (await q("SELECT id,modelo_id,DATE_FORMAT(vigencia,'%Y-%m-%d') vigencia,dados,criado_em FROM rp_rh_chp_lote_rascunhos WHERE usuario_id=? ORDER BY id DESC LIMIT 50",[uid])).map(x=>({...x,dados:typeof x.dados==="string"?JSON.parse(x.dados):x.dados}));}
+
+let vinculosSchema;
+async function prepararVinculos(){await preparar();return vinculosSchema??=q("CREATE TABLE IF NOT EXISTS rp_rh_chp_vinculos (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,escopo VARCHAR(20) NOT NULL,referencia INT NOT NULL,modelo_id BIGINT UNSIGNED NULL,vigencia DATE NOT NULL,autor INT NOT NULL,criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,INDEX(escopo,referencia,vigencia,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{vinculosSchema=null;throw e;});}
+export async function listarVinculosCHP(){
+ await prepararVinculos();
+ const [vinculos,cargos,departamentos]=await Promise.all([q("SELECT v.id,v.escopo,v.referencia,v.modelo_id,DATE_FORMAT(v.vigencia,'%Y-%m-%d') vigencia,m.nome modelo,v.autor FROM rp_rh_chp_vinculos v LEFT JOIN rp_rh_chp_modelos m ON m.id=v.modelo_id ORDER BY v.vigencia DESC,v.id DESC LIMIT 500"),q("SELECT id,nome FROM cargos ORDER BY nome"),q("SELECT id,nome FROM setores ORDER BY nome")]);
+ return {vinculos,cargos,departamentos};
+}
+export async function salvarVinculoCHP(b,autor,ip){
+ const escopo=b?.escopo,ref=Number(b?.referencia),modelo=b?.modelo===null?null:Number(b?.modelo),vigencia=b?.vigencia;
+ if(!["geral","cargo","departamento","individual"].includes(escopo)||!Number.isSafeInteger(ref)||(escopo==="geral"?ref!==0:ref<1)||modelo!==null&&(!Number.isSafeInteger(modelo)||modelo<1)||typeof vigencia!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(vigencia)||!Number.isFinite(Date.parse(vigencia))||new Date(vigencia).toISOString().slice(0,10)!==vigencia)fail("Vínculo inválido.");
+ await prepararVinculos();
+ return transaction(async db=>{
+  const table={cargo:"cargos",departamento:"setores",individual:"usuarios"}[escopo];
+  if(table&&!(await db("SELECT id FROM "+table+" WHERE id=?",[ref])).length)fail("Referência não encontrada.");
+  if(modelo!==null&&!(await db("SELECT id FROM rp_rh_chp_modelos WHERE id=? AND vigencia<=?",[modelo,vigencia])).length)fail("Modelo inexistente ou não vigente.");
+  const where={geral:"1=1",cargo:"cargo_id=?",departamento:"setor_id=?",individual:"id=?"}[escopo];
+  const afetados=await db("SELECT id,nome FROM usuarios WHERE ativo=1 AND "+where+" ORDER BY id",escopo==="geral"?[]:[ref]);
+  const token=createHash("sha256").update(JSON.stringify({escopo,ref,modelo,vigencia,afetados})).digest("hex");
+  if(b.confirmar!==true)return {afetados,token};
+  if(b.token!==token)fail("A seleção mudou. Gere nova prévia.");
+  const r=await db("INSERT INTO rp_rh_chp_vinculos(escopo,referencia,modelo_id,vigencia,autor) VALUES(?,?,?,?,?)",[escopo,ref,modelo,vigencia,autor]);
+  await auditar(autor,"rh_chp_vinculo_criado",String(r.insertId),ip,db);
+  return {id:r.insertId,afetados};
+ });
+}
+export async function sugerirModeloCHP(uid,data){
+ if(typeof data!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(data)||!Number.isFinite(Date.parse(data))||new Date(data).toISOString().slice(0,10)!==data)fail("Vigência inválida.");
+ await prepararVinculos();
+ const [u]=await q("SELECT id,cargo_id,setor_id FROM usuarios WHERE id=? AND ativo=1",[uid]);if(!u)return null;
+ for(const [escopo,ref] of [["individual",u.id],["cargo",u.cargo_id],["departamento",u.setor_id],["geral",0]]){
+  if(ref==null)continue;
+  const [v]=await q("SELECT v.modelo_id,v.escopo,m.nome,DATE_FORMAT(v.vigencia,'%Y-%m-%d') vigencia FROM rp_rh_chp_vinculos v LEFT JOIN rp_rh_chp_modelos m ON m.id=v.modelo_id WHERE v.escopo=? AND v.referencia=? AND v.vigencia<=? ORDER BY v.vigencia DESC,v.id DESC LIMIT 1",[escopo,ref,data]);
+  if(v?.modelo_id!=null)return v;
+ }
+ return null;
+}
