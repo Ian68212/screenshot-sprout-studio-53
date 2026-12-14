@@ -50,6 +50,18 @@ export function ensureAlimentacaoSchema() {
         refeicao_id BIGINT NOT NULL, semana TINYINT UNSIGNED NOT NULL, hora TIME NOT NULL,
         PRIMARY KEY(refeicao_id,semana), FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_escala (
+        usuario_id BIGINT NOT NULL PRIMARY KEY,
+        dias_mask TINYINT UNSIGNED NOT NULL DEFAULT 127,
+        automatico BOOLEAN NOT NULL DEFAULT FALSE,
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS alimentacao_padrao_semana (
+        semana TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+        refeicao_id BIGINT NOT NULL,
+        atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS alimentacao_indisponibilidades (
         refeicao_id BIGINT NOT NULL, dia DATE NOT NULL,
         PRIMARY KEY(refeicao_id,dia), FOREIGN KEY(refeicao_id) REFERENCES alimentacao_refeicoes(id)

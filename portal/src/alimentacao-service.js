@@ -1,7 +1,7 @@
 import { q, transaction, auditar } from "./db.js";
 import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
-import { prepararErp, criarTitulo, vencimentoAlimentacao } from "./alimentacao-erp.js";
+import {clockAt,permitido} from "./alimentacao-automatico.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
@@ -10,17 +10,25 @@ export async function cardapioHoje(usuarioId) {
   await ensureAlimentacaoSchema();
   const dia=date();
   await transaction(run=>sincronizarDia(run,dia));
+  const clock=clockAt();
+  const [escala]=await q("SELECT dias_mask,automatico FROM alimentacao_escala WHERE usuario_id=?",[usuarioId]);
+  const habilitado=!escala||permitido(escala.dias_mask,clock.semana);
   const [cardapio,pedido,mimos]=await Promise.all([
     q("SELECT c.id,c.preco,c.limite,DATE_FORMAT(c.limite,'%H:%i') hora_limite,(c.limite>=?) disponivel,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) ORDER BY c.id",[localNow(),dia]),
-    q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
+    q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor='sistema:automatico_0900') automatico FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
     q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
   ]);
-  return {dia,cardapio,pedido:pedido[0]??null,mimos};
+  return {dia,cardapio:habilitado?cardapio.map(m=>({...m,disponivel:Number(m.disponivel)&&!(escala?.automatico&&clock.hora>="09:00")?1:0})):[],pedido:pedido[0]??null,mimos,
+   escala:{habilitado,automatico:!!escala?.automatico,dias_mask:escala?.dias_mask??127,horario:"09:00"}};
+
 }
 export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=null) {
   await ensureAlimentacaoSchema();
   return transaction(async run=>{
-    const dia=date();
+    const dia=date(),clock=clockAt();
+    const [escala]=await run("SELECT dias_mask,automatico FROM alimentacao_escala WHERE usuario_id=?",[usuarioId]);
+    if(escala&&!permitido(escala.dias_mask,clock.semana))fail("Você não tem marmita programada para este dia da semana.",403);
+    if(escala?.automatico&&clock.hora>="09:00")fail("O prazo de escolha terminou às 9h. Consulte o pedido automático do dia.",409);
     const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) FOR UPDATE",[cardapioId,dia,localNow()]);
     if(!menu)fail("Cardápio indisponível ou prazo encerrado.",409);
     const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
@@ -123,7 +131,6 @@ export async function excluirPedido({id,usuarioId,motivo,ip}){
 export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio)||!/^\d{4}-\d{2}-\d{2}$/.test(fim)||inicio>fim||fim>date())fail("Período inválido.");
   await ensureAlimentacaoSchema();
-  const erp=await prepararErp();
   return transaction(async run=>{
     const [f]=await run("SELECT id FROM alimentacao_restaurantes WHERE id=? FOR UPDATE",[restauranteId]);
     if(!f)fail("Restaurante não encontrado.",404);
@@ -133,11 +140,9 @@ export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,i
     if(!pedidos.length)fail("Nenhum pedido entregue disponível para fechamento.",409);
     const cents=pedidos.reduce((sum,p)=>sum+Math.round(Number(p.preco)*100),0);
     const total=(cents/100).toFixed(2);
-    const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por,status) VALUES(?,?,?,?,?,'aguardando_nf')",[restauranteId,inicio,fim,total,usuarioId]);
+    const result=await run("INSERT INTO alimentacao_fechamentos(restaurante_id,inicio,fim,total,criado_por) VALUES(?,?,?,?,?)",[restauranteId,inicio,fim,total,usuarioId]);
     for(const p of pedidos)await run("UPDATE alimentacao_pedidos SET fechamento_id=? WHERE id=?",[result.insertId,p.id]);
-    const vencimento=vencimentoAlimentacao(fim);
-    const registroId=await criarTitulo(run,{id:result.insertId,restaurante_id:restauranteId,total},vencimento,erp.cols);
-    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:"")+" direto_documentos",ip,run);
-    return {id:result.insertId,total,quantidade:pedidos.length,status:"aguardando_nf",registroId,vencimento};
+    await auditar(usuarioId,"alimentacao_fechamento",String(result.insertId)+(fornecedor?" restaurante:"+restauranteId:""),ip,run);
+    return {id:result.insertId,total,quantidade:pedidos.length,status:"revisao"};
   });
 }
