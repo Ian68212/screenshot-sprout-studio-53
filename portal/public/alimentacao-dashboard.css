@@ -230,3 +230,70 @@ header .actions .meal-schedule-action{background:#0d5686;color:white;border:1px 
 .daily-close-row small{font-size:10px;color:#18774c}
 @media(max-width:900px){.attendance-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-close-row{grid-template-columns:1fr 1fr}.daily-person{grid-template-columns:1fr auto}.daily-presence-status{grid-column:1}.daily-person-actions{grid-column:2;grid-row:1/3}}
 @media(max-width:540px){.attendance-summary-grid{gap:5px}.attendance-summary-item{padding:7px}.attendance-summary-item span{font-size:10px}.attendance-summary-item strong{font-size:17px}.daily-close-row{grid-template-columns:1fr}.daily-person{gap:5px}.daily-person-actions button{font-size:9px}#dailyExtraForm label:nth-child(2){flex:1 1 100px}}
+
+
+/* Ajuste de enquadramento do painel de alimentacao — 2026-12-14.
+   Restrito a layout e tipografia; nao altera dados, imagens nem operacoes. */
+html{overflow-x:hidden}
+body{min-width:0;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body>header{
+  height:auto;min-height:108px;padding:13px 20px;
+  display:flex;flex-wrap:nowrap;align-items:center;gap:18px;
+  overflow:hidden;isolation:isolate;
+}
+body>header .heading{flex:0 1 315px;min-width:230px;max-width:350px}
+body>header h1{
+  font-size:clamp(23px,2vw,32px);line-height:1.16;
+  letter-spacing:-.55px;overflow:visible;white-space:normal;
+  text-wrap:balance;margin:0 0 5px;
+}
+body>header p{font-size:clamp(11px,.9vw,14px);line-height:1.35}
+body>header .hero{width:21%;z-index:0}
+body>header .actions{
+  flex:1 1 auto;min-width:0;
+  display:flex;justify-content:flex-end;align-content:center;
+  align-items:center;flex-wrap:wrap;gap:7px;
+  margin:0 20% 0 0;white-space:normal;
+}
+body>header .actions button{
+  flex:0 0 auto;min-height:33px;padding:6px 9px;
+  font-size:11px;line-height:1.2;white-space:nowrap;
+}
+main{min-width:0}
+.kpis,.row{min-width:0}
+.kpi{gap:8px;padding-inline:9px}
+.kpi img{max-width:52px;height:52px;object-fit:contain}
+.kpi small{white-space:normal;line-height:1.2}
+.panel h2{min-width:0;gap:6px;padding-inline:10px;font-size:clamp(12px,1vw,16px);white-space:normal;line-height:1.25}
+.panel h2 .right{margin-left:auto}
+#orders h2{flex-wrap:wrap}
+#orders h2 button{flex-shrink:0}
+#orders .content{min-width:0;overflow-x:auto}
+@media(max-width:1380px){
+  body>header{gap:12px;padding:12px 16px}
+  body>header .heading{flex-basis:275px}
+  body>header .hero{width:18%}
+  body>header .actions{margin-right:17%;gap:5px}
+  body>header .actions button{font-size:10px;padding:5px 7px}
+  .row.one{grid-template-columns:minmax(0,1.05fr) minmax(0,.78fr) minmax(0,1.25fr);gap:10px}
+  .row.two,.row.three{gap:10px}
+}
+@media(max-width:1100px){
+  body>header{flex-wrap:wrap;align-items:flex-start;padding:14px 16px;gap:10px}
+  body>header .heading{flex:1 1 100%;max-width:calc(100% - 20%);min-width:0}
+  body>header .actions{flex:1 1 100%;justify-content:flex-start;margin:0 19% 0 0}
+  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .row.one,.row.two,.row.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .row.one #access,.row.two #gifts,.row.three #costs{grid-column:1/-1}
+}
+@media(max-width:680px){
+  body>header{padding:12px;gap:10px}
+  body>header .heading{max-width:100%}
+  body>header .hero{opacity:.20;width:45%}
+  body>header .actions{margin-right:0}
+  body>header .actions button{white-space:normal;min-height:32px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .row.one,.row.two,.row.three{grid-template-columns:minmax(0,1fr)}
+  .row.one #access,.row.two #gifts,.row.three #costs{grid-column:auto}
+  main{padding-inline:10px}
+}
