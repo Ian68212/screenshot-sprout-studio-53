@@ -23,7 +23,7 @@ import { operacao } from "./operacao.js?v=central-fiscal-20261212";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
-const etapaVisivel = (fase) => (fase === "Concluída" ? "Concluída · aguardando coleta" : fase);
+const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
 const icones = [
   '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8M8 15h8"/>',
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
@@ -56,7 +56,7 @@ const guiasPorEtapa = {
   Concluída: "coleta",
   Entregue: "entrega",
 };
-const tituloEtapa = (fase) => (fase === "Concluída" ? "Aguardando coleta" : fase);
+const tituloEtapa = (fase) => fase === "Concluída" ? "Aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
 const faseDoCartao = ({ fase, espera }) =>
   ["Concluída", "Entregue"].includes(fase) ? fase : espera || fase;
 const indicadores = {
@@ -826,30 +826,15 @@ async function exibir() {
     const ativo=guia===k||(k==="execucao"&&guia==="materiais");
     const b=botao(n,()=>mudar(k),ativo?"active":"");b.setAttribute("aria-pressed",String(ativo));abas.append(b);
   }
-  // A navegação visual não altera fases: as transições oficiais continuam validadas pelo servidor.
-  const tecnicas = el("details",null,"v8-tecnicas");
-  tecnicas.append(el("summary","Etapas técnicas · "+tituloEtapa(o.fase)));
-  const listaTecnica=el("div",null,"v8-tecnicas-lista");
-  fases.forEach((f,i)=>{
-    const btnF=botao(f===ETPM?"ETPM":tituloEtapa(f),()=>i>atual?transicao(o):mudar(guiasPorEtapa[f]||"execucao",i<atual?f:undefined),i<atual?"done":i===atual?"active":"");
-    btnF.disabled=i>atual&&!(i===atual+1&&podeAvancar);
-    if(f===ETPM)btnF.title=ETPM;
-    listaTecnica.append(btnF);
-  });
-  tecnicas.append(listaTecnica);
   const corpo = el("div");
   corpo.id = "body";
   const acoes = el("div", null, "actions");
   const footer = el("div",null,"v8-footer");
   footer.append(rodape,acoes);
   det.replaceChildren(etapas, abas, corpo, footer);
-  corpo.append(tecnicas);
-  if (["destino","coleta"].includes(guia)) {
-    coleta(corpo,o,g,atualizar,{visualizarAntes:guia==="destino"});
-    if (guia==="coleta"&&!["Concluída","Entregue"].includes(o.fase)) corpo.append(el("p","O destino pode ser confirmado após a etapa ETPM."));
-    if(guia==="coleta") { const box=card(corpo,"Aguardando Coleta"); linha(box,"Previsão para coleta",o.dados.prazo); linha(box,"Situação",faseDoCartao(o)); if(o.fase==="Concluída"&&g.executar)box.append(botao("Registrar retirada",()=>retirar(o,atualizar),"green")); }
-  }
-  if(guia==="entrega"){const box=card(corpo,"Entrega / registro de retirada");comprovantes(box,o);if(o.fase==="Concluída"&&g.executar)box.append(botao("Confirmar entrega",()=>retirar(o,atualizar),"green"));else linha(box,"Situação",faseDoCartao(o));}
+  if (guia==="destino") coleta(corpo,o,g,atualizar,{visualizarAntes:true});
+  if (guia==="coleta") { const box=card(corpo,"Aguardando Coleta"); linha(box,"Previsão para coleta",o.dados.prazo); linha(box,"Situação",etapaVisivel(faseDoCartao(o))); if(o.fase==="Concluída"&&g.executar)box.append(botao("Registrar retirada",()=>retirar(o,atualizar),"green")); }
+  if(guia==="entrega"){const box=card(corpo,"Entrega / registro de retirada");comprovantes(box,o);if(o.fase==="Concluída"&&g.executar)box.append(botao("Confirmar entrega",()=>retirar(o,atualizar),"green"));else linha(box,"Situação",etapaVisivel(faseDoCartao(o)));}
   if (inspecionada) {
     const painel = card(corpo, tituloEtapa(inspecionada));
     if (g.executar && inspecionada !== "Rascunho")
@@ -859,7 +844,7 @@ async function exibir() {
         ),
       );
   }
-  if (guia === "execucao" && (o.fase === ETPM || inspecionada === ETPM)) {
+  if (guia === "execucao" && (o.fase === ETPM || inspecionada === ETPM || ["Concluída","Entregue"].includes(o.fase))) {
     const fotosFinais = el("section");
     fotosFinais.append(el("h3", ETPM));
     corpo.append(fotosFinais);
@@ -880,12 +865,12 @@ async function exibir() {
     else gal.append(el("p","Consulte o registro fotográfico no recebimento."));
     const detalhe=esquerda.querySelector(".recepcao-campos")?.closest("details");if(detalhe&&o.fase==="Rascunho")detalhe.open=true;
     if(g.receber&&detalhe)info.append(btn("Editar recebimento",()=>{detalhe.open=true;detalhe.scrollIntoView({block:"start"});}));
-    linha(info,"Situação",faseDoCartao(o));
+    linha(info,"Situação",etapaVisivel(faseDoCartao(o)));
   }
   if (guia === "execucao") {
     execucao(corpo,o,g,usuario,()=>atualizar(o.id));
     await operacao(corpo,o,g,()=>atualizar(o.id),"materiais");
-    for(const d of corpo.querySelectorAll(":scope > details:not(.v8-tecnicas)"))d.open=true;
+    for(const d of corpo.querySelectorAll(":scope > details"))d.open=true;
   }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
     if(guia==="orcamento"||guia==="financeiro"){
@@ -897,8 +882,8 @@ async function exibir() {
       if(guia==="orcamento"){const rows=[];const v=o.orcamentos[0];if(v)rows.push([v.nome,"Serviço",1,moeda(v.preco),moeda(v.preco)]);for(const m of o.materiais.filter(m=>["Consumo","Entrega","Devolução"].includes(m.tipo))){const qtd=(m.qtd/10000)*(m.tipo==="Devolução"?-1:1);rows.push([m.finalidade||"#"+m.estoque,m.tipo,qtd.toLocaleString("pt-BR")+" "+m.unidade,moeda(m.custo),moeda(Math.round(qtd*m.custo))]);}const itens=card(corpo,"Serviços e materiais");tabela(itens,["Descrição","Tipo","Quant.","Unit. (R$)","Total (R$)"],rows);if(!rows.length)itens.append(el("p","Nenhum serviço ou material registrado."));linha(itens,"Orçamento",moeda(v?.preco||0));}
     }
     await operacao(corpo, o, g, () => atualizar(o.id), guia);
-    for (const d of corpo.querySelectorAll(":scope > details:not(.v8-tecnicas)")) d.open = true;
-    if (corpo.children.length===1)
+    for (const d of corpo.querySelectorAll(":scope > details")) d.open = true;
+    if (!corpo.children.length)
       corpo.append(
         el(
           "p",
@@ -911,7 +896,7 @@ async function exibir() {
   if (guia === "relatorio") {
     if (g.publicar) {
       publicacao(corpo, o);
-      const relatorio=corpo.querySelector("details:not(.v8-tecnicas)");if(relatorio)relatorio.open=true;
+      const relatorio=corpo.querySelector("details");if(relatorio)relatorio.open=true;
     } else
       corpo.append(
         el("p", "A publicação de relatórios exige permissão para compartilhar o acompanhamento."),
