@@ -449,6 +449,35 @@ function buscar() {
     "Pesquisar",
   );
 }
+function novaSolicitacaoCompra() {
+  if (!g.solicitarCompra) return;
+  const materiais=all(s.itens).filter(m=>!m.fabricar);
+  modal("Nova solicitação de compra",
+    '<label>Buscar material por nome ou código<input id="scBusca" type="search" placeholder="Ex.: abraçadeira inox" autocomplete="off"></label>' +
+    fields([["material","Material cadastrado",pick(m=>!m.fabricar)],["quantidade","Quantidade","text","1"],["motivo","Justificativa"],["prioridade","Prioridade",[["Normal","Normal"],["Alta","Alta"],["Urgente","Urgente"]],"Normal"],["prazo","Necessário até","date",today()]]) +
+    '<p id="scSaldo" role="status"></p>',
+    b=>{
+      const m=s.itens[b.material];
+      if(!m || m.fabricar) throw Error("Selecione um material disponível para compra.");
+      const {material,...dados}=b;
+      return execute("solicitarCompra",{id:m.id,...dados});
+    },"Enviar solicitação");
+  const busca=$("#scBusca"),select=dlg.querySelector('[name="material"]'),saldo=$("#scSaldo");
+  function atualizarSaldo(){
+    const m=s.itens[select.value];
+    saldo.textContent=m?"Depósito: "+m.deposito+" • Saldo físico: "+n(m.fisico)+" "+m.unidade+" • Saldo livre: "+n(m.livre)+" "+m.unidade:"Selecione um material para consultar o saldo e a unidade.";
+  }
+  busca.addEventListener("input",()=>{
+    const q=busca.value.trim().toLocaleLowerCase("pt-BR"),previous=select.value;
+    const filtrados=materiais.filter(m=>[m.nome,m.codigo,m.deposito].join(" ").toLocaleLowerCase("pt-BR").includes(q));
+    select.replaceChildren(new Option(filtrados.length?"Selecione…":"Nenhum material encontrado",""),...filtrados.map(m=>new Option(m.codigo+" • "+m.nome+" • "+m.deposito+" ("+m.unidade+")",m.id)));
+    if(filtrados.some(m=>String(m.id)===previous))select.value=previous;
+    else if(filtrados.length===1)select.value=String(filtrados[0].id);
+    atualizarSaldo();
+  });
+  select.addEventListener("change",atualizarSaldo);
+  atualizarSaldo();busca.focus();
+}
 function solicitarCompra(m) {
   if (!g.solicitarCompra || !m || m.fabricar) return;
   modal("Solicitação de compra • " + m.nome, hint("Depósito: " + m.deposito + " • Saldo livre: " + n(m.livre) + " " + m.unidade) + fields([["quantidade","Quantidade em " + m.unidade,"text","1"],["motivo","Justificativa"],["prioridade","Prioridade",[["Normal","Normal"],["Alta","Alta"],["Urgente","Urgente"]],"Normal"],["prazo","Necessário até","date",today()]]), b => execute("solicitarCompra", {id:m.id,...b}), "Enviar solicitação");
@@ -1164,7 +1193,7 @@ function compras() {
   const c = s.compras[detail];
   if (!c)
     return (
-      title("Gestão de Compras", g.solicitarCompra ? button("+ Nova solicitação",()=>go("Materiais"),"primary") : "") +
+      title("Gestão de Compras", g.solicitarCompra ? button("+ Nova solicitação",novaSolicitacaoCompra,"primary") : "") +
       '<div class="cards">' + [["Solicitações","Cotação"],["Em revisão","Revisão"],["Aguardando aprovação","Em análise"],["Aprovadas","Aprovada"],["Aguardando entrega","A receber"],["Recebimento parcial","Parcial"],["Recebidas","Recebida"]].map(([label,estado])=>button(label+"<b>"+all(s.compras).filter(c=>c.status===estado).length+"</b>",()=>go("Compras",null,estado))).join("") + "</div>" +
       search() +
       button("Todas", () => go("Compras")) +
