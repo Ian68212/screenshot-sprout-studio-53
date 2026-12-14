@@ -1,5 +1,6 @@
 import {q,transaction,auditar} from "./db.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
+import {ensureProfilePhotoSchema} from "./profile-photo.js";
 import {clockAt,permitido} from "./alimentacao-automatico.js";
 
 const erro=(m,status=400)=>{throw Object.assign(new Error(m),{status});};
@@ -27,8 +28,9 @@ export async function configurarHorarioFechamento({restauranteId,hora,usuarioId,
 export async function listarOperacaoDia(now=new Date()){
  const clock=clockAt(now),dia=clock.dia;
  await ensureAlimentacaoSchema();
+ await ensureProfilePhotoSchema();
  const [pessoas,configuracoes]=await Promise.all([
-  q("SELECT u.id,u.nome,s.dias_mask,s.automatico,a.usuario_id IS NOT NULL ausente,a.motivo,p.id pedido_id,p.status pedido_status,p.avulso,EXISTS(SELECT 1 FROM alimentacao_eventos e WHERE e.pedido_id=p.id AND e.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico_pedido,m.nome refeicao FROM alimentacao_escala s JOIN usuarios u ON u.id=s.usuario_id AND u.ativo=1 LEFT JOIN alimentacao_ausencias a ON a.usuario_id=u.id AND a.dia=? LEFT JOIN alimentacao_pedidos p ON p.usuario_id=u.id AND p.dia=? LEFT JOIN alimentacao_cardapios c ON c.id=p.cardapio_id LEFT JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE (s.dias_mask & ?)<>0 ORDER BY u.nome",[dia,dia,1<<clock.semana]),
+  q("SELECT u.id,u.nome,u.foto_url,s.dias_mask,s.automatico,a.usuario_id IS NOT NULL ausente,a.motivo,p.id pedido_id,p.status pedido_status,p.avulso,EXISTS(SELECT 1 FROM alimentacao_eventos e WHERE e.pedido_id=p.id AND e.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico_pedido,m.nome refeicao FROM alimentacao_escala s JOIN usuarios u ON u.id=s.usuario_id AND u.ativo=1 LEFT JOIN alimentacao_ausencias a ON a.usuario_id=u.id AND a.dia=? LEFT JOIN alimentacao_pedidos p ON p.usuario_id=u.id AND p.dia=? LEFT JOIN alimentacao_cardapios c ON c.id=p.cardapio_id LEFT JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE (s.dias_mask & ?)<>0 ORDER BY u.nome",[dia,dia,1<<clock.semana]),
   q("SELECT r.id,r.nome,COALESCE(TIME_FORMAT(x.fechar_hora,'%H:%i'),'09:00') fecharHora FROM alimentacao_restaurantes r LEFT JOIN alimentacao_config_restaurante x ON x.restaurante_id=r.id WHERE r.ativo=1 ORDER BY r.nome")
  ]);
  return {dia,agora:clock.hora,ausenciaLimite:AUSENCIA_LIMITE,pessoas:pessoas.map(p=>({...p,situacao:p.ausente?"ausente":p.pedido_id?(p.automatico_pedido?"automatico":"escolhido"):"pendente"})),restaurantes:configuracoes};
