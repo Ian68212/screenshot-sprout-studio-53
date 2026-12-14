@@ -12,8 +12,8 @@ function payload(){const data={vigencia:$("date").value,salario_centavos:$("sala
 function preview(){const d=payload();const total=d.salario_centavos==null?null:d.salario_centavos+Object.keys(groups).flatMap(k=>d[k]).reduce((sum,x)=>sum+Math.round((x.centavos-x.participacao_centavos)/(x.periodicidade==="anual"?12:1)),0);$("total").textContent=money(total);$("rate").textContent=total==null||!d.minutos_produtivos?"Pendente":money(Math.round(total*60/d.minutos_produtivos))+"/h (prévia)";}
 function fill(d={}){$("salary").value=d.salario_centavos==null?"":d.salario_centavos/100;$("hours").value=d.minutos_produtivos==null?"":d.minutos_produtivos/60;$("validated").checked=false;for(const key of Object.keys(groups)){$(key).replaceChildren();for(const x of d.itens?.[key]||[])add(key,x);}preview();}
 async function load(){const id=$("employee").value,seq=++generation;$("form").hidden=true;$("history").textContent="";$("summary").textContent="";if(!id)return;try{const rows=await api("/"+encodeURIComponent(id));if(seq!==generation)return;const u=staff.find(x=>String(x.id)===id);$("summary").textContent=[u?.cargo,u?.departamento,u?.estado].filter(Boolean).join(" · ");$("date").value=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});fill(rows[0]?.dados);for(const r of rows){const p=document.createElement("p");p.textContent=r.vigencia+" · "+r.dados.status+" · "+money(r.dados.chp_centavos)+" · versão "+r.id;$("history").append(p);}if(!rows.length)$("history").textContent="Sem apurações."; $("form").hidden=false;msg("");}catch(e){if(seq===generation)msg(e.message);}}
-$("employee").onchange=load;$("form").oninput=preview;$("form").onsubmit=async e=>{e.preventDefault();const id=$("employee").value,b=$("form").querySelector("button[type=submit]");b.disabled=true;$("employee").disabled=true;try{await api("/"+encodeURIComponent(id),payload());await load();await refreshDashboard();msg("Nova versão salva.");}catch(e){msg(e.message);}finally{b.disabled=false;$("employee").disabled=false;}};
-(async()=>{try{staff=await api("");for(const x of staff)$("employee").add(new Option(x.nome+" — "+(x.cargo||"Sem cargo"),x.id));}catch(e){msg(e.message);}})();
+$("employee").onchange=load;$("form").oninput=preview;$("form").onsubmit=async e=>{e.preventDefault();const id=$("employee").value,b=$("form").querySelector("button[type=submit]");b.disabled=true;$("employee").disabled=true;try{await api("/"+encodeURIComponent(id),payload());await load();await refreshDashboard();await refreshDrafts();msg("Nova versão salva.");}catch(e){msg(e.message);}finally{b.disabled=false;$("employee").disabled=false;}};
+(async()=>{try{staff=await api("");for(const x of staff)$("employee").add(new Option(x.nome+" — "+(x.cargo||"Sem cargo"),x.id));batchFilters();}catch(e){msg(e.message);}})();
 
 let dash=[];
 function renderDashboard(){
@@ -22,7 +22,7 @@ function renderDashboard(){
  const total=valid.reduce((n,x)=>n+Number(x.custo_mensal_centavos),0),min=valid.reduce((n,x)=>n+Number(x.minutos_produtivos),0);
  $("dashMonthly").textContent=valid.length?money(total):"—";$("dashAnnual").textContent=valid.length?money(total*12):"—";$("dashRate").textContent=min?money(Math.round(total*60/min))+"/h":"—";$("dashCoverage").textContent=valid.length+" / "+rows.length;
  $("dashNote").textContent=(rows.length-valid.length)+" colaborador(es) sem apuração completa. Totais incluem somente custos validados; projeção anual não é fechamento contábil.";
- $("dashRows").replaceChildren();for(const x of rows){const tr=document.createElement("tr");for(const v of [x.nome,x.departamento||"—",x.cargo||"—",money(x.custo_mensal_centavos),x.chp_centavos==null?"—":money(x.chp_centavos)+"/h",x.estado]){const td=document.createElement("td");td.textContent=v;tr.append(td);}tr.onclick=()=>{$("employee").value=String(x.id);load();};$("dashRows").append(tr);}
+ $("dashRows").replaceChildren();for(const x of rows){const tr=document.createElement("tr");for(const v of [x.nome,x.departamento||"—",x.cargo||"—",money(x.custo_mensal_centavos),x.chp_centavos==null?"—":money(x.chp_centavos)+"/h",x.estado]){const td=document.createElement("td");td.textContent=v;tr.append(td);}tr.onclick=()=>{$("employee").value=String(x.id);load();refreshDrafts();};$("dashRows").append(tr);}
 }
 async function refreshDashboard(){try{dash=await api("/dashboard");for(const [id,key] of [["dashDept","departamento"],["dashRole","cargo"]]){const el=$(id),v=el.value;el.replaceChildren(new Option("Todos",""));for(const x of [...new Set(dash.map(r=>r[key]).filter(Boolean))].sort())el.add(new Option(x,x));el.value=v;if(el.selectedIndex<0)el.selectedIndex=0;}renderDashboard();}catch(e){$("dashNote").textContent=e.message;}}
 for(const id of ["dashDept","dashRole","dashStatus"])$(id).onchange=renderDashboard;
@@ -50,3 +50,22 @@ $("modelApply").onclick=()=>{
  $("validated").checked=false;preview();modelMsg(added+" parâmetro(s) incluído(s) na prévia; "+skipped+" existente(s) preservado(s). Confira os valores e salve a composição individual.");
 };
 refreshModels();
+
+let batch=null,batchDrafts=[];
+const batchMsg=s=>$("batchMessage").textContent=s;
+function clearBatch(){batch=null;$("batchConfirm").disabled=true;$("batchResult").replaceChildren();}
+function batchStaff(){
+ clearBatch();const selected=new Set(Array.from($("batchStaff").selectedOptions,o=>o.value));
+ const rows=staff.filter(u=>(!$("batchDept").value||u.departamento===$("batchDept").value)&&(!$("batchRole").value||u.cargo===$("batchRole").value));
+ $("batchStaff").replaceChildren();for(const u of rows){const o=new Option(u.nome+" — "+(u.cargo||"Sem cargo"),u.id);o.selected=selected.has(String(u.id));$("batchStaff").add(o);}
+}
+function batchFilters(){for(const [id,k] of [["batchDept","departamento"],["batchRole","cargo"]]){const el=$(id);el.replaceChildren(new Option("Todos",""));for(const v of [...new Set(staff.map(u=>u[k]).filter(Boolean))].sort())el.add(new Option(v,v));}batchStaff();}
+$("batchDate").value=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+for(const id of ["batchDept","batchRole"])$(id).onchange=batchStaff;
+for(const id of ["batchDate","batchStaff","modelSelect"])$(id).addEventListener("change",clearBatch);
+$("batchAll").onclick=()=>{for(const o of $("batchStaff").options)o.selected=true;clearBatch();};
+$("batchPreview").onclick=async()=>{clearBatch();const body={modelo:Number($("modelSelect").value),vigencia:$("batchDate").value,usuarios:Array.from($("batchStaff").selectedOptions,o=>Number(o.value))};const b=$("batchPreview");b.disabled=true;try{const result=await api("/lote",body);batch={...body,token:result.token};const table=document.createElement("table");table.className="dashTable";const head=table.createTHead().insertRow();for(const s of ["Colaborador","Antes","Depois","Incluídos","Preservados / pendentes"]){const th=document.createElement("th");th.textContent=s;head.append(th);}const tbody=table.createTBody();for(const row of result.rows){const tr=tbody.insertRow();for(const s of [row.nome,money(row.antes),money(row.depois),row.adicionados,row.preservados_ou_pendentes])tr.insertCell().textContent=s;} $("batchResult").append(table);$("batchConfirm").disabled=!result.rows.some(x=>x.adicionados>0);batchMsg("Confira a prévia antes de confirmar.");}catch(e){batchMsg(e.message);}finally{b.disabled=false;}};
+$("batchConfirm").onclick=async()=>{if(!batch)return;const b=$("batchConfirm");b.disabled=true;try{const result=await api("/lote",{...batch,confirmar:true});clearBatch();batchMsg(result.criados+" rascunho(s) criado(s). Revise cada colaborador antes de salvar o CHP.");await refreshDrafts();}catch(e){clearBatch();batchMsg(e.message);}};
+async function refreshDrafts(){const id=$("employee").value;batchDrafts=[];$("draftSelect").replaceChildren(new Option("Nenhum selecionado",""));if(!id)return;try{const rows=await api("/"+encodeURIComponent(id)+"/rascunhos");if($("employee").value!==id)return;batchDrafts=rows;for(const r of rows)$("draftSelect").add(new Option(r.vigencia+" · modelo "+r.modelo_id+" · rascunho "+r.id,r.id));}catch(e){msg(e.message);}}
+$("employee").addEventListener("change",refreshDrafts);
+$("draftLoad").onclick=()=>{const r=batchDrafts.find(x=>String(x.id)===$("draftSelect").value);if(!r||$("form").hidden)return msg("Selecione um rascunho e aguarde o cadastro carregar.");$("date").value=r.vigencia;fill(r.dados);msg("Rascunho carregado para revisão; nenhuma versão vigente foi alterada.");};
