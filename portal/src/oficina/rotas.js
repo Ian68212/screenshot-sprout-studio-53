@@ -861,6 +861,14 @@ export function rotasOficina(dir) {
     (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config&&(req.of.configurar||req.of.orcamento||req.of.aprovar)?JSON.parse(config):null})),
   );
   get("/servicos/:id/historico", ["configurar"], async req=> (await q("SELECT id,nome_autor,criado_em,dados FROM of_servico_historico WHERE modelo=? ORDER BY id DESC LIMIT 100",[natural(req.params.id)])).map(({dados,...v})=>({...v,...JSON.parse(dados)})));
+  get("/servicos/custos-cargos", ["configurar"], async ()=>q("SELECT c.id,c.nome,t.custo_hora,t.atualizado_em FROM cargos c LEFT JOIN of_custo_cargo t ON t.cargo=c.id ORDER BY c.nome"));
+  post("/servicos/custos-cargos", ["configurar"], req=>transaction(async db=>{
+    const id=natural(req.body.cargo), custo=numero(req.body.custo);
+    const [cargo]=await db("SELECT id FROM cargos WHERE id=?",[id]);
+    if(!cargo)falhar(404,"Cargo não encontrado.");
+    await db("INSERT INTO of_custo_cargo(cargo,custo_hora,autor) VALUES(?,?,?) ON DUPLICATE KEY UPDATE custo_hora=VALUES(custo_hora),autor=VALUES(autor)",[id,custo,req.usuario.id]);
+    return {id,custo_hora:custo};
+  }));
   get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
     const s=await saldoMaterial(q,req.params.id);
     return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo};
@@ -905,7 +913,9 @@ export function rotasOficina(dir) {
     if(!Array.isArray(b.materiais)||b.materiais.length>100)falhar(422,"Confira os materiais.");
     if(!nome)falhar(422,"Informe o serviço.");
     const {materiais,previsto}=await composicao(db,b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade})));
+    if(Array.isArray(b.maoObra))for(const a of b.maoObra){if(a.cargo){const [cargo]=await db("SELECT c.nome,t.custo_hora FROM cargos c JOIN of_custo_cargo t ON t.cargo=c.id WHERE c.id=?",[natural(a.cargo)]);if(!cargo)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);}}
     const config=calcularServico(b,previsto,numero(b.preco??0));
+    for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo)config.atividades[i].cargo=natural(b.maoObra[i].cargo);
     let id;
     if(b.id){id=natural(b.id);const [atual]=await db("SELECT id FROM of_modelo WHERE id=? FOR UPDATE",[id]);if(!atual)falhar(404,"Serviço não localizado.");await db("UPDATE of_modelo SET nome=?,materiais=? WHERE id=?",[nome,JSON.stringify(materiais),id]);}
     else {await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?) ON DUPLICATE KEY UPDATE materiais=VALUES(materiais)",[nome,JSON.stringify(materiais)]);const [v]=await db("SELECT id FROM of_modelo WHERE nome=?",[nome]);id=v.id;}
