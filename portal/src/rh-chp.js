@@ -60,3 +60,21 @@ export async function dashboardCHP(){
  WHERE u.ativo=1 ORDER BY u.nome`);
  return rows.map(({dados,...u})=>{const d=json(dados)||{};return {...u,estado:u.estado||"pendente",custo_mensal_centavos:u.estado==="configurado"?d.custo_mensal_centavos:null,minutos_produtivos:u.estado==="configurado"?d.minutos_produtivos:null,chp_centavos:u.estado==="configurado"?d.chp_centavos:null};});
 }
+
+ // Série retrospectiva da equipe atualmente ativa, não representa folha histórica.
+export async function evolucaoCHP(filtros={}){
+ await prepararCHP();
+ const usuarios=await q("SELECT u.id,c.nome cargo,s.nome departamento FROM usuarios u LEFT JOIN cargos c ON c.id=u.cargo_id LEFT JOIN setores s ON s.id=u.setor_id WHERE u.ativo=1");
+ const ids=new Set(usuarios.filter(u=>["cargo","departamento"].every(k=>!filtros[k]||u[k]===filtros[k])).map(u=>String(u.id)));
+ const hoje=new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const [ano,mes]=hoje.split("-").map(Number);
+ const cortes=Array.from({length:12},(_,i)=>{const d=new Date(Date.UTC(ano,mes-11+i,0));return {competencia:d.toISOString().slice(0,7),corte:i===11?hoje:d.toISOString().slice(0,10)};});
+ const rows=await q("SELECT v.usuario_id,v.id,DATE_FORMAT(v.vigencia,'%Y-%m-%d') vigencia,v.estado,v.dados FROM rp_rh_chp_versoes v JOIN usuarios u ON u.id=v.usuario_id AND u.ativo=1 WHERE v.vigencia<=? ORDER BY v.vigencia,v.id",[hoje]);
+ const atual=new Map();let pos=0;
+ return cortes.map(({competencia,corte})=>{
+  while(pos<rows.length&&rows[pos].vigencia<=corte){const v=rows[pos++];if(ids.has(String(v.usuario_id)))atual.set(String(v.usuario_id),v);}
+  let custo=0,minutos=0,apurados=0;
+  for(const v of atual.values()){const d=json(v.dados);if(v.estado==="configurado"&&d?.custo_mensal_centavos!=null&&Number(d.minutos_produtivos)>0){custo+=Number(d.custo_mensal_centavos);minutos+=Number(d.minutos_produtivos);apurados++;}}
+  return {competencia,corte,apurados,total_ativos:ids.size,custo_mensal_centavos:apurados?custo:null,chp_centavos:minutos?Math.round(custo*60/minutos):null};
+ });
+}
