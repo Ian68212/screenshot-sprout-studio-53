@@ -258,7 +258,7 @@ router.get("/fechamentos/:id/detalhes",wrap(async(req,res)=>{
   if(!f)return null;
   if(f.status==="estornado")return {fechamento:f,quantidade:0,pedidos:[],mais:false,pagina};
   const [totais]=await run("SELECT COUNT(*) quantidade,COALESCE(SUM(p.preco),0) valor FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue'",[id,req.restaurante.id]);
-  const pedidos=await run("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador,m.nome refeicao,p.preco FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id LEFT LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue' ORDER BY p.dia,p.id LIMIT 101 OFFSET "+((pagina-1)*100),[id,req.restaurante.id]);
+  const pedidos=await run("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,COALESCE(u.nome,IF(p.avulso=1,'Marmita extra avulsa',NULL)) colaborador,m.nome refeicao,p.preco FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes m ON m.id=c.refeicao_id LEFT JOIN usuarios u ON u.id=p.usuario_id WHERE p.fechamento_id=? AND m.restaurante_id=? AND p.status='entregue' ORDER BY p.dia,p.id LIMIT 101 OFFSET "+((pagina-1)*100),[id,req.restaurante.id]);
   return {fechamento:f,quantidade:Number(totais.quantidade),valorPedidos:totais.valor,pedidos:pedidos.slice(0,100),mais:pedidos.length>100,pagina};
  });
  if(!data)return res.sendStatus(404);
