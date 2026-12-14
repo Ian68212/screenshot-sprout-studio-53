@@ -5,7 +5,7 @@ import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) {
   const antecipado = !["Concluída", "Entregue"].includes(o.fase);
   if (antecipado && !visualizarAntes) return;
-  const d = o.dados.destino,
+  const d = o.dados.destinoPreparado || o.dados.destino,
     arcos = ["rede", "franquia"].includes(o.dados.canal);
   const box = bloco(root, "Identificação da Unidade Destinatária (IUD)", true);
   if (o.sigla && arcos)
@@ -40,6 +40,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
       ),
     );
   const compacto = visualizarAntes;
+  if (o.dados.destinoPreparado) box.append(el("p","Destino preparado — aguardando confirmação definitiva."));
   function botaoDestino(fn) {
     const b = btn("Abrir destino", fn, true);
     b.setAttribute("aria-haspopup", "dialog");
@@ -47,7 +48,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     box.append(b);
   }
   if (antecipado) {
-    if (compacto) botaoDestino(() => abrir(true, true));
+    if (compacto) botaoDestino(() => abrir(!(g.receber || g.executar), true));
     else {
       box.append(el("p", "Prévia do formulário de destino. A confirmação estará disponível após a ETPM. Nenhum dado será gravado nesta prévia."));
       abrir(true);
@@ -67,7 +68,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
   }
   if (compacto) botaoDestino(() => abrir(false, true));
   else box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
-  if (d?.pedido)
+  if (o.dados.destino?.pedido && !o.dados.destinoPreparado)
     box.append(
       btn("Remover pedido vinculado", () => {
         const m = modal("Remover pedido " + d.pedido.numero + " do destino");
@@ -93,7 +94,10 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     const painel = emJanela ? modal("Identificação da Unidade Destinatária (IUD)") : null;
     if (painel) {
       painel.append(el("p", "OS RX-" + String(o.id).padStart(6,"0")));
-      if (previa === true) painel.append(el("p", antecipado ? "Prévia do formulário. A confirmação estará disponível após a ETPM. Nenhum dado será gravado." : "Consulta do destino. Alterações indisponíveis nesta situação ou para este perfil."));
+      if (previa === true) painel.append(el("p", "Consulta do destino. Alterações indisponíveis para este perfil ou situação."));
+      else if (antecipado) painel.append(el("p","Prepare e salve o destino agora. A confirmação e a baixa na Central ficam para a etapa de coleta."));
+      painel.append(el("p","Restaurante de origem · "+([o.sigla,o.dados.unidade].filter(Boolean).join(" · ")||"Ainda não identificado")));
+      if (!arcos) painel.append(el("p","Central de Pedidos / Arcos Dourados: para habilitar sigla, restaurante e número do pedido, identifique o tipo de atendimento em Abertura / Recebimento."));
     }
     const m = previa === true ? el("fieldset") : (painel || modal("Destino da coleta"));
     if (previa === true) {
@@ -165,7 +169,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
         dados,
         "Número do pedido informado pela Arcos Dourados",
         "text",
-        d?.pedido?.numero || "",
+        d?.pedido?.numero || d?.numero || "",
       );
       numero.inputMode = "numeric";
       situacao = el("p");
@@ -185,7 +189,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
               : " · Será concluído na Central ao confirmar.")
           : "Pedido não encontrado para este restaurante. Informe a data de emissão para cadastrá-lo na Central ao confirmar.";
         emissao.parentElement.hidden = !!p;
-        baixar.parentElement.hidden = !!p;
+        baixar.parentElement.hidden = antecipado || !!p;
         if (cancelar) {
           cancelar.parentElement.hidden = d.pedido.id === p?.id;
           cancelar.checked = false;
@@ -227,9 +231,9 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
         if (r) selecionado(r.pedido);
       });
       dados.append(btn("Listar pedidos do restaurante", listarPedidos), conferir, situacao);
-      emissao = campo(dados, "Data de emissão do pedido informado", "date");
+      emissao = campo(dados, "Data de emissão do pedido informado", "date", d?.emissao || "");
       baixar = campo(dados, "Concluir o novo pedido também na Central", "checkbox");
-      if (d?.pedido)
+      if (o.dados.destino?.pedido && !antecipado)
         cancelar = campo(
           dados,
           "Cancelar o pedido anterior nº " + d.pedido.numero + " se cadastrado nesta coleta",
@@ -240,7 +244,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
         pedido = null;
         consultada = false;
         situacao.textContent = "";
-        emissao.parentElement.hidden = true;
+        emissao.parentElement.hidden = !antecipado;
         baixar.parentElement.hidden = true;
         baixar.checked = false;
         existentes.value = "";
@@ -291,32 +295,33 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
           );
       };
       invalidar();
-      if (previa === true) { emissao.parentElement.hidden = false; baixar.parentElement.hidden = false; if (cancelar) cancelar.parentElement.hidden = false; }
+      if (previa === true || antecipado) { emissao.parentElement.hidden = false; baixar.parentElement.hidden = antecipado; if (cancelar) cancelar.parentElement.hidden = false; }
       if (d?.sigla && (previa !== true || emJanela)) buscarRestaurantes().catch((e) => (situacao.textContent = e.message));
     }
     m.append(
       btn(
-        "Confirmar destino",
+        antecipado ? "Salvar preparação do destino" : "Confirmar destino",
         async () => {
           if (previa === true) return;
           if (arcos && !unidade) throw Error("Selecione o restaurante de destino.");
-          const manterPedido = d?.pedido && String(d.unidadeId) === String(unidade?.id) && numero?.value.trim() === d.pedido.numero;
-          if (numero?.value.trim() && !consultada && !manterPedido)
+          const manterPedido = o.dados.destino?.pedido && d?.pedido && String(d.unidadeId) === String(unidade?.id) && numero?.value.trim() === d.pedido.numero;
+          if (!antecipado && numero?.value.trim() && !consultada && !manterPedido)
             throw Error("Consulte o pedido do restaurante de destino antes de confirmar.");
           if (alternativa.value === "cadastro" && !cliente)
             throw Error("Selecione o destinatário nos resultados da busca.");
-          if (numero?.value.trim() && !pedido && !manterPedido && !emissao.value)
+          if (!antecipado && numero?.value.trim() && !pedido && !manterPedido && !emissao.value)
             throw Error("Informe a data de emissão do pedido para cadastrá-lo na Central.");
           await acao(o.id, "destino", {
             versao: o.versao,
+            preparar: antecipado,
             unidadeId: unidade?.id,
             clienteId: alternativa.value === "cadastro" ? cliente.id : null,
             numero: numero?.value.trim(),
             pedidoId: pedido?.id || (manterPedido ? d.pedido.id : undefined),
             cadastrar: !!numero?.value.trim() && !pedido && !manterPedido,
             emissao: emissao?.value,
-            baixar: pedido ? pedido.status !== "concluido" : baixar?.checked,
-            cancelarAnterior: cancelar?.checked,
+            baixar: !antecipado && (pedido ? pedido.status !== "concluido" : baixar?.checked),
+            cancelarAnterior: !antecipado && cancelar?.checked,
           });
           fecha();
           await atualizar(o.id);
