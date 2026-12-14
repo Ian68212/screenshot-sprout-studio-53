@@ -859,7 +859,7 @@ async function exibir() {
         ),
       );
   }
-  if (guia !== "financeiro" && (o.fase === ETPM || inspecionada === ETPM)) {
+  if (guia === "execucao" && (o.fase === ETPM || inspecionada === ETPM)) {
     const fotosFinais = el("section");
     fotosFinais.append(el("h3", ETPM));
     corpo.append(fotosFinais);
@@ -872,16 +872,33 @@ async function exibir() {
     if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
     if(o.pedido)linha(info,"Pedido que originou a OS",o.dados.pedidoNumero||o.pedido);
     if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
-    const gal=card(direita,"Galeria de fotos");galeria(gal,o,g.receber||g.executar,{compacta:true});
-    await recebimento(corpo,o,g,atualizar);
-    const detalhe=corpo.querySelector(".recepcao-campos")?.closest("details");if(detalhe&&o.fase==="Rascunho")detalhe.open=true;
-    info.append(btn("Editar recebimento",()=>{if(detalhe)detalhe.open=true;detalhe?.scrollIntoView({block:"start"});}));
+    const gal=card(direita,"Galeria de fotos");
+    await recebimento(esquerda,o,g,atualizar);
+    const secRecebimento=esquerda.querySelector(":scope > section");
+    const fotos=Array.from(secRecebimento?.children||[]).find(e=>e.tagName==="DIV"&&e.querySelector(":scope > h3")?.textContent==="Registro fotográfico");
+    if(fotos){fotos.querySelector(":scope > h3")?.remove();gal.append(fotos);}
+    else gal.append(el("p","Consulte o registro fotográfico no recebimento."));
+    const detalhe=esquerda.querySelector(".recepcao-campos")?.closest("details");if(detalhe&&o.fase==="Rascunho")detalhe.open=true;
+    if(g.receber&&detalhe)info.append(btn("Editar recebimento",()=>{detalhe.open=true;detalhe.scrollIntoView({block:"start"});}));
+    linha(info,"Situação",faseDoCartao(o));
   }
-  if (guia === "execucao") { execucao(corpo,o,g,usuario,()=>atualizar(o.id)); await operacao(corpo,o,g,()=>atualizar(o.id),"materiais"); }
+  if (guia === "execucao") {
+    execucao(corpo,o,g,usuario,()=>atualizar(o.id));
+    await operacao(corpo,o,g,()=>atualizar(o.id),"materiais");
+    for(const d of corpo.querySelectorAll(":scope > details:not(.v8-tecnicas)"))d.open=true;
+  }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
+    if(guia==="orcamento"||guia==="financeiro"){
+      const f=card(corpo,"Resumo financeiro");
+      if(g["contas-receber"]){const t=totalFinanceiro(o);for(const [n,k] of [["Faturado","faturado"],["Recebido","recebido"],["A receber","saldo"]])linha(f,n,moeda(t[k]));}
+      else f.append(el("p","Consulta financeira restrita ao setor autorizado."));
+      const custos=o.materiais.filter(m=>["Consumo","Entrega","Devolução"].includes(m.tipo)).reduce((a,m)=>a+Math.round((m.qtd/10000)*m.custo)*(m.tipo==="Devolução"?-1:1),0);
+      linha(f,"Custo consumido",moeda(custos));
+      if(guia==="orcamento"){const rows=[];const v=o.orcamentos[0];if(v)rows.push([v.nome,"Serviço",1,moeda(v.preco),moeda(v.preco)]);for(const m of o.materiais.filter(m=>["Consumo","Entrega","Devolução"].includes(m.tipo))){const qtd=(m.qtd/10000)*(m.tipo==="Devolução"?-1:1);rows.push([m.finalidade||"#"+m.estoque,m.tipo,qtd.toLocaleString("pt-BR")+" "+m.unidade,moeda(m.custo),moeda(Math.round(qtd*m.custo))]);}const itens=card(corpo,"Serviços e materiais");tabela(itens,["Descrição","Tipo","Quant.","Unit. (R$)","Total (R$)"],rows);if(!rows.length)itens.append(el("p","Nenhum serviço ou material registrado."));linha(itens,"Orçamento",moeda(v?.preco||0));}
+    }
     await operacao(corpo, o, g, () => atualizar(o.id), guia);
-    for (const d of corpo.querySelectorAll(":scope > details")) d.open = true;
-    if (!corpo.children.length)
+    for (const d of corpo.querySelectorAll(":scope > details:not(.v8-tecnicas)")) d.open = true;
+    if (corpo.children.length===1)
       corpo.append(
         el(
           "p",
@@ -894,7 +911,7 @@ async function exibir() {
   if (guia === "relatorio") {
     if (g.publicar) {
       publicacao(corpo, o);
-      corpo.querySelector("details").open = true;
+      const relatorio=corpo.querySelector("details:not(.v8-tecnicas)");if(relatorio)relatorio.open=true;
     } else
       corpo.append(
         el("p", "A publicação de relatórios exige permissão para compartilhar o acompanhamento."),
