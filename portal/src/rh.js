@@ -1,6 +1,6 @@
 import {exportarCHP} from "./rh-chp-export.js";
 import {listarModelosCHP,salvarModeloCHP,aplicarLoteCHP,listarRascunhosCHP} from "./rh-chp-modelos.js";
-import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP} from "./rh-chp.js";
+import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP,evolucaoCHP} from "./rh-chp.js";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
 import bcrypt from "bcryptjs";
@@ -1264,6 +1264,10 @@ router.get("/chp/exportar/:formato",exigirEquipe,exigirCHP,chpWrap(async(req,res
  const filtros={};for(const k of ["departamento","cargo","estado"]){if(typeof req.query[k]==="string")filtros[k]=req.query[k].slice(0,150);}
  const bytes=await exportarCHP(filtros,f);await auditar(req.usuario.id,"rh_chp_exportacao",f,req.ip);
  res.attachment("rodrinox-chp."+f).type(f==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(bytes);
+}));
+router.get("/chp/evolucao",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>{
+ const filtros={};for(const k of ["cargo","departamento"])if(typeof req.query[k]==="string")filtros[k]=req.query[k].slice(0,150);
+ res.json(await evolucaoCHP(filtros));
 }));
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
