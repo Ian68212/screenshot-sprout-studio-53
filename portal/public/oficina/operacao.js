@@ -34,6 +34,110 @@ async function escolherMat(p) {
   await consultar();
   return lista;
 }
+async function editorServico(o, g, enviar, modelo = false) {
+      const m = modal(modelo ? "Cadastrar serviços" : "Orçamento"),
+        modelos = await api("/modelos"),
+        mod = sel(m, "Usar composição", [
+          ["", "Personalizado"],
+          ...modelos.map((r) => [r.id, r.nome]),
+        ]);
+      const nome = campo(m, "Serviço"),
+        preco = campo(m, "Preço comercial (R$)"),
+        sit = sel(
+          m,
+          "Situação",
+          g.aprovar ? ["Em orçamento", "Aprovado", "Recusado"] : ["Em orçamento", "Recusado"],
+        ),
+        linhas = el("div");
+      const prazo = modelo ? null : camposPrazo(m, o);
+      const mostrarPrazo = () => {
+        if (prazo) prazo.box.hidden = sit.value !== "Aprovado";
+      };
+      sit.onchange = mostrarPrazo;
+      mostrarPrazo();
+      const modo=modelo?null:sel(m,"Estoque compartilhado",[
+       ["aprovar","Reservar ao aprovar e planejar faltas"],
+       ["antecipar","Reservar já no orçamento"],
+       ["manual","Somente previsão • controle manual"]
+      ]);
+      const validade=modelo?null:campo(m,"Validade da reserva antecipada","date");
+      if(modo){const atualizar=()=>{validade.disabled=modo.value!=="antecipar";};modo.onchange=atualizar;atualizar();}
+      m.append(linhas);
+      const mat = await escolherMat(m);
+      const rows = [];
+      function projetar(){
+        for(const x of rows){
+          const saldo=mat.saldos.get(Number(x.r.estoque));
+          const uso=rows.filter(y=>y.r.estoque==x.r.estoque).reduce((n,y)=>n+Number(y.quant.value.replace(",",".")),0);
+          const restante=saldo-uso;
+          x.previsao.textContent=saldo==null||!Number.isFinite(uso)?"Conferir saldo no depósito":(restante<0?"Falta prevista de ":"Saldo após previsão de ")+Math.abs(restante).toLocaleString("pt-BR",{maximumFractionDigits:4});
+        }
+      }
+      function add(r) {
+        const d = el("div", null, "linha");
+        d.append(el("b", r.nome || r.codigo || "Material"));
+        linhas.append(d);
+        const quant = campo(d, "Quantidade", "text", r.quantidade || "1"),
+          custo = campo(d, "Custo unitário (R$)", "text", r.custo || "");
+        const previsao=el("small");
+        d.append(previsao);
+        const item = { r, quant, custo, d, previsao };
+        rows.push(item);
+        quant.oninput=projetar;
+        projetar();
+        d.append(
+          btn("Remover", () => {
+            rows.splice(rows.indexOf(item), 1);
+            d.remove();projetar();
+          }),
+        );
+      }
+      mod.onchange = () => {
+        const t = modelos.find((r) => r.id == mod.value);
+        rows.splice(0);
+        linhas.replaceChildren();
+        if (t) {
+          nome.value = t.nome;
+          t.materiais.forEach(add);
+        }
+      };
+      m.append(
+        btn(modelo ? "Adicionar material" : "Adicionar ao orçamento", () => {
+          if (mat.value)
+            add({ estoque: Number(mat.value), nome: mat.selectedOptions[0].textContent });
+        }),
+        btn(
+          modelo ? "Salvar serviço" : "Salvar versão",
+          async () => {
+            const b = {
+              nome: nome.value,
+              modelo: mod.value || null,
+              preco: preco.value,
+              situacao: sit.value,
+              planejar: !!modo && rows.length>0 && (modo.value==="antecipar" || (modo.value==="aprovar" && sit.value==="Aprovado")),
+              validade: validade?.value,
+              ...(!modelo && sit.value === "Aprovado" ? prazo.valores() : {}),
+              materiais: rows.map((x) => ({
+                estoque: x.r.estoque,
+                quantidade: x.quant.value,
+                custo: x.custo.value,
+              })),
+            };
+            if (modelo) {
+              await api("/modelos", b);
+              fecha();
+            } else await enviar("orcamento", b);
+          },
+          true,
+        ),
+      );
+}
+
+export function cadastrarServicos(g) {
+  if (!g.configurar) throw Error("Acesso não autorizado.");
+  return editorServico(null, g, null, true);
+}
+
 export async function operacao(p, o, g, reabrir, aba = "todas") {
   const planejamento=()=>btn("Ver materiais planejados e retirar em lote",()=>window.open("/colaborador/industrial/index.html?os="+encodeURIComponent(o.id),"_blank","noopener"));
   const mostrar = (a) => aba === "todas" || aba === a;
@@ -106,106 +210,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       or.append(
         el("p", "#" + v.id + " · " + v.nome + " · " + v.situacao + " · Preço " + moeda(v.preco)),
       );
-    const editor = async (modelo = false) => {
-      const m = modal(modelo ? "Modelo de serviço" : "Orçamento"),
-        modelos = await api("/modelos"),
-        mod = sel(m, "Usar composição", [
-          ["", "Personalizado"],
-          ...modelos.map((r) => [r.id, r.nome]),
-        ]);
-      const nome = campo(m, "Serviço"),
-        preco = campo(m, "Preço comercial (R$)"),
-        sit = sel(
-          m,
-          "Situação",
-          g.aprovar ? ["Em orçamento", "Aprovado", "Recusado"] : ["Em orçamento", "Recusado"],
-        ),
-        linhas = el("div");
-      const prazo = camposPrazo(m, o);
-      const mostrarPrazo = () => {
-        prazo.box.hidden = modelo || sit.value !== "Aprovado";
-      };
-      sit.onchange = mostrarPrazo;
-      mostrarPrazo();
-      const modo=modelo?null:sel(m,"Estoque compartilhado",[
-       ["aprovar","Reservar ao aprovar e planejar faltas"],
-       ["antecipar","Reservar já no orçamento"],
-       ["manual","Somente previsão • controle manual"]
-      ]);
-      const validade=modelo?null:campo(m,"Validade da reserva antecipada","date");
-      if(modo){const atualizar=()=>{validade.disabled=modo.value!=="antecipar";};modo.onchange=atualizar;atualizar();}
-      m.append(linhas);
-      const mat = await escolherMat(m);
-      const rows = [];
-      function projetar(){
-        for(const x of rows){
-          const saldo=mat.saldos.get(Number(x.r.estoque));
-          const uso=rows.filter(y=>y.r.estoque==x.r.estoque).reduce((n,y)=>n+Number(y.quant.value.replace(",",".")),0);
-          const restante=saldo-uso;
-          x.previsao.textContent=saldo==null||!Number.isFinite(uso)?"Conferir saldo no depósito":(restante<0?"Falta prevista de ":"Saldo após previsão de ")+Math.abs(restante).toLocaleString("pt-BR",{maximumFractionDigits:4});
-        }
-      }
-      function add(r) {
-        const d = el("div", null, "linha");
-        d.append(el("b", r.nome || r.codigo || "Material"));
-        linhas.append(d);
-        const quant = campo(d, "Quantidade", "text", r.quantidade || "1"),
-          custo = campo(d, "Custo unitário (R$)", "text", r.custo || "");
-        const previsao=el("small");
-        d.append(previsao);
-        const item = { r, quant, custo, d, previsao };
-        rows.push(item);
-        quant.oninput=projetar;
-        projetar();
-        d.append(
-          btn("Remover", () => {
-            rows.splice(rows.indexOf(item), 1);
-            d.remove();projetar();
-          }),
-        );
-      }
-      mod.onchange = () => {
-        const t = modelos.find((r) => r.id == mod.value);
-        rows.splice(0);
-        linhas.replaceChildren();
-        if (t) {
-          nome.value = t.nome;
-          t.materiais.forEach(add);
-        }
-      };
-      m.append(
-        btn("Adicionar ao orçamento", () => {
-          if (mat.value)
-            add({ estoque: Number(mat.value), nome: mat.selectedOptions[0].textContent });
-        }),
-        btn(
-          modelo ? "Salvar modelo" : "Salvar versão",
-          async () => {
-            const b = {
-              nome: nome.value,
-              modelo: mod.value || null,
-              preco: preco.value,
-              situacao: sit.value,
-              planejar: !!modo && rows.length>0 && (modo.value==="antecipar" || (modo.value==="aprovar" && sit.value==="Aprovado")),
-              validade: validade?.value,
-              ...(sit.value === "Aprovado" ? prazo.valores() : {}),
-              materiais: rows.map((x) => ({
-                estoque: x.r.estoque,
-                quantidade: x.quant.value,
-                custo: x.custo.value,
-              })),
-            };
-            if (modelo) {
-              await api("/modelos", b);
-              fecha();
-            } else await enviar("orcamento", b);
-          },
-          true,
-        ),
-      );
-    };
-    if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editor()));
-    if (g.configurar) or.append(btn("Cadastrar serviço padrão", () => editor(true)));
+    if (g.orcamento || g.aprovar) or.append(btn("Novo orçamento", () => editorServico(o, g, enviar)));
   }
   if (mostrar("execucao")) {
     const exec = bloco(p, "Etapas e itens de execução");
