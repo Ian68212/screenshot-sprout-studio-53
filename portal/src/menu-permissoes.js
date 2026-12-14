@@ -9,7 +9,7 @@ import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
-export const MENU_KEYS = Object.freeze(["inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","cadastro-clientes","cadastro-fornecedores","emissao-notas","contas-pagar","contas-receber","estoque-local","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
+export const MENU_KEYS = Object.freeze(["inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","cadastro-clientes","cadastro-fornecedores","emissao-notas","contas-pagar","contas-receber","estoque-local","gestao-compras","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);
 // Category preferences are navigation visibility only; module authorizations remain independent.
 export const MENU_CATEGORIES = Object.freeze([
   {
@@ -44,7 +44,8 @@ export const MENU_CATEGORIES = Object.freeze([
     "label": "Estoque e Almoxarifado",
     "modules": [
       "almoxarifado",
-      "estoque-local"
+      "estoque-local",
+      "gestao-compras"
     ]
   },
   {
@@ -138,7 +139,7 @@ export function categoryVisibility(user, levels) {
 }
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
-const comunicacao = {"alimentacao.receber":"Receber pedidos de alimentação","cadastro-fornecedores":"Cadastro de Fornecedores","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","ordem-servico":"Ordem de Serviço","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
+const comunicacao = {"alimentacao.receber":"Receber pedidos de alimentação","cadastro-fornecedores":"Cadastro de Fornecedores","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","estoque-local":"Estoque","gestao-compras":"Gestão de Compras","ordem-servico":"Ordem de Serviço","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
 const ROTULOS = { ...comunicacao, marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
 const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site"]);

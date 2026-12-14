@@ -1,16 +1,17 @@
-import { createDashboard } from "./dashboard.js?v=estoque-interno-1";
+import { createDashboard } from "./dashboard.js?v=gestao-compras-2";
 import { createExecution } from "./execucao.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dlg = $("dialog"),
   root = "/colaborador/api/oficina/industrial",
   all = Object.values;
-const contextoEstoque=new URLSearchParams(location.search).get("contexto")==="estoque";
+const contextoCompras=new URLSearchParams(location.search).get("contexto")==="compras";
+const contextoEstoque=contextoCompras||new URLSearchParams(location.search).get("contexto")==="estoque";
 if(contextoEstoque)document.body.classList.add("contexto-estoque");
 let s,
   g,
   loading = false,
-  page = contextoEstoque ? "Materiais" : location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
+  page = contextoCompras ? "Compras" : contextoEstoque ? "Materiais" : location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
   filter = "",
   detail,
   actions = [],
@@ -1151,6 +1152,14 @@ function documento(k, id) {
     hint("Informe o documento já emitido. Parcelas iguais com ajuste de centavos na última."),
   );
 }
+function imprimirCompra(c,m) {
+  const p=c.ofertas?.[c.escolha]; if(!p || !c.pedido) return;
+  const w=window.open("","_blank"); if(!w) throw Error("Permita a abertura da janela para imprimir.");
+  w.opener=null;
+  const rows=[["Ordem de compra","OC-"+c.pedido],["Solicitação","SC-"+c.id],["Fornecedor",p.fornecedor],["CNPJ",p.cnpj],["Material",m.nome],["Código",m.codigo],["Depósito",m.deposito],["Quantidade",n(c.quantidade)+" "+m.unidade],["Embalagens",p.caixas],["Preço por embalagem",cash(p.preco)],["Frete",cash(p.frete)],["Despesas",cash(p.extras)],["Desconto",cash(p.desconto)],["Total",cash(p.total)],["Entrega prevista",date(p.prevista)],["Pagamento",p.forma],["Origem",c.ordem && s.ordens[c.ordem]?ord(s.ordens[c.ordem]):"Reposição de estoque"]];
+  w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>OC-'+c.pedido+'</title><style>body{font:14px Arial;color:#153451;margin:40px}h1{border-bottom:3px solid #2162a0;padding-bottom:14px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dce4ec;text-align:left;padding:9px}th{width:35%;background:#f3f7fa}footer{margin-top:30px} @media print{button{display:none}}</style><h1>RODRINOX PRO | Ordem de Compra</h1><table>'+rows.map(([k,v])=>'<tr><th>'+esc(k)+'</th><td>'+esc(v)+'</td></tr>').join('')+'</table><footer>Documento emitido pelo portal Rodrinox Pro. Confirme as condições com o fornecedor.</footer><button onclick="window.print()">Imprimir / Salvar PDF</button></html>');
+  w.document.close();
+}
 function compras() {
   const c = s.compras[detail];
   if (!c)
@@ -1295,7 +1304,7 @@ function compras() {
         ["obs", "Referência de envio ao fornecedor", "text", ""],
       ]);
   }
-  if (c.pedido) h += "<h2>OC-" + c.pedido + "</h2>";
+  if (c.pedido) { h += "<h2>OC-" + c.pedido + "</h2>"; if(c.ofertas?.[c.escolha]) h += button("Imprimir / salvar OC em PDF",()=>imprimirCompra(c,m),"primary"); }
   if (["A receber", "Parcial"].includes(c.status))
     h += action("receber", "Receber materiais", id, [
       ["caixas", "Embalagens aceitas", "text", (c.quantidade - c.recebido) / c.fator],
@@ -1688,7 +1697,7 @@ function excluirOrdemDashboard(o) {
     "<p>Escolha estornar somente se TODOS os materiais pendentes foram fisicamente devolvidos. Para devolução parcial ou cortes, use a devolução específica antes de excluir mantendo o consumo restante. Ordens com produtos prontos ou compromissos financeiros permanecem protegidas.</p>",
     (b) => execute("excluirOrdem", {id:o.id,...b}), "Confirmar exclusão");
 }
-const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail,contextoEstoque});
+const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail,contextoEstoque,contextoCompras});
 
 const execution = createExecution({ api, execute, guard, modal, inspecionar });
 

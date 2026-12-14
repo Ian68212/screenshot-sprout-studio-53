@@ -27,12 +27,16 @@ async function direitos(u) {
   const p = await ac("pcp"),
     e = await ac("estoque-local", "movimentar"),
     c = await ac("contas-pagar", "criar"),
+    compras = await ac("gestao-compras"),
+    cotar = await ac("gestao-compras","cotar"),
+    aprovar = await ac("gestao-compras","aprovar"),
+    emitir = await ac("gestao-compras","emitir"),
     f = await ac("emissao-notas", "emitir"),
     v = await ac("contas-pagar", "baixar"),
     r = await ac("contas-receber", "baixar"),
     t = await ac("qualidade"),
     os = await ac("ordem-servico", "orcamento");
-  if (!(p || e || c || f || v || r || t || os)) falhar(403, "Sem acesso ao módulo industrial.");
+  if (!(p || e || c || compras || f || v || r || t || os)) falhar(403, "Sem acesso ao módulo industrial.");
   return {
     admin: a,
     material: e,
@@ -58,12 +62,13 @@ async function direitos(u) {
     roteiro: p,
     qualidade: t,
     expedir: e,
-    definir: c,
-    proposta: c,
-    enviar: c,
-    decidir: a,
-    revisar: c,
-    pedido: c,
+    compras,
+    definir: c || cotar,
+    proposta: c || cotar,
+    enviar: c || cotar,
+    decidir: a || aprovar,
+    revisar: c || cotar,
+    pedido: c || emitir,
     receber: e,
     pagar: c,
     faturar: f,
@@ -144,7 +149,7 @@ router.get(
       !(
         g.admin ||
         (f.tipo === "produto_imagem" ? g.estoqueCadastro : f.tipo === "proposta"
-          ? g.proposta
+          ? (g.proposta || g.decidir || g.pedido)
           : ["baixa", "documento"].some((k) => f.tipo.startsWith(k + "_"))
             ? f.tipo.endsWith("receber")
               ? g.contas_receber || g.faturar
@@ -212,7 +217,7 @@ router.get(
       }
       if (!g.prever && !g.material && !g.proposta && !g.os)
         for (const x of Object.values(s.series)) delete x.valor;
-      if (!g.proposta)
+      if (!g.proposta && !g.decidir && !g.pedido)
         for (const c of Object.values(s.compras)) {
           delete c.ofertas;
           delete c.documento;
