@@ -533,7 +533,7 @@ export async function revisarReservas(db, u) {
   planejar(s);
   await salvar(db, s, u, { chave: randomUUID(), acao: "Liberar reservas OS", ordens: candidatas });
 }
-export async function avulso(db, os, b, u, fn) {
+export async function avulso(db, os, b, u, fn, { adicionalRmp = false } = {}) {
   const s = await carregar(db);
   const [pai] = b.origem
     ? await db("SELECT estoque,finalidade FROM of_movimento WHERE id=? AND os=?", [
@@ -552,7 +552,7 @@ export async function avulso(db, os, b, u, fn) {
       "Devolva esta sobra na tela de materiais planejados.",
     );
     ok(
-      !Object.values(s.ordens).some(
+      (adicionalRmp && ["Reserva","Entrega"].includes(b.tipo)) || !Object.values(s.ordens).some(
         (o) => aberto(o) && o.os === os.id && o.linhas.some((l) => l.item === id),
       ),
       "Use a retirada do orçamento na tela de materiais planejados.",

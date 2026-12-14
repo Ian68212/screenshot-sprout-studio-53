@@ -27,14 +27,14 @@ export async function atenderMaterial(db,o,b,u){
  const [r]=await db("SELECT * FROM of_requisicao_material WHERE id=? AND os=? FOR UPDATE",[natural(b.id),o.id]);
  exigir(r,"Solicitação não encontrada.");
  const cmd=b.comando,n=Number(r.quantidade),quantidade=decimal(n,4),finalidade="RMP "+r.id+" · "+r.tipo;
- const movimento=(tipo,origem)=>avulso(db,o,{chave:b.chave,tipo,origem,estoque:r.estoque,item:r.item,quantidade,finalidade,retirada:r.nome_solicitante,executor:""},u,movimentar);
+ const movimento=(tipo,origem)=>avulso(db,o,{chave:b.chave,tipo,origem,estoque:r.estoque,item:r.item,quantidade,finalidade,retirada:r.nome_solicitante,executor:""},u,movimentar,{ adicionalRmp:r.tipo==="Adicional" });
  let estado=r.estado,reserva=r.reserva,entrega=r.entrega,planoId=r.plano;
  if(cmd==="separar"){
   ativa(o);exigir(estado==="Aguardando","Solicitação já atendida.");
   const s=await carregar(db);
   const plano=Object.values(s.ordens).find(x=>Number(x.os)===Number(o.id)&&aberto(x)&&x.linhas.some(l=>Number(l.item)===Number(r.estoque)));
-  if(plano){
-   exigir(!plano.provisoria,"Aguarde aprovação do orçamento.");
+  if(plano)exigir(!plano.provisoria,"Aguarde aprovação do orçamento.");
+  if(plano&&r.tipo!=="Adicional"){
    const linhas=plano.linhas.filter(l=>Number(l.item)===Number(r.estoque));
    const [pendentes]=await db("SELECT COALESCE(SUM(quantidade),0) n FROM of_requisicao_material WHERE os=? AND estoque=? AND estado IN ('Em separação','Pronto para retirada') AND plano=?",[o.id,r.estoque,plano.id]);
    exigir(linhas.reduce((a,l)=>a+Number(l.reserva),0)-Number(pendentes.n)>=n,"Reserva planejada insuficiente. Revise o planejamento antes de separar.");
