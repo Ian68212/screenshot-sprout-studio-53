@@ -333,6 +333,14 @@ export async function operar(db, s, u, b, anexo) {
     case "excluirOrdem": {
       ok(o && !o.excluida && !o.os && !o.pai, "Exclua pela ordem principal.");
       const motivo = nome(b.motivo);
+      // Uma OP concluída pode sair da lista, sem cancelar ou estornar a produção.
+      if (o.status === "Concluída") {
+        ok(b.tratamento === "arquivar", "Ordens concluídas só podem ser arquivadas, sem estorno.");
+        ok(!Object.values(s.ordens).some(x => x.pai === id && aberto(x)), "Há ordens filhas em aberto.");
+        o.excluida = { ...log, usuario:u.id, motivo, tratamento:"arquivar", raiz:id };
+        b.ordensExcluidas = [id];
+        return true;
+      }
       ok(["estornar", "manter"].includes(b.tratamento), "Selecione o tratamento dos materiais.");
       const grupo = [], visitados = new Set();
       function visitar(x) {

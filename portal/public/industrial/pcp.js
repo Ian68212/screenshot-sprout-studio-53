@@ -1,4 +1,4 @@
-import { createDashboard } from "./dashboard.js?v=op-excluir-1";
+import { createDashboard } from "./dashboard.js?v=op-excluir-3";
 import { createExecution } from "./execucao.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
@@ -1638,7 +1638,14 @@ function cancelarDashboard(o) {
   );
 }
 function excluirOrdemDashboard(o) {
-  if (!g.excluirOrdem || o.os || o.pai || o.status === "Concluída") return;
+  if (!g.excluirOrdem || o.os || o.pai) return;
+  if (o.status === "Concluída") {
+    modal("Excluir ordem concluída • " + ord(o),
+      "<p>Esta ordem possui " + esc(o.prontas) + " unidade(s) concluída(s). A exclusão é somente da listagem: os produtos, materiais consumidos, custos e registros históricos permanecem intactos.</p>" +
+      fields([["motivo", "Justificativa da exclusão"]]),
+      b => execute("excluirOrdem", {id:o.id, motivo:b.motivo, tratamento:"arquivar"}), "Confirmar exclusão");
+    return;
+  }
   const grupo = [], ids = new Set();
   function visitar(x) {
     if (ids.has(x.id)) return;
