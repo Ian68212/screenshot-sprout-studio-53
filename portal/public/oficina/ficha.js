@@ -20,7 +20,7 @@ import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
-import { instalarCatalogo } from "./catalogo.js";
+import { instalarCatalogo } from "./catalogo.js?v=acabados-os-20261214";
 export function mapear() {
   const m = modal("Importar unidades por sigla"),
     arq = campo(m, "Planilha XLSX", "file");
