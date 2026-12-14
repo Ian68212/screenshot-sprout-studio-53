@@ -79,6 +79,36 @@ const css=`
 .rx-plan .rx-form::backdrop{background:#10274280}
 @media(max-width:1050px){.rx-plan .rx-workspace{grid-template-columns:175px minmax(0,1fr)}.rx-plan .rx-triple{grid-template-columns:1fr 1fr}.rx-plan .rx-triple>.rx-panel:last-child{grid-column:1/-1}.rx-plan .rx-fields{grid-template-columns:2fr 1fr 1fr}}
 @media(max-width:700px){.rx-plan .rx-workspace,.rx-plan .rx-pair,.rx-plan .rx-triple{display:flex;flex-direction:column}.rx-plan .rx-fields{grid-template-columns:1fr 1fr}.rx-plan .rx-banner h2{font-size:19px}.rx-plan .rx-gear{font-size:26px}.rx-plan .rx-foot button{padding:7px}}
+/* Lista de estoque: tabela compacta, sem cartões individuais. */
+#modal .rx-plan dialog.rx-stock-dialog{width:min(1000px,94vw);max-width:94vw;max-height:88vh;padding:0;border:1px solid #b9cde0;border-radius:9px;background:#fff;color:#172b40;overflow:auto}
+#modal .rx-plan .rx-stock-heading{display:flex;align-items:center;justify-content:space-between;padding:15px 20px;background:linear-gradient(115deg,#09284d,#0b548e);color:white;gap:12px}
+#modal .rx-plan .rx-stock-heading h3{font-size:20px;margin:0 0 4px;color:white;font-weight:650}
+#modal .rx-plan .rx-stock-heading p{margin:0;color:#dcebf8;font-size:12px}
+#modal .rx-plan .rx-stock-close{background:transparent;color:white;border:1px solid #7da3c5;font-size:20px;padding:3px 11px}
+#modal .rx-plan .rx-stock-body{padding:15px 18px}
+#modal .rx-plan .rx-stock-controls{display:flex;align-items:center;gap:8px}
+#modal .rx-plan .rx-stock-controls input{flex:1;margin:0;min-width:0;height:36px}
+#modal .rx-plan .rx-stock-controls button{height:36px;padding:6px 20px}
+#modal .rx-plan .rx-stock-body>label{display:flex;align-items:center;gap:7px;margin:11px 0 8px;font-size:12px}
+#modal .rx-plan .rx-stock-status{font-size:12px;color:#536a80;margin:9px 0}
+#modal .rx-plan .rx-stock-results{max-height:48vh;overflow:auto;border:1px solid #d0dfeb;border-radius:6px}
+#modal .rx-plan .rx-stock-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;margin:0;min-width:620px}
+#modal .rx-plan .rx-stock-table th{position:sticky;top:0;z-index:1;background:#e2edf7;color:#23435f;padding:10px;text-align:left;border:0;border-bottom:1px solid #c4d6e6;white-space:nowrap;font-weight:650}
+#modal .rx-plan .rx-stock-table td{padding:7px 10px;border:0;border-bottom:1px solid #e1eaf2;vertical-align:middle;background:transparent}
+#modal .rx-plan .rx-stock-table tbody tr:nth-child(even){background:#f5f9fc}
+#modal .rx-plan .rx-stock-table tbody tr:hover{background:#e8f3ff}
+#modal .rx-plan .rx-stock-table td:first-child{white-space:nowrap;color:#48647d;font-variant-numeric:tabular-nums}
+#modal .rx-plan .rx-stock-table td:nth-child(2){width:45%;font-weight:550;white-space:normal;overflow-wrap:anywhere}
+#modal .rx-plan .rx-stock-table td:nth-child(3){white-space:nowrap}
+#modal .rx-plan .rx-stock-table th:nth-child(4),#modal .rx-plan .rx-stock-table td:nth-child(4){text-align:right;white-space:nowrap}
+#modal .rx-plan .rx-stock-balance{font-weight:650;color:#63758a;font-variant-numeric:tabular-nums}
+#modal .rx-plan .rx-stock-balance.has-stock{color:#087a46}
+#modal .rx-plan .rx-stock-balance.no-stock{color:#a75b18}
+#modal .rx-plan .rx-stock-pick{font-size:11px;background:#fff;color:#0759b9;border:1px solid #a8c7e5;padding:4px 9px;min-height:26px;white-space:nowrap}
+#modal .rx-plan .rx-stock-empty{text-align:center;padding:25px!important;color:#64748b}
+#modal .rx-plan .rx-stock-footer{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-top:1px solid #dbe5ef;background:#f5f9fc}
+@media(max-width:650px){#modal .rx-plan .rx-stock-body{padding:10px}#modal .rx-plan .rx-stock-heading{padding:12px}#modal .rx-plan .rx-stock-footer{padding:10px}}
+
 `;
 export function editorPlanejamento(painel,modelo,os){
  const etapas=structuredClone(modelo.etapas);etapas.forEach(e=>e.planejamento={...defaults(),...e.planejamento});
@@ -121,9 +151,26 @@ export function editorPlanejamento(painel,modelo,os){
  const [ma,mb]=panel("▣  Materiais Previstos (do estoque)");const mr=table(mb,["Material","Previsto","Total estimado","Diferença","Custo Unit.","Custo Total",""]);
  function editMat(i){const m=p.materiais[i]||{nome:"",unidade:"un",previsto:1,adicional:0,custo:0,justificativa:""};form(i<0?"Adicionar Material":"Editar Material",[["nome","Material",m.nome],["unidade","Unidade",m.unidade],["previsto","Quantidade prevista",m.previsto,"number"],["adicional","Quantidade adicional estimada",m.adicional,"number"],["custo","Custo unitário (R$)",m.custo,"number"],["justificativa","Justificativa",m.justificativa]],v=>{if(!v.nome.trim())throw Error("Informe o material.");if(v.adicional&&!v.justificativa.trim())throw Error("Justifique o adicional.");if(i<0)p.materiais.push(v);else p.materiais[i]={...m,...v}})}
  p.materiais.forEach((m,i)=>{const n=B(m.nome||"Material",()=>editMat(i),"rx-bare");const d=mk("span","rx-diff"+(m.adicional?" rx-extra":""),(m.adicional?"+":"")+m.adicional+" "+(m.unidade||"un"));tr(mr,n,val(m.previsto,"number",x=>{m.previsto=x;render()},"Previsto"),String(m.previsto+m.adicional),d,money(m.custo),money((m.previsto+m.adicional)*m.custo),B("×",()=>{p.materiais.splice(i,1);render()},"rx-bare rx-red"))});
- const search=()=>{const d=mk("dialog","rx-form");root.append(d);const q=el("input");q.placeholder="Digite o nome ou código do material";q.setAttribute("aria-label","Buscar material no estoque");const result=el("div"),status=el("p");result.style.cssText="max-height:300px;overflow:auto;display:grid;gap:5px;margin:8px 0";status.setAttribute("role","status");let timer,seq=0;
- const load=async()=>{const token=++seq;status.textContent="Consultando estoque...";result.replaceChildren();try{const a=await api("/servicos/materiais?busca="+encodeURIComponent(q.value.trim()));if(token!==seq||!d.open)return;status.textContent=a.length?a.length+" saldo(s) localizado(s). Selecione o produto e depósito.":"Nenhum material encontrado.";a.forEach(m=>{const b=B([m.codigo,m.nome,m.deposito,m.livre==null?null:"Livre: "+m.livre].filter(x=>x!=null&&x!=="").join(" · "),async()=>{status.textContent="Consultando unidade e custo...";try{const item=await api("/servicos/material/"+encodeURIComponent(m.id));if(!d.open)return;if(item.custo==null){status.textContent="Material sem custo cadastrado. Cadastre o custo no estoque antes de vincular.";return;}const existing=p.materiais.find(x=>String(x.id)===String(item.id));if(existing){existing.previsto+=1;}else{p.materiais.push({id:item.id,nome:item.nome,unidade:item.unidade||"",previsto:1,adicional:0,custo:Number(item.custo)/100,justificativa:""});}d.close();render();}catch(e){status.textContent=e.message}});b.style.cssText="white-space:normal;text-align:left";result.append(b)});}catch(e){if(token===seq)status.textContent="Não foi possível consultar o estoque: "+e.message}};
- q.oninput=()=>{clearTimeout(timer);++seq;timer=setTimeout(load,300)};q.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);load()}};add(d,el("h3","Selecionar do Estoque"),q,B("Buscar",()=>{clearTimeout(timer);return load()},"rx-primary"),status,result,B("Fechar",()=>d.close()),B("Adicionar manualmente",()=>{d.close();editMat(-1)}));d.addEventListener("close",()=>{clearTimeout(timer);++seq;d.remove()},{once:true});d.showModal();q.focus();load();};
+ const search=()=>{
+ const d=mk("dialog","rx-form rx-stock-dialog");root.append(d);
+ const q=el("input");q.type="search";q.placeholder="Pesquisar por nome ou código do material...";q.setAttribute("aria-label","Buscar material no estoque");
+ const result=mk("div","rx-stock-results"),status=mk("p","rx-stock-status");status.setAttribute("role","status");
+ const title=mk("div","rx-stock-heading"),heading=el("div");add(heading,el("h3","Selecionar do Estoque"),el("p","Localize o material e selecione o depósito de origem."));add(title,heading,B("×",()=>d.close(),"rx-stock-close"));
+ const controls=mk("div","rx-stock-controls"),filter=el("label"," Somente com saldo disponível"),available=el("input");available.type="checkbox";filter.prepend(available);
+ const searchBtn=B("Buscar",()=>{clearTimeout(timer);return load()},"rx-primary");add(controls,q,searchBtn);
+ let timer,seq=0,rows=[],busy=false;
+ const renderRows=()=>{result.replaceChildren();const items=available.checked?rows.filter(m=>m.livre!=null&&Number(m.livre)>0):rows;
+ status.textContent=items.length+" registro(s) exibido(s)"+(available.checked?" de "+rows.length:"")+(rows.length>=60?" · Refine a pesquisa para localizar mais materiais.":"");
+ const t=el("table");t.className="rx-stock-table";const h=t.createTHead().insertRow();["Código","Descrição do material","Depósito","Saldo livre","Ação"].forEach(x=>h.append(el("th",x)));const tb=t.createTBody();
+ for(const m of items){const tr=tb.insertRow();const code=tr.insertCell(),name=tr.insertCell(),dep=tr.insertCell(),balance=tr.insertCell(),action=tr.insertCell();code.textContent=m.codigo||"—";name.textContent=m.nome||"—";dep.textContent=m.deposito||"—";const qty=m.livre==null?null:Number(m.livre);const mark=mk("span","rx-stock-balance "+(qty>0?"has-stock":qty===0?"no-stock":""),qty===null?"—":Number.isFinite(qty)?qty.toLocaleString("pt-BR",{maximumFractionDigits:4}):"—");balance.append(mark);
+ const choose=async()=>{if(busy)return;busy=true;status.textContent="Consultando unidade e custo...";try{const item=await api("/servicos/material/"+encodeURIComponent(m.id));if(!d.open)return;if(item.custo==null){status.textContent="Material sem custo cadastrado. Cadastre o custo no estoque antes de vincular.";return;}const existing=p.materiais.find(x=>String(x.id)===String(item.id));if(existing)existing.previsto+=1;else p.materiais.push({id:item.id,nome:item.nome,unidade:item.unidade||"",previsto:1,adicional:0,custo:Number(item.custo)/100,justificativa:""});d.close();render();}catch(e){status.textContent=e.message}finally{busy=false}};
+ const pick=B("＋ Selecionar",choose,"rx-stock-pick");action.append(pick);tr.ondblclick=()=>choose(); }
+ if(!items.length){const tr=tb.insertRow();const td=tr.insertCell();td.colSpan=5;td.textContent="Nenhum material encontrado com os filtros atuais.";td.className="rx-stock-empty"}result.append(t);};
+ const load=async()=>{const token=++seq;status.textContent="Consultando estoque...";result.replaceChildren();try{const a=await api("/servicos/materiais?busca="+encodeURIComponent(q.value.trim()));if(token!==seq||!d.open)return;rows=a;renderRows()}catch(e){if(token===seq){rows=[];status.textContent="Não foi possível consultar o estoque: "+e.message}}};
+ available.onchange=()=>{if(result.firstChild)renderRows()};q.oninput=()=>{clearTimeout(timer);++seq;timer=setTimeout(load,300)};q.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);load()}};
+ const body=mk("div","rx-stock-body"),bottom=mk("div","rx-stock-footer");add(body,controls,filter,status,result);add(bottom,B("Adicionar manualmente",()=>{d.close();editMat(-1)}),B("Fechar",()=>d.close()));add(d,title,body,bottom);
+ d.addEventListener("close",()=>{clearTimeout(timer);++seq;d.remove()},{once:true});d.showModal();q.focus();load();
+ };
  inline(mb,B("＋ Adicionar Material",search,"rx-primary"),B("▤ Selecionar do Estoque",search),B("⊕ Registrar Material a Mais",()=>{if(!p.materiais.length)return editMat(-1);form("Registrar material adicional estimado",[["i","Material","0",p.materiais.map((m,i)=>[String(i),m.nome])],["quantidade","Quantidade adicional",1,"number"],["justificativa","Justificativa",""]],v=>{if(!v.justificativa.trim())throw Error("Informe a justificativa.");const m=p.materiais[Number(v.i)];m.adicional+=v.quantidade;m.justificativa=v.justificativa})}));
  const allow=el("label","Permitir consumo adicional durante execução ");const ch=el("input");ch.type="checkbox";ch.checked=p.permitirAdicional;ch.onchange=()=>p.permitirAdicional=ch.checked;allow.prepend(ch);inline(mb,allow);
  const [to,tb]=panel("⚒  Ferramentas da Etapa"),chips=mk("div","rx-chips");tb.append(chips);p.ferramentas.forEach((m,i)=>{const chip=mk("span","rx-chip","⚒ "+m.nome);chip.append(B("×",()=>{p.ferramentas.splice(i,1);render()},"rx-bare"));chips.append(chip)});inline(tb,B("＋ Adicionar Ferramenta",()=>form("Adicionar ferramenta",[["nome","Ferramenta",""]],v=>{if(!v.nome.trim())throw Error("Informe a ferramenta.");p.ferramentas.push(v)}),"rx-light"),B("Almoxarifado",async()=>{const list=await api("/ferramentas");if(!list.length)throw Error("Nenhuma ferramenta cadastrada.");form("Selecionar ferramenta",[["id","Ferramenta",String(list[0].id),list.map(t=>[String(t.id),t.nome])]],v=>{const t=list.find(t=>String(t.id)===v.id);p.ferramentas.push({id:t.id,nome:t.nome})})}));
