@@ -87,3 +87,20 @@ export async function registrarTipo(db, dados, b) {
   );
   dados.produto = produto;
 }
+
+export async function equipamentosAcabados(db, busca = "") {
+  const base = await baseLocal();
+  if (!base) return [];
+  const pc = base.resumo.produtos.colunas, sc = base.resumo.saldos_estoque.colunas;
+  const col = (a, cols, k) => a+"."+campoJson(cols,k).replace("JSON_UNQUOTE(JSON_EXTRACT(dados,", "JSON_UNQUOTE(JSON_EXTRACT(dados,"); 
+  const json = (a, cols, k) => campoJson(cols,k).replace("EXTRACT(dados,", "EXTRACT("+a+".dados,");
+  const nome=json("p",pc,"Descrição"), codigo=json("p",pc,"Código"), origem=json("p",pc,"ID"), saldoOrigem=json("s",sc,"ID Produto");
+  const termo=texto(busca,160);
+  return db(`SELECT DISTINCT p.id,${nome} AS nome,${codigo} AS codigo
+    FROM ind_registro i JOIN rp_erp_registro s ON s.id=i.id AND s.modulo='saldos_estoque'
+    JOIN rp_erp_registro p ON p.modulo='produtos' AND ${origem}=${saldoOrigem}
+    WHERE i.grupo='itens' AND (JSON_UNQUOTE(JSON_EXTRACT(i.dados,'$.classe'))='Produto acabado'
+      OR JSON_UNQUOTE(JSON_EXTRACT(i.dados,'$.categoria'))='1')
+    AND (?='' OR LOCATE(?,${nome})>0 OR LOCATE(?,${codigo})>0)
+    ORDER BY nome,p.id LIMIT 100`,[termo,termo,termo]);
+}
