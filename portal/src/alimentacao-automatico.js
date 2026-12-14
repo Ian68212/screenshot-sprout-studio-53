@@ -18,7 +18,7 @@ export async function listarEscalas(){
  q("SELECT p.semana,p.refeicao_id,r.nome refeicao,r.restaurante_id FROM alimentacao_padrao_semana p JOIN alimentacao_refeicoes r ON r.id=p.refeicao_id ORDER BY p.semana"),
  q("SELECT s.semana,r.id refeicao_id,r.nome refeicao,r.restaurante_id,f.nome restaurante FROM alimentacao_cardapio_semanal s JOIN alimentacao_refeicoes r ON r.id=s.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE r.ativo=1 AND f.ativo=1 ORDER BY s.semana,f.nome,r.nome")
  ]);
- return {colaboradores,padroes,opcoesSemana,horario:"09:00"};
+ return {colaboradores,padroes,opcoesSemana,horario:"08:00"};
 }
 export async function salvarEscala({usuarioId,dias,automatico,autor,ip}){
  const id=ident(usuarioId);
@@ -49,8 +49,8 @@ export async function salvarPadrao({semana,refeicaoId,autor,ip}){
    return {semana,refeicaoId:null};
   }
   const id=ident(refeicaoId);
-  const [meal]=await run("SELECT r.id FROM alimentacao_refeicoes r JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id JOIN alimentacao_cardapio_semanal s ON s.refeicao_id=r.id AND s.semana=? AND s.hora>='09:00:00' WHERE r.id=? AND r.ativo=1 AND f.ativo=1",[semana,id]);
-  if(!meal)error("O prato padrão precisa estar ativo, no cardápio desse dia e com horário limite de pelo menos 09h00.",409);
+  const [meal]=await run("SELECT r.id FROM alimentacao_refeicoes r JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id JOIN alimentacao_cardapio_semanal s ON s.refeicao_id=r.id AND s.semana=? AND s.hora>='08:00:00' WHERE r.id=? AND r.ativo=1 AND f.ativo=1",[semana,id]);
+  if(!meal)error("O prato padrão precisa estar ativo, no cardápio desse dia e com horário limite de pelo menos 08h00.",409);
   await run("INSERT INTO alimentacao_padrao_semana(semana,refeicao_id) VALUES(?,?) ON DUPLICATE KEY UPDATE refeicao_id=VALUES(refeicao_id)",[semana,id]);
   await auditar(autor,"alimentacao_padrao_semana",semana+":"+id,ip,run);
   return {semana,refeicaoId:id};
@@ -58,10 +58,10 @@ export async function salvarPadrao({semana,refeicaoId,autor,ip}){
 }
 export async function executarPedidosAutomaticos(now=new Date(),{forcar=false}={}){
  const c=clockAt(now);
- // A primeira execução após 09h registra pedidos válidos ainda no mesmo dia.
- if(c.hora<"09:00")return {dia:c.dia,executados:0,ignorado:true,motivo:"antes_do_horario"};
+ // A partir das 08h, registra a refeição padrão dos escalados que ainda não escolheram.
+ if(c.hora<"08:00")return {dia:c.dia,executados:0,ignorado:true,motivo:"antes_do_horario"};
  // Evita criar pedidos muito tarde após a janela comercial do restaurante.
- if(!forcar&&c.hora>"09:15")return {dia:c.dia,executados:0,ignorado:true,motivo:"janela_encerrada"};
+ if(!forcar&&c.hora>="09:00")return {dia:c.dia,executados:0,ignorado:true,motivo:"janela_encerrada"};
  await ensureAlimentacaoSchema();
  // A chave única (usuario_id,dia) e as transações garantem idempotência,
  // inclusive quando mais de uma instância do portal executa este worker.
@@ -81,10 +81,10 @@ export async function executarPedidosAutomaticos(now=new Date(),{forcar=false}={
      if(!u)return "pulado";
      const [old]=await run("SELECT id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[person.usuario_id,c.dia]);
      if(old)return "existente";
-     const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id LEFT JOIN alimentacao_indisponibilidades x ON x.refeicao_id=r.id AND x.dia=c.dia WHERE c.dia=? AND c.refeicao_id=? AND c.publicado=1 AND c.limite>=TIMESTAMP(c.dia,'09:00:00') AND r.ativo=1 AND f.ativo=1 AND x.refeicao_id IS NULL FOR UPDATE",[c.dia,padrao.refeicao_id]);
+     const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id LEFT JOIN alimentacao_indisponibilidades x ON x.refeicao_id=r.id AND x.dia=c.dia WHERE c.dia=? AND c.refeicao_id=? AND c.publicado=1 AND c.limite>=TIMESTAMP(c.dia,'08:00:00') AND r.ativo=1 AND f.ativo=1 AND x.refeicao_id IS NULL FOR UPDATE",[c.dia,padrao.refeicao_id]);
      if(!menu)return "sem_cardapio";
      const result=await run("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco) VALUES(?,?,?,?)",[person.usuario_id,menu.id,c.dia,menu.preco]);
-     await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,'sistema:automatico_0900','registrado')",[result.insertId]);
+     await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,'sistema:automatico_0800','registrado')",[result.insertId]);
      await auditar(null,"alimentacao_pedido_automatico",JSON.stringify({pedidoId:result.insertId,usuarioId:person.usuario_id,refeicaoId:padrao.refeicao_id,dia:c.dia}),null,run);
      return "criado";
     });

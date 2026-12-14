@@ -83,7 +83,7 @@ async function renderMealSchedule(){
   if(!$("mealSchedule"))return;
   escalaCurrent=data;
   const defaults=new Map(data.padroes.map(x=>[Number(x.semana),String(x.refeicao_id)]));
-  const styles='<p class="schedule-note">Marque os dias em que cada colaborador recebe marmita. Quem não escolher até <b>09h00</b> recebe a refeição padrão do dia automaticamente. A regra só é ativada para quem tiver escala salva e a opção automática habilitada.</p>';
+  const styles='<p class="schedule-note">Marque os dias em que cada colaborador recebe marmita. O prato padrão aparece pré-selecionado, mas pode ser alterado antes das <b>08h00</b>. Quem não confirmar até esse horário terá o pedido padrão efetivado automaticamente. O restaurante fecha pedidos somente a partir das <b>09h00</b>. A regra só é ativada para quem tiver escala salva e a opção automática habilitada.</p>';
   const defaultRows=WEEK_DAYS.map((day,i)=>{
    const meals=(data.opcoesSemana||[]).filter(x=>Number(x.semana)===i);
    return '<div class="schedule-default-day"><strong>'+day+'</strong><select data-week-default="'+i+'" aria-label="Refeição padrão de '+day+'"><option value="">Selecione a refeição padrão</option>'
@@ -96,7 +96,7 @@ async function renderMealSchedule(){
    return '<form class="schedule-person" data-person="'+esc(p.id)+'" data-search="'+esc(p.nome.toLocaleLowerCase("pt-BR"))+'">'
      +'<div class="schedule-person-head"><strong>'+esc(p.nome)+'</strong><span>'+ (Number(p.configurado)?"Escala configurada":"Sem restrição cadastrada") +'</span></div>'
      +'<div class="schedule-person-controls"><div class="schedule-days">'+days+'</div>'
-     +'<label class="schedule-auto"><input type="checkbox" name="automatico"'+(Number(p.automatico)?" checked":"")+'>Pedido automático às 9h</label>'
+     +'<label class="schedule-auto"><input type="checkbox" name="automatico"'+(Number(p.automatico)?" checked":"")+'>Pedido automático às 8h</label>'
      +'<button type="submit" class="primary">Salvar escala</button></div><small role="status"></small></form>';
   }).join("");
   host.innerHTML=styles+'<section class="schedule-section"><div class="schedule-section-head"><h3>1. Refeição padrão por dia</h3><span>Selecione um prato existente no cardápio semanal.</span></div>'
@@ -134,9 +134,9 @@ async function renderMealSchedule(){
    const b=host.querySelector("#runAutoOrders"),status=host.querySelector("#scheduleRunStatus");
    b.disabled=true;
    try{
-    if(!confirm("A conferência manual pode criar pedidos depois das 9h. Confirme com o restaurante se ainda aceita pedidos atrasados. Continuar?")){b.disabled=false;return;}
+    if(!confirm("A conferência manual pode criar pedidos depois das 8h. Confirme com o restaurante se ainda aceita pedidos atrasados. Continuar?")){b.disabled=false;return;}
     const out=await request("pedidos-automaticos/executar",{forcar:true});
-    status.textContent=out.ignorado?"A geração automática começa às 9h.":out.executados+" pedidos automáticos gerados; "+(out.jaExistentes||0)+" já existentes; "+(out.semPadrao||0)+" pendências de cardápio.";
+    status.textContent=out.ignorado?"A geração automática começa às 8h.":out.executados+" pedidos automáticos gerados; "+(out.jaExistentes||0)+" já existentes; "+(out.semPadrao||0)+" pendências de cardápio.";
     await refresh();
    }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
   };
@@ -249,7 +249,7 @@ function renderOrderModal(){
  const visible=orders.filter(o=>(!f||o.status===f)&&[o.id,o.refeicao,o.colaborador,restName(o.restaurante_id)].some(v=>String(v??"").toLocaleLowerCase("pt-BR").includes(q)));
  $("ordersModalCount").textContent=visible.length+" pedido"+(visible.length===1?"":"s")+" encontrado"+(visible.length===1?"":"s")+" · "+orders.length+" no período";
  list.innerHTML='<table class="orders-full-table"><thead><tr><th>Pedido</th><th>Colaborador</th><th>Refeição</th><th>Restaurante</th><th>Estado</th><th>Valor</th><th>Ações</th></tr></thead><tbody>'
- +visible.map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td class="orders-full-id">#'+esc(o.id)+'</td><td><strong>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</strong></td><td>'+esc(o.refeicao)+(Number(o.automatico)?'<small class="auto-order-tag">Automático · 9h</small>':'')+'</td><td>'+esc(restName(o.restaurante_id))+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+btn("Consultar","editOrder",id(o.id),"order-consult-btn")+orderDeleteButton(o)+'</td></tr>').join("")
+ +visible.map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td class="orders-full-id">#'+esc(o.id)+'</td><td><strong>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</strong></td><td>'+esc(o.refeicao)+(Number(o.automatico)?'<small class="auto-order-tag">Automático · 8h</small>':'')+'</td><td>'+esc(restName(o.restaurante_id))+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+btn("Consultar","editOrder",id(o.id),"order-consult-btn")+orderDeleteButton(o)+'</td></tr>').join("")
  +'</tbody></table>';
  if(!visible.length)list.innerHTML=empty("Nenhum pedido encontrado para esses filtros.");
 }

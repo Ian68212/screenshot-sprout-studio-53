@@ -1,7 +1,7 @@
 import { q, transaction, auditar } from "./db.js";
 import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
-import {clockAt,permitido} from "./alimentacao-automatico.js";
+import {clockAt,permitido,executarPedidosAutomaticos} from "./alimentacao-automatico.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
@@ -13,13 +13,16 @@ export async function cardapioHoje(usuarioId) {
   const clock=clockAt();
   const [escala]=await q("SELECT dias_mask,automatico FROM alimentacao_escala WHERE usuario_id=?",[usuarioId]);
   const habilitado=!escala||permitido(escala.dias_mask,clock.semana);
-  const [cardapio,pedido,mimos]=await Promise.all([
+  const [cardapio,pedido,mimos,padrao]=await Promise.all([
     q("SELECT c.id,c.preco,c.limite,DATE_FORMAT(c.limite,'%H:%i') hora_limite,(c.limite>=?) disponivel,r.nome,r.descricao,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_refeicao_fotos foto WHERE foto.refeicao_id=r.id) tem_foto,f.nome restaurante FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.dia=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) ORDER BY c.id",[localNow(),dia]),
-    q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor='sistema:automatico_0900') automatico FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
-    q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia])
+    q("SELECT p.id,p.cardapio_id,p.status,r.nome,r.id refeicao_id,EXISTS(SELECT 1 FROM alimentacao_eventos ev WHERE ev.pedido_id=p.id AND ev.autor IN ('sistema:automatico_0800','sistema:automatico_0900')) automatico FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.usuario_id=? AND p.dia=?",[usuarioId,dia]),
+    q("SELECT m.id,m.nome,m.descricao,r.aceitou FROM alimentacao_mimos m LEFT JOIN alimentacao_mimo_respostas r ON r.mimo_id=m.id AND r.usuario_id=? WHERE m.dia=? AND m.ativo=1",[usuarioId,dia]),
+    q("SELECT refeicao_id FROM alimentacao_padrao_semana WHERE semana=?",[clock.semana])
   ]);
-  return {dia,cardapio:habilitado?cardapio.map(m=>({...m,disponivel:Number(m.disponivel)&&!(escala?.automatico&&clock.hora>="09:00")?1:0})):[],pedido:pedido[0]??null,mimos,
-   escala:{habilitado,automatico:!!escala?.automatico,dias_mask:escala?.dias_mask??127,horario:"09:00"}};
+  const escolhido=cardapio.find(m=>String(m.refeicao_id)===String(padrao[0]?.refeicao_id));
+  return {dia,cardapio:habilitado?cardapio.map(m=>({...m,disponivel:Number(m.disponivel)&&clock.hora<"09:00"&&!(escala?.automatico&&clock.hora>="08:00")?1:0})):[],pedido:pedido[0]??null,mimos,
+   padraoCardapioId:habilitado&&escolhido?escolhido.id:null,padraoNome:habilitado&&escolhido?escolhido.nome:null,
+   escala:{habilitado,automatico:!!escala?.automatico,dias_mask:escala?.dias_mask??127,horario:"08:00"}};
 
 }
 export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=null) {
@@ -28,7 +31,8 @@ export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=nu
     const dia=date(),clock=clockAt();
     const [escala]=await run("SELECT dias_mask,automatico FROM alimentacao_escala WHERE usuario_id=?",[usuarioId]);
     if(escala&&!permitido(escala.dias_mask,clock.semana))fail("Você não tem marmita programada para este dia da semana.",403);
-    if(escala?.automatico&&clock.hora>="09:00")fail("O prazo de escolha terminou às 9h. Consulte o pedido automático do dia.",409);
+    if(!administradorId&&escala?.automatico&&clock.hora>="08:00")fail("O pedido padrão foi efetivado às 8h. Consulte sua marmita do dia.",409);
+    if(!administradorId&&clock.hora>="09:00")fail("O prazo para escolher a marmita terminou às 9h.",409);
     const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) FOR UPDATE",[cardapioId,dia,localNow()]);
     if(!menu)fail("Cardápio indisponível ou prazo encerrado.",409);
     const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
@@ -67,6 +71,7 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
     const [p]=await run("SELECT p.id,p.status,p.fechamento_id,r.restaurante_id FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE p.id=? FOR UPDATE",[id]);
     if(!p||(restauranteId!==null&&String(restauranteId)!==String(p.restaurante_id)))fail("Pedido não encontrado.",404);
     if(restauranteId!==null&&["entregue","cancelado"].includes(status))fail("Confirmação reservada à administração.",403);
+    if(restauranteId!==null&&status==="transporte"&&!fechamentoLiberado())fail(avisoFechamento,409);
     if(p.fechamento_id||!transitions[p.status]?.includes(status))fail("Transição inválida.",409);
     await run("UPDATE alimentacao_pedidos SET status=? WHERE id=?",[status,id]);
     await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,String(ator).slice(0,100),status]);
@@ -79,7 +84,16 @@ function idsLote(ids){
  const list=ids.map(String);if(new Set(list).size!==list.length)fail("Pedidos repetidos.");
  return list;
 }
+export const FECHAMENTO_RESTAURANTE_HORA="09:00";
+export const avisoFechamento="Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.";
+export function fechamentoLiberado(now=new Date()){return clockAt(now).hora>=FECHAMENTO_RESTAURANTE_HORA;}
 export async function fecharPedidosDia({restauranteId,ids,ip}){
+ if(!fechamentoLiberado())fail(avisoFechamento,409);
+ // Se o agendador atrasou, regularize antes de confirmar o lote exibido.
+ // O restaurante precisa atualizar a lista caso surjam novos pedidos.
+ const automatica=await executarPedidosAutomaticos(new Date(),{forcar:true});
+ if(automatica.executados)fail("Novos pedidos automáticos foram incluídos agora. Atualize a lista e confira o total antes de fechar.",409);
+ if(automatica.semPadrao||automatica.pendencias?.length)fail("Existem pedidos automáticos pendentes de configuração. Solicite à Rodrinox que confira o cardápio antes de fechar.",409);
  const list=idsLote(ids);await ensureAlimentacaoSchema();
  return transaction(async run=>{
   const rows=await run("SELECT p.id,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.fechamento_id IS NULL AND p.status IN ('registrado','visualizado','producao','pronto') AND p.id IN ("+list.map(()=>"?").join(",")+") ORDER BY p.id FOR UPDATE",[restauranteId,date(),...list]);
