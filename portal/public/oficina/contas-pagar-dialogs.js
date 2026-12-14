@@ -212,6 +212,18 @@
     const body = `<p class="muted">As categorias abaixo estão vinculadas às contas carregadas. Uma nova categoria passa a existir quando é atribuída a um lançamento.</p>${list.length ? `<table class="mini-table"><thead><tr><th>Categoria</th><th>Contas</th><th>Saldo</th></tr></thead><tbody>${list.map(category => { const rows = records().filter(r => r.category === category); return `<tr><td>${E(category)}</td><td>${rows.length}</td><td>${E(A.money(rows.reduce((sum, r) => sum + r.balance, 0)))}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty-state">Não há categorias vinculadas às contas carregadas.</div>'}`;
     modal('Gerenciar categorias', body, `${button('close-modal', 'Fechar')}${permission('manage') ? button('batch-category', 'Alterar nas contas selecionadas', 'tag', null, 'btn-primary') : ''}`);
   }
+  function reversePayment(id) {
+    const r=A.find(String(id));if(!r?.canReversePayment)return blocked('Estorno indisponível','Confira a situação da conta.');
+    const operation=A.uid();
+    const d=modal('Estornar pagamento',`<form id="reverse-payment-form">${formNotice()}<p><strong>${E(r.supplier)}</strong> · ${E(A.money(r.paidAmount))}</p><p>O pagamento registrado será revertido no caixa e a conta voltará a ficar em aberto. Esta operação não movimenta dinheiro no banco. O comprovante anterior será preservado no histórico.</p>${input('date','Data do estorno',A.today,'date','required max="'+E(A.today)+'"')}<label class="field"><span>Justificativa obrigatória</span><textarea name="motivo" required maxlength="500" rows="3"></textarea></label><label class="check-line"><input name="confirmed" type="checkbox" required>Confirmo que houve devolução do pagamento ou que a baixa foi registrada indevidamente e que a situação bancária foi conferida.</label></form>`,`${button('close-modal','Cancelar')}<button type="submit" form="reverse-payment-form" class="btn btn-danger">Confirmar estorno</button>`,{size:'small'});
+    d.querySelector('form').addEventListener('submit',event=>{event.preventDefault();const f=Object.fromEntries(new FormData(event.currentTarget));mutate(d,event.currentTarget,()=>A.api('/contas-pagar/'+encodeURIComponent(r.id)+'/estornar-pagamento',{version:r.version,operation,motivo:f.motivo,date:f.date,confirmed:f.confirmed==='on'}),'Pagamento estornado. Conta em aberto.');});
+  }
+  function deleteMealAccount(id){
+    const r=A.find(String(id));if(!r?.canDeleteMeal)return blocked('Exclusão indisponível','Estorne primeiro o pagamento.');
+    const operation=A.uid();
+    const d=modal('Excluir conta de alimentação',`<form id="delete-meal-account-form">${formNotice()}<p><strong>${E(r.supplier)}</strong> · ${E(A.money(r.amount))}</p><p>O fechamento será estornado e arquivado, os pedidos voltarão a ficar disponíveis para correção e os documentos ficarão preservados. Não cancela a nota fiscal externamente.</p><label class="field"><span>Justificativa obrigatória</span><textarea name="motivo" required maxlength="500" rows="3"></textarea></label><label class="check-line"><input name="nota" type="checkbox" required>Confirmo que a nota fiscal foi regularizada com o fornecedor.</label></form>`,`${button('close-modal','Cancelar')}<button type="submit" form="delete-meal-account-form" class="btn btn-danger">Excluir conta</button>`,{size:'small'});
+    d.querySelector('form').addEventListener('submit',event=>{event.preventDefault();const f=Object.fromEntries(new FormData(event.currentTarget));mutate(d,event.currentTarget,()=>A.api('/contas-pagar/'+encodeURIComponent(r.id)+'/excluir-alimentacao',{version:r.version,operation,motivo:f.motivo,notaRegularizada:f.nota==='on'}),'Conta e fechamento excluídos dos painéis.');});
+  }
   function deleteRecords(ids) {
     const selected = ids.map(id => A.find(String(id))).filter(Boolean); if (!selected.length) return;
     if (selected.some(r => !manual(r) || !permission('delete', r) || Number(r.paidAmount) > 0)) return blocked('Exclusão indisponível', 'A exclusão exige perfil autorizado e contas manuais sem pagamentos. Lançamentos vinculados devem ser tratados na origem.');
@@ -236,6 +248,8 @@
     if (manual(r) && permission('edit', r)) items.push(['edit', 'Editar conta', 'edit']);
     if (permission('create')) items.push(['duplicate', 'Duplicar como manual', 'copy']);
     if (paymentAllowed(r)) items.push(['pay', r.balance > 0 ? 'Registrar pagamento' : 'Anexar comprovante', 'check']);
+    if (r.canReversePayment) items.push(['reverse-payment','Estornar pagamento','refresh']);
+    if (r.canDeleteMeal) items.push(['delete-meal-account','Excluir conta','trash']);
     if (manual(r) && permission('delete', r) && !r.paidAmount) items.push(['delete', 'Excluir conta', 'trash']);
     const menu = document.createElement('div'); menu.className = 'row-menu'; menu.dataset.id = id; menu.setAttribute('role', 'menu');
     menu.innerHTML = items.map(([action, label, icon]) => `<button type="button" role="menuitem" data-action="${action}" data-id="${E(id)}"${action === 'delete' ? ' class="text-danger"' : ''}>${A.icon(icon)}${E(label)}</button>`).join('') + (sourceURL(r) ? `<a role="menuitem" href="${E(sourceURL(r))}" target="_blank" rel="noopener" class="btn btn-ghost">${A.icon('link')}${E('Abrir ' + sourceName(r))}</a>` : '');
@@ -442,6 +456,8 @@
     pay: ({ id }) => A.openPayment([id]),
     'batch-pay': () => { const rows = selectedOrTell(); if (rows.length) A.openPayment(rows.map(r => r.id)); },
     'batch-category': openCategoryBulk,
+    'reverse-payment': ({id}) => reversePayment(id),
+    'delete-meal-account': ({id}) => deleteMealAccount(id),
     delete: ({ id }) => deleteRecords([id]),
     'batch-delete': () => { const rows = selectedOrTell(); if (rows.length) deleteRecords(rows.map(r => r.id)); },
     'date-range': openDateRange,

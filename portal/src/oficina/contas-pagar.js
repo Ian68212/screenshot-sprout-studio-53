@@ -18,6 +18,17 @@ const FIELDS = {
 };
 const MUTABLE = ["supplier", "history", "method", "bank", "category", "due", "competence", "discount", "amount", "type", "document", "taxId", "email", "notes"];
 const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS rp_cp_estorno_pagamento (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, registro_id BIGINT UNSIGNED NOT NULL,
+    caixa_original BIGINT UNSIGNED NOT NULL UNIQUE, caixa_estorno BIGINT UNSIGNED NOT NULL,
+    usuario BIGINT NOT NULL, motivo VARCHAR(500) NOT NULL, registro LONGTEXT NOT NULL,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS rp_cp_estorno_comprovante (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, fechamento_id BIGINT NOT NULL,
+    operacao CHAR(36) NOT NULL UNIQUE, arquivo MEDIUMBLOB NOT NULL, sha256 CHAR(64) NOT NULL,
+    autor VARCHAR(100) NOT NULL, criado_original TIMESTAMP NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS rp_conta_pagar_meta (
     registro_id BIGINT UNSIGNED PRIMARY KEY,
     dados LONGTEXT NOT NULL,
@@ -208,6 +219,8 @@ export function normalizePayable(row, columns, { origin = { type: "manual", id: 
     canEdit: Boolean(permissions.edit && manual && untouched),
     canPay: Boolean(permissions.pay && status !== "canceled" && origin.type !== "industrial" && (origin.type === "alimentacao" ? mealReady : balance > 0 && ["open", "partial"].includes(status))),
     canDelete: Boolean(permissions.delete && manual && untouched),
+    canReversePayment: Boolean(permissions.delete && permissions.pay && ["manual","alimentacao"].includes(origin.type) && paidAmount > 0 && ["paid","partial"].includes(status) && (manual || origin.status === "pago")),
+    canDeleteMeal: Boolean(permissions.delete && origin.type === "alimentacao" && origin.status === "aguardando_pagamento" && untouched && !origin.hasPaymentProof),
     canManageAttachments: Boolean(permissions.manage && manual),
   };
 }
@@ -413,6 +426,81 @@ export function createContasPagarService(injected = {}) {
         return { ok: true, id: String(id), version: expected + 1, paidAmount: current.normalized.paidAmount + amount, balance: current.normalized.balance - amount };
       });
     },
+    async reversePayment(req, value) {
+      requireContasPagar(req, "delete");
+      requireContasPagar(req, "pay");
+      const body=req.body||{}, id=payableId(value), expected=version(body.version);
+      const motivo=safeText(body.motivo,500,"o motivo do estorno",true), date=payableDate(body.date);
+      const context=await ready();
+      if(body.confirmed!==true||date>context.today())fail(422,"Confirme a regularização financeira e a data do estorno.");
+      return withOperation(context,req,body.operation,"estorno_pagamento",{id,version:expected,motivo,date},async(run,operation)=>{
+        const [row]=await rawRecords(run,[id],{lock:true});
+        if(!row||Number(row.versao)!==expected)fail(409,"A conta mudou. Atualize a consulta.");
+        const origin=(await loadPayableOrigins(run,[id],{lock:true})).get(String(id));
+        const r=normalizePayable(row,context.columns,{origin,permissions:payablePermissions(req),today:context.today()});
+        if(!r.canReversePayment)fail(409,"Estorno indisponível para esta conta.");
+        const mapping=payableColumns(context.columns), cols=context.base.resumo.caixa_bancos?.colunas;
+        if(!Array.isArray(cols)||!["Data","Tipo","Valor","Histórico","Cliente"].every(k=>cols.includes(k)))fail(409,"Base de caixa incompatível.");
+        const idx=k=>cols.indexOf(k);
+        let candidates=[];
+        if(origin.type==="alimentacao"){
+          const [f]=await run("SELECT id,status,total FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[origin.id]);
+          if(!f||f.status!=="pago"||r.status!=="paid"||r.document!=="ALIM-"+origin.id||r.amount!==centavos(String(f.total).replace(".",",")))fail(409,"Fechamento divergente.");
+          const [proof]=await run("SELECT tipo FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='pagamento' FOR UPDATE",[origin.id]);
+          if(!proof)fail(409,"Comprovante original não localizado.");
+          candidates=await run("SELECT c.id,c.dados FROM rp_erp_registro c LEFT JOIN rp_cp_estorno_pagamento e ON e.caixa_original=c.id WHERE c.modulo='caixa_bancos' AND e.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(c.dados,?))=? AND JSON_UNQUOTE(JSON_EXTRACT(c.dados,?))='D' FOR UPDATE",["$["+idx("Histórico")+"]","Pagamento · "+r.document+" · "+r.bank,"$["+idx("Tipo")+"]"]);
+          candidates=candidates.filter(c=>{const d=JSON.parse(c.dados);return d[idx("Cliente")]===r.supplier&&d[idx("Data")]===r.paidDate.split("-").reverse().join("/")&&centavos(d[idx("Valor")])===r.paidAmount;});
+          if(candidates.length!==1)fail(409,"Não foi possível identificar uma única baixa original no caixa. Nenhum saldo foi alterado.");
+        }else{
+          candidates=await run("SELECT c.id,c.dados FROM rp_conta_pagar_operacao o JOIN rp_erp_registro c ON c.operacao=o.operacao AND c.modulo='caixa_bancos' LEFT JOIN rp_cp_estorno_pagamento e ON e.caixa_original=c.id WHERE o.acao='baixar' AND JSON_UNQUOTE(JSON_EXTRACT(o.resultado,'$.id'))=? AND e.id IS NULL ORDER BY c.id FOR UPDATE",[String(id)]);
+        }
+        const debits=candidates.map(c=>({id:c.id,data:JSON.parse(c.dados)}));
+        if(!debits.length||debits.some(c=>c.data[idx("Tipo")]!=="D"||!(centavos(c.data[idx("Valor")])>0))||debits.reduce((a,c)=>a+centavos(c.data[idx("Valor")]),0)!==r.paidAmount)fail(409,"Baixas originais não conciliadas integralmente. Regularize a origem antes do estorno.");
+        const {randomUUID}=await import("node:crypto");
+        for(const c of debits){
+          const d=[...c.data];d[idx("Data")]=date.split("-").reverse().join("/");d[idx("Tipo")]="C";d[idx("Histórico")]="Estorno · "+c.data[idx("Histórico")]+" · conta #"+id;
+          const result=await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)",[JSON.stringify(d),randomUUID()]);
+          await run("INSERT INTO rp_cp_estorno_pagamento(registro_id,caixa_original,caixa_estorno,usuario,motivo,registro) VALUES(?,?,?,?,?,?)",[id,c.id,result.insertId,req.usuario.id,motivo,JSON.stringify({conta:rowData(row,context.columns),caixa:c.data})]);
+        }
+        if(origin.type==="alimentacao"){
+          await run("INSERT INTO rp_cp_estorno_comprovante(fechamento_id,operacao,arquivo,sha256,autor,criado_original) SELECT fechamento_id,?,arquivo,sha256,autor,criado_em FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='pagamento'",[operation,origin.id]);
+          await run("DELETE FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='pagamento'",[origin.id]);
+          await run("UPDATE alimentacao_fechamentos SET status='aguardando_pagamento' WHERE id=?",[origin.id]);
+        }
+        const data=rowData(row,context.columns);data[mapping.paidAmount]="0,00";data[mapping.paidDate]="";data[mapping.status]="aberto";
+        const changed=await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo='contas_pagar' AND versao=?",[JSON.stringify(data),id,expected]);
+        if(changed.affectedRows!==1)fail(409,"A conta mudou durante o estorno.");
+        await context.audit(req.usuario.id,"contas_pagar_estornar_pagamento",JSON.stringify({id,motivo,date,operation,valor:r.paidAmount,caixa:debits.map(c=>c.id)}),req.ip,run);
+        return {ok:true,id:String(id),balance:r.amount,version:expected+1};
+      });
+    },
+    async archiveMeal(req,value){
+      requireContasPagar(req,"delete");
+      const body=req.body||{},id=payableId(value),expected=version(body.version),motivo=safeText(body.motivo,500,"o motivo da exclusão",true);
+      if(body.notaRegularizada!==true)fail(422,"Confirme a regularização da nota fiscal com o fornecedor.");
+      const context=await ready();
+      return withOperation(context,req,body.operation,"arquivar_alimentacao",{id,version:expected,motivo},async(run,operation)=>{
+        const [row]=await rawRecords(run,[id],{lock:true});
+        if(!row||Number(row.versao)!==expected)fail(409,"A conta mudou. Atualize a consulta.");
+        const origin=(await loadPayableOrigins(run,[id],{lock:true})).get(String(id));
+        const r=normalizePayable(row,context.columns,{origin,permissions:payablePermissions(req),today:context.today()});
+        if(!r.canDeleteMeal)fail(409,"Estorne primeiro o pagamento.");
+        const [f]=await run("SELECT * FROM alimentacao_fechamentos WHERE id=? FOR UPDATE",[origin.id]);
+        if(!f||f.status!=="aguardando_pagamento")fail(409,"Fechamento alterado.");
+        const [proof]=await run("SELECT tipo FROM alimentacao_comprovantes WHERE fechamento_id=? AND tipo='pagamento' FOR UPDATE",[origin.id]);
+        if(proof)fail(409,"Existe comprovante ativo de pagamento.");
+        const pedidos=await run("SELECT id,usuario_id,preco FROM alimentacao_pedidos WHERE fechamento_id=? ORDER BY id FOR UPDATE",[origin.id]);
+        if(!pedidos.length)fail(409,"Fechamento sem pedidos vinculados.");
+        const {estornarTitulo}=await import("../alimentacao-erp.js");
+        await estornarTitulo(run,f,{cols:context.columns});
+        await run("INSERT INTO alimentacao_fechamentos_estornos(fechamento_id,usuario_id,motivo,status_anterior,titulo_id,pedidos) VALUES(?,?,?,?,?,?)",[origin.id,req.usuario.id,motivo,f.status,id,JSON.stringify(pedidos)]);
+        await run("UPDATE alimentacao_pedidos SET fechamento_id=NULL WHERE fechamento_id=?",[origin.id]);
+        await run("UPDATE alimentacao_fechamentos SET status='estornado' WHERE id=?",[origin.id]);
+        await run("INSERT INTO alimentacao_fechamentos_excluidos(fechamento_id,excluido_por,motivo) VALUES(?,?,?)",[origin.id,req.usuario.id,motivo]);
+        await context.audit(req.usuario.id,"contas_pagar_excluir_alimentacao",JSON.stringify({id,fechamento:origin.id,motivo,operation,pedidosLiberados:pedidos.length}),req.ip,run);
+        return {ok:true,id:String(id)};
+      });
+    },
     async categories(req) {
       requireContasPagar(req, "manage");
       const body = req.body || {}, items = itemsInput(body.items), category = safeText(body.category, 120, "a categoria", true), context = await ready();
@@ -462,6 +550,8 @@ export function mountContasPagar(router, service = contasPagarService) {
   router.get("/contas-pagar", route(req => service.list(req)));
   router.post("/contas-pagar/salvar", route(req => service.save(req)));
   router.post("/contas-pagar/:id/baixar", route(req => service.pay(req, req.params.id)));
+  router.post("/contas-pagar/:id/estornar-pagamento", route(req => service.reversePayment(req,req.params.id)));
+  router.post("/contas-pagar/:id/excluir-alimentacao", route(req => service.archiveMeal(req,req.params.id)));
   router.post("/contas-pagar/categorias", route(req => service.categories(req)));
   router.post("/contas-pagar/excluir", route(req => service.archive(req)));
 }
