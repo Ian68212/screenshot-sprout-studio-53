@@ -1639,9 +1639,27 @@ function cancelarDashboard(o) {
 }
 function excluirOrdemDashboard(o) {
   if (!g.excluirOrdem || o.os || o.pai || o.status === "Concluída") return;
+  const grupo = [], ids = new Set();
+  function visitar(x) {
+    if (ids.has(x.id)) return;
+    ids.add(x.id); grupo.push(x);
+    all(s.ordens).filter(y => y.pai === x.id).forEach(visitar);
+  }
+  visitar(o);
+  const rows = grupo.flatMap(x => (x.linhas || []).filter(l => l.usado > 0).map(l => [
+    esc(ord(x)), item(l.item), esc(n(l.usado) + " " + (s.itens[l.item]?.unidade || "")), cash(l.gasto)
+  ]));
+  const total = grupo.reduce((a,x) => a + (x.linhas || []).reduce((b,l) => b + (l.gasto || 0),0),0);
   modal("Excluir ordem de produção • " + ord(o),
-    "<p>Confirma a exclusão desta ordem da lista de produção? O registro será preservado para auditoria. Ordens com movimentações ou vínculos protegidos não poderão ser excluídas.</p>" +
-    fields([["motivo", "Justificativa da exclusão"]]),
+    "<p>Os registros serão preservados para auditoria. As reservas serão liberadas e as solicitações de compra ainda não comprometidas serão canceladas.</p>" +
+    "<h3>Materiais utilizados</h3>" + (rows.length ? table("Ordem|Material|Quantidade|Valor",rows) + "<p><strong>Total: " + cash(total) + "</strong></p>" : "<p>Nenhum material consumido.</p>") +
+    (grupo.length > 1 ? "<h3>Ordens vinculadas</h3><p>" + grupo.slice(1).map(x => esc(ord(x) + " — " + x.status)).join("<br>") + "</p>" : "") +
+    fields([
+      ["tratamento", "Tratamento dos materiais", [["","Selecione"],["estornar","Estornar materiais ao estoque"],["manter","Manter materiais consumidos"]]],
+      ...(grupo.length > 1 ? [["vinculadas","Excluir também as ordens vinculadas", [["","Selecione"],["sim","Sim, excluir todo o conjunto"]]]] : []),
+      ["motivo", "Justificativa da exclusão"]
+    ]) +
+    "<p>Escolha estornar somente se TODOS os materiais pendentes foram fisicamente devolvidos. Para devolução parcial ou cortes, use a devolução específica antes de excluir mantendo o consumo restante. Ordens com produtos prontos ou compromissos financeiros permanecem protegidas.</p>",
     (b) => execute("excluirOrdem", {id:o.id,...b}), "Confirmar exclusão");
 }
 const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail});
