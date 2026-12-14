@@ -183,7 +183,9 @@ async function renderDailyOperations(filtro=""){
   const people=rows.map(p=>{
    const canUndo=absenceAvailable&&p.situacao==="ausente";
    const canMark=absenceAvailable&&p.situacao!=="ausente";
-   return '<div class="daily-person"><div class="daily-person-name"><strong>'+esc(p.nome)+'</strong><small>'+esc(p.refeicao||"Sem refeição registrada")+'</small></div>'
+   const foto=typeof p.foto_url==="string"&&/^\/colaborador\/api\/perfil\/foto\/[1-9][0-9]*\/arquivo\/(?:[a-f0-9-]{36}|gdrive-[A-Za-z0-9_-]+)\.(?:jpg|png|webp)$/i.test(p.foto_url)?p.foto_url:"";
+   const avatar='<span class="daily-person-avatar" aria-hidden="true">'+ico("user")+(foto?'<img loading="lazy" decoding="async" src="'+esc(foto)+'" alt="">':"")+'</span>';
+   return '<div class="daily-person"><div class="daily-person-identity">'+avatar+'<div class="daily-person-name"><strong>'+esc(p.nome)+'</strong><small>'+esc(p.refeicao||"Sem refeição registrada")+'</small></div></div>'
     +'<span class="daily-presence-status '+esc(p.situacao)+'">'+esc(presenceLabel(p.situacao))+'</span>'
     +'<div class="daily-person-actions">'+(canMark?'<button type="button" class="danger" data-absence="'+esc(p.id)+'" data-value="true">Não compareceu</button>':canUndo?'<button type="button" data-absence="'+esc(p.id)+'" data-value="false">Desfazer ausência</button>':'<small>'+(absenceAvailable?"":"Prazo de ausência encerrado")+'</small>')+'</div></div>';
   }).join("");
@@ -192,6 +194,7 @@ async function renderDailyOperations(filtro=""){
    +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Colaboradores escalados</h3><span>'+data.pessoas.length+' previstos para hoje</span></div><input id="dailySearchPerson" type="search" placeholder="Pesquisar colaborador" aria-label="Pesquisar colaborador"><div id="dailyPeopleList">'+(people||empty("Nenhum colaborador nesta situação."))+'</div></section>'
    +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Marmitas extras avulsas</h3><span>Sem vínculo com colaborador</span></div><form id="dailyExtraForm"><label>Refeição<select id="dailyExtraMeal" required><option value="">Selecione o prato do dia</option>'+meals+'</select></label><label>Quantidade<input id="dailyExtraQty" type="number" min="1" max="30" value="1" required></label><button type="submit" class="primary">Adicionar marmita extra</button></form><p class="muted">Cada unidade será registrada como Marmita extra avulsa, aparecerá no restaurante e no fechamento financeiro.</p></section>'
    +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Horário do restaurante</h3><span>Escolha o limite de cada estabelecimento</span></div><div class="daily-closing-grid">'+defaults+'</div></section>';
+  host.querySelectorAll(".daily-person-avatar img").forEach(img=>img.addEventListener("error",()=>img.remove(),{once:true}));
   host.querySelectorAll("[data-presence-filter]").forEach(b=>b.onclick=()=>renderDailyOperations(b.dataset.presenceFilter));
   const search=host.querySelector("#dailySearchPerson");
   search.oninput=()=>host.querySelectorAll(".daily-person").forEach(row=>{row.hidden=!row.querySelector("strong").textContent.toLocaleLowerCase("pt-BR").includes(search.value.trim().toLocaleLowerCase("pt-BR"));});
