@@ -163,6 +163,22 @@ function solicitar(s, m, n, ordem, embalagens = 0) {
   };
   return s.compras[id];
 }
+export function solicitarManual(s, m, b, u) {
+  ok(!m.fabricar, "Este item é de fabricação interna; utilize a produção.");
+  const quantidade = validar(m, qtd(b.quantidade));
+  const motivo = nome(b.motivo, 500);
+  const prioridade = nome(b.prioridade);
+  ok(["Normal", "Alta", "Urgente"].includes(prioridade), "Prioridade inválida.");
+  const prazo = dia(b.prazo);
+  ok(prazo >= new Date().toLocaleDateString("sv-SE", {timeZone:"America/Sao_Paulo"}), "Informe um prazo válido.");
+  const existente = Object.values(s.compras).find(c => c.item === m.id && ativo(c) && c.status !== "Recusada");
+  ok(!existente, existente ? "Já existe a solicitação SC-" + existente.id + " para este material. Consulte Compras." : "");
+  const c = solicitar(s, m, quantidade, null);
+  c.solicitante = u.nome; c.motivo = motivo; c.prioridade = prioridade; c.prazo = prazo;
+  c.historico.push({acao:"Solicitação manual",autor:u.nome,em:new Date().toISOString(),motivo,prioridade,prazo});
+  planejar(s);
+  return c;
+}
 export function planejar(s, { repor = [], simular = false } = {}) {
   const pool = disponivel(s);
   let count = 0;

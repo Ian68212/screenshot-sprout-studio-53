@@ -11,7 +11,7 @@ import { preparar, carregar, salvar } from "./base.js";
 import { classificarMaterial, gerenciarCategoria } from "./categorias.js";
 import { iniciarEpi } from "../epi/schema.js";
 import { listarEpisIndustriais } from "./epis.js";
-import { disponivel, ok, prever } from "./plano.js";
+import { disponivel, ok, prever, solicitarManual } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
 import { projetarExecucao } from "./execucao.js";
 import { comprar, titulos } from "./compras.js";
@@ -36,6 +36,7 @@ async function direitos(u) {
   return {
     admin: a,
     material: e,
+    solicitarCompra: e,
     estoqueCadastro:e,
     estoqueMovimento:e,
     classificar: e,
@@ -292,11 +293,12 @@ export async function executar(db, u, g, b, file) {
     if(b.foto===true){ok(arquivos.length===1,"Selecione uma imagem.");const mime=(await fileTypeFromBuffer(arquivos[0].buffer))?.mime;ok(["image/jpeg","image/webp","image/png"].includes(mime),"Use JPG, PNG ou WebP.");}else ok(!arquivos.length,"Anexo inesperado.");
     await salvarCadastroEstoque(db,s,b,anexo);
   }
+  else if (b.acao === "solicitarCompra") { const c = solicitarManual(s, ok(s.itens[natural(b.id)], "Material não configurado."), b, u); b.solicitacao = c.id; }
   else if (b.acao === "categoriaMaterial") gerenciarCategoria(s, b);
   else if (b.acao === "classificar") classificarMaterial(s, ok(s.itens[Number(b.id)], "Material não localizado."), b);
   else if (!(await operar(db, s, u, b, anexo))) await comprar(db, s, u, b, anexo);
   await salvar(db, s, u, b);
-  return { ok: true, ...(b.acao === "estoqueCadastro" ? { id:b.id } : {}), ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
+  return { ok: true, ...(b.acao === "solicitarCompra" ? { solicitacao:b.solicitacao } : {}), ...(b.acao === "estoqueCadastro" ? { id:b.id } : {}), ...(b.acao === "confirmar" ? { op: s.opGerada } : {}) };
 }
 router.post(
   "/",

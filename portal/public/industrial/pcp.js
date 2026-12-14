@@ -154,6 +154,7 @@ async function execute(acao, data, file) {
   if(contextoEstoque&&window.parent!==window)window.parent.postMessage({tipo:"rp-estoque-atualizado"},location.origin);
   if (acao === "confirmar" && result.op) go("Ordens", result.op);
   if (acao === "previsao") go("Previsões");
+  if (acao === "solicitarCompra" && result.solicitacao) go("Compras", result.solicitacao);
 }
 function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
@@ -447,6 +448,10 @@ function buscar() {
     "Pesquisar",
   );
 }
+function solicitarCompra(m) {
+  if (!g.solicitarCompra || !m || m.fabricar) return;
+  modal("Solicitação de compra • " + m.nome, hint("Depósito: " + m.deposito + " • Saldo livre: " + n(m.livre) + " " + m.unidade) + fields([["quantidade","Quantidade em " + m.unidade,"text","1"],["motivo","Justificativa"],["prioridade","Prioridade",[["Normal","Normal"],["Alta","Alta"],["Urgente","Urgente"]],"Normal"],["prazo","Necessário até","date",today()]]), b => execute("solicitarCompra", {id:m.id,...b}), "Enviar solicitação");
+}
 function estoque() {
   return (
     title(
@@ -473,6 +478,7 @@ function estoque() {
         n(m.minimo) + " → " + n(m.alvo),
         (g.material ? button("Editar", () => material(m)) : "") +
           (g.classificar ? button("Classificar",()=>classificar(m)) : "") +
+          (g.solicitarCompra && !m.fabricar ? button("Solicitar compra",()=>solicitarCompra(m),"primary") : "") +
           action(
             "entrada",
             "Entrada",
@@ -1149,22 +1155,23 @@ function compras() {
   const c = s.compras[detail];
   if (!c)
     return (
-      title("Solicitações e compras") +
+      title("Gestão de Compras", g.solicitarCompra ? button("+ Nova solicitação",()=>go("Materiais"),"primary") : "") +
+      '<div class="cards">' + [["Solicitações","Cotação"],["Em revisão","Revisão"],["Aguardando aprovação","Em análise"],["Aprovadas","Aprovada"],["Aguardando entrega","A receber"],["Recebimento parcial","Parcial"],["Recebidas","Recebida"]].map(([label,estado])=>button(label+"<b>"+all(s.compras).filter(c=>c.status===estado).length+"</b>",()=>go("Compras",null,estado))).join("") + "</div>" +
       search() +
       button("Todas", () => go("Compras")) +
       button("Aguardando aprovação", () => go("Compras", null, "Em análise")) +
       table(
-        "Solicitação|Material|Origem|Quantidade|Propostas|Situação",
+        "Solicitação / OC|Material|Origem|Quantidade|Propostas|Situação",
         all(s.compras)
           .reverse()
           .filter((x) => !filter || x.status === filter)
           .map((x) => [
-            button("SC-" + x.id, () => go("Compras", x.id)),
+            button("SC-" + x.id, () => go("Compras", x.id)) + (x.pedido ? hint("OC-"+x.pedido) : ""),
             item(x.item),
             x.ordem ? ordemLink(s.ordens[x.ordem]) : "Reposição",
             x.quantidade ? n(x.quantidade) + " " + esc(s.itens[x.item].unidade) : "A definir",
             x.ofertas ? x.ofertas.filter(Boolean).length + " de 3" : "—",
-            esc(x.status),
+            esc(x.status) + (x.prioridade ? hint(x.prioridade + " • " + date(x.prazo)) : ""),
           ]),
       )
     );
@@ -1191,6 +1198,7 @@ function compras() {
         " • Recebido " +
         n(c.recebido),
     );
+  if (c.solicitante) h += hint("Solicitante: " + c.solicitante + " • " + c.prioridade + " • Necessário até " + date(c.prazo)) + hint(c.motivo);
   if (c.rever) h += "<mark>Revisar destinação da compra</mark>";
   if (!c.quantidade)
     return h + action("definir", "Definir quantidade", id, [["caixas", "Embalagens"]]);
@@ -1287,7 +1295,7 @@ function compras() {
         ["obs", "Referência de envio ao fornecedor", "text", ""],
       ]);
   }
-  if (c.pedido) h += "<h2>PC-" + c.pedido + "</h2>";
+  if (c.pedido) h += "<h2>OC-" + c.pedido + "</h2>";
   if (["A receber", "Parcial"].includes(c.status))
     h += action("receber", "Receber materiais", id, [
       ["caixas", "Embalagens aceitas", "text", (c.quantidade - c.recebido) / c.fator],
