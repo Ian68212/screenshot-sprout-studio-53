@@ -37,22 +37,24 @@ import { execucao } from "./ordem-execucao.js?v=lote-3";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
-  resumo: "Resumo da OS",
-  recebimento: "Recebimento",
+  recebimento: "Abertura / Recebimento",
   orcamento: "Orçamentos e serviços",
-  execucao: "Etapas e execução",
+  execucao: "Produção",
   materiais: "Materiais e ferramentas",
-  coleta: "Destino da coleta",
-  financeiro: "Nota fiscal e financeiro",
+  destino: "Destino",
+  financeiro: "Faturamento",
+  coleta: "Aguardando Coleta",
+  entrega: "Entrega",
   relatorio: "Relatório ao cliente",
   historico: "Histórico da máquina",
 };
 const guiasPorEtapa = {
   Rascunho: "recebimento",
   Recebida: "recebimento",
+  "Em diagnóstico": "orcamento",
   "Em orçamento": "orcamento",
   Concluída: "coleta",
-  Entregue: "coleta",
+  Entregue: "entrega",
 };
 const tituloEtapa = (fase) => (fase === "Concluída" ? "Aguardando coleta" : fase);
 const faseDoCartao = ({ fase, espera }) =>
@@ -74,7 +76,7 @@ let g,
   pagina = 1,
   grupo = "",
   ordem = null,
-  guia = "resumo",
+  guia = "recebimento",
   inspecionada,
   sequenciaLista = 0,
   sequenciaDetalhe = 0,
@@ -134,7 +136,7 @@ function escolherEntrada() {
       await Promise.all([listar(false), selecionar(id, "execucao", true)]);
     })), btn("Entrega com assinatura", () => retirar(null, async id => {
       mostrarEntrada(false);
-      await Promise.all([listar(false), selecionar(id, "resumo")]);
+      await Promise.all([listar(false), selecionar(id, "recebimento")]);
     }))] : [])
   );
 }
@@ -435,7 +437,7 @@ function renderizarOrdens() {
     const b = botao(
       "",
       () => {
-        if (!selecionando) return selecionar(x.id, "resumo", true);
+        if (!selecionando) return selecionar(x.id, "recebimento", true);
         marcar(x, !marcadas.has(x.id));
         exibirMarcadas();
       },
@@ -547,13 +549,13 @@ function fechar() {
   $("title").textContent = "Ordem de Serviço";
   $("detail").replaceChildren(el("p", "Selecione uma OS na lista ou receba um equipamento."));
 }
-async function selecionar(id, aba = "resumo", rolar = false) {
+async function selecionar(id, aba = "recebimento", rolar = false) {
   const n = ++sequenciaDetalhe;
   const o = await api("/ordens/" + Number(id));
   if (n !== sequenciaDetalhe) return;
   ordem = o;
   inspecionada = undefined;
-  guia = Object.hasOwn(guias, aba) ? aba : "resumo";
+  guia = Object.hasOwn(guias, aba) ? aba : "recebimento";
   rota(o.id);
   destacar();
   await exibir();
@@ -728,7 +730,7 @@ async function exibir() {
     await recebimento(corpo, o, g, async () => {
       recebimentoExclusivo = false;
       document.body.classList.remove("os-rapida-mobile");
-      await Promise.all([selecionar(o.id, "resumo", true), listar(false)]);
+      await Promise.all([selecionar(o.id, "recebimento", true), listar(false)]);
       aviso(siglaOS(o.id) + " · Recebimento confirmado.");
     }, true);
     return;
@@ -744,6 +746,7 @@ async function exibir() {
   if (["Concluída", "Entregue"].includes(o.fase)) leg.append(el("span", resumoFiscal(o), "tag"));
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => mudar("recebimento")));
+  botoes.append(botao("Relatório ao Cliente", () => mudar("relatorio"), "client-report" + (guia==="relatorio"?" report-active":"")), botao("Histórico da máquina", () => mudar("historico"), "machine-history" + (guia==="historico"?" history-active":"")));
   botoes.append(btn("Imprimir", () => baixarImpressao(o.id)));
   if (g.receber)
     botoes.append(
@@ -777,45 +780,76 @@ async function exibir() {
     s.append(el("small", n), el("b", v || "—"));
     meta.append(s);
   }
-  const etapas = el("div", null, "steps"),
-    atual = fases.indexOf(o.fase),
+  const atual = fases.indexOf(o.fase),
     podeAvancar = o.fase === "Rascunho" ? g.receber : g.executar;
-  const corFiscal = (o.situacaoFiscal?.justificativa || o.situacaoFiscal?.externas || o.situacaoFiscal?.emitidas) ? "done" : o.situacaoFiscal?.remessas ? "fiscal-parcial" : "fiscal-aberto";
-  fases.forEach((f, i) => {
-    if (f === "Entregue") {
-      const nota = botao((i + 1) + ". Nota fiscal e financeiro", () => mudar("financeiro"), corFiscal);
-      nota.setAttribute("aria-label", nota.textContent);
-      nota.setAttribute("aria-pressed", String(guia === "financeiro"));
-      nota.title = o.situacaoFiscal?.justificativa ? "Etapa das notas ignorada com justificativa" : o.situacaoFiscal?.externas ? "Nota autorizada fora da Rodrinox Pro" : o.situacaoFiscal?.emitidas ? "Nota principal registrada" : o.situacaoFiscal?.remessas ? "Remessa ou retorno registrado" : "Sem nota registrada";
-      etapas.append(nota);
-    }
-    const b = botao(
-      (f === "Entregue" ? i + 2 : i + 1) + ". " + (f === ETPM ? "ETPM" : f === "Concluída" ? "Aguardando coleta · IUD" : tituloEtapa(f)),
-      () =>
-        i > atual ? transicao(o) : mudar(guiasPorEtapa[f] || "execucao", i < atual ? f : undefined),
-      i < atual || (i === atual && f === "Entregue") ? "done" : i === atual ? "active" : "",
-    );
-    if (f === ETPM) b.title = ETPM;
-    b.disabled = i > atual && !(i === atual + 1 && podeAvancar);
-    if (i === atual) b.setAttribute("aria-current", "step");
-    etapas.append(b);
-  });
-  const abas = el("div", null, "tabs");
-  for (const [k, n] of Object.entries(guias)) {
-    if (k === "financeiro") continue;
-    const b = botao(n, () => mudar(k), guia === k ? "active" : "");
-    b.setAttribute("aria-pressed", guia === k);
-    abas.append(b);
+  const grupos = [
+    ["Abertura", "recebimento", "clipboard"],
+    ["Orçamento", "orcamento", "calculator"],
+    ["Produção", "execucao", "gear"],
+    ["Destino", "destino", "pin"],
+    ["Faturamento", "financeiro", "receipt"],
+    ["Aguardando Coleta", "coleta", "box"],
+    ["Entrega", "entrega", "truck"],
+  ];
+  const grupoFase = f => ["Rascunho","Recebida"].includes(f)?0:["Em diagnóstico","Em orçamento"].includes(f)?1:f==="Concluída"?(o.dados.destino?5:3):f==="Entregue"?6:2;
+  const grupoAtual = grupoFase(o.fase);
+  const fiscalOk = !!(o.situacaoFiscal?.justificativa || o.situacaoFiscal?.externas || o.situacaoFiscal?.emitidas);
+  const fiscalParcial = !!o.situacaoFiscal?.remessas;
+  const svgPaths = {"wrench":"M14 6a5 5 0 0 0-6 6L2 18a2 2 0 0 0 4 4l6-6a5 5 0 0 0 6-6l-4 4-4-4z","clipboard":"M8 4H5v18h14V4h-3M8 2h8v5H8zM8 12h8M8 16h8","calculator":"M5 2h14v20H5zM8 5h8v4H8zM8 13h1m3 0h1m3 0h1M8 17h1m3 0h1m3 0h1","gear":"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z","pin":"M12 21C10.4 19.3 4 13.5 4 9.5C4 5.1 7.6 2 12 2C16.4 2 20 5.1 20 9.5C20 13.5 13.6 19.3 12 21Z M15 9.5A3 3 0 1 1 9 9.5A3 3 0 1 1 15 9.5Z","receipt":"M5 2h10l4 4v16H5zM15 2v5h4M9 11h6M9 15h6M9 18h4","box":"M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 4l10 5","truck":"M1 4h14v14H1zM15 9h5l3 4v5h-8M5 18a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0","check":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM7 12l3 3 7-7","clock":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 5v7l4 2","flask":"M9 2h6M10 2v8L3 21h18l-7-11V2M7 15h10","plus":"M12 4v16M4 12h16","history":"M3 12a9 9 0 1 1 3 7M3 4v8h8M12 7v6l4 2","trash":"M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7","chart":"M3 20h18M5 17V9h3v8M11 17V4h3v13M17 17v-6h3v6"};
+  function desenho(nome) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("aria-hidden","true");
+    const p = document.createElementNS(svg.namespaceURI,"path");
+    p.setAttribute("d",svgPaths[nome] || svgPaths.clipboard);
+    svg.append(p);
+    return svg;
   }
+  const estadoGrupo = i => i===4?(fiscalOk?"done":fiscalParcial?"fiscal-parcial":""):(i===3&&o.dados.destino||i<grupoAtual||o.fase==="Entregue")?"done":i===grupoAtual?"active":"";
+  const etapas = el("div",null,"v8-timeline"), rodape = el("div",null,"v8-minis");
+  grupos.forEach(([nome,aba,icone],i)=>{
+    const estado=estadoGrupo(i), ativo=guia===aba||(i===2&&guia==="materiais");
+    const b=botao("",()=>mudar(aba), "v8-step "+estado+(ativo?" viewing":""));
+    const circulo=el("span",null,"v8-circle");circulo.append(desenho(icone));
+    b.append(circulo,el("span",nome));
+    if(estado==="active")b.append(el("small","Em andamento","v8-sub"));
+    b.setAttribute("aria-pressed",String(ativo));
+    if(estado==="active")b.setAttribute("aria-current","step");
+    etapas.append(b);
+    const mini=botao("",()=>mudar(aba),"v8-mini "+estado+(ativo?" viewing":""));
+    mini.append(desenho(estado==="done"?"check":icone),el("span",i===5?"Coleta":nome));
+    mini.setAttribute("aria-label",nome);rodape.append(mini);
+  });
+  const abas = el("div",null,"tabs");
+  for(const [k,n] of Object.entries(guias)){
+    if(!["recebimento","orcamento","execucao","destino","financeiro"].includes(k))continue;
+    const ativo=guia===k||(k==="execucao"&&guia==="materiais");
+    const b=botao(n,()=>mudar(k),ativo?"active":"");b.setAttribute("aria-pressed",String(ativo));abas.append(b);
+  }
+  // A navegação visual não altera fases: as transições oficiais continuam validadas pelo servidor.
+  const tecnicas = el("details",null,"v8-tecnicas");
+  tecnicas.append(el("summary","Etapas técnicas · "+tituloEtapa(o.fase)));
+  const listaTecnica=el("div",null,"v8-tecnicas-lista");
+  fases.forEach((f,i)=>{
+    const btnF=botao(f===ETPM?"ETPM":tituloEtapa(f),()=>i>atual?transicao(o):mudar(guiasPorEtapa[f]||"execucao",i<atual?f:undefined),i<atual?"done":i===atual?"active":"");
+    btnF.disabled=i>atual&&!(i===atual+1&&podeAvancar);
+    if(f===ETPM)btnF.title=ETPM;
+    listaTecnica.append(btnF);
+  });
+  tecnicas.append(listaTecnica);
   const corpo = el("div");
   corpo.id = "body";
   const acoes = el("div", null, "actions");
-  comprovantes(acoes, o);
-  det.replaceChildren(ident, etapas, abas, el("hr"), corpo, acoes);
-  if (["resumo", "coleta"].includes(guia)) {
-    coleta(corpo, o, g, atualizar);
-    if (guia === "coleta" && !["Concluída", "Entregue"].includes(o.fase)) corpo.append(el("p", "O destino da coleta pode ser confirmado após a etapa ETPM."));
+  const footer = el("div",null,"v8-footer");
+  footer.append(rodape,acoes);
+  det.replaceChildren(etapas, abas, corpo, footer);
+  corpo.append(tecnicas);
+  if (["destino","coleta"].includes(guia)) {
+    coleta(corpo,o,g,atualizar);
+    if (!["Concluída","Entregue"].includes(o.fase)) corpo.append(el("p","O destino pode ser confirmado após a etapa ETPM."));
+    if(guia==="coleta") { const box=card(corpo,"Aguardando Coleta"); linha(box,"Previsão para coleta",o.dados.prazo); linha(box,"Situação",faseDoCartao(o)); if(o.fase==="Concluída"&&g.executar)box.append(botao("Registrar retirada",()=>retirar(o,atualizar),"green")); }
   }
+  if(guia==="entrega"){const box=card(corpo,"Entrega / registro de retirada");comprovantes(box,o);if(o.fase==="Concluída"&&g.executar)box.append(botao("Confirmar entrega",()=>retirar(o,atualizar),"green"));else linha(box,"Situação",faseDoCartao(o));}
   if (inspecionada) {
     const painel = card(corpo, tituloEtapa(inspecionada));
     if (g.executar && inspecionada !== "Rascunho")
@@ -831,13 +865,19 @@ async function exibir() {
     corpo.append(fotosFinais);
     galeria(fotosFinais, o, g.executar && o.fase===ETPM, { pos:true });
   }
-  if (guia === "resumo") resumo(corpo, o);
   if (guia === "recebimento") {
-    await recebimento(corpo, o, g, atualizar);
-    const detalhe = corpo.querySelector("details");
-    if (detalhe) detalhe.open = true;
+    const grade=el("div",null,"v8-opening"), esquerda=el("div"), direita=el("div");grade.append(esquerda,direita);corpo.append(grade);
+    const info=card(esquerda,"Informações da OS");
+    for(const [n,v] of [["Protocolo",siglaOS(o.id)],["Plaqueta",o.plaqueta],["Cliente",o.dados.cliente],["Tipo de equipamento",o.dados.tipo],["Marca e modelo",o.dados.modelo],["Responsável",o.responsavel],["Nº de série",o.dados.serieFabricante],["CPF / CNPJ",o.dados.cnpj],["Prioridade",o.dados.prioridade||"Normal"],["Romaneio",o.dados.romaneio]])linha(info,n,v);
+    if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
+    if(o.pedido)linha(info,"Pedido que originou a OS",o.dados.pedidoNumero||o.pedido);
+    if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
+    const gal=card(direita,"Galeria de fotos");galeria(gal,o,g.receber||g.executar,{compacta:true});
+    await recebimento(corpo,o,g,atualizar);
+    const detalhe=corpo.querySelector(".recepcao-campos")?.closest("details");if(detalhe&&o.fase==="Rascunho")detalhe.open=true;
+    info.append(btn("Editar recebimento",()=>{if(detalhe)detalhe.open=true;detalhe?.scrollIntoView({block:"start"});}));
   }
-  if (guia === "execucao") execucao(corpo, o, g, usuario, () => atualizar(o.id));
+  if (guia === "execucao") { execucao(corpo,o,g,usuario,()=>atualizar(o.id)); await operacao(corpo,o,g,()=>atualizar(o.id),"materiais"); }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
     await operacao(corpo, o, g, () => atualizar(o.id), guia);
     for (const d of corpo.querySelectorAll(":scope > details")) d.open = true;
@@ -863,7 +903,7 @@ async function exibir() {
   if (guia === "historico") {
     const h = card(corpo, "Histórico da máquina");
     for (const v of o.visitas)
-      h.append(btn(siglaOS(v.id) + " · " + v.fase, () => selecionar(v.id, "resumo")));
+      h.append(btn(siglaOS(v.id) + " · " + v.fase, () => selecionar(v.id, "recebimento")));
     tabela(
       h,
       ["Data", "Ação", "Registrado por"],
@@ -876,8 +916,7 @@ async function exibir() {
       }),
     );
   }
-  if (guia === "resumo" && g.receber)
-    acoes.append(botao("Editar recebimento", () => mudar("recebimento"), "primary"));
+  if(g.executar&&atual>0&&o.fase!=="Entregue"&&fases[atual-1]!=="Rascunho")acoes.append(btn("← Etapa anterior",()=>confirmarRetorno(o,fases[atual-1],tituloEtapa(fases[atual-1]),atualizar)));
   if (podeAvancar && atual < fases.length - 1 && !(guia === "recebimento" && o.fase === "Rascunho"))
     acoes.append(
       botao(
@@ -885,7 +924,7 @@ async function exibir() {
           ? "Confirmar recebimento →"
           : o.fase === "Concluída"
             ? "Finalizar entrega"
-            : "Avançar etapa →",
+            : "Avançar para "+tituloEtapa(fases[atual+1])+" →",
         () => transicao(o),
         "green",
       ),
