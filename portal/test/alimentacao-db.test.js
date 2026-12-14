@@ -169,7 +169,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal(confirmedReceipt.status,200);
   const receivedJson=await confirmedReceipt.json();
   assert.equal(receivedJson.entregador,"Motorista teste");
-  assert.match(receivedJson.recebidoEm,/\\d{2}\\/\\d{2}\\/\\d{4} \\d{2}:\\d{2}/);
+  assert.match(receivedJson.recebidoEm,/^[0-9]{2}[/][0-9]{2}[/][0-9]{4} [0-9]{2}:[0-9]{2}$/);
   const updatedDashboard=await (await fetch(url+"/gestao/recebimentos")).json();
   assert.equal(updatedDashboard.pedidos.some(x=>String(x.id)===String(pid)),false);
   assert.equal(updatedDashboard.historico.find(x=>String(x.id)===String(receivedJson.id)).entregador,"Motorista teste");
