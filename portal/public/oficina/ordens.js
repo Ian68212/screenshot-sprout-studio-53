@@ -1035,10 +1035,7 @@ async function exibir() {
     });
     cab.append(tit, fecharPainel);
     const abrir = btn("Abrir produção — execução operacional", () => {
-      producaoExpandida = o.id;
-      painel.classList.add("rx-expanded");
-      abrir.hidden = true;
-      fecharPainel.focus();
+      location.href="./producao-v4.html?os="+encodeURIComponent(o.id)+(new URL(location.href).searchParams.get("item")?"&item="+encodeURIComponent(new URL(location.href).searchParams.get("item")):"");
     }, true);
     abrir.classList.add("rx-open-production");
     const info = el("div",null,"rx-production-info");
