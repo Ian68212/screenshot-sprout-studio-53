@@ -259,7 +259,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  const outro=(await q("INSERT INTO alimentacao_restaurantes(nome) VALUES('Fornecedor B')")).insertId;
  const r=(await q("INSERT INTO alimentacao_refeicoes(restaurante_id,nome,preco) VALUES(?,'Refeição',22.50)",[f])).insertId;
  const c=(await q("INSERT INTO alimentacao_cardapios(refeicao_id,dia,limite,publicado,preco) VALUES(?,?,?,1,22.50)",[r,dia,dia+" 23:59:59"])).insertId;
- const p=await confirmarPedido(1,c,"127.0.0.1");
+ const p=await confirmarPedido(1,c,"127.0.0.1",1);
  assert.equal((await confirmarPedido(1,c,"127.0.0.1")).id,p.id);
  await assert.rejects(avancarPedido({id:p.id,status:"visualizado",ator:"teste",restauranteId:outro}),e=>e.status===404);
  for(const status of ["visualizado","producao","pronto","transporte"])await avancarPedido({id:p.id,status,ator:"teste",restauranteId:f});

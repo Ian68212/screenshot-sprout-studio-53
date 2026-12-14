@@ -31,8 +31,6 @@ export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=nu
     const dia=date(),clock=clockAt();
     const [escala]=await run("SELECT dias_mask,automatico FROM alimentacao_escala WHERE usuario_id=?",[usuarioId]);
     if(escala&&!permitido(escala.dias_mask,clock.semana))fail("Você não tem marmita programada para este dia da semana.",403);
-    if(!administradorId&&escala?.automatico&&clock.hora>="08:00")fail("O pedido padrão foi efetivado às 8h. Consulte sua marmita do dia.",409);
-    if(!administradorId&&clock.hora>="09:00")fail("O prazo para escolher a marmita terminou às 9h.",409);
     const [menu]=await run("SELECT c.id,c.preco FROM alimentacao_cardapios c JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE c.id=? AND c.dia=? AND c.limite>=? AND c.publicado=1 AND r.ativo=1 AND f.ativo=1 AND NOT EXISTS(SELECT 1 FROM alimentacao_indisponibilidades x WHERE x.refeicao_id=r.id AND x.dia=c.dia) FOR UPDATE",[cardapioId,dia,localNow()]);
     if(!menu)fail("Cardápio indisponível ou prazo encerrado.",409);
     const [old]=await run("SELECT id,status,cardapio_id FROM alimentacao_pedidos WHERE usuario_id=? AND dia=? FOR UPDATE",[usuarioId,dia]);
@@ -43,6 +41,8 @@ export async function confirmarPedido(usuarioId,cardapioId,ip,administradorId=nu
       if(String(old.cardapio_id)===String(menu.id))return {id:old.id,status:"registrado"};
       fail("Sua refeição de hoje já foi confirmada e não pode ser alterada.",409);
     }else{
+      if(!administradorId&&escala?.automatico&&clock.hora>="08:00")fail("O pedido padrão foi efetivado às 8h. Consulte sua marmita do dia.",409);
+      if(!administradorId&&clock.hora>="09:00")fail("O prazo para escolher a marmita terminou às 9h.",409);
       const result=await run("INSERT INTO alimentacao_pedidos(usuario_id,cardapio_id,dia,preco) VALUES(?,?,?,?)",[usuarioId,menu.id,dia,menu.preco]);id=result.insertId;
     }
     await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,?)",[id,"usuario:"+(administradorId||usuarioId),"registrado"]);
