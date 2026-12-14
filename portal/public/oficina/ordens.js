@@ -1041,7 +1041,7 @@ async function exibir() {
     if(guia==="financeiro" && g["contas-receber"]){
       const f=el("div",null,"subcard");
       Object.assign(f.style,{display:"flex",alignItems:"center",gap:"16px",flexWrap:"wrap"});
-      const valor=Number(o.dados.precoFinal ?? o.orcamentos.find(x=>x.situacao==="Aprovado")?.preco ?? 0);
+      const valor=Number(o.dados.precoFinal)>0 ? Number(o.dados.precoFinal) : Number(o.orcamentos.find(x=>x.situacao==="Aprovado")?.preco ?? o.orcamentos.find(x=>x.situacao!=="Recusado" && x.situacao!=="Reprovado")?.preco ?? 0);
       const registrado=totalFinanceiro(o).faturado;
       const v=el("div"); v.style.flex="1";
       v.append(el("small","Valor total a faturar"),el("h3",moeda(valor)));
@@ -1061,7 +1061,7 @@ async function exibir() {
             fecha();await atualizar(o.id);
           },true));
         },true);
-        enviar.disabled=valor<=0||!["Concluída","Entregue"].includes(o.fase);
+        enviar.disabled=valor<=0||!["Concluída","Entregue"].includes(o.fase)||!(Number(o.dados.precoFinal)>0||o.orcamentos.some(x=>x.situacao==="Aprovado")); if(enviar.disabled) enviar.title="Conclua o serviço e aprove o orçamento antes de enviar.";
         f.append(enviar);
       }
       corpo.append(f);

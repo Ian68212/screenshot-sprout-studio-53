@@ -380,7 +380,7 @@ export async function enviarContasReceber(db, os, b) {
   if (!["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Conclua o serviço antes de enviar ao financeiro.");
   const [orc] = await db("SELECT preco FROM of_orcamento WHERE os=? AND situacao='Aprovado' ORDER BY id DESC LIMIT 1", [os.id]);
-  const total = Number(os.dados.precoFinal ?? orc?.preco ?? 0);
+  const total = Number(os.dados.precoFinal) > 0 ? Number(os.dados.precoFinal) : Number(orc?.preco ?? 0);
   if (!Number.isSafeInteger(total) || total <= 0) falhar(422, "Informe um orçamento aprovado ou valor final válido.");
   const existentes = await titulos(db, os.id, "contas_receber");
   const registrado = existentes.filter(t => !String(t.situacao).startsWith("cancelado")).reduce((s,t)=>s+t.total,0);
