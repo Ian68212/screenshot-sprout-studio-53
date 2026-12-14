@@ -575,95 +575,108 @@ async function abrirRecebimentoCompleto(o) {
   let d=document.getElementById("recebimento-completo-modal");
   if(!d){
     d=el("dialog");d.id="recebimento-completo-modal";
-    d.setAttribute("aria-labelledby","recebimento-completo-titulo");
-    const estilo=el("style");
-    estilo.textContent=`
-      #recebimento-completo-modal{box-sizing:border-box;width:min(1400px,96vw);max-width:calc(100vw - 20px);max-height:94dvh;margin:auto;padding:0;overflow:auto;border:1px solid #bdcfdd;border-radius:12px;background:#f5f9fc;color:#173b59;box-shadow:0 18px 70px #071d3b55}
-      #recebimento-completo-modal::backdrop{background:rgba(9,29,45,.60)}
-      #recebimento-completo-modal .recebimento-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;background:#123c5a;color:white}
-      #recebimento-completo-modal .recebimento-header h2{margin:0;color:white;font-size:1.15rem}
-      #recebimento-completo-modal .recebimento-header button{background:white;color:#123c5a;min-width:36px;font-size:1.2rem}
-      #recebimento-completo-modal .recebimento-conteudo{padding:16px 20px}
-      #recebimento-completo-modal .recepcao-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 12px}
-      #recebimento-completo-modal .recepcao-campos input,#recebimento-completo-modal .recepcao-campos select,#recebimento-completo-modal .recepcao-campos textarea{max-width:100%;box-sizing:border-box}
-      #recebimento-completo-modal .erro{color:#a32626}
-      @media(max-width:600px){#recebimento-completo-modal{width:calc(100vw - 16px);max-width:none}#recebimento-completo-modal .recepcao-campos{grid-template-columns:1fr}#recebimento-completo-modal .recebimento-conteudo{padding:10px}}
-
-      #recebimento-completo-modal{font:13px/1.4 "Segoe UI",Arial,sans-serif;background:#edf3f8}
-      #recebimento-completo-modal .rx-top-actions{display:flex;gap:8px;align-items:center}
-      #recebimento-completo-modal .rx-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:12px;padding:12px}
-      #recebimento-completo-modal .rx-side{background:white;border:1px solid #d8e3ec;border-radius:12px;padding:12px;min-width:0}
-      #recebimento-completo-modal .rx-art{background:#f0f6fc;border-radius:9px}
-      #recebimento-completo-modal .rx-art svg{width:100%;display:block}
-      #recebimento-completo-modal .rx-code{display:block;text-align:center;background:#146cb3;color:white;border-radius:7px;padding:10px;margin:10px 0}
-      #recebimento-completo-modal .rx-meta{display:grid;gap:3px;padding:10px 4px;border-bottom:1px solid #edf2f6;overflow-wrap:anywhere}
-      #recebimento-completo-modal .rx-meta small{color:#60758a}
-      #recebimento-completo-modal .recebimento-conteudo{padding:0;min-width:0}
-      #recebimento-completo-modal .rx-identificacao,#recebimento-completo-modal .rx-photos{background:white;border:1px solid #d8e3ec;border-radius:12px;padding:14px 16px;margin:0 0 10px;min-width:0}
-      #recebimento-completo-modal .rx-heading{border-bottom:1px solid #d9e6f1;padding-bottom:9px;margin-bottom:10px}
-      #recebimento-completo-modal .rx-heading h3{font-size:17px;margin:0;font-weight:600;color:#173b59}
-      #recebimento-completo-modal .rx-heading p,#recebimento-completo-modal .rx-photos>p{font-size:12px;color:#63778a;margin:3px 0 8px}
-      #recebimento-completo-modal label:not([hidden]){display:grid;gap:4px;min-width:0;font-size:12px;font-weight:600;color:#344a60}
-      #recebimento-completo-modal label[hidden],#recebimento-completo-modal [hidden]{display:none!important}
-      #recebimento-completo-modal .recepcao-campos :is(input,select,textarea){width:100%;min-width:0;min-height:34px;border:1px solid #c8d6e2;border-radius:6px;background:#fbfdff;padding:7px 8px;font:13px "Segoe UI",Arial,sans-serif}
-      #recebimento-completo-modal .recepcao-campos textarea{min-height:48px;resize:vertical}
-      #recebimento-completo-modal .rx-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;background:#fff;border:1px solid #d8e3ec;border-radius:9px;padding:10px}
-      #recebimento-completo-modal .rx-footer button{border-radius:7px;padding:8px 12px}
-      #recebimento-completo-modal .rx-photos .fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-      #recebimento-completo-modal .rx-photos .fotos img{max-height:145px;object-fit:contain}
-      @media(max-width:850px){#recebimento-completo-modal .rx-layout{grid-template-columns:1fr}#recebimento-completo-modal .rx-side{display:none}#recebimento-completo-modal .recepcao-campos{grid-template-columns:repeat(2,minmax(0,1fr))}}
-      @media(max-width:600px){#recebimento-completo-modal .recepcao-campos{grid-template-columns:1fr}}
-      @media print{#recebimento-completo-modal .rx-footer,#recebimento-completo-modal .rx-top-actions{display:none!important}}
-    `;
-    document.head.append(estilo);document.body.append(d);
-    d.addEventListener("close",()=>{if(ordem&&String(ordem.id)===d.dataset.os&&guia==="recebimento")exibir().catch(e=>aviso(e.message));});
+    d.setAttribute("aria-label","Abertura da OS");
+    d.style.cssText="width:min(1500px,96vw);height:94dvh;max-width:none;max-height:none;padding:0;border:1px solid #bdcfdd;border-radius:12px;overflow:hidden;background:#edf3f8";
+    document.body.append(d);
+    d.addEventListener("close",()=>{d.replaceChildren();if(ordem&&String(ordem.id)===d.dataset.os&&guia==="recebimento")exibir().catch(e=>aviso(e.message));});
   }
   d.dataset.os=String(o.id);
-  const cab=el("div",null,"recebimento-header"),titulo=el("h2","Abertura da OS");
-  titulo.id="recebimento-completo-titulo";
-  const fecharJanela=btn("×",()=>d.close());fecharJanela.setAttribute("aria-label","Fechar recebimento");
-  const codigo=btn(siglaOS(o.id),async()=>{await navigator.clipboard.writeText(siglaOS(o.id));});codigo.title="Copiar número da OS";const acoes=el("div",null,"rx-top-actions");acoes.append(codigo,fecharJanela);cab.append(titulo,acoes);
-  const conteudo=el("div",null,"recebimento-conteudo"),erro=el("p","","erro");
-  conteudo.append(erro);
-  if(!g.receber){
-    for(const [n,v] of [["Cliente",o.dados.cliente],["Unidade",o.dados.unidade],["CPF / CNPJ",o.dados.cnpj],["Tipo de equipamento",o.dados.tipo],["Marca e modelo",o.dados.modelo],["Número de série",o.dados.serieFabricante],["Romaneio",o.dados.romaneio],["Responsável",o.responsavel],["Prioridade",o.dados.prioridade]])linha(conteudo,n,v);
-  }
-  const layout=el("div",null,"rx-layout"), lateral=el("aside",null,"rx-side");
-  const arte=el("div",null,"rx-art");
-  arte.innerHTML='<svg viewBox="0 0 220 130" aria-hidden="true" fill="none"><rect x="65" y="21" width="90" height="88" rx="9" fill="#e7f2fc" stroke="#477ba5" stroke-width="2"/><rect x="91" y="13" width="38" height="17" rx="5" fill="#a7c9e6" stroke="#477ba5" stroke-width="2"/><path d="M82 48h56M82 62h40M82 76h32" stroke="#477ba5" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="91" r="23" fill="#1479c9" stroke="white" stroke-width="3"/><path d="m139 91 8 8 14-17" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  lateral.append(arte,el("strong",siglaOS(o.id),"rx-code"));
-  for(const [nome,valor] of [["Código de barras",siglaOS(o.id)],["Responsável",o.responsavel],["Situação",o.fase],["Plaqueta",o.plaqueta]]){const item=el("div",null,"rx-meta");item.append(el("small",nome),el("span",valor||"—"));lateral.append(item);}
-  layout.append(lateral,conteudo);
-  d.replaceChildren(cab,layout);
-  if(!d.open)d.showModal();
+  const frame=el("iframe");frame.title="Abertura da OS";frame.style.cssText="width:100%;height:100%;border:0;display:block";
+  const loading=el("p","Carregando abertura da OS…");
+  d.replaceChildren(loading,frame);if(!d.open)d.showModal();
   try{
-    await recebimento(conteudo,o,g,async id=>{
-      await atualizar(id);
-      if(d.open)d.close();
-    });
-    for(const detalhes of conteudo.querySelectorAll("details"))detalhes.open=true;
-    const secao=conteudo.querySelector("section"), campos=conteudo.querySelector(".recepcao-campos");
-    if(secao&&campos){
-      const titulo=secao.querySelector("h2");
-      if(titulo)titulo.hidden=true;
-      const painel=campos.closest("details");
-      if(painel){
-        painel.classList.add("rx-identificacao");
-        const resumo=painel.querySelector("summary");if(resumo)resumo.hidden=true;
-        const heading=el("div",null,"rx-heading");
-        heading.append(el("h3","Identificação e condição de chegada"),el("p","Preencha as informações do equipamento recebido."));
-        painel.insertBefore(heading,campos);
-        const rodape=el("div",null,"rx-footer");
-        const imprimir=btn("Imprimir ficha",()=>window.print());
-        rodape.append(imprimir,btn("Cancelar",()=>d.close()));
-        for(const b of Array.from(painel.children).filter(e=>e.tagName==="BUTTON"))rodape.append(b);
-        secao.append(rodape);
+    const response=await fetch("/colaborador/oficina/abertura-os-v4.html",{credentials:"same-origin",cache:"no-store"});
+    if(!response.ok)throw Error("Não foi possível carregar o modelo V4.");
+    const source=new DOMParser().parseFromString(await response.text(),"text/html");
+    source.querySelectorAll("script").forEach(x=>x.remove());
+    if(!source.querySelector("#form")||!source.querySelector("#slot1"))throw Error("Modelo de recebimento inválido.");
+    frame.srcdoc="<!doctype html>"+source.documentElement.outerHTML;
+    await new Promise((resolve,reject)=>{frame.onload=resolve;frame.onerror=reject;});
+    if(!d.open||!frame.isConnected)return;
+    loading.remove();
+    const doc=frame.contentDocument,q=s=>doc.querySelector(s);
+    const style=doc.createElement("style");style.textContent="[hidden]{display:none!important}.official-source{display:none!important}.busca-cliente,.catalogo-equipamento{position:relative;min-width:0}.busca-cliente-resultados{position:absolute;z-index:10;background:white;border:1px solid #c8d6e2;border-radius:7px;box-shadow:0 5px 15px #1233;padding:8px;max-height:240px;overflow:auto;width:100%}.busca-cliente-resultados button{display:block;width:100%;text-align:left;background:white;border:0;padding:7px;color:#173b59}.busca-cliente-resultados small{display:block}.catalogo-equipamento details{font-size:11px;margin-top:4px}.catalogo-equipamento details input,.catalogo-equipamento details select{width:100%}.extra-oficial{margin-top:8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.extra-oficial label{display:grid;gap:4px}.extra-oficial input,.extra-oficial select{min-width:0;width:100%;border:1px solid #c8d6e2;border-radius:6px;padding:7px;background:#fbfdff}.official-gallery{margin-top:8px}.official-gallery figure{display:none}.official-gallery .acoes{display:flex;gap:8px;flex-wrap:wrap}.official-gallery button{border:1px solid #c8d6e2;background:white;color:#075ba4;border-radius:7px;padding:7px}.official-gallery label{display:block}.official-gallery select{border:1px solid #c8d6e2;border-radius:6px;padding:6px}.erro{color:#a32626;font-size:12px}@media(max-width:700px){.extra-oficial{grid-template-columns:1fr}}";
+    doc.head.append(style);
+    const notify=msg=>{const t=q("#toast");t.textContent=msg;t.style.display="block";frame.contentWindow.setTimeout(()=>t.style.display="none",4500);};
+    const code=siglaOS(o.id);
+    for(const x of [q("#copyOS"),q(".os")]){for(const n of [...x.childNodes])if(n.nodeType===3)n.remove();x.append(" "+code);}
+    const meta=doc.querySelectorAll(".meta div");
+    if(meta[0]){const value=o.recebidoEm||o.criado_em||o.created_at;meta[0].replaceChildren(el("b","Abertura"),value?new Date(value).toLocaleString("pt-BR"):"—");}
+    if(meta[1])meta[1].replaceChildren(el("b","Responsável"),o.responsavel||"—");
+    q("#status").textContent=o.fase||"Em recebimento";
+    q("#close").onclick=q("#cancel").onclick=()=>d.close();
+    q("#copyOS").onclick=async()=>{try{await navigator.clipboard.writeText(code);notify("Número da OS copiado.");}catch{notify(code);}};
+    q(".foot button").onclick=()=>frame.contentWindow.print();
+    const sourceForm=doc.createElement("div");sourceForm.className="official-source";doc.body.append(sourceForm);
+    // Build in the parent document first: native handlers, API calls and catalog remain intact.
+    const host=el("div");host.style.display="none";d.append(host);
+    await recebimento(host,o,g,async id=>{await atualizar(id);if(d.open)d.close();});
+    if(!d.open||!frame.isConnected)return;
+    const secao=host.querySelector("section"),campos=host.querySelector(".recepcao-campos");
+    const gal=secao&&Array.from(secao.children).find(e=>e.querySelector(".fotos"));
+    if(!campos){
+      q("#form").hidden=true;q("#save").hidden=true;q("#confirm").hidden=true;
+      const read=doc.createElement("div");read.className="panel";read.textContent="Consulta da OS · "+code+" · "+(o.dados.cliente||"");q(".content").prepend(read);
+    }else{
+      const labels=[...campos.querySelectorAll("label")];
+      const find=(name)=>labels.find(l=>[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim()===name);
+      const control=name=>{const l=find(name);return l?.querySelector("input,select,textarea")||(l?.nextElementSibling?.querySelector("input,select,textarea"));};
+      const map={service:"Tipo de atendimento",rom:"Número do romaneio",tag:"Plaqueta Rodrinox",client:"Cliente / razão social",cpf:"CPF / CNPJ",equip:"Tipo de equipamento",brand:"Marca e modelo",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
+      const mirrors=[];
+      function bind(target,real){
+        if(!target||!real)return;
+        if(target.tagName==="SELECT"&&real.tagName==="SELECT")target.replaceChildren(...Array.from(real.options,a=>new Option(a.text,a.value)));
+        if(target.tagName==="SELECT"&&real.tagName!=="SELECT"){
+          const vals=["Regular","Avariado","Inoperante","Bom estado"];
+          if(real.value&&!vals.includes(real.value))vals.push(real.value);
+          target.replaceChildren(new Option("Selecione a condição",""),...vals.map(v=>new Option(v,v)));
+        }
+        const sync=()=>{if(target.tagName==="SELECT"&&real.tagName==="SELECT"&&target.options.length!==real.options.length)target.replaceChildren(...Array.from(real.options,a=>new Option(a.text,a.value)));if(target.value!==real.value)target.value=real.value;target.disabled=real.disabled;target.readOnly=real.readOnly;};
+        sync();mirrors.push(sync);
+        for(const event of ["input","change"])target.addEventListener(event,()=>{real.value=target.value;real.dispatchEvent(new Event(event,{bubbles:true}));});
       }
-      const gal=Array.from(secao.children).find(e=>e.querySelector(".fotos"));
-      if(gal){gal.classList.add("rx-photos");const h=gal.querySelector("h3");if(h)h.textContent="Registro fotográfico (ETR)";const avisoFoto=el("p","Duas fotos obrigatórias na abertura da OS.");gal.insertBefore(avisoFoto,h?.nextSibling||null);}
+      for(const [id,name] of Object.entries(map))bind(q("#"+id),control(name));
+      const extra=doc.createElement("div");extra.className="extra-oficial";q(".fields").append(extra);
+      for(const name of ["Sigla do restaurante de origem","Restaurante de origem","Unidade","Responsável atual"]){
+        const real=control(name);if(!real)continue;
+        const label=doc.createElement("label");label.textContent=name;
+        const target=doc.createElement(real.tagName.toLowerCase());if(real.tagName==="INPUT")target.type=real.type;
+        label.append(target);extra.append(label);bind(target,real);mirrors.push(()=>{label.hidden=real.disabled&&real.parentElement.hidden||real.parentElement.hidden;});
+      }
+      const check=secao.querySelector('input[type="checkbox"]');if(check){const target=q("#checked");target.checked=check.checked;target.onchange=()=>{check.checked=target.checked;};mirrors.push(()=>{target.checked=check.checked;});}
+      const client=control("Cliente / razão social");
+      const lookup=client?.closest(".busca-cliente");
+      if(lookup){
+        const result=lookup.querySelector(".busca-cliente-resultados"),button=lookup.querySelector("button");
+        if(result&&button){const view=doc.createElement("div");view.className="busca-cliente-resultados";view.hidden=true;q("#client").closest(".field").style.position="relative";q("#client").closest(".field").append(view);
+          q("#clientSearch").onclick=()=>button.click();
+          function reflect(){view.hidden=result.hidden;if(result.hidden)return;view.replaceChildren(...Array.from(result.children,node=>{const copy=doc.importNode(node,true);if(node.tagName==="BUTTON")copy.onclick=()=>{node.click();mirrors.forEach(fn=>fn());};return copy;}));}
+          const observer=new MutationObserver(reflect);observer.observe(result,{attributes:true,childList:true,subtree:true,characterData:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
+        }
+      }
+      const equip=control("Tipo de equipamento"),catalog=equip?.closest(".catalogo-equipamento");
+      if(catalog){const list=doc.getElementById("types");const realList=catalog.querySelector("datalist");if(list&&realList){const copy=()=>list.replaceChildren(...Array.from(realList.options,x=>new Option(x.value,x.value)));copy();const observer=new MutationObserver(copy);observer.observe(realList,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});equip.dispatchEvent(new Event("focus"));}}
+      const pane=campos.closest("details");const buttons=Array.from(pane.children).filter(x=>x.tagName==="BUTTON");
+      const save=buttons.find(x=>x.textContent.trim()==="Salvar alterações"),confirm=buttons.find(x=>x.textContent.trim()==="Confirmar recebimento");
+      q("#save").hidden=!save;q("#confirm").hidden=!confirm;
+      q("#save").onclick=()=>{save?.click();};
+      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria==="ETR"&&!f.item).length<2&&q("#count").textContent!=="2 de 2 fotos")return notify("Adicione as duas fotos obrigatórias.");confirm?.click();};
+      const timer=setInterval(()=>{if(!d.open||!frame.isConnected){clearInterval(timer);return;}mirrors.forEach(fn=>fn());const error=document.querySelector("#aviso")?.textContent;if(error&&error!==sourceForm.dataset.erro){sourceForm.dataset.erro=error;notify(error);}},300);
+      d.addEventListener("close",()=>clearInterval(timer),{once:true});
     }
-  }catch(e){erro.textContent=e.message;}
+    if(gal){
+      const buttons=[...gal.querySelectorAll(".acoes button")],camera=buttons[0],gallery=buttons[1];
+      q("#gallery").onclick=()=>gallery?.click();q("#gallery").hidden=!gallery;
+      const box=gal.querySelector(".fotos");
+      const refresh=()=>{const images=[...box.querySelectorAll("figure img")].slice(0,2);for(let i=0;i<2;i++){const slot=q("#slot"+i),img=slot.querySelector("img");if(images[i]){img.src=images[i].src;img.hidden=false;slot.classList.add("filled");}else{img.hidden=true;slot.classList.remove("filled");}slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(images[i])images[i].click();else camera?.click();};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=images.length+" de 2 fotos";q("#count").style.background=images.length===2?"#d9f1dd":"#fbd9d9";q("#count").style.color=images.length===2?"#18752c":"#b50000";};
+      refresh();const observer=new MutationObserver(refresh);observer.observe(box,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
+      // Keep upload progress and retry actions visible; photo cards use the original V4 appearance.
+      const fila=box.previousElementSibling;if(fila){const status=doc.createElement("div");status.className="official-gallery";q(".photos").after(status);const reflect=()=>{status.replaceChildren(...Array.from(fila.children,n=>{const v=doc.importNode(n,true);const orig=n.querySelectorAll("button"),copy=v.querySelectorAll("button");copy.forEach((b,i)=>b.onclick=()=>orig[i].click());if(n.tagName==="BUTTON")v.onclick=()=>n.click();return v;}));};const progressObserver=new MutationObserver(reflect);progressObserver.observe(fila,{childList:true,subtree:true,characterData:true,attributes:true});d.addEventListener("close",()=>progressObserver.disconnect(),{once:true});reflect();}
+    }
+    const steps=["recebimento","orcamento","execucao","destino","financeiro","entrega"];doc.querySelectorAll(".step").forEach((b,i)=>{b.onclick=()=>{if(i===0){q("#main").scrollIntoView();return;}d.close();if(ordem&&String(ordem.id)===String(o.id))mudar(steps[i]);};});
+  }catch(e){frame.remove();loading.textContent=e.message;loading.append(btn("Fechar",()=>d.close()));}
 }
+
 function abrirRelatorioCliente(o) {
   if (!o) throw Error("Selecione uma OS.");
   let d = document.getElementById("relatorio-cliente-modal");
