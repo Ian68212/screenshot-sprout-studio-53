@@ -24,27 +24,10 @@ export async function configurarExecucao(os, atualizar) {
       },true));
     }));
   }
-  painel.append(el("p", "O roteiro salvo será aplicado às novas ordens de serviço."));
-  const lista = el("div");
-  painel.append(lista);
-  function adicionar(nome = "", passos = []) {
-    const card = el("section", null, "subcard");
-    const titulo = campo(card, "Nome da etapa", "text", nome);
-    const checklist = campo(card, "Checklist obrigatório (um passo por linha)", "area", passos.join("\n"));
-    card.append(btn("Remover do modelo", () => card.remove()));
-    card.ler = () => ({nome: titulo.value, passos: linhas(checklist.value)});
-    lista.append(card);
-  }
-  modelo.etapas.forEach(e => adicionar(e.nome, e.passos));
-  if (!modelo.etapas.length && os?.itens?.length)
-    painel.append(btn("Usar etapas desta OS", () => {
-      if (lista.children.length) throw Error("O roteiro já contém etapas.");
-      os.itens.forEach(i => adicionar(i.etapa, i.processo.passos.map(p => p.nome)));
-    }));
-  painel.append(btn("Adicionar etapa", () => adicionar()), btn("Salvar roteiro", async () => {
-    await api("/processos/modelo", {revisao: modelo.revisao, etapas: Array.from(lista.children, c => c.ler())});
-    fecha();
-  }, true));
+  painel.append(el("p","O roteiro salvo será aplicado às novas ordens de serviço. Os valores abaixo são de planejamento, não movimentações de estoque."));
+  const {editorPlanejamento}=await import("./editor-planejamento.js?v=1");
+  editorPlanejamento(painel,modelo,os);
+
 }
 
 export function equipe(painel, atuais, legado, editar) {
