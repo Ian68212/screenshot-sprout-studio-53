@@ -578,31 +578,63 @@ async function abrirRecebimentoCompleto(o) {
     d.setAttribute("aria-labelledby","recebimento-completo-titulo");
     const estilo=el("style");
     estilo.textContent=`
-      #recebimento-completo-modal{box-sizing:border-box;width:min(1000px,88vw);max-width:calc(100vw - 20px);max-height:90dvh;margin:auto;padding:0;overflow:auto;border:1px solid #bdcfdd;border-radius:12px;background:#f5f9fc;color:#173b59;box-shadow:0 18px 70px #071d3b55}
+      #recebimento-completo-modal{box-sizing:border-box;width:min(1400px,96vw);max-width:calc(100vw - 20px);max-height:94dvh;margin:auto;padding:0;overflow:auto;border:1px solid #bdcfdd;border-radius:12px;background:#f5f9fc;color:#173b59;box-shadow:0 18px 70px #071d3b55}
       #recebimento-completo-modal::backdrop{background:rgba(9,29,45,.60)}
-      #recebimento-completo-modal .recebimento-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;background:#123c5a;color:white}
+      #recebimento-completo-modal .recebimento-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;background:#123c5a;color:white}
       #recebimento-completo-modal .recebimento-header h2{margin:0;color:white;font-size:1.15rem}
       #recebimento-completo-modal .recebimento-header button{background:white;color:#123c5a;min-width:36px;font-size:1.2rem}
       #recebimento-completo-modal .recebimento-conteudo{padding:16px 20px}
-      #recebimento-completo-modal .recepcao-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+      #recebimento-completo-modal .recepcao-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 12px}
       #recebimento-completo-modal .recepcao-campos input,#recebimento-completo-modal .recepcao-campos select,#recebimento-completo-modal .recepcao-campos textarea{max-width:100%;box-sizing:border-box}
       #recebimento-completo-modal .erro{color:#a32626}
       @media(max-width:600px){#recebimento-completo-modal{width:calc(100vw - 16px);max-width:none}#recebimento-completo-modal .recepcao-campos{grid-template-columns:1fr}#recebimento-completo-modal .recebimento-conteudo{padding:10px}}
+
+      #recebimento-completo-modal{font:13px/1.4 "Segoe UI",Arial,sans-serif;background:#edf3f8}
+      #recebimento-completo-modal .rx-top-actions{display:flex;gap:8px;align-items:center}
+      #recebimento-completo-modal .rx-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:12px;padding:12px}
+      #recebimento-completo-modal .rx-side{background:white;border:1px solid #d8e3ec;border-radius:12px;padding:12px;min-width:0}
+      #recebimento-completo-modal .rx-art{background:#f0f6fc;border-radius:9px}
+      #recebimento-completo-modal .rx-art svg{width:100%;display:block}
+      #recebimento-completo-modal .rx-code{display:block;text-align:center;background:#146cb3;color:white;border-radius:7px;padding:10px;margin:10px 0}
+      #recebimento-completo-modal .rx-meta{display:grid;gap:3px;padding:10px 4px;border-bottom:1px solid #edf2f6;overflow-wrap:anywhere}
+      #recebimento-completo-modal .rx-meta small{color:#60758a}
+      #recebimento-completo-modal .recebimento-conteudo{padding:0;min-width:0}
+      #recebimento-completo-modal .rx-identificacao,#recebimento-completo-modal .rx-photos{background:white;border:1px solid #d8e3ec;border-radius:12px;padding:14px 16px;margin:0 0 10px;min-width:0}
+      #recebimento-completo-modal .rx-heading{border-bottom:1px solid #d9e6f1;padding-bottom:9px;margin-bottom:10px}
+      #recebimento-completo-modal .rx-heading h3{font-size:17px;margin:0;font-weight:600;color:#173b59}
+      #recebimento-completo-modal .rx-heading p,#recebimento-completo-modal .rx-photos>p{font-size:12px;color:#63778a;margin:3px 0 8px}
+      #recebimento-completo-modal label:not([hidden]){display:grid;gap:4px;min-width:0;font-size:12px;font-weight:600;color:#344a60}
+      #recebimento-completo-modal label[hidden],#recebimento-completo-modal [hidden]{display:none!important}
+      #recebimento-completo-modal .recepcao-campos :is(input,select,textarea){width:100%;min-width:0;min-height:34px;border:1px solid #c8d6e2;border-radius:6px;background:#fbfdff;padding:7px 8px;font:13px "Segoe UI",Arial,sans-serif}
+      #recebimento-completo-modal .recepcao-campos textarea{min-height:48px;resize:vertical}
+      #recebimento-completo-modal .rx-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;background:#fff;border:1px solid #d8e3ec;border-radius:9px;padding:10px}
+      #recebimento-completo-modal .rx-footer button{border-radius:7px;padding:8px 12px}
+      #recebimento-completo-modal .rx-photos .fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+      #recebimento-completo-modal .rx-photos .fotos img{max-height:145px;object-fit:contain}
+      @media(max-width:850px){#recebimento-completo-modal .rx-layout{grid-template-columns:1fr}#recebimento-completo-modal .rx-side{display:none}#recebimento-completo-modal .recepcao-campos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:600px){#recebimento-completo-modal .recepcao-campos{grid-template-columns:1fr}}
+      @media print{#recebimento-completo-modal .rx-footer,#recebimento-completo-modal .rx-top-actions{display:none!important}}
     `;
     document.head.append(estilo);document.body.append(d);
     d.addEventListener("close",()=>{if(ordem&&String(ordem.id)===d.dataset.os&&guia==="recebimento")exibir().catch(e=>aviso(e.message));});
   }
   d.dataset.os=String(o.id);
-  const cab=el("div",null,"recebimento-header"),titulo=el("h2","Recebimento do equipamento · "+siglaOS(o.id));
+  const cab=el("div",null,"recebimento-header"),titulo=el("h2","Abertura da OS");
   titulo.id="recebimento-completo-titulo";
   const fecharJanela=btn("×",()=>d.close());fecharJanela.setAttribute("aria-label","Fechar recebimento");
-  cab.append(titulo,fecharJanela);
+  const codigo=btn(siglaOS(o.id),async()=>{await navigator.clipboard.writeText(siglaOS(o.id));});codigo.title="Copiar número da OS";const acoes=el("div",null,"rx-top-actions");acoes.append(codigo,fecharJanela);cab.append(titulo,acoes);
   const conteudo=el("div",null,"recebimento-conteudo"),erro=el("p","","erro");
   conteudo.append(erro);
   if(!g.receber){
     for(const [n,v] of [["Cliente",o.dados.cliente],["Unidade",o.dados.unidade],["CPF / CNPJ",o.dados.cnpj],["Tipo de equipamento",o.dados.tipo],["Marca e modelo",o.dados.modelo],["Número de série",o.dados.serieFabricante],["Romaneio",o.dados.romaneio],["Responsável",o.responsavel],["Prioridade",o.dados.prioridade]])linha(conteudo,n,v);
   }
-  d.replaceChildren(cab,conteudo);
+  const layout=el("div",null,"rx-layout"), lateral=el("aside",null,"rx-side");
+  const arte=el("div",null,"rx-art");
+  arte.innerHTML='<svg viewBox="0 0 220 130" aria-hidden="true" fill="none"><rect x="65" y="21" width="90" height="88" rx="9" fill="#e7f2fc" stroke="#477ba5" stroke-width="2"/><rect x="91" y="13" width="38" height="17" rx="5" fill="#a7c9e6" stroke="#477ba5" stroke-width="2"/><path d="M82 48h56M82 62h40M82 76h32" stroke="#477ba5" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="91" r="23" fill="#1479c9" stroke="white" stroke-width="3"/><path d="m139 91 8 8 14-17" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  lateral.append(arte,el("strong",siglaOS(o.id),"rx-code"));
+  for(const [nome,valor] of [["Código de barras",siglaOS(o.id)],["Responsável",o.responsavel],["Situação",o.fase],["Plaqueta",o.plaqueta]]){const item=el("div",null,"rx-meta");item.append(el("small",nome),el("span",valor||"—"));lateral.append(item);}
+  layout.append(lateral,conteudo);
+  d.replaceChildren(cab,layout);
   if(!d.open)d.showModal();
   try{
     await recebimento(conteudo,o,g,async id=>{
@@ -610,6 +642,26 @@ async function abrirRecebimentoCompleto(o) {
       if(d.open)d.close();
     });
     for(const detalhes of conteudo.querySelectorAll("details"))detalhes.open=true;
+    const secao=conteudo.querySelector("section"), campos=conteudo.querySelector(".recepcao-campos");
+    if(secao&&campos){
+      const titulo=secao.querySelector("h2");
+      if(titulo)titulo.hidden=true;
+      const painel=campos.closest("details");
+      if(painel){
+        painel.classList.add("rx-identificacao");
+        const resumo=painel.querySelector("summary");if(resumo)resumo.hidden=true;
+        const heading=el("div",null,"rx-heading");
+        heading.append(el("h3","Identificação e condição de chegada"),el("p","Preencha as informações do equipamento recebido."));
+        painel.insertBefore(heading,campos);
+        const rodape=el("div",null,"rx-footer");
+        const imprimir=btn("Imprimir ficha",()=>window.print());
+        rodape.append(imprimir,btn("Cancelar",()=>d.close()));
+        for(const b of Array.from(painel.children).filter(e=>e.tagName==="BUTTON"))rodape.append(b);
+        secao.append(rodape);
+      }
+      const gal=Array.from(secao.children).find(e=>e.querySelector(".fotos"));
+      if(gal){gal.classList.add("rx-photos");const h=gal.querySelector("h3");if(h)h.textContent="Registro fotográfico (ETR)";const avisoFoto=el("p","Duas fotos obrigatórias na abertura da OS.");gal.insertBefore(avisoFoto,h?.nextSibling||null);}
+    }
   }catch(e){erro.textContent=e.message;}
 }
 function abrirRelatorioCliente(o) {
