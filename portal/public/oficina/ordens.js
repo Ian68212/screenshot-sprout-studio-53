@@ -114,6 +114,7 @@ function rota(id) {
   history.replaceState(null, "", url);
 }
 let recebimentoExclusivo = false;
+let producaoExpandida = null;
 function mostrarEntrada(ativa) {
   $("entradaMobile").hidden = !ativa;
   document.body.classList.toggle("os-entrada-mobile", ativa);
@@ -958,9 +959,36 @@ async function exibir() {
     corpo.append(abrir);
   }
   if (guia === "execucao") {
-    execucao(corpo,o,g,usuario,()=>atualizar(o.id));
-    await operacao(corpo,o,g,()=>atualizar(o.id),"materiais");
-    for(const d of corpo.querySelectorAll(":scope > details"))d.open=true;
+    const painel = el("section", null, "rx-production-workspace");
+    const cab = el("div", null, "rx-production-head"), tit = el("div");
+    tit.append(el("h2","Produção"),el("p","Execução operacional"),el("small","Ordem de serviço / Produção"));
+    const fecharPainel = btn("Voltar à ordem de serviço", () => {
+      producaoExpandida = null;
+      painel.classList.remove("rx-expanded");
+      abrir.hidden = false;
+      abrir.focus();
+    });
+    cab.append(tit, fecharPainel);
+    const abrir = btn("Abrir produção — execução operacional", () => {
+      producaoExpandida = o.id;
+      painel.classList.add("rx-expanded");
+      abrir.hidden = true;
+      fecharPainel.focus();
+    }, true);
+    abrir.classList.add("rx-open-production");
+    const info = el("div",null,"rx-production-info");
+    info.append(el("span",siglaOS(o.id)),el("span",o.dados.tipo || "Equipamento não identificado"),etiqueta(o.fase),el("span","Responsável logado: "+usuario));
+    const grade = el("div",null,"rx-production-grid");
+    const etapasExec = el("div",null,"rx-production-stages"), materiaisExec = el("div",null,"rx-production-materials");
+    grade.append(etapasExec,materiaisExec);
+    painel.append(cab,info,grade);
+    corpo.append(abrir,painel);
+    if(producaoExpandida === o.id){painel.classList.add("rx-expanded");abrir.hidden=true;}
+    execucao(etapasExec,o,g,usuario,()=>atualizar(o.id));
+    materiaisExec.append(el("h3","Materiais e controle operacional"));
+    await operacao(materiaisExec,o,g,()=>atualizar(o.id),"materiais");
+    await operacao(materiaisExec,o,g,()=>atualizar(o.id),"resumo");
+    for(const d of materiaisExec.querySelectorAll(":scope > details"))d.open=true;
   }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
     if(guia==="orcamento"||guia==="financeiro"){
