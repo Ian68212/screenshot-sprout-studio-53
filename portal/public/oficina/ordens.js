@@ -17,7 +17,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-desmontagem-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=acabados-os-20261214";
 import { coleta } from "./destino.js?v=iud-tipo-destinatario-20261214";
 import { operacao, cadastrarServicos } from "./operacao.js?v=estoque-lista-2";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
@@ -655,7 +655,36 @@ async function abrirRecebimentoCompleto(o) {
         }
       }
       const equip=control("Tipo de equipamento"),catalog=equip?.closest(".catalogo-equipamento");
-      if(catalog){const list=doc.getElementById("types");const realList=catalog.querySelector("datalist");if(list&&realList){const copy=()=>list.replaceChildren(...Array.from(realList.options,x=>new Option(x.value,x.value)));copy();const observer=new MutationObserver(copy);observer.observe(realList,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});equip.dispatchEvent(new Event("focus"));}}
+      if(catalog){
+        const target=q("#equip"),field=target.closest(".field");
+        target.removeAttribute("list");field.style.position="relative";
+        const view=doc.createElement("div");view.className="busca-cliente-resultados";view.hidden=true;field.append(view);
+        let rodada=0,timer;
+        async function consultar(termo=""){
+          const n=++rodada;view.hidden=false;view.textContent="Consultando produtos acabados…";
+          try{
+            const rows=await api("/equipamentos/acabados?busca="+encodeURIComponent(termo));
+            if(n!==rodada||!frame.isConnected)return;
+            view.replaceChildren();
+            if(!rows.length){view.textContent="Nenhum produto acabado encontrado.";return;}
+            for(const p of rows){
+              const b=doc.createElement("button");b.type="button";
+              const title=doc.createElement("strong");title.textContent=p.nome;
+              const code=doc.createElement("small");code.textContent=p.codigo||"";
+              b.append(title,code);b.onmousedown=e=>e.preventDefault();
+              b.onclick=()=>{clearTimeout(timer);++rodada;target.value=p.nome;equip.dispatchEvent(new CustomEvent("oficina:selecionar-produto",{detail:p}));view.hidden=true;};
+              view.append(b);
+            }
+          }catch(e){if(n===rodada)view.textContent=e.message;}
+        }
+        target.addEventListener("focus",()=>consultar());
+        target.addEventListener("click",()=>{if(view.hidden)consultar();});
+        target.addEventListener("input",()=>{clearTimeout(timer);++rodada;timer=setTimeout(()=>consultar(target.value),220);});
+        target.addEventListener("keydown",e=>{if(e.key==="Escape"){++rodada;view.hidden=true;}if(e.key==="ArrowDown"){e.preventDefault();view.querySelector("button")?.focus();}});
+        field.addEventListener("focusout",e=>{if(e.relatedTarget&&!field.contains(e.relatedTarget)){++rodada;view.hidden=true;}});
+        doc.addEventListener("pointerdown",e=>{if(!field.contains(e.target)){++rodada;view.hidden=true;}});
+        d.addEventListener("close",()=>{++rodada;clearTimeout(timer);},{once:true});
+      }
       const pane=campos.closest("details");const buttons=Array.from(pane.children).filter(x=>x.tagName==="BUTTON");
       const save=buttons.find(x=>x.textContent.trim()==="Salvar alterações"),confirm=buttons.find(x=>x.textContent.trim()==="Confirmar recebimento");
       q("#save").hidden=!save;q("#confirm").hidden=!confirm;
