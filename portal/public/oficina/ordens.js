@@ -18,7 +18,7 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-desmontagem-1";
-import { coleta } from "./destino.js?v=iud-previa-20261214";
+import { coleta } from "./destino.js?v=iud-modal-20261214-2";
 import { operacao, cadastrarServicos } from "./operacao.js?v=cadastro-clean-20261214";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
