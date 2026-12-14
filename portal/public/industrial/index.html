@@ -7,7 +7,17 @@
     <link rel="stylesheet" href="./pcp.css?v=qual4" />
     <link rel="stylesheet" href="./dashboard.css?v=4" />
     <link rel="stylesheet" href="./execucao.css?v=1" />
-  </head>
+  <style>
+body.contexto-estoque{background:#f0f5f8;min-height:100vh}
+body.contexto-estoque .header{margin:0;border-bottom:1px solid #b9d2e0}
+body.contexto-estoque .header .brand h1{font-size:20px}
+body.contexto-estoque .header .clock{display:none}
+body.contexto-estoque .layout{grid-template-columns:minmax(0,1fr)!important}
+body.contexto-estoque .side{display:none!important}
+body.contexto-estoque .shell{max-width:none}
+body.contexto-estoque .main{min-width:0}
+body.contexto-estoque .tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px}
+</style></head>
   <body>
     <header class="header" id="header">
       <div class="brand"><h1>Ordem de Produção</h1></div>
@@ -32,6 +42,6 @@
         <button id="send" class="primary">Confirmar</button>
       </form>
     </dialog>
-    <script type="module" src="pcp.js?v=previsao-excluir-1"></script>
+    <script type="module" src="pcp.js?v=estoque-interno-20261214"></script>
   </body>
 </html>

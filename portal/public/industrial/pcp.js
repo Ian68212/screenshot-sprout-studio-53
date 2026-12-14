@@ -1,14 +1,16 @@
-import { createDashboard } from "./dashboard.js?v=op-excluir-3";
+import { createDashboard } from "./dashboard.js?v=estoque-interno-1";
 import { createExecution } from "./execucao.js?v=1";
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dlg = $("dialog"),
   root = "/colaborador/api/oficina/industrial",
   all = Object.values;
+const contextoEstoque=new URLSearchParams(location.search).get("contexto")==="estoque";
+if(contextoEstoque)document.body.classList.add("contexto-estoque");
 let s,
   g,
   loading = false,
-  page = location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
+  page = contextoEstoque ? "Materiais" : location.hash === "#Previs%C3%B5es" ? "Previsões" : location.hash.slice(1) || "Ordens",
   filter = "",
   detail,
   actions = [],
@@ -149,6 +151,7 @@ async function execute(acao, data, file) {
   if (acao === "prever") return result;
   dlg.close();
   await load();
+  if(contextoEstoque&&window.parent!==window)window.parent.postMessage({tipo:"rp-estoque-atualizado"},location.origin);
   if (acao === "confirmar" && result.op) go("Ordens", result.op);
   if (acao === "previsao") go("Previsões");
 }
@@ -197,6 +200,7 @@ $("form").onsubmit = (e) => {
 $("#close").onclick = () => dlg.close();
 $("#reload").onclick = () => guard(load);
 function go(p, id, f = "") {
+  if(contextoEstoque&&!["Materiais","Compras","Histórico"].includes(p))return;
   page = p;
   detail = id;
   filter = f;
@@ -891,7 +895,7 @@ const aberta = (o) => !["Concluída", "Cancelada"].includes(o.status);
 const atrasada = (o) => aberta(o) && o.prazo && o.prazo < today();
 const search = () =>
   '<input id="search" placeholder="Filtrar registros…" aria-label="Filtrar registros">';
-const ordemLink = (o) => button(ord(o), () => go("Ordens", o.id));
+const ordemLink = (o) => !o ? "—" : contextoEstoque ? esc(ord(o)) : button(ord(o), () => go("Ordens", o.id));
 function ordens() {
   if (detail && s.ordens[detail]) return detalhe(s.ordens[detail]);
   const rows = all(s.ordens).reverse();
@@ -1676,7 +1680,7 @@ function excluirOrdemDashboard(o) {
     "<p>Escolha estornar somente se TODOS os materiais pendentes foram fisicamente devolvidos. Para devolução parcial ou cortes, use a devolução específica antes de excluir mantendo o consumo restante. Ordens com produtos prontos ou compromissos financeiros permanecem protegidas.</p>",
     (b) => execute("excluirOrdem", {id:o.id,...b}), "Confirmar exclusão");
 }
-const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail});
+const dashboard = createDashboard({esc,n,date,today,ord,go,load,guard,modal,previsao,entradaRapida,consultarSaldo,cancelar:cancelarDashboard,excluirOrdem:excluirOrdemDashboard,isDetail:()=>!!detail,contextoEstoque});
 
 const execution = createExecution({ api, execute, guard, modal, inspecionar });
 
@@ -1704,7 +1708,8 @@ function render() {
           esc(x.referencia),
         ]),
       );
-  if (!Object.hasOwn(tabs, page)) page = "Ordens";
+  if(contextoEstoque)for(const key of Object.keys(tabs))if(!["Materiais","Compras","Histórico"].includes(key))delete tabs[key];
+  if (!Object.hasOwn(tabs, page)) page = contextoEstoque?"Materiais":"Ordens";
   dashboard.render(s,g,page,detail,filter,()=>{ app.innerHTML = tabs[page](); });
   if (page === "Ordens" && detail && s.ordens[detail] && !s.ordens[detail].os) {
     execution.mount($("#op-execution-root"), s.ordens[detail], g, s.agora);
@@ -1722,6 +1727,7 @@ function render() {
 guard(async () => {
   await load();
   const p = new URLSearchParams(location.search);
+  if(contextoEstoque)return;
   if (p.get("os")) {
     const o = all(s.ordens)
       .reverse()
