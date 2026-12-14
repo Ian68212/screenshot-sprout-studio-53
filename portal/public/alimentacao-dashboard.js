@@ -45,7 +45,7 @@ async function request(path="",body,root=api,query={}){
 async function refresh(){
  const run=++sequence,dia=val("opDate");document.querySelector("main").classList.add("loading");
  try{const [d,s]=await Promise.all([request("",undefined,api,{dia}),request("indicadores",undefined,api,{dia})]);if(run!==sequence)return false;state=d;stats=s;orders=[];historyClosings=[];loaded=true;render();loadDailySummary();return true;}
- catch(e){if(run===sequence){toast(e.message);if(!loaded){$("orderRows").innerHTML='<tr><td colspan="5">'+esc(e.message)+'</td></tr>';$("accessContent").textContent="Não foi possível carregar os dados.";}}return false;}
+ catch(e){if(run===sequence){toast(e.message);if(!loaded){$("orderRows").innerHTML='<tr><td colspan="6">'+esc(e.message)+'</td></tr>';$("accessContent").textContent="Não foi possível carregar os dados.";}}return false;}
  finally{if(run===sequence)document.querySelector("main").classList.remove("loading");}
 }
 async function mutate(fn,message,after=closeModal){
@@ -53,6 +53,31 @@ async function mutate(fn,message,after=closeModal){
  try{const result=await fn();const ok=await refresh();if(after)await after(result);toast(message+(ok?"":" · Atualize o painel para conferir."));}
  catch(e){toast(e.message);}finally{busy=false;}
 }
+let daySelection=new Set(), selectionDate="";
+function visibleDayOrders(){return state.pedidos.filter(o=>o.status!=="cancelado").slice(0,30);}
+function selectedDayOrders(){return visibleDayOrders().filter(o=>!o.fechamento_id&&daySelection.has(id(o.id)));}
+function syncDayBulk(){
+ const eligible=visibleDayOrders().filter(o=>!o.fechamento_id), chosen=selectedDayOrders();
+ daySelection=new Set(chosen.map(o=>id(o.id)));
+ const all=$("selectDayOrders");all.disabled=!eligible.length;all.checked=eligible.length>0&&chosen.length===eligible.length;all.indeterminate=chosen.length>0&&chosen.length<eligible.length;
+ $("orderRows").querySelectorAll("[data-day-select]").forEach(c=>{c.checked=daySelection.has(c.dataset.daySelect);});
+ $("dayBulkBar").hidden=!chosen.length;
+ $("dayBulkCount").textContent=chosen.length+" selecionado(s) · "+money(chosen.reduce((a,o)=>a+Number(o.preco),0));
+ $("cancelDayBulk").disabled=!chosen.length||chosen.some(o=>!["registrado","visualizado"].includes(o.status));
+}
+function clearDayBulk(){daySelection.clear();syncDayBulk();}
+function cancelDayBulk(){
+ const chosen=selectedDayOrders();if(busy||!chosen.length||chosen.some(o=>!["registrado","visualizado"].includes(o.status)))return;
+ if(confirm("Cancelar "+chosen.length+" pedido(s)? O histórico será preservado."))mutate(()=>request("pedidos/lote/cancelar",{ids:chosen.map(o=>id(o.id))}),"Pedidos cancelados.");
+}
+function excludeDayBulk(){
+ const chosen=selectedDayOrders();if(busy||!chosen.length)return;
+ modal("Excluir "+chosen.length+" pedido(s)",'<p>Valor selecionado: <b>'+money(chosen.reduce((a,o)=>a+Number(o.preco),0))+'</b>. Os pedidos serão retirados dos painéis e cálculos; a auditoria será preservada. Confirme com o restaurante se o preparo já começou.</p><ul>'+chosen.map(o=>'<li>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+' · '+esc(o.refeicao)+' · '+money(o.preco)+'</li>').join("")+'</ul><form id="dayExcludeForm">'+field("Motivo obrigatório",'<textarea id="dayExcludeReason" required maxlength="500" rows="3"></textarea>')+'<div class="actions-row"><button type="submit" class="danger">Confirmar exclusão</button>'+btn("Voltar","closeModal")+'</div></form>');
+ $("dayExcludeForm").onsubmit=e=>{e.preventDefault();const motivo=val("dayExcludeReason").trim();if(!motivo)return toast("Informe o motivo da exclusão.");mutate(()=>request("pedidos/lote/excluir",{ids:chosen.map(o=>id(o.id)),motivo}),"Pedidos excluídos com sucesso.");};
+}
+$("selectDayOrders").onchange=e=>{daySelection=new Set(e.target.checked?visibleDayOrders().filter(o=>!o.fechamento_id).map(o=>id(o.id)):[]);syncDayBulk();};
+$("orderRows").addEventListener("change",e=>{const c=e.target.closest("[data-day-select]");if(!c)return;c.checked?daySelection.add(c.dataset.daySelect):daySelection.delete(c.dataset.daySelect);syncDayBulk();});
+$("orderRows").addEventListener("click",e=>{if(e.target.closest(".order-select-cell"))e.stopPropagation();});
 function orderDeleteButton(o){return o.fechamento_id?'<button type="button" class="danger order-delete" disabled title="Pedido vinculado a fechamento financeiro" aria-label="Exclusão bloqueada: pedido vinculado a fechamento financeiro">'+ico("trash")+'</button>':'<button type="button" class="danger order-delete" title="Excluir pedido" aria-label="Excluir pedido #'+esc(o.id)+'"'+attr("excludeOrder",id(o.id))+'>'+ico("trash")+'</button>';}
 let weeklyUnmount=null,weeklyOpenEditor=null;
 function mountWeekly(){
@@ -239,7 +264,9 @@ function render(){
  const k=[["Pedidos do dia",p.length,"openOrders",""],["Em produção",p.filter(x=>x.status==="producao").length,"openOrders","producao"],["Entregues",p.filter(x=>x.status==="entregue").length,"openOrders","entregue"],["Restaurantes vinculados",r.length,"openSuppliers",""],["Refeições cadastradas",m.length,"openMeals",""],["Custo previsto",money(p.reduce((a,b)=>a+Number(b.preco),0)),"focusPanel","finance"]];
  $("kpis").innerHTML=k.map((x,i)=>'<button class="kpi"'+attr(x[2],x[3])+'><img src="'+ASSETS["k"+i]+'" alt=""><span class="kv"><small>'+esc(x[0])+'</small><strong>'+esc(x[1])+'</strong></span></button>').join("");
  const pedidosDia=state.pedidos.filter(o=>o.status!=="cancelado");
- $("orderRows").innerHTML=pedidosDia.slice(0,30).map((o,i)=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+' title="Abrir pedido #'+esc(o.id)+'"><td class="order-meal-cell"><span class="order-row-number">'+String(i+1).padStart(2,"0")+'</span><span class="order-meal-name">'+esc(o.refeicao)+'</span></td><td class="order-person-cell" title="'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'">'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+orderDeleteButton(o)+'</td></tr>').join("")||'<tr><td colspan="5" class="muted">Nenhum pedido nesta data.</td></tr>';
+ if(selectionDate!==val("opDate")){daySelection.clear();selectionDate=val("opDate");}
+ $("orderRows").innerHTML=pedidosDia.slice(0,30).map((o,i)=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+' title="Abrir pedido #'+esc(o.id)+'"><td class="order-select-cell"><input type="checkbox" data-day-select="'+id(o.id)+'" aria-label="Selecionar pedido '+String(i+1)+'" '+(o.fechamento_id?'disabled title="Vinculado a fechamento financeiro"':'')+'></td><td class="order-meal-cell"><span class="order-row-number">'+String(i+1).padStart(2,"0")+'</span><span class="order-meal-name">'+esc(o.refeicao)+'</span></td><td class="order-person-cell" title="'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'">'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+orderDeleteButton(o)+'</td></tr>').join("")||'<tr><td colspan="6" class="muted">Nenhum pedido nesta data.</td></tr>';
+ syncDayBulk();
  const extra=pedidosDia.length>30?pedidosDia.length-30:0;
  $("ordersMore").textContent=extra?"+"+extra+" pedidos — ver todos":pedidosDia.length+" pedido"+(pedidosDia.length===1?"":"s")+" listado"+(pedidosDia.length===1?"":"s");
  $("ordersMore").setAttribute("aria-label","Abrir todos os pedidos do dia: "+pedidosDia.length+" pedidos");
@@ -487,7 +514,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={openDailyOperations,restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMealSchedule,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
+const actions={openDailyOperations,restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMealSchedule,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,cancelDayBulk,excludeDayBulk,clearDayBulk,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});

@@ -133,20 +133,43 @@ export async function receberPedidos({restauranteId,ids,entregador,usuarioId,ip}
 
  });
 }
-export async function excluirPedido({id,usuarioId,motivo,ip}){
-  if(!usuarioId)fail("Acesso não autorizado.",403);
-  if(typeof motivo!=="string"||!motivo.trim()||motivo.length>500)fail("Informe o motivo da exclusão (até 500 caracteres).");
-  await ensureAlimentacaoSchema();
-  return transaction(async run=>{
-    const [pedido]=await run("SELECT * FROM alimentacao_pedidos WHERE id=? FOR UPDATE",[id]);
-    if(!pedido)fail("Pedido não encontrado.",404);
-    if(pedido.fechamento_id!==null)fail("Pedido vinculado a um fechamento financeiro. A exclusão está bloqueada para preservar os valores.",409);
+async function arquivarPedido(run,pedido,usuarioId,motivo,ip){
+    const id=pedido.id;
     const eventos=await run("SELECT * FROM alimentacao_eventos WHERE pedido_id=? ORDER BY id FOR UPDATE",[id]);
     await run("INSERT INTO alimentacao_pedidos_excluidos(pedido_id,usuario_id,excluido_por,motivo,registro,eventos) VALUES(?,?,?,?,?,?)",[id,pedido.usuario_id,usuarioId,motivo.trim(),JSON.stringify(pedido),JSON.stringify(eventos)]);
     await run("DELETE FROM alimentacao_eventos WHERE pedido_id=?",[id]);
     await run("DELETE FROM alimentacao_pedidos WHERE id=?",[id]);
     await auditar(usuarioId,"alimentacao_excluir_pedido",JSON.stringify({pedido_id:id,usuario_id:pedido.usuario_id,status:pedido.status,preco:pedido.preco,motivo:motivo.trim().slice(0,250)}),ip,run);
-    return {ok:true,id};
+
+}
+export async function excluirPedido({id,usuarioId,motivo,ip}){
+  return excluirPedidosLote({ids:[id],usuarioId,motivo,ip}).then(()=>({ok:true,id}));
+}
+export async function excluirPedidosLote({ids,usuarioId,motivo,ip}){
+  if(!usuarioId)fail("Acesso não autorizado.",403);
+  if(typeof motivo!=="string"||!motivo.trim()||motivo.length>500)fail("Informe o motivo da exclusão (até 500 caracteres).");
+  const list=idsLote(ids);
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const rows=await run("SELECT * FROM alimentacao_pedidos WHERE id IN ("+list.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",list);
+    if(rows.length!==list.length)fail("Os pedidos mudaram. Atualize a lista.",409);
+    if(rows.some(p=>p.fechamento_id!==null))fail("Há pedido vinculado a fechamento financeiro. Nenhum pedido foi excluído.",409);
+    for(const p of rows)await arquivarPedido(run,p,usuarioId,motivo,ip);
+    return {ok:true,quantidade:rows.length};
+  });
+}
+export async function cancelarPedidosLote({ids,usuarioId}){
+  if(!usuarioId)fail("Acesso não autorizado.",403);
+  const list=idsLote(ids);
+  await ensureAlimentacaoSchema();
+  return transaction(async run=>{
+    const rows=await run("SELECT id,status,fechamento_id FROM alimentacao_pedidos WHERE id IN ("+list.map(()=>"?").join(",")+") ORDER BY id FOR UPDATE",list);
+    if(rows.length!==list.length||rows.some(p=>p.fechamento_id!==null||!["registrado","visualizado"].includes(p.status)||!transitions[p.status]?.includes("cancelado")))fail("Há pedidos que não podem ser cancelados. Nenhum pedido foi alterado.",409);
+    for(const p of rows){
+      await run("UPDATE alimentacao_pedidos SET status='cancelado' WHERE id=?",[p.id]);
+      await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,'cancelado')",[p.id,"usuario:"+usuarioId]);
+    }
+    return {ok:true,quantidade:rows.length};
   });
 }
 export async function criarFechamento({restauranteId,inicio,fim,usuarioId=null,ip,fornecedor=false}){
