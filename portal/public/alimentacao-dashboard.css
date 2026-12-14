@@ -556,3 +556,5 @@ body .panel h2{letter-spacing:0}
  .daily-person-identity{gap:8px}
  .daily-person-avatar{flex-basis:32px;width:32px;height:32px}
 }
+
+#orders .order-select-cell{width:25px;padding:3px;text-align:center}#orders .order-select-cell input{width:14px;height:14px;margin:0;accent-color:#1265a8;cursor:pointer}#orders .day-bulk-bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:7px 4px;border-top:1px solid #d5e3ef}#orders .day-bulk-bar[hidden]{display:none}#orders .day-bulk-bar strong{font-size:11px;flex-basis:100%}#orders .day-bulk-bar button{font-size:10px;padding:5px 7px;min-height:26px}#orders .day-bulk-bar button:disabled{opacity:.45;cursor:not-allowed}
