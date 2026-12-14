@@ -297,3 +297,94 @@ main{min-width:0}
   .row.one #access,.row.two #gifts,.row.three #costs{grid-column:auto}
   main{padding-inline:10px}
 }
+
+
+/* Refinamento de layout: cartoes inteiros, header sem sobreposicao — 2026-12-14. */
+body>header{
+  display:grid;grid-template-columns:minmax(210px,300px) minmax(0,1fr);
+  align-items:center;column-gap:18px;row-gap:9px;
+  padding:15px clamp(205px,19vw,305px) 15px 20px;
+  min-height:108px;height:auto;overflow:hidden;
+}
+body>header .heading{
+  flex:none;min-width:0;max-width:none;width:auto;
+  align-self:center;
+}
+body>header h1{font-size:clamp(22px,1.9vw,30px);line-height:1.19;margin:0 0 5px}
+body>header .actions{
+  flex:none;min-width:0;margin:0!important;
+  display:flex;flex-wrap:wrap;align-items:center;
+  justify-content:flex-start;gap:7px;
+}
+body>header .actions button{
+  flex:0 1 auto;white-space:normal;text-align:center;
+  min-height:34px;line-height:1.25;
+  transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+body>header .hero{
+  position:absolute;inset:0 0 0 auto;
+  width:clamp(190px,18vw,285px);height:100%;
+  object-fit:cover;object-position:center;
+  opacity:1;
+  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 25%,#000 100%);
+  mask-image:linear-gradient(to right,transparent 0%,#000 25%,#000 100%);
+  pointer-events:none;
+}
+.row.one,.row.two,.row.three{align-items:stretch}
+.row.one .panel,.row.two .panel,.row.three .panel{
+  height:auto!important;max-height:none!important;
+  min-height:0;overflow:visible;
+}
+.row.one .panel .content,.row.two .panel .content,.row.three .panel .content,
+.row.one .content.scroll,.row.two .content.scroll,.row.three .content.scroll,
+.row.one .scroll,.row.two .scroll,.row.three .scroll{
+  overflow:visible!important;max-height:none!important;
+  height:auto!important;min-height:0;flex:initial;
+}
+.row.two .panel .content{display:block}
+.row.two .panel .content>form{flex-shrink:initial}
+.row.two .meal-grid{align-content:start}
+.row.three .panel{min-height:235px}
+.row.three .content{padding:12px;overflow:visible!important}
+.row.three .donut-wrap{
+  height:auto!important;min-height:180px;
+  display:flex;align-items:center;justify-content:flex-start;
+  flex-wrap:wrap;gap:18px;
+}
+.row.three .legend{flex:1 1 175px;min-width:0}
+.row.three .donut{width:clamp(116px,10vw,150px)}
+.row.three .chart{
+  height:200px!important;min-height:200px;
+  overflow:visible!important;margin-top:8px;
+}
+.row.three #finance .formline{flex-wrap:wrap;align-items:end;row-gap:9px}
+.row.three #finance .formline .field{flex:1 1 120px}
+.row.three #finance .formline button{flex:0 1 auto;white-space:normal}
+.row.three #closingRows{max-height:none!important;overflow:visible!important}
+.row.three #closingRows .closing{grid-template-columns:minmax(0,1.2fr) minmax(155px,.8fr)}
+.panel{transition:box-shadow .2s ease,border-color .2s ease}
+.panel:hover{box-shadow:0 4px 14px #143b661c}
+.panel h2{border-radius:10px 10px 0 0}
+@media(max-width:1430px){
+  body>header{grid-template-columns:minmax(205px,260px) minmax(0,1fr);padding-right:clamp(190px,18vw,260px);column-gap:12px}
+  body>header .actions{gap:5px}
+  body>header .actions button{font-size:10px;padding:5px 7px}
+}
+@media(max-width:1150px){
+  body>header{grid-template-columns:minmax(0,1fr);padding:14px clamp(185px,21vw,245px) 14px 16px}
+  body>header .heading{width:100%;max-width:none}
+  body>header .actions{width:100%;margin:0!important;justify-content:flex-start}
+  .row.three #closingRows .closing{grid-template-columns:1fr}
+}
+@media(max-width:780px){
+  body>header{padding:14px 12px;grid-template-columns:minmax(0,1fr)}
+  body>header .hero{display:none}
+  body>header .actions{margin:0!important}
+  .row.three .donut-wrap{gap:12px}
+  .row.three .chart{min-height:170px;height:170px!important}
+}
+@media(max-width:440px){
+  .row.three .donut-wrap{flex-direction:column;align-items:stretch}
+  .row.three .donut{align-self:center}
+  .row.three #finance .formline .field{flex-basis:100%}
+}
