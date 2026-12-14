@@ -1,5 +1,5 @@
 import {exportarCHP} from "./rh-chp-export.js";
-import {listarModelosCHP,salvarModeloCHP,aplicarLoteCHP,listarRascunhosCHP} from "./rh-chp-modelos.js";
+import {listarModelosCHP,salvarModeloCHP,aplicarLoteCHP,listarRascunhosCHP,listarVinculosCHP,salvarVinculoCHP,sugerirModeloCHP} from "./rh-chp-modelos.js";
 import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP,evolucaoCHP} from "./rh-chp.js";
 import {createHash} from "node:crypto";
 import sharp from "sharp";
@@ -1269,6 +1269,9 @@ router.get("/chp/evolucao",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>{
  const filtros={};for(const k of ["cargo","departamento"])if(typeof req.query[k]==="string")filtros[k]=req.query[k].slice(0,150);
  res.json(await evolucaoCHP(filtros));
 }));
+router.get("/chp/vinculos",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await listarVinculosCHP())));
+router.post("/chp/vinculos",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.json(await salvarVinculoCHP(req.body,req.usuario.id,req.ip))));
+router.get("/chp/:id/modelo-sugerido",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await sugerirModeloCHP(identificador(req.params.id),req.query.vigencia))));
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
 router.use((error, req, res, _next) => {
