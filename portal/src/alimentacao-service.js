@@ -82,7 +82,11 @@ export async function fecharPedidosDia({restauranteId,ids,ip}){
 }
 export async function pedidosParaReceber(){
  await ensureAlimentacaoSchema();
- return q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,r.nome refeicao,r.restaurante_id,f.nome restaurante FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? ORDER BY p.dia,r.restaurante_id,p.id LIMIT 501",[date()]);
+ return q("SELECT p.id,DATE_FORMAT(p.dia,'%Y-%m-%d') dia,r.nome refeicao,r.restaurante_id,f.nome restaurante,u.nome colaborador FROM alimentacao_pedidos p JOIN usuarios u ON u.id=p.usuario_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id JOIN alimentacao_restaurantes f ON f.id=r.restaurante_id WHERE p.status='transporte' AND p.fechamento_id IS NULL AND p.dia<=? ORDER BY p.dia,r.restaurante_id,p.id LIMIT 501",[date()]);
+}
+export async function historicoRecebimentos({limit=30}={}){
+ await ensureAlimentacaoSchema();
+ return q("SELECT x.id,x.restaurante_id,r.nome restaurante,x.entregador,x.quantidade,x.pedidos,DATE_FORMAT(x.recebido_em,'%d/%m/%Y %H:%i') recebidoEm,u.nome confirmadoPor FROM alimentacao_recebimentos x JOIN alimentacao_restaurantes r ON r.id=x.restaurante_id LEFT JOIN usuarios u ON u.id=x.usuario_id ORDER BY x.id DESC LIMIT ?",[Math.min(100,Math.max(1,Number(limit)||30))]);
 }
 export async function receberPedidos({restauranteId,ids,entregador,usuarioId,ip}){
  const list=idsLote(ids);
@@ -94,7 +98,9 @@ export async function receberPedidos({restauranteId,ids,entregador,usuarioId,ip}
   const result=await run("INSERT INTO alimentacao_recebimentos(restaurante_id,usuario_id,entregador,pedidos,quantidade) VALUES(?,?,?,?,?)",[restauranteId,usuarioId,entregador.trim(),JSON.stringify(list),list.length]);
   for(const p of rows){await run("UPDATE alimentacao_pedidos SET status='entregue' WHERE id=?",[p.id]);await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,'entregue')",[p.id,"usuario:"+usuarioId]);}
   await auditar(usuarioId,"alimentacao_receber_pedidos",JSON.stringify({recebimento:result.insertId,restauranteId,quantidade:list.length,entregador:entregador.trim()}),ip,run);
-  return {id:result.insertId,quantidade:list.length,status:"entregue"};
+  const [registro]=await run("SELECT DATE_FORMAT(recebido_em,'%d/%m/%Y %H:%i') recebidoEm FROM alimentacao_recebimentos WHERE id=?",[result.insertId]);
+  return {id:result.insertId,quantidade:list.length,status:"entregue",entregador:entregador.trim(),recebidoEm:registro?.recebidoEm};
+
  });
 }
 export async function excluirPedido({id,usuarioId,motivo,ip}){

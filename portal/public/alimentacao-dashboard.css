@@ -89,3 +89,36 @@
  .orders-modal-toolbar .field{flex:1 1 100%}
  .orders-modal-toolbar button{width:100%}
 }
+
+/* Recebimento de marmitas: botões de acesso no painel e diálogo rápido RH */
+#orders .orders-quick-receipt{margin-left:auto;border:1px solid #bbf0d4;background:#147a53;color:#fff;font-size:10px;padding:4px 8px;min-height:24px;white-space:nowrap}
+#orders .orders-quick-receipt+.right{margin-left:2px}
+.receipt-dashboard{max-width:100%;min-width:0}
+.receipt-intro{padding:11px 13px;border:1px solid #bee2d2;border-radius:9px;background:#eefbf4;margin-bottom:12px;color:#1c5845}
+.receipt-intro strong{font-size:15px}
+.receipt-intro p{margin:5px 0 0;font-size:12px;line-height:1.4}
+.receipt-group{display:grid;gap:10px;padding:13px 15px;margin:12px 0;border:1px solid #d7e4ee;border-radius:10px;background:#fbfdff;min-width:0}
+.receipt-group-head{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;color:#16496f}
+.receipt-group-head strong{font-size:14px}
+.receipt-group-head span{font-size:11px;font-weight:700;color:#47728f}
+.receipt-select-all{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer}
+.receipt-select-all input,.receipt-row input{min-height:0;width:16px;height:16px;accent-color:#116d9e;flex:0 0 16px;margin:0}
+.receipt-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:42vh;overflow:auto}
+.receipt-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #e0eaf1;border-radius:7px;background:#fff;cursor:pointer;min-width:0}
+.receipt-row:has(input:checked){border-color:#add8bb;background:#f3fcf6}
+.receipt-row span{min-width:0;flex:1}
+.receipt-row strong{display:block;font-size:12px;overflow-wrap:anywhere}
+.receipt-row small{display:block;font-size:10px;color:#58748a;margin-top:2px}
+.receipt-driver{display:grid;gap:5px;font-size:12px;font-weight:700;color:#234a66}
+.receipt-driver input{font-size:13px;min-height:38px}
+.receipt-submit-row{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;font-size:11px;color:#5a7285}
+.receipt-submit-row button{background:#067343;color:#fff;border:0;font-size:12px;min-height:34px}
+.receipt-dashboard>h3{font-size:14px;color:#19486b;margin:20px 0 8px}
+#receiptHistory{display:grid;gap:6px;max-height:230px;overflow:auto}
+.receipt-history-row{border:1px solid #dae6ee;border-radius:7px;padding:8px 10px;display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:11px;background:#fff}
+.receipt-history-row small{grid-column:1/-1;color:#526f83}
+@media(max-width:680px){
+ .receipt-rows{grid-template-columns:1fr}
+ #orders .orders-quick-receipt{padding:3px 5px;font-size:9px}
+ .receipt-history-row{grid-template-columns:1fr}
+}

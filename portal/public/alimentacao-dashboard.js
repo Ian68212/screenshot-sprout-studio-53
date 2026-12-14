@@ -180,6 +180,54 @@ function renderOrderModal(){
  +'</tbody></table>';
  if(!visible.length)list.innerHTML=empty("Nenhum pedido encontrado para esses filtros.");
 }
+async function openReceipts(){
+ modal("Receber marmitas na empresa",'<div id="receiptDashboard" class="receipt-dashboard"><p class="muted">Consultando entregas…</p></div>',true);
+ $("modalBack").classList.add("orders-modal-wide");
+ await renderReceipts();
+}
+async function renderReceipts(){
+ const root=$("receiptDashboard");if(!root)return;
+ try{
+  const payload=await request("recebimentos");
+  if(!$("receiptDashboard"))return;
+  const pending=payload.pedidos||[],history=payload.historico||[],groups=new Map();
+  for(const p of pending){
+   const k=p.restaurante_id+"|"+p.dia;
+   if(!groups.has(k))groups.set(k,[]);
+   groups.get(k).push(p);
+  }
+  root.innerHTML='<div class="receipt-intro"><strong>'+pending.length+' marmita(s) aguardando confirmação</strong><p>Confirme somente as marmitas que realmente chegaram à empresa. Registros em preparo ou ainda não enviados não podem ser recebidos.</p></div><div id="receiptGroups"></div><h3>Últimas entregas registradas</h3><div id="receiptHistory"></div>';
+  const area=$("receiptGroups");
+  if(!groups.size)area.innerHTML=empty("Nenhum pedido aguardando recebimento.");
+  for(const list of groups.values()){
+   const rest=list[0],form=document.createElement("form");
+   form.className="receipt-group";
+   form.innerHTML='<div class="receipt-group-head"><strong>'+esc(rest.restaurante)+' · '+dateBR(rest.dia)+'</strong><span>'+list.length+' pedido(s)</span></div>'
+    +'<label class="receipt-select-all"><input type="checkbox" data-select-all checked> Selecionar todos</label>'
+    +'<div class="receipt-rows">'+list.map(p=>'<label class="receipt-row"><input type="checkbox" name="pedido" value="'+esc(p.id)+'" checked><span><strong>'+esc(p.colaborador||"Colaborador #"+p.id)+'</strong><small>#'+esc(p.id)+' · '+esc(p.refeicao)+'</small></span></label>').join("")+'</div>'
+    +'<label class="receipt-driver">Nome de quem entregou as marmitas <input name="entregador" required maxlength="180" placeholder="Ex.: motorista ou motoboy" autocomplete="off"></label>'
+    +'<div class="receipt-submit-row"><span role="status">0 selecionados</span><button type="submit" class="primary">Confirmar entrega realizada</button></div>';
+   const checks=[...form.querySelectorAll('[name="pedido"]')],all=form.querySelector("[data-select-all]"),send=form.querySelector('button[type="submit"]'),counter=form.querySelector('[role="status"]');
+   const count=()=>{const n=checks.filter(c=>c.checked).length;counter.textContent=n+" de "+checks.length+" selecionado(s)";send.disabled=n===0;all.checked=n===checks.length;all.indeterminate=n>0&&n<checks.length;};
+   all.onchange=()=>{checks.forEach(c=>c.checked=all.checked);count();};checks.forEach(c=>c.onchange=count);count();
+   form.onsubmit=async ev=>{
+    ev.preventDefault();const ids=checks.filter(c=>c.checked).map(c=>Number(c.value)),entregador=form.elements.entregador.value.trim();
+    if(!ids.length||!entregador)return;
+    if(!confirm("Confirmar a chegada de "+ids.length+" marmita(s) entregues por "+entregador+"?"))return;
+    send.disabled=true;
+    try{
+     const r=await request("recebimentos",{restauranteId:rest.restaurante_id,ids,entregador});
+     toast(r.quantidade+" marmita(s) recebida(s) em "+r.recebidoEm+" por "+r.entregador+".");
+     await refresh();await renderReceipts();
+    }catch(e){counter.textContent=e.message;send.disabled=false;}
+   };
+   area.append(form);
+  }
+  const hist=$("receiptHistory");
+  if(!history.length)hist.innerHTML=empty("Nenhum recebimento registrado.");
+  else hist.innerHTML=history.map(h=>'<div class="receipt-history-row"><strong>'+esc(h.restaurante)+'</strong><span>'+esc(h.quantidade)+' marmita(s) · '+esc(h.recebidoEm||"")+'</span><small>Entregador: '+esc(h.entregador)+' · Confirmado por: '+esc(h.confirmadoPor||"RH")+'</small></div>').join("");
+ }catch(e){if(root.isConnected)root.textContent=e.message;}
+}
 function editOrder(i){const o=orders.find(x=>same(x.id,i))||state.pedidos.find(x=>same(x.id,i));if(!o)return;const n=next[o.status];modal("Detalhes do pedido #"+o.id,'<p><b>'+esc(o.refeicao)+'</b> · '+esc(o.colaborador)+'</p><p>'+esc(restName(o.restaurante_id))+' · '+money(o.preco)+'</p>'+pill(o.status)+'<p class="muted">Valor original e colaborador preservados no histórico.</p><div class="actions-row">'+(!o.fechamento_id&&n?btn("Marcar: "+labels[n],"advanceOrder",i,"primary"):"")+(!o.fechamento_id&&["registrado","visualizado"].includes(o.status)?btn("Cancelar pedido","deleteOrder",i,"danger"):"")+(!o.fechamento_id?btn("Excluir pedido","excludeOrder",i,"danger","trash"):'<small class="muted">Exclusão bloqueada: pedido vinculado a fechamento financeiro.</small>')+btn("Ver todos","openOrders")+'</div>');}
 function advanceOrder(i){const o=orders.find(x=>same(x.id,i))||state.pedidos.find(x=>same(x.id,i));if(o&&next[o.status])mutate(()=>request("pedidos/"+i+"/status",{status:next[o.status]}),"Pedido atualizado.");}
 function excludeOrder(i){
@@ -280,7 +328,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
+const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});

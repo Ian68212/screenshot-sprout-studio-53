@@ -157,11 +157,23 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
   assert.equal((await batch([pid])).status,409);
   assert.equal((await fetch(url+"/recebimentos",{headers:ownHeaders})).status,403);
   const waiting=await (await fetch(url+"/recebimentos")).json();assert.ok(waiting.pedidos.some(x=>String(x.id)===String(pid)));
+  assert.ok(waiting.pedidos.find(x=>String(x.id)===String(pid)).colaborador);
+  const adminPending=await (await fetch(url+"/gestao/recebimentos")).json();
+  assert.ok(adminPending.pedidos.some(x=>String(x.id)===String(pid)));
+
   const summary=await (await fetch(external+"/resumo?inicio="+diaFoto+"&fim="+diaFoto,{headers:authHeaders})).json();assert.equal(summary.quantidade,1);assert.equal(summary.financeiro.aberto,0);
   assert.equal((await fetch(external+"/pedidos/"+pid+"/status",{method:"POST",headers:authHeaders,body:JSON.stringify({status:"entregue"})})).status,400);
   const receipt={restauranteId:restaurante,ids:[pid],entregador:"Motorista teste"};
   assert.equal((await post("/recebimentos",{...receipt,entregador:""})).status,400);
-  assert.equal((await post("/recebimentos",receipt)).status,200);
+  const confirmedReceipt=await post("/recebimentos",receipt);
+  assert.equal(confirmedReceipt.status,200);
+  const receivedJson=await confirmedReceipt.json();
+  assert.equal(receivedJson.entregador,"Motorista teste");
+  assert.match(receivedJson.recebidoEm,/\\d{2}\\/\\d{2}\\/\\d{4} \\d{2}:\\d{2}/);
+  const updatedDashboard=await (await fetch(url+"/gestao/recebimentos")).json();
+  assert.equal(updatedDashboard.pedidos.some(x=>String(x.id)===String(pid)),false);
+  assert.equal(updatedDashboard.historico.find(x=>String(x.id)===String(receivedJson.id)).entregador,"Motorista teste");
+
   assert.equal((await post("/recebimentos",receipt)).status,409);
   const [record]=await q("SELECT * FROM alimentacao_recebimentos WHERE restaurante_id=?",[restaurante]);assert.equal(record.entregador,"Motorista teste");assert.equal(Number(record.quantidade),1);
   const afterReceipt=await (await fetch(external+"/resumo?inicio="+diaFoto+"&fim="+diaFoto,{headers:authHeaders})).json();assert.equal(afterReceipt.financeiro.aberto,20);
