@@ -555,7 +555,7 @@ async function selecionar(id, aba = "recebimento", rolar = false) {
   if (n !== sequenciaDetalhe) return;
   ordem = o;
   inspecionada = undefined;
-  guia = Object.hasOwn(guias, aba) ? aba : "recebimento";
+  guia = aba === "relatorio" ? (guiasPorEtapa[o.fase] || "recebimento") : Object.hasOwn(guias, aba) ? aba : "recebimento";
   rota(o.id);
   destacar();
   await exibir();
@@ -570,7 +570,53 @@ async function atualizar(id = ordem?.id) {
   if (!id) return;
   await Promise.all([selecionar(id, guia), listar(false)]);
 }
+function abrirRelatorioCliente(o) {
+  if (!o) throw Error("Selecione uma OS.");
+  let d = document.getElementById("relatorio-cliente-modal");
+  if (!d) {
+    d = el("dialog");
+    d.id = "relatorio-cliente-modal";
+    d.setAttribute("aria-labelledby", "relatorio-cliente-titulo");
+    const estilo = el("style");
+    estilo.textContent = `
+      #relatorio-cliente-modal {box-sizing:border-box;width:min(900px,85vw);max-width:calc(100vw - 24px);max-height:90dvh;padding:0;border:1px solid #b9cbd9;border-radius:12px;background:#f5f9fc;color:#173b59;overflow:auto;margin:auto;box-shadow:0 18px 70px #071d3b55}
+      #relatorio-cliente-modal::backdrop {background:rgba(9,29,45,.60)}
+      #relatorio-cliente-modal .relatorio-header {position:sticky;top:0;z-index:1;background:#123c5a;color:white;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px}
+      #relatorio-cliente-modal .relatorio-header h2 {margin:0;color:white;font-size:1.15rem}
+      #relatorio-cliente-modal .relatorio-header button {background:white;color:#123c5a;font-size:1.25rem;min-width:36px}
+      #relatorio-cliente-modal .relatorio-conteudo {padding:16px 20px}
+      #relatorio-cliente-modal details {background:white;border:1px solid #d4e0e9;border-radius:8px;padding:14px}
+      #relatorio-cliente-modal details > summary {font-weight:600;margin-bottom:12px}
+      #relatorio-cliente-modal label {display:block;margin:8px 0}
+      #relatorio-cliente-modal label input:not([type=checkbox]),#relatorio-cliente-modal textarea {display:block;width:100%;box-sizing:border-box;margin-top:5px}
+      #relatorio-cliente-modal textarea {min-height:70px}
+      #relatorio-cliente-modal details > button,#relatorio-cliente-modal details > a {margin:5px 5px 5px 0;display:inline-block;white-space:normal}
+      #relatorio-cliente-modal .erro {color:#a32626}
+      @media(max-width:600px){#relatorio-cliente-modal{width:calc(100vw - 16px);max-width:none}#relatorio-cliente-modal .relatorio-conteudo{padding:10px}}
+    `;
+    document.head.append(estilo);
+    document.body.append(d);
+  }
+  const cab = el("div", null, "relatorio-header");
+  const titulo = el("h2", "Relatório ao Cliente");
+  titulo.id = "relatorio-cliente-titulo";
+  const fecharRelatorio = btn("×", () => d.close());
+  fecharRelatorio.setAttribute("aria-label", "Fechar relatório ao cliente");
+  cab.append(titulo, fecharRelatorio);
+  const conteudo = el("div", null, "relatorio-conteudo");
+  conteudo.append(el("p", siglaOS(o.id) + " · " + tituloEtapa(o.fase)), el("p", "", "erro"));
+  if (g.publicar) {
+    publicacao(conteudo, o);
+    const detalhes = conteudo.querySelector("details");
+    if (detalhes) detalhes.open = true;
+  } else {
+    conteudo.append(el("p", "A publicação de relatórios exige permissão para compartilhar o acompanhamento."));
+  }
+  d.replaceChildren(cab, conteudo);
+  if (!d.open) d.showModal();
+}
 function mudar(aba, etapa) {
+  if (aba === "relatorio") return abrirRelatorioCliente(ordem);
   inspecionada = etapa;
   guia = aba;
   rota(ordem.id);
@@ -893,15 +939,7 @@ async function exibir() {
         ),
       );
   }
-  if (guia === "relatorio") {
-    if (g.publicar) {
-      publicacao(corpo, o);
-      const relatorio=corpo.querySelector("details");if(relatorio)relatorio.open=true;
-    } else
-      corpo.append(
-        el("p", "A publicação de relatórios exige permissão para compartilhar o acompanhamento."),
-      );
-  }
+
   if (guia === "historico") {
     const h = card(corpo, "Histórico da máquina");
     for (const v of o.visitas)
