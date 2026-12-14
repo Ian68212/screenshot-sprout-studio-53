@@ -102,12 +102,12 @@ function stockTarget(){
 }
 const headers=categories.map(([label,icon],i)=>{
  const h=document.createElement("div");h.className="rp-category-head";h.hidden=true;
- const toggle=categoryControl("rp-category-toggle",()=>{if(i===stockCategory){stockTarget()?.click();return;}categoryExpansion.toggle(i);renderCategories()});
+ const toggle=categoryControl("rp-category-toggle",()=>{categoryExpansion.toggle(i);renderCategories()});
  toggle.setAttribute("aria-label",label);toggle.setAttribute("aria-expanded","false");
  toggle.innerHTML=vector(icon)+"<span class='rp-category-label'>"+label+"</span><span class='rp-category-chevron' aria-hidden='true'>⌄</span>";
  const pin=categoryControl("rp-category-pin",()=>{categoryExpansion.togglePin(i);renderCategories()});
  pin.setAttribute("aria-pressed","false");pin.setAttribute("aria-label","Fixar "+label+" aberto");pin.title="Fixar menu aberto";pin.innerHTML=lockIcon(false);
- if(i===stockCategory){h.classList.add("rp-stock-direct");toggle.querySelector(".rp-category-chevron")?.remove();toggle.removeAttribute("aria-expanded");h.append(toggle);}else h.append(toggle,pin);h.style.order=String(1000+i*1000);
+ h.append(toggle,pin);h.style.order=String(1000+i*1000);
  menu.append(h);return h;
 });
 const quickTitle=document.createElement("div");quickTitle.className="rp-quick-title";quickTitle.textContent="ϟ  Acesso Rápido";quickTitle.style.order="100";quickTitle.hidden=true;menu.append(quickTitle);
@@ -233,10 +233,10 @@ function renderCategories(){
   }
  }
  // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
- for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",g===stockCategory||!categoryAllowed(g)||!categoryExpansion.isOpen(g));
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryAllowed(g)||!categoryExpansion.isOpen(g));
  headers.forEach((h,i)=>{
-  const show=i===stockCategory?!!stockTarget():categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
-  if(i===stockCategory){const t=stockTarget(),active=!!t&&(t.classList.contains("active")||t.getAttribute("aria-current")==="page");h.classList.toggle("rp-category-selected",active);return;}
+  const show=categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
+  
   const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
   if(toggle.getAttribute("aria-expanded")!==String(open))toggle.setAttribute("aria-expanded",String(open));
   if(pin.getAttribute("aria-pressed")!==String(locked)){
