@@ -23,15 +23,16 @@ export async function solicitarMaterial(db,o,b,u){
  const r=await db("INSERT INTO of_requisicao_material(os,item,estoque,material,deposito,unidade,quantidade,tipo,motivo,solicitante,nome_solicitante,estado) VALUES(?,?,?,?,?,?,?,?,?,?,?,'Aguardando')",[o.id,item,estoque,m.nome,m.deposito,m.unidade,quantidade,tipo,motivo,u.id,u.nome]);
  return {id:r.insertId,estado:"Aguardando"};
 }
-export async function atenderMaterial(db,o,b,u){
+export async function atenderMaterial(db,o,b,u, deps = {}){
+ const { carregarEstado=carregar, salvarEstado=salvar, operarEstado=operar, movimentarEstado=avulso }=deps;
  const [r]=await db("SELECT * FROM of_requisicao_material WHERE id=? AND os=? FOR UPDATE",[natural(b.id),o.id]);
  exigir(r,"Solicitação não encontrada.");
  const cmd=b.comando,n=Number(r.quantidade),quantidade=decimal(n,4),finalidade="RMP "+r.id+" · "+r.tipo;
- const movimento=(tipo,origem)=>avulso(db,o,{chave:b.chave,tipo,origem,estoque:r.estoque,item:r.item,quantidade,finalidade,retirada:r.nome_solicitante,executor:""},u,movimentar,{ adicionalRmp:r.tipo==="Adicional" });
+ const movimento=(tipo,origem)=>movimentarEstado(db,o,{chave:b.chave,tipo,origem,estoque:r.estoque,item:r.item,quantidade,finalidade,retirada:r.nome_solicitante,executor:""},u,movimentar,{ adicionalRmp:r.tipo==="Adicional" });
  let estado=r.estado,reserva=r.reserva,entrega=r.entrega,planoId=r.plano;
  if(cmd==="separar"){
   ativa(o);exigir(estado==="Aguardando","Solicitação já atendida.");
-  const s=await carregar(db);
+  const s=await carregarEstado(db);
   const plano=Object.values(s.ordens).find(x=>Number(x.os)===Number(o.id)&&aberto(x)&&x.linhas.some(l=>Number(l.item)===Number(r.estoque)));
   if(plano)exigir(!plano.provisoria,"Aguarde aprovação do orçamento.");
   if(plano&&r.tipo!=="Adicional"){
@@ -47,13 +48,13 @@ export async function atenderMaterial(db,o,b,u){
   ativa(o);exigir(estado==="Pronto para retirada","Material ainda não liberado ou já entregue.");
   if(reserva){entrega=(await movimento("Entrega",reserva)).id;}
   else{
-   const s=await carregar(db),plano=s.ordens[planoId];
+   const s=await carregarEstado(db),plano=s.ordens[planoId];
    exigir(plano&&Number(plano.os)===Number(o.id)&&aberto(plano)&&!plano.provisoria,"Planejamento alterado. Confira a reserva.");
    let falta=n;const linhas=[];
    plano.linhas.forEach((l,i)=>{if(Number(l.item)!==Number(r.estoque)||!falta)return;let usar=Math.min(falta,Number(l.reserva));if(l.corte)usar=Math.floor(usar/l.corte)*l.corte;if(usar){linhas.push({linha:i+1,quantidade:decimal(usar,4)});falta-=usar;}});
    exigir(!falta,"Reserva insuficiente ou quantidade incompatível com os cortes.");
-   await operar(db,s,u,{chave:b.chave,acao:"retirar",id:plano.id,linhas,retirada:r.nome_solicitante});
-   await salvar(db,s,u,{chave:b.chave,acao:"retirar",id:plano.id});
+   await operarEstado(db,s,u,{chave:b.chave,acao:"retirar",id:plano.id,linhas,retirada:r.nome_solicitante});
+   await salvarEstado(db,s,u,{chave:b.chave,acao:"retirar",id:plano.id});
    const saidas=linhas.map(l=>plano.linhas[l.linha-1].saidas.at(-1).origem);
    for(const id of saidas)await db("UPDATE of_movimento SET item=? WHERE id=? AND os=?",[r.item,id,o.id]);
    entrega=saidas[0];
