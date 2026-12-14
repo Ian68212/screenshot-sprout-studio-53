@@ -12,7 +12,7 @@ class Handler(SimpleHTTPRequestHandler):
 server=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(PUBLIC)))
 Thread(target=server.serve_forever,daemon=True).start()
 token="a"*64
-data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"pedidos":[{"id":1,"colaborador":"Pessoa Intermediária A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago","tem_nf":1,"tem_comprovante":1}]}
+data={"restaurante":"Restaurante de teste","dia":"2026-12-12","podePedidos":True,"podeFinanceiro":True,"podeFechar":True,"fechamentoLiberado":False,"fechamentoHorario":"09:00","avisoFechamento":"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.","pedidos":[{"id":1,"colaborador":"Pessoa Intermediária A","refeicao":"Buchada","refeicao_id":10,"tem_foto":0,"status":"entregue","preco":"20.00"},{"id":2,"colaborador":"Pessoa B","refeicao":"Buchada 2","refeicao_id":11,"tem_foto":0,"status":"registrado","preco":"20.00"}],"eventos":[{"id":2,"pedido_id":1,"status":"entregue","criado_em":"2026-12-12T13:18:00Z"},{"id":1,"pedido_id":2,"status":"registrado","criado_em":"2026-12-12T12:50:00Z"}],"fechamentos":[{"id":7,"inicio":"2026-12-11","fim":"2026-12-11","total":"40.00","status":"pago","tem_nf":1,"tem_comprovante":1}]}
 calls=[]
 def mock(route):
     req=route.request
@@ -85,6 +85,14 @@ try:
         page.locator("#summaryStart").fill("2026-12-10")
         page.locator("#summaryForm button").click()
         expect(page.locator("#summaryPaidCountValue")).to_have_text("2")
+        expect(page.locator("#closeScheduleNote")).to_contain_text("a partir das 9h")
+        page.get_by_role("button",name="Fechar pedidos",exact=True).click()
+        expect(page.locator("#modalContent")).to_contain_text("Os colaboradores ainda estão escolhendo")
+        assert not any(path.endswith("/pedidos/fechar-dia") for _,path in calls)
+        page.locator("#modal [data-close]").click()
+        data["fechamentoLiberado"]=True
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        expect(page.locator("#closeScheduleNote")).to_contain_text("Horário de fechamento liberado")
         page.get_by_role("button",name="Fechar pedidos",exact=True).click()
         page.locator("#confirmDaily").click()
         expect(page.locator("#orderRows")).to_contain_text("Aguardando entrega")

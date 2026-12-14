@@ -9,6 +9,7 @@ import alimentacaoRouter from "../src/alimentacao.js";
 import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
 import {salvarEscala,salvarPadrao,executarPedidosAutomaticos,clockAt,permitido} from "../src/alimentacao-automatico.js";
+import {fechamentoLiberado,FECHAMENTO_RESTAURANTE_HORA} from "../src/alimentacao-service.js";
 import {confirmarPedido,avancarPedido,criarFechamento,responderMimo, excluirPedido} from "../src/alimentacao-service.js";
 import {aprovar,anexar,estornar,arquivarFechamento} from "../src/alimentacao-financeiro.js";
 import {titulosAlimentacao,vencimentoAlimentacao} from "../src/alimentacao-erp.js";
@@ -322,8 +323,11 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await excluirPedido({id:novo,usuarioId:1,motivo:"Teste após estorno"});
  assert.equal((await q("SELECT id FROM alimentacao_pedidos WHERE id=?",[novo])).length,0);
 
- // Escalas opt-in: segunda/terça (ou dias relativos), escolha padrão às 09:00 e idempotência.
+ // Escalas opt-in: segunda/terça (ou dias relativos), escolha padrão às 08:00 e idempotência.
  const weekday=clockAt().semana,other=(weekday+1)%7;
+ assert.equal(FECHAMENTO_RESTAURANTE_HORA,"09:00");
+ assert.equal(fechamentoLiberado(new Date(dia+"T08:59:00-03:00")),false);
+ assert.equal(fechamentoLiberado(new Date(dia+"T09:00:00-03:00")),true);
  assert.equal(permitido(1<<weekday,weekday),true);
  assert.equal(permitido(1<<weekday,other),false);
  await q("INSERT INTO usuarios(id,nome,ativo) VALUES(91,'Escalado automático',1),(92,'Trabalha outro dia',1)");
@@ -333,7 +337,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  await salvarEscala({usuarioId:91,dias:[weekday],automatico:true,autor:1});
  await salvarEscala({usuarioId:92,dias:[other],automatico:false,autor:1});
  await assert.rejects(confirmarPedido(92,c,"127.0.0.1"),e=>e.status===403);
- const clock=new Date(dia+"T09:01:00-03:00");
+ const clock=new Date(dia+"T08:01:00-03:00");
  const runOne=await executarPedidosAutomaticos(clock);
  assert.equal(runOne.executados,1);
  const runTwo=await executarPedidosAutomaticos(clock);
@@ -342,7 +346,7 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  const automaticOrders=await q("SELECT p.id FROM alimentacao_pedidos p WHERE p.usuario_id=91 AND p.dia=?",[dia]);
  assert.equal(automaticOrders.length,1);
  const [event]=await q("SELECT autor FROM alimentacao_eventos WHERE pedido_id=?",[automaticOrders[0].id]);
- assert.equal(event.autor,"sistema:automatico_0900");
+ assert.equal(event.autor,"sistema:automatico_0800");
  const tooLate=await executarPedidosAutomaticos(new Date(dia+"T10:00:00-03:00"));
  assert.equal(tooLate.ignorado,true);
 });

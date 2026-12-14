@@ -43,7 +43,7 @@ async function request(path="",body,raw=false){
 async function load(preloaded){
  const g=generation,d=preloaded||await request();if(g!==generation)return;
  lastDashboardSnapshot=JSON.stringify(d);
- state={...d,orders:(d.pedidos||[]).filter(o=>statusMap[o.status]).map(o=>({id:o.id,name:o.colaborador,meal:o.refeicao,mealId:o.refeicao_id,photo:Boolean(Number(o.tem_foto)),status:statusMap[o.status],date:o.dia||d.dia,price:o.preco,created:o.criado_em})),activities:(d.eventos||[]).filter(e=>statusMap[e.status]),closings:d.fechamentos||[]};
+ state={...d,orders:(d.pedidos||[]).filter(o=>statusMap[o.status]).map(o=>({id:o.id,name:o.colaborador,meal:o.refeicao,mealId:o.refeicao_id,photo:Boolean(Number(o.tem_foto)),status:statusMap[o.status],date:o.dia||d.dia,price:o.preco,created:o.criado_em,automatico:!!Number(o.automatico)})),activities:(d.eventos||[]).filter(e=>statusMap[e.status]),closings:d.fechamentos||[]};
  preserve();$("signedOut").classList.add("hidden");$("dashboard").classList.remove("hidden");$("heroBottom").classList.remove("hidden");
  $("restaurantName").textContent=d.restaurante.toLocaleUpperCase("pt-BR");$("operationDate").textContent=dateBr(d.dia);document.title="Portal do Restaurante | "+d.restaurante;
  if(!$("start").value)$("start").value=d.dia;if(!$("end").value)$("end").value=d.dia;$("start").max=$("end").max=d.dia;
@@ -89,7 +89,7 @@ function renderMetrics(){
 function renderOrders(){
  const rows=state.orders.filter(o=>(filter==="all"||(filter==="pending"?["reg","seen"].includes(o.status):o.status===filter))&&(!mealFilter||same(o.mealId||o.meal,mealFilter))&&(!search||(o.name+" "+o.meal).toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR"))));
  $("filterNote").textContent=mealFilter?state.orders.find(o=>same(o.mealId||o.meal,mealFilter))?.meal||"":filter==="pending"?"Registrados / visualizados":filter!=="all"?states[filter]?.label||"":"";
- $("orderRows").innerHTML=rows.length?rows.map(o=>'<tr><td><span class="person"><span class="avatar">'+icon("user")+'</span>'+esc(o.name)+'</span></td><td><span class="food-cell">'+icon("utensils")+esc(o.meal)+'</span></td><td>1</td>'+(state.podeFinanceiro?'<td>'+money(o.price)+'</td>':'')+'<td>'+esc(timeBr(o.created))+'</td><td>'+statusHTML(o.status)+'</td><td><button class="action-btn '+(states[o.status].next?"primary":"")+'" data-action="'+(states[o.status].next?"advance":"details")+'" data-id="'+id(o.id)+'">'+icon(states[o.status].next?"check":"eye")+states[o.status].action+'</button></td></tr>').join(""):'<tr><td colspan="'+(state.podeFinanceiro?7:6)+'" class="empty">Nenhum pedido encontrado.</td></tr>';
+ $("orderRows").innerHTML=rows.length?rows.map(o=>'<tr><td><span class="person"><span class="avatar">'+icon("user")+'</span>'+esc(o.name)+'</span></td><td><span class="food-cell">'+icon("utensils")+esc(o.meal)+'</span>'+(o.automatico?'<small class="auto-order-marker">Padrão automático · 8h</small>':"")+'</td><td>1</td>'+(state.podeFinanceiro?'<td>'+money(o.price)+'</td>':'')+'<td>'+esc(timeBr(o.created))+'</td><td>'+statusHTML(o.status)+'</td><td><button class="action-btn '+(states[o.status].next?"primary":"")+'" data-action="'+(states[o.status].next?"advance":"details")+'" data-id="'+id(o.id)+'">'+icon(states[o.status].next?"check":"eye")+states[o.status].action+'</button></td></tr>').join(""):'<tr><td colspan="'+(state.podeFinanceiro?7:6)+'" class="empty">Nenhum pedido encontrado.</td></tr>';
 }
 function renderMeals(){
  const groups=new Map();for(const o of state.orders){const k=String(o.mealId||o.meal),g=groups.get(k);if(g)g.n++;else groups.set(k,{...o,n:1});}
@@ -172,8 +172,18 @@ function renderQuickSummary(){
  $("summaryDeliveredValue").textContent=String(count("del"));
  $("dailyList").innerHTML=state.orders.map(o=>'<div class="daily-line"><span><b>'+esc(shortName(o.name))+'</b> — '+esc(o.meal)+'</span><small>1 un. · '+esc(states[o.status]?.label||"")+'</small></div>').join("")||empty("Nenhum pedido hoje.");
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
- $("batchText").textContent=pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
- $("closeDaily").disabled=!pending.length;
+ const antesDasNove=state.fechamentoLiberado===false;
+ const aviso=state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.";
+ $("batchText").textContent=antesDasNove?aviso:pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
+ $("closeDaily").disabled=!pending.length&&!antesDasNove;
+ $("closeDaily").classList.toggle("cutoff-locked",antesDasNove);
+ $("closeDaily").setAttribute("aria-disabled",String(antesDasNove));
+ $("closeDaily").title=antesDasNove?aviso:"Fechar os pedidos para entrega";
+ if($("closeScheduleNote")){
+   $("closeScheduleNote").textContent=antesDasNove?"🔒 Fechamento liberado a partir das 9h. A lista ainda está recebendo as escolhas dos colaboradores.":"✓ Horário de fechamento liberado (a partir das 9h).";
+   $("closeScheduleNote").classList.toggle("locked",antesDasNove);
+ }
+
  if(!f||!p){$("periodOrders").hidden=true;$("periodOrderRows").replaceChildren();}
 }
 async function loadSummary(page=1){
@@ -214,6 +224,10 @@ $("periodPrev").onclick=()=>loadSummary(Math.max(1,summaryPage-1));
 $("periodNext").onclick=()=>loadSummary(summaryPage+1);
 $("closeDaily").onclick=()=>{
  if(busy||!state?.podePedidos)return;
+ if(state.fechamentoLiberado===false){
+   modal('<h2>Fechamento ainda bloqueado</h2><p>'+esc(state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.")+'</p><p>Horário de liberação: <strong>09h00 (São Paulo)</strong>.</p><div class="modal-buttons"><button data-close>Entendi</button></div>');
+   return;
+ }
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
  if(!pending.length)return;
  if(pending.length>500)return toast("Limite de 500 pedidos por operação.");
@@ -223,7 +237,15 @@ $("closeDaily").onclick=()=>{
 function modal(html){$("modalContent").innerHTML=html;if(!$("modal").open)$("modal").showModal();}
 function closeModal(){closingDetailSequence++;if($("modal").open)$("modal").close();$("modalContent").replaceChildren();}
 function details(i){const o=state?.orders.find(x=>same(x.id,i));if(!o)return;const h=state.activities.filter(x=>same(x.pedido_id,i)).slice().reverse();modal('<h2>Detalhes do pedido #'+esc(i)+'</h2><div class="modal-row"><span>Colaborador</span><strong>'+esc(o.name)+'</strong></div><div class="modal-row"><span>Refeição</span><strong>'+esc(o.meal)+'</strong></div><div class="modal-row"><span>Data</span><strong>'+dateBr(o.date)+'</strong></div>'+(state.podeFinanceiro&&o.price!=null?'<div class="modal-row"><span>Valor</span><strong>'+money(o.price)+'</strong></div>':'')+'<div class="modal-row"><span>Status</span>'+statusHTML(o.status)+'</div><h3>Histórico de evolução</h3><div class="modal-history">'+(h.map(x=>'<div>'+icon("clock")+' <strong>'+esc(timeBr(x.criado_em))+'</strong> — '+states[statusMap[x.status]].event+'</div>').join("")||empty("Nenhum evento registrado."))+'</div>'+(o.status==="trans"?'<p>A confirmação de entrega é feita pela Rodrinox Pro.</p>':"")+'<div class="modal-buttons"><button data-close>Fechar</button>'+(states[o.status].next?'<button class="primary" data-action="advance" data-id="'+id(i)+'">'+states[o.status].action+'</button>':"")+'</div>');}
-function advance(i){const o=state?.orders.find(x=>same(x.id,i)),next=states[o?.status]?.next;if(next&&state.podePedidos)operate(()=>request("pedidos/"+id(i)+"/status",{status:next}),"Pedido atualizado.",true);}
+function advance(i){
+ const o=state?.orders.find(x=>same(x.id,i)),next=states[o?.status]?.next;
+ if(!next||!state.podePedidos)return;
+ if(next==="transporte"&&state.fechamentoLiberado===false){
+  modal('<h2>Fechamento ainda bloqueado</h2><p>'+esc(state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.")+'</p><div class="modal-buttons"><button data-close>Entendi</button></div>');
+  return;
+ }
+ operate(()=>request("pedidos/"+id(i)+"/status",{status:next}),"Pedido atualizado.",true);
+}
 async function download(i,t){if(!state?.podeFinanceiro||!["nf","boleto","pagamento"].includes(t))return;try{const blob=await request("fechamentos/"+id(i)+"/"+t,undefined,true),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=t+"-"+id(i)+".pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);toast("Documento baixado.");}catch(e){toast(e.message);}}
 function upload(i,t="nf"){if(!state?.podeFinanceiro||!["nf","boleto"].includes(t))return;const input=document.createElement("input");input.type="file";input.accept="application/pdf";input.onchange=()=>{const f=input.files[0];if(!f)return;if(f.size>5*1024*1024)return toast("Limite de 5 MB.");const form=new FormData();form.append("arquivo",f);operate(()=>request("fechamentos/"+id(i)+"/"+t,form),t==="nf"?"Nota fiscal recebida.":"Boleto recebido.",true);};input.click();}
 document.addEventListener("click",e=>{const el=e.target.closest("[data-filter],[data-meal],[data-action],[data-close],[data-confirm-logout]");if(!el)return;if(el.hasAttribute("data-close"))return closeModal();if(el.hasAttribute("data-confirm-logout")){request("logout",{}).catch(()=>{}).finally(()=>signedOut("Sessão encerrada neste navegador."));return;}if(el.dataset.filter)return setFilter(el.dataset.filter);if(el.dataset.meal)return setFilter("all",el.dataset.meal);const i=el.dataset.id;if(el.dataset.action==="closing-details")closingDetails(i,Number(el.dataset.page)||1);if(el.dataset.action==="details")details(i);if(el.dataset.action==="advance")advance(i);if(el.dataset.action==="download")download(i,el.dataset.tipo);if(el.dataset.action==="upload")upload(i,el.dataset.tipo);});
