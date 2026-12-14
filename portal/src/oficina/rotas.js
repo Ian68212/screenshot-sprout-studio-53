@@ -870,6 +870,8 @@ export function rotasOficina(dir) {
     (await q("SELECT m.*,s.dados AS config FROM of_modelo m LEFT JOIN of_servico_config s ON s.modelo=m.id ORDER BY m.nome")).map(({config,...v})=>({...v,materiais:JSON.parse(v.materiais),config:config&&(req.of.configurar||req.of.orcamento||req.of.aprovar)?JSON.parse(config):null})),
   );
   get("/servicos/:id/historico", ["configurar"], async req=> (await q("SELECT id,nome_autor,criado_em,dados FROM of_servico_historico WHERE modelo=? ORDER BY id DESC LIMIT 100",[natural(req.params.id)])).map(({dados,...v})=>({...v,...JSON.parse(dados)})));
+  get("/servicos/categorias", ["configurar"], ()=>q("SELECT nome FROM of_servico_categoria ORDER BY nome"));
+  post("/servicos/categorias", ["configurar"], async req=>{const nome=texto(req.body.nome,100);if(!nome)falhar(422,"Informe a categoria.");await q("INSERT IGNORE INTO of_servico_categoria(nome) VALUES(?)",[nome]);return {nome};});
   get("/servicos/custos-cargos", ["configurar"], async ()=>q("SELECT c.id,c.nome,t.custo_hora,t.atualizado_em FROM cargos c LEFT JOIN of_custo_cargo t ON t.cargo=c.id ORDER BY c.nome"));
   post("/servicos/custos-cargos", ["configurar"], req=>transaction(async db=>{
     const id=natural(req.body.cargo), custo=numero(req.body.custo);
@@ -880,7 +882,7 @@ export function rotasOficina(dir) {
   }));
   get("/servicos/material/:id", ["configurar","orcamento","aprovar"], async req=>{
     const s=await saldoMaterial(q,req.params.id);
-    return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo};
+    return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo,saldo:s.saldo===null?null:Number(s.saldo)/10000};
   });
   get("/servicos/materiais", ["configurar","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
   post("/servicos/importar", ["configurar"], req=>transaction(async db=>{
@@ -906,6 +908,8 @@ export function rotasOficina(dir) {
       const preco=Number(s.config.preco);
       if(!Number.isSafeInteger(preco)||preco<0)falhar(422,"Preço inválido: "+nome);
       const config=calcularServico(entradaServico(s.config),previsto,preco);
+      if(typeof s.config.foto==="string"&&s.config.foto.length<=150000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s.config.foto))config.foto=s.config.foto;
+      if(Array.isArray(s.config.extras)&&s.config.extras.length<=100&&s.config.extras.every(x=>x&&typeof x.nome==="string"&&["operacional","terceiro"].includes(x.tipo)&&Number.isSafeInteger(x.custo)&&x.custo>=0)&&s.config.extras.filter(x=>x.tipo==="operacional").reduce((n,x)=>n+x.custo,0)===config.operacional&&s.config.extras.filter(x=>x.tipo==="terceiro").reduce((n,x)=>n+x.custo,0)===config.terceiros)config.extras=s.config.extras.map(x=>({nome:texto(x.nome,180),tipo:x.tipo,custo:x.custo}));
       novos.push({nome,materiais,config});
     }
     if(b.confirmar!==true)return {previa:true,novos:novos.map(x=>({nome:x.nome,preco:x.config.preco,custo:x.config.custo})),ignorados};
@@ -925,6 +929,8 @@ export function rotasOficina(dir) {
     if(Array.isArray(b.maoObra))for(const a of b.maoObra){if(a.cargo){const [cargo]=await db("SELECT c.nome,t.custo_hora FROM cargos c JOIN of_custo_cargo t ON t.cargo=c.id WHERE c.id=?",[natural(a.cargo)]);if(!cargo)falhar(422,"Configure o custo por hora do cargo.");a.funcao=cargo.nome;a.hora=(Number(cargo.custo_hora)/100).toFixed(2);}}
     const config=calcularServico(b,previsto,numero(b.preco??0));
     for(let i=0;i<config.atividades.length;i++)if(b.maoObra[i].cargo)config.atividades[i].cargo=natural(b.maoObra[i].cargo);
+    if(b.foto!==undefined){if(typeof b.foto!=="string"||b.foto.length>150000||(b.foto&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(b.foto)))falhar(422,"Fotografia inválida.");config.foto=b.foto;}
+    if(b.extras!==undefined){if(!Array.isArray(b.extras)||b.extras.length>100)falhar(422,"Confira os custos adicionais.");config.extras=b.extras.map(x=>{const nome=texto(x.nome,180);if(!nome||!["operacional","terceiro"].includes(x.tipo))falhar(422,"Custo adicional inválido.");return {nome,tipo:x.tipo,custo:numero(x.custo)};});if(config.extras.filter(x=>x.tipo==="operacional").reduce((n,x)=>n+x.custo,0)!==config.operacional||config.extras.filter(x=>x.tipo==="terceiro").reduce((n,x)=>n+x.custo,0)!==config.terceiros)falhar(422,"Confira totais de custos adicionais.");}
     let id;
     if(b.id){id=natural(b.id);const [atual]=await db("SELECT id FROM of_modelo WHERE id=? FOR UPDATE",[id]);if(!atual)falhar(404,"Serviço não localizado.");await db("UPDATE of_modelo SET nome=?,materiais=? WHERE id=?",[nome,JSON.stringify(materiais),id]);}
     else {try{const v=await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?)",[nome,JSON.stringify(materiais)]);id=v.insertId;}catch(e){if(e.code==="ER_DUP_ENTRY")falhar(409,"Já existe um serviço com este nome. Selecione-o para editar ou use outro nome.");throw e;}}

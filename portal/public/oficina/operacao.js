@@ -137,7 +137,10 @@ async function editorServico(o, g, enviar, modelo = false) {
 
 export function cadastrarServicos(g) {
   if (!g.configurar) throw Error("Acesso não autorizado.");
-  return painelServicos();
+  const d=document.createElement("dialog");d.style.cssText="width:98vw;height:96dvh;max-width:98vw;max-height:96dvh;padding:0;border:0;border-radius:8px;overflow:hidden";d.setAttribute("aria-label","Cadastro de Serviços");
+  const frame=document.createElement("iframe");frame.title="Cadastro de Serviços";frame.src="cadastro-servicos-v2.html?v=1";frame.style.cssText="width:100%;height:100%;border:0;display:block";d.append(frame);document.body.append(d);
+  const fechar=e=>{if(e.origin===location.origin&&e.source===frame.contentWindow&&e.data==="fechar-cadastro-servicos")d.close();};
+  window.addEventListener("message",fechar);d.addEventListener("close",()=>{window.removeEventListener("message",fechar);d.remove();},{once:true});d.addEventListener("cancel",e=>{e.preventDefault();frame.contentWindow.postMessage("solicitar-fechamento-cadastro",location.origin);});d.showModal();
 }
 
 export async function operacao(p, o, g, reabrir, aba = "todas") {
