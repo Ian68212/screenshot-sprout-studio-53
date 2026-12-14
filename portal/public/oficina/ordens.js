@@ -1024,46 +1024,18 @@ async function exibir() {
     corpo.append(abrir);
   }
   if (guia === "execucao") {
-    const painel = el("section", null, "rx-production-workspace");
-    const cab = el("div", null, "rx-production-head"), tit = el("div");
-    tit.append(el("h2","Produção"),el("p","Execução operacional"),el("small","Ordem de serviço / Produção"));
-    const fecharPainel = btn("Voltar à ordem de serviço", () => {
-      producaoExpandida = null;
-      painel.classList.remove("rx-expanded");
-      abrir.hidden = false;
-      abrir.focus();
-    });
-    cab.append(tit, fecharPainel);
     const abrir = btn("Abrir produção — execução operacional", () => {
       location.href="./producao-v4.html?os="+encodeURIComponent(o.id)+(new URL(location.href).searchParams.get("item")?"&item="+encodeURIComponent(new URL(location.href).searchParams.get("item")):"");
     }, true);
     abrir.classList.add("rx-open-production");
-    const info = el("div",null,"rx-production-info");
-    info.append(el("span",siglaOS(o.id)),el("span",o.dados.tipo || "Equipamento não identificado"),etiqueta(o.fase),el("span","Responsável logado: "+usuario));
-    const grade = el("div",null,"rx-production-grid");
-    const etapasExec = el("div",null,"rx-production-stages"), materiaisExec = el("div",null,"rx-production-materials");
-    const overview=el("section",null,"rx-v4-overview"), metricas=el("div",null,"rx-v4-metrics");
-    const fotosCard=el("section",null,"rx-v4-card"), ocorrencias=el("section",null,"rx-v4-card"), historico=el("section",null,"rx-v4-card"), custos=el("section",null,"rx-v4-card"), rodapeExec=el("div",null,"rx-v4-footer");
-    const esquerda=el("div",null,"rx-v4-stack"), direita=el("div",null,"rx-v4-stack");
-    esquerda.append(etapasExec,fotosCard,ocorrencias);direita.append(materiaisExec,historico,custos);
-    grade.append(esquerda,direita);
-    painel.append(cab,info,overview,metricas,grade,rodapeExec);
+    const total=o.itens.length, concluidas=o.itens.filter(i=>["Concluído","Dispensado"].includes(i.situacao)).length;
+    const pct=total?Math.round(concluidas/total*100):0;
+    const painel=el("section",null,"rx-production-summary"), cab=el("div",null,"rx-production-summary-head");
+    cab.append(el("span","Progresso da execução"),el("strong",pct+"%"));
+    const grafico=el("div",null,"rx-production-summary-track"), marca=el("div",null,"rx-production-summary-fill");
+    grafico.setAttribute("role","progressbar");grafico.setAttribute("aria-label","Progresso da execução");grafico.setAttribute("aria-valuemin","0");grafico.setAttribute("aria-valuemax","100");grafico.setAttribute("aria-valuenow",String(pct));
+    marca.style.width=pct+"%";grafico.append(marca);painel.append(cab,grafico);
     corpo.append(abrir,painel);
-    if(producaoExpandida === o.id){painel.classList.add("rx-expanded");abrir.hidden=true;}
-    execucao(etapasExec,o,g,usuario,()=>atualizar(o.id),null,{overview,metricas,fotosCard,ocorrencias,rodapeExec});
-    materiaisExec.append(el("h3","Gestão de materiais da etapa"));
-    const requisicoes = el("section",null,"rx-requisicoes");
-    materiaisExec.append(requisicoes);
-    const { montarRequisicoes } = await import("./requisicoes-ui.js?v=1");
-    await montarRequisicoes(requisicoes,o,g,()=>atualizar(o.id));
-    await operacao(materiaisExec,o,g,()=>atualizar(o.id),"materiais");
-    historico.append(el("h3","Histórico de movimentações"));
-    for(const m of o.materiais.slice(0,50)){const linha=el("div",null,"rx-v4-log");linha.append(el("b",m.tipo+" · "+(m.finalidade||"Material #"+m.estoque)),el("small",String(Number(m.qtd)/10000)+" "+m.unidade+" · "+(m.entrega||m.retirada||"")));historico.append(linha);}
-    if(!o.materiais.length)historico.append(el("p","Nenhuma movimentação registrada."));
-    custos.append(el("h3","Controle interno de custos"));
-    await operacao(custos,o,g,()=>atualizar(o.id),"resumo");
-    if(o.custoEquipe)custos.append(el("p","Mão de obra registrada: "+moeda(o.custoEquipe.custo)+(o.custoEquipe.completo?"":" · cobertura parcial")));
-    for(const d of materiaisExec.querySelectorAll(":scope > details"))d.open=true;
   }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
     if(guia==="orcamento"||guia==="financeiro"){
