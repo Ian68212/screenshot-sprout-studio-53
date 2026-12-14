@@ -1,3 +1,4 @@
+import {exportarCHP} from "./rh-chp-export.js";
 import {listarModelosCHP,salvarModeloCHP,aplicarLoteCHP,listarRascunhosCHP} from "./rh-chp-modelos.js";
 import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP} from "./rh-chp.js";
 import {createHash} from "node:crypto";
@@ -1258,6 +1259,12 @@ router.get("/chp/modelos",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.jso
 router.post("/chp/modelos",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarModeloCHP(req.body,req.usuario.id,req.ip))));
 router.post("/chp/lote",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.json(await aplicarLoteCHP(req.body,req.usuario.id,req.ip))));
 router.get("/chp/:id/rascunhos",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await listarRascunhosCHP(identificador(req.params.id)))));
+router.get("/chp/exportar/:formato",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>{
+ const f=req.params.formato;if(!["xlsx","pdf"].includes(f))throw new ErroRh(404,"Formato indisponível.");
+ const filtros={};for(const k of ["departamento","cargo","estado"]){if(typeof req.query[k]==="string")filtros[k]=req.query[k].slice(0,150);}
+ const bytes=await exportarCHP(filtros,f);await auditar(req.usuario.id,"rh_chp_exportacao",f,req.ip);
+ res.attachment("rodrinox-chp."+f).type(f==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").send(bytes);
+}));
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
 router.use((error, req, res, _next) => {
