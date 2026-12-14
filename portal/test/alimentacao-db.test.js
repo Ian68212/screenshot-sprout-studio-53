@@ -272,8 +272,10 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  const fechamento=await criarFechamento(input);assert.equal(fechamento.total,"22.50");
  await assert.rejects(excluirPedido({id:p.id,usuarioId:1,motivo:"Teste de bloqueio",ip:"127.0.0.1"}),e=>e.status===409);
  await assert.rejects(criarFechamento(input),e=>e.status===409);
- assert.equal(fechamento.status,"aguardando_nf");assert.ok(fechamento.registroId);
- assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[fechamento.registroId]))[0].modulo,"contas_pagar_pendente");
+ assert.equal(fechamento.status,"revisao");
+ const aprovado=await aprovar(fechamento.id,1,"127.0.0.1",dia);
+ assert.equal(aprovado.status,"aguardando_nf");assert.ok(aprovado.registroId);
+ assert.equal((await q("SELECT modulo FROM rp_erp_registro WHERE id=?",[aprovado.registroId]))[0].modulo,"contas_pagar_pendente");
  await assert.rejects(aprovar(fechamento.id,1,"127.0.0.1",dia),e=>e.status===409);
  const file={buffer:Buffer.from("%PDF-1.4\n%%EOF"),mimetype:"application/pdf"};
  await assert.rejects(anexar({id:fechamento.id,tipo:"nf",file,restaurante:outro}),e=>e.status===404);
