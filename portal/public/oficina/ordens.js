@@ -33,7 +33,7 @@ const icones = [
   '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
 ];
 import { configurarExecucao, escolherProcessos } from "./processos.js?v=estoque-20261214";
-import { execucao } from "./ordem-execucao.js?v=lote-3";
+import { execucao } from "./ordem-execucao.js?v=v4-workspace";
 const $ = (id) => document.getElementById(id);
 const siglaOS = (id) => "OS RX-" + String(id).padStart(6, "0");
 const guias = {
@@ -1032,18 +1032,27 @@ async function exibir() {
     info.append(el("span",siglaOS(o.id)),el("span",o.dados.tipo || "Equipamento não identificado"),etiqueta(o.fase),el("span","Responsável logado: "+usuario));
     const grade = el("div",null,"rx-production-grid");
     const etapasExec = el("div",null,"rx-production-stages"), materiaisExec = el("div",null,"rx-production-materials");
-    grade.append(etapasExec,materiaisExec);
-    painel.append(cab,info,grade);
+    const overview=el("section",null,"rx-v4-overview"), metricas=el("div",null,"rx-v4-metrics");
+    const fotosCard=el("section",null,"rx-v4-card"), ocorrencias=el("section",null,"rx-v4-card"), historico=el("section",null,"rx-v4-card"), custos=el("section",null,"rx-v4-card"), rodapeExec=el("div",null,"rx-v4-footer");
+    const esquerda=el("div",null,"rx-v4-stack"), direita=el("div",null,"rx-v4-stack");
+    esquerda.append(etapasExec,fotosCard,ocorrencias);direita.append(materiaisExec,historico,custos);
+    grade.append(esquerda,direita);
+    painel.append(cab,info,overview,metricas,grade,rodapeExec);
     corpo.append(abrir,painel);
     if(producaoExpandida === o.id){painel.classList.add("rx-expanded");abrir.hidden=true;}
-    execucao(etapasExec,o,g,usuario,()=>atualizar(o.id));
-    materiaisExec.append(el("h3","Materiais e controle operacional"));
+    execucao(etapasExec,o,g,usuario,()=>atualizar(o.id),null,{overview,metricas,fotosCard,ocorrencias,rodapeExec});
+    materiaisExec.append(el("h3","Gestão de materiais da etapa"));
     const requisicoes = el("section",null,"rx-requisicoes");
     materiaisExec.append(requisicoes);
     const { montarRequisicoes } = await import("./requisicoes-ui.js?v=1");
     await montarRequisicoes(requisicoes,o,g,()=>atualizar(o.id));
     await operacao(materiaisExec,o,g,()=>atualizar(o.id),"materiais");
-    await operacao(materiaisExec,o,g,()=>atualizar(o.id),"resumo");
+    historico.append(el("h3","Histórico de movimentações"));
+    for(const m of o.materiais.slice(0,50)){const linha=el("div",null,"rx-v4-log");linha.append(el("b",m.tipo+" · "+(m.finalidade||"Material #"+m.estoque)),el("small",String(Number(m.qtd)/10000)+" "+m.unidade+" · "+(m.entrega||m.retirada||"")));historico.append(linha);}
+    if(!o.materiais.length)historico.append(el("p","Nenhuma movimentação registrada."));
+    custos.append(el("h3","Controle interno de custos"));
+    await operacao(custos,o,g,()=>atualizar(o.id),"resumo");
+    if(o.custoEquipe)custos.append(el("p","Mão de obra registrada: "+moeda(o.custoEquipe.custo)+(o.custoEquipe.completo?"":" · cobertura parcial")));
     for(const d of materiaisExec.querySelectorAll(":scope > details"))d.open=true;
   }
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {

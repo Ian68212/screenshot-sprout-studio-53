@@ -2,7 +2,7 @@ import { el, btn, campo, acao, modal, fecha, sel } from "./ui.js";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { equipe } from "./processos.js?v=equipe-2";
 
-export function execucao(p, o, g, usuario, atualizar, itemLote) {
+export function execucao(p, o, g, usuario, atualizar, itemLote, v4=null) {
   let cronometro;
   const anda = g.executar && !["Entregue", "Concluída"].includes(o.fase);
   const lista = o.itens,
@@ -31,6 +31,7 @@ export function execucao(p, o, g, usuario, atualizar, itemLote) {
     history.replaceState(null, "", local);
   }
   esq.append(el("h3", "Etapas de execução (" + lista.length + ")"));
+  if(v4){v4.overview.append(esq);esq.classList.add("rx-v4-overview-inner");const legend=el("div",null,"rx-v4-legend");for(const [nome,cor] of [["Pendente","#a5b1be"],["Em execução","#43b8e7"],["Pausada","#e6b665"],["Concluída","#56c29b"]]){const span=el("span",nome);span.style.borderLeft="7px solid "+cor;legend.append(span);}v4.overview.append(legend);}
   if (!lista.length) {
     dir.append(el("p", "Nenhuma etapa de execução registrada."));
     return;
@@ -41,12 +42,13 @@ export function execucao(p, o, g, usuario, atualizar, itemLote) {
     dir.replaceChildren();
     for (const [id, b] of botoes) b.classList.toggle("sel", id === i.id);
     dir.append(el("h3", "Etapa atual: " + i.etapa), el("span", i.situacao, "tag"));
+    if(v4){v4.metricas.replaceChildren();v4.fotosCard.replaceChildren(el("h3","Evidências fotográficas"));v4.ocorrencias.replaceChildren(el("h3","Registro de ocorrências"));v4.rodapeExec.replaceChildren(el("small","Registros vinculados à ordem de serviço oficial."));}
     const descricao = campo(dir, "Descrição da atividade", "area", i.descricao);
-    dir.append(el("h3", "Registro de execução"));
+    if(!v4)dir.append(el("h3", "Registro de execução"));
     const fotos = el("div");
-    dir.append(fotos);
+    (v4?v4.fotosCard:dir).append(fotos);
     galeria(fotos, o, anda, { etapa: i.id });
-    const obs = campo(dir, "Observações", "area", i.obs);
+    const obs = campo(v4?v4.ocorrencias:dir, "Observações", "area", i.obs);
     const processo = i.processo || {passos: [], responsaveis: []};
     const responsaveis = equipe(dir, processo.responsaveis, i.executor, anda);
     const checks = [];
@@ -67,7 +69,7 @@ export function execucao(p, o, g, usuario, atualizar, itemLote) {
     const tempo = el("p", "Tempo de execução: "),
       relogio = el("b");
     tempo.append(relogio);
-    dir.append(tempo);
+    if(v4){for(const [label,value] of [["Etapa atual",i.etapa],["Tempo previsto",i.processo?.minutos?i.processo.minutos+" min":"Não definido"],["Tempo registrado",relogio],["Material retirado líquido",String(o.materiais.filter(m=>String(m.item)===String(i.id)&&["Entrega","Consumo","Devolução"].includes(m.tipo)).reduce((n,m)=>n+Number(m.qtd)/10000*(m.tipo==="Devolução"?-1:1),0))]]){const card=el("div",null,"rx-v4-metric");card.append(el("small",label),typeof value==="string"?el("strong",value):value);v4.metricas.append(card);}}else dir.append(tempo);
     const tick = () => {
       if (!relogio.isConnected) {
         clearInterval(cronometro);
@@ -108,9 +110,10 @@ export function execucao(p, o, g, usuario, atualizar, itemLote) {
       const validar = () => { fim.disabled = checks.some(c => !c.checked); };
       checks.forEach(c => c.addEventListener("change", validar));
       validar();
-      a.append(fim);
+      (v4?v4.rodapeExec:a).append(fim);
     }
     a.append(btn("Salvar alterações", () => salvar(i.situacao)));
+    if(v4)v4.ocorrencias.append(btn("Registrar ocorrência",()=>salvar(i.situacao)));
     if (!["Concluído", "Dispensado"].includes(i.situacao))
       a.append(btn("Dispensar", () => salvar("Dispensado")));
     dir.append(a);
@@ -123,7 +126,8 @@ export function execucao(p, o, g, usuario, atualizar, itemLote) {
       focar(i.id);
       selecionar(i);
     });
-    b.className = "stepRow";
+    b.className = v4?"stepRow rx-v4-step":"stepRow";
+    b.dataset.status=i.situacao;
     b.append(
       el("span", i.situacao === "Concluído" ? "🟢" : i.situacao === "Em execução" ? "🔵" : "○"),
       el("b", n + 1 + ". " + i.etapa),
