@@ -25,7 +25,7 @@ export async function configurarExecucao(os, atualizar) {
     }));
   }
   painel.append(el("p","O roteiro salvo será aplicado às novas ordens de serviço. Os valores abaixo são de planejamento, não movimentações de estoque."));
-  const {editorPlanejamento}=await import("./editor-planejamento.js?v=2");
+  const {editorPlanejamento}=await import("./editor-planejamento.js?v=estoque-20261214");
   editorPlanejamento(painel,modelo,os);
 
 }
