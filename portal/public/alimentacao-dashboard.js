@@ -6,10 +6,10 @@ const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).
 const dateKey=v=>String(v||"").slice(0,10),dateBR=v=>dateKey(v).split("-").reverse().join("/");
 const api=new URL("api/alimentacao/gestao",location.href), external=new URL("api/alimentacao-fornecedor",location.href);
 const ico=n=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[n]||paths.file)+'</svg>';
-const labels={registrado:"Recebido",visualizado:"Visualizado",producao:"Em produção",pronto:"Pronto",transporte:"Aguardando entrega",entregue:"Entregue",cancelado:"Cancelado",revisao:"Em revisão",aguardando_nf:"Aguardando NF e boleto",aguardando_pagamento:"Aguardando pagamento",pago:"Pago",estornado:"Estornado"};
+const labels={registrado:"Recebido",visualizado:"Visualizado",producao:"Em produção",pronto:"Pronto",transporte:"Aguardando entrega",entregue:"Entregue",cancelado:"Cancelado",revisao:"Aguardando nota fiscal e boleto",aguardando_nf:"Aguardando nota fiscal e boleto",aguardando_pagamento:"Aguardando pagamento",pago:"Pago",estornado:"Estornado"};
 const groups=[["registrado","Recebidos","#0879e2"],["visualizado","Visualizados","#6689bd"],["producao","Em produção","#ff8300"],["pronto","Prontos","#a3a7ac"],["transporte","Aguardando entrega","#7763bf"],["entregue","Entregues","#00a746"],["cancelado","Cancelados","#ed3838"]];
 const next={registrado:"visualizado",visualizado:"producao",producao:"pronto",pronto:"transporte",transporte:"entregue"};
-const classes={registrado:"receb",visualizado:"analysis",producao:"prod",pronto:"analysis",transporte:"receb",entregue:"done",cancelado:"late",pago:"done",revisao:"analysis",estornado:"late"};
+const classes={registrado:"receb",visualizado:"analysis",producao:"prod",pronto:"analysis",transporte:"receb",entregue:"done",cancelado:"late",pago:"done",revisao:"wait",estornado:"late"};
 const perms=["Ver pedidos e atualizar produção","Ver financeiro, notas e comprovantes","Gerar fechamento"];
 let state={restaurantes:[],refeicoes:[],cardapios:[],pedidos:[],mimos:[],fechamentos:[]},stats={status:[],custos:[]},selected="",busy=false,loaded=false,sequence=0,toastTimer,orders=[],supplierList=[],supplierPage=1,supplierMore=false;
 const same=(a,b)=>String(a)===String(b), id=v=>/^\d+$/.test(String(v))?String(v):"";
@@ -27,7 +27,7 @@ function clearMealPreview(){if(mealPreviewUrl){URL.revokeObjectURL(mealPreviewUr
 function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide","schedule-editor-wide","daily-operations-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
 function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide","schedule-editor-wide","daily-operations-wide");$("modalBody").replaceChildren();}
 function focusPanel(key){const p=$(key);p.scrollIntoView({behavior:"smooth",block:"nearest"});p.classList.remove("flash");void p.offsetWidth;p.classList.add("flash");}
-function pill(s){return '<span class="pill '+(classes[s]||"wait")+'">'+ico(["producao","aguardando_pagamento","aguardando_nf"].includes(s)?"clock":"check")+esc(labels[s]||s)+'</span>';}
+function pill(s){return '<span class="pill '+(classes[s]||"wait")+'">'+ico(["producao","revisao","aguardando_pagamento","aguardando_nf"].includes(s)?"clock":"check")+esc(labels[s]||s)+'</span>';}
 const linked=()=>state.restaurantes.filter(r=>Number(r.ativo));
 const activeMeals=()=>state.refeicoes.filter(r=>Number(r.ativo));
 const restName=i=>state.restaurantes.find(r=>same(r.id,i))?.nome||"Não vinculado";
@@ -416,8 +416,8 @@ function removeMenu(i){if(confirm("Remover esta publicação?"))mutate(()=>reque
 function deleteGift(i){if(confirm("Remover esta cortesia?"))mutate(()=>request("mimos/"+i+"/excluir",{}),"Cortesia removida.");}
 function closingActions(c){
  const i=id(c.id);
- let buttons=c.status==="revisao"?btn("Aprovar fechamento","approve",i,"primary","check"):"";
- const active=["aguardando_nf","aguardando_pagamento"].includes(c.status);
+ let buttons=["revisao","aguardando_nf"].includes(c.status)?'<div class="closing-awaiting-documents" role="status">Aguardando nota fiscal e boleto para efetuar o pagamento</div>':"";
+ const active=["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status);
  if(Number(c.tem_nf)===1||c.tem_nf==null&&["aguardando_pagamento","pago"].includes(c.status))buttons+=btn("Baixar nota fiscal","downloadNote",i,"primary","download");
  else if(active)buttons+=btn("Anexar nota fiscal","attachNote",i,"primary","clip");
  if(Number(c.tem_boleto)===1)buttons+=btn("Baixar boleto","downloadBoleto",i,"primary","download");else if(active)buttons+=btn("Anexar boleto","attachBoleto",i,"primary","clip");
