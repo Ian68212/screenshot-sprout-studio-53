@@ -1,5 +1,22 @@
 import { falhar, natural, texto } from "./base.js";
 
+
+// Metadados de planejamento: não modificam estoque nem custos reais.
+function validarPlanejamento(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) falhar(422,"Planejamento inválido.");
+  const num=(x,max=1000000)=>{const n=Number(x??0);if(!Number.isFinite(n)||n<0||n>max)falhar(422,"Valor de planejamento inválido.");return n;};
+  const str=(x,max=200)=>texto(String(x??""),max);
+  const arr=(x,fn)=>{if(x==null)return [];if(!Array.isArray(x)||x.length>80)falhar(422,"Lista de planejamento inválida.");return x.map(fn);};
+  return {
+    materiais:arr(v.materiais,m=>({id:m.id==null?null:natural(m.id),nome:str(m.nome),unidade:str(m.unidade,30),previsto:num(m.previsto),custo:num(m.custo),adicional:num(m.adicional),justificativa:str(m.justificativa,500)})),
+    retirados:arr(v.retirados,m=>({nome:str(m.nome),quantidade:num(m.quantidade),destino:str(m.destino,100)})),
+    ferramentas:arr(v.ferramentas,m=>({nome:str(m.nome),id:m.id==null?null:natural(m.id)})),
+    minutos:num(v.minutos,100000),minutosMedios:num(v.minutosMedios,100000),hora:num(v.hora),
+    fotos:Math.floor(num(v.fotos,30)),observacoes:str(v.observacoes,4000),
+    permitirAdicional:v.permitirAdicional!==false
+  };
+}
+
 export function validarModelo(etapas) {
   if (!Array.isArray(etapas) || etapas.length > 80) falhar(422,"Confira as etapas.");
   const nomes = new Set();
@@ -11,7 +28,7 @@ export function validarModelo(etapas) {
     const passos = e.passos.map(p => texto(p,200));
     if (new Set(passos).size !== passos.length) falhar(422,"Use um nome diferente para cada passo.");
     if (passos.some(p => !p)) falhar(422,"Informe o texto dos passos.");
-    return {nome,passos};
+    return {nome,passos,...(e.planejamento == null ? {} : {planejamento:validarPlanejamento(e.planejamento)})};
   });
 }
 
@@ -28,9 +45,9 @@ export async function salvarModelo(db,b) {
 }
 export async function aplicarModelo(db,os) {
   const {etapas}=await modeloExecucao(db);
-  for (const {nome,passos} of etapas) {
+  for (const {nome,passos,planejamento} of etapas) {
     const r=await db("INSERT INTO of_item(os,etapa,descricao,executor,situacao,obs) VALUES(?,?,?,'','Pendente','')",[os,nome,nome]);
-    await gravarProcesso(db,r.insertId,{passos:passos.map(nome=>({nome,feito:false})),responsaveis:[]});
+    await gravarProcesso(db,r.insertId,{passos:passos.map(nome=>({nome,feito:false})),responsaveis:[],...(planejamento ? {planejamento} : {})});
   }
 }
 export async function gravarProcesso(db,id,processo) {
