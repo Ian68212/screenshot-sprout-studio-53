@@ -8,6 +8,7 @@ import { once } from "node:events";
 import alimentacaoRouter from "../src/alimentacao.js";
 import {pool,q} from "../src/db.js";
 import {ensureAlimentacaoSchema} from "../src/alimentacao-schema.js";
+import {salvarEscala,salvarPadrao,executarPedidosAutomaticos,clockAt,permitido} from "../src/alimentacao-automatico.js";
 import {confirmarPedido,avancarPedido,criarFechamento,responderMimo, excluirPedido} from "../src/alimentacao-service.js";
 import {aprovar,anexar,estornar,arquivarFechamento} from "../src/alimentacao-financeiro.js";
 import {titulosAlimentacao,vencimentoAlimentacao} from "../src/alimentacao-erp.js";
@@ -314,4 +315,28 @@ test("pedidos, permissões, fechamento e baixa única de alimentação",{skip:pr
  assert.equal((await titulosAlimentacao()).length,1);
  await excluirPedido({id:novo,usuarioId:1,motivo:"Teste após estorno"});
  assert.equal((await q("SELECT id FROM alimentacao_pedidos WHERE id=?",[novo])).length,0);
+
+ // Escalas opt-in: segunda/terça (ou dias relativos), escolha padrão às 09:00 e idempotência.
+ const weekday=clockAt().semana,other=(weekday+1)%7;
+ assert.equal(permitido(1<<weekday,weekday),true);
+ assert.equal(permitido(1<<weekday,other),false);
+ await q("INSERT INTO usuarios(id,nome,ativo) VALUES(91,'Escalado automático',1),(92,'Trabalha outro dia',1)");
+ await q("INSERT INTO alimentacao_cardapio_semanal(refeicao_id,semana,hora) VALUES(?,?,'09:00:00') ON DUPLICATE KEY UPDATE hora=VALUES(hora)",[r,weekday]);
+ await assert.rejects(salvarEscala({usuarioId:91,dias:[weekday],automatico:true,autor:1}),/Defina a refeição padrão/);
+ await salvarPadrao({semana:weekday,refeicaoId:r,autor:1});
+ await salvarEscala({usuarioId:91,dias:[weekday],automatico:true,autor:1});
+ await salvarEscala({usuarioId:92,dias:[other],automatico:false,autor:1});
+ await assert.rejects(confirmarPedido(92,c,"127.0.0.1"),e=>e.status===403);
+ const clock=new Date(dia+"T09:01:00-03:00");
+ const runOne=await executarPedidosAutomaticos(clock);
+ assert.equal(runOne.executados,1);
+ const runTwo=await executarPedidosAutomaticos(clock);
+ assert.equal(runTwo.executados,0);
+ assert.equal(runTwo.jaExistentes,1);
+ const automaticOrders=await q("SELECT p.id FROM alimentacao_pedidos p WHERE p.usuario_id=91 AND p.dia=?",[dia]);
+ assert.equal(automaticOrders.length,1);
+ const [event]=await q("SELECT autor FROM alimentacao_eventos WHERE pedido_id=?",[automaticOrders[0].id]);
+ assert.equal(event.autor,"sistema:automatico_0900");
+ const tooLate=await executarPedidosAutomaticos(new Date(dia+"T10:00:00-03:00"));
+ assert.equal(tooLate.ignorado,true);
 });

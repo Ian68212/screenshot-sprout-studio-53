@@ -122,3 +122,53 @@
  #orders .orders-quick-receipt{padding:3px 5px;font-size:9px}
  .receipt-history-row{grid-template-columns:1fr}
 }
+
+/* Escala de marmitas: visualização semanal e ativação opcional do pedido automático às 9h. */
+header .actions .meal-schedule-action{background:#0d5686;color:white;border:1px solid #70a3c0;font-size:11px;padding:8px 10px;min-height:34px;white-space:nowrap}
+#modalBack.schedule-editor-wide .modal{width:min(1220px,97vw);max-width:97vw;max-height:94dvh}
+#modalBack.schedule-editor-wide .modal-body{overflow:auto;max-height:calc(94dvh - 66px);padding:14px}
+.meal-schedule{display:grid;gap:16px;font-size:12px;min-width:0}
+.schedule-note{margin:0;padding:12px;border:1px solid #c5dceb;border-radius:8px;background:#edf6fd;line-height:1.6;color:#174463}
+.schedule-section{border:1px solid #d2e2ed;border-radius:10px;padding:14px;min-width:0;background:#fff}
+.schedule-section-head{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px}
+.schedule-section-head h3{font-size:15px;color:#12486e;margin:0}
+.schedule-section-head span{font-size:11px;color:#5a7487}
+.schedule-default-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.schedule-default-day{display:grid;grid-template-columns:80px minmax(0,1fr) auto;align-items:center;gap:8px;border:1px solid #e0eaf2;border-radius:8px;background:#f8fbff;padding:7px 9px}
+.schedule-default-day strong{font-size:12px;color:#1d4c70}
+.schedule-default-day select{height:34px;min-width:0;font-size:11px}
+.schedule-default-day button{min-height:31px;padding:5px 9px;font-size:11px}
+.schedule-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.schedule-actions button{min-height:31px;background:#f4f8fd;font-size:11px}
+#scheduleRunStatus{font-size:11px;color:#1b6c4c}
+#scheduleSearch{height:38px;margin:0 0 9px;font-size:13px}
+#schedulePeople{display:grid;gap:6px;max-height:47vh;overflow:auto;padding:2px}
+.schedule-person{padding:10px;border:1px solid #d9e7ef;border-radius:9px;background:#fafcfe;display:grid;gap:8px}
+.schedule-person[hidden]{display:none}
+.schedule-person-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.schedule-person-head strong{font-size:13px;color:#173b5b}
+.schedule-person-head span{font-size:10px;color:#617e90}
+.schedule-person-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.schedule-days{display:flex;flex-wrap:wrap;gap:4px}
+.schedule-day{display:flex;align-items:center;gap:4px;border:1px solid #d5e4ee;border-radius:6px;padding:4px 5px;background:white;font-size:10px;font-weight:700}
+.schedule-day input,.schedule-auto input{min-height:0;width:15px;height:15px;margin:0;accent-color:#0a70a9}
+.schedule-auto{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer}
+.schedule-person button[type=submit]{min-height:30px;padding:5px 10px;font-size:11px}
+.schedule-person>small{font-size:11px;min-height:12px}
+@media(max-width:1000px){
+ .schedule-default-grid{grid-template-columns:1fr}
+ header .actions{flex-wrap:wrap;gap:4px;margin-right:0}
+ header .actions button{min-height:30px;font-size:10px;padding:5px 8px}
+}
+@media(max-width:610px){
+ #modalBack.schedule-editor-wide{padding:5px}
+ #modalBack.schedule-editor-wide .modal{width:100%;max-width:100%;max-height:96dvh}
+ #modalBack.schedule-editor-wide .modal-body{max-height:calc(96dvh - 62px);padding:9px}
+ .schedule-section{padding:9px}
+ .schedule-default-day{grid-template-columns:68px minmax(0,1fr);gap:5px}
+ .schedule-default-day button{grid-column:2}
+ .schedule-days{gap:3px}
+ .schedule-person-controls{align-items:flex-start;flex-direction:column}
+}
+
+.orders-full-table .auto-order-tag{display:block;font-size:9px;color:#126999;font-weight:700;margin-top:2px}

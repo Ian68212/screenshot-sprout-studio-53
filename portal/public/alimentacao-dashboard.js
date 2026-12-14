@@ -24,8 +24,8 @@ function icons(root=document){root.querySelectorAll("[data-icon]").forEach(e=>e.
 function toast(t){$("toast").textContent=t;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),4500);}
 let mealPreviewUrl=null;
 function clearMealPreview(){if(mealPreviewUrl){URL.revokeObjectURL(mealPreviewUrl);mealPreviewUrl=null;}}
-function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
-function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide");$("modalBody").replaceChildren();}
+function modal(title,html,wide=false){clearMealPreview();$("modalBack").classList.remove("orders-modal-wide","schedule-editor-wide");$("modalBack").classList.toggle("meal-editor-wide",wide);$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBack").classList.add("open");icons($("modalBody"));$("modalBody").querySelector("input,select,button")?.focus();}
+function closeModal(){clearMealPreview();$("modalBack").classList.remove("open","meal-editor-wide","orders-modal-wide","schedule-editor-wide");$("modalBody").replaceChildren();}
 function focusPanel(key){const p=$(key);p.scrollIntoView({behavior:"smooth",block:"nearest"});p.classList.remove("flash");void p.offsetWidth;p.classList.add("flash");}
 function pill(s){return '<span class="pill '+(classes[s]||"wait")+'">'+ico(["producao","aguardando_pagamento","aguardando_nf"].includes(s)?"clock":"check")+esc(labels[s]||s)+'</span>';}
 const linked=()=>state.restaurantes.filter(r=>Number(r.ativo));
@@ -69,6 +69,79 @@ function mountWeekly(){
  });
  weeklyOpenEditor=weeklyUnmount.openEditor;
 }
+const WEEK_DAYS=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
+let escalaCurrent=null;
+async function openMealSchedule(){
+ modal("Escala semanal e pedidos automáticos",'<div id="mealSchedule" class="meal-schedule"><p>Carregando escalas e refeições padrão…</p></div>',true);
+ $("modalBack").classList.add("schedule-editor-wide");
+ await renderMealSchedule();
+}
+async function renderMealSchedule(){
+ const host=$("mealSchedule");if(!host)return;
+ try{
+  const data=await request("escalas");
+  if(!$("mealSchedule"))return;
+  escalaCurrent=data;
+  const defaults=new Map(data.padroes.map(x=>[Number(x.semana),String(x.refeicao_id)]));
+  const styles='<p class="schedule-note">Marque os dias em que cada colaborador recebe marmita. Quem não escolher até <b>09h00</b> recebe a refeição padrão do dia automaticamente. A regra só é ativada para quem tiver escala salva e a opção automática habilitada.</p>';
+  const defaultRows=WEEK_DAYS.map((day,i)=>{
+   const meals=(data.opcoesSemana||[]).filter(x=>Number(x.semana)===i);
+   return '<div class="schedule-default-day"><strong>'+day+'</strong><select data-week-default="'+i+'" aria-label="Refeição padrão de '+day+'"><option value="">Selecione a refeição padrão</option>'
+      +meals.map(m=>'<option value="'+esc(m.refeicao_id)+'"'+(defaults.get(i)===String(m.refeicao_id)?" selected":"")+'>'+esc(m.refeicao)+" · "+esc(m.restaurante)+'</option>').join("")
+      +'</select><button type="button" data-save-week="'+i+'">Salvar</button></div>';
+  }).join("");
+  const people=data.colaboradores.map(p=>{
+   const mask=Number(p.dias_mask);
+   const days=WEEK_DAYS.map((d,i)=>'<label class="schedule-day"><input type="checkbox" name="dia" value="'+i+'"'+(mask&(1<<i)?" checked":"")+'><span>'+d.slice(0,3)+'</span></label>').join("");
+   return '<form class="schedule-person" data-person="'+esc(p.id)+'" data-search="'+esc(p.nome.toLocaleLowerCase("pt-BR"))+'">'
+     +'<div class="schedule-person-head"><strong>'+esc(p.nome)+'</strong><span>'+ (Number(p.configurado)?"Escala configurada":"Sem restrição cadastrada") +'</span></div>'
+     +'<div class="schedule-person-controls"><div class="schedule-days">'+days+'</div>'
+     +'<label class="schedule-auto"><input type="checkbox" name="automatico"'+(Number(p.automatico)?" checked":"")+'>Pedido automático às 9h</label>'
+     +'<button type="submit" class="primary">Salvar escala</button></div><small role="status"></small></form>';
+  }).join("");
+  host.innerHTML=styles+'<section class="schedule-section"><div class="schedule-section-head"><h3>1. Refeição padrão por dia</h3><span>Selecione um prato existente no cardápio semanal.</span></div>'
+    +'<div class="schedule-default-grid">'+defaultRows+'</div><div class="schedule-actions"><button type="button" id="runAutoOrders">Verificar pedidos automáticos agora</button><span id="scheduleRunStatus" role="status"></span></div></section>'
+    +'<section class="schedule-section"><div class="schedule-section-head"><h3>2. Dias permitidos por colaborador</h3><span>Escalas sem cadastro não são incluídas em pedidos automáticos.</span></div>'
+    +'<input id="scheduleSearch" type="search" autocomplete="off" placeholder="Pesquisar colaborador pelo nome" aria-label="Pesquisar colaboradores">'
+    +'<div id="schedulePeople">'+people+'</div></section>';
+  host.querySelectorAll("[data-save-week]").forEach(b=>b.onclick=async()=>{
+    const dia=Number(b.dataset.saveWeek),ref=host.querySelector('[data-week-default="'+dia+'"]').value;
+    b.disabled=true;
+    try{await request("padrao-semana/"+dia,{refeicaoId:ref||null});toast("Refeição padrão de "+WEEK_DAYS[dia]+" salva.");await renderMealSchedule();}
+    catch(e){toast(e.message);b.disabled=false;}
+  });
+  const search=host.querySelector("#scheduleSearch");
+  search.oninput=()=>{
+   const query=search.value.toLocaleLowerCase("pt-BR").trim();
+   host.querySelectorAll(".schedule-person").forEach(el=>el.hidden=!el.dataset.search.includes(query));
+  };
+  host.querySelectorAll(".schedule-person").forEach(form=>{
+   form.onsubmit=async e=>{
+    e.preventDefault();
+    const ids=[...form.querySelectorAll('[name="dia"]:checked')].map(x=>Number(x.value));
+    const auto=form.elements.automatico.checked,button=form.querySelector('[type="submit"]'),message=form.querySelector('[role="status"]');
+    button.disabled=true;
+    try{
+     await request("escalas/"+form.dataset.person,{dias:ids,automatico:auto});
+     message.textContent="Escala salva.";message.style.color="#087b48";
+     const note=form.querySelector(".schedule-person-head span");note.textContent="Escala configurada";
+     toast("Escala atualizada.");
+    }catch(err){message.textContent=err.message;message.style.color="#c13a35";}
+    finally{button.disabled=false;}
+   };
+  });
+  host.querySelector("#runAutoOrders").onclick=async()=>{
+   const b=host.querySelector("#runAutoOrders"),status=host.querySelector("#scheduleRunStatus");
+   b.disabled=true;
+   try{
+    if(!confirm("A conferência manual pode criar pedidos depois das 9h. Confirme com o restaurante se ainda aceita pedidos atrasados. Continuar?")){b.disabled=false;return;}
+    const out=await request("pedidos-automaticos/executar",{forcar:true});
+    status.textContent=out.ignorado?"A geração automática começa às 9h.":out.executados+" pedidos automáticos gerados; "+(out.jaExistentes||0)+" já existentes; "+(out.semPadrao||0)+" pendências de cardápio.";
+    await refresh();
+   }catch(e){status.textContent=e.message;}finally{b.disabled=false;}
+  };
+ }catch(err){if(host.isConnected)host.textContent=err.message;}
+}
 function openWeeklyEditor(){
  if(typeof weeklyOpenEditor==="function")weeklyOpenEditor();
  else toast("Selecione um restaurante e carregue o cardápio semanal.");
@@ -89,7 +162,7 @@ function render(){
  $("mealRows").innerHTML=m.map(x=>'<div class="meal">'+imgMeal(x)+'<div class="text"><strong>'+esc(x.nome)+'</strong><b>'+money(x.preco)+'</b></div><div class="opts">'+btn("","editMeal",id(x.id),"iconbtn","edit")+btn("","deleteMeal",id(x.id),"iconbtn danger","trash")+'</div></div>').join("")||empty("Nenhuma refeição cadastrada.");
  $("menuRows").innerHTML=state.cardapios.map(x=>{const m=mealBy(x.refeicao_id);return '<div class="menuitem">'+imgMeal(m)+'<div class="desc"><strong>'+esc(m?.nome||"Refeição")+'</strong><b>'+money(x.preco)+'</b></div><div class="time">'+ico("clock")+' <span>Horário limite<br>'+dateBR(x.data||x.dia)+' '+esc(x.hora||"")+'</span></div>'+btn("•••","menuOptions",id(x.id),"link")+'</div>';}).join("")||empty("Nenhuma opção publicada nesta data.");
  $("giftRows").innerHTML=state.mimos.map(x=>'<div class="restaurant"><span class="rest-icon">'+ico("gift")+'</span><div class="details"><strong>'+esc(x.nome)+'</strong><small>'+esc(x.descricao)+' • '+esc(x.aceitos)+' de '+esc(x.quantidade)+' aceitos</small></div>'+btn("","deleteGift",id(x.id),"iconbtn danger","trash")+'</div>').join("")||'<div class="empty">'+ico("gift")+'<strong>Nenhuma cortesia publicada</strong><span>Cadastre uma cortesia ou mimo para esta data.</span></div>';
- $("closingRows").innerHTML=state.fechamentos.map(x=>'<div class="closing"><div class="close-info" role="button" tabindex="0"'+attr("closingDetails",id(x.id))+'><span class="symbol">'+ico("file")+'</span><div class="who"><strong>Fechamento #'+esc(x.id)+'</strong><small>'+esc(restName(x.restaurante_id))+'</small></div><div class="money"><b>'+money(x.total)+'</b>'+pill(x.status==="revisao"?"aguardando_nf":x.status)+'</div></div><div class="close-buttons">'+closingActions(x)+'</div></div>').join("")||empty("Nenhum fechamento registrado.");
+ $("closingRows").innerHTML=state.fechamentos.map(x=>'<div class="closing"><div class="close-info" role="button" tabindex="0"'+attr("closingDetails",id(x.id))+'><span class="symbol">'+ico("file")+'</span><div class="who"><strong>Fechamento #'+esc(x.id)+'</strong><small>'+esc(restName(x.restaurante_id))+'</small></div><div class="money"><b>'+money(x.total)+'</b>'+pill(x.status)+'</div></div><div class="close-buttons">'+closingActions(x)+'</div></div>').join("")||empty("Nenhum fechamento registrado.");
  renderCharts();document.querySelectorAll(".opts button,.restaurant button.iconbtn").forEach(b=>{const label={editMeal:"Editar refeição",deleteMeal:"Desativar refeição",deleteGift:"Remover cortesia"}[b.dataset.action];if(label){b.title=label;b.setAttribute("aria-label",label);}});
 }
 function renderAccess(){
@@ -176,7 +249,7 @@ function renderOrderModal(){
  const visible=orders.filter(o=>(!f||o.status===f)&&[o.id,o.refeicao,o.colaborador,restName(o.restaurante_id)].some(v=>String(v??"").toLocaleLowerCase("pt-BR").includes(q)));
  $("ordersModalCount").textContent=visible.length+" pedido"+(visible.length===1?"":"s")+" encontrado"+(visible.length===1?"":"s")+" · "+orders.length+" no período";
  list.innerHTML='<table class="orders-full-table"><thead><tr><th>Pedido</th><th>Colaborador</th><th>Refeição</th><th>Restaurante</th><th>Estado</th><th>Valor</th><th>Ações</th></tr></thead><tbody>'
- +visible.map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td class="orders-full-id">#'+esc(o.id)+'</td><td><strong>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</strong></td><td>'+esc(o.refeicao)+'</td><td>'+esc(restName(o.restaurante_id))+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+btn("Consultar","editOrder",id(o.id),"order-consult-btn")+orderDeleteButton(o)+'</td></tr>').join("")
+ +visible.map(o=>'<tr data-click tabindex="0"'+attr("editOrder",id(o.id))+'><td class="orders-full-id">#'+esc(o.id)+'</td><td><strong>'+esc(o.colaborador||"Colaborador #"+o.usuario_id)+'</strong></td><td>'+esc(o.refeicao)+(Number(o.automatico)?'<small class="auto-order-tag">Automático · 9h</small>':'')+'</td><td>'+esc(restName(o.restaurante_id))+'</td><td>'+pill(o.status)+'</td><td class="order-price-cell">'+money(o.preco)+'</td><td>'+btn("Consultar","editOrder",id(o.id),"order-consult-btn")+orderDeleteButton(o)+'</td></tr>').join("")
  +'</tbody></table>';
  if(!visible.length)list.innerHTML=empty("Nenhum pedido encontrado para esses filtros.");
 }
@@ -260,8 +333,8 @@ function removeMenu(i){if(confirm("Remover esta publicação?"))mutate(()=>reque
 function deleteGift(i){if(confirm("Remover esta cortesia?"))mutate(()=>request("mimos/"+i+"/excluir",{}),"Cortesia removida.");}
 function closingActions(c){
  const i=id(c.id);
- let buttons="";
- const active=["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status);
+ let buttons=c.status==="revisao"?btn("Aprovar fechamento","approve",i,"primary","check"):"";
+ const active=["aguardando_nf","aguardando_pagamento"].includes(c.status);
  if(Number(c.tem_nf)===1||c.tem_nf==null&&["aguardando_pagamento","pago"].includes(c.status))buttons+=btn("Baixar nota fiscal","downloadNote",i,"primary","download");
  else if(active)buttons+=btn("Anexar nota fiscal","attachNote",i,"primary","clip");
  if(Number(c.tem_boleto)===1)buttons+=btn("Baixar boleto","downloadBoleto",i,"primary","download");else if(active)buttons+=btn("Anexar boleto","attachBoleto",i,"primary","clip");
@@ -271,7 +344,7 @@ function closingActions(c){
  if(c.status==="estornado"){buttons+=btn("Ver estorno","closingDetails",i);if(state.podeHistoricoPrivado)buttons+=btn("Excluir do painel","archiveClosing",i,"danger","trash");}
  return buttons;
 }
-function closingDetails(i){const c=closeBy(i);if(!c)return;modal("Fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b></p><p>Período: '+dateBR(c.inicio)+' a '+dateBR(c.fim)+' • Total original: <b>'+money(c.total)+'</b></p>'+pill(c.status==="revisao"?"aguardando_nf":c.status)+(c.status==="estornado"?'<p>Motivo: '+esc(c.motivo_estorno)+'</p><p>Estornado em '+dateBR(c.estornado_em)+' · Responsável #'+esc(c.estornado_por)+'</p>':"")+'<div class="actions-row">'+closingActions(c)+'</div>');}
+function closingDetails(i){const c=closeBy(i);if(!c)return;modal("Fechamento #"+i,'<p><b>'+esc(restName(c.restaurante_id))+'</b></p><p>Período: '+dateBR(c.inicio)+' a '+dateBR(c.fim)+' • Total original: <b>'+money(c.total)+'</b></p>'+pill(c.status)+(c.status==="estornado"?'<p>Motivo: '+esc(c.motivo_estorno)+'</p><p>Estornado em '+dateBR(c.estornado_em)+' · Responsável #'+esc(c.estornado_por)+'</p>':"")+'<div class="actions-row">'+closingActions(c)+'</div>');}
 function reverseClosing(i){
  const c=closeBy(i);if(!c||busy||!["revisao","aguardando_nf","aguardando_pagamento"].includes(c.status))return;
  const nf=c.status==="aguardando_pagamento";
@@ -292,7 +365,7 @@ async function privateHistory(kind="excluidos",page=1){
   if(historyKind==="fechamentos")historyClosings=d.registros;
   const rows=d.registros.map(r=>{
    if(historyKind==="pedidos")return '<div class="list-row"><span><b>Pedido #'+esc(r.id)+' · '+esc(r.refeicao)+'</b><small>'+esc(r.colaborador)+' · '+dateBR(r.data)+'</small></span>'+money(r.preco)+pill(r.status)+btn("Detalhes","editOrder",id(r.id))+orderDeleteButton(r)+'</div>';
-   if(historyKind==="fechamentos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.inicio)+' a '+dateBR(r.fim)+'</small></span>'+money(r.total)+pill(r.status==="revisao"?"aguardando_nf":r.status)+btn("Detalhes","closingDetails",id(r.id))+(r.status==="estornado"?btn("Excluir","archiveClosing",id(r.id),"danger","trash"):"")+'</div>';
+   if(historyKind==="fechamentos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.id)+' · '+esc(r.restaurante)+'</b><small>'+dateBR(r.inicio)+' a '+dateBR(r.fim)+'</small></span>'+money(r.total)+pill(r.status)+btn("Detalhes","closingDetails",id(r.id))+(r.status==="estornado"?btn("Excluir","archiveClosing",id(r.id),"danger","trash"):"")+'</div>';
    if(historyKind==="estornos")return '<div class="list-row"><span><b>Fechamento #'+esc(r.fechamento_id)+' · '+esc(r.restaurante)+'</b><small>'+esc(r.motivo)+' · '+dateBR(r.criado_em)+' · '+esc(r.responsavel||"Usuário #"+r.usuario_id)+'</small></span>'+money(r.total)+btn("Excluir","archiveClosing",id(r.fechamento_id),"danger","trash")+'</div>';
    return '<div class="list-row"><span><b>'+esc(r.tipo==="pedido"?"Pedido":"Fechamento")+' #'+esc(r.id)+' · '+esc(r.item)+'</b><small>'+esc(r.descricao)+' · '+dateBR(r.data)+' · '+money(r.valor)+'</small><small>Motivo: '+esc(r.motivo)+'</small><small>Excluído em '+dateBR(r.excluido_em)+' · '+esc(r.responsavel||"Usuário #"+r.excluido_por)+'</small></span><span class="pill late">Excluído</span>'+(r.tipo==="fechamento"?btn("Nota fiscal arquivada","archivedNote",id(r.id),"","download"):"")+'</div>';
   }).join("");
@@ -328,7 +401,7 @@ function renderCharts(){
 }
 function chartOrders(s){openOrders(s,val("statusPeriod"));}function costDetails(d){const v=stats.custos.find(x=>x.dia===d)?.total||0;modal("Evolução de custos",'<p>Data: '+dateBR(d)+'</p><p>Custo previsto: <b>'+money(v)+'</b></p>'+btn("Ver pedidos da data","openCostDay",d,"primary"));}
 function openCostDay(d){$("opDate").value=d;closeModal();refresh();}
-const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
+const actions={restaurantAccount,newSupplier,editSupplier,openAccess,openSuppliers,openOrders,openMealSchedule,openReceipts,openMeals,openWeeklyEditor,focusPanel,closeModal,refresh,selectRest,selectRestModal,savePerms,viewLink,newLink,revoke,contact,previewRest,copyValue,supplierDirectory,searchSuppliers,supplierPrev,supplierNext,linkSupplier,unlinkSupplier,newOrder,searchPeople,editOrder,advanceOrder,deleteOrder,excludeOrder,viewMeal,editMeal,deleteMeal,focusMeals,menuOptions,removeMenu,deleteGift,closingDetails,reverseClosing,reversalHistory,privateHistory,historyTab,historyPrev,historyNext,archiveClosing,archivedNote,approve,downloadNote,downloadBoleto,getProof,attachNote,attachBoleto,attachProof,chartOrders,costDetails,openCostDay};
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(!b||b.disabled)return;const fn=actions[b.dataset.action];if(fn){e.preventDefault();fn(b.dataset.arg||"");}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-action]:not(button)")){e.preventDefault();actions[e.target.dataset.action]?.(e.target.dataset.arg||"");}});
 $("modalBack").addEventListener("click",e=>{if(e.target===$("modalBack"))closeModal();});

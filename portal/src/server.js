@@ -12,6 +12,7 @@ import {pessoal as epiPessoal, gestao as epiGestao, estoque as epiEstoque} from 
 import sstRouter,{documentosPessoais} from "./seguranca-trabalho.js";
 import rhRouter from "./rh.js";
 import alimentacaoRouter from "./alimentacao.js";
+import {iniciarPedidosAutomaticos} from "./alimentacao-automatico.js";
 import fornecedoresRouter from "./fornecedores.js";
 import alimentacaoFornecedorRouter from "./alimentacao-fornecedor.js";
 import prontuariosRouter from "./prontuarios.js";
@@ -1443,5 +1444,6 @@ if (process.env.DB_NAME && process.env.DB_USER) {
   }).catch(e => console.warn("[erp-local] Conferência pendente", e.code || e.name)));
 }
 iniciarPedidosWorker();
+iniciarPedidosAutomaticos();
 iniciarSincronizacao(chamarDigiSac);
 export default app;
