@@ -54,6 +54,7 @@ import {
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMaterial } from "./materiais.js";
 import { calcularServico, entradaServico } from "./servicos.js";
 import { numero } from "./base.js";
+import { solicitarMaterial, atenderMaterial, listarRequisicoes } from "./requisicoes.js";
 import { documento, conciliar, revisarDocumento, titulos, baixar } from "./financeiro.js";
 import {
   publicar,
@@ -256,7 +257,7 @@ export function rotasOficina(dir) {
         ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
       };
       await prepararOficina();
-      if(req.method==="POST" && /\/(orcamento|movimento)$/.test(req.path))await prepararIndustrial();
+      if(req.method==="POST" && /\/(orcamento|movimento|atender-material)$/.test(req.path))await prepararIndustrial();
       next();
     }),
   );
@@ -813,6 +814,13 @@ export function rotasOficina(dir) {
     await vincularOS(db,o,b,u,r,req.of.aprovar);
     return r;
   });
+  get("/requisicoes-materiais", ["estoque"], req => listarRequisicoes(q, null));
+  get("/ordens/:id/requisicoes-materiais", ["executar","estoque"], async req => {
+    const os = await obter(q, req.params.id);
+    return listarRequisicoes(q, os.id);
+  });
+  mut("solicitar-material", ["executar"], solicitarMaterial);
+  mut("atender-material", ["estoque"], atenderMaterial);
   mut("movimento", ["estoque"], (db,o,b,u)=>avulso(db,o,b,u,movimentar));
   mut("ferramenta", ["ferramenta"], ferramenta);
   mut("documento", ["emitir", "comprar"], (db, o, b, u, req) => {
@@ -842,7 +850,7 @@ export function rotasOficina(dir) {
   r.post("/titulos-alimentacao/:id/pagar",exigir("pagar"),receberPdfAlimentacao,wrap(async(req,res)=>{
     try{res.json(await anexarAlimentacao({id:req.params.id,tipo:"pagamento",file:req.file,usuario:req.usuario.id,ip:req.ip,info:req.body}));}catch(e){if(e.status>=400&&e.status<500)return res.status(e.status).json({erro:e.message});throw e;}
   }));
-  get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar"], (req) =>
+  get("/materiais", ["estoque-local", "almoxarifado", "orcamento", "aprovar", "executar"], (req) =>
     buscarMaterial(q, req.query.busca || ""),
   );
   get("/estoque-saldos", ["estoque-local"], async (req) => {

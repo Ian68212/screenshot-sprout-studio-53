@@ -986,6 +986,10 @@ async function exibir() {
     if(producaoExpandida === o.id){painel.classList.add("rx-expanded");abrir.hidden=true;}
     execucao(etapasExec,o,g,usuario,()=>atualizar(o.id));
     materiaisExec.append(el("h3","Materiais e controle operacional"));
+    const requisicoes = el("section",null,"rx-requisicoes");
+    materiaisExec.append(requisicoes);
+    const { montarRequisicoes } = await import("./requisicoes-ui.js?v=1");
+    await montarRequisicoes(requisicoes,o,g,()=>atualizar(o.id));
     await operacao(materiaisExec,o,g,()=>atualizar(o.id),"materiais");
     await operacao(materiaisExec,o,g,()=>atualizar(o.id),"resumo");
     for(const d of materiaisExec.querySelectorAll(":scope > details"))d.open=true;
