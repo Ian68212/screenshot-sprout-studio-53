@@ -54,7 +54,7 @@ test("remote reload is individual, persistent and confirmed only after reload",a
 test("TV modes inject bounded animation scheduling and preserve isolated media",()=>{
  const player=read("public/tv-player.js"),server=read("src/tv-publicacoes.js");
  assert.match(player,/requestAnimationFrame=fn/);assert.match(player,/fps=mode==="leve"\?30/);
- assert.match(player,/requestFullscreen/);assert.match(player,/URL.createObjectURL/);
+ assert.match(player,/requestFullscreen/);assert.match(player,/loadVideo\(d.midia,config\)/);
  assert.match(server,/tv_video_blocos/);assert.match(server,/requireAction\("marketing","editar"\).*wrap/);
  assert.match(read("public/tv-player.html"),/<video id="videoScreen"/);
 });

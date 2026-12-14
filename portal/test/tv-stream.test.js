@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {byteRange,mediaTicket,validTicket,sendVideo} from "../src/tv-stream.js";
+import {Writable} from "node:stream";
+const d={id:"a".repeat(32),conteudo:"b".repeat(32),segredo:"c".repeat(64),versao:3,nome:"TV",estado:"play"};
+test("media ticket is scoped, expiring and invalidated by a new command",()=>{const now=Date.now(),t=mediaTicket(d,now);assert.ok(validTicket(d,t,now));assert.ok(!t.includes(d.segredo));assert.ok(!validTicket({...d,versao:4},t,now));assert.ok(!validTicket({...d,estado:"espera"},t,now));assert.ok(!validTicket(d,t,now+3600001));assert.ok(!validTicket(d,t.slice(0,-1)+"z",now));});
+test("HTTP byte ranges support prefix, suffix, open end and reject invalid ranges",()=>{assert.deepEqual(byteRange("bytes=3-7",10),{start:3,end:7,partial:true});assert.deepEqual(byteRange("bytes=-3",10),{start:7,end:9,partial:true});assert.deepEqual(byteRange("bytes=8-",10),{start:8,end:9,partial:true});assert.equal(byteRange("bytes=10-",10),null);assert.equal(byteRange("bytes=0-1,4-5",10),null);});
+test("stream sends only the requested bytes across database blocks",async()=>{const headers={},chunks=[];const res=new Writable({write(chunk,enc,cb){chunks.push(Buffer.from(chunk));cb();}});res.set=(k,v)=>{headers[k]=v;return res;};res.status=n=>{res.statusCode=n;return res;};res.type=()=>res;const blocks=[Buffer.alloc(1048576,1),Buffer.alloc(10,2)];await sendVideo({get:()=>"bytes=1048574-1048578",method:"GET"},res,1048586,i=>blocks[i]);assert.equal(res.statusCode,206);assert.equal(headers["Content-Length"],"5");assert.deepEqual(Buffer.concat(chunks),Buffer.from([1,1,2,2,2]));});
