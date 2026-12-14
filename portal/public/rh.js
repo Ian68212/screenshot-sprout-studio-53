@@ -269,6 +269,7 @@ function referenciaFolha(folha){
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
           <div class="rh-heading-actions">
+            ${manage ? `<a class="rh-primary" href="/colaborador/rh-chp.html" target="_blank" rel="noopener">Composição de Custo Empresarial · CHP</a>` : ""}
             ${manage && pontoLiberado ? `<button type="button" class="rh-primary rh-ponto-destaque" data-rh-do="folha" style="display:inline-flex;align-items:center;gap:10px;padding:8px 12px;background:#123b57;border:1px solid #397b9f;border-radius:9px;color:#fff;text-align:left"><span style="display:grid;place-items:center;background:#205575;border-radius:7px;width:36px;height:36px">${icon("ponto")}</span><span style="display:flex;flex-direction:column;gap:3px"><strong>Gestão de Folha de Ponto</strong><small data-rh-ponto-status aria-live="polite">Consultando pendências…</small></span><span data-rh-ponto-indicador style="display:inline-flex;align-items:center;gap:5px"></span><span aria-hidden="true">›</span></button>` : ""}
             ${manage ? `<button type="button" class="rh-bell" data-rh-do="pendentes" aria-pressed="${somentePendentes}">
               ${icon("sino")}<span>Para responder</span><strong>${contagem(counts.pendentes)}</strong>
