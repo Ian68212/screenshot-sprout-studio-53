@@ -62,8 +62,8 @@ async function pedidosDoRestaurante(db, unidade, numero, bloquear = false) {
 }
 
 export async function consultarPedidoDestino(db, os, b) {
-  if (!usaRestaurante(os.dados.canal) || !["Concluída", "Entregue"].includes(os.fase))
-    falhar(409, "A consulta do pedido está disponível na etapa de coleta.");
+  if (!usaRestaurante(os.dados.canal))
+    falhar(409, "Identifique o atendimento como Rede Arcos Dourados no recebimento.");
   const unidade = await restaurante(db, b.unidadeId);
   if (b.numero == null) return { pedidos: await pedidosDoRestaurante(db, unidade) };
   const [pedido] = await pedidosDoRestaurante(db, unidade, numeroPedido(b.numero));
@@ -221,6 +221,30 @@ export async function retirarPedidoDestino(db, os, b, usuario, direitos) {
 }
 
 export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
+  if (b.preparar === true) {
+    if (os.fase === "Entregue" || Number(b.versao) !== os.versao)
+      falhar(409, "Reabra a OS atualizada antes de salvar a preparação.");
+    const rede = usaRestaurante(os.dados.canal);
+    const u = rede && b.unidadeId ? await restaurante(db, b.unidadeId) : null;
+    const c = b.clienteId ? await obterCliente(db, natural(b.clienteId), true) : null;
+    const numero = rede && b.numero ? numeroPedido(b.numero) : "";
+    let pedido = null;
+    if (u && numero) {
+      const [p] = await pedidosDoRestaurante(db, u, numero);
+      if (p && Number(b.pedidoId) === p.id && !p.arquivado && p.status !== "cancelado")
+        pedido = {id:p.id, numero:p.numero, baixado:false};
+    }
+    const destinoPreparado = {
+      unidadeId:u?.id || null, sigla:u?.sigla || "", unidade:u?.unidade || "",
+      clienteId:c?.id || null, cliente:c?.nome || u?.cliente || u?.unidade || os.dados.cliente || "",
+      documento:c?.documento || u?.cnpj || os.dados.cnpj || "", pedido,
+      numero, emissao:b.emissao ? dia(b.emissao) : null, preparadoEm:new Date().toISOString()
+    };
+    await db("UPDATE of_os SET dados=? WHERE id=?", [
+      JSON.stringify({...os.dados,destinoPreparado}),os.id
+    ]);
+    return {destinoPreparado};
+  }
   conferirEdicao(os, b);
   const anterior = os.dados.destino;
   const rede = usaRestaurante(os.dados.canal);
@@ -252,7 +276,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     responsavel: usuario.nome,
   };
   await db("UPDATE of_os SET dados=? WHERE id=?", [
-    JSON.stringify({ ...os.dados, destinatarioFiscal: destinatarioFiscal(os), destino }),
+    JSON.stringify({ ...os.dados, destinoPreparado: null, destinatarioFiscal: destinatarioFiscal(os), destino }),
     os.id,
   ]);
   if (pedido)
