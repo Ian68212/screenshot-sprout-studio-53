@@ -858,6 +858,40 @@ export function rotasOficina(dir) {
     return {id:s.id,codigo:s.codigo,nome:s.nome,unidade:s.unidade,deposito:s.deposito,custo:s.custo};
   });
   get("/servicos/materiais", ["configurar","orcamento","aprovar"], req=>buscarMaterial(q,req.query.busca||""));
+  post("/servicos/importar", ["configurar"], req=>transaction(async db=>{
+    const b=req.body;
+    if(b.formato!=="rodrinox-servicos-v1"||!Array.isArray(b.servicos)||!b.servicos.length||b.servicos.length>100)falhar(422,"Escolha um arquivo de serviços válido com até 100 registros.");
+    const existentes=new Set((await db("SELECT nome FROM of_modelo")).map(x=>x.nome.trim().toLocaleLowerCase("pt-BR")));
+    const vistos=new Set(), novos=[], ignorados=[];
+    for(const s of b.servicos){
+      if(!s||typeof s!=="object"||!Array.isArray(s.materiais)||s.materiais.length>100)falhar(422,"Composição de serviço inválida.");
+      const nome=texto(s.nome,180);if(!nome)falhar(422,"Serviço sem nome.");
+      const k=nome.toLocaleLowerCase("pt-BR");
+      if(vistos.has(k))falhar(422,"Nome repetido no arquivo: "+nome);vistos.add(k);
+      if(existentes.has(k)){ignorados.push(nome);continue;}
+      if(!s.config||typeof s.config!=="object")falhar(422,"Serviço sem configuração gerencial: "+nome+". Cadastre-o individualmente.");
+      const materiaisEntrada=[];
+      for(const x of s.materiais){
+        if(!x||typeof x!=="object")falhar(422,"Material inválido: "+nome);
+        const atual=await saldoMaterial(db,natural(x.estoque));
+        if(!x.codigo||String(atual.codigo)!==String(x.codigo)||!x.unidade||String(atual.unidade)!==String(x.unidade))falhar(422,"Material incompatível com o estoque atual no serviço "+nome+": "+(x.codigo||x.estoque));
+        materiaisEntrada.push({estoque:atual.id,quantidade:x.quantidade});
+      }
+      const {materiais,previsto}=await composicao(db,materiaisEntrada);
+      const preco=Number(s.config.preco);
+      if(!Number.isSafeInteger(preco)||preco<0)falhar(422,"Preço inválido: "+nome);
+      const config=calcularServico(entradaServico(s.config),previsto,preco);
+      novos.push({nome,materiais,config});
+    }
+    if(b.confirmar!==true)return {previa:true,novos:novos.map(x=>({nome:x.nome,preco:x.config.preco,custo:x.config.custo})),ignorados};
+    for(const s of novos){
+      const v=await db("INSERT INTO of_modelo(nome,materiais) VALUES(?,?)",[s.nome,JSON.stringify(s.materiais)]);
+      const id=v.insertId;
+      await db("INSERT INTO of_servico_config(modelo,dados) VALUES(?,?)",[id,JSON.stringify(s.config)]);
+      await db("INSERT INTO of_servico_historico(modelo,autor,nome_autor,dados) VALUES(?,?,?,?)",[id,req.usuario.id,req.usuario.nome,JSON.stringify(s)]);
+    }
+    return {importados:novos.length,ignorados};
+  }));
   post("/modelos", ["configurar"], req=>transaction(async db=>{
     const b=req.body,nome=texto(b.nome,180);
     if(!Array.isArray(b.materiais)||b.materiais.length>100)falhar(422,"Confira os materiais.");

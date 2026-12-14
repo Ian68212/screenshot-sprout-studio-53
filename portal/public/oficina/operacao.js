@@ -1,7 +1,7 @@
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=envio-fiscal-20261213";
 import { camposPrazo } from "./prazo.js";
-import { painelServicos } from "./cadastro-servicos.js?v=historico-20261214";
+import { painelServicos } from "./cadastro-servicos.js?v=importacao-20261214";
 import {
   api,
   raiz,
