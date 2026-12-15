@@ -621,7 +621,13 @@ async function abrirRecebimentoCompleto(o) {
       const labels=[...campos.querySelectorAll("label")];
       const find=(name)=>labels.find(l=>[...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim()===name);
       const control=name=>{const l=find(name);return l?.querySelector("input,select,textarea")||(l?.nextElementSibling?.querySelector("input,select,textarea"));};
-      const map={service:"Tipo de atendimento",rom:"Número do romaneio",tag:"Plaqueta Rodrinox",client:"Cliente / razão social",cpf:"CPF / CNPJ",equip:"Tipo de equipamento",brand:"Marca e modelo",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
+      // Simplifica a abertura sem eliminar o histórico de marca/modelo da ficha.
+      const equipmentRow=q("#equip").closest(".r");
+      q("#brand").closest(".field").remove();
+      equipmentRow.classList.remove("equal");
+      equipmentRow.classList.add("half");
+      q('label[for="serial"]').textContent="Número de série do equipamento";
+      const map={service:"Tipo de atendimento",rom:"Número do romaneio",tag:"Plaqueta Rodrinox",client:"Cliente / razão social",cpf:"CPF / CNPJ",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
       const mirrors=[];
       function bind(target,real){
         if(!target||!real)return;
@@ -656,40 +662,136 @@ async function abrirRecebimentoCompleto(o) {
       }
       const equip=control("Tipo de equipamento"),catalog=equip?.closest(".catalogo-equipamento");
       if(catalog){
-        const target=q("#equip"),field=target.closest(".field");
-        target.removeAttribute("list");field.style.position="relative";
-        const view=doc.createElement("div");view.className="busca-cliente-resultados";view.hidden=true;field.append(view);
-        let rodada=0,timer;
+        const target=q("#equip"),field=target.closest(".field"),controlBox=target.closest(".control");
+        target.removeAttribute("list");
+        q("#types")?.remove();
+        target.readOnly=true;
+        target.placeholder="Selecione um equipamento";
+        target.style.cursor="pointer";
+        target.setAttribute("role","combobox");
+        target.setAttribute("aria-haspopup","dialog");
+        target.setAttribute("aria-expanded","false");
+        target.setAttribute("aria-controls","equip-picker");
+        field.style.position="relative";
+        const toggle=doc.createElement("button");
+        toggle.type="button";toggle.className="equip-picker-toggle";toggle.textContent="⌄";
+        toggle.setAttribute("aria-label","Pesquisar equipamentos");
+        toggle.setAttribute("aria-controls","equip-picker");
+        toggle.setAttribute("aria-expanded","false");
+        controlBox.append(toggle);
+        const view=doc.createElement("div");view.className="equip-picker";view.id="equip-picker";view.hidden=true;
+        view.setAttribute("role","dialog");view.setAttribute("aria-labelledby","equip-picker-title");
+        const heading=doc.createElement("div");heading.className="equip-picker-heading";
+        const title=doc.createElement("strong");title.id="equip-picker-title";title.textContent="Selecionar equipamento";
+        const close=doc.createElement("button");close.type="button";close.className="equip-picker-close";close.textContent="×";close.setAttribute("aria-label","Fechar seleção");
+        heading.append(title,close);
+        const search=doc.createElement("input");search.type="search";search.className="equip-picker-search";search.placeholder="Pesquisar por nome ou código…";search.setAttribute("aria-label","Pesquisar equipamentos cadastrados");search.autocomplete="off";
+        const status=doc.createElement("div");status.className="equip-picker-status";status.setAttribute("role","status");
+        const list=doc.createElement("div");list.className="equip-picker-list";list.setAttribute("aria-label","Equipamentos cadastrados");
+        view.append(heading,search,status,list);field.append(view);
+        const pickerStyle=doc.createElement("style");pickerStyle.textContent=`
+          .equip-picker-toggle{border:0;background:transparent;color:#3976a4;min-width:34px;align-self:stretch;font-size:20px;line-height:1;cursor:pointer;border-radius:0 6px 6px 0}
+          .equip-picker-toggle:hover{background:#e9f3fc;color:#075ba4}
+          .equip-picker{position:absolute;top:100%;left:0;right:0;z-index:25;display:flex;flex-direction:column;gap:0;background:#fff;border:1px solid #c2d3e1;border-radius:9px;box-shadow:0 12px 28px #13395730;padding:10px 10px 5px;color:#173b59;max-height:330px;min-width:0}
+          .equip-picker.above{top:auto;bottom:100%}
+          .equip-picker-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 1px 7px;font-size:13px}
+          .equip-picker-close{border:0;background:transparent;color:#526d80;font-size:20px;line-height:1;padding:1px 6px;border-radius:4px}
+          .equip-picker-close:hover{background:#e9f3fc}
+          .equip-picker-search{width:100%;min-width:0;border:1px solid #b8cddd;border-radius:6px;padding:8px 10px;font-size:13px;background:#f8fbfd;color:#102238;flex-shrink:0}
+          .equip-picker-search:focus{outline:2px solid #1686d524;border-color:#087fd6}
+          .equip-picker-status{padding:8px 3px 6px;color:#667b8e;font-size:11px;flex-shrink:0}
+          .equip-picker-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;scrollbar-color:#b1c5d6 transparent}
+          .equip-picker-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;background:white;border:0;border-bottom:1px solid #e5edf3;border-radius:4px;padding:10px 8px;color:#173b59;font-size:13px;min-height:38px}
+          .equip-picker-list button:last-child{border-bottom:0}
+          .equip-picker-list button strong{font-weight:600;overflow-wrap:anywhere;min-width:0}
+          .equip-picker-list button small{font-size:11px;color:#62798c;text-align:right;overflow-wrap:anywhere;max-width:35%;flex-shrink:0}
+          .equip-picker-list button:hover,.equip-picker-list button:focus-visible{background:#eaf4fe;color:#075ba4;outline:none;box-shadow:inset 3px 0 #1979c9}
+          .equip-picker-list button.selected{background:#edf6ff}
+          @media(max-width:700px){.equip-picker{max-height:300px}}
+        `;doc.head.append(pickerStyle);
+        let rodada=0,timer,leaveTimer;
+        const syncEquip=()=>{target.value=equip.value;target.disabled=equip.disabled;toggle.disabled=equip.disabled;};
+        syncEquip();mirrors.push(syncEquip);
+        function posicionar(){
+          const r=field.getBoundingClientRect(),footer=q(".foot")?.getBoundingClientRect();
+          const h=frame.contentWindow.innerHeight;
+          const bottom=Math.min(h,footer&&footer.top>r.bottom?footer.top:h);
+          const below=bottom-r.bottom,above=r.top;
+          const up=below<275&&above>below;
+          view.classList.toggle("above",up);
+          view.style.maxHeight=Math.max(130,Math.min(330,(up?above:below)-5))+"px";
+        }
+        function fechar(focus=false){
+          clearTimeout(timer);clearTimeout(leaveTimer);++rodada;
+          view.hidden=true;target.setAttribute("aria-expanded","false");toggle.setAttribute("aria-expanded","false");
+          if(focus)target.focus({preventScroll:true});
+        }
         async function consultar(termo=""){
-          const n=++rodada;view.hidden=false;view.textContent="Consultando produtos acabados…";
+          const n=++rodada;
+          list.replaceChildren();status.textContent="Consultando produtos acabados…";
           try{
             const rows=await api("/equipamentos/acabados?busca="+encodeURIComponent(termo));
-            if(n!==rodada||!frame.isConnected)return;
-            view.replaceChildren();
-            if(!rows.length){view.textContent="Nenhum produto acabado encontrado.";return;}
+            if(n!==rodada||view.hidden||!frame.isConnected)return;
+            status.textContent=rows.length?rows.length+(rows.length===1?" equipamento":" equipamentos")+(rows.length>=100?" · refine a pesquisa":""):"Nenhum equipamento encontrado.";
             for(const p of rows){
               const b=doc.createElement("button");b.type="button";
-              const title=doc.createElement("strong");title.textContent=p.nome;
-              const code=doc.createElement("small");code.textContent=p.codigo||"";
-              b.append(title,code);b.onmousedown=e=>e.preventDefault();
-              b.onclick=()=>{clearTimeout(timer);++rodada;target.value=p.nome;equip.dispatchEvent(new CustomEvent("oficina:selecionar-produto",{detail:p}));view.hidden=true;};
-              view.append(b);
+              const nome=doc.createElement("strong");nome.textContent=p.nome;
+              const codigo=doc.createElement("small");codigo.textContent=p.codigo||"";
+              b.classList.toggle("selected",p.nome===equip.value);
+              b.append(nome,codigo);
+              b.onclick=()=>{
+                equip.dispatchEvent(new CustomEvent("oficina:selecionar-produto",{detail:p}));
+                syncEquip();fechar(true);
+              };
+              list.append(b);
             }
-          }catch(e){if(n===rodada)view.textContent=e.message;}
+            list.scrollTop=0;
+          }catch(e){if(n===rodada&&!view.hidden)status.textContent="Não foi possível consultar os equipamentos. "+e.message;}
         }
-        target.addEventListener("focus",()=>consultar());
-        target.addEventListener("click",()=>{if(view.hidden)consultar();});
-        target.addEventListener("input",()=>{clearTimeout(timer);++rodada;timer=setTimeout(()=>consultar(target.value),220);});
-        target.addEventListener("keydown",e=>{if(e.key==="Escape"){++rodada;view.hidden=true;}if(e.key==="ArrowDown"){e.preventDefault();view.querySelector("button")?.focus();}});
-        field.addEventListener("focusout",e=>{if(e.relatedTarget&&!field.contains(e.relatedTarget)){++rodada;view.hidden=true;}});
-        doc.addEventListener("pointerdown",e=>{if(!field.contains(e.target)){++rodada;view.hidden=true;}});
-        d.addEventListener("close",()=>{++rodada;clearTimeout(timer);},{once:true});
-      }
+        function abrir(){
+          if(target.disabled||!view.hidden)return;
+          search.value="";view.hidden=false;posicionar();
+          target.setAttribute("aria-expanded","true");toggle.setAttribute("aria-expanded","true");
+          consultar();search.focus({preventScroll:true});
+        }
+        target.addEventListener("click",abrir);
+        toggle.onclick=()=>view.hidden?abrir():fechar(true);
+        close.onclick=()=>fechar(true);
+        target.addEventListener("keydown",e=>{
+          if(["Enter"," ","ArrowDown"].includes(e.key)){e.preventDefault();abrir();if(!view.hidden)search.focus({preventScroll:true});}
+          if(e.key==="Escape"&&!view.hidden){e.preventDefault();e.stopPropagation();fechar(true);}
+        });
+        search.addEventListener("input",()=>{
+          clearTimeout(timer);++rodada;list.replaceChildren();status.textContent="Pesquisando…";
+          timer=setTimeout(()=>{if(!view.hidden)consultar(search.value.trim());},220);
+        });
+        view.addEventListener("keydown",e=>{
+          if(e.key==="Escape"){e.preventDefault();e.stopPropagation();fechar(true);return;}
+          if(e.key==="Enter"&&e.target===search){e.preventDefault();clearTimeout(timer);consultar(search.value.trim());return;}
+          if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+          const buttons=[...list.querySelectorAll("button")];
+          if(!buttons.length)return;
+          e.preventDefault();
+          const i=buttons.indexOf(doc.activeElement);
+          if(e.key==="ArrowUp"&&i===0){search.focus();return;}
+          buttons[Math.max(0,Math.min(buttons.length-1,i+(e.key==="ArrowDown"?1:-1)))].focus();
+        });
+        field.addEventListener("pointerenter",()=>clearTimeout(leaveTimer));
+        field.addEventListener("pointerleave",e=>{
+          if(e.pointerType==="mouse"&&!view.hidden){
+            clearTimeout(leaveTimer);leaveTimer=setTimeout(()=>fechar(),180);
+          }
+        });
+        field.addEventListener("focusout",e=>{if(e.relatedTarget&&!field.contains(e.relatedTarget))fechar();});
+        doc.addEventListener("pointerdown",e=>{if(!field.contains(e.target)&&!view.hidden)fechar();});
+        frame.contentWindow.addEventListener("resize",()=>{if(!view.hidden)posicionar();});
+        d.addEventListener("close",()=>fechar(),{once:true});
+      }else bind(q("#equip"),equip);
       const pane=campos.closest("details");const buttons=Array.from(pane.children).filter(x=>x.tagName==="BUTTON");
       const save=buttons.find(x=>x.textContent.trim()==="Salvar alterações"),confirm=buttons.find(x=>x.textContent.trim()==="Confirmar recebimento");
       q("#save").hidden=!save;q("#confirm").hidden=!confirm;
       q("#save").onclick=()=>{save?.click();};
-      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria==="ETR"&&!f.item).length<2&&q("#count").textContent!=="2 de 2 fotos")return notify("Adicione as duas fotos obrigatórias.");confirm?.click();};
+      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#equip").value.trim()){q("#equip").focus();return notify("Selecione o tipo de equipamento.");}if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria==="ETR"&&!f.item).length<2&&q("#count").textContent!=="2 de 2 fotos")return notify("Adicione as duas fotos obrigatórias.");confirm?.click();};
       const timer=setInterval(()=>{if(!d.open||!frame.isConnected){clearInterval(timer);return;}mirrors.forEach(fn=>fn());const error=document.querySelector("#aviso")?.textContent;if(error&&error!==sourceForm.dataset.erro){sourceForm.dataset.erro=error;notify(error);}},300);
       d.addEventListener("close",()=>clearInterval(timer),{once:true});
     }
