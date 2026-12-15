@@ -93,3 +93,11 @@ dialog.cotacao-visual-rodrinox form{box-sizing:border-box!important;width:100%!i
 .rx-drop-icon{display:block;width:30px;height:30px;color:#0871b6}
 .rx-upload-label .rx-file-card{background:#f0f7ff!important;border:1px solid #c3d9ee!important;border-radius:10px!important}
 @media(max-width:850px){dialog.cotacao-visual-rodrinox form{overflow:auto!important}}
+
+/* Menu contextual da lista de solicitações de compras. */
+.rx-menu-sc{position:relative;display:inline-block}
+.rx-menu-sc>summary{list-style:none;cursor:pointer;border:1px solid #b8c9d9;background:#f6faff;color:#163e62;border-radius:8px;padding:4px 11px;font-size:20px;font-weight:700;line-height:1.1}
+.rx-menu-sc>summary::-webkit-details-marker{display:none}
+.rx-menu-sc-options{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:180px;background:white;border:1px solid #d2dce7;border-radius:9px;padding:6px;box-shadow:0 8px 24px #102b4830}
+.rx-menu-sc-options button{width:100%;text-align:left;white-space:nowrap;padding:9px 10px;border-radius:6px;color:#9b2323;background:#fff}
+.rx-menu-sc-options button:hover{background:#fff0f0}
