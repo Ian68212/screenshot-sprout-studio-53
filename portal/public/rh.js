@@ -82,7 +82,7 @@ function referenciaFolha(folha){
       counts = { folhas: 0, seguranca: 0, ...notificacoes, pendentes: notificacoes.pendentes ?? notificacoes.equipe };
       const total = counts.minhas + counts.pendentes + counts.documentos + counts.seguranca + counts.folhas;
       atualizarPainelAberto?.(anteriores);
-      window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total } }));
+      window.dispatchEvent(new CustomEvent("rp-rh-notificacoes", { detail: { total, counts: {...counts} } }));
       atualizarSinoMenu("rh", "Meu RH", counts.minhas + counts.documentos + counts.seguranca + counts.folhas);
       atualizarSinoMenu("rh.gerenciar", "Painel do RH", counts.pendentes);
     } catch {
@@ -123,7 +123,10 @@ function referenciaFolha(folha){
     }
     verificarAvisos();
   };
-  window.addEventListener("rp-open-rh", () => {
+  window.addEventListener("rp-open-rh", event => {
+    const modo=event.detail?.modo;
+    if(["folhasAssinar","seguranca","documentos","minhas"].includes(modo)) { abrirAtalho("rh",modo); return; }
+    if(modo==="pendentes"&&counts.pendentes){ abrirAtalho("rh.gerenciar",modo); return; }
     if (counts.pendentes) abrirAtalho("rh.gerenciar", "pendentes");
     else if(counts.folhas) abrirAtalho("rh","folhasAssinar");
     else if(counts.seguranca) abrirAtalho("rh","seguranca");

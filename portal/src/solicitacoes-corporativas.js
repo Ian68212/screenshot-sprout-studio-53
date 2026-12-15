@@ -41,7 +41,15 @@ const listSql="SELECT s.*,u.nome solicitante_nome,a.nome aprovador_nome,f.nome f
 function registroVisivel(r){const {excluida_legado,...v}=r;return {...v,status:Number(excluida_legado)===1?"excluida":v.status};}
 async function selectOne(run,u,i,lock=false){const [r]=await run("SELECT * FROM rp_corp_solicitacao WHERE id=?"+(lock?" FOR UPDATE":""),[i]);check(r&&canSee(u,r),"Solicitação não localizada.",404);return r}
 const person=async(run,v)=>{let n=id(v);const [u]=await run("SELECT id,nome,perfil,ativo,senha_provisoria,email,setor_id,cargo_id FROM usuarios WHERE id=? AND ativo=1",[n]);check(u&&(!u.senha_provisoria||u.email),"Selecione um colaborador ativo e habilitado.");return u};
-router.get("/avisos",wrap(async(req,res)=>{const u=req.usuario;const [r]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE (aprovador=? AND status='analise') OR (financeiro=? AND status IN ('aprovada','liberada') AND liberado<aprovado) OR (solicitante=? AND status='revisao')",[u.id,u.id,u.id]);const [v]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE solicitante=? OR aprovador=? OR financeiro=?",[u.id,u.id,u.id]);res.json({count:Number(r.total),available:isAdmin(u)||Number(v.total)>0})}));
+router.get("/avisos",wrap(async(req,res)=>{
+ const u=req.usuario;
+ const where="(aprovador=? AND status='analise' AND (solicitante<>? OR ?=1)) OR (financeiro=? AND status IN ('aprovada','liberada') AND liberado<aprovado) OR (solicitante=? AND status='revisao')";
+ const params=[u.id,u.id,isAdmin(u)?1:0,u.id,u.id];
+ const [r]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE "+where,params);
+ const rows=await q("SELECT id,titulo,status,solicitante,aprovador,financeiro,aprovado,liberado FROM rp_corp_solicitacao WHERE "+where+" ORDER BY id DESC LIMIT 20",params);
+ const [v]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE solicitante=? OR aprovador=? OR financeiro=?",[u.id,u.id,u.id]);
+ res.json({count:Number(r.total),available:isAdmin(u)||Number(v.total)>0,pendencias:rows.filter(x=>pending(u,x)).map(x=>({id:x.id,titulo:x.titulo,acao:x.status==="analise"?"Aprovar solicitação":x.status==="revisao"?"Responder revisão":"Liberar verba"}))});
+}));
 router.get("/",wrap(async(req,res)=>{
  const u=req.usuario,admin=isAdmin(u),config=await q("SELECT c.*,a.nome aprovador_nome,f.nome financeiro_nome FROM rp_corp_config c LEFT JOIN usuarios a ON a.id=c.aprovador LEFT JOIN usuarios f ON f.id=c.financeiro ORDER BY c.categoria");
  const rows=await q(listSql+(admin?"":" WHERE s.solicitante=? OR s.aprovador=? OR s.financeiro=?")+" ORDER BY s.id DESC",admin?[]:[u.id,u.id,u.id]);

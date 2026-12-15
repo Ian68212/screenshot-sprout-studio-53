@@ -117,7 +117,7 @@ function proxy(label,icon,order,action){
  node.addEventListener("click",action);node.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();action()}});
  menu.append(node);return node;
 }
-const notificationPanel=document.createElement("div");notificationPanel.className="rp-quick-notices";notificationPanel.style.order="90";notificationPanel.hidden=true;menu.append(notificationPanel);
+const notificationPanel=document.createElement("div");notificationPanel.className="rp-quick-notices";notificationPanel.hidden=true;notificationPanel.id="rp-unified-notices";notificationPanel.setAttribute("role","region");notificationPanel.setAttribute("aria-label","Central de notificações");document.body.append(notificationPanel);
 const realTargets=()=>({email:menu.querySelector("[data-sidebar-email]"),whatsapp:menu.querySelector('[data-open="whatsapp"]'),chat:menu.querySelector('[data-open="chat"]'),pedidos:menu.querySelector("#cp-nav")});
  // Preserve o ambiente de origem ao abrir o e-mail pelo painel administrativo.
  function alignEmailEnvironment(){
@@ -131,10 +131,12 @@ const realTargets=()=>({email:menu.querySelector("[data-sidebar-email]"),whatsap
   if(url.pathname!==expected){url.pathname=expected;link.href=url.pathname+url.search+url.hash;}
  }
 const noticeCounts={email:0,whatsapp:0,chat:0,pedidos:0};
-let corporateCount=0,corporateAvailable=false;
-async function pollCorporate(){try{const r=await fetch("/colaborador/api/solicitacoes-corporativas/avisos",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();corporateCount=Math.max(0,Number(d.count)||0);corporateAvailable=d.available===true;}catch{corporateCount=0;corporateAvailable=false;}renderNotices();}
-setTimeout(pollCorporate,1000);setInterval(pollCorporate,30000);
-const notif=proxy("Notificações","bell",2,()=>{notificationPanel.hidden=!notificationPanel.hidden;notif.setAttribute("aria-expanded",String(!notificationPanel.hidden));renderNotices()});
+let corporateCount=0,corporateAvailable=false,corporateItems=[],noticeFilter="all",noticeAnchor=null,sourceCounts={},rhCounts={},materials=[];
+let corporateChecking=false,corporateFailed=false;
+window.__rpUnifiedNotices=true;
+async function pollCorporate(){if(corporateChecking)return;corporateChecking=true;try{const r=await fetch("/colaborador/api/solicitacoes-corporativas/avisos",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();corporateCount=Math.max(0,Number(d.count)||0);corporateAvailable=d.available===true;corporateItems=Array.isArray(d.pendencias)?d.pendencias:[];corporateFailed=false;}catch{corporateCount=0;corporateAvailable=false;corporateItems=[];corporateFailed=true;}finally{corporateChecking=false;renderNotices();}}
+setTimeout(pollCorporate,1000);setInterval(()=>{if(!document.hidden)pollCorporate()},30000);window.addEventListener("focus",pollCorporate);
+const notif=proxy("Notificações","bell",2,()=>toggleNotices(notif));
 notif.setAttribute("aria-expanded","false");
 const email=proxy("E-mails","mail",3,()=>{const target=realTargets().email;if(eligible(target))target.click()});
 function eligible(el){
@@ -151,25 +153,86 @@ function eligible(el){
  return true;
 }
 function setCount(node,n){const b=node.querySelector(".rp-quick-count");const value=n>99?"99+":String(n);if(b.textContent!==value)b.textContent=value;b.hidden=!n}
+function closeNotices(restore=false){
+ notificationPanel.hidden=true;notif.setAttribute("aria-expanded","false");document.getElementById("rp-mobile-bell")?.setAttribute("aria-expanded","false");
+ if(restore)noticeAnchor?.focus();noticeAnchor=null;
+}
+function placeNotices(){
+ if(notificationPanel.hidden||!noticeAnchor)return;
+ const rect=noticeAnchor.getBoundingClientRect(),small=innerWidth<650;
+ const w=Math.min(440,innerWidth-24),left=small?innerWidth-w-12:Math.min(innerWidth-w-12,Math.max(12,rect.right+10));
+ notificationPanel.style.width=w+"px";notificationPanel.style.left=left+"px";
+ const top=small?Math.max(12,Math.min(rect.bottom+9,innerHeight-240)):Math.max(12,Math.min(rect.top,innerHeight-420));
+ notificationPanel.style.top=top+"px";notificationPanel.style.maxHeight=Math.max(120,innerHeight-top-12)+"px";
+}
+function toggleNotices(anchor){
+ if(!notificationPanel.hidden){closeNotices(true);return;}
+ noticeAnchor=anchor;noticeFilter="all";notificationPanel.hidden=false;anchor.setAttribute("aria-expanded","true");renderNotices();pollCorporate();
+ notificationPanel.querySelector(".rp-n-close")?.focus();
+}
+window.addEventListener("rp-open-notices",e=>{if(e.detail?.anchor)toggleNotices(e.detail.anchor)});
+document.addEventListener("pointerdown",e=>{if(!notificationPanel.hidden&&!notificationPanel.contains(e.target)&&!noticeAnchor?.contains(e.target))closeNotices()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!notificationPanel.hidden){e.preventDefault();closeNotices(true)}});
+window.addEventListener("resize",placeNotices);
+function nEl(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!=null)el.textContent=value;return el}
+function nButton(cls,value,action){const el=nEl("button",cls,value);el.type="button";el.onclick=action;return el}
 function renderNotices(){
  const targets=realTargets();email.hidden=!eligible(targets.email);
- let total=corporateCount;for(const [k,t] of Object.entries(targets))if(eligible(t))total+=noticeCounts[k];
- setCount(notif,total);setCount(email,eligible(targets.email)?noticeCounts.email:0);
- if(notificationPanel.hidden)return;
+ const items=[],num=v=>Math.max(0,Number(v)||0),go=url=>()=>window.open(url,"_blank","noopener"),rh=modo=>()=>window.dispatchEvent(new CustomEvent("rp-open-rh",{detail:{modo}}));
+ function add(type,module,title,count,action,cta="Abrir"){if(count>0)items.push({type,module,title,count,action,cta});}
+ const corpUrl="/colaborador/corporativas.html?modo=pendencias";
+ for(const item of corporateItems)add("pending","Solicitações corporativas","SCOR-"+item.id+" · "+item.titulo,1,go(corpUrl+"&id="+encodeURIComponent(item.id)),item.acao);
+ add("pending","Solicitações corporativas","Solicitações aguardando sua ação",Math.max(0,corporateCount-corporateItems.length),go(corpUrl),"Ver pendências");
+ const purchaseTypes=[["comprasCotacao","Solicitações e cotações","cotacao"],["comprasAprovacao","Aguardando aprovação","aprovacao"],["comprasEmissao","Emitir ordem de compra","emissao"],["comprasRecebimento","Aguardando recebimento","recebimento"],["comprasFinanceiro","Documento financeiro pendente","financeiro"]];
+ for(const [key,title,step] of purchaseTypes)add("pending","Gestão de Compras",title,num(sourceCounts[key]),go("/colaborador/industrial/index.html?contexto=compras&pendencia="+step));
+ add("pending","Almoxarifado","Solicitações de materiais",num(sourceCounts.almoxarifado),go("/colaborador/oficina/estoque-dashboard.html?solicitacoes=1"));
+ for(const m of materials.slice(0,20))add("pending","Produção","OS RX-"+String(m.os).padStart(6,"0")+" · "+m.material,1,go("/colaborador/oficina/ordens.html?os="+encodeURIComponent(m.os)+"&aba=execucao"),"Abrir OS");
+ add("pending","Produção","Outros materiais disponíveis para retirada",Math.max(0,num(sourceCounts.retirada)-Math.min(20,materials.length)),go("/colaborador/oficina/estoque-dashboard.html?solicitacoes=1"));
+ add("pending","Meu RH","Folhas de ponto para assinar",num(rhCounts.folhas),rh("folhasAssinar"),"Assinar");
+ add("pending","Segurança do Trabalho","Documentos ou entregas de EPI pendentes",num(rhCounts.seguranca),rh("seguranca"),"Ver pendências");
+ add("pending","Painel do RH","Solicitações na fila da equipe",num(rhCounts.pendentes),rh("pendentes"));
+ add("notice","Meu RH","Atualizações de solicitações",num(rhCounts.minhas),rh("minhas"));
+ add("notice","Meu RH","Documentos disponíveis",num(rhCounts.documentos),rh("documentos"));
  const titles={email:"E-mail corporativo",whatsapp:"Central de Atendimento",chat:"Chat Interno",pedidos:"Central de Pedidos"};
- notificationPanel.replaceChildren();
- for(const [k,t] of Object.entries(targets)){
-  if(!eligible(t))continue;
-  const entry=document.createElement("div");entry.tabIndex=0;entry.setAttribute("role","button");entry.className="rp-notice-entry";
-  entry.textContent=titles[k]+" · "+noticeCounts[k];
-  const open=()=>{if(!eligible(t))return;notificationPanel.hidden=true;notif.setAttribute("aria-expanded","false");t.click()};
-  entry.addEventListener("click",open);entry.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}});
-  notificationPanel.append(entry);
- }
- if(corporateAvailable){const entry=document.createElement("div");entry.className="rp-notice-entry";entry.tabIndex=0;entry.setAttribute("role","button");entry.textContent="Solicitações corporativas · "+corporateCount;const open=()=>{notificationPanel.hidden=true;notif.setAttribute("aria-expanded","false");window.open("/colaborador/corporativas.html?modo=pendencias","_blank","noopener")};entry.onclick=open;entry.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}};notificationPanel.append(entry)}
- if(!notificationPanel.childElementCount)notificationPanel.textContent="Nenhuma central de notificações disponível.";
+ const descriptions={email:"Mensagens não lidas",whatsapp:"Conversas com novos avisos",chat:"Novas mensagens",pedidos:"Pedidos com notificações"};
+ for(const [k,t] of Object.entries(targets))if(eligible(t))add("notice",titles[k],descriptions[k],num(noticeCounts[k]),()=>{if(eligible(t))t.click()});
+ const pending=items.filter(x=>x.type==="pending").reduce((n,x)=>n+x.count,0),news=items.filter(x=>x.type==="notice").reduce((n,x)=>n+x.count,0);
+ setCount(notif,pending+news);setCount(email,eligible(targets.email)?noticeCounts.email:0);
+ notif.setAttribute("aria-label","Notificações: "+pending+" pendências e "+news+" avisos");
+ window.dispatchEvent(new CustomEvent("rp-central-total",{detail:{total:pending+news}}));
+ if(notificationPanel.hidden)return;
+ const active=document.activeElement,focusKey=notificationPanel.contains(active)?active?.dataset?.focusKey:null,scroll=notificationPanel.querySelector(".rp-n-list")?.scrollTop||0;
+ const head=nEl("div","rp-n-head"),title=nEl("div","rp-n-title");title.append(nEl("strong","","Central de notificações"),nEl("small","","Seu acompanhamento em tempo real"));
+ const close=nButton("rp-n-close","×",()=>closeNotices(true));close.setAttribute("aria-label","Fechar notificações");close.dataset.focusKey="close";head.append(title,close);
+ const summary=nEl("div","rp-n-summary");
+ for(const [key,label,count] of [["pending","Aguardando sua ação",pending],["notice","Novos avisos",news]]){
+ const btn=nButton("rp-n-stat "+key,"",()=>{noticeFilter=key;renderNotices()});btn.dataset.focusKey="stat-"+key;btn.append(nEl("strong","",count),nEl("span","",label));btn.setAttribute("aria-pressed",String(noticeFilter===key));summary.append(btn);}
+ const filters=nEl("div","rp-n-filters");
+ for(const [key,label] of [["all","Todas"],["pending","Pendências"],["notice","Avisos"]]){const b=nButton(noticeFilter===key?"active":"",label,()=>{noticeFilter=key;renderNotices()});b.dataset.focusKey="tab-"+key;b.setAttribute("aria-pressed",String(noticeFilter===key));filters.append(b)}
+ const list=nEl("div","rp-n-list");
+ for(const type of ["pending","notice"]){
+ if(noticeFilter!=="all"&&noticeFilter!==type)continue;
+ const rows=items.filter(x=>x.type===type);
+ if(!rows.length)continue;
+ list.append(nEl("h3","",type==="pending"?"Aguardando sua ação":"Novos avisos"));
+ for(const [i,item] of rows.entries()){
+ const row=nEl("div","rp-n-item "+type),icon=nEl("span","rp-n-icon",type==="pending"?"!":"•"),body=nEl("div","rp-n-body");
+ body.append(nEl("small","",item.module),nEl("strong","",item.title));
+ const b=nButton("rp-n-action",item.cta+" →",()=>{closeNotices();item.action()});b.dataset.focusKey=type+"-"+i;body.append(b);
+ row.append(icon,body,nEl("span","rp-n-number",item.count));list.append(row);
+ }}
+ if(!list.childElementCount){const empty=nEl("div","rp-n-empty");empty.append(nEl("strong","","Tudo em dia por aqui"),nEl("span","","Nenhum item nesta categoria."));list.append(empty)}
+ if(corporateFailed)list.append(nEl("p","rp-n-warning","Não foi possível consultar as solicitações corporativas agora."));
+ const links=nEl("div","rp-n-links");
+ if(corporateAvailable)links.append(nButton("","Minhas solicitações",()=>{closeNotices();go(corpUrl)()}));
+ for(const [k,t] of Object.entries(targets))if(eligible(t))links.append(nButton("",titles[k],()=>{closeNotices();t.click()}));
+ const footer=nEl("div","rp-n-footer","Pendências permanecem até serem resolvidas.");
+ notificationPanel.replaceChildren(head,summary,filters,list,links,footer);list.scrollTop=scroll;placeNotices();
+ if(focusKey)[...notificationPanel.querySelectorAll("[data-focus-key]")].find(el=>el.dataset.focusKey===focusKey)?.focus({preventScroll:true});
 }
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(noticeCounts,d.source)){noticeCounts[d.source]=Math.max(0,Number(d.count)||0);renderNotices()}});
+window.addEventListener("rp-central-source",e=>{sourceCounts=e.detail?.counts||{};materials=Array.isArray(e.detail?.materiais)?e.detail.materiais:[];for(const k of Object.keys(noticeCounts))if(Object.hasOwn(sourceCounts,k))noticeCounts[k]=Math.max(0,Number(sourceCounts[k])||0);renderNotices()});
+window.addEventListener("rp-rh-notificacoes",e=>{rhCounts=e.detail?.counts||{};renderNotices()});
 // Estado visual exclusivo: não altera as classes de navegação usadas pelos módulos.
 function syncSingleSelection(){
  const targets=realTargets();
@@ -259,10 +322,45 @@ function renderCategories(){
  const topSpan=12/topCount;
  if(menu.style.getPropertyValue("--rp-top-span")!==String(topSpan))menu.style.setProperty("--rp-top-span",String(topSpan));
  syncSingleSelection();
- const bell=document.getElementById("rp-mobile-bell");
- if(bell&&!Object.values(noticeCounts).some(Boolean)){const n=Number(bell.querySelector(".rp-bell-count")?.textContent);if(Number.isFinite(n)&&n>0)setCount(notif,n)}
 }
 menu.classList.add("rp-category-menu");
+const notificationStyle=document.createElement("style");notificationStyle.textContent=`
+#rp-unified-notices{position:fixed;z-index:2147483000;box-sizing:border-box;display:flex;flex-direction:column;gap:13px;padding:17px;background:linear-gradient(150deg,#142e45,#081a2b);color:#eaf2fb;border:1px solid #365774;border-radius:18px;box-shadow:0 22px 65px #00101dbb;font:14px/1.35 "Segoe UI",Arial,sans-serif;overflow:hidden}
+#rp-unified-notices[hidden]{display:none!important}
+#rp-unified-notices *{box-sizing:border-box}
+#rp-unified-notices button{font:inherit;cursor:pointer;border:1px solid transparent;color:inherit;background:transparent;border-radius:8px}
+#rp-unified-notices button:focus-visible{outline:2px solid #ffb453;outline-offset:2px}
+#rp-unified-notices .rp-n-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#rp-unified-notices .rp-n-title{display:grid;gap:3px}
+#rp-unified-notices .rp-n-title strong{font-size:19px;letter-spacing:-.4px}
+#rp-unified-notices small,#rp-unified-notices .rp-n-footer{color:#a7bfd1;font-size:11px}
+#rp-unified-notices .rp-n-close{border:1px solid #34546b;background:#1a354a;width:32px;height:32px;font-size:22px;line-height:1}
+#rp-unified-notices .rp-n-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#rp-unified-notices .rp-n-stat{display:grid;gap:3px;text-align:left;padding:12px;background:#18364c;border:1px solid #335670;border-radius:12px}
+#rp-unified-notices .rp-n-stat.pending{background:linear-gradient(135deg,#543a21,#2a2b2d);border-color:#936b3b}
+#rp-unified-notices .rp-n-stat strong{font-size:28px;line-height:1.1;color:#89c5ff}
+#rp-unified-notices .rp-n-stat.pending strong{color:#ffbc65}
+#rp-unified-notices .rp-n-stat span{font-size:12px;color:#dfebf4}
+#rp-unified-notices .rp-n-filters{display:flex;gap:5px;padding:4px;background:#071b2b;border-radius:10px;flex:none}
+#rp-unified-notices .rp-n-filters button{flex:1;padding:7px;font-size:12px;color:#a9c2d6}
+#rp-unified-notices .rp-n-filters button.active{background:#25567e;color:white;font-weight:600}
+#rp-unified-notices .rp-n-list{min-height:48px;overflow:auto;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin;scrollbar-color:#3a5c76 transparent}
+#rp-unified-notices h3{font-size:11px;letter-spacing:.3px;text-transform:uppercase;margin:5px 0;color:#9fb9cf}
+#rp-unified-notices .rp-n-item{display:flex;gap:10px;align-items:flex-start;padding:11px;background:#122f45;border:1px solid #2a4a62;border-radius:11px}
+#rp-unified-notices .rp-n-item.pending{border-left:3px solid #f7a842}
+#rp-unified-notices .rp-n-icon{flex:none;display:grid;place-items:center;width:29px;height:29px;background:#1c4566;color:#91ccff;border-radius:9px;font-weight:800}
+#rp-unified-notices .pending .rp-n-icon{background:#5c4228;color:#ffbf69}
+#rp-unified-notices .rp-n-body{flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
+#rp-unified-notices .rp-n-body strong{font-size:13px;font-weight:600}
+#rp-unified-notices .rp-n-action{text-align:left;justify-self:start;padding:4px 0;color:#91caff;font-size:12px;font-weight:600}
+#rp-unified-notices button:hover{filter:brightness(1.14)}
+#rp-unified-notices .rp-n-number{background:#244963;color:#e9f6ff;font-size:11px;font-weight:700;padding:3px 7px;border-radius:12px}
+#rp-unified-notices .rp-n-empty{display:grid;gap:5px;text-align:center;padding:28px 6px;color:#d2e1ec}#rp-unified-notices .rp-n-empty span{color:#9fb5c6;font-size:12px}
+#rp-unified-notices .rp-n-links{display:flex;flex-wrap:wrap;gap:5px}#rp-unified-notices .rp-n-links button{font-size:11px;border:1px solid #365770;padding:5px 8px}
+#rp-unified-notices .rp-n-footer{border-top:1px solid #2c485d;padding-top:9px;text-align:center}
+#rp-unified-notices .rp-n-warning{font-size:12px;color:#ffc277;margin:5px}
+@media(max-width:650px){#rp-unified-notices{padding:13px;gap:9px;border-radius:13px}}
+`;document.head.append(notificationStyle);
 const stockStyle=document.createElement("style");stockStyle.textContent="#menu.rp-category-menu .rp-stock-direct .rp-category-toggle{width:100%;flex:1}#menu.rp-category-menu .rp-stock-direct.rp-category-selected{border-color:#ff9b2d;background:linear-gradient(145deg,#62401c,#231c16);color:#fff}";document.head.append(stockStyle);
 const permissionStyle=document.createElement("style");permissionStyle.textContent=".side #menu.rp-unified-order.rp-category-menu .rp-category-head[hidden],.side #menu.rp-unified-order.rp-category-menu :is(button,a).rp-category-denied{display:none!important}";document.head.append(permissionStyle);
 const categoryStyle=document.createElement("style");
