@@ -91,7 +91,8 @@
     "qrcode": "1.5.4",
     "nodemailer": "^6.10.1",
     "mailparser": "^3.7.2",
-    "google-auth-library": "^9.15.1"
+    "google-auth-library": "^9.15.1",
+    "@napi-rs/canvas": "^0.1.96"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",

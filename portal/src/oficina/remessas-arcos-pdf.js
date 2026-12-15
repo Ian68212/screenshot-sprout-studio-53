@@ -32,7 +32,15 @@ export function dadosDanfeRemessa(nome,texto){
 }
 let pdfJsPromise;
 async function carregarPdfJsServidor(){
-  if(!pdfJsPromise)pdfJsPromise=import("pdfjs-dist/legacy/build/pdf.mjs");
+  if(!pdfJsPromise)pdfJsPromise=(async()=>{
+    if(!globalThis.DOMMatrix){
+      const canvas=await import("@napi-rs/canvas");
+      if(canvas.DOMMatrix)globalThis.DOMMatrix=canvas.DOMMatrix;
+      if(canvas.ImageData&&!globalThis.ImageData)globalThis.ImageData=canvas.ImageData;
+      if(canvas.Path2D&&!globalThis.Path2D)globalThis.Path2D=canvas.Path2D;
+    }
+    return import("pdfjs-dist/legacy/build/pdf.mjs");
+  })();
   return pdfJsPromise;
 }
 export async function textoPdfRemessa(bytes){
