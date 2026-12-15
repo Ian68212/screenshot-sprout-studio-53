@@ -1337,7 +1337,24 @@ async function exibir() {
         const enviar=btn("Enviar para Contas a Receber",()=>{
           const m=modal("Enviar para Contas a Receber");
           m.append(el("p","Valor do lançamento: "+moeda(valor-registrado)));
+          const prazo=campo(m,"Prazo de pagamento (dias corridos)","number");
+          prazo.min="0";prazo.step="1";prazo.placeholder="Ex.: 45 (0 = à vista)";
+          prazo.inputMode="numeric";
           const venc=campo(m,"Vencimento","date");
+          venc.required=true;
+          const hoje=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+          const vencimentoPorPrazo=(dias,base=hoje())=>{
+            const n=Number(dias);
+            if(dias===""||!Number.isSafeInteger(n)||n<0)return "";
+            const d=new Date(base+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);
+            const iso=Number.isFinite(d.getTime())?d.toISOString().split("T")[0]:"";
+            return /^\d{4}-\d{2}-\d{2}$/.test(iso)?iso:"";
+          };
+          prazo.addEventListener("input",()=>{venc.value=vencimentoPorPrazo(prazo.value);});
+          venc.addEventListener("change",()=>{
+            const n=(Date.parse(venc.value+"T00:00:00Z")-Date.parse(hoje()+"T00:00:00Z"))/86400000;
+            prazo.value=Number.isSafeInteger(n)&&n>=0?String(n):"";
+          });
           const forma=sel(m,"Forma de pagamento",[
             ["","Selecione a forma de pagamento"],
             "Boleto bancário","Pix","Transferência bancária","Depósito bancário",
@@ -1347,6 +1364,7 @@ async function exibir() {
           forma.options[0].disabled=true;
           forma.value="";
           m.append(btn("Confirmar envio",async()=>{
+            if(prazo.validity.badInput||prazo.value!==""&&!vencimentoPorPrazo(prazo.value))throw Error("Informe um prazo válido em dias inteiros, a partir de zero.");
             if(!venc.value||!forma.value.trim())throw Error("Informe vencimento e forma de pagamento.");
             await acao(o.id,"enviar-contas-receber",{vencimento:venc.value,forma:forma.value});
             fecha();await atualizar(o.id);
