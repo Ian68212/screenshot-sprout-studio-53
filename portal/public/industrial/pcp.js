@@ -175,6 +175,8 @@ function preencherPropostaExistente(id,slot){
   const p=s.compras[id]?.ofertas?.[Number(slot)-1];
   if(!p)return;
   const form=dlg.querySelector("form");
+  const fileInput=form.querySelector('input[name="arquivo"]');
+  if(fileInput)fileInput.required=false;
   const valores={fornecedor:p.fornecedor,cnpj:p.cnpj,numero:p.numero,caixas:p.caixas,fator:p.fator/10000,preco:(p.preco/100).toFixed(2).replace(".",","),frete:(p.frete/100).toFixed(2).replace(".",","),extras:(p.extras/100).toFixed(2).replace(".",","),desconto:(p.desconto/100).toFixed(2).replace(".",","),prevista:p.prevista,validade:p.validade};
   for(const [key,value] of Object.entries(valores)){const el=form.elements.namedItem(key);if(el)el.value=value??"";}
   const forma=form.elements.namedItem("forma");
