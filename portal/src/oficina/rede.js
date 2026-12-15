@@ -48,6 +48,16 @@ const ordensDaRedeConfirmadas = [
   "o.unidade_id IS NOT NULL",
   "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.conferido'))='true'",
 ];
+export function destinoPedidoDaRede(dados={},pedidoVinculado="",unidadeAcesso=null){
+  const destino=dados.destino||dados.destinoPreparado||{};
+  const mostrar=!unidadeAcesso || (destino?.unidadeId != null && String(unidadeAcesso)===String(destino.unidadeId));
+  return {
+    destino,
+    mostrar,
+    pedido: mostrar ? (destino?.pedido?.numero || pedidoVinculado || destino?.numero || dados.pedidoNumero || "") : "",
+    rotulo: mostrar ? [destino?.sigla,destino?.unidade].filter(Boolean).join(" · ") : "",
+  };
+}
 export async function ordemDoAcesso(db, acessoId, osId, chave) {
   const os = natural(osId);
   await prepararOficina();
@@ -176,7 +186,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     [...periodo, ...valores],
   );
   const rows = await db(
-    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,o.criado_em AS criado,${chegada} AS recebido` +
+    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,o.criado_em AS criado,(SELECT p.numero FROM cp_pedidos p WHERE p.id=o.pedido) AS pedido_numero,${chegada} AS recebido` +
       de +
       " AND " +
       intervalos[visao] +
@@ -197,8 +207,8 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     proxima: rows.length > 50,
     ordens: paginaRows.map((row) => {
       const d = JSON.parse(row.dados);
-      const destino = d.destino;
-      const mostrarDestino = destino && (!acesso?.unidade || acesso.unidade == destino.unidadeId);
+      const infoDestino=destinoPedidoDaRede(d,row.pedido_numero,acesso?.unidade);
+      const destino=infoDestino.destino,mostrarDestino=infoDestino.mostrar;
       return {
         id: row.id,
         documento: acesso
@@ -217,8 +227,8 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         fase: row.fase === "Concluída" ? "Concluída · aguardando coleta" : row.fase,
         previsao: d.prazo || "",
         entregue: d.entrega?.data || "",
-        pedido: mostrarDestino ? destino.pedido?.numero || "" : "",
-        destino: mostrarDestino ? [destino.sigla, destino.unidade].filter(Boolean).join(" · ") : "",
+        pedido: infoDestino.pedido,
+        destino: infoDestino.rotulo,
         ...(acesso?{notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
           Boolean(acesso.unidade && ((destino && !mostrarDestino) ||
             (d.destinatarioFiscal?.documento && String(d.destinatarioFiscal.documento).replace(/\D/g,"")!==String(d.cnpj||"").replace(/\D/g,"")))))}:{}),
