@@ -6,6 +6,7 @@ import { podeAcessarMenu } from "./menu-permissoes.js";
 import { moduleActions } from "./module-actions.js";
 import { baseLocal } from "./erp-local.js";
 import { payableColumns } from "./oficina/contas-pagar.js";
+import { listarFornecedores, fornecedorPorId } from "./fornecedores.js";
 const router=Router();
 const defaults=["Manutenção e reformas","Tecnologia e informática","Segurança patrimonial","Marketing e publicidade","Eventos corporativos","Contratação de serviços","Máquinas e equipamentos","Projetos corporativos","Despesas administrativas"];
 const err=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -81,6 +82,12 @@ router.post("/",upload,wrap(async(req,res)=>{
   await event(run,u,r.insertId,key,"enviada",v.justificativa,v.estimado,arquivos);return r.insertId
  });res.json({id:result})
 }));
+router.get("/:id/fornecedores",wrap(async(req,res)=>{
+ const u=req.usuario,r=await selectOne(q,u,id(req.params.id));
+ check(same(u.id,r.financeiro)&&r.status==="liberada"&&await canPay(u),"Sem permissão para consultar fornecedores nesta solicitação.",403);
+ const dados=await listarFornecedores(String(req.query.busca||""),Number(req.query.pagina||1));
+ res.json({registros:dados.registros.map(f=>({id:f.id,nome:f.nome,fantasia:f.fantasia,documento:f.documento})),mais:dados.mais});
+}));
 router.get("/:id",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [r]=await q(listSql+" WHERE s.id=?",[i]);res.json({registro:{...r,itens:asJSON(r.itens)},eventos:await q("SELECT e.*,u.nome FROM rp_corp_evento e LEFT JOIN usuarios u ON u.id=e.autor WHERE solicitacao=? ORDER BY id",[i]),anexos:await q("SELECT id,evento,nome FROM rp_corp_anexo WHERE solicitacao=? ORDER BY id",[i]),despesas:await q("SELECT * FROM rp_corp_despesa WHERE solicitacao=? ORDER BY id",[i])})}));
 router.get("/:id/anexo/:arquivo",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [f]=await q("SELECT nome,mime,corpo FROM rp_corp_anexo WHERE solicitacao=? AND id=?",[i,id(req.params.arquivo)]);check(f,"Anexo não localizado.",404);res.set({"X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}).attachment(f.nome).type(f.mime).send(f.corpo)}));
 router.post("/:id/acao",upload,wrap(async(req,res)=>{
@@ -101,7 +108,7 @@ router.post("/:id/acao",upload,wrap(async(req,res)=>{
   else if(acao==="reatribuir"){check(isAdmin(u)&&["analise","revisao","aprovada","liberada"].includes(status),"Somente administradores podem reatribuir solicitações em andamento.",403);const a=await person(run,b.aprovador),f=await person(run,b.financeiro);check((!same(a.id,r.solicitante)||isAdmin(a))&&await canPay(f),"Confira os responsáveis e a permissão financeira. Somente administradores podem aprovar a própria solicitação.");check(nota,"Informe o motivo da reatribuição.");aprovador=a.id;financeiro=f.id;}
   else if(acao==="reenviar"){check(autor&&status==="revisao","Somente o solicitante pode reenviar.",403);check(nota,"Informe os esclarecimentos.");status="analise"}
   else if(acao==="liberar"){check(fin&&["aprovada","liberada"].includes(status),"Somente o financeiro designado pode liberar verba.",403);valor=cents(b.valor);check(liberado+valor<=aprovado,"A liberação ultrapassa o valor aprovado.");liberado+=valor;status="liberada"}
-  else if(acao==="despesa"){check(fin&&status==="liberada"&&await canPay(u),"Somente o financeiro designado com permissão de criar contas pode registrar despesas.",403);valor=cents(b.valor);check(utilizado+valor<=liberado,"Despesa superior ao saldo liberado.");check(arquivos.length,"Anexe o documento da contratação ou compra.");const fornecedor=txt(b.fornecedor,240),documento=txt(b.documento,120),vencimento=date(b.vencimento),forma=txt(b.forma,120);const [dup]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? AND fornecedor=? AND documento=?",[i,fornecedor,documento]);check(!dup,"Este documento já foi lançado nesta solicitação.",409);
+  else if(acao==="despesa"){check(fin&&status==="liberada"&&await canPay(u),"Somente o financeiro designado com permissão de criar contas pode registrar despesas.",403);valor=cents(b.valor);check(utilizado+valor<=liberado,"Despesa superior ao saldo liberado.");check(arquivos.length,"Anexe o documento da contratação ou compra.");const cadastro=await fornecedorPorId(b.fornecedorId,run),fornecedor=txt(cadastro.nome||cadastro.fantasia,240),documento=txt(b.documento,120),vencimento=date(b.vencimento),forma=txt(b.forma,120);const [dup]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? AND fornecedor=? AND documento=?",[i,fornecedor,documento]);check(!dup,"Este documento já foi lançado nesta solicitação.",409);
    const base=await baseLocal(),cols=base?.resumo?.contas_pagar?.colunas;check(Array.isArray(cols),"Base de contas a pagar indisponível.",409);const m=payableColumns(cols),d=cols.map(()=>""),br=n=>(n/100).toFixed(2).replace(".",","),dt=v=>v.split("-").reverse().join("/");
    const fields={supplier:fornecedor,history:"Solicitação corporativa SCOR-"+i+" · "+r.titulo,method:forma,category:r.categoria,due:dt(vencimento),amount:br(valor),discount:"0,00",paidAmount:"0,00",status:"aberto",type:"Única",document:documento,notes:nota};
    for(const [k,v] of Object.entries(fields))if(m[k]>=0)d[m[k]]=v;
