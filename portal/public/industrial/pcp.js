@@ -161,7 +161,7 @@ function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
   return button(label, () => {
     modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f));
-    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); }
+    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); iniciarPreviaAnexoCotacao(); }
   });
 }
 // Configurador de condições comerciais das três propostas de compra.
@@ -237,6 +237,69 @@ function iniciarCondicoesPagamentoCotacao() {
   }
   for(const el of [metodo,modalidade,dias,parcelas,intervalo,entrada,percentual,outro,observacao])el.addEventListener("input",refresh);
   refresh();
+}
+// Prévia de orçamento antes do envio e leitura dos anexos já armazenados.
+let previewCotacaoDialog;
+function abrirPreviewCotacao(url, titulo, tipo="") {
+  if(!previewCotacaoDialog){
+    previewCotacaoDialog=document.createElement("dialog");
+    previewCotacaoDialog.setAttribute("aria-label","Visualização do anexo");
+    previewCotacaoDialog.style.cssText="width:min(1050px,95vw);height:min(88vh,850px);max-width:95vw;max-height:90vh;padding:0;border:0;border-radius:13px;box-shadow:0 24px 80px #001c3880;overflow:hidden";
+    previewCotacaoDialog.innerHTML='<header style="background:#103b60;color:white;display:flex;align-items:center;gap:12px;padding:14px 18px"><strong class="titulo-preview" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></strong><a class="baixar-preview" style="color:white" download>Baixar</a><button type="button" class="fechar-preview" style="background:white;color:#103b60;border:0;border-radius:7px;padding:9px 14px">Fechar ✕</button></header><div class="conteudo-preview" style="height:calc(100% - 65px);background:#e9eef3;display:flex;justify-content:center;align-items:center;overflow:auto"></div>';
+    document.body.appendChild(previewCotacaoDialog);
+    previewCotacaoDialog.querySelector(".fechar-preview").onclick=()=>previewCotacaoDialog.close();
+    previewCotacaoDialog.addEventListener("click",e=>{if(e.target===previewCotacaoDialog)previewCotacaoDialog.close();});
+  }
+  const box=previewCotacaoDialog.querySelector(".conteudo-preview");
+  box.replaceChildren();
+  previewCotacaoDialog.querySelector(".titulo-preview").textContent=titulo||"Documento anexado";
+  const download=previewCotacaoDialog.querySelector(".baixar-preview");
+  download.href=url;download.download=titulo||"anexo";
+  const pdf=tipo==="application/pdf"||/\.pdf(?:$|[?#])/i.test(titulo||"");
+  const image=tipo.startsWith("image/")||/\.(png|jpe?g|webp)(?:$|[?#])/i.test(titulo||"");
+  const node=document.createElement(pdf?"iframe":image?"img":"iframe");
+  node.src=url;
+  node.title="Visualização do documento";
+  node.style.cssText=pdf||!image?"width:100%;height:100%;border:0;background:white":"max-width:100%;max-height:100%;object-fit:contain";
+  box.appendChild(node);
+  if(!previewCotacaoDialog.open)previewCotacaoDialog.showModal();
+}
+function iniciarPreviaAnexoCotacao(){
+  const input=dlg.querySelector('input[type="file"][name="arquivo"]');
+  if(!input)return;
+  input.accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
+  const card=document.createElement("div");
+  card.style.cssText="display:none;margin-top:9px;padding:12px;border:1px solid #c9d8e6;border-radius:10px;background:#f6faff;align-items:center;gap:12px";
+  input.parentElement.appendChild(card);
+  let url="";
+  const clean=()=>{if(url)URL.revokeObjectURL(url);url="";};
+  const close=()=>{clean();card.replaceChildren();card.style.display="none";};
+  dlg.addEventListener("close",close,{once:true});
+  input.addEventListener("change",()=>{
+    clean();card.replaceChildren();
+    const f=input.files?.[0];
+    if(!f){card.style.display="none";return;}
+    if(!["application/pdf","image/jpeg","image/png","image/webp"].includes(f.type)||f.size>20*1024*1024){
+      input.value="";card.style.display="none";
+      $("#error").textContent="Escolha PDF, JPG, PNG ou WebP de até 20 MB.";return;
+    }
+    $("#error").textContent="";
+    url=URL.createObjectURL(f);
+    card.style.display="flex";
+    const thumb=document.createElement("div");
+    thumb.style.cssText="width:52px;height:60px;flex-shrink:0;border-radius:6px;background:#e2ecf7;display:grid;place-items:center;color:#174a73;font-weight:700";
+    if(f.type.startsWith("image/")){const img=document.createElement("img");img.src=url;img.alt="Miniatura do anexo";img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:6px";thumb.appendChild(img);}
+    else thumb.textContent="PDF";
+    card.appendChild(thumb);
+    const info=document.createElement("div");info.style.cssText="flex:1;min-width:0";
+    const name=document.createElement("strong");name.textContent=f.name;name.style.cssText="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+    const size=document.createElement("small");size.textContent=(f.size/1024/1024).toFixed(2)+" MB";
+    info.append(name,size);card.appendChild(info);
+    const eye=document.createElement("button");eye.type="button";eye.textContent="◉ Visualizar";eye.title="Abrir visualização";
+    eye.onclick=()=>abrirPreviewCotacao(url,f.name,f.type);card.appendChild(eye);
+    const remove=document.createElement("button");remove.type="button";remove.textContent="✕";remove.title="Remover anexo";
+    remove.onclick=()=>{input.value="";close();};card.appendChild(remove);
+  });
 }
 // Autocomplete de fornecedores usando o cadastro ERP, sem criar registros paralelos.
 function iniciarBuscaFornecedorCotacao() {
