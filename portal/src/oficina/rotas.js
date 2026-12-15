@@ -23,6 +23,7 @@ import {
   anexarRetorno,
   conferirServico,
   importarRemessa,
+  importarRemessaPdf,
   lerNfeProtocolada,
   validarNfeAnexada,
 } from "./notas-anexadas.js";
@@ -688,7 +689,7 @@ export function rotasOficina(dir) {
     }
     const dispensaGlobal = dispensa ? JSON.parse(dispensa.dados) : null;
     const definicoesFiscal = [
-      ["remessa", "Remessa recebida", Number(situacaoFiscal.remessa_recebida) > 0],
+      ["remessa", "Nota fiscal de remessa", Number(situacaoFiscal.remessa_recebida) > 0],
       ["retorno", "Nota fiscal de retorno", Number(situacaoFiscal.retorno_emitido) > 0],
       ["nfse", "Nota fiscal de serviço", Number(situacaoFiscal.nfse_emitida) > 0],
       ["nfe", "Nota fiscal de produto", Number(situacaoFiscal.nfe_emitida) > 0],
@@ -1158,6 +1159,15 @@ export function rotasOficina(dir) {
       const consulta = ["NF-e","Retorno"].includes(b.tipo);
       const pfx = enviado || (externa && consulta ? Buffer.from(process.env.SEFAZ_PFX_BASE64 || "", "base64") : null);
       try {
+        if (b.tipo === "Remessa" && externa && !bytes?.length) {
+          if (b.documentoExterno || b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-")
+            falhar(422,"Selecione o PDF da remessa e confirme a conferência dos dados.");
+          chave(b.chave);
+          const cnpj = await emitenteProducao();
+          res.json(await transaction(db => alterar(db,req.params.id,b,req.usuario,"anexar-nota",os =>
+            importarRemessaPdf(db,os,b,pdf,cnpj))));
+          return;
+        }
         if (!bytes?.length || !["Remessa","NF-e","NFS-e",...(externa ? ["Retorno"] : [])].includes(b.tipo))
           falhar(422,"Escolha o arquivo e o tipo de nota.");
         if (externa && (b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-" || bytes.subarray(0,5).toString() === "%PDF-"))
