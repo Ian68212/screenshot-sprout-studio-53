@@ -281,7 +281,7 @@ async function abrirImportadorRemessas(){
         }
         preparados.push({file,dados,os,ja,row,tipo:r.tipo});
         row.className="remessa-row "+(ja?"ja":"ok");
-        row.innerHTML='<strong>'+descricao+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · já registrada':' · pronta para anexar')+'</span>';
+        row.innerHTML='<strong>'+descricao+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · já registrada':' · pronta para anexar')+(r.aviso?' · '+esc(r.aviso):'')+'</span>';
         lista.append(row);
       }
       const pendentes=preparados.filter(x=>!x.ja).length,existentes=preparados.filter(x=>x.ja).length,erros=files.length-preparados.length;

@@ -189,6 +189,21 @@ export async function arquivoDaNota(db, os, doc, extensao, bytes) {
   ]);
 }
 
+async function vincularRetornosPendentes(db,os,remessaId,dadosRemessa){
+  const pendentes=await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado='Registrado' AND JSON_EXTRACT(dados,'$.retornoPendenteRemessa')=true FOR UPDATE",[os.id]);
+  if(!pendentes.length)return;
+  const itens=(dadosRemessa?.itens||[]).map(i=>({codigo:i.codigo,qtd:Number(i.qtd)||0})).filter(i=>i.codigo&&i.qtd>0);
+  for(const p of pendentes){
+    const d=JSON.parse(p.dados);
+    d.origem=remessaId;
+    d.itens=itens;
+    d.retornoPendenteRemessa=false;
+    d.vinculoRemessaAutomatico=true;
+    d.vinculadoEm=new Date().toISOString();
+    await db("UPDATE of_documento SET dados=? WHERE id=? AND os=?",[JSON.stringify(d),p.id,os.id]);
+  }
+}
+
 // PDF de entrada é evidência recebida, não uma autorização eletrônica validada pelo portal.
 export async function importarRemessaPdf(db, os, b, pdf, emitente) {
   if (pdf?.subarray(0,5).toString() !== "%PDF-" || pdf.length > 5 * 1024 * 1024 || (b.confirmada !== "1" && b.leituraAutomatica !== true))
@@ -217,6 +232,8 @@ export async function importarRemessaPdf(db, os, b, pdf, emitente) {
   const dados={...JSON.parse(r.dados),...(b.leituraAutomatica===true?{remessaPdfAutomatico:true}:{remessaPdfManual:true}),...(chaveEntrada?{remetente:chaveEntrada.slice(6,20)}:{})};
   await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(dados),doc.id]);
   await arquivoDaNota(db,os.id,doc.id,"pdf",pdf);
+  const [remessaSalva]=await db("SELECT dados FROM of_documento WHERE id=?",[doc.id]);
+  await vincularRetornosPendentes(db,os,doc.id,JSON.parse(remessaSalva.dados));
   return {id:doc.id};
 }
 
@@ -280,6 +297,7 @@ export async function importarRemessa(db, os, nota, bytes, emitente) {
     doc.id,
   ]);
   await arquivoDaNota(db, os.id, doc.id, "xml", bytes);
+  await vincularRetornosPendentes(db,os,doc.id,dados);
   return { id: doc.id };
 }
 
@@ -354,26 +372,44 @@ export async function importarRetornoPdf(db, os, b, pdf) {
     if(String(existente.os)!==String(os.id))falhar(409,"Este PDF de retorno já está vinculado a outra OS.");
     return {id:existente.id};
   }
+  if(chaveRetorno){
+    const [mesmaChave]=await db("SELECT id,os,tipo,estado FROM of_documento WHERE chave_oficial=? AND estado<>'Cancelado' LIMIT 1 FOR UPDATE",["RETORNO-PDF:"+chaveRetorno]);
+    if(mesmaChave){
+      if(String(mesmaChave.os)!==String(os.id)||mesmaChave.tipo!=="Retorno")falhar(409,"Esta nota de retorno já está vinculada a outra OS.");
+      return {id:mesmaChave.id,estado:mesmaChave.estado};
+    }
+  }
   const remessas=await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Remessa' AND estado='Registrado' ORDER BY id DESC FOR UPDATE",[os.id]);
-  if(remessas.length!==1)falhar(409,remessas.length?"Há mais de uma remessa nesta OS. Vincule o retorno manualmente.":"A OS não possui remessa registrada.");
-  const origem=remessas[0],dadosRemessa=JSON.parse(origem.dados);
-  const itens=(dadosRemessa.itens||[]).map(i=>({codigo:i.codigo,quantidade:String((Number(i.qtd)||0)/10000)})).filter(i=>i.codigo&&Number(i.quantidade)>0);
-  if(!itens.length)falhar(409,"A remessa desta OS não possui itens válidos para o retorno.");
-  let [rascunho]=await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado='Rascunho' AND JSON_EXTRACT(dados,'$.origem')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",[os.id,origem.id]);
+  if(remessas.length>1)falhar(409,"Há mais de uma remessa nesta OS. Vincule o retorno manualmente.");
   let id;
-  if(rascunho){
-    id=rascunho.id;
-    const atual={...JSON.parse(rascunho.dados),numero:numeroDoc,data,conferencia:"PDF externo",externa:1,retornoPdfManual:true,...(chaveRetorno?{chaveRetorno}:{})};
-    await db("UPDATE of_documento SET estado='Registrado',dados=?,chave_oficial=? WHERE id=?",[JSON.stringify(atual),chaveRetorno?"RETORNO-PDF:"+chaveRetorno:null,id]);
+  if(remessas.length===1){
+    const origem=remessas[0],dadosRemessa=JSON.parse(origem.dados);
+    const itens=(dadosRemessa.itens||[]).map(i=>({codigo:i.codigo,quantidade:String((Number(i.qtd)||0)/10000)})).filter(i=>i.codigo&&Number(i.quantidade)>0);
+    if(!itens.length)falhar(409,"A remessa desta OS não possui itens válidos para o retorno.");
+    let [rascunho]=await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado='Rascunho' AND JSON_EXTRACT(dados,'$.origem')=? ORDER BY id DESC LIMIT 1 FOR UPDATE",[os.id,origem.id]);
+    if(rascunho){
+      id=rascunho.id;
+      const atual={...JSON.parse(rascunho.dados),numero:numeroDoc,data,conferencia:"PDF externo",externa:1,retornoPdfManual:true,retornoPendenteRemessa:false,...(chaveRetorno?{chaveRetorno}:{})};
+      await db("UPDATE of_documento SET estado='Registrado',dados=?,chave_oficial=? WHERE id=?",[JSON.stringify(atual),chaveRetorno?"RETORNO-PDF:"+chaveRetorno:null,id]);
+    }else{
+      const doc=await documento(db,os,{tipo:"Retorno",origem:origem.id,numero:numeroDoc,data,pessoa:dadosRemessa.pessoa,itens});
+      id=doc.id;
+      const [row]=await db("SELECT dados FROM of_documento WHERE id=?",[id]);
+      const atual={...JSON.parse(row.dados),conferencia:"PDF externo",externa:1,retornoPdfManual:true,retornoPendenteRemessa:false,...(chaveRetorno?{chaveRetorno}:{})};
+      await db("UPDATE of_documento SET estado='Registrado',dados=?,chave_oficial=? WHERE id=?",[JSON.stringify(atual),chaveRetorno?"RETORNO-PDF:"+chaveRetorno:null,id]);
+    }
   }else{
-    const doc=await documento(db,os,{tipo:"Retorno",origem:origem.id,numero:numeroDoc,data,pessoa:dadosRemessa.pessoa,itens});
-    id=doc.id;
-    const [row]=await db("SELECT dados FROM of_documento WHERE id=?",[id]);
-    const atual={...JSON.parse(row.dados),conferencia:"PDF externo",externa:1,retornoPdfManual:true,...(chaveRetorno?{chaveRetorno}:{})};
-    await db("UPDATE of_documento SET estado='Registrado',dados=?,chave_oficial=? WHERE id=?",[JSON.stringify(atual),chaveRetorno?"RETORNO-PDF:"+chaveRetorno:null,id]);
+    const dados={
+      numero:numeroDoc,data,forma:"",pessoa:"",total:0,parcelas:[],itens:[],origem:null,
+      conferencia:"PDF externo",externa:1,retornoPdfManual:true,retornoPendenteRemessa:true,
+      ...(chaveRetorno?{chaveRetorno}:{})
+    };
+    const r=await db("INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,'Retorno','Registrado',?,?)",
+      [os.id,JSON.stringify(dados),chaveRetorno?"RETORNO-PDF:"+chaveRetorno:null]);
+    id=r.insertId;
   }
   await arquivoDaNota(db,os.id,id,"pdf",pdf);
-  return {id,estado:"Registrado"};
+  return {id,estado:"Registrado",pendenteRemessa:remessas.length===0};
 }
 
 export async function anexarRetorno(db, os, nota, bytes) {

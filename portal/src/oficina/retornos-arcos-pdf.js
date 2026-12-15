@@ -35,12 +35,20 @@ export async function analisarRetornosArcos(db,files=[]){
     try{
       if(!f?.buffer?.length||f.buffer.subarray(0,5).toString()!=="%PDF-")throw Error("Selecione um PDF válido.");
       const dados=dadosDanfeRetorno(f.originalname,await textoPdfRemessa(f.buffer));
-      const candidatas=base.filter(o=>o.sigla===dados.sigla&&o.pedido===dados.pedido);
-      if(!candidatas.length)throw Error("Nenhuma OS encontrada para "+dados.sigla+" · pedido "+dados.pedido+".");
+      let candidatas=base.filter(o=>o.sigla===dados.sigla&&o.pedido===dados.pedido),aviso="";
+      if(!candidatas.length){
+        const porPedido=base.filter(o=>o.pedido===dados.pedido);
+        if(porPedido.length===1){
+          candidatas=porPedido;
+          aviso="Sigla do arquivo "+dados.sigla+" difere do destino cadastrado "+(porPedido[0].sigla||"sem sigla")+"; vínculo feito pelo pedido único "+dados.pedido+".";
+        }else if(porPedido.length>1){
+          throw Error("O pedido "+dados.pedido+" aparece em mais de uma OS. Vincule manualmente.");
+        }else throw Error("Nenhuma OS encontrada para "+dados.sigla+" · pedido "+dados.pedido+".");
+      }
       if(candidatas.length>1)throw Error("Há mais de uma OS para "+dados.sigla+" · pedido "+dados.pedido+". Vincule manualmente.");
-      const os=candidatas[0];
-      if(!remessas.has(String(os.id)))throw Error("A OS ainda não possui nota de remessa registrada.");
-      resultados.push({indice,nome:f.originalname,...dados,os:{...os,ja:retornos.has(String(os.id))}});
+      const os=candidatas[0],temRemessa=remessas.has(String(os.id));
+      if(!temRemessa)aviso=[aviso,"Retorno será anexado e ficará aguardando o vínculo da remessa."].filter(Boolean).join(" ");
+      resultados.push({indice,nome:f.originalname,...dados,aviso,os:{...os,temRemessa,ja:retornos.has(String(os.id))}});
     }catch(e){resultados.push({indice,nome:f?.originalname||("Arquivo "+(indice+1)),erro:e.message||"Não foi possível analisar este PDF."});}
   }
   return resultados;
