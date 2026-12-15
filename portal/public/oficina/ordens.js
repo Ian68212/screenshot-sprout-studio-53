@@ -1317,6 +1317,27 @@ async function exibir() {
         ),
       );
   }
+  if (guia === "recebimento") {
+    const grade=el("div",null,"v8-opening"), esquerda=el("div"), direita=el("div");
+    grade.append(esquerda,direita);corpo.append(grade);
+    const info=card(esquerda,"Informações da OS");
+    for(const [n,v] of [["Protocolo",siglaOS(o.id)],["Cliente",o.dados.cliente],["Plaqueta",o.plaqueta],["Tipo de equipamento",o.dados.tipo],["Nº de série",o.dados.serieFabricante],["Prioridade",o.dados.prioridade||"Normal"]])linha(info,n,v);
+    if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
+    if(o.pedido)linha(info,"Pedido de origem",o.dados.pedidoNumero||o.pedido);
+    if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
+    mostrarPrevisao(esquerda,o);
+    const gal=card(direita,"Registro de recebimento");
+    const entrada=o.fotos.filter(f=>f.categoria!==ETPM);
+    const assistencia=entrada.filter(f=>/assistência técnica|assistencia tecnica/i.test(f.legenda||""));
+    const selecionadas=(o.chamado&&assistencia.length?assistencia:entrada).slice(0,2);
+    galeria(gal,{...o,fotos:selecionadas},false,{compacta:true});
+    if(!selecionadas.length)gal.append(el("p","Nenhuma fotografia registrada."));
+    gal.append(el("p",o.entrada?"✓ Recebimento confirmado.":"Recebimento pendente."));
+    const abrir=btn("Abrir recebimento",()=>abrirRecebimentoCompleto(o),true);
+    abrir.setAttribute("aria-haspopup","dialog");
+    abrir.style.cssText="display:block;width:100%;margin:12px 0 0;padding:12px;font-weight:600";
+    corpo.append(abrir);
+  }
   if (guia === "execucao") {
     if (!document.querySelector("link[data-producao-resumo]")) {
       const css = document.createElement("link");
