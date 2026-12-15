@@ -116,7 +116,7 @@ export async function comprar(db, s, u, b, anexo, piloto = false) {
       break;
     }
     case "excluirSolicitacaoCompra": {
-      ok(c.status==="Cotação"&&!c.pedido&&!c.documento&&!c.recebido,
+      ok(c && ["Cotação","Revisão"].includes(c.status)&&!c.pedido&&!c.documento&&!c.recebido,
         "A solicitação já possui pedido, movimentação ou aprovação.");
       c.historico.push({...log,acao:"solicitacao_cancelada",ofertas:structuredClone(c.ofertas),motivo:String(b.motivo||"").slice(0,500)});
       c.status="Cancelada";

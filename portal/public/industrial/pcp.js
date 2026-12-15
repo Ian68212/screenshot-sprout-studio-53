@@ -1485,7 +1485,7 @@ function imprimirCompra(c,m) {
   w.document.close();
 }
 function menuSolicitacaoCompra(x) {
-  if(!g.excluirSolicitacaoCompra || x.status!=="Cotação" || x.pedido || x.documento || x.recebido)return "";
+  if(!g.excluirSolicitacaoCompra || !["Cotação","Revisão"].includes(x.status) || x.pedido || x.documento || x.recebido)return "";
   return '<details class="rx-menu-sc"><summary title="Opções da solicitação" aria-label="Opções da solicitação SC-'+esc(x.id)+'">⋯</summary><div class="rx-menu-sc-options">'+
     button("Excluir solicitação",()=>{
       modal("Excluir solicitação SC-"+x.id,
