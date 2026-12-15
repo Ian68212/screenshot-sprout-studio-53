@@ -5,6 +5,7 @@ import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { obter, evento } from "./base.js";
 import { documento } from "./financeiro.js";
+import { clienteDoFinanceiro, gravarCliente, codigoDocumento } from "./clientes.js";
 
 const MOD="contas_receber",MAX=999999999999;
 const ALIASES={
@@ -30,7 +31,7 @@ function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u00
 export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
 async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
 function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
-function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
+function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),editarCadastro:Boolean(req.of.editarCliente),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
 async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
 async function origins(run,ids,lock=false){
@@ -56,7 +57,7 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditarIntegrado:Boolean(p.editar&&p.abrirOS&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
 function materialize(b,cols,map,original=null){
@@ -96,6 +97,34 @@ async function createMany(req,rows){
   return {ids:out}
  })
 }
+const CAMPOS_OS=["historico","categoria","vendedor","tipoPagamento","formaPagamento","vencimento","observacoes"];
+const CAMPOS_CLIENTE=["cliente","fantasia","email","telefone"];
+const dadosFiscal=os=>os.dados.destinatarioFiscal||os.dados.destino||{cliente:os.dados.cliente,documento:os.dados.cnpj,clienteId:os.dados.clienteId};
+async function contextoEdicao(run,os,x,sch,p){
+  if(!x.podeEditarIntegrado||x.osVinculada!==Number(os.id)||os.fase==="Cancelada")fail(409,"Esta conta não permite edição integrada.");
+  const documentos=await run("SELECT id FROM of_documento WHERE os=? AND tipo IN ('NFS-e','NF-e') AND estado<>'Cancelado' LIMIT 1",[os.id]);
+  const destino=dadosFiscal(os),doc=codigoDocumento(destino.documento),docOrigem=codigoDocumento(os.dados.cnpj);
+  const idConhecido=destino.clienteId||(doc&&doc===docOrigem?os.dados.clienteId:null);
+  const contato=p.editarCadastro?await clienteDoFinanceiro(run,destino,idConhecido):null;
+  const documentoCoerente=!x.documento||codigoDocumento(x.documento)===codigoDocumento(contato?.documento||destino.documento);
+  const clienteOk=contato&&documentoCoerente;
+  const editaveis=CAMPOS_OS.filter(k=>sch.map[k]>=0&&(x.recebido===0||!["formaPagamento","tipoPagamento"].includes(k)));
+  if(clienteOk)editaveis.push(...CAMPOS_CLIENTE.filter(k=>k!=="cliente"||!documentos.length));
+  if(!documentos.length&&x.recebido===0)editaveis.push("valor");
+  const valores=clienteOk?{documento:contato.documento,cliente:x.cliente||contato.nome,fantasia:contato.fantasia||"",email:contato.email||"",telefone:contato.telefone||""}:{documento:x.documento||destino.documento||""};
+  return {editaveis,valores,clienteId:clienteOk?String(contato.id):null,clienteVersao:clienteOk?Number(contato.versao):null,osVersao:Number(os.versao),contato:clienteOk?contato:null,documentos:documentos.length>0};
+}
+export function validarEdicaoIntegrada(b,x,ctx){
+ const patch={};
+ for(const [k,v] of Object.entries(b.alteracoes||{})){
+  if(!ctx.editaveis.includes(k))fail(422,"Campo protegido ou indisponível: "+k+".");
+  if(v!==(CAMPOS_CLIENTE.includes(k)?ctx.valores[k]:x[k]))patch[k]=v;
+ }
+ if(Object.hasOwn(patch,"cliente")&&(!String(patch.cliente).trim()))fail(422,"Informe o nome do cliente.");
+ if(Object.hasOwn(patch,"email")&&patch.email!==""&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email))fail(422,"Informe um e-mail válido.");
+ if(Object.hasOwn(patch,"tipoPagamento")&&!String(patch.tipoPagamento).trim())fail(422,"Informe a forma de pagamento.");
+ return patch;
+}
 export function mountContasReceber(router){
  const root="/contas-receber-dashboard",wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
  router.get(root,wrap(async(req,res)=>{
@@ -109,6 +138,64 @@ export function mountContasReceber(router){
   const p=requirePermission(req,"editar"),b=req.body||{},[item]=items([b]),sch=await schema();
   await transaction(async run=>{const rows=await lockRows(run,[item.id],sch,p),{r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título vinculado, liquidado ou indisponível para edição.");const d=materialize(b,sch.cols,sch.map,rowData(r,sch.cols));await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_editar",String(item.id),req.ip,run)});
   res.json({ok:true})
+ }));
+ router.get(root+"/edicao-integrada/:id",wrap(async(req,res)=>{
+  const p=requirePermission(req,"editar"),id=integer(req.params.id,"Registro"),sch=await schema();
+  const origin=(await origins(q,[id])).get(String(id));
+  if(origin?.type!=="os")fail(409,"Título sem vínculo exclusivo com OS.");
+  const os=await obter(q,origin.os),[r]=await q("SELECT id,versao,dados FROM rp_erp_registro WHERE id=? AND modulo=?",[id,MOD]);
+  if(!r)fail(404,"Título não localizado.");
+  const x=project(r,sch.cols,sch.map,p,origin),ctx=await contextoEdicao(q,os,x,sch,p);
+  const {contato, ...publico}=ctx;
+  res.json({...publico,versao:x.versao});
+ }));
+ router.post(root+"/editar-integrado",wrap(async(req,res)=>{
+  const p=requirePermission(req,"editar"),b=req.body||{},[item]=items([b]),sch=await schema();
+  const origin=(await origins(q,[item.id])).get(String(item.id));
+  if(origin?.type!=="os")fail(409,"Título sem vínculo exclusivo com OS.");
+  if(!b.alteracoes||typeof b.alteracoes!=="object"||Array.isArray(b.alteracoes))fail(422,"Informe as alterações.");
+  if(typeof b.alteracoes.formaPagamento==="string"&&b.alteracoes.formaPagamento.trim())await ensureBankSchema();
+  await transaction(async run=>{
+   await run("SELECT id FROM rp_erp_base WHERE id=1 FOR UPDATE");
+   const os=await obter(run,origin.os,true);
+   const links=await run("SELECT registro,doc FROM of_titulo WHERE os=? AND tipo=? ORDER BY registro",[os.id,MOD]);
+   const ids=[...new Set(links.map(t=>Number(t.registro)))];
+   if(!ids.includes(item.id)||ids.length>120)fail(409,"Confira os vínculos financeiros da OS.");
+   const rows=await lockRows(run,ids,sch,p),{r,x}=rows.get(String(item.id));
+   verifyVersion(x,item.versao);
+   const ctx=await contextoEdicao(run,os,x,sch,p);
+   if(ctx.osVersao!==b.osVersao||ctx.clienteId!==b.clienteId||ctx.clienteVersao!==b.clienteVersao)fail(409,"A OS ou cadastro do cliente mudou. Atualize a consulta.");
+   const patch=validarEdicaoIntegrada(b,x,ctx);
+   if(!Object.keys(patch).length)return;
+   if(typeof patch.formaPagamento==="string"&&patch.formaPagamento.trim())await requireRegisteredBank(run,patch.formaPagamento.trim(),today());
+   if(Object.hasOwn(patch,"valor")){
+    const valor=inputAmount(patch.valor),[orc]=await run("SELECT o.preco,o.situacao,v.orcamento AS versionado FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1",[os.id]);
+    const total=orc?.versionado?Number(orc.preco):Number(os.dados.precoFinal)>0?Number(os.dados.precoFinal):Number(orc?.preco);
+    const outros=[...rows.values()].map(v=>v.x).filter(v=>v.id!==x.id&&v.situacao!=="Cancelada");
+    if(ctx.documentos||links.some(t=>t.doc)||!orc||["Recusado","Reprovado","Cancelado"].includes(orc.situacao)||outros.some(v=>v.revisar||v.origem!=="os")||!Number.isSafeInteger(total)||valor+outros.reduce((n,v)=>n+v.valor,0)!==total)
+     fail(409,"O valor deverá fechar com o orçamento vigente e as demais parcelas. Atualize primeiro o orçamento da OS; notas emitidas e baixas não podem ser alteradas.");
+    await run("UPDATE of_titulo SET rateio=? WHERE os=? AND registro=? AND tipo=?",[valor,os.id,item.id,MOD]);
+   }
+   const clientePatch={};
+   for(const k of CAMPOS_CLIENTE)if(Object.hasOwn(patch,k))clientePatch[k==="cliente"?"nome":k]=patch[k];
+   if(Object.keys(clientePatch).length){
+    if(!ctx.contato||!p.editarCadastro)fail(403,"Cadastro do cliente sem vínculo confirmado ou sem permissão.");
+    await gravarCliente(run,ctx.clienteId,{...clientePatch,versao:ctx.clienteVersao},req.usuario,req.ip);
+    }
+   if(sch.map.documento>=0&&ctx.contato?.documento&&!x.documento)patch.documento=ctx.contato.documento;
+   const original=rowData(r,sch.cols),d=materialize(patch,sch.cols,sch.map,original);
+   const antes={},depois={};
+   for(const k of Object.keys(patch)){antes[k]=x[k];depois[k]=patch[k];}
+   await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);
+   if(Object.keys(clientePatch).length){
+    const destino=dadosFiscal(os);
+    const cadastro={...destino,cliente:clientePatch.nome??destino.cliente,documento:ctx.contato.documento||destino.documento,clienteId:Number(ctx.clienteId),fantasia:clientePatch.fantasia??ctx.contato.fantasia,email:clientePatch.email??ctx.contato.email,telefone:clientePatch.telefone??ctx.contato.telefone};
+    await run("UPDATE of_os SET dados=?,versao=versao+1 WHERE id=?",[JSON.stringify({...os.dados,destinatarioFiscal:cadastro}),os.id]);
+   }else await run("UPDATE of_os SET versao=versao+1 WHERE id=?",[os.id]);
+   await evento(run,os.id,"conta-receber-editada",randomUUID(),{titulo:item.id,antes,depois,cliente:ctx.clienteId,cadastroAntes:Object.fromEntries(Object.keys(clientePatch).map(k=>[k,ctx.contato?.[k]??""])),cadastroDepois:clientePatch},req.usuario);
+   await auditar(req.usuario.id,"contas_receber_editar_integrado",JSON.stringify({titulo:item.id,os:os.id,campos:Object.keys(patch)}),req.ip,run);
+  });
+  res.json({ok:true});
  }));
  router.post(root+"/vencimento",wrap(async(req,res)=>{
   const p=requirePermission(req,"editar"),b=req.body||{},[item]=items([b]),sch=await schema();

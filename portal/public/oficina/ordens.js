@@ -1579,6 +1579,19 @@ async function exibir() {
       const registrado=totalFinanceiro(o).faturado;
       const v=el("div"); v.style.flex="1";
       v.append(el("small","Valor total a faturar"),el("h3",moeda(valor)));
+      const abertas=(o.receber||[]).filter(t=>t.saldo>0&&!String(t.situacao).startsWith("cancelad"));
+      const fiscal=o.dados.destinatarioFiscal;
+      if(abertas.length){
+        const detalhes=el("div",null,"muted");
+        detalhes.style.cssText="font-size:11px;line-height:1.45;overflow-wrap:anywhere";
+        const condicoes=[...new Set(abertas.map(t=>[t.data,t.forma].filter(Boolean).join(" · ")).filter(Boolean))];
+        if(condicoes.length)detalhes.append(el("div","Recebimento: "+condicoes.join(" | ")));
+        const contatos=[...new Set([fiscal?.email,fiscal?.telefone,...abertas.flatMap(t=>[t.email,t.telefone])].filter(Boolean))];
+        if(fiscal?.cliente)detalhes.append(el("div","Destinatário fiscal: "+fiscal.cliente));
+        if(contatos.length)detalhes.append(el("div","Contato para cobrança: "+contatos.join(" · ")));
+        v.append(detalhes);
+      }
+
       const status=(texto,ok)=>{const s=el("span",texto,"tag");Object.assign(s.style,{color:ok?"#166534":"#854d0e",background:ok?"#dcfce7":"#fef3c7",padding:"7px 10px",borderRadius:"6px"});return s;};
       const emitida=Number(o.situacaoFiscal?.emitidas||0)>0;
       f.append(v,status(emitida?"Nota fiscal emitida":"Nota fiscal não emitida",emitida));

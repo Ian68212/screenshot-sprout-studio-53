@@ -6,6 +6,7 @@ import { emitenteProducao } from "../emitente-producao.js";
 
 
 import { produtoEquipamento } from "./catalogo.js";
+import { clienteDoFinanceiro, codigoDocumento } from "./clientes.js";
 
 export function parcelar(total, lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > 120)
@@ -38,6 +39,7 @@ async function criarTitulo(db, os, doc, tipo, parte, n, info) {
     "Número documento": info.numero + "/" + n,
     Histórico: "OS RX-" + os.id + " · " + info.numero,
     "Forma pagamento": info.forma,
+    ...(pagar?{}:{"CPF/CNPJ":info.contato?.documento||"", "CNPJ/CPF":info.contato?.documento||"", "Fantasia":info.contato?.fantasia||"", "Nome fantasia":info.contato?.fantasia||"", "E-mail":info.contato?.email||"", "Email":info.contato?.email||"", "Telefone":info.contato?.telefone||"", "Fone":info.contato?.telefone||""}),
   };
   const r = await db("INSERT INTO rp_erp_registro(modulo,dados) VALUES(?,?)", [
     tipo,
@@ -219,7 +221,6 @@ export async function documento(db, os, b, externa = false) {
   return { id: r.insertId, tipo, total, parcelas: parcelas.length };
 }
 import { hash } from "./base.js";
-import { codigoDocumento } from "./clientes.js";
 const hashCompra = (s, n) => hash(s.trim().toUpperCase() + "|" + n);
 async function conferirXml(db, os, r, dados, source, key, protocolado) {
   const xml = parseXml(source),
@@ -437,13 +438,16 @@ export async function enviarContasReceber(db, os, b) {
   const existentes = await titulos(db, os.id, "contas_receber");
   const registrado = existentes.filter(t => !String(t.situacao).startsWith("cancelado")).reduce((s,t)=>s+t.total,0);
   if (registrado >= total) return { total, registrado, enviado: true };
-  const destino = os.dados.destinatarioFiscal || os.dados.destino || {cliente:os.dados.cliente};
+  const destino = os.dados.destinatarioFiscal || os.dados.destino || {cliente:os.dados.cliente,documento:os.dados.cnpj,clienteId:os.dados.clienteId};
   const pessoa = texto(destino.cliente || os.dados.cliente, 200);
   const forma = texto(b.forma, 100);
   if (!pessoa || !forma) falhar(422, "Informe cliente e forma de pagamento.");
   const data = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const parcela = {data:dia(b.vencimento),valor:total-registrado};
-  const id = await criarTitulo(db, os, null, "contas_receber", parcela, 1, {pessoa, forma, data, numero:"OS RX-"+os.id});
+  const base=await baseLocal();
+  const doc=codigoDocumento(destino.documento);
+  const contato=base?.resumo?.contatos?.colunas?await clienteDoFinanceiro(db,destino,destino.clienteId||(doc&&doc===codigoDocumento(os.dados.cnpj)?os.dados.clienteId:null)):null;
+  const id = await criarTitulo(db, os, null, "contas_receber", parcela, 1, {pessoa, forma, data, numero:"OS RX-"+os.id,contato:contato||{documento:destino.documento}});
   return {id,total,registrado:total,enviado:true};
 }
 export async function autorizarDocumento(db, os, r, dados, chave, protocolo) {
@@ -484,6 +488,7 @@ export async function titulos(db, os, tipo) {
       parcela: r.parcela,
       data: d["Data vencimento"],
       forma: d["Forma pagamento"],
+      ...(tipo==="contas_receber"?{email:d["E-mail"]||d.Email||"",telefone:d.Telefone||d.Fone||"",categoria:d.Categoria||"",vendedor:d.Vendedor||"",historico:d.Histórico||"",observacoes:d.Observações||"",contaFinanceira:d["Conta financeira"]||""}:{}),
       total,
       pago,
       saldo: String(d["Situação"]).startsWith("cancelado") ? 0 : total - pago,

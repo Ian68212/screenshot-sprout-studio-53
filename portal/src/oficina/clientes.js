@@ -138,6 +138,18 @@ export async function listarClientes(db, filtros, revisao = false, fichaCompleta
     : undefined;
   return { mais: rows.length > 25, registros, total };
 }
+// Resolve somente por identidade fiscal ou vínculo persistido, nunca por semelhança de nome.
+export async function clienteDoFinanceiro(db, destino, idConhecido=null) {
+  const base=await baseLocal(),cols=base?.resumo?.contatos?.colunas;
+  if(!cols||!["nome","documento","papel","situacao"].every(k=>cols.includes(campos[k])))return null;
+  const {pos}=await esquema();
+  const doc=codigoDocumento(destino?.documento);
+  if(!doc&&!idConhecido)return null;
+  const rows=await db("SELECT id,dados FROM rp_erp_registro WHERE modulo='contatos' AND "+(doc?docSql(pos)+"=?":"id=?")+" LIMIT 3",[doc||idConhecido]);
+  const validos=rows.filter(r=>{const c=ler(JSON.parse(r.dados),pos);return ativo(c)&&cliente(c.papel);});
+  if(validos.length!==1||(idConhecido&&String(validos[0].id)!==String(idConhecido)))return null;
+  return obterCliente(db,validos[0].id);
+}
 async function registro(db, id, pos, bloquear = false) {
   const [r] = await db(
     "SELECT id,linha_origem,dados,versao FROM rp_erp_registro WHERE modulo='contatos' AND id=?" +
