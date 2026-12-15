@@ -99,7 +99,7 @@ export async function acessoExterno(db, segredo) {
 
 // Dados mínimos para o acompanhamento; nunca exportar XML, chave fiscal, valores ou protocolos.
 export function notasDoAcompanhamento(rows, restrito = false) {
-  const tipos = [["remessa","Remessa","Não anexada"],["retorno","Retorno","Não anexada"],["servico","NFS-e","Ainda não gerada"]];
+  const tipos = [["remessa","Remessa","Aguardando o cliente enviar a nota de remessa"],["retorno","Retorno","Não anexada"],["servico","NFS-e","Ainda não gerada"]];
   return Object.fromEntries(tipos.map(([campo,tipo,vazio])=>{
     if(restrito && campo!=="remessa") return [campo,[{status:"Indisponível neste acesso",tom:"neutro"}]];
     const docs=rows.filter(r=>r.tipo===tipo);
