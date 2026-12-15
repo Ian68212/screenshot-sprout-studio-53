@@ -1,0 +1,47 @@
+name: Publicar APK 1.0.39 build 99 autorizado
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publicar-android-99.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publicar-android-99
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validar execução de origem e baixar artefato aprovado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49419280008 | jq -e '.conclusion == "success" and .head_sha == "d0de50d47f6c68239cf114c7c8240b7c9176e7bf"'
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/49419280008/jobs | jq -e '[.jobs[].steps[] | select(.name == "Verify build 99 identity and official signing certificate" and .conclusion == "success")] | length == 1'
+          gh run download 49419280008 --repo "$GITHUB_REPOSITORY" --name Rodrinox-Pro-APK-NAO-APROVADO-TESTE --dir output
+          mv output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk output/Rodrinox-Pro-1.0.39-99.apk
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verificar novamente APK e certificado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0"
+          apk=output/Rodrinox-Pro-1.0.39-99.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 93c12adda3db9aa988fb497a828a89a3c3fd1428a15bbc4c8d28573622894d96'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='99' versionName='1.0.39-teste'"
+          echo "4148aedc4bcbd1007a29b358cd402cd1813b13454256c64c7c9296ee65bee2c6  $apk" | sha256sum -c -
+          gh release download android-v1.0.38-98 --repo "$GITHUB_REPOSITORY" --pattern "Rodrinox-Pro-1.0.38-98.apk" --dir previous
+          old=previous/Rodrinox-Pro-1.0.38-98.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$old" | grep -Fx 'Signer #1 certificate SHA-256 digest: 93c12adda3db9aa988fb497a828a89a3c3fd1428a15bbc4c8d28573622894d96'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$old" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='98' versionName='1.0.38-teste'"
+      - name: Publicar versão específica autorizada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create android-v1.0.39-99 output/Rodrinox-Pro-1.0.39-99.apk --repo "$GITHUB_REPOSITORY" --target d0de50d47f6c68239cf114c7c8240b7c9176e7bf --title "Rodrinox Pro 1.0.39 (build 99)" --notes "Sessão persistente, renovação automática e recuperação de falhas de conexão. Mantém identidade e certificado da versão 98; homologação em aparelho físico ainda necessária." --latest
