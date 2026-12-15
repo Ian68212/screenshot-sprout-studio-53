@@ -9,44 +9,184 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     arcosOrigem = ["rede", "franquia"].includes(o.dados.canal);
   const tipoInicial = d?.tipoDestino || (d?.unidadeId ? "rede" : arcosOrigem ? o.dados.canal : /arcos dourados|mcdonald/i.test(d?.cliente || "") ? "rede" : "outros");
   const arcos = ["rede","franquia"].includes(tipoInicial);
+  const compacto = visualizarAntes;
+  if (compacto && !document.querySelector("link[data-iud-resumo]")) {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = new URL("destino-resumo.css?v=iud-arte-20261215", import.meta.url).href;
+    css.dataset.iudResumo = "1";
+    document.head.append(css);
+  }
   const box = bloco(root, "Identificação da Unidade Destinatária (IUD)", true);
-  if (o.sigla && arcosOrigem)
-    box.append(
-      el(
-        "p",
-        "Restaurante de origem · " +
-          o.sigla +
-          " · " +
-          (o.entrada?.unidade || o.dados.unidade || ""),
+
+  const svgIud = (nome) => {
+    const paths = {
+      pin: "M12 21C10.5 19.4 5 14.3 5 9.5A7 7 0 1 1 19 9.5C19 14.3 13.5 19.4 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+      loja: "M4 9h16l-1.5-5h-13L4 9Zm1 0v10h14V9M8 19v-5h4v5M4 9c0 2 3 2 4 0 1 2 3 2 4 0 1 2 3 2 4 0 1 2 4 2 4 0",
+      pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 21a7 7 0 0 1 14 0",
+      pedido: "M7 4h10v17H7zM9 2h6v4H9zM10 10h4M10 14h4M10 18h3",
+      abrir: "M14 4h6v6M20 4l-9 9M18 13v7H4V6h7",
+      lixeira: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6",
+      check: "M20 6 9 17l-5-5",
+    };
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", paths[nome] || paths.pin);
+    svg.append(path);
+    return svg;
+  };
+  const unidadeComSigla = (sigla, nome) => {
+    const s = String(sigla || "").trim();
+    const n = String(nome || "").trim();
+    if (!s) return n || "A definir";
+    if (!n) return s;
+    return n.toUpperCase().startsWith(s.toUpperCase() + " ") ||
+      n.toUpperCase().startsWith(s.toUpperCase() + "-")
+      ? n
+      : s + " - " + n;
+  };
+  const linhaIud = (icone, rotulo, conteudo, { sigla = "", documento = "", status = "" } = {}) => {
+    const linha = el("div", null, "iud-linha");
+    const label = el("div", null, "iud-label");
+    const iconeBox = el("span", null, "iud-icone");
+    iconeBox.append(svgIud(icone));
+    label.append(iconeBox, el("strong", rotulo));
+    const valor = el("div", null, "iud-valor");
+    if (sigla) valor.append(el("span", sigla, "iud-sigla"));
+    valor.append(el("span", conteudo || "A definir", "iud-texto"));
+    if (documento) {
+      valor.append(el("span", "", "iud-separador"), el("span", documento, "iud-documento"));
+    }
+    if (status) {
+      const badge = el("span", status, "iud-status");
+      const check = el("span", null, "iud-status-check");
+      check.append(svgIud("check"));
+      badge.prepend(check);
+      valor.append(badge);
+    }
+    linha.append(label, valor);
+    return linha;
+  };
+
+  if (compacto) {
+    box.classList.add("iud-card-resumo");
+    const summary = box.querySelector(":scope > summary");
+    if (summary) {
+      summary.classList.add("iud-cabecalho");
+      const headIcon = el("span", null, "iud-cabecalho-icone");
+      headIcon.append(svgIud("pin"));
+      summary.replaceChildren(headIcon, el("span", "Identificação da Unidade Destinatária (IUD)"));
+    }
+    const resumo = el("div", null, "iud-resumo");
+    const origemNome = o.entrada?.unidade || o.dados.unidade || "";
+    resumo.append(
+      linhaIud(
+        "loja",
+        "Restaurante de origem",
+        unidadeComSigla(o.sigla, origemNome),
+        { sigla: o.sigla || "" },
       ),
     );
-  if (d) {
-    if (d.unidade) box.append(el("p", "Restaurante de destino · " + d.sigla + " · " + d.unidade));
-    box.append(el("p", "Destinatário · " + d.cliente + " · " + d.documento));
-    if (d.pedido)
+    if (d?.unidade || d?.sigla) {
+      resumo.append(
+        linhaIud(
+          "loja",
+          "Restaurante de destino",
+          unidadeComSigla(d?.sigla, d?.unidade || d?.cliente),
+          { sigla: d?.sigla || "" },
+        ),
+      );
+    } else {
+      resumo.append(
+        linhaIud(
+          "loja",
+          "Restaurante de destino",
+          arcos ? "Aguardando identificação da unidade" : (d?.cliente || o.dados.cliente || "A definir"),
+        ),
+      );
+    }
+    resumo.append(
+      linhaIud(
+        "pessoa",
+        "Destinatário",
+        d?.cliente || (arcos ? "Aguardando identificação" : o.dados.cliente || "A definir"),
+        { documento: d?.documento || "" },
+      ),
+    );
+    if (d?.pedido) {
+      const statusPedido = d.pedido.baixado
+        ? "Baixado na Central"
+        : d.pedido.reativado
+          ? "Reativado após cancelamento"
+          : "Vinculado à Central";
+      resumo.append(
+        linhaIud(
+          "pedido",
+          "Pedido do McDonald’s",
+          d.pedido.numero || "—",
+          { status: statusPedido },
+        ),
+      );
+    } else {
+      resumo.append(
+        linhaIud(
+          "pedido",
+          "Pedido do McDonald’s",
+          arcos ? "Nenhum pedido vinculado" : "Não se aplica",
+        ),
+      );
+    }
+    box.append(resumo);
+  } else {
+    if (o.sigla && arcosOrigem)
       box.append(
         el(
           "p",
-          "Pedido do McDonald’s · " +
-            d.pedido.numero +
-            (d.pedido.baixado ? " · Baixado na Central" : "") + (d.pedido.reativado ? " · Reativado após cancelamento" : ""),
+          "Restaurante de origem · " +
+            o.sigla +
+            " · " +
+            (o.entrada?.unidade || o.dados.unidade || ""),
         ),
       );
-  } else
-    box.append(
-      el(
-        "p",
-        arcos
-          ? "Aguardando identificação da unidade que receberá o equipamento."
-          : "Destino da coleta · " + (o.dados.cliente || "A definir"),
-      ),
-    );
-  const compacto = visualizarAntes;
-  if (o.dados.destinoPreparado) box.append(el("p","Destino preparado — aguardando confirmação definitiva."));
+    if (d) {
+      if (d.unidade) box.append(el("p", "Restaurante de destino · " + d.sigla + " · " + d.unidade));
+      box.append(el("p", "Destinatário · " + d.cliente + " · " + d.documento));
+      if (d.pedido)
+        box.append(
+          el(
+            "p",
+            "Pedido do McDonald’s · " +
+              d.pedido.numero +
+              (d.pedido.baixado ? " · Baixado na Central" : "") +
+              (d.pedido.reativado ? " · Reativado após cancelamento" : ""),
+          ),
+        );
+    } else
+      box.append(
+        el(
+          "p",
+          arcos
+            ? "Aguardando identificação da unidade que receberá o equipamento."
+            : "Destino da coleta · " + (o.dados.cliente || "A definir"),
+        ),
+      );
+  }
+  if (o.dados.destinoPreparado) {
+    const preparado = el("p", "Destino preparado — aguardando confirmação definitiva.");
+    if (compacto) preparado.classList.add("iud-preparado");
+    box.append(preparado);
+  }
   function botaoDestino(fn) {
     const b = btn("Abrir destino", fn, true);
     b.setAttribute("aria-haspopup", "dialog");
-    b.style.cssText = "display:block;width:100%;margin:14px 0 0;padding:15px;font-size:1.1rem;font-weight:600";
+    if (compacto) {
+      b.classList.add("iud-abrir");
+      b.prepend(svgIud("abrir"));
+    } else {
+      b.style.cssText = "display:block;width:100%;margin:14px 0 0;padding:15px;font-size:1.1rem;font-weight:600";
+    }
     box.append(b);
   }
   if (antecipado) {
@@ -70,27 +210,31 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
   }
   if (compacto) botaoDestino(() => abrir(false, true));
   else box.append(btn(d ? "Editar destino e pedido" : "Definir destino da coleta", abrir, !d));
-  if (o.dados.destino?.pedido && !o.dados.destinoPreparado)
-    box.append(
-      btn("Remover pedido vinculado", () => {
-        const m = modal("Remover pedido " + d.pedido.numero + " do destino");
-        const cancelar = campo(m, "Cancelar na Central se foi cadastrado nesta coleta", "checkbox");
-        m.append(
-          btn(
-            "Confirmar remoção do vínculo",
-            async () => {
-              await acao(o.id, "retirar-pedido-destino", {
-                versao: o.versao,
-                cancelarAnterior: cancelar.checked,
-              });
-              fecha();
-              await atualizar(o.id);
-            },
-            true,
-          ),
-        );
-      }),
-    );
+  if (o.dados.destino?.pedido && !o.dados.destinoPreparado) {
+    const remover = btn("Remover pedido vinculado", () => {
+      const m = modal("Remover pedido " + d.pedido.numero + " do destino");
+      const cancelar = campo(m, "Cancelar na Central se foi cadastrado nesta coleta", "checkbox");
+      m.append(
+        btn(
+          "Confirmar remoção do vínculo",
+          async () => {
+            await acao(o.id, "retirar-pedido-destino", {
+              versao: o.versao,
+              cancelarAnterior: cancelar.checked,
+            });
+            fecha();
+            await atualizar(o.id);
+          },
+          true,
+        ),
+      );
+    });
+    if (compacto) {
+      remover.classList.add("iud-remover");
+      remover.prepend(svgIud("lixeira"));
+    }
+    box.append(remover);
+  }
 
   function abrir(previa = false, emJanela = false, tipoAtual = tipoInicial, rascunho = null) {
     const arcos = ["rede","franquia"].includes(tipoAtual);
