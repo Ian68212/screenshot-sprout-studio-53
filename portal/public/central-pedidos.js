@@ -327,7 +327,7 @@
   function eventDetail(event) {
     const data = typeof event.detalhe === "string" ? JSON.parse(event.detalhe) : event.detalhe;
     if (data.texto) return data.texto;
-    if (event.acao === "os_historica_cancelada") return ["OS #" + data.numero, data.motivo, "Cancelamento local"].join(" · ");
+    if (event.acao === "os_historica_cancelada") return ["OS #" + data.numero, data.oficinaId && "OS RX-" + data.oficinaId, data.motivo, "Cancelamento local"].filter(Boolean).join(" · ");
     if (event.acao === "ordem_servico_enviada") {
       return [data.numero ? "OS #" + data.numero : "ID do registro " + data.referencia, data.op && "OP #" + data.op].filter(Boolean).join(" · ");
     }
@@ -382,9 +382,10 @@
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
       <strong>${ordemServico.cancelada_em ? "OS e pedido cancelados no portal" : icon("check") + " Ordem de serviço confirmada no ERP"}</strong>
       <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID do registro " + show(ordemServico.bling_id)}</p>
+      ${data.oficinaHistorica ? `<p>OS operacional RX-${show(data.oficinaHistorica.id)} · ${show(data.oficinaHistorica.fase)}${!ordemServico.cancelada_em ? ` · <a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaHistorica.id)}">Conferir OS</a>` : ""}</p>` : ""}
       ${ordemServico.cancelada_em ? `<p>Motivo: ${escape(ordemServico.cancelamento_motivo)} · ${stamp(ordemServico.cancelada_em)}</p><p>Cancelamento local; o registro original do ERP foi preservado.</p>` : ""}
       ${geMenu && !geMenu.hidden && !ordemServico.cancelada_em ? '<button type="button" data-command="open-os">Abrir na Gestão Empresarial</button>' : ""}
-      ${data.cancelarOS && !ordemServico.cancelada_em ? `<details><summary>Cancelar OS e pedido</summary><form data-operation="cancel-os" class="cp-form"><label>Motivo do cancelamento<textarea name="motivo" required maxlength="1000"></textarea></label><p>A OS histórica e o pedido serão cancelados no portal. O ERP externo não será alterado. Não serão estornados lançamentos fiscais, financeiros ou de estoque.</p><label><input type="checkbox" name="confirmar" required> Confirmo o cancelamento local da OS e do pedido</label><button type="submit">Cancelar OS e pedido</button></form></details>` : ""}
+      ${data.cancelarOS && !ordemServico.cancelada_em ? `<details><summary>Cancelar OS e pedido</summary><form data-operation="cancel-os" class="cp-form"><label>Motivo do cancelamento<textarea name="motivo" required maxlength="1000"></textarea></label><p>A OS histórica, a OS operacional vinculada (se existir) e o pedido serão cancelados no portal. O ERP externo não será alterado. Não serão estornados lançamentos fiscais, financeiros ou de estoque.</p><label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input style="width:18px;height:18px;min-width:18px;margin:0" type="checkbox" name="confirmar" required> Confirmo o cancelamento local da OS e do pedido</label><button type="submit">Cancelar OS e pedido</button></form></details>` : ""}
     </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no ERP</strong>
       <p>Consulte o envio antes de tentar criar outra ordem de serviço para este pedido.</p>
       ${p.verificarEnvioAnterior ? '<button type="button" data-command="verify-os">Verificar envio</button>' : ""}</div>` : ""}

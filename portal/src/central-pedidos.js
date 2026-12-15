@@ -278,6 +278,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   const [oficina] = await q("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL", [id]);
   const [previsao] = await q("SELECT pedido,os,convertida_em FROM of_previsao WHERE pedido=?", [id]);
   const [ordemServico] = await q("SELECT t.op_numero,t.bling_id,t.bling_numero,c.motivo cancelamento_motivo,c.criado_em cancelada_em FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.pedido=t.pedido_id WHERE t.pedido_id=?", [id]);
+  const [oficinaHistorica] = ordemServico?.bling_id ? await q("SELECT id,fase FROM of_os WHERE origem_id=? OR pedido=? ORDER BY id LIMIT 1",[ordemServico.bling_id,id]) : [];
   const cancelarOS=!!(req.pedidoAccess.status && req.usuario.perfil==="admin" && ordemServico?.bling_id && !pedido.arquivado && pedido.status==="enviado_os");
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
@@ -291,7 +292,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       }
     }
   }
-  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, cancelarOS, previsao, oficinaId: oficina?.id || null });
+  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, cancelarOS, oficinaHistorica, previsao, oficinaId: oficina?.id || null });
 }));
 
 router.post("/pedidos/:id/visualizar", handle(async (req, res) => {

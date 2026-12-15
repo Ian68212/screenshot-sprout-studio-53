@@ -567,10 +567,16 @@ export function rotasOficina(dir) {
     const pagina = natural(req.query.pagina || 1);
     if (pagina > 100000) falhar(422, "Página inválida.");
     const rows = await q(
-      "SELECT id,versao,excluida_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.cliente')) AS cliente FROM of_os WHERE excluida_em IS NOT NULL ORDER BY excluida_em DESC,id DESC LIMIT 21 OFFSET " +
+      "SELECT id,versao,excluida_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.cliente')) AS cliente FROM of_os WHERE excluida_em IS NOT NULL AND fase<>'Cancelada' ORDER BY excluida_em DESC,id DESC LIMIT 21 OFFSET " +
         (pagina - 1) * 20,
     );
     return { ordens: rows.slice(0, 20), proxima: rows.length > 20 };
+  });
+  get("/canceladas", ["ordem-servico"], async (req) => {
+    const pagina=natural(req.query.pagina||1);
+    if(pagina>100000)falhar(422,"Página inválida.");
+    const rows=await q("SELECT id,excluida_em,JSON_UNQUOTE(JSON_EXTRACT(dados,'$.cliente')) cliente,JSON_EXTRACT(dados,'$.cancelamento') cancelamento FROM of_os WHERE fase='Cancelada' ORDER BY excluida_em DESC,id DESC LIMIT 21 OFFSET "+((pagina-1)*20));
+    return {ordens:rows.slice(0,20).map(r=>({...r,cancelamento:typeof r.cancelamento==="string"?JSON.parse(r.cancelamento):r.cancelamento})),proxima:rows.length>20};
   });
   post("/ordens/excluir-lote", ["excluir"], (req) =>
     transaction((db) => excluirEmLote(db, req.body, req.usuario)),

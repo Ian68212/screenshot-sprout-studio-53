@@ -150,10 +150,11 @@ export async function moverLixeira(db, id, b, u, excluir) {
       }
     }
   }
-  const [os] = await db("SELECT id,versao,excluida_em FROM of_os WHERE id=? FOR UPDATE", [
+  const [os] = await db("SELECT id,versao,fase,excluida_em FROM of_os WHERE id=? FOR UPDATE", [
     natural(id),
   ]);
   if (!os) falhar(404, "OS não encontrada.");
+  if(os.fase==="Cancelada")falhar(409,"Esta OS foi cancelada com o pedido e não pode ser restaurada pela lixeira.");
   const tipo = excluir ? "excluir" : "restaurar";
   const [anterior] = await db("SELECT tipo,autor,dados FROM of_evento WHERE os=? AND chave=?", [
     os.id,

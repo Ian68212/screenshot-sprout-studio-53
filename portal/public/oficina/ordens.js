@@ -178,10 +178,25 @@ function historico() {
     if (!rows.length) out.textContent = "Nenhuma ordem encontrada.";
   }
   const acoes = el("div", null, "acoes");
-  acoes.append(btn("Buscar no histórico", buscar));
+  acoes.append(btn("Buscar no histórico", buscar),btn("OS canceladas",()=>canceladas()));
   if (g.excluir) acoes.append(btn("Lixeira de ordens", () => lixeira()));
   m.append(acoes, out);
   return buscar();
+}
+async function canceladas(pagina=1){
+  const m=modal("Ordens de serviço canceladas");
+  const r=await api("/canceladas?pagina="+pagina);
+  for(const o of r.ordens){
+    const linha=el("div",null,"linha-lixeira"),texto=el("div"), c=o.cancelamento||{};
+    texto.append(el("strong",siglaOS(o.id)+" · Cancelada"),el("small",[o.cliente,c.em?new Date(c.em).toLocaleString("pt-BR"):"",c.motivo].filter(Boolean).join(" · ")));
+    if(c.faseAnterior)texto.append(el("small","Etapa anterior: "+c.faseAnterior));
+    linha.append(texto);m.append(linha);
+  }
+  if(!r.ordens.length)m.append(el("p","Nenhuma OS cancelada."));
+  const nav=el("div",null,"acoes");
+  if(pagina>1)nav.append(btn("‹ Anterior",()=>canceladas(pagina-1)));
+  if(r.proxima)nav.append(btn("Próxima ›",()=>canceladas(pagina+1)));
+  m.append(nav);
 }
 async function lixeira(paginaLixeira = 1) {
   const m = modal("Lixeira de ordens");
