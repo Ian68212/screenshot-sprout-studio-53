@@ -395,7 +395,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (!document.querySelector("link[data-fiscal-compacto]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("fiscal-compacto.css?v=faturamento-fit-sem-scroll-20261215", import.meta.url).href;
+      css.href = new URL("fiscal-compacto.css?v=faturamento-fit-polido-20261215", import.meta.url).href;
       css.dataset.fiscalCompacto = "1";
       document.head.append(css);
     }
@@ -874,6 +874,21 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       const texto = botao.textContent || "";
       decorarBotaoFiscal(botao, "file", /Emitir/.test(texto) ? "azul" : "");
     }
+
+    const organizarAcoesFiscais = (grupo) => {
+      const elementos = [...grupo.children].filter(
+        (no) =>
+          (no.tagName === "BUTTON" || no.tagName === "A") &&
+          !no.closest(".fiscal-item-status"),
+      );
+      if (!elementos.length) return;
+      const faixa = el("div", null, "fiscal-acoes");
+      const primeiroParagrafo = [...grupo.children].find((no) => no.tagName === "P");
+      if (primeiroParagrafo) grupo.insertBefore(faixa, primeiroParagrafo);
+      else grupo.append(faixa);
+      faixa.append(...elementos);
+    };
+    for (const grupo of [remessas, retornos, servicos, produtos]) organizarAcoesFiscais(grupo);
 
     const resumoAnterior = [...p.querySelectorAll(":scope > .subcard")].find(
       (box) => box.querySelector("small")?.textContent === "Valor total a faturar",

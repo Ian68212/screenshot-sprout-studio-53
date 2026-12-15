@@ -19,7 +19,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=reativar-pedido-20261215";
-import { operacao, cadastrarServicos } from "./operacao.js?v=faturamento-fit-sem-scroll-20261215";
+import { operacao, cadastrarServicos } from "./operacao.js?v=faturamento-fit-polido-20261215";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";

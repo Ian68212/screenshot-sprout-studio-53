@@ -264,3 +264,274 @@
     min-height:23px!important;
   }
 }
+
+
+/* Encaixe refinado: títulos, status, ações e rodapé sem perda de conteúdo */
+#body.v8-faturamento-fit{
+  overflow:hidden!important;
+  padding:2px 6px 3px!important;
+}
+#body.v8-faturamento-fit>.finalizar-faturamento{
+  overflow:hidden!important;
+  padding:4px 6px 5px!important;
+}
+#body.v8-faturamento-fit>.finalizar-faturamento>.fiscal-hero{
+  margin-bottom:4px!important;
+  padding-bottom:4px!important;
+}
+#body.v8-faturamento-fit>.finalizar-faturamento>.fiscal-categorias{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  grid-template-rows:repeat(2,minmax(0,1fr))!important;
+  gap:4px!important;
+  overflow:hidden!important;
+}
+#body.v8-faturamento-fit .fiscal-categorias section{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-rows:auto auto minmax(0,1fr);
+  column-gap:7px!important;
+  row-gap:2px!important;
+  align-content:start!important;
+  min-height:0!important;
+  padding:4px 6px!important;
+  overflow:hidden!important;
+}
+#body.v8-faturamento-fit .fiscal-card-cabecalho{
+  grid-column:1;
+  grid-row:1;
+  min-width:0;
+  align-self:center;
+  margin:0!important;
+  gap:5px!important;
+}
+#body.v8-faturamento-fit .fiscal-card-icone{
+  width:25px!important;
+  height:25px!important;
+  border-radius:6px!important;
+}
+#body.v8-faturamento-fit .fiscal-card-icone svg{
+  width:14px!important;
+  height:14px!important;
+}
+#body.v8-faturamento-fit .fiscal-categorias h2{
+  min-width:0;
+  font-size:10.6px!important;
+  line-height:1.05!important;
+  white-space:normal!important;
+  overflow:visible!important;
+}
+#body.v8-faturamento-fit .fiscal-item-status{
+  grid-column:2;
+  grid-row:1;
+  align-self:center;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:flex-end!important;
+  gap:6px!important;
+  min-width:max-content;
+  min-height:0!important;
+  margin:0!important;
+  padding:0!important;
+  border-bottom:0!important;
+}
+#body.v8-faturamento-fit .fiscal-status{
+  flex:none;
+  padding:1px 5px!important;
+  font-size:7.6px!important;
+  line-height:1.15!important;
+}
+#body.v8-faturamento-fit .fiscal-status:before{
+  width:5px!important;
+  height:5px!important;
+}
+#body.v8-faturamento-fit .fiscal-nao-necessario{
+  flex:none;
+  font-size:7.1px!important;
+  gap:2px!important;
+}
+#body.v8-faturamento-fit .fiscal-nao-necessario input{
+  width:11px!important;
+  height:11px!important;
+}
+#body.v8-faturamento-fit .fiscal-justificativa{
+  grid-column:1/-1;
+  grid-row:2;
+  margin:0!important;
+  padding:2px 4px!important;
+  font-size:6.7px!important;
+  line-height:1.05!important;
+}
+#body.v8-faturamento-fit .fiscal-acoes{
+  grid-column:1/-1;
+  grid-row:2;
+  display:flex;
+  align-items:center;
+  align-content:center;
+  flex-wrap:wrap;
+  gap:2px 3px;
+  min-width:0;
+  margin:1px 0 0;
+}
+#body.v8-faturamento-fit .fiscal-justificativa + .fiscal-acoes{
+  grid-row:3;
+}
+#body.v8-faturamento-fit .fiscal-acoes .fiscal-acao,
+#body.v8-faturamento-fit .fiscal-acoes>a{
+  flex:0 1 auto;
+  min-width:0;
+  max-width:100%;
+}
+#body.v8-faturamento-fit .fiscal-acao{
+  min-height:19px!important;
+  padding:2px 5px!important;
+  margin:0!important;
+  font-size:7.15px!important;
+  line-height:1.05!important;
+  border-radius:4px!important;
+}
+#body.v8-faturamento-fit .fiscal-acao svg{
+  width:10px!important;
+  height:10px!important;
+}
+#body.v8-faturamento-fit .fiscal-categorias section>p{
+  grid-column:1/-1;
+  grid-row:auto;
+  align-self:start;
+  min-width:0;
+  margin:1px 0 0!important;
+  font-size:6.65px!important;
+  line-height:1.08!important;
+  overflow:visible!important;
+  white-space:normal!important;
+  text-overflow:clip!important;
+  overflow-wrap:anywhere!important;
+}
+#body.v8-faturamento-fit .fiscal-categorias section>p + p{
+  margin-top:0!important;
+}
+#body.v8-faturamento-fit .fiscal-categorias section>a:not(.fiscal-acao){
+  grid-column:1/-1;
+  font-size:6.7px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero{
+  grid-template-columns:minmax(190px,1.05fr) minmax(120px,.54fr) minmax(215px,1fr) minmax(132px,.6fr)!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-identidade,
+#body.v8-faturamento-fit .fiscal-hero-total,
+#body.v8-faturamento-fit .fiscal-hero-progresso{
+  padding:0 8px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-icone{
+  width:27px!important;
+  height:27px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-icone svg{
+  width:17px!important;
+  height:17px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-identidade strong{
+  font-size:10.8px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-identidade small{
+  font-size:6.7px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-total small{
+  font-size:6.7px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-total strong{
+  font-size:12.6px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-progresso-titulo strong{
+  font-size:8.5px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-progresso-titulo b{
+  font-size:7.5px!important;
+}
+#body.v8-faturamento-fit .fiscal-progresso{
+  height:5px!important;
+  margin-top:2px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-pendencias{
+  min-height:25px!important;
+  font-size:7.8px!important;
+  gap:4px!important;
+  padding:0 6px!important;
+}
+#body.v8-faturamento-fit .fiscal-hero-pendencias>span{
+  width:15px!important;
+  height:15px!important;
+  font-size:8px!important;
+}
+#body.v8-faturamento-fit .fiscal-rodape{
+  margin-top:4px!important;
+  padding-top:3px!important;
+  min-height:23px!important;
+  gap:6px!important;
+}
+#body.v8-faturamento-fit .fiscal-rodape-esquerda{
+  padding-right:6px!important;
+}
+#body.v8-faturamento-fit .fiscal-rodape-resumo{
+  font-size:7.6px!important;
+  gap:4px!important;
+}
+#body.v8-faturamento-fit .fiscal-rodape-resumo small{
+  font-size:6px!important;
+}
+#body.v8-faturamento-fit .fiscal-rodape .fiscal-acao{
+  min-height:21px!important;
+  padding:3px 5px!important;
+  font-size:7.2px!important;
+}
+#body.v8-faturamento-fit .fiscal-pagamentos-extras{
+  min-height:0!important;
+  margin-top:2px!important;
+  padding-top:2px!important;
+  font-size:6.4px!important;
+}
+@media (min-width:851px) and (max-height:760px){
+  #body.v8-faturamento-fit>.finalizar-faturamento{
+    padding:3px 5px!important;
+  }
+  #body.v8-faturamento-fit>.finalizar-faturamento>.fiscal-hero{
+    margin-bottom:3px!important;
+    padding-bottom:3px!important;
+  }
+  #body.v8-faturamento-fit>.finalizar-faturamento>.fiscal-categorias{
+    gap:3px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-categorias section{
+    padding:3px 5px!important;
+    row-gap:1px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-card-icone{
+    width:22px!important;
+    height:22px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-card-icone svg{
+    width:13px!important;
+    height:13px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-categorias h2{
+    font-size:9.6px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-status{
+    font-size:7px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-nao-necessario{
+    font-size:6.6px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-acao{
+    min-height:18px!important;
+    font-size:6.6px!important;
+    padding:2px 4px!important;
+  }
+  #body.v8-faturamento-fit .fiscal-categorias section>p{
+    font-size:6.1px!important;
+    line-height:1.02!important;
+  }
+  #body.v8-faturamento-fit .fiscal-rodape{
+    margin-top:2px!important;
+    padding-top:2px!important;
+  }
+}
