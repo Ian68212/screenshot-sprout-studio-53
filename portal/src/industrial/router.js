@@ -15,6 +15,7 @@ import { disponivel, ok, prever, solicitarManual } from "./plano.js";
 import { operar, revisarReservas } from "./producao.js";
 import { projetarExecucao } from "./execucao.js";
 import { comprar, titulos } from "./compras.js";
+import { listarFornecedores } from "../fornecedores.js";
 import { createHash } from "node:crypto";
 import { prepararCadastroEstoque, detalheCadastro, salvarCadastroEstoque } from "./estoque-cadastro.js";
 const router = Router(),
@@ -77,6 +78,16 @@ async function direitos(u) {
     os,
   };
 }
+// Pesquisa de fornecedores do cadastro ERP para as cotações industriais.
+router.get("/fornecedores-cotacao", wrap(async (req,res) => {
+  res.set("Cache-Control","private, no-store");
+  const g=await direitos(req.usuario);
+  if(!g.proposta)falhar(403,"Sem permissão para consultar fornecedores da cotação.");
+  const busca=String(req.query.busca||"");
+  const pagina=Number(req.query.pagina||1);
+  const resultado=await listarFornecedores(busca,pagina);
+  res.json({registros:resultado.registros.map(f=>({id:f.id,nome:f.nome,fantasia:f.fantasia,documento:f.documento})),mais:resultado.mais});
+}));
 // Pendências de compras: projeção somente de leitura, sem disparar replanejamento.
 router.get("/avisos-compras", wrap(async (req,res) => {
   res.set("Cache-Control","private, no-store");
