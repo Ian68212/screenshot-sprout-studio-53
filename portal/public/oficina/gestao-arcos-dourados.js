@@ -266,6 +266,26 @@ async function abrirImportadorRemessas(){
       resultados.sort((a,b)=>a.indiceGlobal-b.indiceGlobal);
       for(const r of resultados){
         const file=files[r.indiceGlobal],row=document.createElement("div");
+        if(r.manual){
+          const item={file,dados:{chave:r.chave,numero:r.numero,data:r.data},os:null,ja:false,row,tipo:r.tipo,manual:true};
+          preparados.push(item);
+          row.className="remessa-row analisando";
+          const titulo=document.createElement("strong");titulo.textContent="NF "+r.numero+" · "+r.nome;
+          const area=document.createElement("div"),msg=document.createElement("span"),sel=document.createElement("select");
+          msg.textContent=r.aviso;sel.setAttribute("aria-label","Selecionar OS para "+r.nome);
+          sel.style.cssText="display:block;width:100%;margin-top:6px";
+          sel.add(new Option("Selecione a OS correspondente",""));
+          for(const o of r.opcoes||[])sel.add(new Option((o.sigla||"Sem sigla")+" · pedido "+o.pedido+" · OS RX-"+String(o.id).padStart(6,"0")+(o.ja?" · retorno já registrado":""),String(o.id)));
+          sel.onchange=()=>{
+            const o=(r.opcoes||[]).find(x=>String(x.id)===sel.value);
+            item.os=o||null;item.ja=!!o?.ja;
+            if(o){item.dados.sigla=o.sigla;item.dados.pedido=o.pedido;}
+            row.className="remessa-row "+(o?(o.ja?"ja":"ok"):"analisando");
+            msg.textContent=o?(o.ja?"Retorno já registrado.":"Vínculo manual selecionado. Confira antes de importar."):r.aviso;
+            atualizarResumoManual();
+          };
+          area.append(msg,sel);row.append(titulo,area);lista.append(row);continue;
+        }
         if(r.erro){
           row.className="remessa-row erro";
           row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+'</span>';
@@ -285,17 +305,23 @@ async function abrirImportadorRemessas(){
         row.innerHTML='<strong>'+descricao+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · já registrada':' · pronta para anexar')+(r.aviso?' · '+esc(r.aviso):'')+'</span>';
         lista.append(row);
       }
-      const pendentes=preparados.filter(x=>!x.ja).length,existentes=preparados.filter(x=>x.ja).length,erros=files.length-preparados.length;
-      summary.textContent=pendentes+" pronta(s) para importar · "+existentes+" já existente(s) · "+erros+" com pendência";
-      run.disabled=!pendentes;
+      function atualizarResumoManual(){
+        const pendentes=preparados.filter(x=>x.os&&!x.ja).length,existentes=preparados.filter(x=>x.ja).length;
+        const erros=files.length-preparados.length+preparados.filter(x=>!x.os).length;
+        summary.textContent=pendentes+" pronta(s) para importar · "+existentes+" já existente(s) · "+erros+" com pendência";
+        run.disabled=!pendentes;
+      }
+      atualizarResumoManual();
     }catch(e){
       lista.innerHTML='<div class="remessa-row erro"><strong>Falha na análise</strong><span>'+esc(e.message)+'</span></div>';
       summary.textContent="Não foi possível analisar os PDFs.";
     }
   };
   run.onclick=async()=>{
-    const fila=preparados.filter(x=>!x.ja);
+    const fila=preparados.filter(x=>x.os&&!x.ja);
     if(!fila.length)return;
+    if(new Set(fila.map(x=>String(x.os.id))).size!==fila.length){alert("Há mais de um PDF selecionado para a mesma OS. Revise os vínculos.");return;}
+    if(fila.some(x=>x.manual)&&!confirm("Confirma os vínculos manuais de NF e OS selecionados? Confira o pedido de cada documento antes de continuar."))return;
     run.disabled=true;let ok=0,erro=0;
     for(let i=0;i<fila.length;i++){
       const item=fila[i];run.textContent="Importando "+(i+1)+"/"+fila.length+"…";item.row.className="remessa-row analisando";
