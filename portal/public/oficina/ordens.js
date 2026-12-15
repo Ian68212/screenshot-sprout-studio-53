@@ -1450,9 +1450,9 @@ async function exibir() {
       ["rede","Cliente / Rede",clienteRede],
       ["pin","Unidade (Origem)",unidadeOrigem],
       ["barcode","Nº de série",o.dados.serieFabricante||o.dados.serie||"—"],
-      ["tag","Plaqueta",o.plaqueta||"—"],
+      ["tag","Plaqueta",o.dados.aberturaLimpa&&!o.entrada?"—":o.plaqueta||"—"],
       ["file","Romaneio",o.dados.romaneio||o.dados.numeroRomaneio||o.dados.romaneioNumero||"—"],
-      ["calendar","Data de recebimento",formatarData(o.recebidoEm||o.criado_em)],
+      ["calendar","Data de recebimento",o.dados.aberturaLimpa&&!o.entrada?"—":formatarData(o.recebidoEm||o.criado_em)],
       ["person","Responsável",o.responsavel||"—"],
     ];
     for(const [icone,label,valor] of linhasDados){
