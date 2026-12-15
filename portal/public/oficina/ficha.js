@@ -193,6 +193,14 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     const prazo = camposPrazo(campos, o);
     const resp = campo(campos, "Responsável atual", "text", o.responsavel),
       conferido = campo(op, "Conferi o cliente e o CPF ou CNPJ", "checkbox");
+    // O seletor da abertura grava a identidade do cadastro, não o nome abreviado.
+    resp.addEventListener("input", () => { delete resp.dataset.responsavelId; });
+    resp.addEventListener("oficina:selecionar-responsavel", event => {
+      const pessoa = event.detail;
+      if (!pessoa?.id || !pessoa.nome) return;
+      resp.value = pessoa.nome;
+      resp.dataset.responsavelId = String(pessoa.id);
+    });
     conferido.checked = !!o.dados.conferido;
     let clienteId = o.dados.clienteId || null;
     const doc = (v) =>
@@ -309,6 +317,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         unidadeId: usaRestaurante() ? unidades.value || null : null,
         conferido: conferido.checked,
         responsavel: resp.value,
+        ...(resp.dataset.responsavelId ? { responsavelId: Number(resp.dataset.responsavelId) } : {}),
         versao: o.versao,
       });
     const salvar = btn(
