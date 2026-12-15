@@ -1452,6 +1452,16 @@ function imprimirCompra(c,m) {
   w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>OC-'+c.pedido+'</title><style>body{font:14px Arial;color:#153451;margin:40px}h1{border-bottom:3px solid #2162a0;padding-bottom:14px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dce4ec;text-align:left;padding:9px}th{width:35%;background:#f3f7fa}footer{margin-top:30px} @media print{button{display:none}}</style><h1>RODRINOX PRO | Ordem de Compra</h1><table>'+rows.map(([k,v])=>'<tr><th>'+esc(k)+'</th><td>'+esc(v)+'</td></tr>').join('')+'</table><footer>Documento emitido pelo portal Rodrinox Pro. Confirme as condições com o fornecedor.</footer><button onclick="window.print()">Imprimir / Salvar PDF</button></html>');
   w.document.close();
 }
+function menuSolicitacaoCompra(x) {
+  if(!g.excluirSolicitacaoCompra || x.status!=="Cotação" || x.pedido || x.documento || x.recebido || x.ofertas?.some(Boolean))return "";
+  return '<details class="rx-menu-sc"><summary title="Opções da solicitação" aria-label="Opções da solicitação SC-'+esc(x.id)+'">⋯</summary><div class="rx-menu-sc-options">'+
+    button("Excluir solicitação",()=>{
+      modal("Excluir solicitação SC-"+x.id,
+        "<p>Esta solicitação será cancelada e retirada da lista. O registro permanecerá no histórico para auditoria.</p>"+
+        fields([["motivo","Motivo da exclusão","text","",true]]),
+        b=>execute("excluirSolicitacaoCompra",{id:x.id,...b}),"Confirmar exclusão");
+    },"danger")+"</div></details>";
+}
 function compras() {
   const c = s.compras[detail];
   if (!c)
@@ -1462,10 +1472,10 @@ function compras() {
       button("Todas", () => go("Compras")) +
       button("Aguardando aprovação", () => go("Compras", null, "Em análise")) +
       table(
-        "Solicitação / OC|Material|Origem|Quantidade|Propostas|Situação",
+        "Solicitação / OC|Material|Origem|Quantidade|Propostas|Situação|Ações",
         all(s.compras)
           .reverse()
-          .filter((x) => !filter || (filter==="cotacao"?["Cotação","Revisão"].includes(x.status):filter==="aprovacao"?x.status==="Em análise":filter==="emissao"?x.status==="Aprovada":filter==="recebimento"?["A receber","Parcial"].includes(x.status):filter==="financeiro"?x.status==="Recebida"&&!x.documento:x.status===filter))
+          .filter((x) => x.status!=="Cancelada" && (!filter || (filter==="cotacao"?["Cotação","Revisão"].includes(x.status):filter==="aprovacao"?x.status==="Em análise":filter==="emissao"?x.status==="Aprovada":filter==="recebimento"?["A receber","Parcial"].includes(x.status):filter==="financeiro"?x.status==="Recebida"&&!x.documento:x.status===filter)))
           .map((x) => [
             button("SC-" + x.id, () => go("Compras", x.id)) + (x.pedido ? hint("OC-"+x.pedido) : ""),
             item(x.item),
@@ -1473,6 +1483,7 @@ function compras() {
             x.quantidade ? n(x.quantidade) + " " + esc(s.itens[x.item].unidade) : "A definir",
             x.ofertas ? x.ofertas.filter(Boolean).length + " de 3" : "—",
             esc(x.status) + (x.prioridade ? hint(x.prioridade + " • " + date(x.prazo)) : ""),
+            menuSolicitacaoCompra(x),
           ]),
       )
     );
