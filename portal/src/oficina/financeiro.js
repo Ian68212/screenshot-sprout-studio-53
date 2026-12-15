@@ -468,6 +468,65 @@ export async function autorizarDocumento(db, os, r, dados, chave, protocolo) {
     [chave, protocolo, JSON.stringify(dados), r.id],
   );
 }
+function dataFinanceiraISO(valor) {
+  const v = String(valor || "").trim();
+  let m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v);
+  if (m) return m[3] + "-" + m[2] + "-" + m[1];
+  m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  return m ? m[1] + "-" + m[2] + "-" + m[3] : "";
+}
+
+export async function situacoesRecebimento(db, osIds) {
+  const ids = [...new Set((osIds || []).map(Number).filter(Number.isSafeInteger).filter(id => id > 0))];
+  const resultado = new Map();
+  if (!ids.length) return resultado;
+  const base = await baseLocal();
+  const colunas = base?.resumo?.contas_receber?.colunas;
+  if (!Array.isArray(colunas)) return resultado;
+  const indices = Object.fromEntries(["Valor documento","Valor recebido","Situação","Data vencimento"].map(k => [k,colunas.indexOf(k)]));
+  if (Object.values(indices).some(i => i < 0)) return resultado;
+  const rows = await db(
+    "SELECT t.os,r.dados FROM of_titulo t JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo='contas_receber' AND t.os IN (" +
+      ids.map(() => "?").join(",") + ") ORDER BY t.os,t.id",
+    ids,
+  );
+  const hoje = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
+  const grupos = new Map();
+  for (const row of rows) {
+    let d;
+    try { d = JSON.parse(row.dados); } catch { continue; }
+    const situacao = String(d[indices["Situação"]] || "").toLowerCase();
+    if (situacao.startsWith("cancelado")) continue;
+    const total = centavos(d[indices["Valor documento"]]) || 0;
+    const recebido = centavos(d[indices["Valor recebido"]] || "0") || 0;
+    const saldo = Math.max(0,total-recebido);
+    const vencimento = dataFinanceiraISO(d[indices["Data vencimento"]]);
+    const key = Number(row.os);
+    if (!grupos.has(key)) grupos.set(key,[]);
+    grupos.get(key).push({total,recebido,saldo,vencimento});
+  }
+  for (const id of ids) {
+    const titulos = grupos.get(id) || [];
+    if (!titulos.length) {
+      resultado.set(id,{status:"Sem lançamento no contas a receber",tom:"neutro"});
+      continue;
+    }
+    const total = titulos.reduce((s,t)=>s+t.total,0);
+    const recebido = titulos.reduce((s,t)=>s+t.recebido,0);
+    const saldo = titulos.reduce((s,t)=>s+t.saldo,0);
+    const vencido = titulos.some(t=>t.saldo>0 && t.vencimento && t.vencimento<hoje);
+    if (saldo<=0 && total>0 && recebido>0)
+      resultado.set(id,{status:"Recebido",tom:"ok"});
+    else if (recebido>0 && saldo>0)
+      resultado.set(id,{status:vencido?"Parcialmente recebido · vencido":"Parcialmente recebido",tom:vencido?"cancelada":"parcial"});
+    else if (saldo>0 && vencido)
+      resultado.set(id,{status:"Pagamento em aberto · vencido",tom:"cancelada"});
+    else
+      resultado.set(id,{status:"Pagamento em aberto",tom:"pendente"});
+  }
+  return resultado;
+}
+
 export async function titulos(db, os, tipo) {
   const base = await baseLocal();
   if (!base) return [];
