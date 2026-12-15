@@ -7,7 +7,7 @@ test("indicadores reconciliam sem duplicar categorias fiscais",()=>{const r=filt
 test("sem lançamento não é paga",()=>{assert.equal(filtrarArcos(data,{period:0,category:2}).total,1);assert.equal(financeiro([],[],{}).situacaoFinanceira,"Sem lançamento");});
 test("vínculo duplicado ou ausente exige conferência",()=>{const r=financeiro([{id:1,vinculos:2,modulo:"contas_receber"},{id:null}],[],{});assert.equal(r.situacaoFinanceira,"Conferir");assert.equal(r.value,0);});
 test("busca e filtros combinados",()=>{assert.equal(filtrarArcos(data,{period:0,origin:"JDI",search:"cilindro",category:1}).total,2);assert.equal(filtrarArcos(data,{period:0,dest:"ITU"}).total,0);});
-test("paginação e exportação integral",()=>{const rows=Array.from({length:14},(_,i)=>row(i+1));const r=filtrarArcos(rows,{period:0,page:2});assert.equal(r.ordens.length,6);assert.equal(r.paginas,3);assert.equal(filtrarArcos(rows,{period:0,export:"1"}).ordens.length,14);});
+test("paginação e exportação integral",()=>{const rows=Array.from({length:14},(_,i)=>row(i+1));const r=filtrarArcos(rows,{period:0,page:2,pageSize:6});assert.equal(r.ordens.length,6);assert.equal(r.paginas,3);assert.equal(r.pageSize,6);assert.equal(filtrarArcos(rows,{period:0,export:"1"}).ordens.length,14);});
 test("período exclui datas antigas",()=>{assert.equal(filtrarArcos([row(1,{date:"2025-01-01"}),row(2)],{period:30},"2026-12-14").total,1);});
 
 test("sem acesso financeiro não consulta títulos nem expõe valores",async()=>{
@@ -23,4 +23,14 @@ test("sem acesso financeiro não consulta títulos nem expõe valores",async()=>
  assert.equal(r.ordens[0].situacaoFinanceira,"Restrito");
  assert.equal(r.ordens[0].value,0);
  assert.equal(queries.some(sql=>sql.includes("of_titulo")),false);
+});
+
+test("tamanho de página configurável até 1000",()=>{
+ const rows=Array.from({length:1205},(_,i)=>row(i+1));
+ const r200=filtrarArcos(rows,{period:0,page:2,pageSize:200});
+ assert.equal(r200.ordens.length,200);assert.equal(r200.paginas,7);assert.equal(r200.pageSize,200);
+ const r1000=filtrarArcos(rows,{period:0,page:1,pageSize:1000});
+ assert.equal(r1000.ordens.length,1000);assert.equal(r1000.paginas,2);assert.equal(r1000.pageSize,1000);
+ const limitado=filtrarArcos(rows,{period:0,pageSize:5000});
+ assert.equal(limitado.pageSize,1000);assert.equal(limitado.ordens.length,1000);
 });

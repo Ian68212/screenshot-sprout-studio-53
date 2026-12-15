@@ -92,3 +92,12 @@ html.financeiro-restrito table th:nth-child(10),
 html.financeiro-restrito table td:nth-child(10),
 html.financeiro-restrito table th:nth-child(11),
 html.financeiro-restrito table td:nth-child(11){display:none!important}
+
+
+/* Seletor de quantidade por página */
+.page-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.page-size{display:inline-flex;align-items:center;gap:6px;color:#c7d8e8;font-size:12px;white-space:nowrap}
+.page-size select{min-width:72px;height:30px;border:1px solid #41657e;border-radius:6px;background:#102f46;color:#e7f2fa;padding:4px 24px 4px 8px;font:inherit}
+.page-size select:focus{outline:2px solid #2095df55;border-color:#42a5e6}
+.page-nav{display:inline-flex;align-items:center;gap:2px}
+@media(max-width:760px){footer{align-items:flex-start}.page-controls{width:100%;justify-content:space-between}.page-size{flex-wrap:wrap}}

@@ -113,9 +113,10 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
   const resumo={valor:sum(base,"valorProjetado"),recebido:sum(base,"paid"),saldo:sum(base,"saldoProjetado"),saldoLancado:sum(base,"saldo"),previsaoServico:sum(base,"previsaoServico"),pendenteNF:sum(base.filter(d=>!(d.nfEmitida??!!d.nf)),"saldoProjetado"),conferir:base.filter(d=>d.conferir).length};
   const categoria=Number(query.category)||0,sort=sorts.includes(query.sort)?query.sort:"os",dir=query.dir==="desc"?-1:1;
   const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?(sort==="saldo"?(a.saldoProjetado??a.saldo)-(b.saldoProjetado??b.saldo):sort==="value"?(a.valorProjetado??a.value)-(b.valorProjetado??b.value):a[sort]-b[sort]):String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
-  const paginas=Math.max(1,Math.ceil(rows.length/6)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));
+  const solicitado=Math.trunc(Number(query.pageSize)||20),pageSize=Math.min(1000,Math.max(1,solicitado));
+  const paginas=Math.max(1,Math.ceil(rows.length/pageSize)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));
   const opcoesFiltros=Object.fromEntries(keys.map(k=>[k,[...new Set(ordens.map(d=>d[k]).filter(Boolean))].sort()]));
-  return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*6,pagina*6),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,indicadores,resumo,opcoesFiltros};
+  return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*pageSize,pagina*pageSize),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,pageSize,indicadores,resumo,opcoesFiltros};
 }
 
 
