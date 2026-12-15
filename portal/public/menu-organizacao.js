@@ -246,7 +246,21 @@ function syncSingleSelection(){
   e.classList.toggle("rp-single-selected",e===selected);
  }
 }
+// Dois grupos no mesmo nav: preserva IDs, delegação de eventos e permissões.
+const fixedArea=document.createElement("div"), moduleArea=document.createElement("div");
+fixedArea.className="rp-menu-fixed";fixedArea.setAttribute("role","group");fixedArea.setAttribute("aria-label","Atalhos fixos");
+moduleArea.className="rp-menu-modules";moduleArea.setAttribute("role","group");moduleArea.setAttribute("aria-label","Módulos do portal");moduleArea.tabIndex=0;
+menu.append(fixedArea,moduleArea);
+function partitionMenu(){
+ for(const node of [...menu.children]){
+  if(node===fixedArea||node===moduleArea)continue;
+  const k=node.matches("button,a")?key(node):null;
+  const fixed=node===attendance||node===quickTitle||node.classList.contains("rp-quick-proxy")||k==="inicio"||k==="agenda"||k?.startsWith("shortcut.");
+  (fixed?fixedArea:moduleArea).append(node);
+ }
+}
 function renderCategories(){
+ partitionMenu();
  alignEmailEnvironment();
  const visible=categories.map(()=>false),categoryItems=[];let hasQuick=false,hasAgenda=false,hasHome=false,quickCount=0;
  for(const e of menu.querySelectorAll("button,a")){
@@ -471,6 +485,49 @@ categoryStyle.textContent += `
 @media(max-width:780px){#menu.rp-category-menu .rp-category-head{grid-template-columns:minmax(0,1fr) 30px;min-height:42px}#menu.rp-category-menu .rp-category-head>.rp-category-pin{height:34px;width:27px;min-width:27px;max-width:27px}}
 @media(max-width:350px){#menu.rp-category-menu .rp-category-head .rp-category-toggle>.rp-category-label{font-size:11px;white-space:normal}}
 `;
+categoryStyle.textContent += `
+/* O menu inteiro fica ancorado na viewport; somente os módulos rolam. */
+.shell > .side:has(> #menu.rp-category-menu){
+ height:100vh!important;height:100dvh!important;max-height:100dvh!important;
+ align-self:flex-start!important;display:flex!important;flex-direction:column!important;
+ overflow:hidden!important;overscroll-behavior:none;
+}
+.shell > .side:has(> #menu.rp-category-menu) > :is(.brand,#sidebarProfile){flex:0 0 auto!important}
+.shell > .side > #menu.rp-unified-order.rp-category-menu{
+ display:flex!important;flex-direction:column!important;flex:1 1 0!important;
+ min-height:0!important;height:auto!important;max-height:none!important;
+ overflow:hidden!important;scrollbar-gutter:auto!important;gap:0!important;padding:0!important;
+}
+#menu.rp-category-menu > :is(.rp-menu-fixed,.rp-menu-modules){
+ display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:row;
+ align-content:start;gap:5px;min-width:0;box-sizing:border-box;
+}
+#menu.rp-category-menu > .rp-menu-fixed{
+ flex:0 0 auto;padding:4px 7px 5px;overflow:visible;position:relative;z-index:1;
+}
+#menu.rp-category-menu > .rp-menu-modules{
+ flex:1 1 0;min-height:0;padding:4px 7px 12px;
+ overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;
+ scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#345d7b transparent;
+ -webkit-overflow-scrolling:touch;touch-action:pan-y;
+}
+#menu.rp-category-menu > .rp-menu-modules:focus-visible{outline:2px solid #a8ddff;outline-offset:-2px}
+@media(min-width:781px){
+ .shell:has(> .side > #menu.rp-category-menu)::before{content:"";display:block;flex:0 0 320px;width:320px;min-width:320px;height:0}
+ .shell > .side:has(> #menu.rp-category-menu){position:fixed!important;inset:0 auto auto 0!important;z-index:10}
+}
+@media(max-width:780px){
+ .shell > .side:has(> #menu.rp-category-menu){position:fixed!important;top:0!important;left:0!important}
+}
+@media(max-height:540px){
+ .shell > .side:has(> #menu.rp-category-menu) > .brand{min-height:38px!important;padding-block:0!important}
+ .shell > .side:has(> #menu.rp-category-menu) > .brand iframe{height:42px!important}
+ .shell > .side:has(> #menu.rp-category-menu) > #sidebarProfile{margin-block:2px 4px!important}
+ #menu.rp-category-menu :is(.rp-menu-top,.rp-quick-proxy),
+ #menu.rp-category-menu #sidebarAttendance #rp-attendance-dock :is(button,a).rp-menu-communication{min-height:44px!important;padding:3px!important;gap:2px!important}
+ #menu.rp-category-menu .rp-quick-title{margin-block:1px!important;padding-block:3px 1px!important}
+}
+`;
 document.head.append(categoryStyle);
 window.addEventListener("hashchange",()=>scheduleCategories());
 // Mede a largura real da coluna de identidade, inclusive após atualização do perfil.
@@ -544,3 +601,4 @@ function listener(e){if(e.origin!==location.origin||e.source!==frame.contentWind
 window.addEventListener("message",listener);menu.addEventListener("click",navigate,true);
 });
 })();
+
