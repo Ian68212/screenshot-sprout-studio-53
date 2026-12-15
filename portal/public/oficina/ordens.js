@@ -19,7 +19,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=reativar-pedido-20261215";
-import { operacao, cadastrarServicos } from "./operacao.js?v=solicitar-nfse-20261215";
+import { operacao, cadastrarServicos } from "./operacao.js?v=agenda-financeira-20261215";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
@@ -1337,22 +1337,37 @@ async function exibir() {
         const enviar=btn("Enviar para Contas a Receber",()=>{
           const m=modal("Enviar para Contas a Receber");
           m.append(el("p","Valor do lançamento: "+moeda(valor-registrado)));
-          const prazo=campo(m,"Prazo de pagamento (dias corridos)","number");
+          const baseEmissao=campo(m,"Data de referência (emissão da nota fiscal, se emitida)","date");
+          const prazo=campo(m,"Prazo de pagamento (dias corridos)","number","45");
           prazo.min="0";prazo.step="1";prazo.placeholder="Ex.: 45 (0 = à vista)";
           prazo.inputMode="numeric";
           const venc=campo(m,"Vencimento","date");
           venc.required=true;
           const hoje=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-          const vencimentoPorPrazo=(dias,base=hoje())=>{
+          const emissoes=o.documentos.filter(d=>["NFS-e","NF-e"].includes(d.tipo)&&d.estado==="Autorizado").map(d=>d.dados?.data).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"")).sort();
+          baseEmissao.value=emissoes.at(-1)||hoje();baseEmissao.required=true;
+          const vencimentoPorPrazo=(dias,base=baseEmissao.value)=>{
             const n=Number(dias);
             if(dias===""||!Number.isSafeInteger(n)||n<0)return "";
             const d=new Date(base+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);
             const iso=Number.isFinite(d.getTime())?d.toISOString().split("T")[0]:"";
             return /^\d{4}-\d{2}-\d{2}$/.test(iso)?iso:"";
           };
+          venc.value=vencimentoPorPrazo(prazo.value);
+          const notasComPrazo=o.documentos.filter(d=>["NFS-e","NF-e"].includes(d.tipo)&&d.estado==="Autorizado");
+          const datasNotas=[...new Set(notasComPrazo.flatMap(d=>(d.dados?.parcelas||[]).map(p=>p.data)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"")))].sort();
+          if(datasNotas.length===1){
+            venc.value=datasNotas[0];
+            const n=(Date.parse(venc.value+"T00:00:00Z")-Date.parse(baseEmissao.value+"T00:00:00Z"))/86400000;
+            prazo.value=Number.isSafeInteger(n)&&n>=0?String(n):"";
+          }else if(datasNotas.length>1){
+            prazo.value="";venc.value="";
+            m.append(el("p","A nota contém vários vencimentos. Confira o vencimento deste lançamento antes de confirmar."));
+          }
           prazo.addEventListener("input",()=>{venc.value=vencimentoPorPrazo(prazo.value);});
+          baseEmissao.addEventListener("change",()=>{if(prazo.value!=="")venc.value=vencimentoPorPrazo(prazo.value);});
           venc.addEventListener("change",()=>{
-            const n=(Date.parse(venc.value+"T00:00:00Z")-Date.parse(hoje()+"T00:00:00Z"))/86400000;
+            const n=(Date.parse(venc.value+"T00:00:00Z")-Date.parse(baseEmissao.value+"T00:00:00Z"))/86400000;
             prazo.value=Number.isSafeInteger(n)&&n>=0?String(n):"";
           });
           const forma=sel(m,"Forma de pagamento",[
