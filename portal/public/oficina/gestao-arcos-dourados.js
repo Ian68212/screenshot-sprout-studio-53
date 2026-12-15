@@ -52,6 +52,14 @@ function previsao(d){
 }
 function nota(d){return ((d.nfEmitida??!!d.nf)?'<span class="tag green">Emitida'+(d.nfExterna?"*":"")+'</span> '+esc(d.nf||"Nº não informado"):'<span class="tag purple">Sem NF</span>')+(d.nfExterna?'<small class="finance-muted">* Emissão fora do Portal Rodrinox Pro</small>':"")+(d.emissoes?.length?'<small class="finance-muted">'+d.emissoes.map(fmtDate).map(esc).join(" · ")+'</small>':"");}
 function corFinanceira(s){return s==="Recebida"||s==="Pago"?"green":s==="Vencida"?"red":s==="Previsão sem título"?"amber":s==="Conferir"?"purple":s==="Parcialmente recebida"?"blue":"amber";}
+function normalizarFinanceiroVisual(d){
+  const fase=String(d.status??"").trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if(!fase.startsWith("rascunho"))return d;
+  const previsao=Number(d.previsaoServico||d.valorServico||d.valorProjetado||d.value||0);
+  return {...d,ativos:0,paid:0,saldo:0,parcelas:[],vencimentos:[],vencimento:"",pagamentos:[],
+    previsaoServico:previsao>0?previsao:0,
+    situacaoFinanceira:previsao>0?"Previsão sem título":"Sem previsão"};
+}
 function aplicarAcessoFinanceiro(x){
   const permitido=x.financeiroPermitido!==false;
   document.documentElement.classList.toggle("financeiro-restrito",!permitido);
@@ -80,6 +88,7 @@ $("legend").innerHTML='<div style="color:#52e38d">● Pago '+pct.toFixed(1)+'%<b
 $("bars").innerHTML=g.slice(1).map((v,j)=>'<div class="bar" data-cat="'+(j+1)+'">'+v.quantidade+'<i style="--c:'+colors[j+1]+';height:'+Math.max(3,v.quantidade/Math.max(1,...g.slice(1).map(a=>a.quantidade))*115)+'px"></i>'+["A receber","Pagas","Sem NF","Com NF","Remessa","Retorno"][j]+'</div>').join("");
 $("summary").innerHTML=[[x.dateMode==="vencimento"?"Valor das parcelas no período":"Valor total das OS",t.valor,"white"],["Valor recebido",t.recebido,"#54df88"],["Valor a receber",t.saldo,"#ffc143"],...(t.previsaoServico?[["Inclui previsão sem título",t.previsaoServico,"#ffc143"]]:[]),["Pendente de NF",t.pendenteNF,"#c59aff"]].map(([l,v,c])=>'<div><span>'+l+'</span><strong style="color:'+c+'">'+cash(v)+'</strong></div>').join("");
 for(const k of keys){const old=$(k).value;$(k).replaceChildren(new Option(fields.find(f=>f[0]===k)[1]+": Todos",""),...x.opcoesFiltros[k].map(v=>new Option(v,v)));$(k).value=old;}
+x.ordens=x.ordens.map(normalizarFinanceiroVisual);
 $("rows").innerHTML=x.ordens.map((d,i)=>'<tr><td class="link" data-os="'+i+'">'+esc(d.os)+' '+ico("external")+'</td><td>'+esc(d.date?d.date.split("-").reverse().join("/"):"—")+(d.dataCadastro?'<small class="finance-muted">Cadastro do rascunho</small>':"")+'</td>'+["origin","dest","equipment","order"].map(k=>'<td>'+esc(d[k]||"—")+'</td>').join("")+'<td><span class="tag '+(d.status==="Entregue"?"green":"amber")+'">'+ico(d.status==="Entregue"?"tick":"truck")+esc(d.status)+'</span></td><td>'+nota(d)+'</td><td><span class="tag '+(d.retorno?"purple":d.remessa?"teal":d.nf?"blue":"purple")+'">'+(d.retorno?"Retorno":d.remessa?"Remessa":d.nf?"Fiscal":"Sem NF")+'</span></td><td>'+(d.ativos?cash(d.value)+'<small class="finance-muted">Saldo: '+cash(d.saldo)+'</small>':d.previsaoServico?cash(d.previsaoServico)+'<small class="finance-muted">A receber · previsão</small>':"—")+'</td><td><span class="tag '+corFinanceira(d.situacaoFinanceira)+'">'+esc(d.situacaoFinanceira)+'</span>'+(x.dateMode==="pagamento"&&d.pagamentos?.length?'<small class="finance-muted">Última baixa: '+d.pagamentos.map(fmtDate).map(esc).join(" · ")+'</small>':"")+'</td><td>'+previsao(d)+'</td><td><button data-os="'+i+'" title="Visualizar OS">'+ico("eye")+'</button> <button data-link="'+i+'" title="Relatório externo">'+ico("external")+'</button></td></tr>').join("")||'<tr><td colspan="13">Nenhum registro encontrado.</td></tr>';
 const inicio=x.total?((x.pagina-1)*x.pageSize)+1:0,fim=x.total?Math.min(x.total,inicio+x.ordens.length-1):0;
 $("count").textContent=x.total?("Exibindo "+inicio+"–"+fim+" de "+x.total+" registros"+(t.conferir?" · "+t.conferir+" OS para conferir":"")):"Nenhum registro encontrado";

@@ -42,3 +42,10 @@ test("títulos só são efetivos após conclusão da OS",()=>{
  assert.deepEqual(titulosEfetivosPorFase("Concluída",titulos),titulos);
  assert.deepEqual(titulosEfetivosPorFase("Entregue",titulos),titulos);
 });
+
+test("normaliza fase antes de aceitar título efetivo",()=>{
+ const t=[{id:1}];
+ assert.deepEqual(titulosEfetivosPorFase(" Rascunho ",t),[]);
+ assert.deepEqual(titulosEfetivosPorFase("CONCLUÍDA",t),t);
+ assert.deepEqual(titulosEfetivosPorFase(" entregue ",t),t);
+});

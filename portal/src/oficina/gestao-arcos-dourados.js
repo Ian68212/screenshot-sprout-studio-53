@@ -27,7 +27,8 @@ function titulosProjetados(rows,cols,map){
 }
 const datasValidas=xs=>[...new Set(xs.map(dataISO).filter(Boolean))].sort();
 export function titulosEfetivosPorFase(fase,titulos=[]){
-  return ["Concluída","Entregue"].includes(fase)?titulos:[];
+  const normalizada=String(fase??"").trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  return ["concluida","entregue"].includes(normalizada)?titulos:[];
 }
 function resumoParcelas(parcelas,conferir,hoje){
   const ativos=parcelas.length,value=parcelas.reduce((s,t)=>s+t.valor,0),paid=parcelas.reduce((s,t)=>s+t.recebido,0),saldo=parcelas.reduce((s,t)=>s+t.saldo,0);
