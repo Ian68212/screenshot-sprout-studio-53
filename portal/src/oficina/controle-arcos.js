@@ -17,7 +17,8 @@ export function formatarCnpj(v){
 // One row per OS. When there is more than one invoice, keep all numbers and
 // dates together, so the total is not duplicated. Use actual open-title dates.
 export function controleDaOrdem({dados,ordem,documentos,titulos,ultimoOrcamento,hoje=hojeArcos()}){
-  const dest=dados.destino||{};
+  // A OS importada pode ter o restaurante cadastrado antes da confirmação do destino.
+  const dest=dados.destino||dados.destinoPreparado||{};
   const notas=documentos.filter(x=>["NF-e","NFS-e"].includes(x.tipo)&&x.estado==="Autorizado").map(x=>json(x.dados));
   const numeros=[...new Set(notas.map(n=>String(n.numero||"").trim()).filter(Boolean))];
   const emissoes=validDates(notas.map(n=>n.data));
