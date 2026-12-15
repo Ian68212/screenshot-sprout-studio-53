@@ -1,5 +1,3 @@
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-
 const soDigitos=s=>String(s||"").replace(/\D/g,"");
 const normaliza=s=>String(s||"").trim().toUpperCase();
 
@@ -32,7 +30,13 @@ export function dadosDanfeRemessa(nome,texto){
     itensRemessa:"6400015443;1.0000"
   };
 }
+let pdfJsPromise;
+async function carregarPdfJsServidor(){
+  if(!pdfJsPromise)pdfJsPromise=import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfJsPromise;
+}
 export async function textoPdfRemessa(bytes){
+  const {getDocument}=await carregarPdfJsServidor();
   const loading=getDocument({
     data:new Uint8Array(bytes),
     disableWorker:true,
