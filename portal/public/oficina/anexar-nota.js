@@ -94,11 +94,22 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa =
       "checkbox",
     );
     campos.forma = campo(financeiro, "Forma de pagamento");
+    const prazo=campo(financeiro,"Prazo de pagamento da NFS-e (dias corridos)","number","45");
+    prazo.min="0";prazo.step="1";
     campos.vencimentos = campo(financeiro, "Vencimentos (um por linha, AAAA-MM-DD)", "area");
+    function recalcular(){
+      const n=Number(prazo.value),base=campos.data.value;
+      if(tipo.value!=="NFS-e"||prazo.value===""||!base||!Number.isSafeInteger(n)||n<0)return;
+      const d=new Date(base+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);
+      if(Number.isFinite(d.getTime()))campos.vencimentos.value=d.toISOString().slice(0,10);
+    }
+    campos.data.addEventListener("change",recalcular);prazo.addEventListener("input",recalcular);
+    campos.vencimentos.addEventListener("input",()=>{prazo.value="";});
     tipo.onchange = () => {
       servico.hidden = tipo.value !== "NFS-e";
       a1.hidden = !servico.hidden;
       financeiro.hidden = tipo.value === "Retorno";
+      prazo.parentElement.hidden=tipo.value!=="NFS-e";recalcular();
       arquivo.accept = externa || servico.hidden ? ".xml" : ".xml,.pdf";
     };
     tipo.onchange();
