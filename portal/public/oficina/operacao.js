@@ -395,7 +395,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (!document.querySelector("link[data-fiscal-compacto]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("fiscal-compacto.css?v=pendencias-fiscais-20261215", import.meta.url).href;
+      css.href = new URL("fiscal-compacto.css?v=faturamento-painel-unico-20261215", import.meta.url).href;
       css.dataset.fiscalCompacto = "1";
       document.head.append(css);
     }
@@ -407,35 +407,81 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     const pendenciasFiscal = Number.isFinite(Number(fiscal.pendenciasTotal))
       ? Math.max(0, Number(fiscal.pendenciasTotal))
       : 4;
-    const topo = el("div", null, "fiscal-cabecalho");
-    const resumo = el("div", null, "fiscal-resumo");
-    const resumoTexto = el("div", null, "fiscal-resumo-texto");
-    const resumoStatus = el(
-      "span",
-      pendenciasFiscal
-        ? pendenciasFiscal +
-            " pendência" +
-            (pendenciasFiscal === 1 ? "" : "s") +
-            " fiscal" +
-            (pendenciasFiscal === 1 ? "" : "is")
-        : "Sem pendências fiscais",
-      pendenciasFiscal ? "fiscal-resumo-pendente" : "fiscal-resumo-ok",
+    const svgFiscal = (nome) => {
+      const paths = {
+        financeiro: "M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h5M3 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0M7 16v4M5.5 17.2h3",
+        remessa: "M2 6h12v10H2zM14 9h4l3 3v4h-7M5 18a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0",
+        retorno: "M20 7v5h-5M4 17v-5h5M6.5 8.5A7 7 0 0 1 18 7M17.5 15.5A7 7 0 0 1 6 17",
+        servico: "M14 6a4 4 0 0 0-5 5L3 17l4 4 6-6a4 4 0 0 0 5-5l-3 3-4-4 3-3M4 4l16 16",
+        produto: "M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 5 9-5M12 12v9",
+        upload: "M12 16V4M7 9l5-5 5 5M4 19h16",
+        clip: "M9 12l6-6a3 3 0 1 1 4 4l-8 8a5 5 0 0 1-7-7l8-8",
+        edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+        file: "M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h8",
+        cart: "M3 4h2l2 11h10l3-7H7M9 20a1.5 1.5 0 1 0 0-3m8 3a1.5 1.5 0 1 0 0-3",
+        receipt: "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM8 8h8M8 12h8",
+      };
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      path.setAttribute("d", paths[nome] || paths.file);
+      svg.append(path);
+      return svg;
+    };
+    const decorarBotaoFiscal = (botao, icone, tom = "") => {
+      botao.classList.add("fiscal-acao");
+      if (tom) botao.classList.add("fiscal-acao-" + tom);
+      botao.prepend(svgFiscal(icone));
+      return botao;
+    };
+    const vigenteFiscal = o.orcamentos[0];
+    const valorFiscal = vigenteFiscal?.modo
+      ? vigenteFiscal.situacao === "Recusado"
+        ? 0
+        : Number(vigenteFiscal.preco)
+      : Number(o.dados.precoFinal) > 0
+        ? Number(o.dados.precoFinal)
+        : ["Recusado", "Reprovado"].includes(vigenteFiscal?.situacao)
+          ? 0
+          : Number(vigenteFiscal?.preco ?? 0);
+    const topo = el("div", null, "fiscal-hero");
+    const identidade = el("div", null, "fiscal-hero-identidade");
+    const iconeHero = el("span", null, "fiscal-hero-icone");
+    iconeHero.append(svgFiscal("financeiro"));
+    const textosHero = el("div");
+    textosHero.append(
+      el("strong", "Emissão de notas e financeiro"),
+      el("small", "Controle de remessas, notas fiscais e retorno"),
     );
-    resumoTexto.append(
-      el("strong", "Faturamento · " + percentualFiscal + "% concluído"),
-      resumoStatus,
+    identidade.append(iconeHero, textosHero);
+    const totalHero = el("div", null, "fiscal-hero-total");
+    totalHero.append(el("small", "Valor total a faturar"), el("strong", moeda(valorFiscal)));
+    const progressoHero = el("div", null, "fiscal-hero-progresso");
+    const tituloProgresso = el("div", null, "fiscal-hero-progresso-titulo");
+    tituloProgresso.append(
+      el("strong", "Faturamento: " + percentualFiscal + "% concluído"),
+      el("b", percentualFiscal + "%"),
     );
-    const progresso = el("div", null, "fiscal-progresso");
-    progresso.setAttribute("role", "progressbar");
-    progresso.setAttribute("aria-label", "Progresso do faturamento");
-    progresso.setAttribute("aria-valuemin", "0");
-    progresso.setAttribute("aria-valuemax", "100");
-    progresso.setAttribute("aria-valuenow", String(percentualFiscal));
+    const barraHero = el("div", null, "fiscal-progresso");
+    barraHero.setAttribute("role", "progressbar");
+    barraHero.setAttribute("aria-label", "Progresso do faturamento");
+    barraHero.setAttribute("aria-valuemin", "0");
+    barraHero.setAttribute("aria-valuemax", "100");
+    barraHero.setAttribute("aria-valuenow", String(percentualFiscal));
     const preenchimento = el("span");
     preenchimento.style.width = percentualFiscal + "%";
-    progresso.append(preenchimento);
-    resumo.append(resumoTexto, progresso);
-    topo.append(resumo);
+    barraHero.append(preenchimento);
+    progressoHero.append(tituloProgresso, barraHero);
+    const pendenciasHero = el(
+      "div",
+      pendenciasFiscal
+        ? pendenciasFiscal + " pendências fiscais"
+        : "Faturamento concluído",
+      pendenciasFiscal ? "fiscal-hero-pendencias" : "fiscal-hero-pendencias concluido",
+    );
+    pendenciasHero.prepend(el("span", pendenciasFiscal ? "!" : "✓"));
+    topo.append(identidade, totalHero, progressoHero, pendenciasHero);
     if (fiscal.justificativa) {
       const legado = el("div", null, "fiscal-dispensa-legado");
       legado.append(
@@ -451,6 +497,21 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       retornos = sec(grade, "2. Nota fiscal de retorno"),
       servicos = sec(grade, "3. Nota fiscal de serviço"),
       produtos = sec(grade, "4. Nota fiscal de produto");
+    for (const [grupo, icone] of [
+      [remessas, "remessa"],
+      [retornos, "retorno"],
+      [servicos, "servico"],
+      [produtos, "produto"],
+    ]) {
+      const titulo = grupo.querySelector("h2");
+      if (titulo) {
+        const cabecalho = el("div", null, "fiscal-card-cabecalho");
+        const iconeBox = el("span", null, "fiscal-card-icone");
+        iconeBox.append(svgFiscal(icone));
+        titulo.parentNode.insertBefore(cabecalho, titulo);
+        cabecalho.append(iconeBox, titulo);
+      }
+    }
     const configurarObrigacaoFiscal = (chave, grupo) => {
       const item = fiscalItens[chave] || {};
       const estado = item.concluido
@@ -506,8 +567,8 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         });
       }
       linha.append(marcar);
-      const titulo = grupo.querySelector("h2");
-      if (titulo) titulo.insertAdjacentElement("afterend", linha);
+      const cabecalho = grupo.querySelector(".fiscal-card-cabecalho");
+      if (cabecalho) cabecalho.insertAdjacentElement("afterend", linha);
       else grupo.prepend(linha);
       if (item.dispensado && item.justificativa && !item.concluido) {
         const justificativa = el(
@@ -527,17 +588,27 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       configurarObrigacaoFiscal(chave, grupo);
     if (g.emitir)
       remessas.append(
-        btn("Importar XML", () => anexarNota(o, reabrir, true), true),
+        decorarBotaoFiscal(btn("Importar XML", () => anexarNota(o, reabrir, true), true), "upload", "azul"),
       );
     if (g.emitir) {
       for (const [grupo,tipo] of [[remessas,"Remessa"],[retornos,"Retorno"],[servicos,"NFS-e"],[produtos,"NF-e"]]) {
-        const externo = btn("Anexar XML e PDF externos",
-          () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true);
-        externo.style.backgroundColor="#177245";
+        const externo = decorarBotaoFiscal(
+          btn("Anexar XML e PDF externos",
+            () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true),
+          "clip",
+          "verde",
+        );
         grupo.append(externo);
       }
     }
-    if (g.emitir && g.emissorAdministrativo) retornos.append(btn("Emitir nota de retorno (NF-e)", () => emitirRetorno(o, reabrir), true));
+    if (g.emitir && g.emissorAdministrativo)
+      retornos.append(
+        decorarBotaoFiscal(
+          btn("Emitir nota de retorno (NF-e)", () => emitirRetorno(o, reabrir), true),
+          "file",
+          "azul",
+        ),
+      );
     faturamentoDaColeta(servicos, produtos, o, g, reabrir);
     for (const d of o.documentos) {
       const grupo =
@@ -788,35 +859,108 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       );
     }
     if (g.emitir) {
-      remessas.append(btn("Registrar manualmente", () => registrar("Remessa")));
+      remessas.append(
+        decorarBotaoFiscal(btn("Registrar manualmente", () => registrar("Remessa")), "edit"),
+      );
       if (o.documentos.some((d) => d.tipo === "Remessa"))
-        retornos.append(btn("Preparar retorno da remessa", () => registrar("Retorno")));
-      else retornos.append(el("p", "Cadastre a remessa recebida para preparar o retorno."));
-    }
-    if (g.comprar) f.append(btn("Registrar compra", () => registrar("Compra")));
-    for (const [tipo, lista, aut] of [
-      ["recebimento", o.receber, g.receberValor],
-      ["pagamento", o.pagar, g.pagar],
-    ])
-      for (const t of lista) {
-        f.append(
-          el(
-            "p",
-            t.pessoa +
-              " · " +
-              t.numero +
-              " · " +
-              t.data +
-              " · " +
-              moeda(t.saldo) +
-              " · " +
-              t.situacao,
-          ),
+        retornos.append(
+          decorarBotaoFiscal(btn("Preparar retorno da remessa", () => registrar("Retorno")), "retorno"),
         );
-        if (aut && t.saldo)
-          f.append(
-            btn("Registrar " + tipo, () => {
-              const m = modal("Registrar " + tipo),
+      else retornos.append(el("p", "Cadastre a remessa recebida para preparar o retorno.", "fiscal-ajuda"));
+    }
+
+    for (const botao of [...servicos.querySelectorAll("button"), ...produtos.querySelectorAll("button")]) {
+      if (botao.classList.contains("fiscal-acao")) continue;
+      const texto = botao.textContent || "";
+      decorarBotaoFiscal(botao, "file", /Emitir/.test(texto) ? "azul" : "");
+    }
+
+    const resumoAnterior = [...p.querySelectorAll(":scope > .subcard")].find(
+      (box) => box.querySelector("small")?.textContent === "Valor total a faturar",
+    );
+    const enviarReceber = resumoAnterior
+      ? [...resumoAnterior.querySelectorAll("button")].find(
+          (botao) => botao.textContent.trim() === "Enviar para Contas a Receber",
+        )
+      : null;
+    if (resumoAnterior) resumoAnterior.remove();
+
+    const rodapeFiscal = el("div", null, "fiscal-rodape");
+    const esquerdaRodape = el("div", null, "fiscal-rodape-esquerda");
+    if (g.comprar)
+      esquerdaRodape.append(
+        decorarBotaoFiscal(btn("Registrar compra", () => registrar("Compra")), "cart"),
+      );
+    const centroRodape = el("div", null, "fiscal-rodape-resumo");
+    const tituloPrincipal = o.receber?.[0];
+    if (tituloPrincipal) {
+      centroRodape.append(
+        el(
+          "span",
+          [
+            tituloPrincipal.pessoa,
+            tituloPrincipal.numero,
+            tituloPrincipal.data,
+            moeda(tituloPrincipal.saldo),
+            tituloPrincipal.situacao,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
+      if (o.receber.length > 1)
+        centroRodape.append(el("small", "+" + (o.receber.length - 1) + " outros lançamentos"));
+    } else {
+      centroRodape.append(el("span", "Nenhum lançamento em Contas a Receber"));
+    }
+    const direitaRodape = el("div", null, "fiscal-rodape-direita");
+    if (tituloPrincipal && g.receberValor && tituloPrincipal.saldo) {
+      direitaRodape.append(
+        decorarBotaoFiscal(
+          btn("Registrar recebimento", () => {
+            const m = modal("Registrar recebimento"),
+              v = campo(m, "Valor (R$)"),
+              d = campo(m, "Data efetiva", "date"),
+              c = campo(m, "Conta financeira");
+            m.append(
+              btn(
+                "Registrar baixa",
+                () =>
+                  enviar("recebimento", {
+                    id: tituloPrincipal.id,
+                    versao: tituloPrincipal.versao,
+                    valor: v.value,
+                    data: d.value,
+                    conta: c.value,
+                  }),
+                true,
+              ),
+            );
+          }),
+          "receipt",
+        ),
+      );
+    } else if (enviarReceber) {
+      decorarBotaoFiscal(enviarReceber, "receipt", "azul");
+      direitaRodape.append(enviarReceber);
+    } else if (tituloPrincipal) {
+      direitaRodape.append(el("span", "Recebimento concluído", "fiscal-rodape-ok"));
+    }
+    rodapeFiscal.append(esquerdaRodape, centroRodape, direitaRodape);
+    f.append(rodapeFiscal);
+
+    if (o.pagar?.length) {
+      const extras = el("div", null, "fiscal-pagamentos-extras");
+      for (const t of o.pagar) {
+        const linha = el(
+          "span",
+          [t.pessoa, t.numero, t.data, moeda(t.saldo), t.situacao].filter(Boolean).join(" · "),
+        );
+        extras.append(linha);
+        if (g.pagar && t.saldo)
+          extras.append(
+            btn("Registrar pagamento", () => {
+              const m = modal("Registrar pagamento"),
                 v = campo(m, "Valor (R$)"),
                 d = campo(m, "Data efetiva", "date"),
                 c = campo(m, "Conta financeira");
@@ -824,7 +968,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
                 btn(
                   "Registrar baixa",
                   () =>
-                    enviar(tipo, {
+                    enviar("pagamento", {
                       id: t.id,
                       versao: t.versao,
                       valor: v.value,
@@ -837,6 +981,8 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             }),
           );
       }
+      f.append(extras);
+    }
   }
 }
 
