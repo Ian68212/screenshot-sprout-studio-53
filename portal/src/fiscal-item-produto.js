@@ -240,7 +240,7 @@ export function mountFiscalItemProdutos(router, wrap) {
   const safe = fn => wrap(async (req, res) => {
     // Keep a local guard as well as erp-historico's authenticated admin gate.
     if (!req.usuario) return res.sendStatus(401);
-    if (req.usuario.perfil !== "admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
+    if (!req.usuario.ativo || req.usuario.senha_provisoria || (req.usuario.perfil !== "admin" && !(req.fiscalAccess?.acesso && ["GET","HEAD"].includes(req.method)))) return res.sendStatus(403);
     if (req.method === "POST" && (!req.is("application/json") || req.get("origin") !== "https://rodrinoxpro.com.br")) return res.sendStatus(403);
     try { await fn(req, res); } catch (e) {
       if (["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT", "ER_DUP_ENTRY"].includes(e.code)) return res.status(409).json({ erro: "O cadastro está sendo alterado em outra operação. Reabra a consulta e confira os dados antes de tentar novamente." });
