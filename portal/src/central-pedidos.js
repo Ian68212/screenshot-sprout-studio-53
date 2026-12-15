@@ -1,3 +1,4 @@
+import { participantesPedidos } from "./participantes-pedidos.js";
 import { cancelarOSHistorica } from "./oficina/cancelamento-historico.js";
 import { serviceOperationExists } from "./service-order-operations.js";
 import { ensureHistory } from "./erp-historico-db.js";
@@ -176,6 +177,8 @@ router.get("/pedidos", handle(async (req, res) => {
       [...params, (page - 1) * 40]),
     q(`SELECT COUNT(*) AS total ${sql}`, params),
   ]);
+  await prepararOficina();
+  await participantesPedidos(q,rows);
   res.json({ rows, total: total.total, page });
 }));
 
@@ -275,6 +278,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   );
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
   await prepararOficina();
+  await participantesPedidos(q,[pedido]);
   const [oficina] = await q("SELECT id FROM of_os WHERE excluida_em IS NULL AND (pedido=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.destino.pedido.id'))=?) ORDER BY id DESC LIMIT 1", [id,String(id)]);
   const [previsao] = await q("SELECT pedido,os,convertida_em FROM of_previsao WHERE pedido=?", [id]);
   const [ordemServico] = await q("SELECT t.op_numero,t.bling_id,t.bling_numero,c.motivo cancelamento_motivo,c.criado_em cancelada_em FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.pedido=t.pedido_id WHERE t.pedido_id=?", [id]);

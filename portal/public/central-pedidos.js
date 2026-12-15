@@ -42,7 +42,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", pedido_excluido:"Pedido enviado à lixeira", pedido_restaurado:"Pedido restaurado da lixeira", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", os_historica_cancelada: "OS e pedido cancelados no portal", pedido_reativado_na_coleta: "Pedido reativado e integrado à nova OS", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
+    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", ordem_servico_local:"OS aberta na oficina", os_historica_cancelada: "OS e pedido cancelados no portal", pedido_reativado_na_coleta: "Pedido reativado e integrado à nova OS", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
     pedido_cancelado_na_coleta: "Pedido cancelado na coleta", baixa_coleta_desfeita: "Baixa da coleta desfeita",
@@ -64,6 +64,12 @@
 
   function orderPerson(order) {
     return { nome: order.responsavel_interno, foto_url: order.responsavel_foto };
+  }
+
+  function participantsCard(order) {
+    const pessoas=order.participantes;
+    if(!pessoas?.length)return personCard(orderPerson(order));
+    return `<div style="display:grid;gap:8px">${pessoas.map(p=>`<div>${personCard(p)}<small style="display:block;margin-left:37px;line-height:1.35;overflow-wrap:anywhere">${escape(p.papeis.join(" · "))}</small></div>`).join("")}</div>`;
   }
 
   document.addEventListener("error", event => {
@@ -204,7 +210,7 @@
           <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
           <td><span class="cp-received">${icon("calendar")}<time datetime="${escape(order.recebido_em)}">${stamp(order.recebido_em)}</time></span></td>
           <td>${order.excluido_em ? `<span class="cp-status" data-status="excluido">${icon("trash")}Excluído</span><small>${stamp(order.excluido_em)} · ${show(order.excluido_por_nome)}</small><small>Status anterior: ${show(statusNames[order.status])}</small>` : `<span class="cp-status" data-status="${escape(order.status)}">${icon(statusIcons[order.status] || "package")}${show(statusNames[order.status])}</span>`}</td>
-          <td>${personCard(orderPerson(order))}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td>
+          <td>${participantsCard(order)}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td>
           <td><div class="cp-row-actions"><button type="button" class="cp-view-order" data-order="${order.id}" aria-label="Visualizar pedido #${show(order.numero)}"
             title="Visualizar pedido">${icon("eye")}</button>${summary?.permissions.excluir ? `<button type="button" class="cp-view-order cp-more-order" data-order-menu="${order.id}" data-numero="${escape(order.numero)}" data-excluido="${order.excluido_em?"1":"0"}" aria-label="Ações do pedido #${show(order.numero)}" aria-haspopup="menu" title="Mais ações">${icon("more")}</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`
         : (state.get('excluidos')==='1' ? '<p class="cp-empty">Nenhum pedido na lixeira.</p>' : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>');
@@ -374,7 +380,7 @@
       ${title("Cliente", show(pedido.cliente))}${title("Restaurante", show(pedido.restaurante))}${title("CNPJ", show(pedido.cnpj))}
       ${title("Emissão", day(pedido.emissao))}${title("Recebimento", stamp(pedido.recebido_em))}
       ${title("Status", pedido.excluido_em ? "Excluído · "+show(statusNames[pedido.status]) : show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
-      ${title("Responsável interno", personCard(orderPerson(pedido)))}${title("Prazo", day(pedido.prazo))}
+      ${title("Responsáveis internos e ações", participantsCard(pedido))}${title("Prazo", day(pedido.prazo))}
     </dl>
     ${pedido.excluido_em ? `<p>Pedido na lixeira desde ${stamp(pedido.excluido_em)} · ${show(pedido.excluido_por_nome)}. Restaure para alterar.</p>` : ""}
     ${data.oficinaId ? `<p><a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaId)}">Abrir OS RX-${show(data.oficinaId)}</a></p>` : podeEnviar && !ordemServico ? `<p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS</a></p>` : ""}<h3>Itens do pedido</h3>${itemsTable(itens)}
