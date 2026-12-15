@@ -665,14 +665,17 @@ async function abrirRecebimentoCompleto(o) {
       if(romTarget){
         romTarget.placeholder="Informe o nº do romaneio, quando houver";
         const linha=romTarget.closest(".r");linha?.classList.add("transport-info");
-        const campoTransporte=doc.createElement("div");campoTransporte.className="field transport-field";
-        const tituloTransporte=doc.createElement("label");tituloTransporte.textContent="Documento do transporte · opcional";
-        const boxTransporte=doc.createElement("div");boxTransporte.className="transport-box";
-        const inputArquivo=doc.createElement("input");inputArquivo.type="file";inputArquivo.accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf";inputArquivo.hidden=true;
-        const inputCamera=doc.createElement("input");inputCamera.type="file";inputCamera.accept="image/*";inputCamera.setAttribute("capture","environment");inputCamera.hidden=true;
-        campoTransporte.append(tituloTransporte,boxTransporte,inputArquivo,inputCamera);
-        const plaquetaCampo=q("#tag")?.closest(".field");
-        if(linha) linha.insertBefore(campoTransporte,plaquetaCampo||null);
+        let campoTransporte=q("#transportField"),boxTransporte=q("#transportBox"),inputArquivo=q("#transportFile"),inputCamera=q("#transportCamera");
+        if(!campoTransporte){
+          campoTransporte=doc.createElement("div");campoTransporte.className="field transport-field";campoTransporte.id="transportField";
+          const tituloTransporte=doc.createElement("label");tituloTransporte.textContent="Documento do transporte · opcional";
+          boxTransporte=doc.createElement("div");boxTransporte.className="transport-box";boxTransporte.id="transportBox";
+          inputArquivo=doc.createElement("input");inputArquivo.id="transportFile";inputArquivo.type="file";inputArquivo.accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf";inputArquivo.hidden=true;
+          inputCamera=doc.createElement("input");inputCamera.id="transportCamera";inputCamera.type="file";inputCamera.accept="image/*";inputCamera.setAttribute("capture","environment");inputCamera.hidden=true;
+          campoTransporte.append(tituloTransporte,boxTransporte,inputArquivo,inputCamera);
+          const plaquetaCampo=q("#tag")?.closest(".field");
+          if(linha) linha.insertBefore(campoTransporte,plaquetaCampo||null);
+        }
         const urlTransporte=()=>raiz+"/ordens/"+o.id+"/transporte-documento";
         const renderTransporte=()=>{
           const meta=o.transporteDocumento;
