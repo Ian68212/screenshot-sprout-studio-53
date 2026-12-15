@@ -110,6 +110,13 @@ const pick = (test = () => true) => [
     .map((m) => [m.id, m.codigo + " • " + m.nome + " • " + m.deposito + " (" + m.unidade + ")"]),
 ];
 function modal(label, html, fn, submit = "Confirmar") {
+  // Recupera controles de versões antigas do modal antes de substituir #fields.
+  const form=dlg.querySelector("form");
+  for(const id of ["error","send"]){
+    const control=dlg.querySelector("#"+id);
+    if(control && control.parentElement!==form)form.appendChild(control);
+  }
+  dlg.classList.remove("cotacao-visual-rodrinox");
   dlg.scrollTop = 0;
   $("#title").textContent = label;
   $("#fields").innerHTML = html;
@@ -209,9 +216,9 @@ function diagramarCotacaoOficial(){
     drop.ondrop=e=>{e.preventDefault();drop.classList.remove("dragging");if(e.dataTransfer?.files?.length){const dt=new DataTransfer();dt.items.add(e.dataTransfer.files[0]);input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}};
     upload.insertBefore(drop,upload.querySelector(".rx-upload-label"));
   }
+  // Controles persistentes ficam fora de #fields, que é recriado a cada modal.
   const send=dlg.querySelector("#send");
-  if(send){send.textContent="✓ Confirmar";left.appendChild(send);}
-  const error=dlg.querySelector("#error");if(error)left.appendChild(error);
+  if(send)send.textContent="✓ Confirmar";
   const icons={
     fornecedor:'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 7h2m4 0h2M8 11h2m4 0h2M9 21v-5h6v5"/>',
     cnpj:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c1-2 5-2 6 0m3-6h3m-3 4h3"/>',
