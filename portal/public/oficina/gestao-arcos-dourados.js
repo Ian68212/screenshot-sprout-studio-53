@@ -2,7 +2,37 @@
 const paths={"clipboard": "<rect x=\"5\" y=\"5\" width=\"14\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"2\"/><path d=\"M9 12h6m-6 4h6\"/>", "clock": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 5v7l5 3\"/>", "check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m7 12 3 3 7-7\"/>", "file": "<path d=\"M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h8\"/>", "truck": "<path d=\"M2 4h13v13H2zM15 9h4l3 4v4h-7\"/><circle cx=\"6\" cy=\"18\" r=\"2\"/><circle cx=\"18\" cy=\"18\" r=\"2\"/>", "return": "<path d=\"m9 3-7 7 7 7M2 10h13a6 6 0 0 1 0 12h-5\"/>", "search": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"m15 15 6 6\"/>", "bell": "<path d=\"M5 17h14l-2-4V8a5 5 0 0 0-10 0v5zM10 21h4\"/>", "user": "<circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"#34465e\" stroke=\"none\"/><circle cx=\"12\" cy=\"8\" r=\"4\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M5 20v-2a7 7 0 0 1 14 0v2\" fill=\"currentColor\" stroke=\"none\"/>", "calendar": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 2v6m10-6v6M3 10h18m-13 4h2m4 0h2m-8 4h2\"/>", "download": "<path d=\"M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6\"/>", "eye": "<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "external": "<path d=\"M13 3h8v8m0-8L10 14M10 4H4v16h16v-6\"/>", "tick": "<path d=\"m4 12 5 5L20 6\"/>"};const ico=(n)=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[n]}</svg>`;const names=["clipboard","clock","check","file","file","truck","return"];const $=id=>document.getElementById(id), money=n=>Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const cats=['Todas','A receber','Pagas','Sem nota fiscal','Com nota fiscal','Com nota de remessa','Com nota de retorno'],colors=['#28517b','#a66b13','#087d48','#7040b0','#1659c5','#087c85','#5940bd'];
 function placeholder(){ $("cards").innerHTML=cats.map((v,i)=>`<button class="kpi" style="--c:${colors[i]}" data-cat="${i}"><span class="ki">${ico(names[i])}</span>${i?v:"Total de OS"}<strong>—</strong><small>Indisponível</small></button>`).join("");$("tabs").innerHTML=cats.map((v,i)=>`<button data-cat="${i}">${i?ico(names[i]):""}${v} (—)</button>`).join("");$("ringtext").textContent="—";$("legend").textContent="Valores indisponíveis";$("bars").innerHTML=cats.slice(1).map((v,i)=>`<div class="bar" data-cat="${i+1}">—<i style="--c:${colors[i+1]};height:3px"></i>${v}</div>`).join("");$("summary").innerHTML=["Valor total das OS","Valor recebido","Valor a receber","Pendente de NF"].map(v=>`<div><span>${v}</span><strong>—</strong></div>`).join("");for(const k of keys)if(!$(k).options.length)$(k).append(new Option(fields.find(f=>f[0]===k)[1]+": Todos",""));$("page").textContent="—";}
 const pageSizeOptions=[6,20,50,100,200,500,1000];
+function ensurePageSizeControl(){
+  let select=$("pageSize");
+  if(select)return select;
+  const footer=document.querySelector("footer");
+  if(!footer)return null;
+  let controls=footer.querySelector(".page-controls");
+  if(!controls){
+    controls=document.createElement("div");
+    controls.className="page-controls";
+    const old=footer.querySelector("div");
+    if(old){
+      while(old.firstChild)controls.append(old.firstChild);
+      old.replaceWith(controls);
+    }else footer.append(controls);
+  }
+  const label=document.createElement("label");label.className="page-size";
+  label.append("Exibir ");
+  select=document.createElement("select");select.id="pageSize";select.setAttribute("aria-label","Registros por página");
+  for(const n of pageSizeOptions)select.add(new Option(String(n),String(n)));
+  label.append(select," por página");
+  controls.prepend(label);
+  const nav=document.createElement("span");nav.className="page-nav";
+  for(const node of [...controls.childNodes].filter(n=>n!==label)){
+    if(node.nodeType===1 || (node.nodeType===3&&node.textContent.trim()))nav.append(node);
+    else node.remove();
+  }
+  controls.append(nav);
+  return select;
+}
 let storedPageSize=Number(localStorage.getItem("rodri:arcos:pageSize")),pageSize=pageSizeOptions.includes(storedPageSize)?storedPageSize:20;
+ensurePageSizeControl();
 let active=0,page=1,sort="os",dir="asc",controller,seq=0,result;
 const fields=[["os","Nº da OS"],["date","Recebimento"],["origin","Origem"],["dest","Destino"],["equipment","Equipamento"],["order","Nº do pedido"],["status","Status operacional"],["nf","Nota fiscal / emissão"],["retorno","Tipo de Nota"],["value","Valor / saldo (R$)"],["situacaoFinanceira","Situação Financeira"],["vencimento","Previsão de recebimento"],["actions","Ações"]];
 const keys=["origin","dest","equipment","status"];
@@ -110,8 +140,11 @@ $("period").addEventListener("change",()=>{
 for(const k of ["search",...keys,"finStatus"])$(k).addEventListener(k==="search"?"input":"change",()=>{page=1;clearTimeout(timer);timer=setTimeout(load,k==="search"?250:0);});
 $("global").oninput=e=>{$("search").value=e.target.value;page=1;clearTimeout(timer);timer=setTimeout(load,250);};
 $("clear").onclick=()=>{active=0;for(const k of ["search","global",...keys])$(k).value="";$("dateMode").value="recebimento";atualizarPeriodos();activePeriod="0";$("period").value=activePeriod;$("finStatus").value="";limparDatas();consultarAgora();};
-$("pageSize").value=String(pageSize);
-$("pageSize").onchange=()=>{const v=Number($("pageSize").value);pageSize=pageSizeOptions.includes(v)?v:20;localStorage.setItem("rodri:arcos:pageSize",String(pageSize));page=1;load();};
+const pageSizeSelect=ensurePageSizeControl();
+if(pageSizeSelect){
+  pageSizeSelect.value=String(pageSize);
+  pageSizeSelect.onchange=()=>{const v=Number(pageSizeSelect.value);pageSize=pageSizeOptions.includes(v)?v:20;localStorage.setItem("rodri:arcos:pageSize",String(pageSize));page=1;load();};
+}
 $("prev").onclick=()=>{page=Math.max(1,page-1);load();};$("next").onclick=()=>{page=Math.min(result?.paginas||1,page+1);load();};
 $("close").onclick=()=>$("modal").close();
 const exportButton=$("export"),exportOptions=$("export-options");
