@@ -1,3 +1,4 @@
+import { rotasEntregaAdministrativa } from "./entrega-administrativa.js";
 import { gerarTermo, paginaTermoAntigo } from "./termo-pdf.js";
 import { normalizeCpf } from "../bling-catalog.js";
 import multer from "multer";
@@ -39,6 +40,7 @@ function lerAssinatura(raw, previa=false) {
 }
 
 export function rotasEntrega(r, exigir, wrap, publicDir) {
+  rotasEntregaAdministrativa(r, exigir, wrap);
   r.get("/entregas/pendentes", exigir("executar"), wrap(async (_req, res) => {
     const rows = await q("SELECT id,maquina,versao,dados FROM of_os WHERE fase='Concluída' AND excluida_em IS NULL ORDER BY id DESC");
     res.json(rows.map(o => resumo({ ...o, dados: JSON.parse(o.dados) })));
