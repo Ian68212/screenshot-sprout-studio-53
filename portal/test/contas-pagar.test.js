@@ -19,7 +19,7 @@ const normalized = (record, options = {}) => normalizePayable(record, columns, {
 // Repositório transacional em memória: os testes exercitam o serviço real e as suas
 // consultas, sem importar conexão de produção nem ler dados financeiros privados.
 function fixture(initial = [], options = {}) {
-  let state = { rows: new Map(initial.map(record => [record.id, structuredClone(record)])), meta: new Map(), operations: new Map(), audits: [], nextId: Math.max(0, ...initial.map(record => record.id)) + 1 };
+  let state = { rows: new Map(initial.map(record => [record.id, structuredClone(record)])), meta: new Map(), operations: new Map(), audits: [], proofs: [], corporateEvents: [], nextId: Math.max(0, ...initial.map(record => record.id)) + 1 };
   const calls = [];
   const links = { os: [], meals: [], industry: [], corporate: [], manualFiles: [], mealFiles: [], osFiles: [], industryFiles: [], ...options.links };
   async function execute(target, sql, params = [], transactional = false) {
@@ -45,9 +45,12 @@ function fixture(initial = [], options = {}) {
     }
     if (query.includes(" FROM of_titulo ")) return links.os.filter(item => params.includes(item.registro));
     if (query.includes(" FROM alimentacao_erp_vinculos ")) return links.meals.filter(item => params.includes(item.registro_id));
+    if (query.startsWith("SELECT s.status,s.liberado,s.utilizado,d.valor FROM rp_corp_despesa")) return links.corporate.filter(item => String(item.id)===String(params[0])&&String(item.registro_id)===String(params[1])&&String(item.solicitacao)===String(params[2]));
     if (query.includes(" FROM rp_corp_despesa ")) return links.corporate.filter(item => params.includes(item.registro_id));
     if (query.includes(" FROM ind_registro ")) return links.industry.filter(item => params.includes(Number(JSON.parse(item.dados).registro)));
-    if (query.includes(" FROM rp_cp_anexo ")) return links.manualFiles.filter(item => params.includes(item.registro_id));
+    if (query.includes(" FROM rp_cp_anexo ")) return [...links.manualFiles,...target.proofs].filter(item => params.includes(item.registro_id));
+    if(query.startsWith("INSERT INTO rp_cp_anexo(")){const id=target.proofs.length+1;target.proofs.push({id,registro_id:params[0],nome:params[1],mime:params[2]});return {insertId:id,affectedRows:1};}
+    if(query.startsWith("INSERT INTO rp_corp_evento(")){target.corporateEvents.push(params);return {insertId:target.corporateEvents.length,affectedRows:1};}
     if (query.includes(" FROM alimentacao_comprovantes ")) return links.mealFiles.filter(item => params.includes(item.fechamento_id));
     if (query.includes(" FROM of_documento_arquivo ")) return links.osFiles.filter(item => params.includes(item.doc));
     if (query.includes(" FROM ind_arquivo ")) return links.industryFiles.filter(item => params.includes(item.id));
@@ -328,4 +331,27 @@ test("conta corporativa preserva vínculo e permite baixa, sem editar ou excluir
  const origin=(await loadPayableOrigins(async sql=>sql.includes("FROM rp_corp_despesa")?[{id:3,solicitacao:8,registro_id:1}]:[],[1])).get("1");
  assert.equal(origin.type,"corporativa");assert.equal(origin.sourceId,"8");
  const r=normalized(row(1),{origin});assert.equal(r.canPay,true);assert.equal(r.canEdit,false);assert.equal(r.canDelete,false);
+});
+
+test("baixa corporativa atualiza a mesma conta, caixa, comprovante e histórico sem duplicação",async()=>{
+ const link={id:3,solicitacao:8,registro_id:1,status:"liberada",liberado:10000,utilizado:10000,valor:10000};
+ const f=fixture([row(1)],{links:{corporate:[link]}});
+ const file={originalname:"comprovante.pdf",buffer:Buffer.from("%PDF-1.4\n"+ "x".repeat(64)+"\n%%EOF")};
+ const body={version:"1",operation:randomUUID(),value:"40,00",date:"2026-12-12",bank:"Banco de teste"};
+ const req=request(body,{file});
+ const r=await f.service.pay(req,1,true);
+ assert.equal(r.balance,6000);assert.equal(r.paidAmount,4000);
+ assert.equal(f.state.rows.size,2);assert.equal(f.state.rows.get(1).modulo,"contas_pagar");
+ assert.equal(f.state.proofs.length,1);assert.equal(f.state.corporateEvents[0][0],"8");
+ assert.equal(f.state.corporateEvents[0][3],"pagamento");
+ assert.equal((await f.service.pay(req,1,true)).replayed,true);
+ assert.equal(f.state.rows.size,2);assert.equal(f.state.proofs.length,1);
+ const list=await f.service.list(request());assert.equal(list.records[0].status,"partial");assert.equal(list.records[0].attachments.length,1);
+ await assert.rejects(f.service.pay(request({...body,version:2,operation:randomUUID()}),1),status(409));
+ await assert.rejects(f.service.pay(request({...body,version:"2",value:"61,00",operation:randomUUID()},{file}),1,true),status(409));
+ const final=await f.service.pay(request({...body,version:"2",value:"60,00",operation:randomUUID()},{file}),1,true);
+ assert.equal(final.balance,0);assert.equal(f.state.rows.size,3);assert.equal(f.state.proofs.length,2);
+ assert.equal((await f.service.list(request())).records[0].status,"paid");
+ const blocked=fixture([row(1)],{links:{corporate:[{...link,status:"aprovada",liberado:0}]}});
+ await assert.rejects(blocked.service.pay(req,1,true),status(409));assert.equal(blocked.state.rows.size,1);assert.equal(blocked.state.proofs.length,0);
 });

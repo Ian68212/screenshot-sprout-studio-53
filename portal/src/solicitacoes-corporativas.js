@@ -6,6 +6,7 @@ import { podeAcessarMenu } from "./menu-permissoes.js";
 import { moduleActions } from "./module-actions.js";
 import { baseLocal } from "./erp-local.js";
 import { payableColumns } from "./oficina/contas-pagar.js";
+import { centavos } from "./erp-baixas.js";
 import { listarFornecedores, fornecedorPorId } from "./fornecedores.js";
 const router=Router();
 const formasPagamento=new Set(["Boleto","Pix","Cartão","Transferência","Dinheiro"]);
@@ -89,7 +90,18 @@ router.get("/:id/fornecedores",wrap(async(req,res)=>{
  const dados=await listarFornecedores(String(req.query.busca||""),Number(req.query.pagina||1));
  res.json({registros:dados.registros.map(f=>({id:f.id,nome:f.nome,fantasia:f.fantasia,documento:f.documento})),mais:dados.mais});
 }));
-router.get("/:id",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [r]=await q(listSql+" WHERE s.id=?",[i]);res.json({registro:{...r,itens:asJSON(r.itens)},eventos:await q("SELECT e.*,u.nome FROM rp_corp_evento e LEFT JOIN usuarios u ON u.id=e.autor WHERE solicitacao=? ORDER BY id",[i]),anexos:await q("SELECT id,evento,nome FROM rp_corp_anexo WHERE solicitacao=? ORDER BY id",[i]),despesas:await q("SELECT * FROM rp_corp_despesa WHERE solicitacao=? ORDER BY id",[i])})}));
+async function despesasComPagamento(i){
+ const rows=await q("SELECT d.*,r.dados conta_dados FROM rp_corp_despesa d LEFT JOIN rp_erp_registro r ON r.id=d.registro_id AND r.modulo='contas_pagar' WHERE d.solicitacao=? ORDER BY d.id",[i]);
+ if(!rows.length)return [];
+ const base=await baseLocal(),cols=base?.resumo?.contas_pagar?.colunas;
+ const map=Array.isArray(cols)?payableColumns(cols):null;
+ return rows.map(({conta_dados,...d})=>{
+   const data=conta_dados&&map?asJSON(conta_dados):null;
+   const pago=data?centavos(data[map.paidAmount]||"0"):null;
+   return {...d,pago,saldo:pago==null?null:Number(d.valor)-pago,situacaoPagamento:data?data[map.status]:null};
+ });
+}
+router.get("/:id",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [r]=await q(listSql+" WHERE s.id=?",[i]);res.json({registro:{...r,itens:asJSON(r.itens)},eventos:await q("SELECT e.*,u.nome FROM rp_corp_evento e LEFT JOIN usuarios u ON u.id=e.autor WHERE solicitacao=? ORDER BY id",[i]),anexos:await q("SELECT id,evento,nome FROM rp_corp_anexo WHERE solicitacao=? ORDER BY id",[i]),despesas:await despesasComPagamento(i)})}));
 router.get("/:id/anexo/:arquivo",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [f]=await q("SELECT nome,mime,corpo FROM rp_corp_anexo WHERE solicitacao=? AND id=?",[i,id(req.params.arquivo)]);check(f,"Anexo não localizado.",404);res.set({"X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}).attachment(f.nome).type(f.mime).send(f.corpo)}));
 router.post("/:id/acao",upload,wrap(async(req,res)=>{
  const u=req.usuario,i=id(req.params.id),{b,arquivos}=await body(req),key=uuid(b.chave),acao=txt(b.acao,40),nota=txt(b.nota,4000,false);

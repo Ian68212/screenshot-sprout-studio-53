@@ -13,7 +13,7 @@ const tipos = new Map([
   ["image/webp", "webp"],
 ]);
 const campos = "id,registro_id,nome,mime,tamanho,autor,criado";
-const esquema = `CREATE TABLE IF NOT EXISTS rp_cp_anexo (
+export const esquema = `CREATE TABLE IF NOT EXISTS rp_cp_anexo (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   registro_id BIGINT UNSIGNED NOT NULL,
   nome VARCHAR(180) NOT NULL,

@@ -35,7 +35,7 @@
   function localURL(value) {
     try { const url = new URL(String(value), location.origin); return url.origin === location.origin && /^https?:$/.test(url.protocol) && url.pathname.startsWith('/colaborador/') ? url.href : ''; } catch (_) { return ''; }
   }
-  function sourceName(record) { return ({ manual: 'Lançamento manual', os: 'Ordem de serviço', alimentacao: 'Gestão de alimentação', industrial: 'Financeiro de produção' })[record.origin && record.origin.type] || 'Módulo de origem'; }
+  function sourceName(record) { return ({ manual: 'Lançamento manual', os: 'Ordem de serviço', alimentacao: 'Gestão de alimentação', industrial: 'Financeiro de produção', corporativa:'Solicitação corporativa' })[record.origin && record.origin.type] || 'Módulo de origem'; }
   function sourceURL(record) {
     if (!record || !record.origin || manual(record)) return '';
     if (record.origin.url) { const url = localURL(record.origin.url); if (url) return url; }
@@ -145,12 +145,13 @@
   };
 
   function paymentRequest(record, value, date, bank, operation, file) {
+    if (record.origin.type === 'corporativa') { const body=new FormData();body.append('version',String(record.version));body.append('operation',operation);body.append('value',moneyInput(value));body.append('date',date);body.append('bank',bank);body.append('arquivo',file);return {path:'/contas-pagar/'+encodeURIComponent(record.id)+'/baixar-corporativa',body}; }
     if (record.origin.type === 'manual') return { path: '/contas-pagar/' + encodeURIComponent(record.id) + '/baixar', body: { version: record.version, operation, value: moneyInput(value), date, bank } };
     if (record.origin.type === 'os' && record.origin.os != null && record.origin.id != null) return { path: '/ordens/' + encodeURIComponent(record.origin.os) + '/pagamento', body: { id: record.origin.id, versao: record.version, chave: operation, valor: moneyInput(value), data: date, conta: bank } };
     if (record.origin.type === 'alimentacao' && record.origin.id != null) { const body = new FormData(); body.append('arquivo', file); body.append('data', date); body.append('conta', bank); body.append('valor', moneyInput(value)); return { path: '/titulos-alimentacao/' + encodeURIComponent(record.origin.id) + '/pagar', body }; }
     throw new Error('Registre este pagamento no módulo de origem.');
   }
-  function paymentAllowed(record) { return permission('pay', record) && record.origin && ['manual', 'os', 'alimentacao'].includes(record.origin.type); }
+  function paymentAllowed(record) { return permission('pay', record) && record.origin && ['manual', 'os', 'alimentacao', 'corporativa'].includes(record.origin.type); }
   A.openPayment = function (ids) {
     const selected = (ids || []).map(id => A.find(String(id))).filter(Boolean);
     if (!selected.length) return A.toast('Selecione uma conta para registrar o pagamento.', 'warning');
@@ -163,7 +164,7 @@
     }
     const operations = new Map(selected.map(r => [r.id, A.uid()]));
     const defaultBank = selected.every(r => r.bank === selected[0].bank) ? selected[0].bank || '' : '';
-    const body = `<div class="notice">Registre um pagamento já realizado. Esta operação atualiza o financeiro e não executa transferência bancária.</div><form id="payment-form" class="stack" style="margin-top:18px">${formNotice()}<div class="form-grid">${input('date', 'Data efetiva do pagamento *', A.today, 'date', `required max="${E(A.today)}"`)}${bankInput('bank', 'Conta financeira utilizada *', defaultBank)}</div><div class="stack">${selected.map((r, i) => `<section class="notice" style="margin:0"><div class="row between"><div><strong>${E(r.supplier)}</strong><p class="small-text muted">${E(r.document || r.history)} · ${E(sourceName(r))}</p></div><span>Saldo: <strong>${E(A.money(r.balance))}</strong></span></div>${input('value-' + i, r.origin.type === 'alimentacao' && r.balance === 0 ? 'Valor já registrado (R$)' : 'Valor deste pagamento (R$)', moneyInput(r.balance > 0 ? r.balance : r.paidAmount || r.amount), 'text', `required inputmode="decimal"${r.origin.type === 'alimentacao' ? ' readonly' : ''}`)}${r.origin.type === 'alimentacao' ? `<label class="field" style="margin-top:12px"><span>Comprovante do pagamento (PDF, até 5 MB) *</span><input type="file" name="file-${i}" accept="application/pdf,.pdf" required></label><p class="small-text muted">${r.balance > 0 ? 'Este fechamento exige quitação integral do saldo e comprovante.' : 'O saldo já está quitado. O comprovante será vinculado ao fechamento.'}</p>` : '<p class="small-text muted">O valor pode ser parcial e não deve ultrapassar o saldo pendente.</p>'}</section>`).join('')}</div><label class="check-line"><input type="checkbox" name="confirm" required>Confirmo que os pagamentos informados foram efetivamente realizados.</label></form>`;
+    const body = `<div class="notice">Registre um pagamento já realizado. Esta operação atualiza o financeiro e não executa transferência bancária.</div><form id="payment-form" class="stack" style="margin-top:18px">${formNotice()}<div class="form-grid">${input('date', 'Data efetiva do pagamento *', A.today, 'date', `required max="${E(A.today)}"`)}${bankInput('bank', 'Conta financeira utilizada *', defaultBank)}</div><div class="stack">${selected.map((r, i) => `<section class="notice" style="margin:0"><div class="row between"><div><strong>${E(r.supplier)}</strong><p class="small-text muted">${E(r.document || r.history)} · ${E(sourceName(r))}</p></div><span>Saldo: <strong>${E(A.money(r.balance))}</strong></span></div>${input('value-' + i, r.origin.type === 'alimentacao' && r.balance === 0 ? 'Valor já registrado (R$)' : 'Valor deste pagamento (R$)', moneyInput(r.balance > 0 ? r.balance : r.paidAmount || r.amount), 'text', `required inputmode="decimal"${r.origin.type === 'alimentacao' ? ' readonly' : ''}`)}${r.origin.type === 'alimentacao' ? `<label class="field" style="margin-top:12px"><span>Comprovante do pagamento (PDF, até 5 MB) *</span><input type="file" name="file-${i}" accept="application/pdf,.pdf" required></label><p class="small-text muted">${r.balance > 0 ? 'Este fechamento exige quitação integral do saldo e comprovante.' : 'O saldo já está quitado. O comprovante será vinculado ao fechamento.'}</p>` : r.origin.type === 'corporativa' ? `<label class="field" style="margin-top:12px"><span>Comprovante do pagamento (PDF, JPG, PNG ou WebP, até 5 MB) *</span><input type="file" name="file-${i}" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" required></label><p class="small-text muted">O valor pode ser parcial e não deve ultrapassar o saldo pendente.</p>` : '<p class="small-text muted">O valor pode ser parcial e não deve ultrapassar o saldo pendente.</p>'}</section>`).join('')}</div><label class="check-line"><input type="checkbox" name="confirm" required>Confirmo que os pagamentos informados foram efetivamente realizados.</label></form>`;
     const d = modal('Registrar pagamento', body, `${button('close-modal', 'Cancelar')}<button type="submit" form="payment-form" class="btn btn-primary">${A.icon('check-circle')}Confirmar registro</button>`, { size: selected.length > 1 ? 'wide' : '' });
     d.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault(); const form = event.currentTarget;
@@ -183,6 +184,10 @@
             file = values.get('file-' + index);
             if (!(file instanceof File) || !file.size || !/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf')) throw new Error('Anexe o comprovante em PDF para ' + r.supplier + '.');
             if (file.size > 5 * 1024 * 1024) throw new Error('Cada comprovante deve ter até 5 MB.');
+          } else if(r.origin.type==='corporativa'){
+            file=values.get('file-'+index);
+            if(r.balance<=0)throw new Error('A conta já não possui saldo para pagamento.');
+            if(!(file instanceof File)||!file.size||file.size>5*1024*1024||!/\.(pdf|jpe?g|png|webp)$/i.test(file.name))throw new Error('Anexe um comprovante PDF, JPG, PNG ou WebP de até 5 MB para '+r.supplier+'.');
           } else if (r.balance <= 0) throw new Error('A conta de ' + r.supplier + ' já não possui saldo para pagamento.');
           return { record: r, ...paymentRequest(r, value, date, bank, operations.get(r.id), file) };
         });

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import multer from "multer";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 
 const MODULO = "contas_pagar";
@@ -301,7 +302,7 @@ export function createContasPagarService(injected = {}) {
       return result;
     });
   }
-  async function lockedRecords(context, req, run, items) {
+  async function lockedRecords(context, req, run, items, allowedOrigins = ["manual"]) {
     const ids = items.map(item => item.id), rows = await rawRecords(run, ids, { lock: true });
     if (rows.length !== items.length) fail(409, "Uma das contas não está mais disponível. Atualize a listagem.");
     const expected = new Map(items.map(item => [String(item.id), item.version]));
@@ -310,7 +311,7 @@ export function createContasPagarService(injected = {}) {
     return rows.map(row => {
       if (Number(row.versao) !== expected.get(String(row.id))) fail(409, "A conta #" + row.id + " mudou. Reabra a consulta antes de continuar.");
       const origin = origins.get(String(row.id));
-      if (origin.type !== "manual") fail(409, "A conta #" + row.id + " pertence a " + ({ os: "uma OS", alimentacao: "um fechamento de alimentação", industrial: "um processo industrial", corporativa: "uma solicitação corporativa" })[origin.type] + ". Faça a operação pelo módulo de origem.");
+      if (!allowedOrigins.includes(origin.type)) fail(409, "A conta #" + row.id + " pertence a " + ({ os: "uma OS", alimentacao: "um fechamento de alimentação", industrial: "um processo industrial", corporativa: "uma solicitação corporativa" })[origin.type] + ". Faça a operação pelo módulo de origem.");
       return { row, normalized: normalizePayable(row, context.columns, { origin, permissions, today }), data: rowData(row, context.columns), meta: rowMeta(row) };
     });
   }
@@ -399,15 +400,26 @@ export function createContasPagarService(injected = {}) {
         return { ok: true, id: String(savedId), version: nextVersion };
       });
     },
-    async pay(req, value) {
+    async pay(req, value, corporate = false) {
       requireContasPagar(req, "pay");
-      const body = req.body || {}, id = payableId(value), expected = version(body.version);
+      const body = req.body || {}, id = payableId(value), expected = version(corporate ? Number(body.version) : body.version);
       const amount = centavos(body.value), date = payableDate(body.date), bank = safeText(body.bank, 120, "a conta financeira", true);
       if (!amount || amount > MAX_CENTS) fail(422, "Informe um valor de baixa positivo em reais, por exemplo 123,45.");
       const context = await ready();
       if (date > context.today()) fail(422, "A data efetiva do pagamento não pode ser futura.");
-      return withOperation(context, req, body.operation, "baixar", { id, version: expected, value: amount, date, bank }, async (run, operation) => {
-        const [current] = await lockedRecords(context, req, run, [{ id, version: expected }]);
+      let proof=null;
+      if(corporate){
+        const anexos=await import("./contas-pagar-anexos.js");
+        proof=await anexos.validarAnexoConta(req.file);
+        await context.q(anexos.esquema);
+      }
+      return withOperation(context, req, body.operation, "baixar", { id, version: expected, value: amount, date, bank, ...(corporate?{corporate:true,proofHash:createHash("sha256").update(proof.corpo).digest("hex"),proofName:proof.nome}:{}) }, async (run, operation) => {
+        const [current] = await lockedRecords(context, req, run, [{ id, version: expected }], corporate?["corporativa"]:["manual"]);
+        if(corporate){
+          const origin=current.normalized.origin;
+          const [source]=await run("SELECT s.status,s.liberado,s.utilizado,d.valor FROM rp_corp_despesa d JOIN rp_corp_solicitacao s ON s.id=d.solicitacao WHERE d.id=? AND d.registro_id=? AND s.id=? FOR UPDATE",[origin.id,id,origin.sourceId]);
+          if(!source||!["liberada","concluida"].includes(source.status)||Number(source.liberado)<Number(source.utilizado)||Number(source.valor)!==current.normalized.amount)fail(409,"A autorização corporativa ou o valor da despesa está divergente. Confira a solicitação de origem.");
+        }
         if (!current.normalized.canPay || amount > current.normalized.balance) fail(409, "Confira o saldo atual antes de registrar a baixa.");
         const caixa = context.base.resumo.caixa_bancos?.colunas;
         if (!Array.isArray(caixa)) fail(409, "A base de caixa e bancos está indisponível.");
@@ -424,6 +436,12 @@ export function createContasPagarService(injected = {}) {
         await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)", [JSON.stringify(baixa.caixa), operation]);
         const changed = await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo='contas_pagar' AND versao=?", [JSON.stringify(baixa.dados), id, expected]);
         if (changed.affectedRows !== 1) fail(409, "O saldo mudou durante a baixa. Atualize a consulta.");
+        if(corporate){
+          const anexos=await run("SELECT id FROM rp_cp_anexo WHERE registro_id=? FOR UPDATE",[id]);
+          if(anexos.length>=12)fail(409,"Esta conta atingiu o limite de comprovantes e anexos.");
+          const saved=await run("INSERT INTO rp_cp_anexo(registro_id,nome,mime,tamanho,corpo,autor) VALUES(?,?,?,?,?,?)",[id,proof.nome,proof.mime,proof.tamanho,proof.corpo,req.usuario.id]);
+          await run("INSERT INTO rp_corp_evento(solicitacao,chave,autor,acao,nota,valor) VALUES(?,?,?,?,?,?)",[current.normalized.origin.sourceId,operation,req.usuario.id,"pagamento","Pagamento registrado em Contas a Pagar · conta #"+id+" · "+date+" · "+bank+" · comprovante #"+saved.insertId,amount]);
+        }
         await context.audit(req.usuario.id, "contas_pagar_baixa", JSON.stringify({ id, valor: amount, data: date, conta: bank, operation }), req.ip, run);
         return { ok: true, id: String(id), version: expected + 1, paidAmount: current.normalized.paidAmount + amount, balance: current.normalized.balance - amount };
       });
@@ -472,6 +490,7 @@ export function createContasPagarService(injected = {}) {
         const data=rowData(row,context.columns);data[mapping.paidAmount]="0,00";data[mapping.paidDate]="";data[mapping.status]="aberto";
         const changed=await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo='contas_pagar' AND versao=?",[JSON.stringify(data),id,expected]);
         if(changed.affectedRows!==1)fail(409,"A conta mudou durante o estorno.");
+        if(origin.type==="corporativa") await run("INSERT INTO rp_corp_evento(solicitacao,chave,autor,acao,nota,valor) VALUES(?,?,?,?,?,?)",[origin.sourceId,operation,req.usuario.id,"estorno_pagamento","Estorno em Contas a Pagar · conta #"+id+" · "+motivo,r.paidAmount]);
         await context.audit(req.usuario.id,"contas_pagar_estornar_pagamento",JSON.stringify({id,motivo,date,operation,valor:r.paidAmount,caixa:debits.map(c=>c.id)}),req.ip,run);
         return {ok:true,id:String(id),balance:r.amount,version:expected+1};
       });
@@ -552,6 +571,14 @@ export function mountContasPagar(router, service = contasPagarService) {
   router.get("/contas-pagar", route(req => service.list(req)));
   router.post("/contas-pagar/salvar", route(req => service.save(req)));
   router.post("/contas-pagar/:id/baixar", route(req => service.pay(req, req.params.id)));
+  const proofUpload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:5*1024*1024,fields:5,fieldSize:1000}}).single("arquivo");
+  router.post("/contas-pagar/:id/baixar-corporativa",(req,res,next)=>{
+    try{requireContasPagar(req,"pay");if(!req.is("multipart/form-data"))fail(415,"Envie o comprovante e os dados do pagamento.");}catch(e){return res.status(e.status||403).json({erro:e.message})}
+    proofUpload(req,res,e=>{
+      if(e)return e instanceof multer.MulterError?res.status(e.code==="LIMIT_FILE_SIZE"?413:422).json({erro:"Envie um único comprovante de até 5 MB."}):next(e);
+      Promise.resolve(service.pay(req,req.params.id,true)).then(v=>res.set("Cache-Control","private, no-store").json(v)).catch(e=>e.status>=400&&e.status<500?res.status(e.status).json({erro:e.message}):next(e));
+    });
+  });
   router.post("/contas-pagar/:id/estornar-pagamento", route(req => service.reversePayment(req,req.params.id)));
   router.post("/contas-pagar/:id/excluir-alimentacao", route(req => service.archiveMeal(req,req.params.id)));
   router.post("/contas-pagar/categorias", route(req => service.categories(req)));
