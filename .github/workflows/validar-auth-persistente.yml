@@ -1,0 +1,51 @@
+name: Homologar autenticação persistente
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/validar-auth-persistente.yml'
+      - 'portal/src/auth.js'
+      - 'portal/src/auth-dispositivo.js'
+      - 'portal/src/session-persistence.js'
+      - 'portal/test/auth-hibrida.test.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  autenticacao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: disposable-root
+          MARIADB_DATABASE: rodrinox_auth_test
+          MARIADB_USER: auth_test
+          MARIADB_PASSWORD: disposable-auth-test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: rodrinox_auth_test
+      DB_USER: auth_test
+      DB_PASSWORD: disposable-auth-test
+      AUTH_INTEGRATION_TEST: '1'
+      SESSION_IDLE_HOURS: '720'
+      SESSION_TEST_MYSQL_URL: mysql://auth_test:disposable-auth-test@127.0.0.1:3306/rodrinox_auth_test
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run db:init
+      - run: node --test test/session-persistence.test.js test/session-persistence.mysql.test.js test/auth-dispositivo.test.js test/auth-hibrida.test.js
