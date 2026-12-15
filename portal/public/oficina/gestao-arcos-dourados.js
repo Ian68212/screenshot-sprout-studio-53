@@ -188,62 +188,16 @@ setInterval(()=>{if(!document.hidden&&!$("modal").open)load();},60000);
 
 
 /* Importação em lote de notas de remessa por sigla do destino */
-let remessaPdfJs;
-async function carregarPdfJs(){
-  if(!remessaPdfJs){
-    remessaPdfJs=import("../assistencia/leitor/pdf.min.mjs").then(m=>{
-      if(m.GlobalWorkerOptions)m.GlobalWorkerOptions.workerSrc=new URL("../assistencia/leitor/pdf.worker.min.mjs",location.href).href;
-      return m;
-    });
-  }
-  return remessaPdfJs;
-}
-async function textoDoPdf(file){
-  const pdfjs=await carregarPdfJs();
-  const doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
-  const partes=[];
-  for(let i=1;i<=doc.numPages;i++){
-    const page=await doc.getPage(i),tc=await page.getTextContent();
-    partes.push(tc.items.map(x=>x.str).join(" "));
-  }
-  return partes.join("\n").replace(/\u00a0/g," ");
-}
-function siglaArquivoRemessa(nome){
-  return String(nome||"").toUpperCase().match(/LOJA\s*-\s*([A-Z]{3})\s*-?\s*NF/)?.[1]||"";
-}
-function chaveDanfe(texto){
-  const candidatos=[
-    ...(texto.match(/(?:\d{4}\s+){10}\d{4}/g)||[]),
-    ...(texto.match(/\b\d{44}\b/g)||[])
-  ];
-  for(const x of candidatos){
-    const d=x.replace(/\D/g,"");
-    if(d.length===44&&d.slice(20,22)==="55")return d;
-  }
-  return "";
-}
-function dadosDanfeRemessa(file,texto){
-  const sigla=siglaArquivoRemessa(file.name);
-  if(!sigla)throw Error("Nome do arquivo sem sigla no padrão LOJA - SIG - NF.pdf.");
-  const chave=chaveDanfe(texto);
-  if(!chave)throw Error("Chave de acesso da NF-e não identificada no PDF.");
-  if(!/REMESSA\s+PARA\s+CONSERTO/i.test(texto))throw Error("O PDF não está identificado como REMESSA PARA CONSERTO.");
-  const datas=[...texto.matchAll(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g)];
-  if(!datas.length)throw Error("Data de emissão não identificada.");
-  const [,dd,mm,yyyy]=datas[0];
-  if(!/\b6400015443\b/.test(texto))throw Error("Item esperado da remessa não foi identificado no DANFE.");
-  const numero=String(Number(chave.slice(25,34)));
-  if(!numero||numero==="NaN")throw Error("Número da NF-e inválido.");
-  return {
-    sigla,chave,numero,data:yyyy+"-"+mm+"-"+dd,
-    pessoa:"ARCOS DOURADOS COMERCIO DE ALIMENTOS SA",
-    itensRemessa:"6400015443;1.0000"
-  };
-}
-async function buscarOsDaSigla(sigla){
-  const p=new URLSearchParams({period:"0",dest:sigla,page:"1",pageSize:"1000",category:"0"});
-  const r=await fetchRows(p);
-  return (r.ordens||[]).filter(o=>String(o.dest||"").toUpperCase()===sigla);
+async function analisarRemessasNoServidor(files){
+  const form=new FormData();
+  files.forEach(file=>form.append("arquivos",file,file.name));
+  const r=await fetch("../api/oficina/gestao-arcos-dourados/remessas/analisar",{
+    method:"POST",credentials:"same-origin",cache:"no-store",
+    headers:{"X-Portal":"1"},body:form
+  });
+  const out=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(out.erro||("Falha ao analisar as remessas ("+r.status+")."));
+  return out.resultados||[];
 }
 async function postarRemessaPdf(os,file,dados){
   const form=new FormData();
@@ -281,24 +235,36 @@ async function abrirImportadorRemessas(){
     preparados=[];lista.replaceChildren();run.disabled=true;
     const files=[...(input.files||[])];
     if(!files.length){summary.textContent="Nenhum PDF selecionado.";return;}
-    summary.textContent="Lendo "+files.length+" arquivo(s)…";
+    summary.textContent="Analisando "+files.length+" arquivo(s) no servidor…";
     for(const file of files){
-      const row=document.createElement("div");row.className="remessa-row analisando";row.innerHTML='<strong>'+esc(file.name)+'</strong><span>Analisando…</span>';lista.append(row);
-      try{
-        const texto=await textoDoPdf(file),dados=dadosDanfeRemessa(file,texto),oses=await buscarOsDaSigla(dados.sigla);
-        if(oses.length===0)throw Error("Nenhuma OS encontrada com destino "+dados.sigla+".");
-        if(oses.length>1)throw Error("Há "+oses.length+" OS com destino "+dados.sigla+". Vincule manualmente para evitar erro.");
-        const os=oses[0],ja=!!String(os.remessa||"").trim();
+      const row=document.createElement("div");row.className="remessa-row analisando";row.innerHTML='<strong>'+esc(file.name)+'</strong><span>Aguardando análise…</span>';lista.append(row);
+    }
+    try{
+      const resultados=await analisarRemessasNoServidor(files);
+      lista.replaceChildren();
+      for(const r of resultados){
+        const file=files[r.indice],row=document.createElement("div");
+        if(r.erro){
+          row.className="remessa-row erro";
+          row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+'</span>';
+          lista.append(row);continue;
+        }
+        const dados={sigla:r.sigla,chave:r.chave,numero:r.numero,data:r.data,pessoa:r.pessoa,itensRemessa:r.itensRemessa};
+        const os=r.os,ja=!!os?.ja;
         preparados.push({file,dados,os,ja,row});
         row.className="remessa-row "+(ja?"ja":"ok");
-        row.innerHTML='<strong>'+esc(dados.sigla)+' · '+esc(file.name)+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · remessa já registrada':' · pronta para anexar')+'</span>';
-      }catch(e){
-        row.className="remessa-row erro";row.innerHTML='<strong>'+esc(file.name)+'</strong><span>'+esc(e.message)+'</span>';
+        row.innerHTML='<strong>'+esc(dados.sigla)+' · '+esc(r.nome||file.name)+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · remessa já registrada':' · pronta para anexar')+'</span>';
+        lista.append(row);
       }
+      const pendentes=preparados.filter(x=>!x.ja).length,existentes=preparados.filter(x=>x.ja).length,erros=files.length-preparados.length;
+      summary.textContent=pendentes+" pronta(s) para importar · "+existentes+" já existente(s) · "+erros+" com pendência";
+      run.disabled=!pendentes;
+    }catch(e){
+      lista.replaceChildren();
+      const row=document.createElement("div");row.className="remessa-row erro";
+      row.innerHTML='<strong>Falha na análise</strong><span>'+esc(e.message)+'</span>';lista.append(row);
+      summary.textContent="Não foi possível analisar os PDFs.";
     }
-    const pendentes=preparados.filter(x=>!x.ja).length,existentes=preparados.filter(x=>x.ja).length,erros=files.length-preparados.length;
-    summary.textContent=pendentes+" pronta(s) para importar · "+existentes+" já existente(s) · "+erros+" com pendência";
-    run.disabled=!pendentes;
   };
   run.onclick=async()=>{
     const fila=preparados.filter(x=>!x.ja);
