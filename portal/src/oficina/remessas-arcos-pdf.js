@@ -1,3 +1,6 @@
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
 const soDigitos=s=>String(s||"").replace(/\D/g,"");
 const normaliza=s=>String(s||"").trim().toUpperCase();
 
@@ -39,7 +42,11 @@ async function carregarPdfJsServidor(){
       if(canvas.ImageData&&!globalThis.ImageData)globalThis.ImageData=canvas.ImageData;
       if(canvas.Path2D&&!globalThis.Path2D)globalThis.Path2D=canvas.Path2D;
     }
-    return import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const resolver=createRequire(import.meta.url);
+    const workerPath=resolver.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc=pathToFileURL(workerPath).href;
+    return pdfjs;
   })();
   return pdfJsPromise;
 }
