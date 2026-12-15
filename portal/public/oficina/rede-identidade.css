@@ -1,0 +1,27 @@
+.rede-identidade{background:#e8eef4;color:#15324d;font:14px/1.45 "Segoe UI",Arial,sans-serif}
+.rede-identidade main{box-sizing:border-box;max-width:1840px;margin:clamp(10px,2vw,32px) auto;width:calc(100% - clamp(20px,4vw,64px));padding:clamp(14px,2vw,30px);border:1px solid #c4d2df;border-radius:16px;background:#fff;box-shadow:0 8px 30px #18385812}
+.rede-identidade .rede-cabecalho{position:relative;overflow:hidden;isolation:isolate;display:flex;align-items:center;gap:clamp(20px,2.6vw,42px);padding:clamp(18px,2vw,32px);border:1px solid #24547d;border-radius:12px;background:linear-gradient(112deg,#071d3e,#103c67 60%,#0c2748)}
+.rede-identidade .rede-cabecalho:before{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(115deg,transparent 0 36px,#8acbff0a 37px 38px,transparent 39px 75px);mask-image:linear-gradient(90deg,transparent,#000)}
+.rede-identidade .rede-selo{position:relative;flex:none;isolation:isolate;width:clamp(78px,8vw,126px);aspect-ratio:1;border-radius:50%;box-shadow:0 0 22px #008eff47}
+.rede-identidade .rede-selo img{display:block;width:100%;height:100%;border-radius:50%}
+.rede-identidade .rede-selo:before{content:"";position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(transparent 12%,#087cdb 17%,#d0f7ff 19%,transparent 23% 55%,#ff922b 61%,#ffe0a5 63%,transparent 68%);mask:radial-gradient(circle,transparent 68%,#000 70% 72%,transparent 74%);animation:rede-giro 7s linear infinite;pointer-events:none}
+.rede-identidade .rede-selo span{position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none;mix-blend-mode:screen;mask-image:radial-gradient(circle,#000 0 65%,transparent 72%)}
+.rede-identidade .rede-selo span:before{content:"";position:absolute;inset:-35%;background:conic-gradient(transparent 15%,#128dff65 26%,#6bcfff35 29%,transparent 36% 68%,#006cff28 74%,transparent 82%);animation:rede-giro 6s linear infinite}
+.rede-identidade .rede-cabecalho h1{color:#f1f7ff;font-size:clamp(23px,3vw,42px);font-weight:600;letter-spacing:-.035em;line-height:1.15;margin:0;border-left:1px solid #67aed76b;padding-left:clamp(15px,2vw,32px)}
+@keyframes rede-giro{to{transform:rotate(360deg)}}
+.rede-identidade #painel{padding-top:18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.rede-identidade #painel>.rede-filtros{margin:0;gap:7px}
+.rede-identidade #painel>p,.rede-identidade #painel>.tabela{flex-basis:100%;min-width:0}
+.rede-identidade #painel>p{color:#385873;margin:12px 0 4px}
+.rede-identidade :is(input,select,button){font:inherit;border-radius:8px}
+.rede-identidade button[aria-pressed="true"]{background:#07385f;border-color:#07385f;color:white;font-weight:600}
+.rede-identidade :is(button,input,select):focus-visible{outline:2px solid #008bd3;outline-offset:2px}
+.rede-identidade .tabela{border:1px solid #cad8e5;border-radius:10px;overflow-x:auto}
+.rede-identidade table{border-collapse:collapse;min-width:1320px;font-size:13px}
+.rede-identidade th{background:#07365e;color:white;font-weight:600;border-right:1px solid #ffffff24;padding:13px 10px;vertical-align:middle}
+.rede-identidade td{background:#f3f6f9;border-right:1px solid #dce5ed;padding:14px 10px;vertical-align:middle}
+.rede-identidade .rede-documento{color:#006cb3}
+.rede-identidade .rede-nota-status{border-radius:7px;padding:6px 8px}
+@media(prefers-reduced-motion:reduce){.rede-identidade .rede-selo:before,.rede-identidade .rede-selo span:before{animation:none}}
+
+.rede-identidade #painel>div:nth-child(4){flex-basis:100%;min-width:0}.rede-identidade #painel>div:empty{display:none}.rede-identidade #painel>div:nth-child(5){flex-basis:100%}
