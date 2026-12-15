@@ -77,9 +77,15 @@ export async function comprar(db, s, u, b, anexo, piloto = false) {
           ),
         "Informe três fornecedores diferentes.",
       );
-      const arquivo = ok(await anexo("proposta", id), "Anexe o orçamento.");
+      const anterior=c.ofertas[slot];
+      const novoArquivo=await anexo("proposta", id);
+      const arquivo=ok(novoArquivo||anterior?.arquivo,"Anexe o orçamento.");
+      if(anterior){
+        c.historico.push({...log,acao:"proposta_atualizada",slot:slot+1,versao:(anterior.versao||1),anterior:structuredClone(anterior)});
+      }
       c.ofertas[slot] = {
         ...log,
+        versao:(anterior?.versao||0)+1,
         fornecedor,
         cnpj,
         numero: nome(b.numero),
@@ -96,6 +102,24 @@ export async function comprar(db, s, u, b, anexo, piloto = false) {
         forma: nome(b.forma),
         arquivo,
       };
+      c.rev++;
+      break;
+    }
+    case "excluirProposta": {
+      ok(["Cotação","Revisão"].includes(c.status),"A cotação já foi encaminhada para aprovação.");
+      const slot=natural(b.slot)-1;
+      ok(slot>=0&&slot<3&&c.ofertas[slot],"Cotação não encontrada.");
+      const anterior=structuredClone(c.ofertas[slot]);
+      c.historico.push({...log,acao:"proposta_excluida",slot:slot+1,anterior,motivo:String(b.motivo||"").slice(0,500)});
+      c.ofertas[slot]=null;
+      c.rev++;
+      break;
+    }
+    case "excluirSolicitacaoCompra": {
+      ok(c.status==="Cotação"&&!c.pedido&&!c.documento&&!c.recebido,
+        "A solicitação já possui pedido, movimentação ou aprovação.");
+      c.historico.push({...log,acao:"solicitacao_cancelada",ofertas:structuredClone(c.ofertas),motivo:String(b.motivo||"").slice(0,500)});
+      c.status="Cancelada";
       c.rev++;
       break;
     }
