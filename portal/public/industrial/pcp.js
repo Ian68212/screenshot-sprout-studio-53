@@ -212,12 +212,30 @@ function diagramarCotacaoOficial(){
   const send=dlg.querySelector("#send");
   if(send){send.textContent="✓ Confirmar";left.appendChild(send);}
   const error=dlg.querySelector("#error");if(error)left.appendChild(error);
-  const icons={fornecedor:"♙",cnpj:"▣",numero:"▤",caixas:"⬡",fator:"▱",preco:"▤",frete:"♧",extras:"▦",desconto:"◇",prevista:"▣",validade:"▣"};
-  for(const [key,mark] of Object.entries(icons)){
+  const icons={
+    fornecedor:'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 7h2m4 0h2M8 11h2m4 0h2M9 21v-5h6v5"/>',
+    cnpj:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c1-2 5-2 6 0m3-6h3m-3 4h3"/>',
+    numero:'<path d="M6 2h9l5 5v15H6zM15 2v5h5M9 12h8m-8 4h8"/>',
+    caixas:'<path d="m12 2 9 5-9 5-9-5 9-5Zm-9 5v10l9 5 9-5V7M12 12v10"/>',
+    fator:'<path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/>',
+    preco:'<circle cx="12" cy="12" r="9"/><path d="M15 8h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9m3-10v12"/>',
+    frete:'<path d="M3 6h12v11H3zM15 10h4l3 4v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
+    extras:'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 10h2m4 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2"/>',
+    desconto:'<path d="M3 12V5a2 2 0 0 1 2-2h7l9 9-9 9z"/><circle cx="8" cy="8" r="1"/>',
+    prevista:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 10h18"/>',
+    validade:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 10h18m-13 6 2 2 4-4"/>'
+  };
+  for(const [key,path] of Object.entries(icons)){
     const el=main.querySelector(".rx-field-"+key);
-    if(!el)continue;
-    const text=el.firstChild;
-    if(text?.nodeType===Node.TEXT_NODE)text.textContent=mark+"  "+text.textContent;
+    const text=el&&[...el.childNodes].find(n=>n.nodeType===Node.TEXT_NODE);
+    if(!text)continue;
+    const caption=document.createElement("span");caption.className="rx-field-caption";
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("width","15");svg.setAttribute("height","15");
+    svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.8");
+    svg.innerHTML=path;
+    const name=document.createElement("span");name.textContent=text.textContent.trim();
+    caption.append(svg,name);text.replaceWith(caption);
   }
 }
 // Configurador de condições comerciais das três propostas de compra.
