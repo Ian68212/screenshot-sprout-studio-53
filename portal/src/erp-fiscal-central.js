@@ -140,6 +140,14 @@ export function mountFiscalCentral(router,wrap){
   for(const row of rows){const d=archiveSummary(row.arquivo.toString("utf8"),company);if(d&&!map.has(d.chave))map.set(d.chave,{...d,arquivo:row.id});}
   res.json({notas:[...map.values()],proximo:rows.length===100?Number(rows.at(-1).id):null});
  }));
+ router.get(root+"/arquivo/:id/xml",wrap(async(req,res)=>{
+  if(!/^[1-9]\d{0,15}$/.test(req.params.id))return res.sendStatus(400);
+  const [row]=await q("SELECT arquivo FROM rp_hist_documento WHERE id=? AND modulo='nfe' AND LOWER(nome) LIKE '%.xml'",[req.params.id]);
+  const doc=row?.arquivo && archiveSummary(row.arquivo.toString("utf8"),await emitenteProducao());
+  if(!doc)return res.sendStatus(404);
+  res.set({"X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"});
+  res.attachment(doc.chave+".xml").type("application/octet-stream").send(row.arquivo);
+ }));
  const sourceFor=async b=>{
   if(typeof b.xml==="string"&&b.xml.length>0&&Buffer.byteLength(b.xml)<=75000)return b.xml;
   if(!/^\d{44}$/.test(b.chave||""))throw Error("Informe a chave da nota histórica ou carregue o XML original.");
