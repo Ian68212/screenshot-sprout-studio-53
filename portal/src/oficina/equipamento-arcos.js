@@ -20,7 +20,8 @@ export async function padronizarEquipamentoArcos(db,linha,usuario) {
     const dados={...os.dados}, anterior={tipo:dados.tipo||"",tipoId:dados.tipoId||null,produto:dados.produto||null};
     const nome=v=>String(v||"").replace(/^\s*\*\s*/,"").trim().toLocaleLowerCase("pt-BR");
     const produtoId=dados.produto?.id && nome(dados.produto.nome)==="evaporador completo"?dados.produto.id:null;
-    await registrarTipo(db,dados,{tipo:"Evaporador completo",...(produtoId?{produtoId}:{})});
+    dados.tipo="Evaporador completo";
+    await registrarTipo(db,dados,{tipo:dados.tipo,...(produtoId?{produtoId}:{})});
     await db("UPDATE of_os SET dados=? WHERE id=?",[JSON.stringify(dados),os.id]);
     return {pedido,destino,anterior,tipo:dados.tipo};
   });
