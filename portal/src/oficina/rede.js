@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { falhar, hash, natural, prepararOficina, rotuloMaquina, texto } from "./base.js";
+import { situacoesRecebimento } from "./financeiro.js";
 
 export const canais = ["rede", "franquia", "direto"];
 
@@ -197,9 +198,14 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   );
   const paginaRows=rows.slice(0,50);
   const fiscais=new Map();
+  let pagamentos=new Map();
   if(acesso && paginaRows.length){
     const ids=paginaRows.map(r=>r.id);
-    const docs=await db("SELECT d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id) AS anexada FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids);
+    const [docs,financeiro]=await Promise.all([
+      db("SELECT d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id) AS anexada FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
+      situacoesRecebimento(db,ids),
+    ]);
+    pagamentos=financeiro;
     for(const d of docs){const key=String(d.os);if(!fiscais.has(key))fiscais.set(key,[]);fiscais.get(key).push(d);}
   }
   return {
@@ -230,9 +236,12 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         entregue: d.entrega?.data || "",
         pedido: infoDestino.pedido,
         destino: infoDestino.rotulo,
-        ...(acesso?{notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
-          Boolean(acesso.unidade && ((destino && !mostrarDestino) ||
-            (d.destinatarioFiscal?.documento && String(d.destinatarioFiscal.documento).replace(/\D/g,"")!==String(d.cnpj||"").replace(/\D/g,"")))))}:{}),
+        ...(acesso?{
+          notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
+            Boolean(acesso.unidade && ((destino && !mostrarDestino) ||
+              (d.destinatarioFiscal?.documento && String(d.destinatarioFiscal.documento).replace(/\D/g,"")!==String(d.cnpj||"").replace(/\D/g,""))))),
+          pagamento: pagamentos.get(Number(row.id)) || {status:"Sem lançamento no contas a receber",tom:"neutro"},
+        }:{}),
       };
     }),
   };
