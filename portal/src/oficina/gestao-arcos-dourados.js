@@ -39,19 +39,19 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
   const base=financeiroPermitido?await baseLocal():null,
     cols=base?.resumo?.contas_receber?.colunas,
     map=financeiroPermitido?mapping(cols):{};
-  const os=await db("SELECT o.id,o.fase,o.sigla,o.dados,o.entrada,o.maquina,o.pedido,p.token FROM of_os o LEFT JOIN of_publicacao p ON p.os=o.id WHERE "+eligible+" ORDER BY o.id DESC LIMIT 10001");
+  const os=await db("SELECT o.id,o.fase,o.sigla,o.dados,o.entrada,o.maquina,o.pedido,DATE_FORMAT(o.criado_em,'%Y-%m-%d') AS criado_data,p.token FROM of_os o LEFT JOIN of_publicacao p ON p.os=o.id WHERE "+eligible+" ORDER BY o.id DESC LIMIT 10001");
   if(os.length>10000)falhar(422,"Volume acima do limite de consulta. Solicite revisão da paginação.");
   const tit=financeiroPermitido
     ?await db("SELECT t.os,r.id,r.versao,r.modulo,r.dados,(SELECT COUNT(*) FROM of_titulo x WHERE x.registro=t.registro) AS vinculos FROM of_titulo t JOIN of_os o ON o.id=t.os LEFT JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo='contas_receber' AND "+eligible)
     :[];
   const docs=await db("SELECT d.os,d.tipo,d.estado,d.dados FROM of_documento d JOIN of_os o ON o.id=d.os WHERE "+eligible);
-  const orcs=controleNotas?await db("SELECT b.os,b.preco,b.situacao FROM of_orcamento b JOIN of_os o ON o.id=b.os WHERE "+eligible+" AND b.id=(SELECT MAX(x.id) FROM of_orcamento x WHERE x.os=b.os)"):[];
+  const orcs=financeiroPermitido?await db("SELECT b.os,b.preco,b.situacao FROM of_orcamento b JOIN of_os o ON o.id=b.os WHERE "+eligible+" AND b.id=(SELECT MAX(x.id) FROM of_orcamento x WHERE x.os=b.os)"):[];
   const pedidos=await db("SELECT o.id,p.numero FROM of_os o JOIN cp_pedidos p ON p.id=o.pedido WHERE "+eligible);
   const by=(rows,key)=>{const m=new Map();for(const r of rows){const k=String(r[key]);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return m;};
   const ts=by(tit,"os"),ds=by(docs,"os"),ps=by(pedidos,"id"),bs=by(orcs,"os");
   const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
   const ordens=os.map(o=>{
-    const d=json(o.dados),e=json(o.entrada),dest=d.destino||{},
+    const d=json(o.dados),e=json(o.entrada),dest=d.destino||d.destinoPreparado||{},
       titulos=financeiroPermitido?titulosProjetados(ts.get(String(o.id))||[],cols,map):[],
       parcelas=financeiroPermitido
         ?titulos.filter(t=>!t.revisar&&t.situacao!=="Cancelada").map(t=>({vencimento:t.vencimento,dataRecebimento:t.dataRecebimento,valor:t.valor,recebido:t.recebido,saldo:t.saldo}))
@@ -62,7 +62,7 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
     const notasAutorizadas=(ds.get(String(o.id))||[]).filter(n=>["NF-e","NFS-e"].includes(n.tipo)&&n.estado==="Autorizado");
     const emissoes=datasValidas(notasAutorizadas.map(n=>json(n.dados).data));
     const notas=(types,states)=>[...new Set((ds.get(String(o.id))||[]).filter(n=>types.includes(n.tipo)&&states.includes(n.estado)).map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", ");
-    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||"").slice(0,10),origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
+    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
     if(controleNotas){
       ordem.controle=controleDaOrdem({dados:d,ordem,documentos:ds.get(String(o.id))||[],titulos,ultimoOrcamento:bs.get(String(o.id))?.[0]});
     }

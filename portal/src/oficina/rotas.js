@@ -1,3 +1,4 @@
+import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
 import { prepararServicosOrcamento } from "./orcamento-itens.js";
 import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
@@ -294,6 +295,23 @@ export function rotasOficina(dir) {
       falhar(403,"Acesso à Gestão Arcos Dourados não autorizado.");
     const financeiroPermitido=!!req.of["contas-receber"];
     res.json(await transaction(db=>gestaoArcos(db,req.query,{financeiroPermitido})));
+  }));
+  const acessoLoteArcos = wrap(async (req,res,next)=>{
+    if (!req.usuario?.ativo || req.usuario.senha_provisoria || !req.of.receber || !req.of.aprovar ||
+        !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+      falhar(403,"Acesso à importação não autorizado.");
+    res.set("Cache-Control","private, no-store");
+    next();
+  });
+  r.get("/gestao-arcos-dourados/lote", acessoLoteArcos, (_req,res)=>res.json({ok:true}));
+  r.post("/gestao-arcos-dourados/lote", acessoLoteArcos, wrap(async (req,res)=>{
+    const linhas=validarLoteArcos(req.body?.linhas);
+    const resultados=[];
+    for (const linha of linhas) {
+      try { resultados.push(await transaction(db=>importarArcos(db,linha,req.usuario))); }
+      catch (e) { resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao gravar. Consulte o administrador."}); }
+    }
+    res.json({resultados});
   }));
   r.get("/gestao-arcos-dourados/controle-notas.xlsx", exigir("ordem-servico"), wrap(async (req,res)=>{
     res.set("Cache-Control","private, no-store");
