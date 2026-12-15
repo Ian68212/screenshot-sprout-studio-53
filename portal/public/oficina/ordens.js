@@ -1338,7 +1338,14 @@ async function exibir() {
           const m=modal("Enviar para Contas a Receber");
           m.append(el("p","Valor do lançamento: "+moeda(valor-registrado)));
           const venc=campo(m,"Vencimento","date");
-          const forma=campo(m,"Forma de pagamento");
+          const forma=sel(m,"Forma de pagamento",[
+            ["","Selecione a forma de pagamento"],
+            "Boleto bancário","Pix","Transferência bancária","Depósito bancário",
+            "Cartão de crédito","Cartão de débito","Dinheiro","Cheque",
+          ]);
+          forma.required=true;
+          forma.options[0].disabled=true;
+          forma.value="";
           m.append(btn("Confirmar envio",async()=>{
             if(!venc.value||!forma.value.trim())throw Error("Informe vencimento e forma de pagamento.");
             await acao(o.id,"enviar-contas-receber",{vencimento:venc.value,forma:forma.value});
