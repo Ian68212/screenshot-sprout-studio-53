@@ -56,7 +56,7 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
 function materialize(b,cols,map,original=null){
@@ -110,6 +110,18 @@ export function mountContasReceber(router){
   await transaction(async run=>{const rows=await lockRows(run,[item.id],sch,p),{r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título vinculado, liquidado ou indisponível para edição.");const d=materialize(b,sch.cols,sch.map,rowData(r,sch.cols));await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_editar",String(item.id),req.ip,run)});
   res.json({ok:true})
  }));
+ router.post(root+"/vencimento",wrap(async(req,res)=>{
+  const p=requirePermission(req,"editar"),b=req.body||{},[item]=items([b]),sch=await schema();
+  if(!date(b.vencimento))fail(422,"Informe um vencimento válido.");
+  await transaction(async run=>{
+   const rows=await lockRows(run,[item.id],sch,p),{r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);
+   if(!x.podeAlterarVencimento)fail(409,"Somente títulos ativos da OS com saldo podem ter o vencimento ajustado.");
+   if(x.vencimento===b.vencimento)return;
+   const d=rowData(r,sch.cols).slice();d[sch.map.vencimento]=br(b.vencimento);
+   await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);
+   await auditar(req.usuario.id,"contas_receber_vencimento",String(item.id)+" · "+x.vencimento+" → "+b.vencimento,req.ip,run);
+  });res.json({ok:true});
+ }));
  router.post(root+"/categorias",wrap(async(req,res)=>{
   const p=requirePermission(req,"editar"),b=req.body||{},list=items(b.itens),sch=await schema(),categoria=string(b.categoria,120,"categoria");
   if(!categoria||sch.map.categoria<0)fail(422,"Categoria indisponível na base.");
@@ -142,7 +154,7 @@ export function mountContasReceber(router){
     fail(409,"O valor ou as condições dos títulos não coincidem com o orçamento vigente. Confira a OS e o financeiro.");
    const forma=[...new Set(ativos.map(v=>v.tipoPagamento))].join(" / ");
    const d=await documento(run,os,{tipo:"NFS-e",numero:"",data:today(),valor:dec(total),forma,parcelas:ativos.map(v=>({data:v.vencimento,valor:dec(v.valor)}))});
-   const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString()};
+   const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,prazos:ativos.map(t=>t.emissao?Math.round((Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(t.emissao+"T00:00:00Z"))/86400000):null),orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString()};
    await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'$')) WHERE id=?",[JSON.stringify(solicitacao),d.id]);
    await evento(run,os.id,"solicitacao-nfse",randomUUID(),{doc:d.id,...solicitacao},req.usuario);
    await auditar(req.usuario.id,"contas_receber_solicitar_nfse",String(item.id),req.ip,run);

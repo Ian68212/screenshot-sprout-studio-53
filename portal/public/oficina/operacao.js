@@ -1,6 +1,6 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=agenda-financeira-20261215";
-import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=agenda-financeira-20261215";
+import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=previsao-recebimento-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
 import {
@@ -515,6 +515,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             raiz + "/ordens/" + o.id + "/notas/" + d.id + "/arquivo",
           ),
         );
+      if(d.dados.previsaoFinanceira?.estado==="Conferir no financeiro")grupo.append(el("p","Nota registrada. O vencimento precisa ser conferido em Contas a Receber, pois o título foi alterado, recebido ou possui parcelas diferentes."));
       if (d.dados.conferencia) continue;
       if (d.tipo === "NFS-e" && d.dados.solicitacao?.origem==="contas-receber" && d.estado==="Rascunho") {
         grupo.append(el("p","Aguardando emissão · "+d.dados.solicitacao.servicos.join(" / ")+" · Solicitado por "+d.dados.solicitacao.responsavel));

@@ -49,6 +49,36 @@ async function criarTitulo(db, os, doc, tipo, parte, n, info) {
   );
   return r.insertId;
 }
+// The existing ERP title is the only financial source of truth.
+async function agendaDaNota(db,os,info){
+  const cols=(await baseLocal())?.resumo?.contas_receber?.colunas;
+  if(!cols)return null;
+  const ix=Object.fromEntries(["Data vencimento","Valor documento","Valor recebido","Situação"].map(k=>[k,cols.indexOf(k)]));
+  if(Object.values(ix).some(i=>i<0))return null;
+  const registros=await db("SELECT t.registro,t.doc,r.versao,r.dados,r.modulo,(SELECT COUNT(*) FROM of_titulo x WHERE x.registro=t.registro) AS vinculos FROM of_titulo t JOIN rp_erp_registro r ON r.id=t.registro WHERE t.os=? AND t.tipo='contas_receber' ORDER BY t.id FOR UPDATE",[os.id]);
+  const ativos=registros.map(r=>{const d=JSON.parse(r.dados);return {...r,valor:centavos(d[ix["Valor documento"]]),recebido:centavos(d[ix["Valor recebido"]]||"0"),situacao:d[ix["Situação"]],vencimento:d[ix["Data vencimento"]]};}).filter(r=>!String(r.situacao).startsWith("cancelado"));
+  if(!ativos.length)return null;
+  if(ativos.some(r=>r.modulo!=="contas_receber"||Number(r.vinculos)!==1||r.doc||r.recebido!==0||r.situacao!=="aberto")||ativos.length!==info.parcelas.length||ativos.reduce((s,r)=>s+r.valor,0)!==info.total)return {estado:"Conferir no financeiro"};
+  const ordenados=ativos.sort((a,b)=>String(a.vencimento).split("/").reverse().join("-").localeCompare(String(b.vencimento).split("/").reverse().join("-"))||Number(a.registro)-Number(b.registro));
+  const parcelas=[...info.parcelas].sort((a,b)=>a.data.localeCompare(b.data));
+  if(ordenados.some((t,i)=>t.valor!==parcelas[i].valor))return {estado:"Conferir no financeiro"};
+  return {estado:"Aguardando autorização",titulos:ordenados.map((t,i)=>({id:t.registro,versao:t.versao,anterior:t.vencimento,novo:parcelas[i].data,valor:t.valor}))};
+}
+async function aplicarAgendaDaNota(db,os,r,dados){
+  const agenda=dados.previsaoFinanceira;
+  if(agenda?.estado!=="Aguardando autorização"||!agenda.titulos?.length)return;
+  const atual=await agendaDaNota(db,os,dados);
+  const [outra]=await db("SELECT id FROM of_documento WHERE os=? AND id<>? AND tipo IN ('NF-e','NFS-e') AND estado='Autorizado' LIMIT 1",[os.id,r.id]);
+  if(outra||atual?.estado!=="Aguardando autorização"||JSON.stringify(atual.titulos)!==JSON.stringify(agenda.titulos)){agenda.estado="Conferir no financeiro";return;}
+  const cols=(await baseLocal()).resumo.contas_receber.colunas,ix=cols.indexOf("Data vencimento");
+  for(const t of agenda.titulos){
+    if(t.anterior===brData(t.novo))continue;
+    const [row]=await db("SELECT dados FROM rp_erp_registro WHERE id=? AND modulo='contas_receber' FOR UPDATE",[t.id]);
+    const d=JSON.parse(row.dados);d[ix]=brData(t.novo);
+    await db("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo='contas_receber'",[JSON.stringify(d),t.id]);
+  }
+  agenda.estado="Sincronizado";agenda.data=new Date().toISOString();
+}
 export async function documento(db, os, b, externa = false) {
   const tipo = b.tipo;
   if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
@@ -133,11 +163,14 @@ export async function documento(db, os, b, externa = false) {
         falhar(409,"Já existe uma solicitação de NFS-e. Consulte o documento na central fiscal.");
       if (anterior.total !== total || codigoDocumento(anterior.destinatario) !== codigoDocumento(info.destinatario))
         falhar(409,"Valor ou destinatário diferente da solicitação fiscal vinculada. Confira antes de emitir.");
-      // Preserve the original financial terms, including unequal installments.
-      await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify({...anterior,numero:info.numero,data:info.data}),p.id]);
-      return {id:p.id,tipo,total,parcelas:anterior.parcelas.length};
+      if(anterior.parcelas.length!==info.parcelas.length)falhar(409,"A quantidade de parcelas deve coincidir com a solicitação. Ajuste o título no financeiro.");
+      const atual={...anterior,numero:info.numero,data:info.data,forma:info.forma,parcelas:anterior.parcelas.map((p,i)=>({...p,data:info.parcelas[i].data}))};
+      atual.previsaoFinanceira=await agendaDaNota(db,os,atual);
+      await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(atual),p.id]);
+      return {id:p.id,tipo,total,parcelas:atual.parcelas.length};
     }
   }
+  if(faturar&&externa)info.previsaoFinanceira=await agendaDaNota(db,os,info);
   const r = await db(
     "INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,?,?,?,?)",
     [
@@ -411,6 +444,7 @@ export async function enviarContasReceber(db, os, b) {
 }
 export async function autorizarDocumento(db, os, r, dados, chave, protocolo) {
   if (r.tipo !== "Retorno") {
+    await aplicarAgendaDaNota(db,os,r,dados);
     // A autorização fiscal é independente do lançamento financeiro explícito da OS.
     const dadosOs = { ...os.dados, faturamento: "Autorizado" };
     if (os.fase === "Entregue") {

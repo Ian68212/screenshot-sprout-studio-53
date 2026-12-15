@@ -358,7 +358,7 @@ export async function emitirServico(o, atualizar, doc) {
   const m = modal(doc ? "Consultar NFS-e no GissOnline" : "Emitir NFS-e pelo GissOnline de Jundiaí");
   const destino = o.dados.destinatarioFiscal || o.dados.destino || {cliente:o.dados.cliente,documento:o.dados.cnpj};
   m.append(el("p", [o.protocolo, destino.cliente,destino.documento].filter(Boolean).join(" · ")));
-  let lote, forma, datas, usarArquivo, lerModelo;
+  let lote, forma, datas, usarArquivo, lerModelo, prazoRecebimento;
   if (!doc) {
     const modo = campo(m,"Preparação do RPS","selecao");
     modo.add(new Option("Preencher pelo modelo da NFS-e 76","modelo"));
@@ -375,10 +375,18 @@ export async function emitirServico(o, atualizar, doc) {
     lote.accept=".xml";
     forma=campo(m,"Forma de pagamento");
     datas=campo(m,"Vencimentos (um por linha, AAAA-MM-DD)","area");
-    if(pendente){forma.value=pendente.dados.forma;datas.value=pendente.dados.parcelas.map(p=>p.data).join("\n");forma.readOnly=true;datas.readOnly=true;}
+    if(pendente){forma.value=pendente.dados.forma;datas.value=pendente.dados.parcelas.map(p=>p.data).join("\n");forma.readOnly=true;
+      if(pendente.dados.parcelas.length===1){
+        const n=pendente.dados.solicitacao.prazos?.[0];
+        prazoRecebimento=campo(m,"Prazo após emissão (dias corridos)","number",Number.isInteger(n)&&n>=0&&n<=3650?String(n):"");prazoRecebimento.min="0";prazoRecebimento.max="3650";prazoRecebimento.step="1";
+        m.append(el("p","Informe o prazo para calcular a partir da data de emissão do RPS, ou ajuste o vencimento manualmente."));
+        const atualizarPrevisao=()=>{const n=Number(prazoRecebimento.value);if(prazoRecebimento.value===""||!Number.isSafeInteger(n)||n<0||n>3650)return;const dt=new Date(new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date())+"T00:00:00Z");dt.setUTCDate(dt.getUTCDate()+n);datas.value=dt.toISOString().slice(0,10);};
+        prazoRecebimento.addEventListener("input",atualizarPrevisao);datas.addEventListener("input",()=>{prazoRecebimento.value="";});atualizarPrevisao();
+      }
+    }
     else{
       const base=campo(m,"Data de referência da emissão","date",new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
-      const prazo=campo(m,"Prazo de pagamento (dias corridos)","number","45");prazo.min="0";prazo.step="1";
+      const prazo=campo(m,"Prazo de pagamento (dias corridos)","number","45");prazo.min="0";prazo.step="1";prazo.max="3650";prazoRecebimento=prazo;
       datas.parentElement.before(base.parentElement,prazo.parentElement);
       function recalcular(){const n=Number(prazo.value);if(!base.value||prazo.value===""||!Number.isSafeInteger(n)||n<0)return;const d=new Date(base.value+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);if(Number.isFinite(d.getTime()))datas.value=d.toISOString().slice(0,10);}
       base.addEventListener("change",recalcular);prazo.addEventListener("input",recalcular);datas.addEventListener("input",()=>{prazo.value="";});recalcular();
@@ -415,6 +423,7 @@ export async function emitirServico(o, atualizar, doc) {
         dados.append("arquivo",arquivo);
         dados.append("forma",forma.value);
         dados.append("vencimentos",datas.value);
+        if(prazoRecebimento?.value)dados.append("prazoRecebimento",prazoRecebimento.value);
       }
       return api("/ordens/"+o.id+"/giss",dados);
     };

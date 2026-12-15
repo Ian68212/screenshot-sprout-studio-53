@@ -84,8 +84,16 @@ export async function operarServicoGiss(req) {
         const os = await obter(db,osId,true);
         if (adquirente(os)!==r.tomador || (!os.dados.destino && !os.dados.conferido)) falhar(409,"Confira o tomador da OS e do RPS.");
         await saldoRemessas(db,os.id);
+        let vencimentos=String(req.body.vencimentos||"").trim().split(/\s+/);
+        if(req.body.prazoRecebimento!==undefined&&req.body.prazoRecebimento!==""){
+          const prazo=Number(req.body.prazoRecebimento);
+          if(!/^\d{1,4}$/.test(String(req.body.prazoRecebimento))||prazo>3650||vencimentos.length!==1)falhar(422,"Confira o prazo de pagamento.");
+          const dt=new Date(r.dia+"T00:00:00Z");dt.setUTCDate(dt.getUTCDate()+prazo);
+          if(!Number.isFinite(dt.getTime()))falhar(422,"Data de emissão inválida.");
+          vencimentos=[dt.toISOString().slice(0,10)];r.prazoRecebimento=prazo;
+        }
         const d = await documento(db,os,{tipo:"NFS-e",numero:r.numero,data:r.dia,valor:r.valor,forma:req.body.forma,
-          parcelas:String(req.body.vencimentos||"").trim().split(/\s+/).map(data=>({data}))},true);
+          parcelas:vencimentos.map(data=>({data}))},true);
         await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
         await db("UPDATE of_documento SET estado='Em processamento', dados=JSON_SET(dados,'$.giss',JSON_EXTRACT(?, '$')) WHERE id=?",[JSON.stringify(r),d.id]);
         await evento(db,os.id,"giss-envio",randomUUID(),{doc:d.id,rps:r.numero},req.usuario);
@@ -103,6 +111,17 @@ export async function operarServicoGiss(req) {
         if (adquirente(os)!==r.tomador) falhar(409,"O tomador da OS mudou. Confira o cadastro antes da vinculação.");
         dados.conferencia="GissOnline";
         dados.numero=resposta.nota;
+        const inf=parseXml(resposta.xml).getElementsByTagNameNS(ns,"InfNfse")[0];
+        const emissao=Array.from(inf?.childNodes||[]).find(n=>n.localName==="DataEmissao"&&n.namespaceURI===ns)?.textContent.trim().slice(0,10);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(emissao||"")&&Number.isFinite(Date.parse(emissao+"T00:00:00Z"))){
+          dados.data=emissao;
+          const prazo=dados.giss?.prazoRecebimento;
+          if(Number.isSafeInteger(prazo)&&prazo>=0&&dados.parcelas?.length===1){
+            const dt=new Date(emissao+"T00:00:00Z");dt.setUTCDate(dt.getUTCDate()+prazo);
+            const novo=dt.toISOString().slice(0,10);dados.parcelas[0].data=novo;
+            if(dados.previsaoFinanceira?.estado==="Aguardando autorização"&&dados.previsaoFinanceira.titulos.length===1)dados.previsaoFinanceira.titulos[0].novo=novo;
+          }
+        }
         await arquivoDaNota(db,os.id,doc,"xml",Buffer.from(resposta.xml));
         await autorizarDocumento(db,os,row,dados,["NFSE",cnpj,"giss",resposta.verificacao].join(":"),resposta.verificacao);
         await evento(db,os.id,"giss-autorizada",randomUUID(),{doc,numero:resposta.nota},req.usuario);
