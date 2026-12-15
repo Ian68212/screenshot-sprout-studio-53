@@ -612,7 +612,7 @@ async function abrirRecebimentoCompleto(o) {
     if(!d.open||!frame.isConnected)return;
     loading.remove();
     const doc=frame.contentDocument,q=s=>doc.querySelector(s);
-    const style=doc.createElement("style");style.textContent="[hidden]{display:none!important}.official-source{display:none!important}.busca-cliente,.catalogo-equipamento{position:relative;min-width:0}.busca-cliente-resultados{position:absolute;z-index:10;background:white;border:1px solid #c8d6e2;border-radius:7px;box-shadow:0 5px 15px #1233;padding:8px;max-height:240px;overflow:auto;width:100%}.busca-cliente-resultados button{display:block;width:100%;text-align:left;background:white;border:0;padding:7px;color:#173b59}.busca-cliente-resultados small{display:block}.catalogo-equipamento details{font-size:11px;margin-top:4px}.catalogo-equipamento details input,.catalogo-equipamento details select{width:100%}.extra-oficial{margin-top:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.extra-oficial:not(:has(label:not([hidden]))){display:none}.extra-oficial label{display:grid;gap:4px}.extra-oficial input,.extra-oficial select{min-width:0;width:100%;border:1px solid #c8d6e2;border-radius:6px;padding:7px;background:#fbfdff}.official-gallery{margin-top:8px}.official-gallery figure{display:none}.official-gallery .acoes{display:flex;gap:8px;flex-wrap:wrap}.official-gallery button{border:1px solid #c8d6e2;background:white;color:#075ba4;border-radius:7px;padding:7px}.official-gallery label{display:block}.official-gallery select{border:1px solid #c8d6e2;border-radius:6px;padding:6px}.erro{color:#a32626;font-size:12px}@media(max-width:700px){.extra-oficial{grid-template-columns:1fr}}";
+    const style=doc.createElement("style");style.textContent="[hidden]{display:none!important}.official-source{display:none!important}.busca-cliente,.catalogo-equipamento{position:relative;min-width:0}.busca-cliente-resultados{position:absolute;z-index:10;background:white;border:1px solid #c8d6e2;border-radius:7px;box-shadow:0 5px 15px #1233;padding:8px;max-height:240px;overflow:auto;width:100%}.busca-cliente-resultados button{display:block;width:100%;text-align:left;background:white;border:0;padding:7px;color:#173b59}.busca-cliente-resultados small{display:block}.catalogo-equipamento details{font-size:11px;margin-top:4px}.catalogo-equipamento details input,.catalogo-equipamento details select{width:100%}.extra-oficial{margin-top:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.extra-oficial:not(:has(label:not([hidden]))){display:none}.extra-oficial label{display:grid;gap:4px}.extra-oficial input,.extra-oficial select{min-width:0;width:100%;border:1px solid #c8d6e2;border-radius:6px;padding:7px;background:#fbfdff}.official-gallery{margin-top:8px}.official-gallery figure{display:none}.official-gallery .acoes{display:flex;gap:8px;flex-wrap:wrap}.official-gallery button{border:1px solid #c8d6e2;background:white;color:#075ba4;border-radius:7px;padding:7px}.official-gallery label{display:block}.official-gallery select{border:1px solid #c8d6e2;border-radius:6px;padding:6px}.transport-info{grid-template-columns:1.05fr .72fr .92fr .82fr!important;gap:12px!important}.transport-field{min-width:0}.transport-box{min-height:38px;border:1px dashed #9bb3c6;border-radius:7px;background:#f8fbfd;display:flex;align-items:center;gap:7px;padding:4px 7px;color:#5f7487;overflow:hidden}.transport-box.has-file{border-style:solid;border-color:#9fc4df;background:#eef7fd}.transport-preview{width:31px;height:28px;flex:0 0 31px;border-radius:5px;overflow:hidden;background:#e4eef6;display:grid;place-items:center;color:#1765a3;font-size:10px;font-weight:800}.transport-preview img{width:100%;height:100%;object-fit:cover}.transport-main{min-width:0;flex:1}.transport-main strong,.transport-main small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.transport-main strong{font-size:10px;color:#173b59}.transport-main small{font-size:8.5px;color:#6c7e8d;font-style:italic}.transport-actions{display:flex;align-items:center;gap:3px;flex:none}.transport-actions button{border:0;background:transparent;color:#1765a3;padding:4px;border-radius:4px;font-size:11px;min-width:0}.transport-actions button:hover{background:#dcecf8}.erro{color:#a32626;font-size:12px}@media(max-width:1100px){.transport-info{grid-template-columns:1fr 1fr!important}}@media(max-width:700px){.extra-oficial,.transport-info{grid-template-columns:1fr!important}}";
     doc.head.append(style);
     const notify=msg=>{const t=q("#toast");t.textContent=msg;t.style.display="block";frame.contentWindow.setTimeout(()=>t.style.display="none",4500);};
     const code=siglaOS(o.id);
@@ -661,6 +661,63 @@ async function abrirRecebimentoCompleto(o) {
         for(const event of ["input","change"])target.addEventListener(event,()=>{real.value=target.value;real.dispatchEvent(new Event(event,{bubbles:true}));});
       }
       for(const [id,name] of Object.entries(map))bind(q("#"+id),control(name));
+      const romTarget=q("#rom");
+      if(romTarget){
+        romTarget.placeholder="Informe o nº do romaneio, quando houver";
+        const linha=romTarget.closest(".r");linha?.classList.add("transport-info");
+        const campoTransporte=doc.createElement("div");campoTransporte.className="field transport-field";
+        const tituloTransporte=doc.createElement("label");tituloTransporte.textContent="Documento do transporte · opcional";
+        const boxTransporte=doc.createElement("div");boxTransporte.className="transport-box";
+        const inputArquivo=doc.createElement("input");inputArquivo.type="file";inputArquivo.accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf";inputArquivo.hidden=true;
+        const inputCamera=doc.createElement("input");inputCamera.type="file";inputCamera.accept="image/*";inputCamera.setAttribute("capture","environment");inputCamera.hidden=true;
+        campoTransporte.append(tituloTransporte,boxTransporte,inputArquivo,inputCamera);
+        const plaquetaCampo=q("#tag")?.closest(".field");
+        if(linha) linha.insertBefore(campoTransporte,plaquetaCampo||null);
+        const urlTransporte=()=>raiz+"/ordens/"+o.id+"/transporte-documento";
+        const renderTransporte=()=>{
+          const meta=o.transporteDocumento;
+          boxTransporte.classList.toggle("has-file",!!meta);
+          const preview=doc.createElement("span");preview.className="transport-preview";
+          if(meta?.mime?.startsWith("image/")){
+            const img=doc.createElement("img");img.alt="Documento do transporte";img.src=urlTransporte()+"?v="+encodeURIComponent(meta.atualizado_em||Date.now());preview.append(img);
+          }else preview.textContent=meta?"PDF":"＋";
+          const main=doc.createElement("span");main.className="transport-main";
+          const strong=doc.createElement("strong");strong.textContent=meta?.nome||"Anexar comprovante ou espelho da transportadora";
+          const small=doc.createElement("small");small.textContent=meta?"Documento salvo na OS":"JPG, PNG ou PDF · quando houver";
+          main.append(strong,small);
+          const actions=doc.createElement("span");actions.className="transport-actions";
+          const anexo=doc.createElement("button");anexo.type="button";anexo.title=meta?"Substituir documento":"Anexar documento";anexo.textContent="📎";anexo.onclick=()=>inputArquivo.click();
+          const camera=doc.createElement("button");camera.type="button";camera.title="Tirar foto";camera.textContent="📷";camera.onclick=()=>inputCamera.click();
+          actions.append(anexo,camera);
+          if(meta){
+            const ver=doc.createElement("button");ver.type="button";ver.title="Visualizar";ver.textContent="👁";ver.onclick=()=>window.open(urlTransporte(),"_blank","noopener");
+            const excluir=doc.createElement("button");excluir.type="button";excluir.title="Excluir";excluir.textContent="×";excluir.onclick=async()=>{
+              if(!frame.contentWindow.confirm("Excluir o documento do transporte desta OS?"))return;
+              try{
+                await api("/ordens/"+o.id+"/transporte-documento/excluir",{chave:crypto.randomUUID()});
+                o.transporteDocumento=null;renderTransporte();notify("Documento do transporte excluído.");
+              }catch(e){notify(e.message);}
+            };
+            actions.append(ver,excluir);
+          }
+          boxTransporte.replaceChildren(preview,main,actions);
+        };
+        const enviarTransporte=async file=>{
+          if(!file)return;
+          if(file.size>8*1024*1024){notify("O documento deve ter no máximo 8 MB.");return;}
+          const form=new FormData();form.append("arquivo",file);form.append("chave",crypto.randomUUID());
+          boxTransporte.style.opacity=".55";
+          try{
+            const meta=await api("/ordens/"+o.id+"/transporte-documento",form);
+            o.transporteDocumento={...meta,atualizado_em:new Date().toISOString()};
+            renderTransporte();notify("Documento do transporte salvo na OS.");
+          }catch(e){notify(e.message);}
+          finally{boxTransporte.style.opacity="";}
+        };
+        inputArquivo.onchange=()=>{const f=inputArquivo.files?.[0];inputArquivo.value="";enviarTransporte(f);};
+        inputCamera.onchange=()=>{const f=inputCamera.files?.[0];inputCamera.value="";enviarTransporte(f);};
+        renderTransporte();
+      }
       const extra=doc.createElement("div");extra.className="extra-oficial";const fields=q(".fields");fields.insertBefore(extra,fields.children[1]);const responsavelExtra=doc.createElement("div");responsavelExtra.className="extra-oficial";fields.append(responsavelExtra);
       for(const name of ["Sigla do restaurante de origem","Restaurante de origem","Unidade"]){
         const real=control(name);if(!real)continue;
