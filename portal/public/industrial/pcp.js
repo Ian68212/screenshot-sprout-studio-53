@@ -161,8 +161,64 @@ function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
   return button(label, () => {
     modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f));
-    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); iniciarPreviaAnexoCotacao(); }
+    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); iniciarPreviaAnexoCotacao(); diagramarCotacaoOficial(); }
   });
+}
+// Aplica o layout compacto da referência sem substituir a API nem o formulário original.
+function diagramarCotacaoOficial(){
+  const fieldsRoot=dlg.querySelector("#fields > .grid");
+  if(!fieldsRoot)return;
+  dlg.classList.add("cotacao-visual-rodrinox");
+  const labels=[...fieldsRoot.children].filter(el=>el.tagName==="LABEL");
+  const byName=name=>labels.find(el=>el.querySelector('[name="'+name+'"]'));
+  const pay=byName("forma"),attach=byName("arquivo");
+  if(!pay||!attach)return;
+  const form=dlg.querySelector("form");
+  const layout=document.createElement("div");layout.className="rx-cotacao-layout";
+  const left=document.createElement("div");left.className="rx-cotacao-left";
+  const main=document.createElement("div");main.className="rx-cotacao-fields";
+  const aside=document.createElement("aside");aside.className="rx-cotacao-payment";
+  const upload=document.createElement("section");upload.className="rx-cotacao-attachments";
+  const heading=document.createElement("h3");heading.textContent="Anexos (PDF ou imagem)";
+  upload.appendChild(heading);
+  fieldsRoot.parentNode.insertBefore(layout,fieldsRoot);
+  layout.append(left,aside);left.append(main,upload);
+  for(const label of labels){
+    if(label===pay){aside.appendChild(label);label.classList.add("rx-payment-label");continue;}
+    if(label===attach){upload.appendChild(label);label.classList.add("rx-upload-label");continue;}
+    main.appendChild(label);
+    const name=label.querySelector("[name]")?.name;
+    if(name)label.classList.add("rx-field-"+name);
+  }
+  fieldsRoot.remove();
+  const title=dlg.querySelector("#title");
+  if(title)title.textContent=title.textContent+"  ·  Proposta de compra • Materiais e Insumos";
+  const panel=aside.querySelector(".rx-payment-label > div");
+  if(panel){panel.classList.add("rx-payment-panel");panel.style.cssText="";}
+  const card=upload.querySelector(".rx-upload-label > div");
+  if(card)card.classList.add("rx-file-card");
+  const input=upload.querySelector('input[type="file"]');
+  if(input){
+    const drop=document.createElement("div");drop.className="rx-drop";
+    drop.innerHTML='<span class="rx-drop-icon">⇧</span><strong>Arraste e solte o arquivo aqui</strong><span>ou clique para selecionar</span>';
+    drop.tabIndex=0;drop.setAttribute("role","button");
+    drop.onclick=()=>input.click();
+    drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();input.click();}};
+    drop.ondragover=e=>{e.preventDefault();drop.classList.add("dragging");};
+    drop.ondragleave=()=>drop.classList.remove("dragging");
+    drop.ondrop=e=>{e.preventDefault();drop.classList.remove("dragging");if(e.dataTransfer?.files?.length){const dt=new DataTransfer();dt.items.add(e.dataTransfer.files[0]);input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}};
+    upload.insertBefore(drop,upload.querySelector(".rx-upload-label"));
+  }
+  const send=dlg.querySelector("#send");
+  if(send){send.textContent="✓ Confirmar";left.appendChild(send);}
+  const error=dlg.querySelector("#error");if(error)left.appendChild(error);
+  const icons={fornecedor:"♙",cnpj:"▣",numero:"▤",caixas:"⬡",fator:"▱",preco:"▤",frete:"♧",extras:"▦",desconto:"◇",prevista:"▣",validade:"▣"};
+  for(const [key,mark] of Object.entries(icons)){
+    const el=main.querySelector(".rx-field-"+key);
+    if(!el)continue;
+    const text=el.firstChild;
+    if(text?.nodeType===Node.TEXT_NODE)text.textContent=mark+"  "+text.textContent;
+  }
 }
 // Configurador de condições comerciais das três propostas de compra.
 function iniciarCondicoesPagamentoCotacao() {
