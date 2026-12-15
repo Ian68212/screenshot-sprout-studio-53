@@ -46,3 +46,13 @@
   .rel-campo dt{font-weight:600;color:#385873;font-size:8pt}
   .rel-campo dd{margin:0;color:#142d48}
 }
+
+.rede-identidade .rede-equipamento{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0}
+.rede-identidade .rede-documento{display:inline-flex;align-items:center;gap:5px;overflow-wrap:anywhere}
+.rede-identidade .rede-visualizar{display:inline-flex;align-items:center;gap:5px;border:1px solid #8bb7d5;border-radius:6px;background:#e3f2ff;color:#075384;padding:5px 7px;text-decoration:none;font-size:11px;line-height:1.35;font-weight:600}
+.rede-identidade .rede-visualizar svg{width:16px;height:16px;flex:none}
+.rede-identidade .rede-visualizar:hover{background:#cfe8fb;text-decoration:underline}
+.rede-identidade .rede-visualizar:focus-visible{outline:2px solid #007cbd;outline-offset:2px}
+@media print{.rede-identidade .rede-visualizar{display:none!important}}
+
+.rede-identidade .rede-documento svg{width:17px;height:17px;flex:none}

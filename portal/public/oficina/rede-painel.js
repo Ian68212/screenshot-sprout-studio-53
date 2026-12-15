@@ -15,15 +15,40 @@ const visoes = {
 };
 const diaLocal = (valor) =>
   valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—";
-function equipamento(o) {
+function olho() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z");
+  const circle = document.createElementNS(ns, "circle");
+  circle.setAttribute("cx","12"); circle.setAttribute("cy","12"); circle.setAttribute("r","3");
+  svg.append(path, circle);
+  return svg;
+}
+function equipamento(o, visualizar = true) {
   const nome = [o.tipo, o.modelo, o.plaqueta].filter(Boolean).join(" · ");
   if (!o.documento) return nome;
-  const a = link(nome, o.documento);
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  a.title = "Abrir relatório da ordem em PDF";
-  a.className = "rede-documento";
-  return a;
+  const grupo = el("div", null, "rede-equipamento");
+  const titulo = link(nome, o.documento);
+  titulo.target = "_blank";
+  titulo.rel = "noopener noreferrer";
+  titulo.title = "Visualizar relatório da ordem em PDF";
+  titulo.className = "rede-documento";
+  if (!visualizar) return titulo;
+  titulo.prepend(olho());
+  const acao = link("", o.documento);
+  acao.target = "_blank";
+  acao.rel = "noopener noreferrer";
+  acao.className = "rede-visualizar";
+  acao.setAttribute("aria-label", "Visualizar este documento · " + nome + " (abre em nova aba)");
+  acao.append(olho(), document.createTextNode("Visualizar este documento"));
+  grupo.append(titulo, acao);
+  return grupo;
 }
 function notaFiscal(notas, vazio) {
   const wrap=el("div",null,"rede-notas");
@@ -124,7 +149,7 @@ export function montarPainel(root, consultar, interno = false) {
           r.ordens.map((o) => [
             diaLocal(o.recebido),
             [o.sigla, o.unidade].filter(Boolean).join(" · "),
-            equipamento(o),
+            equipamento(o, !interno),
             "OS RX-" +
               String(o.id).padStart(6, "0") +
               (interno && o.canal ? " · " + canais[o.canal] : ""),
