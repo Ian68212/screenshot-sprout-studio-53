@@ -21,7 +21,7 @@ import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-202
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=faturamento-fit-polido-20261215";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
-import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
+import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
 const icones = [

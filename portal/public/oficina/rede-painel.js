@@ -78,7 +78,7 @@ export function montarPainel(root, consultar, interno = false) {
   canal.add(new Option("Todos os atendimentos", ""));
   for (const [k, n] of Object.entries(canais)) canal.add(new Option(n, k));
   let pagina = 1,
-    visao = "hoje",
+    visao = interno ? "todos" : "hoje",
     sequencia = 0;
   function botao(p, n, fn) {
     const b = el("button", n);
@@ -147,15 +147,15 @@ export function montarPainel(root, consultar, interno = false) {
             ...(!interno?["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado"]:[]),
           ],
           r.ordens.map((o) => [
-            diaLocal(o.recebido),
-            [o.sigla, o.unidade].filter(Boolean).join(" · "),
+            o.recebimentoConfirmado ? diaLocal(o.recebido) : ("Cadastro · " + diaLocal(o.cadastro)),
+            [o.sigla, o.unidade].filter(Boolean).join(" · ") || "Origem não identificada",
             equipamento(o, !interno),
             "OS RX-" +
               String(o.id).padStart(6, "0") +
               (interno && o.canal ? " · " + canais[o.canal] : ""),
             o.destino || "—",
             o.pedido || "—",
-            o.fase,
+            !o.recebimentoConfirmado && o.fase === "Rascunho" ? "Rascunho · recebimento pendente" : o.fase,
             o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
             diaLocal(o.entregue),
             ...(!interno?[
