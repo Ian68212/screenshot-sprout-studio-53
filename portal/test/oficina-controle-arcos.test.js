@@ -28,3 +28,21 @@ test("XLSX com datas, valor numérico, total e texto seguro",()=>{
  assert.match(sheet,/<c r="G2" s="2"><v>\d+<\/v>/);
  assert.match(sheet,/<c r="E3" t="inlineStr"[^>]*><is><t xml:space="preserve">=2\+2<\/t>/);
 });
+
+test("OS importada com destino preparado exporta CNPJ, sigla e pedido antes da emissão",()=>{
+ const preparado={documento:"42591651237666",sigla:"PIL",numero:"6482974",pedido:null};
+ const c=controleDaOrdem({...base,dados:{destinoPreparado:preparado},ordem:{value:0,paid:0,order:"6482974"}});
+ assert.equal(c.cnpjRestaurante,"42.591.651/2376-66");
+ assert.equal(c.sigla,"PIL");assert.equal(c.pedido,"6482974");assert.equal(c.status,"SEM NOTA FISCAL");
+ const zip=unzipSync(gerarControleExcel([{controle:c}],{nome:"Rodrinoxpro",cnpj:"26764054000117"}));
+ const sheet=strFromU8(zip["xl/worksheets/sheet1.xml"]);
+ assert.match(sheet,/<c r="C2"[^>]*><is><t[^>]*>42\.591\.651\/2376-66<\/t>/);
+ assert.match(sheet,/<c r="D2"[^>]*><is><t[^>]*>PIL<\/t>/);
+ assert.match(sheet,/<c r="E2"[^>]*><is><t[^>]*>6482974<\/t>/);
+});
+test("destino confirmado tem prioridade sobre preparação antiga ou origem",()=>{
+ const c=controleDaOrdem({...base,dados:{...base.dados,destinoPreparado:{documento:"11111111111111",sigla:"ABC"},cnpj:"99999999999999",sigla:"XYZ"}});
+ assert.equal(c.cnpjRestaurante,"42.591.651/2376-66");assert.equal(c.sigla,"PIL");
+ const semDestino=controleDaOrdem({...base,dados:{cnpj:"99999999999999",sigla:"XYZ"}});
+ assert.equal(semDestino.cnpjRestaurante,"");assert.equal(semDestino.sigla,"");
+});
