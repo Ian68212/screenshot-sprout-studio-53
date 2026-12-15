@@ -1,3 +1,4 @@
+import { entregaAdministrativa } from "./entrega-administrativa.js?v=20261215-1";
 import { ETR, ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=atalho-assinatura-1";
 import { resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
@@ -325,6 +326,7 @@ function ferramentas() {
   if (g.configurar)
     ferramentas.append(btn("▤ Importar siglas", mapear), btn("⚙ Configurar etapas", configurar), btn("⚙ Cadastrar serviços", () => cadastrarServicos(g)));
   if (g.configurarExecucao) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem, atualizar)));
+  if (g.executar && g.configurar) ferramentas.append(btn("Entrega sem assinatura", entregaAdministrativa(() => ordem ? atualizar() : listar(false))));
   if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false), {g,usuario})));
   ferramentas.append(
     btn("▥ Relatórios", () => {
