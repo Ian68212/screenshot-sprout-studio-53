@@ -1,0 +1,11 @@
+/* Apenas Gestão Arcos Dourados: encaixe no quadro, sem alterar menu ou outros módulos. */
+.shell:has(#details:not([hidden]) iframe[data-arcos-dashboard]){height:100dvh;min-height:0!important;overflow:hidden}
+.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]){display:flex!important;flex-direction:column;height:100dvh;min-height:0!important;min-width:0!important;overflow:hidden!important;background:#091c30}
+.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]) > .top{flex:none}
+.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]) > main{display:flex!important;flex-direction:column;flex:1 1 0%;height:auto!important;min-height:0!important;min-width:0!important;padding:0!important;margin:0!important;overflow:hidden!important}
+#details:not([hidden]):has(iframe[data-arcos-dashboard]),#details:has(iframe[data-arcos-dashboard]) > #items{display:flex!important;flex-direction:column;flex:1 1 0%;width:100%!important;max-width:none!important;height:auto!important;min-height:0!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;gap:0!important;background:transparent!important;overflow:hidden!important}
+#details:has(iframe[data-arcos-dashboard]) > :is(.back,#sectionTitle){display:none!important}
+#items > iframe[data-arcos-dashboard]{display:block!important;flex:1 1 0%;width:100%!important;height:100%!important;max-width:100%!important;min-height:0!important;border:0!important;border-radius:0!important;background:#091c30}
+@media(min-width:781px){.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]){padding-bottom:0!important}}
+@media(min-width:1101px){.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]) > .top{display:none!important}}
+@media(max-width:780px){.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]){padding-bottom:76px!important}.work:has(#details:not([hidden]) iframe[data-arcos-dashboard]) > .top{position:relative!important;top:auto!important;flex:0 0 66px!important}}
