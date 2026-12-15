@@ -1,3 +1,4 @@
+import { reconciliarArcos } from "./reconciliacao-arcos.js";
 import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
 import { prepararServicosOrcamento } from "./orcamento-itens.js";
 import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
@@ -306,9 +307,11 @@ export function rotasOficina(dir) {
   r.get("/gestao-arcos-dourados/lote", acessoLoteArcos, (_req,res)=>res.json({ok:true}));
   r.post("/gestao-arcos-dourados/lote", acessoLoteArcos, wrap(async (req,res)=>{
     const linhas=validarLoteArcos(req.body?.linhas);
+    const reconciliar=req.body?.reconciliarHistorico===true;
+    if(reconciliar&&!req.of.excluir)falhar(403,"Permissão de restauração de OS necessária.");
     const resultados=[];
     for (const linha of linhas) {
-      try { resultados.push(await transaction(db=>importarArcos(db,linha,req.usuario))); }
+      try { resultados.push(await transaction(db=>reconciliar?reconciliarArcos(db,linha,req.usuario):importarArcos(db,linha,req.usuario))); }
       catch (e) { resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao gravar. Consulte o administrador."}); }
     }
     res.json({resultados});

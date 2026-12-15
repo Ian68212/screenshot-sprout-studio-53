@@ -17,3 +17,11 @@ export function validarLoteArcos(linhas) {
   });
 }
 
+
+export function correspondeArcos(dados,pedido,sigla) {
+  const d=typeof dados==="string"?JSON.parse(dados):dados||{}, destino=d.destino||d.destinoPreparado||{};
+  const numero=destino.pedido?.numero||destino.numero||d.pedidoNumero;
+  return String(numero||"")===String(pedido) &&
+    String(destino.sigla||"").toUpperCase()===String(sigla).toUpperCase();
+}
+
