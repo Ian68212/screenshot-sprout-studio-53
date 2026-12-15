@@ -70,6 +70,8 @@ export function dia(v) {
   return v;
 }
 export const schema = {
+  abertura_arquivo: "id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, dados LONGTEXT NOT NULL, autor BIGINT UNSIGNED NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY ordem(os), FOREIGN KEY(os) REFERENCES of_os(id)",
+  abertura_foto_arquivo: "arquivo_id BIGINT UNSIGNED NOT NULL, foto_id BIGINT UNSIGNED NOT NULL, dados MEDIUMTEXT NOT NULL, conteudo MEDIUMBLOB NOT NULL, PRIMARY KEY(arquivo_id,foto_id), FOREIGN KEY(arquivo_id) REFERENCES of_abertura_arquivo(id)",
   importacao:
     "origem VARCHAR(100) PRIMARY KEY, hash CHAR(64) NOT NULL, resumo TEXT, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
   unidade:
