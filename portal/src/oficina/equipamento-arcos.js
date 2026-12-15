@@ -22,7 +22,10 @@ export async function padronizarEquipamentoArcos(db,linha,usuario) {
     const produtoId=dados.produto?.id && nome(dados.produto.nome)==="evaporador completo"?dados.produto.id:null;
     dados.tipo="Evaporador completo";
     await registrarTipo(db,dados,{tipo:dados.tipo,...(produtoId?{produtoId}:{})});
+    if(dados.tipo!=="Evaporador completo")falhar(409,"O catálogo retornou um nome diferente do solicitado.");
     await db("UPDATE of_os SET dados=? WHERE id=?",[JSON.stringify(dados),os.id]);
+    const [gravado]=await db("SELECT JSON_UNQUOTE(JSON_EXTRACT(dados,'$.tipo')) AS tipo FROM of_os WHERE id=?",[os.id]);
+    if(gravado?.tipo!==dados.tipo)falhar(409,"Não foi possível confirmar o nome gravado.");
     return {pedido,destino,anterior,tipo:dados.tipo};
   });
   return {pedido,destino,os:atual.id,situacao:"Equipamento atualizado"};
