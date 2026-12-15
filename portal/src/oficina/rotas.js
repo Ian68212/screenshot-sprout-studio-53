@@ -778,6 +778,9 @@ export function rotasOficina(dir) {
     const [pub] = of.publicar
       ? await run("SELECT dados,token FROM of_publicacao WHERE os=? AND token IS NOT NULL")
       : [];
+    const [transporteDocumento] = oficina
+      ? await run("SELECT nome,mime,atualizado_em FROM of_transporte_documento WHERE os=?")
+      : [];
     return {
       ...base,
       comprasVinculadas: of["contas-pagar"]
@@ -793,6 +796,7 @@ export function rotasOficina(dir) {
           )
         : [],
       publicacao: pub ? { ...JSON.parse(pub.dados), url: urlPublicada(os.id, pub.token) } : null,
+      transporteDocumento: transporteDocumento || null,
       fotos,
       itens: itens.map(i=>({...i,processo:i.processo ? JSON.parse(i.processo) : {passos:[],responsaveis:[]}})),
       ...((of.configurar||of.orcamento||of.aprovar||of["contas-receber"])&&oficina?{custoEquipe:apurarCustoEquipe(itens,await run("SELECT c.item,c.dados FROM of_custo_etapa c JOIN of_item i ON i.id=c.item WHERE i.os=?"))}:{}),
@@ -1105,6 +1109,66 @@ export function rotasOficina(dir) {
     ]);
     return { codigo };
   });
+  r.post(
+    "/ordens/:id/transporte-documento",
+    exigir("receber"),
+    upload,
+    wrap(async (req, res) => {
+      const osId = natural(req.params.id), f = req.file;
+      if (!f || !f.size) falhar(422, "Selecione uma foto, JPG, PNG ou PDF.");
+      const bytes = f.buffer;
+      const pdf = bytes.subarray(0,5).toString() === "%PDF-";
+      const jpg = bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      const png = bytes.length >= 8 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+      if (!pdf && !jpg && !png) falhar(422, "Use somente JPG, PNG ou PDF de até 8 MB.");
+      const mime = pdf ? "application/pdf" : png ? "image/png" : "image/jpeg";
+      const ext = pdf ? ".pdf" : png ? ".png" : ".jpg";
+      const original = String(f.originalname || "").replace(/[\r\n]/g," ").replace(/[^A-Za-z0-9À-ÿ._ ()-]+/g,"_").trim().slice(0,150);
+      const nome = original || ("documento-transporte-"+osId+ext);
+      const digest = hash(bytes), chaveEvento = chave(req.body.chave);
+      await transaction(async db => {
+        const os = await obter(db, osId, true);
+        await db(
+          "INSERT INTO of_transporte_documento(os,nome,mime,conteudo,sha,autor) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE nome=VALUES(nome),mime=VALUES(mime),conteudo=VALUES(conteudo),sha=VALUES(sha),autor=VALUES(autor),atualizado_em=CURRENT_TIMESTAMP",
+          [os.id,nome,mime,bytes,digest,req.usuario.id],
+        );
+        await evento(db, os.id, "documento-transporte", chaveEvento, { nome, mime }, req.usuario);
+        await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [os.id]);
+      });
+      res.json({ nome, mime });
+    }),
+  );
+  r.post(
+    "/ordens/:id/transporte-documento/excluir",
+    exigir("receber"),
+    wrap(async (req,res) => {
+      const osId = natural(req.params.id), chaveEvento = chave(req.body.chave);
+      await transaction(async db => {
+        const os = await obter(db, osId, true);
+        const [doc] = await db("SELECT nome,mime FROM of_transporte_documento WHERE os=? FOR UPDATE",[os.id]);
+        if (!doc) falhar(404,"Documento do transporte não encontrado.");
+        await db("DELETE FROM of_transporte_documento WHERE os=?",[os.id]);
+        await evento(db, os.id, "excluir-documento-transporte", chaveEvento, { nome: doc.nome, mime: doc.mime }, req.usuario);
+        await db("UPDATE of_os SET versao=versao+1 WHERE id=?", [os.id]);
+      });
+      res.json({ ok:true });
+    }),
+  );
+  r.get(
+    "/ordens/:id/transporte-documento",
+    exigir("ordem-servico"),
+    wrap(async (req,res) => {
+      const [f] = await q(
+        "SELECT t.nome,t.mime,t.conteudo AS arquivo FROM of_transporte_documento t JOIN of_os o ON o.id=t.os WHERE t.os=? AND o.excluida_em IS NULL",
+        [natural(req.params.id)],
+      );
+      if (!f) falhar(404,"Documento do transporte não encontrado.");
+      const seguro = String(f.nome || "documento-transporte").replace(/[\r\n"]/g,"_");
+      res.set("Content-Disposition", (req.query.baixar === "1" ? "attachment" : "inline") + '; filename="' + seguro + '"');
+      readFile(res,f);
+    }),
+  );
+
   r.post(
     "/ordens/:id/fotos",
     exigir("receber", "executar"),
