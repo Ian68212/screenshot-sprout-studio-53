@@ -2,7 +2,7 @@ import { q, transaction, auditar } from "./db.js";
 import { sincronizarDia } from "./alimentacao-cardapio.js";
 import { ensureAlimentacaoSchema } from "./alimentacao-schema.js";
 import {clockAt,permitido,executarPedidosAutomaticos} from "./alimentacao-automatico.js";
-import {obterHorarioFechamento,FECHAMENTO_PADRAO} from "./alimentacao-operacao.js";
+import {obterConfigFechamento,FECHAMENTO_PADRAO} from "./alimentacao-operacao.js";
 
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 const date = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Sao_Paulo"}).format(new Date());
@@ -73,8 +73,8 @@ export async function avancarPedido({id,status,ator,restauranteId=null}){
     if(!p||(restauranteId!==null&&String(restauranteId)!==String(p.restaurante_id)))fail("Pedido não encontrado.",404);
     if(restauranteId!==null&&["entregue","cancelado"].includes(status))fail("Confirmação reservada à administração.",403);
     if(restauranteId!==null&&status==="transporte"){
-      const hora=await obterHorarioFechamento(restauranteId,run);
-      if(!fechamentoLiberado(new Date(),hora))fail(avisoFechamentoHorario(hora),409);
+      const config=await obterConfigFechamento(restauranteId,run);
+      if(!fechamentoLiberado(new Date(),config.hora,config.ativo))fail(avisoFechamentoHorario(config.hora),409);
     }
     if(p.fechamento_id||!transitions[p.status]?.includes(status))fail("Transição inválida.",409);
     await run("UPDATE alimentacao_pedidos SET status=? WHERE id=?",[status,id]);
@@ -91,11 +91,11 @@ function idsLote(ids){
 export const FECHAMENTO_RESTAURANTE_HORA=FECHAMENTO_PADRAO;
 export const avisoFechamento="Você pode fechar os pedidos a partir das 9h da manhã. Estamos aguardando todos os colaboradores concluírem seus pedidos.";
 export function avisoFechamentoHorario(hora="09:00"){return "O pedido pode ser fechado a partir das "+hora+". Ainda temos colaboradores que farão pedidos. Estamos aguardando todos concluírem suas escolhas.";}
-export function fechamentoLiberado(now=new Date(),hora=FECHAMENTO_RESTAURANTE_HORA){return clockAt(now).hora>=hora;}
+export function fechamentoLiberado(now=new Date(),hora=FECHAMENTO_RESTAURANTE_HORA,ativo=true){return !ativo||clockAt(now).hora>=hora;}
 export async function fecharPedidosDia({restauranteId,ids,ip}){
  await ensureAlimentacaoSchema();
- const close=await obterHorarioFechamento(restauranteId);
- if(!fechamentoLiberado(new Date(),close))fail(avisoFechamentoHorario(close),409);
+ const close=await obterConfigFechamento(restauranteId);
+ if(!fechamentoLiberado(new Date(),close.hora,close.ativo))fail(avisoFechamentoHorario(close.hora),409);
  // Se o agendador atrasou, regularize antes de confirmar o lote exibido.
  // O restaurante precisa atualizar a lista caso surjam novos pedidos.
  const automatica=await executarPedidosAutomaticos(new Date(),{forcar:true});
@@ -103,6 +103,8 @@ export async function fecharPedidosDia({restauranteId,ids,ip}){
  if(automatica.semPadrao||automatica.pendencias?.length)fail("Existem pedidos automáticos pendentes de configuração. Solicite à Rodrinox que confira o cardápio antes de fechar.",409);
  const list=idsLote(ids);await ensureAlimentacaoSchema();
  return transaction(async run=>{
+  const atual=await obterConfigFechamento(restauranteId,run);
+  if(!fechamentoLiberado(new Date(),atual.hora,atual.ativo))fail(avisoFechamentoHorario(atual.hora),409);
   const rows=await run("SELECT p.id,p.status FROM alimentacao_pedidos p JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.fechamento_id IS NULL AND p.status IN ('registrado','visualizado','producao','pronto') AND p.id IN ("+list.map(()=>"?").join(",")+") ORDER BY p.id FOR UPDATE",[restauranteId,date(),...list]);
   if(rows.length!==list.length)fail("Os pedidos mudaram. Atualize e confira a quantidade.",409);
   for(const p of rows){await run("UPDATE alimentacao_pedidos SET status='transporte' WHERE id=?",[p.id]);await run("INSERT INTO alimentacao_eventos(pedido_id,autor,status) VALUES(?,?,'transporte')",[p.id,"restaurante:"+restauranteId]);}

@@ -75,7 +75,7 @@ router.post("/gestao/recebimentos",wrap(async(req,res)=>res.json(await receberPe
 
 router.get("/gestao/operacao-dia",wrap(async(req,res)=>res.json(await listarOperacaoDia())));
 router.post("/gestao/operacao-dia/horario/:id",wrap(async(req,res)=>res.json(await configurarHorarioFechamento({
- restauranteId:id(req.params.id),hora:req.body?.hora,usuarioId:req.usuario.id,ip:req.ip
+ restauranteId:id(req.params.id),hora:req.body?.hora,ativo:req.body?.ativo,usuarioId:req.usuario.id,ip:req.ip
 }))));
 router.post("/gestao/operacao-dia/ausencias/:id",wrap(async(req,res)=>res.json(await registrarAusencia({
  usuarioId:id(req.params.id),usuarioGestor:req.usuario.id,ip:req.ip,ausente:req.body?.ausente

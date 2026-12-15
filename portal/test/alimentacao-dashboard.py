@@ -15,11 +15,18 @@ Thread(target=server.serve_forever,daemon=True).start()
 data={"podeHistoricoPrivado":True,"restaurantes":[{"id":9,"nome":"Fornecedor de teste","ativo":1,"contato_id":7,"pode_pedidos":1,"pode_financeiro":0,"pode_fechar":0,"acesso_ativo":1,"expira_em":"2027-01-11T00:00:00Z"}],"refeicoes":[{"id":10,"restaurante_id":9,"nome":"Refeição de teste","descricao":"Arroz","preco":"20.00","ativo":1,"tem_foto":0}],"cardapios":[],"pedidos":[{"id":11,"usuario_id":2,"refeicao":"Pedido teste","colaborador":"Colaborador teste","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":None},{"id":12,"usuario_id":3,"refeicao":"Pedido fechado","colaborador":"Outro","status":"entregue","preco":"20.00","restaurante_id":9,"fechamento_id":1}],"mimos":[],"fechamentos":[{"id":1,"restaurante_id":9,"total":"20.00","status":"aguardando_pagamento","inicio":"2026-12-12","fim":"2026-12-12"}]}
 calls=[]
 weekly=[]
+cutoff={"id":9,"nome":"Fornecedor de teste","fecharHora":"09:00","fecharHorarioAtivo":1}
 def mock(route):
     req=route.request
     p=urlparse(req.url).path
     calls.append((req.method,p))
-    if p.endswith("/indicadores"): response={"status":[],"custos":[]}
+    if p.endswith("/operacao-dia/horario/9"):
+        payload=req.post_data_json
+        if "ativo" in payload: cutoff["fecharHorarioAtivo"]=int(payload["ativo"])
+        if "hora" in payload: cutoff["fecharHora"]=payload["hora"]
+        response={"restauranteId":"9","hora":cutoff["fecharHora"],"ativo":bool(cutoff["fecharHorarioAtivo"])}
+    elif p.endswith("/operacao-dia"): response={"dia":"2026-12-13","agora":"08:00","ausenciaLimite":"08:30","pessoas":[],"restaurantes":[cutoff]}
+    elif p.endswith("/indicadores"): response={"status":[],"custos":[]}
     elif p.endswith("/catalogo/9"): response={"dia":"2026-12-13","refeicoes":data["refeicoes"],"semana":weekly,"indisponiveis":[]}
     elif p.endswith("/catalogo/9/semana"):
         assert req.post_data_json=={"semana":0,"opcoes":[{"refeicaoId":"10","hora":"10:00"}]}
@@ -81,6 +88,20 @@ try:
         expect(page.locator("#weeklyAdmin .rp-catalog-status")).to_contain_text("Alterações salvas")
         expect(editor).to_have_count(0)
         expect(page.locator("#weeklyAdmin .rp-week-mini-day").first).to_contain_text("Até 10:00")
+        page.get_by_role("button",name="Presença, faltas e extras",exact=True).click()
+        switch=page.get_by_role("switch",name="Restrição de horário de Fornecedor de teste")
+        expect(switch).to_have_attribute("aria-checked","true")
+        switch.click()
+        expect(switch).to_have_attribute("aria-checked","false")
+        page.locator(".daily-close-row input").fill("10:30")
+        page.get_by_role("button",name="Salvar horário").click()
+        expect(page.locator(".daily-close-row small")).to_contain_text("Fechamento livre")
+        expect(switch).to_be_enabled()
+        assert cutoff["fecharHora"]=="10:30" and cutoff["fecharHorarioAtivo"]==0
+        switch.click()
+        expect(switch).to_have_attribute("aria-checked","true")
+        expect(page.locator(".daily-close-row small")).to_contain_text("10:30")
+        page.locator("#modalBack header button").click()
         page.get_by_role("button",name="+ Cadastrar refeição",exact=True).click()
         expect(page.locator("#mealName")).to_be_visible()
         assert page.locator("#modalBack .modal").bounding_box()["width"]>=900

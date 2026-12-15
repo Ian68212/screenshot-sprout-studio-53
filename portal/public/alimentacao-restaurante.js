@@ -73,6 +73,7 @@ setInterval(autoRefresh,AUTO_REFRESH_INTERVAL_MS);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)autoRefresh();});
 async function operate(fn=async()=>{},message="Dados atualizados.",close=false){if(busy)return;busy=true;const g=generation;sync("Atualizando...","loading");$("refresh").disabled=true;try{await fn();if(g!==generation)return;if(close)closeModal();await load();if(g===generation)toast(message);}catch(e){if(g===generation){sync("Falha na atualização","error");if(!state)$("loginMessage").textContent=e.message;toast(e.message);}}finally{if(g===generation)busy=false;$("refresh").disabled=false;}}
 function statusHTML(s){const st=states[s];return st?'<span class="status '+s+'">'+icon(st.icon)+esc(st.label)+'</span>':"";}
+function cutoffLabel(){const [h,m]=String(state?.fechamentoHorario||"09:00").split(":");return Number(h)+"h"+(m&&m!=="00"?m:"");}
 function count(s){return state.orders.filter(o=>o.status===s).length;}
 function setFilter(s="all",meal=""){if(!state?.podePedidos)return;filter=s;mealFilter=meal;search="";$("search").value="";$("statusFilter").value=["all","reg","seen","prep","ready","trans","del"].includes(s)?s:"all";$("tools").classList.add("visible");renderOrders();renderMetrics();$("ordersPanel").scrollIntoView({behavior:"smooth",block:"nearest"});}
 function renderMetrics(){
@@ -172,7 +173,7 @@ function renderQuickSummary(){
  $("summaryDeliveredValue").textContent=String(count("del"));
  $("dailyList").innerHTML=state.orders.map(o=>'<div class="daily-line"><span><b>'+esc(shortName(o.name))+'</b> — '+esc(o.meal)+'</span><small>1 un. · '+esc(states[o.status]?.label||"")+'</small></div>').join("")||empty("Nenhum pedido hoje.");
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
- const antesDasNove=state.fechamentoLiberado===false;
+ const antesDasNove=state.fechamentoHorarioAtivo!==false&&state.fechamentoLiberado===false;
  const aviso=state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.";
  $("batchText").textContent=antesDasNove?aviso:pending.length?pending.length+" pedido(s) para confirmar em lote. Após fechar, ficarão aguardando entrega.":count("trans")?count("trans")+" pedido(s) aguardando confirmação da Rodrinox.":"Nenhum pedido pendente de fechamento operacional.";
  $("closeDaily").disabled=!pending.length&&!antesDasNove;
@@ -182,7 +183,7 @@ function renderQuickSummary(){
  $("closeDaily").setAttribute("aria-describedby","closeScheduleNote");
  $("closeDaily").title=antesDasNove?aviso:"Fechar os pedidos para entrega";
  if($("closeScheduleNote")){
-   $("closeScheduleNote").textContent=antesDasNove?"🔒 Fechamento liberado a partir das 9h. A lista ainda está recebendo as escolhas dos colaboradores.":"✓ Horário de fechamento liberado (a partir das 9h).";
+   $("closeScheduleNote").textContent=state.fechamentoHorarioAtivo===false?"✓ Fechamento livre · sem restrição de horário.":antesDasNove?"🔒 Fechamento liberado a partir das "+cutoffLabel()+". A lista ainda está recebendo as escolhas dos colaboradores.":"✓ Horário de fechamento liberado (a partir das "+cutoffLabel()+").";
    $("closeScheduleNote").classList.toggle("locked",antesDasNove);
  }
 
@@ -226,8 +227,8 @@ $("periodPrev").onclick=()=>loadSummary(Math.max(1,summaryPage-1));
 $("periodNext").onclick=()=>loadSummary(summaryPage+1);
 $("closeDaily").onclick=()=>{
  if(busy||!state?.podePedidos)return;
- if(state.fechamentoLiberado===false){
-   modal('<h2>Fechamento ainda bloqueado</h2><p>'+esc(state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.")+'</p><p>Horário de liberação: <strong>09h00 (São Paulo)</strong>.</p><div class="modal-buttons"><button data-close>Entendi</button></div>');
+ if(state.fechamentoHorarioAtivo!==false&&state.fechamentoLiberado===false){
+   modal('<h2>Fechamento ainda bloqueado</h2><p>'+esc(state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.")+'</p><p>Horário de liberação: <strong>'+esc(cutoffLabel())+' (São Paulo)</strong>.</p><div class="modal-buttons"><button data-close>Entendi</button></div>');
    return;
  }
  const pending=state.orders.filter(o=>["reg","seen","prep","ready"].includes(o.status));
@@ -242,7 +243,7 @@ function details(i){const o=state?.orders.find(x=>same(x.id,i));if(!o)return;con
 function advance(i){
  const o=state?.orders.find(x=>same(x.id,i)),next=states[o?.status]?.next;
  if(!next||!state.podePedidos)return;
- if(next==="transporte"&&state.fechamentoLiberado===false){
+ if(next==="transporte"&&state.fechamentoHorarioAtivo!==false&&state.fechamentoLiberado===false){
   modal('<h2>Fechamento ainda bloqueado</h2><p>'+esc(state.avisoFechamento||"Você pode fechar os pedidos a partir das 9h da manhã. Os colaboradores ainda estão escolhendo suas marmitas.")+'</p><div class="modal-buttons"><button data-close>Entendi</button></div>');
   return;
  }

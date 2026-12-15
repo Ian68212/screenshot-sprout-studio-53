@@ -12,5 +12,7 @@ test("Horários de pedido e fechamento usam São Paulo",()=>{
  assert.equal(fechamentoLiberado(new Date("2026-12-14T08:59:59-03:00")),false);
  assert.equal(fechamentoLiberado(new Date("2026-12-14T09:00:00-03:00")),true);
  assert.equal(fechamentoLiberado(new Date("2026-12-14T12:00:00-03:00")),true);
+ assert.equal(fechamentoLiberado(new Date("2026-12-14T07:00:00-03:00"),"10:30",false),true);
+ assert.equal(fechamentoLiberado(new Date("2026-12-14T07:00:00-03:00"),"10:30",true),false);
  assert.match(avisoFechamento,/a partir das 9h/);
 });

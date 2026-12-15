@@ -90,9 +90,15 @@ try:
         expect(page.locator("#modalContent")).to_contain_text("Os colaboradores ainda estão escolhendo")
         assert not any(path.endswith("/pedidos/fechar-dia") for _,path in calls)
         page.locator("#modal [data-close]").click()
+        data["fechamentoHorario"]="10:30"
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        expect(page.locator("#closeScheduleNote")).to_contain_text("10h30")
         data["fechamentoLiberado"]=True
         page.get_by_role("button",name="Atualizar",exact=True).click()
         expect(page.locator("#closeScheduleNote")).to_contain_text("Horário de fechamento liberado")
+        data["fechamentoHorarioAtivo"]=False
+        page.get_by_role("button",name="Atualizar",exact=True).click()
+        expect(page.locator("#closeScheduleNote")).to_contain_text("Fechamento livre")
         page.get_by_role("button",name="Fechar pedidos",exact=True).click()
         page.locator("#confirmDaily").click()
         expect(page.locator("#orderRows")).to_contain_text("Aguardando entrega")

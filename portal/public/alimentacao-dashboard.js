@@ -199,7 +199,10 @@ async function renderDailyOperations(filtro=""){
   if(!$("dailyOperations"))return;
   const summary=presenceCounts(data.pessoas);
   const absenceAvailable=data.agora<=data.ausenciaLimite;
-  const defaults=data.restaurantes.map(r=>'<form class="daily-close-row" data-restaurante="'+esc(r.id)+'"><strong>'+esc(r.nome)+'</strong><label>Fechar pedidos a partir das <input name="hora" type="time" min="09:00" required value="'+esc(r.fecharHora)+'"></label><button type="submit">Salvar horário</button><small role="status"></small></form>').join("");
+  const defaults=data.restaurantes.map(r=>{
+   const ativo=r.fecharHorarioAtivo==null||Number(r.fecharHorarioAtivo)===1;
+   return '<form class="daily-close-row" data-restaurante="'+esc(r.id)+'"><strong>'+esc(r.nome)+'</strong><label>Fechar pedidos a partir das <input name="hora" type="time" min="09:00" required value="'+esc(r.fecharHora)+'"></label><button type="submit">Salvar horário</button><button type="button" class="daily-cutoff-toggle" role="switch" aria-label="Restrição de horário de '+esc(r.nome)+'" aria-checked="'+ativo+'"><span class="daily-cutoff-track" aria-hidden="true"></span><span class="daily-cutoff-label">'+(ativo?"Habilitado":"Desabilitado")+'</span></button><small role="status">'+(ativo?"":"Fechamento livre")+'</small></form>';
+  }).join("");
   const meals=state.cardapios.filter(c=>dateKey(c.dia||c.data)===data.dia).map(c=>{
    const meal=mealBy(c.refeicao_id);
    return '<option value="'+esc(c.id)+'">'+esc(meal?.nome||"Refeição")+' · '+esc(restName(meal?.restaurante_id))+' · '+money(c.preco)+'</option>';
@@ -214,7 +217,7 @@ async function renderDailyOperations(filtro=""){
     +'<span class="daily-presence-status '+esc(p.situacao)+'">'+esc(presenceLabel(p.situacao))+'</span>'
     +'<div class="daily-person-actions">'+(canMark?'<button type="button" class="danger" data-absence="'+esc(p.id)+'" data-value="true">Não compareceu</button>':canUndo?'<button type="button" data-absence="'+esc(p.id)+'" data-value="false">Desfazer ausência</button>':'<small>'+(absenceAvailable?"":"Prazo de ausência encerrado")+'</small>')+'</div></div>';
   }).join("");
-  host.innerHTML='<div class="daily-info"><strong>Operação de '+dateBR(data.dia)+'</strong><p>O pedido padrão é efetivado às 8h. Ausências podem ser marcadas até 8h30, desde que o restaurante não tenha iniciado o preparo. O restaurante só pode fechar pedidos após o horário configurado.</p></div>'
+  host.innerHTML='<div class="daily-info"><strong>Operação de '+dateBR(data.dia)+'</strong><p>O pedido padrão é efetivado às 8h. Ausências podem ser marcadas até 8h30, desde que o restaurante não tenha iniciado o preparo. Com a restrição habilitada, o restaurante só pode fechar pedidos após o horário configurado. Desabilite para permitir o fechamento a qualquer horário.</p></div>'
    +'<div class="daily-tabs">'+[["todos","Todos",data.pessoas.length],["escolhido","Escolha manual",summary.escolhido],["automatico","Automáticos",summary.automatico],["pendente","Pendentes",summary.pendente],["ausente","Ausentes",summary.ausente]].map(([key,name,count])=>'<button type="button" class="'+(filtro===key||!filtro&&key==="todos"?"selected":"")+'" data-presence-filter="'+key+'">'+esc(name)+' <b>'+count+'</b></button>').join("")+'</div>'
    +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Colaboradores escalados</h3><span>'+data.pessoas.length+' previstos para hoje</span></div><input id="dailySearchPerson" type="search" placeholder="Pesquisar colaborador" aria-label="Pesquisar colaborador"><div id="dailyPeopleList">'+(people||empty("Nenhum colaborador nesta situação."))+'</div></section>'
    +'<section class="daily-panel"><div class="daily-panel-heading"><h3>Marmitas extras avulsas</h3><span>Sem vínculo com colaborador</span></div><form id="dailyExtraForm"><label>Refeição<select id="dailyExtraMeal" required><option value="">Selecione o prato do dia</option>'+meals+'</select></label><label>Quantidade<input id="dailyExtraQty" type="number" min="1" max="30" value="1" required></label><button type="submit" class="primary">Adicionar marmita extra</button></form><p class="muted">Cada unidade será registrada como Marmita extra avulsa, aparecerá no restaurante e no fechamento financeiro.</p></section>'
@@ -233,12 +236,23 @@ async function renderDailyOperations(filtro=""){
     await refresh();await renderDailyOperations(filtro);
    }catch(e){toast(e.message);button.disabled=false;}
   });
-  host.querySelectorAll(".daily-close-row").forEach(form=>form.onsubmit=async event=>{
-   event.preventDefault();const b=form.querySelector("button"),msg=form.querySelector('[role="status"]');
-   b.disabled=true;try{
-    const result=await request("operacao-dia/horario/"+form.dataset.restaurante,{hora:form.elements.hora.value});
-    msg.textContent="Liberação às "+result.hora+".";toast("Horário salvo para "+form.querySelector("strong").textContent+".");
-   }catch(e){msg.textContent=e.message;}finally{b.disabled=false;}
+  host.querySelectorAll(".daily-close-row").forEach(form=>{
+   const save=form.querySelector('[type="submit"]'),toggle=form.querySelector(".daily-cutoff-toggle"),msg=form.querySelector('[role="status"]');
+   const renderConfig=result=>{
+    toggle.setAttribute("aria-checked",String(result.ativo!==false));
+    toggle.querySelector(".daily-cutoff-label").textContent=result.ativo===false?"Desabilitado":"Habilitado";
+    msg.textContent=result.ativo===false?"Fechamento livre":"Liberação às "+result.hora+".";
+   };
+   const persist=async data=>{
+    save.disabled=toggle.disabled=true;
+    try{
+     const result=await request("operacao-dia/horario/"+form.dataset.restaurante,data);
+     renderConfig(result);
+     toast(result.ativo===false?"Restrição desabilitada. O restaurante pode fechar a qualquer horário.":data.ativo===true?"Restrição habilitada.":"Horário salvo para "+form.querySelector("strong").textContent+".");
+    }catch(e){msg.textContent=e.message;toast(e.message);}finally{save.disabled=toggle.disabled=false;}
+   };
+   form.onsubmit=event=>{event.preventDefault();persist({hora:form.elements.hora.value});};
+   toggle.onclick=()=>persist({ativo:toggle.getAttribute("aria-checked")!=="true"});
   });
   host.querySelector("#dailyExtraForm").onsubmit=async event=>{
    event.preventDefault();

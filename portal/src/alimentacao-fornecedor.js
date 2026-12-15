@@ -11,7 +11,7 @@ import {prepararErp} from "./alimentacao-erp.js";
 import {centavos} from "./erp-baixas.js";
 import {ensureAlimentacaoSchema} from "./alimentacao-schema.js";
 import {avancarPedido,criarFechamento,fecharPedidosDia,fechamentoLiberado,avisoFechamentoHorario,FECHAMENTO_RESTAURANTE_HORA} from "./alimentacao-service.js";
-import {obterHorarioFechamento} from "./alimentacao-operacao.js";
+import {obterConfigFechamento} from "./alimentacao-operacao.js";
 const router=express.Router();
 const hash=t=>crypto.createHash("sha256").update(t).digest("hex");
 function chaveRecuperacao(){
@@ -162,9 +162,9 @@ export async function painelFornecedor(restaurante){
  if(restaurante.pode_financeiro)await garantirComprovantes();
  const fechamentos=restaurante.pode_financeiro?await q("SELECT f.id,f.inicio,f.fim,f.total,f.status,e.status_anterior,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='nf') tem_nf,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='boleto') tem_boleto,EXISTS(SELECT 1 FROM alimentacao_comprovantes a WHERE a.fechamento_id=f.id AND a.tipo='pagamento') tem_comprovante,(SELECT COUNT(*) FROM alimentacao_pedidos p WHERE p.fechamento_id=f.id) quantidade FROM alimentacao_fechamentos f LEFT JOIN alimentacao_fechamentos_estornos e ON e.fechamento_id=f.id WHERE f.restaurante_id=? AND NOT EXISTS(SELECT 1 FROM alimentacao_fechamentos_excluidos x WHERE x.fechamento_id=f.id) ORDER BY f.id DESC LIMIT 100",[restaurante.id]):[];
  const [p]=await q("SELECT fechar FROM alimentacao_permissoes_fornecedor WHERE restaurante_id=?",[restaurante.id]);
- const fecharHora=await obterHorarioFechamento(restaurante.id);
+ const configFechamento=await obterConfigFechamento(restaurante.id);
  const eventos=restaurante.pode_pedidos?await q("SELECT e.id,e.pedido_id,e.status,e.criado_em FROM alimentacao_eventos e JOIN alimentacao_pedidos p ON p.id=e.pedido_id JOIN alimentacao_cardapios c ON c.id=p.cardapio_id JOIN alimentacao_refeicoes r ON r.id=c.refeicao_id WHERE r.restaurante_id=? AND p.dia=? AND p.status<>'cancelado' ORDER BY e.id DESC",[restaurante.id,dia]):[];
- return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro),podeCardapio:Number(restaurante.pode_cardapio)===1,sessaoConta:Number(restaurante.sessao_conta)===1,fechamentoLiberado:fechamentoLiberado(new Date(),fecharHora),fechamentoHorario:fecharHora,avisoFechamento:avisoFechamentoHorario(fecharHora)};
+ return {restaurante:restaurante.nome,dia,pedidos,fechamentos,eventos,podeFechar:Boolean(p?.fechar&&restaurante.pode_financeiro),podePedidos:Boolean(restaurante.pode_pedidos),podeFinanceiro:Boolean(restaurante.pode_financeiro),podeCardapio:Number(restaurante.pode_cardapio)===1,sessaoConta:Number(restaurante.sessao_conta)===1,fechamentoLiberado:fechamentoLiberado(new Date(),configFechamento.hora,configFechamento.ativo),fechamentoHorario:configFechamento.hora,fechamentoHorarioAtivo:configFechamento.ativo,avisoFechamento:configFechamento.ativo?avisoFechamentoHorario(configFechamento.hora):"Fechamento liberado a qualquer horário."};
 }
 router.get("/",wrap(async(req,res)=>res.json(await painelFornecedor(req.restaurante))));
 

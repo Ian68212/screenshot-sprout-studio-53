@@ -53,6 +53,7 @@ export function ensureAlimentacaoSchema() {
       `CREATE TABLE IF NOT EXISTS alimentacao_config_restaurante (
         restaurante_id BIGINT NOT NULL PRIMARY KEY,
         fechar_hora TIME NOT NULL DEFAULT '09:00:00',
+        fechar_horario_ativo BOOLEAN NOT NULL DEFAULT TRUE,
         atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         FOREIGN KEY(restaurante_id) REFERENCES alimentacao_restaurantes(id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -149,6 +150,8 @@ export function ensureAlimentacaoSchema() {
     for (const sql of tables) await q(sql);
     const [semanal]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=\'alimentacao_cardapios\' AND COLUMN_NAME=\'semanal\'");
     if(!semanal)await q("ALTER TABLE alimentacao_cardapios ADD COLUMN semanal BOOLEAN NOT NULL DEFAULT FALSE");
+    const [restricaoHorario]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_config_restaurante' AND COLUMN_NAME='fechar_horario_ativo'");
+    if(!restricaoHorario)await q("ALTER TABLE alimentacao_config_restaurante ADD COLUMN fechar_horario_ativo BOOLEAN NOT NULL DEFAULT TRUE AFTER fechar_hora");
     const [pedidoUser]=await q("SELECT IS_NULLABLE nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_pedidos' AND COLUMN_NAME='usuario_id'");
     if(pedidoUser?.nullable==="NO")await q("ALTER TABLE alimentacao_pedidos MODIFY usuario_id BIGINT NULL");
     const [avulso]=await q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='alimentacao_pedidos' AND COLUMN_NAME='avulso'");
