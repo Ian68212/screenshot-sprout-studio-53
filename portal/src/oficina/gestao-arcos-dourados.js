@@ -1,3 +1,4 @@
+import { projetarRecebimento } from "./previsao-arcos.js";
 import { controleDaOrdem, dataISO, maisDias } from "./controle-arcos.js";
 import { mapping, project } from "./contas-receber.js";
 import { baseLocal } from "../erp-local.js";
@@ -62,7 +63,9 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
     const notasAutorizadas=(ds.get(String(o.id))||[]).filter(n=>["NF-e","NFS-e"].includes(n.tipo)&&n.estado==="Autorizado");
     const emissoes=datasValidas(notasAutorizadas.map(n=>json(n.dados).data));
     const notas=(types,states)=>[...new Set((ds.get(String(o.id))||[]).filter(n=>types.includes(n.tipo)&&states.includes(n.estado)).map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", ");
-    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
+    const orcamento=bs.get(String(o.id))?.[0];
+    const {previsaoServico,saldoProjetado,valorProjetado}=projetarRecebimento({financeiroPermitido,titulos,financeiro:f,orcamento,fase:o.fase});
+    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,previsaoServico,saldoProjetado,valorProjetado,situacaoFinanceira:previsaoServico?"Previsão sem título":f.situacaoFinanceira,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
     if(controleNotas){
       ordem.controle=controleDaOrdem({dados:d,ordem,documentos:ds.get(String(o.id))||[],titulos,ultimoOrcamento:bs.get(String(o.id))?.[0]});
     }
@@ -94,7 +97,8 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
     if(modo==="vencimento"||modo==="pagamento"){
       const parcelas=(d.parcelas||[]).filter(t=>modo==="vencimento"?dentro(t.vencimento):t.recebido>0&&dentro(t.dataRecebimento));
       if(!parcelas.length)return [];
-      const r={...d,...resumoParcelas(parcelas,d.conferir,hoje),parcelas,prazos:prazoDasParcelas(parcelas,d.emissoes||[])};
+      const r={...d,...resumoParcelas(parcelas,d.conferir,hoje),previsaoServico:0,parcelas,prazos:prazoDasParcelas(parcelas,d.emissoes||[])};
+      r.saldoProjetado=r.saldo;r.valorProjetado=r.value;
       // Exportação de controle fiscal mantém o valor da NF; vencimentos são os títulos filtrados.
       if(r.controle)r.controle={...r.controle,vencimentos:r.vencimentos};
       return [r];
@@ -103,12 +107,12 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
     if(modo==="emissao"&&!temPeriodo&&!(d.emissoes||[]).length)return [];
     return [d];
   }).filter(d=>!query.finStatus||d.situacaoFinanceira===query.finStatus);
-  const match=(d,i)=>[true,d.ativos>0&&d.saldo>0,d.ativos>0&&d.saldo===0&&d.paid>0&&!d.conferir,!(d.nfEmitida??!!d.nf),!!(d.nfEmitida??d.nf),!!d.remessa,!!d.retorno][i];
-  const sum=(rows,k)=>rows.reduce((s,d)=>s+d[k],0);
-  const indicadores=Array.from({length:7},(_,i)=>{const rows=base.filter(d=>match(d,i));return {quantidade:rows.length,valor:sum(rows,i===1?"saldo":i===2?"paid":"value")};});
-  const resumo={valor:sum(base,"value"),recebido:sum(base,"paid"),saldo:sum(base,"saldo"),pendenteNF:sum(base.filter(d=>!(d.nfEmitida??!!d.nf)),"saldo"),conferir:base.filter(d=>d.conferir).length};
+  const match=(d,i)=>[true,(d.saldoProjetado??d.saldo)>0,d.ativos>0&&d.saldo===0&&d.paid>0&&!d.conferir,!(d.nfEmitida??!!d.nf),!!(d.nfEmitida??d.nf),!!d.remessa,!!d.retorno][i];
+  const sum=(rows,k)=>rows.reduce((s,d)=>s+Number(d[k]??(k==="saldoProjetado"?d.saldo:k==="valorProjetado"?d.value:0)??0),0);
+  const indicadores=Array.from({length:7},(_,i)=>{const rows=base.filter(d=>match(d,i));return {quantidade:rows.length,valor:sum(rows,i===1?"saldoProjetado":i===2?"paid":"valorProjetado")};});
+  const resumo={valor:sum(base,"valorProjetado"),recebido:sum(base,"paid"),saldo:sum(base,"saldoProjetado"),saldoLancado:sum(base,"saldo"),previsaoServico:sum(base,"previsaoServico"),pendenteNF:sum(base.filter(d=>!(d.nfEmitida??!!d.nf)),"saldoProjetado"),conferir:base.filter(d=>d.conferir).length};
   const categoria=Number(query.category)||0,sort=sorts.includes(query.sort)?query.sort:"os",dir=query.dir==="desc"?-1:1;
-  const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?a[sort]-b[sort]:String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
+  const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?(sort==="saldo"?(a.saldoProjetado??a.saldo)-(b.saldoProjetado??b.saldo):sort==="value"?(a.valorProjetado??a.value)-(b.valorProjetado??b.value):a[sort]-b[sort]):String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
   const paginas=Math.max(1,Math.ceil(rows.length/6)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));
   const opcoesFiltros=Object.fromEntries(keys.map(k=>[k,[...new Set(ordens.map(d=>d[k]).filter(Boolean))].sort()]));
   return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*6,pagina*6),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,indicadores,resumo,opcoesFiltros};
