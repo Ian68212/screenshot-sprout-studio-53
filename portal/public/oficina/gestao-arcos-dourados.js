@@ -28,8 +28,19 @@ $("global").oninput=e=>{$("search").value=e.target.value;page=1;clearTimeout(tim
 $("clear").onclick=()=>{active=0;page=1;for(const k of ["search","global",...keys])$(k).value="";$("period").value="0";load();};
 $("prev").onclick=()=>{page=Math.max(1,page-1);load();};$("next").onclick=()=>{page=Math.min(result?.paginas||1,page+1);load();};
 $("close").onclick=()=>$("modal").close();
-$("export").onclick=async()=>{try{const x=await fetchRows(params({export:"1"}));const cols=fields.filter(f=>f[0]!=="actions").concat([["remessa","Remessa"],["saldo","Saldo"],["situacaoFinanceira","Situação financeira"]]);const cell=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv=[cols.map(f=>cell(f[1])).join(";"),...x.ordens.map(d=>cols.map(([k])=>cell(["value","paid","saldo"].includes(k)?(d[k]/100).toFixed(2):d[k])).join(";"))].join("\n");const u=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download="arcos-dourados.csv";a.click();URL.revokeObjectURL(u);}catch(e){alert(e.message);}};
+const exportButton=$("export"),exportOptions=$("export-options");
+function setExportOpen(open,returnFocus=false){
+  exportOptions.hidden=!open;
+  exportButton.setAttribute("aria-expanded",String(open));
+  if(returnFocus)exportButton.focus();
+}
+exportButton.onclick=()=>setExportOpen(exportOptions.hidden);
+document.addEventListener("click",e=>{if(!e.target.closest(".export-wrap"))setExportOpen(false);});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!exportOptions.hidden){e.preventDefault();setExportOpen(false,true);}});
+document.querySelector(".export-wrap").addEventListener("focusout",e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setExportOpen(false);});
+$("export-csv").onclick=async()=>{setExportOpen(false,true);try{const x=await fetchRows(params({export:"1"}));const cols=fields.filter(f=>f[0]!=="actions").concat([["remessa","Remessa"],["saldo","Saldo"],["situacaoFinanceira","Situação financeira"]]);const cell=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv=[cols.map(f=>cell(f[1])).join(";"),...x.ordens.map(d=>cols.map(([k])=>cell(["value","paid","saldo"].includes(k)?(d[k]/100).toFixed(2):d[k])).join(";"))].join("\n");const u=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download="arcos-dourados.csv";a.click();URL.revokeObjectURL(u);}catch(e){alert(e.message);}};
 $("excel-notas").onclick=async()=>{
+  setExportOpen(false,true);
   const button=$("excel-notas");button.disabled=true;
   try{
     const r=await fetch("../api/oficina/gestao-arcos-dourados/controle-notas.xlsx?"+params({export:"1"}),{credentials:"same-origin",cache:"no-store"});
@@ -40,4 +51,5 @@ $("excel-notas").onclick=async()=>{
   }catch(e){alert(e.message);}finally{button.disabled=false;}
 };
 document.querySelectorAll("[data-icon]").forEach(e=>e.innerHTML=ico(e.dataset.icon));for(const id of ["global","search"]){const e=$(id),w=document.createElement("span");w.className="searchwrap "+id;e.before(w);w.append(e);w.insertAdjacentHTML("afterbegin",ico("search"));}placeholder();load();
+
 
