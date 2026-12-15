@@ -1,4 +1,4 @@
-import { controleDaOrdem } from "./controle-arcos.js";
+import { controleDaOrdem, dataISO, maisDias } from "./controle-arcos.js";
 import { mapping, project } from "./contas-receber.js";
 import { baseLocal } from "../erp-local.js";
 import { urlPublicada } from "./relatorio.js";
@@ -18,6 +18,23 @@ export function financeiro(rows, cols, map) {
   }
   return {value,paid,saldo,ativos,conferir,situacaoFinanceira:conferir?"Conferir":!ativos?"Sem lançamento":saldo>0?(paid>0?"Parcial":"A receber"):paid>0?"Pago":"Conferir"};
 }
+function titulosProjetados(rows,cols,map){
+  return rows.map(r=>{
+    if(!r.id||Number(r.vinculos)!==1||r.modulo!=="contas_receber")return {revisar:true};
+    try{return project(r,cols,map,{}, {type:"os",label:"OS"});}catch{return {revisar:true};}
+  });
+}
+const datasValidas=xs=>[...new Set(xs.map(dataISO).filter(Boolean))].sort();
+function resumoParcelas(parcelas,conferir,hoje){
+  const ativos=parcelas.length,value=parcelas.reduce((s,t)=>s+t.valor,0),paid=parcelas.reduce((s,t)=>s+t.recebido,0),saldo=parcelas.reduce((s,t)=>s+t.saldo,0);
+  const abertos=parcelas.filter(t=>t.saldo>0),vencimentos=datasValidas(parcelas.map(t=>t.vencimento)),abertosDatas=datasValidas(abertos.map(t=>t.vencimento));
+  const situacaoFinanceira=conferir?"Conferir":!ativos?"Sem previsão":!saldo&&paid?"Recebida":abertosDatas.some(d=>d<hoje)?"Vencida":abertosDatas.includes(hoje)?"Vence hoje":paid>0?"Parcialmente recebida":saldo>0?"A vencer":"Conferir";
+  return {value,paid,saldo,ativos,conferir,situacaoFinanceira,vencimentos,vencimento:abertosDatas[0]||vencimentos[0]||"",pagamentos:datasValidas(parcelas.filter(t=>t.recebido>0).map(t=>t.dataRecebimento))};
+}
+function prazoDasParcelas(parcelas,emissoes){
+  if(emissoes.length!==1)return [];
+  return [...new Set(parcelas.map(t=>(Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(emissoes[0]+"T00:00:00Z"))/86400000).filter(n=>Number.isSafeInteger(n)&&n>=0))].sort((a,b)=>a-b);
+}
 export async function gestaoArcos(db, query={}, {controleNotas=false}={}) {
   const base=await baseLocal(),cols=base?.resumo?.contas_receber?.colunas,map=mapping(cols);
   const os=await db("SELECT o.id,o.fase,o.sigla,o.dados,o.entrada,o.maquina,o.pedido,p.token FROM of_os o LEFT JOIN of_publicacao p ON p.os=o.id WHERE "+eligible+" ORDER BY o.id DESC LIMIT 10001");
@@ -28,33 +45,60 @@ export async function gestaoArcos(db, query={}, {controleNotas=false}={}) {
   const pedidos=await db("SELECT o.id,p.numero FROM of_os o JOIN cp_pedidos p ON p.id=o.pedido WHERE "+eligible);
   const by=(rows,key)=>{const m=new Map();for(const r of rows){const k=String(r[key]);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return m;};
   const ts=by(tit,"os"),ds=by(docs,"os"),ps=by(pedidos,"id"),bs=by(orcs,"os");
+  const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
   const ordens=os.map(o=>{
-    const d=json(o.dados),e=json(o.entrada),dest=d.destino||{},f=financeiro(ts.get(String(o.id))||[],cols,map);
+    const d=json(o.dados),e=json(o.entrada),dest=d.destino||{},titulos=titulosProjetados(ts.get(String(o.id))||[],cols,map);
+    const parcelas=titulos.filter(t=>!t.revisar&&t.situacao!=="Cancelada").map(t=>({vencimento:t.vencimento,dataRecebimento:t.dataRecebimento,valor:t.valor,recebido:t.recebido,saldo:t.saldo}));
+    const f=resumoParcelas(parcelas,titulos.some(t=>t.revisar),hoje);
+    const notasAutorizadas=(ds.get(String(o.id))||[]).filter(n=>["NF-e","NFS-e"].includes(n.tipo)&&n.estado==="Autorizado");
+    const emissoes=datasValidas(notasAutorizadas.map(n=>json(n.dados).data));
     const notas=(types,states)=>[...new Set((ds.get(String(o.id))||[]).filter(n=>types.includes(n.tipo)&&states.includes(n.estado)).map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", ");
-    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||"").slice(0,10),origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f};
+    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||"").slice(0,10),origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,nfEmitida:notasAutorizadas.length>0,parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
     if(controleNotas){
-      const titulos=(ts.get(String(o.id))||[]).map(r=>{try{return !r.id||Number(r.vinculos)!==1||r.modulo!=="contas_receber"?{revisar:true}:project(r,cols,map,{}, {type:"os",label:"OS"});}catch{return {revisar:true};}});
       ordem.controle=controleDaOrdem({dados:d,ordem,documentos:ds.get(String(o.id))||[],titulos,ultimoOrcamento:bs.get(String(o.id))?.[0]});
     }
     return ordem;
   });
-  return filtrarArcos(ordens,query);
+  return filtrarArcos(ordens,query,hoje);
 }
 export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date())){
-  const keys=["origin","dest","equipment","status"],sorts=["os","date",...keys,"order","nf","remessa","retorno","value","paid","saldo"];
+  const keys=["origin","dest","equipment","status"],sorts=["os","date",...keys,"order","nf","remessa","retorno","value","paid","saldo","emissao","vencimento","situacaoFinanceira"];
   const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-  const days=[0,30,90].includes(Number(query.period))?Number(query.period):90;
-  const cutoff=new Date(Date.parse(hoje+"T00:00:00Z")-days*86400000).toISOString().slice(0,10);
+  const modo=["recebimento","emissao","vencimento","pagamento"].includes(query.dateMode)?query.dateMode:"recebimento";
+  const period=String(query.period??"90"),dias=[30,60,90].includes(Number(period))?Number(period):90;
+  let de="",ate="";
+  if(period==="custom"){
+    de=dataISO(query.from);ate=dataISO(query.to);
+    if(!de||!ate||de>ate)falhar(422,"Informe o período inicial e final válido.");
+  }else if(period!=="0"){
+    if(modo==="vencimento"&&period.startsWith("next")){
+      const n=Number(period.slice(4));de=hoje;ate=maisDias(hoje,[30,60,90].includes(n)?n:90);
+    }else{de=maisDias(hoje,-dias);ate=hoje;}
+  }
+  const temPeriodo=!!de, dentro=d=>!!d&&(!temPeriodo||d>=de&&d<=ate);
   const busca=norm(query.search).slice(0,200);
-  const base=ordens.filter(d=>(!days||d.date&&d.date>=cutoff&&d.date<=hoje)&&keys.every(k=>!query[k]||String(d[k])===String(query[k]))&&(!busca||norm([d.os,d.order,d.plaqueta,d.serie,d.equipment,d.origin,d.dest,d.romaneio].join(" ")).includes(busca)));
-  const match=(d,i)=>[true,d.ativos>0&&d.saldo>0,d.situacaoFinanceira==="Pago",!d.nf,!!d.nf,!!d.remessa,!!d.retorno][i];
+  const base=ordens.flatMap(d=>{
+    if(!keys.every(k=>!query[k]||String(d[k])===String(query[k]))||busca&&!norm([d.os,d.order,d.plaqueta,d.serie,d.equipment,d.origin,d.dest,d.romaneio,d.nf].join(" ")).includes(busca))return [];
+    if(modo==="vencimento"||modo==="pagamento"){
+      const parcelas=(d.parcelas||[]).filter(t=>modo==="vencimento"?dentro(t.vencimento):t.recebido>0&&dentro(t.dataRecebimento));
+      if(!parcelas.length)return [];
+      const r={...d,...resumoParcelas(parcelas,d.conferir,hoje),parcelas,prazos:prazoDasParcelas(parcelas,d.emissoes||[])};
+      // Exportação de controle fiscal mantém o valor da NF; vencimentos são os títulos filtrados.
+      if(r.controle)r.controle={...r.controle,vencimentos:r.vencimentos};
+      return [r];
+    }
+    if(temPeriodo&&!(modo==="emissao"?(d.emissoes||[]).some(dentro):dentro(d.date)))return [];
+    if(modo==="emissao"&&!temPeriodo&&!(d.emissoes||[]).length)return [];
+    return [d];
+  }).filter(d=>!query.finStatus||d.situacaoFinanceira===query.finStatus);
+  const match=(d,i)=>[true,d.ativos>0&&d.saldo>0,d.ativos>0&&d.saldo===0&&d.paid>0&&!d.conferir,!(d.nfEmitida??!!d.nf),!!(d.nfEmitida??d.nf),!!d.remessa,!!d.retorno][i];
   const sum=(rows,k)=>rows.reduce((s,d)=>s+d[k],0);
   const indicadores=Array.from({length:7},(_,i)=>{const rows=base.filter(d=>match(d,i));return {quantidade:rows.length,valor:sum(rows,i===1?"saldo":i===2?"paid":"value")};});
-  const resumo={valor:sum(base,"value"),recebido:sum(base,"paid"),saldo:sum(base,"saldo"),pendenteNF:sum(base.filter(d=>!d.nf),"saldo"),conferir:base.filter(d=>d.conferir).length};
+  const resumo={valor:sum(base,"value"),recebido:sum(base,"paid"),saldo:sum(base,"saldo"),pendenteNF:sum(base.filter(d=>!(d.nfEmitida??!!d.nf)),"saldo"),conferir:base.filter(d=>d.conferir).length};
   const categoria=Number(query.category)||0,sort=sorts.includes(query.sort)?query.sort:"os",dir=query.dir==="desc"?-1:1;
   const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?a[sort]-b[sort]:String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
   const paginas=Math.max(1,Math.ceil(rows.length/6)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));
   const opcoesFiltros=Object.fromEntries(keys.map(k=>[k,[...new Set(ordens.map(d=>d[k]).filter(Boolean))].sort()]));
-  return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*6,pagina*6),unidade:"centavos",total:rows.length,pagina,paginas,indicadores,resumo,opcoesFiltros};
+  return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*6,pagina*6),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,indicadores,resumo,opcoesFiltros};
 }
 
