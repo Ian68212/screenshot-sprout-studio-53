@@ -28,7 +28,7 @@ function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u00
 export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
 async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
 function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
-function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor)}}
+function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
 async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
 async function origins(run,ids,lock=false){
@@ -36,7 +36,7 @@ async function origins(run,ids,lock=false){
  const ph=ids.map(()=>"?").join(","),suffix=lock?" FOR UPDATE":"";
  function add(id,origin){const k=String(id),old=result.get(k);if(!old)return;result.set(k,old.type==="manual"?origin:{type:"multiple",label:"Vínculos múltiplos · conferir"})}
  const os=await optional(run,"SELECT registro,os,tipo FROM of_titulo WHERE registro IN ("+ph+")"+suffix,ids);
- for(const r of os)add(r.registro,r.tipo===MOD?{type:"os",label:"OS RX-"+r.os}:{type:"multiple",label:"Vínculo incompatível"});
+ for(const r of os)add(r.registro,r.tipo===MOD?{type:"os",label:"OS RX-"+r.os,os:Number(r.os)}:{type:"multiple",label:"Vínculo incompatível"});
  const ind=await optional(run,"SELECT id,dados FROM ind_registro WHERE grupo='titulos' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.registro')) AS UNSIGNED) IN ("+ph+")"+suffix,ids);
  for(const r of ind){let d;try{d=JSON.parse(r.dados)}catch{fail(409,"Vínculo industrial inválido.")}add(d.registro,d.tipo===MOD?{type:"industrial",label:"Financeiro de produção"}:{type:"multiple",label:"Vínculo incompatível"})}
  return result
@@ -54,7 +54,7 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&origin.type==="manual")};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&origin.type==="manual")};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
 function materialize(b,cols,map,original=null){
