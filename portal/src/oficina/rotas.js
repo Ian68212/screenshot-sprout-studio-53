@@ -262,7 +262,7 @@ export function rotasOficina(dir) {
           }),
       );
       req.of = {
-        emissorAdministrativo: u.perfil === "admin",
+        emissorAdministrativo: !!(vis["emissao-notas"] && direitos["emissao-notas"]?.emitir),
         ...vis,
         ...Object.fromEntries(Object.entries(gates).map(([k, [m, a]]) => [k, !!direitos[m]?.[a]])),
       };
@@ -371,7 +371,7 @@ export function rotasOficina(dir) {
     }),
   );
   get("/busca-clientes", ["receber", "executar"], (req) => listarClientes(q, req.query));
-  get("/clientes", ["cadastro-clientes"], (req) =>
+  get("/clientes", ["cadastro-clientes","emitir"], (req) =>
     listarClientes(q, req.query, req.query.grupo === "revisao", true),
   );
   r.post(
@@ -404,7 +404,7 @@ export function rotasOficina(dir) {
       });
     }),
   );
-  get("/clientes/:id", ["cadastro-clientes"], (req) => obterCliente(q, req.params.id));
+  get("/clientes/:id", ["cadastro-clientes","emitir"], (req) => obterCliente(q, req.params.id));
   r.get(
     "/clientes/:id/arquivos/:arquivo",
     exigir("cadastro-clientes"),
