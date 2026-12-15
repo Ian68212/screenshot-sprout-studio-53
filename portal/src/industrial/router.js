@@ -64,6 +64,7 @@ async function direitos(u) {
     qualidade: t,
     expedir: e,
     compras,
+    excluirSolicitacaoCompra: a,
     definir: c || cotar,
     proposta: c || cotar,
     enviar: c || cotar,
@@ -326,6 +327,14 @@ export async function executar(db, u, g, b, file) {
   if(b.acao==="estoqueCadastro"){
     if(b.foto===true){ok(arquivos.length===1,"Selecione uma imagem.");const mime=(await fileTypeFromBuffer(arquivos[0].buffer))?.mime;ok(["image/jpeg","image/webp","image/png"].includes(mime),"Use JPG, PNG ou WebP.");}else ok(!arquivos.length,"Anexo inesperado.");
     await salvarCadastroEstoque(db,s,b,anexo);
+  }
+  else if (b.acao === "excluirSolicitacaoCompra") {
+    const id=natural(b.id),c=ok(s.compras[id],"Solicitação não localizada.");
+    ok(c.status==="Cotação" && !c.pedido && !c.documento && !c.recebido && !(c.ofertas||[]).some(Boolean),
+      "Somente solicitações ainda sem propostas, pedidos ou movimentações podem ser excluídas.");
+    c.status="Cancelada";
+    c.historico??=[];
+    c.historico.push({em:new Date().toISOString(),autor:u.nome,acao:"excluirSolicitacaoCompra",motivo:String(b.motivo||"Exclusão solicitada pelo administrador").slice(0,500)});
   }
   else if (b.acao === "solicitarCompra") { const c = solicitarManual(s, ok(s.itens[natural(b.id)], "Material não configurado."), b, u); b.solicitacao = c.id; }
   else if (b.acao === "categoriaMaterial") gerenciarCategoria(s, b);
