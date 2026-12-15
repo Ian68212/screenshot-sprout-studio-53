@@ -663,13 +663,14 @@ async function abrirRecebimentoCompleto(o) {
       for(const [id,name] of Object.entries(map))bind(q("#"+id),control(name));
       const romTarget=q("#rom");
       if(romTarget){
-        romTarget.placeholder="Informe o nº do romaneio, quando houver";
-        const linha=romTarget.closest(".r");linha?.classList.add("transport-info");
+        romTarget.placeholder="ou informe o número do romaneio aqui";
+        const linha=q("#transportField")?.closest(".r");linha?.classList.add("transport-info");
         let campoTransporte=q("#transportField"),boxTransporte=q("#transportBox"),inputArquivo=q("#transportFile"),inputCamera=q("#transportCamera");
         if(!campoTransporte){
           campoTransporte=doc.createElement("div");campoTransporte.className="field transport-field";campoTransporte.id="transportField";
           const tituloTransporte=doc.createElement("label");tituloTransporte.textContent="Documento do transporte · opcional";
           boxTransporte=doc.createElement("div");boxTransporte.className="transport-box";boxTransporte.id="transportBox";
+          const mainFallback=doc.createElement("span");mainFallback.className="transport-main";const strongFallback=doc.createElement("strong");strongFallback.textContent="Anexar comprovante ou espelho da transportadora";const smallFallback=doc.createElement("small");smallFallback.textContent="JPG, PNG ou PDF · quando houver";const romFallback=doc.createElement("input");romFallback.id="rom";romFallback.type="text";romFallback.placeholder="ou informe o número do romaneio aqui";mainFallback.append(strongFallback,smallFallback,romFallback);boxTransporte.append(mainFallback);
           inputArquivo=doc.createElement("input");inputArquivo.id="transportFile";inputArquivo.type="file";inputArquivo.accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf";inputArquivo.hidden=true;
           inputCamera=doc.createElement("input");inputCamera.id="transportCamera";inputCamera.type="file";inputCamera.accept="image/*";inputCamera.setAttribute("capture","environment");inputCamera.hidden=true;
           campoTransporte.append(tituloTransporte,boxTransporte,inputArquivo,inputCamera);
