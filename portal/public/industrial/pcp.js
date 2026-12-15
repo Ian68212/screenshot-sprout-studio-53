@@ -1579,9 +1579,9 @@ function compras() {
         "enviar",
         "Enviar para aprovação",
         id,
-        [],
+        [["quantidadePropostas","Quantidade de propostas para enviar",[[1,"1 proposta"],[2,"2 propostas"],[3,"3 propostas"]],String(Math.max(1,Math.min(3,c.ofertas.filter(p=>p?.arquivo).length)))]],
         {},
-        hint("Confirmar as três propostas desta revisão?"),
+        hint("Escolha 1, 2 ou 3 propostas válidas com anexos. Apenas propostas cadastradas serão encaminhadas."),
       );
     if (c.status === "Em análise")
       for (const decisao of ["Aprovada", "Revisão", "Recusada"])
@@ -1599,7 +1599,7 @@ function compras() {
                   [
                     "escolha",
                     "Escolha a proposta",
-                    c.ofertas.map((p, i) => [i + 1, p.fornecedor + " • " + cash(p.total)]),
+                    c.ofertas.map((p, i) => p && (c.propostasEnviadas||[0,1,2]).includes(i) ? [i + 1, p.fornecedor + " • " + cash(p.total)] : null).filter(Boolean),
                   ],
                 ]
               : []),
