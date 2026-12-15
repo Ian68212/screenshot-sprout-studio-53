@@ -330,7 +330,7 @@ async function iniciar() {
   roteiro = a.fases;
   document.querySelector("#titulo").textContent = nomes[mod] || "Oficina";
   if (!g[mod]) throw Error("Acesso a este módulo não autorizado.");
-  if(mod==="emissao-notas" && g.emissorAdministrativo && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")){location.replace("../emissao-notas.html");return;}
+  if(mod==="emissao-notas" && g["emissao-notas"] && params.get("classic")!=="1" && !params.has("os") && !params.has("pedido") && !params.has("chamado")){location.replace("../emissao-notas.html");return;}
   if (params.get("os")) return abrir(params.get("os"));
   for (const origem of ["pedido", "chamado"])
     if (params.get(origem)) {
