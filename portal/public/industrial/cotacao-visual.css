@@ -76,3 +76,20 @@ dialog.cotacao-visual-rodrinox .rx-payment-panel [hidden]{display:none!important
  .rx-drop{min-height:68px!important}
  .rx-payment-panel{gap:4px!important}
 }
+
+/* Acabamento do modal, centralização e área de upload. */
+dialog.cotacao-visual-rodrinox[open]{left:0!important;right:0!important;top:0!important;bottom:0!important;margin:auto!important;transform:none!important;translate:none!important}
+dialog.cotacao-visual-rodrinox>.top{box-sizing:border-box!important;margin:0!important;padding:12px 22px!important;display:flex!important;align-items:center!important;gap:12px!important;min-height:54px!important}
+dialog.cotacao-visual-rodrinox #title{margin:0!important;padding:0!important;min-width:0!important;flex:1!important;white-space:normal!important;overflow:visible!important;text-indent:0!important;font-size:17px!important;line-height:1.35!important}
+dialog.cotacao-visual-rodrinox #close{margin:0!important;flex-shrink:0!important}
+dialog.cotacao-visual-rodrinox form{box-sizing:border-box!important;width:100%!important}
+.rx-field-caption{display:inline-flex;align-items:center;gap:6px;color:#102b48}
+.rx-field-caption svg{flex:none;display:inline-block}
+.rx-cotacao-attachments{grid-template-columns:minmax(170px,1fr) minmax(210px,1fr)!important}
+.rx-upload-label>input[type=file]{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;overflow:hidden!important;pointer-events:none!important}
+.rx-upload-label{position:relative!important}
+.rx-drop{background:#fff!important;border:1.5px dashed #8baecb!important;min-height:95px!important}
+.rx-drop:focus-visible{outline:3px solid #2782c4;outline-offset:2px}
+.rx-drop-icon{display:block;width:30px;height:30px;color:#0871b6}
+.rx-upload-label .rx-file-card{background:#f0f7ff!important;border:1px solid #c3d9ee!important;border-radius:10px!important}
+@media(max-width:850px){dialog.cotacao-visual-rodrinox form{overflow:auto!important}}
