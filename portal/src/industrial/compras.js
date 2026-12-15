@@ -100,13 +100,16 @@ export async function comprar(db, s, u, b, anexo, piloto = false) {
       break;
     }
     case "enviar": {
-      ok(
-        ["Cotação", "Revisão"].includes(c.status) &&
-          [0, 1, 2].every((i) => c.ofertas[i]?.arquivo && c.ofertas[i].validade >= hoje()),
-        "Inclua três propostas válidas com anexos.",
-      );
+      ok(["Cotação", "Revisão"].includes(c.status), "Solicitação não está em cotação.");
+      const quantidade=natural(b.quantidadePropostas);
+      ok(quantidade>=1 && quantidade<=3,"Selecione de uma a três propostas.");
+      const validas=c.ofertas.map((p,i)=>p?.arquivo && p.validade>=hoje()?i:null).filter(i=>i!==null);
+      ok(validas.length>=quantidade,"Cadastre a quantidade selecionada de propostas válidas, com anexos e dentro do prazo.");
+      const selecionadas=validas.slice(0,quantidade);
+      ok(selecionadas.length===quantidade,"Quantidade de propostas incompatível.");
       c.status = "Em análise";
-      c.historico.push({ ...log, rev: c.rev, ofertas: structuredClone(c.ofertas) });
+      c.propostasEnviadas=selecionadas;
+      c.historico.push({ ...log, rev: c.rev, ofertas: structuredClone(c.ofertas), propostasEnviadas:[...selecionadas] });
       break;
     }
     case "decidir": {
@@ -114,6 +117,7 @@ export async function comprar(db, s, u, b, anexo, piloto = false) {
       ok(["Aprovada", "Revisão", "Recusada"].includes(b.decisao));
       if (b.decisao === "Aprovada") {
         c.escolha = natural(b.escolha) - 1;
+        ok((c.propostasEnviadas||[0,1,2]).includes(c.escolha),"Selecione uma proposta enviada para aprovação.");
         const p = ok(entrega(c));
         ok(p.validade >= hoje(), "Proposta vencida. Peça revisão.");
         c.quantidade = p.quantidade;
