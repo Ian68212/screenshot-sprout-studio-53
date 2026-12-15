@@ -301,7 +301,7 @@ export function criarServicoConsultasFiscais({ query = q, transact = transaction
 export function mountConsultasFiscais(router, wrap, options = {}) {
   const service = criarServicoConsultasFiscais(options), root = "/fiscal/central/consultas";
   const handler = fn => wrap(async (req, res) => {
-    if (!req.usuario?.ativo || req.usuario.perfil !== "admin" || req.usuario.senha_provisoria) return res.sendStatus(403);
+    if (!req.usuario?.ativo || req.usuario.senha_provisoria || (req.usuario.perfil !== "admin" && !(req.fiscalAccess?.acesso && ["GET","HEAD"].includes(req.method)))) return res.sendStatus(403);
     res.set("Cache-Control", "private, no-store");
     try { return await fn(req, res); }
     catch (error) { if ([404, 409, 422].includes(error.status)) return res.status(error.status).json({ erro: error.message }); throw error; }
