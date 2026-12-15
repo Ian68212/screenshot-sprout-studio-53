@@ -25,3 +25,24 @@
 @media(prefers-reduced-motion:reduce){.rede-identidade .rede-selo:before,.rede-identidade .rede-selo span:before{animation:none}}
 
 .rede-identidade #painel>div:nth-child(4){flex-basis:100%;min-width:0}.rede-identidade #painel>div:empty{display:none}.rede-identidade #painel>div:nth-child(5){flex-basis:100%}
+
+.rel-rede{display:none}
+.rede-identidade .rel-aviso{font-size:12px;color:#526b7e}
+.rede-identidade button:disabled{opacity:.65;cursor:wait}
+@page{size:A4 landscape;margin:12mm}
+@media print{
+  body.rede-identidade{background:white!important;color:#142d48!important;margin:0!important}
+  body.rede-identidade>main{display:none!important}
+  .rel-rede{display:block;font:10pt/1.35 "Segoe UI",Arial,sans-serif;color:#142d48}
+  .rel-cab{display:flex;align-items:center;gap:12pt;border-bottom:2pt solid #123c65;padding-bottom:8pt}
+  .rel-cab img{width:48pt;height:48pt;object-fit:contain}
+  .rel-cab h1{font-size:19pt;margin:0;color:#123c65}
+  .rel-cab p,.rel-meta{margin:3pt 0;color:#385873}
+  .rel-meta{margin:9pt 0 12pt;font-size:9pt}
+  .rel-item{break-inside:avoid;page-break-inside:avoid;border:1px solid #b9c9d7;border-radius:4pt;margin:0 0 10pt;padding:8pt}
+  .rel-item h2{font-size:12pt;color:#123c65;margin:0 0 6pt;border-bottom:1px solid #c6d2df;padding-bottom:4pt}
+  .rel-item dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5pt 12pt;margin:0}
+  .rel-campo{min-width:0;overflow-wrap:anywhere}
+  .rel-campo dt{font-weight:600;color:#385873;font-size:8pt}
+  .rel-campo dd{margin:0;color:#142d48}
+}

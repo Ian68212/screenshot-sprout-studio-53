@@ -1,4 +1,5 @@
 import { el, tabela, link } from "./ui.js";
+import { instalarImpressao } from "./rede-impressao.js?v=1";
 
 export const canais = {
   rede: "Rede Arcos Dourados",
@@ -77,6 +78,7 @@ export function montarPainel(root, consultar, interno = false) {
       carregar();
     }
   };
+  if (!interno) instalarImpressao(filtros, consultar, () => ({visao, sigla:sigla.value.trim()}));
   const opcoes = Object.entries(visoes).map(([k, n]) => [
     k,
     n,
