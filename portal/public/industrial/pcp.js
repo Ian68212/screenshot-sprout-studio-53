@@ -159,10 +159,10 @@ async function execute(acao, data, file) {
 }
 function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
-  return button(label, () =>
-    modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f)),
-    acao === "proposta" && iniciarBuscaFornecedorCotacao(),
-  );
+  return button(label, () => {
+    modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f));
+    if (acao === "proposta") iniciarBuscaFornecedorCotacao();
+  });
 }
 // Autocomplete de fornecedores usando o cadastro ERP, sem criar registros paralelos.
 function iniciarBuscaFornecedorCotacao() {
