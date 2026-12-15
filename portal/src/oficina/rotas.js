@@ -1,3 +1,4 @@
+import { gestaoArcos } from "./gestao-arcos-dourados.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
 import { registrarCustoEtapa, apurarCustoEquipe } from "./custo-equipe.js";
 import {preparar as prepararIndustrial} from "../industrial/base.js";
@@ -281,6 +282,12 @@ export function rotasOficina(dir) {
   montarAnexos(r, exigir, wrap);
   mountContasPagar(r);
   mountContasReceber(r);
+  r.get("/gestao-arcos-dourados", exigir("ordem-servico"), wrap(async (req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    if(!req.usuario?.ativo || req.usuario.senha_provisoria || !req.of["contas-receber"] || !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+      falhar(403,"Acesso à Gestão Arcos Dourados não autorizado.");
+    res.json(await transaction(db=>gestaoArcos(db,req.query)));
+  }));
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
     acoes: req.of,
