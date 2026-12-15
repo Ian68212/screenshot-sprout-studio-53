@@ -35,11 +35,15 @@ function prazoDasParcelas(parcelas,emissoes){
   if(emissoes.length!==1)return [];
   return [...new Set(parcelas.map(t=>(Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(emissoes[0]+"T00:00:00Z"))/86400000).filter(n=>Number.isSafeInteger(n)&&n>=0))].sort((a,b)=>a-b);
 }
-export async function gestaoArcos(db, query={}, {controleNotas=false}={}) {
-  const base=await baseLocal(),cols=base?.resumo?.contas_receber?.colunas,map=mapping(cols);
+export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroPermitido=true}={}) {
+  const base=financeiroPermitido?await baseLocal():null,
+    cols=base?.resumo?.contas_receber?.colunas,
+    map=financeiroPermitido?mapping(cols):{};
   const os=await db("SELECT o.id,o.fase,o.sigla,o.dados,o.entrada,o.maquina,o.pedido,p.token FROM of_os o LEFT JOIN of_publicacao p ON p.os=o.id WHERE "+eligible+" ORDER BY o.id DESC LIMIT 10001");
   if(os.length>10000)falhar(422,"Volume acima do limite de consulta. Solicite revisão da paginação.");
-  const tit=await db("SELECT t.os,r.id,r.versao,r.modulo,r.dados,(SELECT COUNT(*) FROM of_titulo x WHERE x.registro=t.registro) AS vinculos FROM of_titulo t JOIN of_os o ON o.id=t.os LEFT JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo='contas_receber' AND "+eligible);
+  const tit=financeiroPermitido
+    ?await db("SELECT t.os,r.id,r.versao,r.modulo,r.dados,(SELECT COUNT(*) FROM of_titulo x WHERE x.registro=t.registro) AS vinculos FROM of_titulo t JOIN of_os o ON o.id=t.os LEFT JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo='contas_receber' AND "+eligible)
+    :[];
   const docs=await db("SELECT d.os,d.tipo,d.estado,d.dados FROM of_documento d JOIN of_os o ON o.id=d.os WHERE "+eligible);
   const orcs=controleNotas?await db("SELECT b.os,b.preco,b.situacao FROM of_orcamento b JOIN of_os o ON o.id=b.os WHERE "+eligible+" AND b.id=(SELECT MAX(x.id) FROM of_orcamento x WHERE x.os=b.os)"):[];
   const pedidos=await db("SELECT o.id,p.numero FROM of_os o JOIN cp_pedidos p ON p.id=o.pedido WHERE "+eligible);
@@ -47,9 +51,14 @@ export async function gestaoArcos(db, query={}, {controleNotas=false}={}) {
   const ts=by(tit,"os"),ds=by(docs,"os"),ps=by(pedidos,"id"),bs=by(orcs,"os");
   const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
   const ordens=os.map(o=>{
-    const d=json(o.dados),e=json(o.entrada),dest=d.destino||{},titulos=titulosProjetados(ts.get(String(o.id))||[],cols,map);
-    const parcelas=titulos.filter(t=>!t.revisar&&t.situacao!=="Cancelada").map(t=>({vencimento:t.vencimento,dataRecebimento:t.dataRecebimento,valor:t.valor,recebido:t.recebido,saldo:t.saldo}));
-    const f=resumoParcelas(parcelas,titulos.some(t=>t.revisar),hoje);
+    const d=json(o.dados),e=json(o.entrada),dest=d.destino||{},
+      titulos=financeiroPermitido?titulosProjetados(ts.get(String(o.id))||[],cols,map):[],
+      parcelas=financeiroPermitido
+        ?titulos.filter(t=>!t.revisar&&t.situacao!=="Cancelada").map(t=>({vencimento:t.vencimento,dataRecebimento:t.dataRecebimento,valor:t.valor,recebido:t.recebido,saldo:t.saldo}))
+        :[],
+      f=financeiroPermitido
+        ?resumoParcelas(parcelas,titulos.some(t=>t.revisar),hoje)
+        :{value:0,paid:0,saldo:0,ativos:0,conferir:false,situacaoFinanceira:"Restrito",vencimentos:[],vencimento:"",pagamentos:[]};
     const notasAutorizadas=(ds.get(String(o.id))||[]).filter(n=>["NF-e","NFS-e"].includes(n.tipo)&&n.estado==="Autorizado");
     const emissoes=datasValidas(notasAutorizadas.map(n=>json(n.dados).data));
     const notas=(types,states)=>[...new Set((ds.get(String(o.id))||[]).filter(n=>types.includes(n.tipo)&&states.includes(n.estado)).map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", ");
@@ -59,7 +68,10 @@ export async function gestaoArcos(db, query={}, {controleNotas=false}={}) {
     }
     return ordem;
   });
-  return filtrarArcos(ordens,query,hoje);
+  const consulta=financeiroPermitido
+    ?query
+    :{...query,finStatus:"",dateMode:["recebimento","emissao"].includes(query.dateMode)?query.dateMode:"recebimento",category:[1,2].includes(Number(query.category))?0:query.category,sort:["value","paid","saldo","vencimento","situacaoFinanceira"].includes(query.sort)?"os":query.sort};
+  return {...filtrarArcos(ordens,consulta,hoje),financeiroPermitido};
 }
 export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date())){
   const keys=["origin","dest","equipment","status"],sorts=["os","date",...keys,"order","nf","remessa","retorno","value","paid","saldo","emissao","vencimento","situacaoFinanceira"];

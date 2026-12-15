@@ -292,7 +292,7 @@ router.get("/minhas", exigir("painel"), async (req,res,next) => {
  botoes["admin.permissoes"]=(await moduleLevel(req.usuario,"admin.permissoes"))!=="none";
  for(const key of DELEGATED) botoes[key]=(await moduleLevel(req.usuario,key))!=="none" && (req.usuario.perfil!=="admin" || botoes[key]);
  botoes.contratos=(await moduleLevel(req.usuario,"contratos"))!=="none";
- botoes["gestao-arcos-dourados"]=Boolean(botoes["gestao-arcos-dourados"] && await podeAcessarMenu(req.usuario,"ordem-servico") && await podeAcessarMenu(req.usuario,"contas-receber"));
+ botoes["gestao-arcos-dourados"]=Boolean(botoes["gestao-arcos-dourados"] && await podeAcessarMenu(req.usuario,"ordem-servico"));
  res.set("Cache-Control","no-store").json({ inicio:botoes.inicio, botoes, categorias:categoryVisibility(req.usuario,niveis), niveis: req.usuario.perfil==="admin"?Object.fromEntries(MODULE_KEYS.map(k=>[k,"admin"])):niveis }); }
   catch(e) { next(e); }
 });

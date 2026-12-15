@@ -290,9 +290,10 @@ export function rotasOficina(dir) {
   mountContasReceber(r);
   r.get("/gestao-arcos-dourados", exigir("ordem-servico"), wrap(async (req,res)=>{
     res.set("Cache-Control","private, no-store");
-    if(!req.usuario?.ativo || req.usuario.senha_provisoria || !req.of["contas-receber"] || !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+    if(!req.usuario?.ativo || req.usuario.senha_provisoria || !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
       falhar(403,"Acesso à Gestão Arcos Dourados não autorizado.");
-    res.json(await transaction(db=>gestaoArcos(db,req.query)));
+    const financeiroPermitido=!!req.of["contas-receber"];
+    res.json(await transaction(db=>gestaoArcos(db,req.query,{financeiroPermitido})));
   }));
   r.get("/gestao-arcos-dourados/controle-notas.xlsx", exigir("ordem-servico"), wrap(async (req,res)=>{
     res.set("Cache-Control","private, no-store");
