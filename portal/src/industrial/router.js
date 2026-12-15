@@ -274,6 +274,21 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { files: 5, fileSize: 5 * 1024 * 1024, fields: 1, fieldSize: 102400 },
 }).array("arquivo", 5);
+async function resolverResponsavel(db,b){
+  const id=b.responsavelId;
+  let rows;
+  if(id!==undefined&&id!==null&&id!==""){
+    rows=await db("SELECT id,nome FROM usuarios WHERE id=? AND ativo=1",[natural(id)]);
+  }else{
+    // Compatibilidade com versões anteriores do formulário, sem aceitar nome livre.
+    const nome=String(b.responsavel||"").trim();
+    if(!nome||nome.length>180)falhar(422,"Selecione um responsável cadastrado.");
+    rows=await db("SELECT id,nome FROM usuarios WHERE ativo=1 AND nome=? LIMIT 2",[nome]);
+  }
+  if(rows.length!==1)falhar(422,"Selecione um colaborador ativo e cadastrado para a produção.");
+  b.responsavelId=Number(rows[0].id);
+  b.responsavel=rows[0].nome;
+}
 export async function executar(db, u, g, b, file) {
   chave(b.chave);
   const s = await carregar(db);
@@ -281,6 +296,9 @@ export async function executar(db, u, g, b, file) {
   if (!Object.hasOwn(g, permissao) || g[permissao] !== true)
     falhar(403, "Sem permissão para esta ação.");
   if (b.acao === "prever") {
+    // A consulta de custo é somente uma simulação, sem criação de previsão/OP.
+    if(!(b.consultaCusto===true||(!b.responsavelId&&b.responsavel==="Consulta de custo")))await resolverResponsavel(db,b);
+    else{b.responsavel=u.nome;b.responsavelId=Number(u.id);}
     const { ordens, compras } = prever(s, b);
     return {
       ordens,
@@ -298,6 +316,7 @@ export async function executar(db, u, g, b, file) {
     return { repetido: true };
   }
   ok(s.versao === b.versao, "Outro lançamento alterou o painel. Atualize e confira novamente.");
+  if(["previsao","confirmar"].includes(b.acao))await resolverResponsavel(db,b);
   const arquivos = Array.isArray(file) ? file : file ? [file] : [];
   if (b.acao === "qualidade") {
     const previstas = Array.isArray(b.respostas)
