@@ -168,8 +168,31 @@ function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
   return button(label, () => {
     modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f));
-    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); iniciarPreviaAnexoCotacao(); diagramarCotacaoOficial(); }
+    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); iniciarPreviaAnexoCotacao(); diagramarCotacaoOficial(); preencherPropostaExistente(id,extra.slot); }
   });
+}
+function preencherPropostaExistente(id,slot){
+  const p=s.compras[id]?.ofertas?.[Number(slot)-1];
+  if(!p)return;
+  const form=dlg.querySelector("form");
+  const valores={fornecedor:p.fornecedor,cnpj:p.cnpj,numero:p.numero,caixas:p.caixas,fator:p.fator/10000,preco:(p.preco/100).toFixed(2).replace(".",","),frete:(p.frete/100).toFixed(2).replace(".",","),extras:(p.extras/100).toFixed(2).replace(".",","),desconto:(p.desconto/100).toFixed(2).replace(".",","),prevista:p.prevista,validade:p.validade};
+  for(const [key,value] of Object.entries(valores)){const el=form.elements.namedItem(key);if(el)el.value=value??"";}
+  const forma=form.elements.namedItem("forma");
+  if(forma){forma.value=p.forma||"";forma.setCustomValidity("");}
+  const painel=dlg.querySelector(".rx-payment-panel");
+  if(painel){
+    painel.querySelectorAll("select,input:not([type=hidden])").forEach(el=>el.disabled=true);
+    const aviso=document.createElement("div");
+    aviso.style.cssText="padding:8px;border:1px solid #b7d6ee;border-radius:8px;background:#eaf5ff;font-size:12px";
+    aviso.textContent="Condição salva: "+(p.forma||"Não informada")+". Para alterar, selecione uma nova configuração.";
+    painel.appendChild(aviso);
+    painel.querySelectorAll("select,input:not([type=hidden])").forEach(el=>el.addEventListener("click",()=>{painel.querySelectorAll("select,input:not([type=hidden])").forEach(x=>x.disabled=false);},{once:true}));
+    const editar=document.createElement("button");editar.type="button";editar.textContent="Alterar condições";
+    editar.onclick=()=>{painel.querySelectorAll("select,input:not([type=hidden])").forEach(el=>el.disabled=false);aviso.remove();editar.remove();};
+    painel.appendChild(editar);
+  }
+  const info=document.createElement("small");info.textContent="Versão "+(p.versao||1)+" • Ao confirmar, a versão anterior ficará no histórico. O anexo atual será mantido se nenhum novo arquivo for selecionado.";
+  dlg.querySelector(".rx-cotacao-attachments")?.appendChild(info);
 }
 // Aplica o layout compacto da referência sem substituir a API nem o formulário original.
 function diagramarCotacaoOficial(){
@@ -1460,7 +1483,7 @@ function imprimirCompra(c,m) {
   w.document.close();
 }
 function menuSolicitacaoCompra(x) {
-  if(!g.excluirSolicitacaoCompra || x.status!=="Cotação" || x.pedido || x.documento || x.recebido || x.ofertas?.some(Boolean))return "";
+  if(!g.excluirSolicitacaoCompra || x.status!=="Cotação" || x.pedido || x.documento || x.recebido)return "";
   return '<details class="rx-menu-sc"><summary title="Opções da solicitação" aria-label="Opções da solicitação SC-'+esc(x.id)+'">⋯</summary><div class="rx-menu-sc-options">'+
     button("Excluir solicitação",()=>{
       modal("Excluir solicitação SC-"+x.id,
@@ -1570,7 +1593,7 @@ function compras() {
           p ? cash((p.total * 10000) / p.quantidade) : "—",
           date(p?.prevista),
           esc(p?.forma) + hint("Validade " + date(p?.validade)),
-          link(p?.arquivo),
+          (p?.arquivo?link(p.arquivo):"")+(edit&&p&&g.excluirProposta?'<details class="rx-menu-sc"><summary title="Opções da cotação">⋯</summary><div class="rx-menu-sc-options">'+button("Excluir cotação",()=>modal("Excluir cotação "+slot,fields([["motivo","Motivo","text","",true]]),b=>execute("excluirProposta",{id,slot,...b}),"Confirmar exclusão"),"danger")+'</div></details>':""),
         ];
       }),
     );
