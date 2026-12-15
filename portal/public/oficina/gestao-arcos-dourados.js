@@ -219,7 +219,7 @@ function garantirModalRemessas(){
   let d=document.getElementById("remessas-arcos-modal");
   if(d)return d;
   d=document.createElement("dialog");d.id="remessas-arcos-modal";d.className="remessas-arcos-modal";
-  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas de remessa</h2><p>Selecione os PDFs nomeados como LOJA - SIG - NF.pdf. O sistema confere a sigla, localiza a OS de destino e lê os dados do DANFE.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs de remessa</strong><span>JPG não é aceito aqui. Selecione uma ou várias notas em PDF.</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
+  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. O sistema identifica automaticamente o tipo pelo nome do arquivo e vincula cada nota à OS correta.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: LOJA - SIG - NF.pdf · Retorno: SIGLA PEDIDO.pdf</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
   document.body.append(d);
   d.querySelector(".remessas-close").onclick=()=>d.close();
   d.querySelector("#remessas-cancel").onclick=()=>d.close();
@@ -231,57 +231,81 @@ async function abrirImportadorRemessas(){
   input.value="";lista.replaceChildren();summary.textContent="";run.disabled=true;run.textContent="Importar notas";
   d.showModal();
   let preparados=[];
+  const tipoArquivo=nome=>{
+    const n=String(nome||"").trim();
+    if(/LOJA\s*-\s*[A-Z]{3}\s*-?\s*NF/i.test(n))return "remessa";
+    if(/^[A-Z]{3}[\s_-]+\d{5,}\.pdf$/i.test(n))return "retorno";
+    return "";
+  };
   input.onchange=async()=>{
     preparados=[];lista.replaceChildren();run.disabled=true;
     const files=[...(input.files||[])];
     if(!files.length){summary.textContent="Nenhum PDF selecionado.";return;}
-    summary.textContent="Analisando "+files.length+" arquivo(s) no servidor…";
-    for(const file of files){
-      const row=document.createElement("div");row.className="remessa-row analisando";row.innerHTML='<strong>'+esc(file.name)+'</strong><span>Aguardando análise…</span>';lista.append(row);
-    }
+    summary.textContent="Analisando "+files.length+" arquivo(s)…";
+    const grupos={remessa:[],retorno:[]},origem={remessa:[],retorno:[]},invalidos=[];
+    files.forEach((file,indice)=>{
+      const tipo=tipoArquivo(file.name);
+      if(!tipo)invalidos.push({file,indice});
+      else{grupos[tipo].push(file);origem[tipo].push(indice);}
+    });
+    const resultados=[];
     try{
-      const resultados=await analisarRemessasNoServidor(files);
-      lista.replaceChildren();
+      if(grupos.remessa.length){
+        const rr=await analisarRemessasNoServidor(grupos.remessa);
+        rr.forEach(r=>resultados.push({...r,tipo:"remessa",indiceGlobal:origem.remessa[r.indice]}));
+      }
+      if(grupos.retorno.length){
+        const rt=await analisarRetornosNoServidor(grupos.retorno);
+        rt.forEach(r=>resultados.push({...r,tipo:"retorno",indiceGlobal:origem.retorno[r.indice]}));
+      }
+      invalidos.forEach(({file,indice})=>resultados.push({
+        tipo:"",indiceGlobal:indice,nome:file.name,
+        erro:"Nome fora dos padrões aceitos: remessa = LOJA - SIG - NF.pdf; retorno = SIGLA PEDIDO.pdf."
+      }));
+      resultados.sort((a,b)=>a.indiceGlobal-b.indiceGlobal);
       for(const r of resultados){
-        const file=files[r.indice],row=document.createElement("div");
+        const file=files[r.indiceGlobal],row=document.createElement("div");
         if(r.erro){
           row.className="remessa-row erro";
           row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+'</span>';
           lista.append(row);continue;
         }
-        const dados={sigla:r.sigla,chave:r.chave,numero:r.numero,data:r.data,pessoa:r.pessoa,itensRemessa:r.itensRemessa};
         const os=r.os,ja=!!os?.ja;
-        preparados.push({file,dados,os,ja,row});
+        let dados,descricao;
+        if(r.tipo==="retorno"){
+          dados={sigla:r.sigla,pedido:r.pedido,chave:r.chave,numero:r.numero,data:r.data};
+          descricao='<span class="tag teal">RETORNO</span> '+esc(dados.sigla)+' · pedido '+esc(dados.pedido);
+        }else{
+          dados={sigla:r.sigla,chave:r.chave,numero:r.numero,data:r.data,pessoa:r.pessoa,itensRemessa:r.itensRemessa};
+          descricao='<span class="tag blue">REMESSA</span> '+esc(dados.sigla);
+        }
+        preparados.push({file,dados,os,ja,row,tipo:r.tipo});
         row.className="remessa-row "+(ja?"ja":"ok");
-        row.innerHTML='<strong>'+esc(dados.sigla)+' · '+esc(r.nome||file.name)+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · remessa já registrada':' · pronta para anexar')+'</span>';
+        row.innerHTML='<strong>'+descricao+'</strong><span>OS RX-'+String(os.id).padStart(6,"0")+' · NF '+esc(dados.numero)+(ja?' · já registrada':' · pronta para anexar')+'</span>';
         lista.append(row);
       }
       const pendentes=preparados.filter(x=>!x.ja).length,existentes=preparados.filter(x=>x.ja).length,erros=files.length-preparados.length;
       summary.textContent=pendentes+" pronta(s) para importar · "+existentes+" já existente(s) · "+erros+" com pendência";
       run.disabled=!pendentes;
     }catch(e){
-      lista.replaceChildren();
-      const row=document.createElement("div");row.className="remessa-row erro";
-      row.innerHTML='<strong>Falha na análise</strong><span>'+esc(e.message)+'</span>';lista.append(row);
+      lista.innerHTML='<div class="remessa-row erro"><strong>Falha na análise</strong><span>'+esc(e.message)+'</span></div>';
       summary.textContent="Não foi possível analisar os PDFs.";
     }
   };
   run.onclick=async()=>{
     const fila=preparados.filter(x=>!x.ja);
     if(!fila.length)return;
-    run.disabled=true;run.textContent="Importando 0/"+fila.length+"…";
-    let ok=0,erro=0;
+    run.disabled=true;let ok=0,erro=0;
     for(let i=0;i<fila.length;i++){
-      const item=fila[i];run.textContent="Importando "+(i+1)+"/"+fila.length+"…";
-      item.row.className="remessa-row analisando";
+      const item=fila[i];run.textContent="Importando "+(i+1)+"/"+fila.length+"…";item.row.className="remessa-row analisando";
       try{
-        await postarRemessaPdf(item.os,item.file,item.dados);
+        if(item.tipo==="retorno")await postarRetornoPdf(item.os,item.file,item.dados);
+        else await postarRemessaPdf(item.os,item.file,item.dados);
         item.row.className="remessa-row importada";
-        item.row.querySelector("span").textContent="OS RX-"+String(item.os.id).padStart(6,"0")+" · NF "+item.dados.numero+" · anexada";
+        item.row.querySelector("span").textContent="OS RX-"+String(item.os.id).padStart(6,"0")+" · "+(item.tipo==="retorno"?"retorno":"remessa")+" anexada";
         ok++;
       }catch(e){
-        item.row.className="remessa-row erro";
-        item.row.querySelector("span").textContent=e.message;erro++;
+        item.row.className="remessa-row erro";item.row.querySelector("span").textContent=e.message;erro++;
       }
     }
     summary.textContent=ok+" nota(s) anexada(s) · "+erro+" falha(s) · "+preparados.filter(x=>x.ja).length+" já existente(s)";
@@ -291,7 +315,7 @@ async function abrirImportadorRemessas(){
 function instalarImportadorRemessas(){
   if(document.getElementById("importar-remessas-arcos"))return;
   const acoes=document.querySelector(".header-actions");if(!acoes)return;
-  const b=document.createElement("button");b.type="button";b.id="importar-remessas-arcos";b.className="remessas-batch";b.textContent="Importar remessas";b.onclick=abrirImportadorRemessas;
+  const b=document.createElement("button");b.type="button";b.id="importar-remessas-arcos";b.className="remessas-batch";b.textContent="Importar notas fiscais";b.onclick=abrirImportadorRemessas;
   const lote=document.getElementById("abrir-lote-arcos");
   acoes.insertBefore(b,lote||acoes.firstChild);
 }
@@ -345,9 +369,6 @@ async function abrirImportadorRetornos(){
   };
 }
 function instalarImportadorRetornos(){
-  if(document.getElementById("importar-retornos-arcos"))return;
-  const acoes=document.querySelector(".header-actions");if(!acoes)return;
-  const b=document.createElement("button");b.type="button";b.id="importar-retornos-arcos";b.className="remessas-batch";b.textContent="Importar retornos";b.onclick=abrirImportadorRetornos;
-  const rem=document.getElementById("importar-remessas-arcos");acoes.insertBefore(b,rem?rem.nextSibling:acoes.firstChild);
+  document.getElementById("importar-retornos-arcos")?.remove();
 }
 instalarImportadorRetornos();
