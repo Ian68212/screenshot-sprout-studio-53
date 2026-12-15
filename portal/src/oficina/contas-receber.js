@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { q, transaction, auditar } from "../db.js";
+import { ensureBankSchema, requireRegisteredBank } from "../contas-bancarias.js";
 import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 
@@ -116,8 +117,10 @@ export function mountContasReceber(router){
  router.post(root+"/baixar",wrap(async(req,res)=>{
   const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);
   if(!date(b.data)||b.data>today()||!conta||!Array.isArray(sch.caixa)||list.some(x=>!x.valor))fail(422,"Confira data efetiva, conta financeira e valores.");
+  await ensureBankSchema();
   await transaction(async run=>{
    const rows=await lockRows(run,list.map(x=>x.id),sch,p);
+   await requireRegisteredBank(run,conta,b.data);
    for(const [i,item] of list.entries()){
     const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeBaixar||item.valor>x.saldo||list.length>1&&item.valor!==x.saldo)fail(409,"Saldo, vínculo ou situação do título #"+x.id+" não permite esta baixa.");
     const result=prepararBaixa(MOD,sch.cols,rowData(r,sch.cols),dec(item.valor),b.data,conta,sch.caixa);if(!result)fail(409,"Não foi possível conciliar o título #"+x.id+". Confira os dados de origem.");

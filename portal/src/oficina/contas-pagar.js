@@ -257,7 +257,7 @@ function itemsInput(raw) {
 
 let realDependencies;
 async function defaultDependencies() {
-  return realDependencies ??= Promise.all([import("../db.js"), import("../erp-local.js")]).then(([database, local]) => ({ q: database.q, transaction: database.transaction, audit: database.auditar, baseLocal: local.baseLocal }));
+  return realDependencies ??= Promise.all([import("../db.js"), import("../erp-local.js"), import("../contas-bancarias.js")]).then(([database, local, bancos]) => ({ q: database.q, transaction: database.transaction, audit: database.auditar, baseLocal: local.baseLocal, ensureBankSchema:bancos.ensureBankSchema, requireRegisteredBank:bancos.requireRegisteredBank,copyBankLink:bancos.copyBankLink }));
 }
 
 export function createContasPagarService(injected = {}) {
@@ -407,6 +407,7 @@ export function createContasPagarService(injected = {}) {
       if (!amount || amount > MAX_CENTS) fail(422, "Informe um valor de baixa positivo em reais, por exemplo 123,45.");
       const context = await ready();
       if (date > context.today()) fail(422, "A data efetiva do pagamento não pode ser futura.");
+      await context.ensureBankSchema?.();
       let proof=null;
       if(corporate){
         const anexos=await import("./contas-pagar-anexos.js");
@@ -415,6 +416,7 @@ export function createContasPagarService(injected = {}) {
       }
       return withOperation(context, req, body.operation, "baixar", { id, version: expected, value: amount, date, bank, ...(corporate?{corporate:true,proofHash:createHash("sha256").update(proof.corpo).digest("hex"),proofName:proof.nome}:{}) }, async (run, operation) => {
         const [current] = await lockedRecords(context, req, run, [{ id, version: expected }], corporate?["corporativa"]:["manual"]);
+        await context.requireRegisteredBank?.(run,bank,date);
         if(corporate){
           const origin=current.normalized.origin;
           const [source]=await run("SELECT s.status,s.liberado,s.utilizado,d.valor FROM rp_corp_despesa d JOIN rp_corp_solicitacao s ON s.id=d.solicitacao WHERE d.id=? AND d.registro_id=? AND s.id=? FOR UPDATE",[origin.id,id,origin.sourceId]);
@@ -453,6 +455,7 @@ export function createContasPagarService(injected = {}) {
       const motivo=safeText(body.motivo,500,"o motivo do estorno",true), date=payableDate(body.date);
       const context=await ready();
       if(body.confirmed!==true||date>context.today())fail(422,"Confirme a regularização financeira e a data do estorno.");
+      await context.ensureBankSchema?.();
       return withOperation(context,req,body.operation,"estorno_pagamento",{id,version:expected,motivo,date},async(run,operation)=>{
         const [row]=await rawRecords(run,[id],{lock:true});
         if(!row||Number(row.versao)!==expected)fail(409,"A conta mudou. Atualize a consulta.");
@@ -480,6 +483,7 @@ export function createContasPagarService(injected = {}) {
         for(const c of debits){
           const d=[...c.data];d[idx("Data")]=date.split("-").reverse().join("/");d[idx("Tipo")]="C";d[idx("Histórico")]="Estorno · "+c.data[idx("Histórico")]+" · conta #"+id;
           const result=await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)",[JSON.stringify(d),randomUUID()]);
+          await context.copyBankLink?.(run,c.id,result.insertId,req.usuario.id);
           await run("INSERT INTO rp_cp_estorno_pagamento(registro_id,caixa_original,caixa_estorno,usuario,motivo,registro) VALUES(?,?,?,?,?,?)",[id,c.id,result.insertId,req.usuario.id,motivo,JSON.stringify({conta:rowData(row,context.columns),caixa:c.data})]);
         }
         if(origin.type==="alimentacao"){
