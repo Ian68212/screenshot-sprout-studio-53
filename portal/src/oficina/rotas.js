@@ -1,3 +1,4 @@
+import { limparAberturaArcos } from "./limpar-abertura-arcos.js";
 import { padronizarEquipamentoArcos } from "./equipamento-arcos.js";
 import { reconciliarArcos } from "./reconciliacao-arcos.js";
 import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
@@ -323,6 +324,15 @@ export function rotasOficina(dir) {
     for(const linha of linhas){
       try{resultados.push(await transaction(db=>padronizarEquipamentoArcos(db,linha,req.usuario)));}
       catch(e){resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao gravar. Consulte o administrador."});}
+    }
+    res.json({resultados});
+  }));
+  r.post("/gestao-arcos-dourados/limpar-abertura", acessoLoteArcos, exigir("excluir"), exigir("executar"), wrap(async (req,res)=>{
+    if(req.body?.confirmar!==true)falhar(422,"Confirme a limpeza da abertura.");
+    const linhas=validarLoteArcos(req.body?.linhas),resultados=[];
+    for(const linha of linhas){
+      try{resultados.push(await transaction(db=>limparAberturaArcos(db,linha,req.usuario)));}
+      catch(e){resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao limpar. Consulte o administrador."});}
     }
     res.json({resultados});
   }));
