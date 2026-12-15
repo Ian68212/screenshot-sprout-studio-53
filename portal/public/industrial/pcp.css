@@ -417,3 +417,24 @@ progress {
   border-radius: 9px;
   overflow-wrap: anywhere;
 }
+
+/* Seletor de responsável compartilhado pela OP e previsão de fabricação. */
+.pcp-resp-field{min-width:0;display:flex;flex-direction:column;gap:4px}
+.pcp-resp-trigger{display:flex;align-items:center;gap:9px;width:100%;min-height:42px;border:1px solid #cedbe8;background:#fff;color:#153454;font-size:13px;font-weight:400;padding:5px 10px;text-align:left}
+.pcp-resp-trigger:hover,.pcp-resp-trigger[aria-expanded=true]{border-color:#1477c6;background:#f2f8fe}
+.pcp-resp-name{min-width:0;flex:1;overflow-wrap:anywhere}
+.pcp-resp-trigger .pcp-resp-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pcp-resp-caret{color:#427398;font-size:17px;flex:none}
+.pcp-resp-avatar{display:inline-flex;width:30px;height:30px;border-radius:50%;flex:none;align-items:center;justify-content:center;background:#e1eff9;color:#32648a;font-size:11px;font-weight:600;overflow:hidden}
+.pcp-resp-avatar img{width:100%;height:100%;object-fit:cover}
+.pcp-resp-popup{position:fixed;z-index:1000;display:flex;flex-direction:column;padding:10px 10px 5px;border:1px solid #c1d2e0;background:white;border-radius:9px;box-shadow:0 12px 28px #13395740;color:#173b59;gap:0;max-width:calc(100vw - 20px)}
+.pcp-resp-popup[hidden]{display:none}
+.pcp-resp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;padding:0 2px 7px}
+.pcp-resp-close{border:0;padding:0 6px;background:transparent;color:#60788b;font-size:19px;line-height:1.2}
+.pcp-resp-search{width:100%;padding:8px 10px;background:#f8fbfd;font-size:13px;flex:none}
+.pcp-resp-status{font-size:11px;color:#657e92;padding:7px 3px 5px;flex:none}
+.pcp-resp-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.pcp-resp-list button{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;text-align:left;border:0;border-radius:4px;border-bottom:1px solid #e5edf3;color:#173b59;background:white;font-size:13px;font-weight:500}
+.pcp-resp-list button:hover,.pcp-resp-list button:focus-visible,.pcp-resp-list button.selected{background:#eaf4fe;color:#075ba4;outline:none}
+.pcp-resp-list button:focus-visible{box-shadow:inset 3px 0 #1979c9}
+.pcp-resp-list button:last-child{border-bottom:0}.pcp-resp-list small{font-size:10px;color:#63798b}.pcp-resp-tick{color:#137349;margin-left:auto;flex:none}
