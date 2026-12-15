@@ -1,4 +1,6 @@
 import { prepararOficina } from "./oficina/base.js";
+import { podeAcessarMenu } from "./menu-permissoes.js";
+import { moduleActions } from "./module-actions.js";
 import { Router } from "express";
 import { mountLocal } from "./erp-local.js";
 import { mountProducao } from "./erp-producao-routes.js";
@@ -14,13 +16,41 @@ import { ensureHistory, saveBackup, attachRecoveredPhotos, orderProgress } from 
 
 const router = Router();
 const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-router.use((req,res,next)=>{
+// Delegação fiscal por módulo, sem acesso ao backup, ERP histórico ou credenciais.
+export function rotaFiscalDelegada(method,path,emitir){
+ if (method==="GET" || method==="HEAD") return [
+  /^\/fiscal\/acesso$/,
+  /^\/fiscal\/central\/(?:preparacoes|oficina|arquivo|arquivo\/[1-9]\d{0,15}\/xml|configuracoes|informacoes-empresa|catalogo-produtos|produto-fiscal|item-produto|item-historico|cep-ibge|vendas|nfse-avulsa(?:\/[1-9]\d{0,15}\/xml)?|danfe\/(?:arquivo|archive|prod|test)\/[1-9]\d{0,43})$/,
+  /^\/fiscal\/central\/naturezas(?:\/(?:modelo|padroes|[1-9]\d{0,15}))?$/,
+  /^\/fiscal\/central\/consultas\/[a-z-]+(?:\/[a-z-]+\/[1-9]\d{0,15}(?:\/xml)?)?$/,
+  /^\/fiscal\/producao(?:\/envio\/contexto|\/notas\/\d{44}(?:\/xml)?)?$/,
+  /^\/fiscal\/(?:testes(?:\/\d{44}\/xml)?|rascunhos(?:\/[1-9]\d{0,15}\/xml)?|nfse-teste(?:\/xml)?)$/,
+ ].some(r=>r.test(path));
+ if(method!=="POST"||!emitir)return false;
+ return [
+  /^\/fiscal\/central\/(?:preparacoes|naturezas\/aplicar|venda-teste\/(?:modelo|gerar)|vendas\/[1-9]\d{0,15}\/preparar|nfse-avulsa(?:\/[1-9]\d{0,15}\/operar)?)$/,
+  /^\/fiscal\/producao\/(?:modelo|rascunhos|operar\/(?:status|consultar|autorizar)|preparacoes\/[1-9]\d{0,15}\/(?:validar|gerar|renumerar)|notas\/\d{44}\/revisar-ficha)$/,
+  /^\/fiscal\/(?:rascunho|testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar)))$/,
+ ].some(r=>r.test(path));
+}
+router.use(wrap(async(req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
-  if (req.usuario.perfil!=="admin" || !req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
+  if (!req.usuario.ativo || req.usuario.senha_provisoria) return res.sendStatus(403);
+  const administrar=req.usuario.perfil==="admin";
+  if(administrar) req.fiscalAccess={acesso:true,emitir:true,administrar:true};
+  else {
+    if(!req.path.startsWith("/fiscal/") || !await podeAcessarMenu(req.usuario,"emissao-notas"))
+      return res.sendStatus(403);
+    const {emitir}=await moduleActions(req.usuario,"emissao-notas");
+    if(!rotaFiscalDelegada(req.method,req.path,emitir))
+      return res.status(403).json({erro:"Ação fiscal não autorizada para este perfil."});
+    req.fiscalAccess={acesso:true,emitir:!!emitir,administrar:false};
+  }
   if (req.method==="POST" && (!(req.is("application/json") || (/^\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|consultar|autorizar))|central\/eventos\/[1-9]\d{0,15}\/enviar|central\/nfse-avulsa\/[1-9]\d{0,15}\/operar|central\/certificado-digital)$/.test(req.path) && req.is("multipart/form-data")))||req.get("origin")!=="https://rodrinoxpro.com.br")) return res.sendStatus(403);
   return next();
-},wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
+}),wrap(async(_req,_res,next)=>{await ensureHistory();next();}));
+router.get("/fiscal/acesso",(req,res)=>res.json(req.fiscalAccess));
 
 router.get("/", wrap(async(_req,res)=>{
   const lotes=await q("SELECT hash,nome,resumo,criado_em FROM rp_hist_lote ORDER BY criado_em DESC");
