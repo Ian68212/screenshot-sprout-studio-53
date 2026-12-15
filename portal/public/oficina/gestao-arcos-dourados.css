@@ -74,3 +74,21 @@ footer button{padding:5px 9px;margin:0 1px}dialog{background:#14253a;color:#fff;
 @media(min-width:1300px){table{font-size:12px}th,td{padding:10px 7px}.tag{font-size:11px}.finance-muted,.finance-date small{font-size:11px}.panel{min-height:180px}.donut{min-height:130px}.ring{width:128px;height:128px}.ring>div{width:94px;height:94px}.ring strong{font-size:11px}.legend,.summary #summary>div{font-size:12px}.tabs button{font-size:12px}}
 @media(max-width:1100px){.cards{grid-template-columns:repeat(4,minmax(0,1fr))}.charts{grid-template-columns:1fr 1fr}.summary{grid-column:1/-1}.summary #summary{display:grid!important;grid-template-columns:1fr 1fr;gap:0 18px}.toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}.toolbar .searchwrap{grid-column:span 2}.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:650px){main{padding:10px;gap:9px}header{flex-direction:column;align-items:stretch;gap:10px}.header-controls{flex:auto;min-width:0}.header-actions{justify-content:space-between}.arches{width:41px;height:41px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{min-height:80px}.kpi strong{font-size:17px}.charts{grid-template-columns:minmax(0,1fr)}.summary{grid-column:auto}.summary #summary{display:block!important}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar .searchwrap{grid-column:1/-1}.toolbar button{grid-column:1/-1}.financial-filters label{flex-wrap:wrap}.financial-filters select{max-width:100%}.panel{min-height:150px}}
+
+
+/* Acesso operacional/fiscal sem permissão de Contas a Receber */
+html.financeiro-restrito .charts .panel:first-child,
+html.financeiro-restrito .charts .panel.summary,
+html.financeiro-restrito #cards .kpi:nth-child(2),
+html.financeiro-restrito #cards .kpi:nth-child(3),
+html.financeiro-restrito #tabs button:nth-child(2),
+html.financeiro-restrito #tabs button:nth-child(3),
+html.financeiro-restrito #excel-notas{display:none!important}
+html.financeiro-restrito .charts{grid-template-columns:1fr!important}
+html.financeiro-restrito .financial-filters label:has(#finStatus){display:none!important}
+html.financeiro-restrito table th:nth-child(9),
+html.financeiro-restrito table td:nth-child(9),
+html.financeiro-restrito table th:nth-child(10),
+html.financeiro-restrito table td:nth-child(10),
+html.financeiro-restrito table th:nth-child(11),
+html.financeiro-restrito table td:nth-child(11){display:none!important}

@@ -19,8 +19,27 @@ function previsao(d){
 }
 function nota(d){return ((d.nfEmitida??!!d.nf)?'<span class="tag green">Emitida'+(d.nfExterna?"*":"")+'</span> '+esc(d.nf||"Nº não informado"):'<span class="tag purple">Sem NF</span>')+(d.nfExterna?'<small class="finance-muted">* Emissão fora do Portal Rodrinox Pro</small>':"")+(d.emissoes?.length?'<small class="finance-muted">'+d.emissoes.map(fmtDate).map(esc).join(" · ")+'</small>':"");}
 function corFinanceira(s){return s==="Recebida"||s==="Pago"?"green":s==="Vencida"?"red":s==="Conferir"?"purple":s==="Parcialmente recebida"?"blue":"amber";}
-function render(x){const g=x.indicadores,t=x.resumo,pct=t.valor?t.recebido/t.valor*100:0; $("periodHint").textContent=x.dateMode==="vencimento"?"Somente parcelas com vencimento no período.":x.dateMode==="pagamento"?"Última baixa; valores acumulados dos títulos, não fluxo de caixa.":"";
-$("cards").innerHTML=g.map((v,i)=>'<button class="kpi '+(active===i?"active":"")+'" style="--c:'+colors[i]+'" data-cat="'+i+'"><span class="ki">'+ico(names[i])+'</span>'+(i?cats[i]:"Total de OS")+'<strong>'+(i?cash(v.valor):v.quantidade)+'</strong><small>'+v.quantidade+' OS</small></button>').join("");
+function aplicarAcessoFinanceiro(x){
+  const permitido=x.financeiroPermitido!==false;
+  document.documentElement.classList.toggle("financeiro-restrito",!permitido);
+  const subtitulo=document.querySelector(".brand-title p");
+  if(subtitulo)subtitulo.textContent=permitido
+    ?"Controle completo das ordens de serviço da rede: operacional, fiscal e financeiro."
+    :"Controle das ordens de serviço da rede: operacional e fiscal.";
+  const finLabel=$("finStatus")?.closest("label");
+  if(finLabel)finLabel.hidden=!permitido;
+  for(const option of $("dateMode")?.options||[])if(["vencimento","pagamento"].includes(option.value))option.hidden=!permitido;
+  if(!permitido){
+    $("finStatus").value="";
+    if(["vencimento","pagamento"].includes($("dateMode").value))$("dateMode").value="recebimento";
+    if([1,2].includes(active))active=0;
+    if(["value","paid","saldo","vencimento","situacaoFinanceira"].includes(sort)){sort="os";dir="asc";}
+  }
+  if($("excel-notas"))$("excel-notas").hidden=!permitido;
+}
+function render(x){aplicarAcessoFinanceiro(x);const g=x.indicadores,t=x.resumo,pct=t.valor?t.recebido/t.valor*100:0; $("periodHint").textContent=x.dateMode==="vencimento"?"Somente parcelas com vencimento no período.":x.dateMode==="pagamento"?"Última baixa; valores acumulados dos títulos, não fluxo de caixa.":"";
+const financeiroPermitido=x.financeiroPermitido!==false;
+$("cards").innerHTML=g.map((v,i)=>'<button class="kpi '+(active===i?"active":"")+'" style="--c:'+colors[i]+'" data-cat="'+i+'"><span class="ki">'+ico(names[i])+'</span>'+(i?cats[i]:"Total de OS")+'<strong>'+(i?(financeiroPermitido?cash(v.valor):v.quantidade):v.quantidade)+'</strong><small>'+v.quantidade+' OS</small></button>').join("");
 $("tabs").innerHTML=g.map((v,i)=>'<button data-cat="'+i+'" class="'+(active===i?"active":"")+'">'+(i?ico(names[i]):"")+cats[i]+" ("+v.quantidade+")</button>").join("");
 $("ring").style.background=t.valor?'conic-gradient(#20bf68 0 '+pct+'%,#f7aa25 '+pct+'% 100%)':"#304663";
 $("ringtext").innerHTML="<strong>"+cash(t.valor)+"</strong><small>Total</small>";
@@ -98,7 +117,7 @@ exportButton.onclick=()=>setExportOpen(exportOptions.hidden);
 document.addEventListener("click",e=>{if(!e.target.closest(".export-wrap"))setExportOpen(false);});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!exportOptions.hidden){e.preventDefault();setExportOpen(false,true);}});
 document.querySelector(".export-wrap").addEventListener("focusout",e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setExportOpen(false);});
-$("export-csv").onclick=async()=>{setExportOpen(false,true);try{const x=await fetchRows(params({export:"1"}));const cols=fields.filter(f=>f[0]!=="actions").concat([["emissoes","Datas de emissão"],["vencimentos","Vencimentos"],["prazos","Prazo em dias"],["pagamentos","Últimas baixas"],["remessa","Remessa"],["saldo","Saldo"],["paid","Valor recebido"]]);const cell=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv=[cols.map(f=>cell(f[1])).join(";"),...x.ordens.map(d=>cols.map(([k])=>cell(["value","paid","saldo"].includes(k)?(d[k]/100).toFixed(2):d[k])).join(";"))].join("\n");const u=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download="arcos-dourados.csv";a.click();URL.revokeObjectURL(u);}catch(e){alert(e.message);}};
+$("export-csv").onclick=async()=>{setExportOpen(false,true);try{const x=await fetchRows(params({export:"1"}));const financeiroPermitido=x.financeiroPermitido!==false;const baseCols=fields.filter(f=>f[0]!=="actions"&&(financeiroPermitido||!["value","situacaoFinanceira","vencimento"].includes(f[0])));const extras=financeiroPermitido?[["emissoes","Datas de emissão"],["vencimentos","Vencimentos"],["prazos","Prazo em dias"],["pagamentos","Últimas baixas"],["remessa","Remessa"],["saldo","Saldo"],["paid","Valor recebido"]]:[["emissoes","Datas de emissão"],["remessa","Remessa"]];const cols=baseCols.concat(extras);const cell=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv=[cols.map(f=>cell(f[1])).join(";"),...x.ordens.map(d=>cols.map(([k])=>cell(financeiroPermitido&&["value","paid","saldo"].includes(k)?(d[k]/100).toFixed(2):d[k])).join(";"))].join("\n");const u=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download="arcos-dourados.csv";a.click();URL.revokeObjectURL(u);}catch(e){alert(e.message);}};
 $("excel-notas").onclick=async()=>{
   setExportOpen(false,true);
   const button=$("excel-notas");button.disabled=true;
