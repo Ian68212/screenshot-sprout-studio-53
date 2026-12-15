@@ -3,6 +3,8 @@ import { q, transaction, auditar } from "../db.js";
 import { ensureBankSchema, requireRegisteredBank } from "../contas-bancarias.js";
 import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
+import { obter, evento } from "./base.js";
+import { documento } from "./financeiro.js";
 
 const MOD="contas_receber",MAX=999999999999;
 const ALIASES={
@@ -28,15 +30,15 @@ function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u00
 export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
 async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
 function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
-function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"])}}
+function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
 async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
 async function origins(run,ids,lock=false){
  const result=new Map(ids.map(id=>[String(id),{type:"manual",label:"ERP local"}]));if(!ids.length)return result;
  const ph=ids.map(()=>"?").join(","),suffix=lock?" FOR UPDATE":"";
  function add(id,origin){const k=String(id),old=result.get(k);if(!old)return;result.set(k,old.type==="manual"?origin:{type:"multiple",label:"Vínculos múltiplos · conferir"})}
- const os=await optional(run,"SELECT registro,os,tipo FROM of_titulo WHERE registro IN ("+ph+")"+suffix,ids);
- for(const r of os)add(r.registro,r.tipo===MOD?{type:"os",label:"OS RX-"+r.os,os:Number(r.os)}:{type:"multiple",label:"Vínculo incompatível"});
+ const os=await optional(run,"SELECT t.registro,t.os,t.tipo,o.id AS osAtiva FROM of_titulo t LEFT JOIN of_os o ON o.id=t.os AND o.excluida_em IS NULL WHERE t.registro IN ("+ph+")"+suffix,ids);
+ for(const r of os)add(r.registro,r.tipo===MOD&&r.osAtiva?{type:"os",label:"OS RX-"+r.os,os:Number(r.os)}:{type:"multiple",label:"Vínculo incompatível"});
  const ind=await optional(run,"SELECT id,dados FROM ind_registro WHERE grupo='titulos' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.registro')) AS UNSIGNED) IN ("+ph+")"+suffix,ids);
  for(const r of ind){let d;try{d=JSON.parse(r.dados)}catch{fail(409,"Vínculo industrial inválido.")}add(d.registro,d.tipo===MOD?{type:"industrial",label:"Financeiro de produção"}:{type:"multiple",label:"Vínculo incompatível"})}
  return result
@@ -54,7 +56,7 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&origin.type==="manual")};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
 function materialize(b,cols,map,original=null){
@@ -113,6 +115,39 @@ export function mountContasReceber(router){
   if(!categoria||sch.map.categoria<0)fail(422,"Categoria indisponível na base.");
   await transaction(async run=>{const rows=await lockRows(run,list.map(x=>x.id),sch,p);for(const item of list){const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título não permite alteração de categoria.");const d=rowData(r,sch.cols).slice();d[sch.map.categoria]=categoria;await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_categoria",String(item.id),req.ip,run)}});
   res.json({ok:true})
+ }));
+ router.post(root+"/solicitar-nfse",wrap(async(req,res)=>{
+  const p=requirePermission(req,"solicitarNfse"),[item]=items([req.body||{}]),sch=await schema();
+  const origin=(await origins(q,[item.id])).get(String(item.id));
+  if(origin?.type!=="os")fail(409,"Selecione um título com vínculo único a uma OS ativa.");
+  const result=await transaction(async run=>{
+   const os=await obter(run,origin.os,true);
+   const links=await run("SELECT registro FROM of_titulo WHERE os=? AND tipo=? ORDER BY registro",[os.id,MOD]);
+   const ids=[...new Set(links.map(t=>Number(t.registro)))];
+   if(!ids.includes(item.id)||ids.length>120)fail(409,"Confira os títulos vinculados à OS.");
+   const rows=await lockRows(run,ids,sch,p),x=rows.get(String(item.id)).x;
+   verifyVersion(x,item.versao);
+   if(x.origem!=="os"||x.osVinculada!==origin.os||x.revisar||x.situacao==="Cancelada")fail(409,"Título indisponível para faturamento.");
+   const existentes=await run("SELECT id,tipo,estado FROM of_documento WHERE os=? AND tipo IN ('NFS-e','NF-e') AND estado<>'Cancelado' ORDER BY id DESC FOR UPDATE",[os.id]);
+   const servico=existentes.filter(d=>d.tipo==="NFS-e");
+   if(servico.length>1)fail(409,"Há mais de uma NFS-e vinculada. Confira a central fiscal.");
+   if(servico.length===1)return {os:os.id,doc:servico[0].id,estado:servico[0].estado,existente:true};
+   if(existentes.length)fail(409,"Já existe uma NF-e principal. Confira o faturamento da OS antes de solicitar outra nota.");
+   const [orc]=await run("SELECT o.*,v.orcamento AS versionado,s.dados AS servicos FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id LEFT JOIN of_orcamento_servicos s ON s.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1",[os.id]);
+   const nomes=(orc?.servicos?JSON.parse(orc.servicos):[orc]).map(v=>String(v?.nome||"").trim()).filter(Boolean);
+   if(!nomes.length||["Recusado","Reprovado","Cancelado"].includes(orc?.situacao))fail(422,"Cadastre um serviço válido no orçamento vigente da OS.");
+   const total=orc.versionado?Number(orc.preco):Number(os.dados.precoFinal)>0?Number(os.dados.precoFinal):Number(orc.preco);
+   const ativos=[...rows.values()].map(v=>v.x).filter(v=>v.situacao!=="Cancelada");
+   if(!Number.isSafeInteger(total)||total<=0||ativos.some(v=>v.revisar||v.origem!=="os"||v.osVinculada!==origin.os||!v.valor||!v.tipoPagamento)||ativos.reduce((n,v)=>n+v.valor,0)!==total)
+    fail(409,"O valor ou as condições dos títulos não coincidem com o orçamento vigente. Confira a OS e o financeiro.");
+   const forma=[...new Set(ativos.map(v=>v.tipoPagamento))].join(" / ");
+   const d=await documento(run,os,{tipo:"NFS-e",numero:"",data:today(),valor:dec(total),forma,parcelas:ativos.map(v=>({data:v.vencimento,valor:dec(v.valor)}))});
+   const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString()};
+   await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'$')) WHERE id=?",[JSON.stringify(solicitacao),d.id]);
+   await evento(run,os.id,"solicitacao-nfse",randomUUID(),{doc:d.id,...solicitacao},req.usuario);
+   await auditar(req.usuario.id,"contas_receber_solicitar_nfse",String(item.id),req.ip,run);
+   return {os:os.id,doc:d.id,estado:"Rascunho",existente:false};
+  });res.json(result);
  }));
  router.post(root+"/baixar",wrap(async(req,res)=>{
   const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);

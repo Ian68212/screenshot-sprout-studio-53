@@ -125,6 +125,19 @@ export async function documento(db, os, b, externa = false) {
     chaveEntrada: texto(b.chaveEntrada, 50),
   };
   if (tipo === "Compra" && !numeroDoc) falhar(422, "Informe o número do documento de compra.");
+  if (tipo === "NFS-e") {
+    const pendentes = await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND tipo='NFS-e' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.solicitacao.origem'))='contas-receber' FOR UPDATE",[os.id]);
+    if (pendentes.length) {
+      const p = pendentes[0], anterior = JSON.parse(p.dados);
+      if (!externa || pendentes.length !== 1 || p.estado !== "Rascunho" || anterior.giss)
+        falhar(409,"Já existe uma solicitação de NFS-e. Consulte o documento na central fiscal.");
+      if (anterior.total !== total || codigoDocumento(anterior.destinatario) !== codigoDocumento(info.destinatario))
+        falhar(409,"Valor ou destinatário diferente da solicitação fiscal vinculada. Confira antes de emitir.");
+      // Preserve the original financial terms, including unequal installments.
+      await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify({...anterior,numero:info.numero,data:info.data}),p.id]);
+      return {id:p.id,tipo,total,parcelas:anterior.parcelas.length};
+    }
+  }
   const r = await db(
     "INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,?,?,?,?)",
     [

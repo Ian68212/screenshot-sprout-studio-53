@@ -365,14 +365,17 @@ export async function emitirServico(o, atualizar, doc) {
     modo.add(new Option("Usar lote XML pronto","arquivo"));
     const modelo = el("div"), arquivo = el("div");
     m.append(modelo,arquivo);
-    lerModelo=formularioSolda(modelo,destino,modeloSolda);
+    const pendente=o.documentos.find(d=>d.tipo==="NFS-e"&&d.estado==="Rascunho"&&d.dados?.solicitacao?.origem==="contas-receber");
+    if(pendente){m.append(el("p","Solicitação de Contas a Receber · "+pendente.dados.solicitacao.servicos.join(" / ")+" · "+moeda(pendente.dados.total)+" · Confira o enquadramento fiscal do serviço antes da emissão."));modo.value="arquivo";}
+    lerModelo=formularioSolda(modelo,destino,pendente?{...modeloSolda,descricao:pendente.dados.solicitacao.servicos.join(" / "),valor:(pendente.dados.total/100).toFixed(2)}:modeloSolda);
     usarArquivo=()=>modo.value==="arquivo";
-    arquivo.hidden=true;
+    arquivo.hidden=!usarArquivo(); modelo.hidden=usarArquivo();
     modo.onchange=()=>{ modelo.hidden=usarArquivo(); arquivo.hidden=!usarArquivo(); };
     lote = campo(arquivo,"Lote GissOnline 2.04 com um RPS (XML sem assinatura)","file");
     lote.accept=".xml";
     forma=campo(m,"Forma de pagamento");
     datas=campo(m,"Vencimentos (um por linha, AAAA-MM-DD)","area");
+    if(pendente){forma.value=pendente.dados.forma;datas.value=pendente.dados.parcelas.map(p=>p.data).join("\n");forma.readOnly=true;datas.readOnly=true;}
   }
   const cert=campo(m,"Certificado A1 (opcional se configurado no servidor)","file"), senha=campo(m,"Senha do A1","password");
   cert.accept=".pfx,.p12";
