@@ -161,7 +161,59 @@ function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
   return button(label, () =>
     modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f)),
+    acao === "proposta" && iniciarBuscaFornecedorCotacao(),
   );
+}
+// Autocomplete de fornecedores usando o cadastro ERP, sem criar registros paralelos.
+function iniciarBuscaFornecedorCotacao() {
+  const form = dlg.querySelector("form") || document.querySelector("form");
+  const nome = form?.querySelector('[name="fornecedor"]');
+  const cnpj = form?.querySelector('[name="cnpj"]');
+  if (!nome || !cnpj) return;
+  let seq = 0, timer;
+  for (const input of [nome, cnpj]) {
+    input.autocomplete = "off";
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:relative;min-width:0";
+    input.parentNode.insertBefore(holder,input);
+    holder.appendChild(input);
+    const toggle = document.createElement("button");
+    toggle.type="button";toggle.textContent=input===nome?"⌕  ▾":"▾";
+    toggle.title="Pesquisar e listar fornecedores cadastrados";
+    toggle.style.cssText="position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:#eaf2fb;color:#123d66;border-radius:6px;padding:5px 8px;cursor:pointer";
+    input.style.paddingRight="54px";
+    holder.appendChild(toggle);
+    const list=document.createElement("div");
+    list.style.cssText="display:none;position:absolute;top:100%;left:0;right:0;z-index:10000;max-height:230px;overflow:auto;background:white;border:1px solid #b8cce0;border-radius:8px;box-shadow:0 8px 22px #102c4830";
+    holder.appendChild(list);
+    async function search(all=false) {
+      const token=++seq;
+      list.style.display="block";
+      list.textContent="Buscando fornecedores...";
+      try {
+        const term=all?"":input.value.trim();
+        const response=await fetch(root+"/fornecedores-cotacao?busca="+encodeURIComponent(term),{credentials:"same-origin",cache:"no-store"});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.erro||"Não foi possível consultar fornecedores.");
+        if(token!==seq||!dlg.open)return;
+        list.replaceChildren();
+        if(!data.registros?.length){list.textContent="Nenhum fornecedor encontrado.";return;}
+        for(const f of data.registros){
+          const option=document.createElement("button");
+          option.type="button";
+          option.style.cssText="display:block;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid #e4ebf2;background:white;color:#173b5a;cursor:pointer";
+          option.textContent=(f.nome||f.fantasia||"Fornecedor")+" • "+(f.documento||"Sem documento");
+          option.onclick=()=>{nome.value=f.nome||f.fantasia||"";cnpj.value=f.documento||"";seq++;list.style.display="none";};
+          list.appendChild(option);
+        }
+        if(data.mais){const more=document.createElement("small");more.textContent="Digite para refinar a pesquisa.";more.style.padding="8px";list.appendChild(more);}
+      } catch(e){if(token===seq)list.textContent=e.message;}
+    }
+    toggle.onclick=()=>list.style.display==="block"?(list.style.display="none",seq++):search(true);
+    input.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(()=>search(),250);});
+    input.addEventListener("focus",()=>{if(input.value.trim())search();});
+    document.addEventListener("pointerdown",e=>{if(!holder.contains(e.target)){list.style.display="none";seq++;}},{signal:(()=>{const c=new AbortController();dlg.addEventListener("close",()=>c.abort(),{once:true});return c.signal;})()});
+  }
 }
 const file = (label = "Anexo • PDF ou imagem", optional = false) => [
   "arquivo",
