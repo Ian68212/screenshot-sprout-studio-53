@@ -476,6 +476,20 @@ function dataFinanceiraISO(valor) {
   return m ? m[1] + "-" + m[2] + "-" + m[3] : "";
 }
 
+export function statusRecebimento(titulos, hoje = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date())) {
+  if (!Array.isArray(titulos) || !titulos.length)
+    return {status:"Sem lançamento no contas a receber",tom:"neutro"};
+  const total = titulos.reduce((s,t)=>s+Number(t.total||0),0);
+  const recebido = titulos.reduce((s,t)=>s+Number(t.recebido||0),0);
+  const saldo = titulos.reduce((s,t)=>s+Number(t.saldo||0),0);
+  const vencido = titulos.some(t=>Number(t.saldo||0)>0 && t.vencimento && t.vencimento<hoje);
+  if (saldo<=0 && total>0 && recebido>0) return {status:"Recebido",tom:"ok"};
+  if (recebido>0 && saldo>0)
+    return {status:vencido?"Parcialmente recebido · vencido":"Parcialmente recebido",tom:vencido?"cancelada":"parcial"};
+  if (saldo>0 && vencido) return {status:"Pagamento em aberto · vencido",tom:"cancelada"};
+  return {status:"Pagamento em aberto",tom:"pendente"};
+}
+
 export async function situacoesRecebimento(db, osIds) {
   const ids = [...new Set((osIds || []).map(Number).filter(Number.isSafeInteger).filter(id => id > 0))];
   const resultado = new Map();
@@ -505,25 +519,7 @@ export async function situacoesRecebimento(db, osIds) {
     if (!grupos.has(key)) grupos.set(key,[]);
     grupos.get(key).push({total,recebido,saldo,vencimento});
   }
-  for (const id of ids) {
-    const titulos = grupos.get(id) || [];
-    if (!titulos.length) {
-      resultado.set(id,{status:"Sem lançamento no contas a receber",tom:"neutro"});
-      continue;
-    }
-    const total = titulos.reduce((s,t)=>s+t.total,0);
-    const recebido = titulos.reduce((s,t)=>s+t.recebido,0);
-    const saldo = titulos.reduce((s,t)=>s+t.saldo,0);
-    const vencido = titulos.some(t=>t.saldo>0 && t.vencimento && t.vencimento<hoje);
-    if (saldo<=0 && total>0 && recebido>0)
-      resultado.set(id,{status:"Recebido",tom:"ok"});
-    else if (recebido>0 && saldo>0)
-      resultado.set(id,{status:vencido?"Parcialmente recebido · vencido":"Parcialmente recebido",tom:vencido?"cancelada":"parcial"});
-    else if (saldo>0 && vencido)
-      resultado.set(id,{status:"Pagamento em aberto · vencido",tom:"cancelada"});
-    else
-      resultado.set(id,{status:"Pagamento em aberto",tom:"pendente"});
-  }
+  for (const id of ids) resultado.set(id,statusRecebimento(grupos.get(id) || [],hoje));
   return resultado;
 }
 
