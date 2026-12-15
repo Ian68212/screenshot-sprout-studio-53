@@ -1657,9 +1657,10 @@ function compras() {
           esc(new Date(x.em).toLocaleString("pt-BR")),
           esc(x.autor),
           esc(x.decisao || x.acao),
-          esc([x.motivo, x.documento, x.obs, x.lote].filter(Boolean).join(" • ")) +
+          esc([x.slot ? "Cotação "+x.slot : "", x.versao ? "Versão "+x.versao : "", x.anterior?.fornecedor, x.anterior?.forma, x.motivo, x.documento, x.obs, x.lote].filter(Boolean).join(" • ")) +
+            (x.anterior?.arquivo?link(x.anterior.arquivo,"Anexo da versão anterior"):"") +
             link(x.arquivo) +
-            (x.ofertas || []).map((p) => p.arquivo ? button("◉ Visualizar " + esc(p.fornecedor), () => abrirPreviewCotacao(root + "/arquivos/" + encodeURIComponent(p.arquivo), "Orçamento • " + p.fornecedor)) : "").join(""),
+            (x.ofertas || []).map((p) => p?.arquivo ? button("◉ Visualizar " + esc(p.fornecedor), () => abrirPreviewCotacao(root + "/arquivos/" + encodeURIComponent(p.arquivo), "Orçamento • " + p.fornecedor)) : "").join(""),
         ]),
       );
   return h;
