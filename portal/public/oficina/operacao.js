@@ -1,6 +1,6 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
-import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
-import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=solicitar-nfse-20261215";
+import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=agenda-financeira-20261215";
+import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=agenda-financeira-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
 import {
