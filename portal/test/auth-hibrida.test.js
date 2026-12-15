@@ -117,19 +117,12 @@ test("autenticação híbrida preserva o cadastro e revoga sessões ao trocar cr
   assert.equal((await chamar("oficial/email-corporativo.html", { cookie: interno })).status, 403);
   assert.equal((await chamar("painel/oficial/", { cookie: interno })).status, 403);
 
-  // Conferir as autorizações reais sem enviar operações ao ERP.
+  // A integração Bling foi aposentada: nem um token válido nem a concessão
+  // de permissões legadas pode reativar essas rotas.
   const bling = (route, options = {}) => chamar("api/bling/" + route, { cookie: interno, ...options });
-  const grant = botoes => chamar("api/menu/regras", { cookie: adminCookie, method: "PUT",
-    body: { escopo: "usuario", alvo: String(id), botoes } });
-  assert.deepEqual((await (await bling("acessos")).json()).resources, []);
-  assert.equal((await bling("consulta/pagar")).status, 403);
-  assert.equal((await grant({ "bling.financeiro.ver": true })).status, 200);
-  assert.ok((await (await bling("acessos")).json()).resources.includes("pagar"));
-  assert.equal((await bling("cadastros-oficiais/colaboradores")).status, 403);
-  assert.equal((await bling("financeiro/pagar/exportar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 403);
-  assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 403);
-  assert.equal((await grant({ "bling.financeiro.baixar": true })).status, 200);
-  assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 400);
+  assert.equal((await bling("acessos")).status, 410);
+  assert.equal((await bling("consulta/pagar")).status, 410);
+  assert.equal((await bling("financeiro/pagar/id-invalido/baixar", { method: "POST", body: {}, origin: "https://rodrinoxpro.com.br" })).status, 410);
 
   const revogarTodas = () => chamar("api/admin/usuarios/" + id + "/revogar-sessoes", { method: "POST", cookie: adminCookie });
   assert.equal((await chamar("api/admin/usuarios/" + id + "/revogar-sessoes", { method: "POST", cookie: interno })).status, 403);
