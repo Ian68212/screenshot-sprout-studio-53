@@ -18,7 +18,7 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
-import { coleta } from "./destino.js?v=iud-tipo-destinatario-20261214";
+import { coleta } from "./destino.js?v=reativar-pedido-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=estoque-lista-2";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";

@@ -42,7 +42,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", pedido_excluido:"Pedido enviado à lixeira", pedido_restaurado:"Pedido restaurado da lixeira", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", os_historica_cancelada: "OS e pedido cancelados no portal", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
+    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", os_historica_cancelada: "OS e pedido cancelados no portal", pedido_reativado_na_coleta: "Pedido reativado e integrado à nova OS", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
     pedido_cancelado_na_coleta: "Pedido cancelado na coleta", baixa_coleta_desfeita: "Baixa da coleta desfeita",
@@ -327,6 +327,7 @@
   function eventDetail(event) {
     const data = typeof event.detalhe === "string" ? JSON.parse(event.detalhe) : event.detalhe;
     if (data.texto) return data.texto;
+    if(event.acao==="pedido_reativado_na_coleta") return ["Nova OS RX-"+String(data.os).padStart(6,"0"),"Cancelado → Concluído",data.osHistorica && "OS anterior #"+data.osHistorica].filter(Boolean).join(" · ");
     if (event.acao === "os_historica_cancelada") return ["OS #" + data.numero, data.oficinaId && "OS RX-" + data.oficinaId, data.motivo, "Cancelamento local"].filter(Boolean).join(" · ");
     if (event.acao === "ordem_servico_enviada") {
       return [data.numero ? "OS #" + data.numero : "ID do registro " + data.referencia, data.op && "OP #" + data.op].filter(Boolean).join(" · ");
@@ -380,7 +381,7 @@
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
     ${data.previsao ? `<p><strong>${data.previsao.convertida_em ? "Previsão convertida em OS" : "Pedido enviado para previsão de ordem de serviço (OS)"}</strong> · <a href="/colaborador/oficina/previsoes.html?pedido=${encodeURIComponent(id)}">Abrir previsão</a></p>` : p.enviarOS && !terminal && !ordemServico && !data.oficinaId ? '<button type="button" data-command="forecast">Pedido visualizado · Enviar para previsão de OS</button>' : ""}
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
-      <strong>${ordemServico.cancelada_em ? "OS e pedido cancelados no portal" : icon("check") + " Ordem de serviço confirmada no ERP"}</strong>
+      <strong>${ordemServico.cancelada_em ? (pedido.status==="cancelado" ? "OS e pedido cancelados no portal" : "OS anterior cancelada · histórico preservado") : icon("check") + " Ordem de serviço confirmada no ERP"}</strong>
       <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID do registro " + show(ordemServico.bling_id)}</p>
       ${data.oficinaHistorica ? `<p>OS operacional RX-${show(data.oficinaHistorica.id)} · ${show(data.oficinaHistorica.fase)}${!ordemServico.cancelada_em ? ` · <a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaHistorica.id)}">Conferir OS</a>` : ""}</p>` : ""}
       ${ordemServico.cancelada_em ? `<p>Motivo: ${escape(ordemServico.cancelamento_motivo)} · ${stamp(ordemServico.cancelada_em)}</p><p>Cancelamento local; o registro original do ERP foi preservado.</p>` : ""}

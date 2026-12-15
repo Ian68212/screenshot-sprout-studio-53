@@ -275,7 +275,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   );
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
   await prepararOficina();
-  const [oficina] = await q("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL", [id]);
+  const [oficina] = await q("SELECT id FROM of_os WHERE excluida_em IS NULL AND (pedido=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.destino.pedido.id'))=?) ORDER BY id DESC LIMIT 1", [id,String(id)]);
   const [previsao] = await q("SELECT pedido,os,convertida_em FROM of_previsao WHERE pedido=?", [id]);
   const [ordemServico] = await q("SELECT t.op_numero,t.bling_id,t.bling_numero,c.motivo cancelamento_motivo,c.criado_em cancelada_em FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.pedido=t.pedido_id WHERE t.pedido_id=?", [id]);
   const [oficinaHistorica] = ordemServico?.bling_id ? await q("SELECT id,fase FROM of_os WHERE origem_id=? OR pedido=? ORDER BY id LIMIT 1",[ordemServico.bling_id,id]) : [];

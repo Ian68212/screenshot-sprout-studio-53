@@ -29,7 +29,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
           "p",
           "Pedido do McDonald’s · " +
             d.pedido.numero +
-            (d.pedido.baixado ? " · Baixado na Central" : ""),
+            (d.pedido.baixado ? " · Baixado na Central" : "") + (d.pedido.reativado ? " · Reativado após cancelamento" : ""),
         ),
       );
   } else
@@ -194,9 +194,9 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
             p.numero + " · Central #" + p.id +
             " · " +
             (p.restaurante || "") +
-            (p.status === "concluido"
-              ? " · Concluído"
-              : " · Será concluído na Central ao confirmar.")
+            (p.arquivado || p.excluido_em ? " · Arquivado ou excluído. Restaure na Central antes de vincular."
+              : p.status === "cancelado" ? " · Este pedido havia sido cancelado. Ao confirmar o destino, será solicitada a autorização para reativá-lo e integrá-lo a esta OS."
+              : p.status === "concluido" ? " · Concluído" : " · Será concluído na Central ao confirmar.")
           : "Pedido não encontrado para este restaurante. Informe a data de emissão para cadastrá-lo na Central ao confirmar.";
         emissao.parentElement.hidden = !!p;
         baixar.parentElement.hidden = antecipado || !!p;
@@ -321,7 +321,11 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
             throw Error("Selecione o destinatário nos resultados da busca.");
           if (!antecipado && numero?.value.trim() && !pedido && !manterPedido && !emissao.value)
             throw Error("Informe a data de emissão do pedido para cadastrá-lo na Central.");
+          const reativar = !antecipado && pedido?.status === "cancelado";
+          if(!antecipado && (pedido?.arquivado || pedido?.excluido_em))throw Error("Restaure o pedido na Central antes de vinculá-lo.");
+          if(reativar && !window.confirm("Este pedido #"+pedido.numero+" havia sido cancelado. Deseja reativá-lo e integrá-lo à OS RX-"+o.id+"? O histórico anterior será preservado."))return;
           await acao(o.id, "destino", {
+            reativar,
             versao: o.versao,
             preparar: antecipado,
             tipoDestino:tipoAtual,
@@ -342,3 +346,4 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     );
   }
 }
+

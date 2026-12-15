@@ -47,11 +47,11 @@ function correspondeRestaurante(unidade, outras, pedido) {
 async function pedidosDoRestaurante(db, unidade, numero, bloquear = false) {
   const exato = numero != null;
   const rows = await db(
-    `SELECT p.id,p.numero,p.status,p.arquivado,v.restaurante FROM cp_pedidos p
+    `SELECT p.id,p.numero,p.status,p.arquivado,p.excluido_em,v.restaurante FROM cp_pedidos p
      LEFT JOIN cp_versoes v ON v.id=p.versao_id WHERE p.cliente=? AND p.cnpj=?` +
       (exato
         ? " AND p.numero=?"
-        : " AND p.arquivado=0 AND p.status NOT IN ('cancelado','concluido') ORDER BY p.id DESC LIMIT 80") +
+        : " AND p.arquivado=0 AND p.excluido_em IS NULL AND p.status NOT IN ('cancelado','concluido') ORDER BY p.id DESC LIMIT 80") +
       (bloquear ? " FOR UPDATE" : ""),
     exato ? [clienteArcos, unidade.cnpj, numero] : [clienteArcos, unidade.cnpj],
   );
@@ -82,14 +82,17 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
   const numero = numeroPedido(b.numero);
   let [p] = await pedidosDoRestaurante(db, u, numero, true);
   if (p) {
-    if (p.id !== Number(b.pedidoId))
+    if (String(p.id) !== String(b.pedidoId))
       falhar(409, "O pedido já existe. Consulte o número e confira o restaurante na Central.");
     if (
-      p.arquivado ||
-      p.status === "cancelado" ||
+      p.arquivado || p.excluido_em ||
       (p.status === "concluido" && os.dados.destino?.pedido?.id !== p.id)
     )
-      falhar(409, "O pedido está arquivado, cancelado ou já baixado.");
+      falhar(409, "O pedido está arquivado, excluído ou já baixado.");
+    if(p.status==="cancelado"){
+      if(b.reativar!==true)falhar(409,"Este pedido havia sido cancelado. Confirme a reativação e o vínculo com esta OS.");
+      if(!direitos.baixar)falhar(403,"Você precisa de permissão para reativar pedidos na Central.");
+    }else if(b.reativar===true)falhar(409,"O status mudou. Consulte novamente o pedido antes de confirmar.");
   } else {
     if (b.cadastrar !== true || b.pedidoId)
       falhar(409, "Consulte o pedido e confirme o cadastro do número informado.");
@@ -121,6 +124,20 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
   );
   if (outra) falhar(409, "O pedido selecionado já está vinculado a outra OS.");
   let baixado = os.dados.destino?.pedido?.id === p.id && os.dados.destino.pedido.baixado === true;
+  if(p.status==="cancelado"){
+    // Não reativar a OS anterior; permitir somente um novo vínculo de destino.
+    const [legado]=await db("SELECT t.bling_id,t.bling_numero,c.os_id cancelada FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.os_id=t.bling_id AND c.pedido=t.pedido_id WHERE t.pedido_id=?",[p.id]);
+    if(legado && (!legado.bling_id || !legado.cancelada))falhar(409,"Existe um encaminhamento anterior ainda não cancelado. Confira o histórico antes de reutilizar o pedido.");
+    if(legado?.bling_id){
+      const [ativa]=await db("SELECT id FROM of_os WHERE origem_id=? AND excluida_em IS NULL LIMIT 1",[legado.bling_id]);
+      if(ativa)falhar(409,"A OS anterior ainda está ativa. Cancele-a antes de reutilizar o pedido.");
+    }
+    const [previsao]=await db("SELECT pedido FROM of_previsao WHERE pedido=? AND convertida_em IS NULL",[p.id]);
+    if(previsao)falhar(409,"Existe uma previsão de OS pendente para este pedido. Confira-a antes de reativar.");
+    await db("UPDATE cp_pedidos SET status='concluido' WHERE id=?",[p.id]);
+    await eventoPedido(db,p.id,usuario.id,"pedido_reativado_na_coleta",{os:os.id,sigla:u.sigla,status:{de:"cancelado",para:"concluido"},osHistorica:legado?.bling_numero||null});
+    return {id:p.id,numero:p.numero,baixado:true,reativado:true};
+  }
   if (b.baixar === true && p.status !== "concluido") {
     if (!direitos.baixar)
       falhar(403, "Você precisa de permissão para dar baixa no pedido da Central.");
@@ -137,7 +154,7 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
     });
     baixado = true;
   }
-  return { id: p.id, numero: p.numero, baixado };
+  return { id: p.id, numero: p.numero, baixado, ...(String(os.dados.destino?.pedido?.id)===String(p.id)&&os.dados.destino.pedido.reativado?{reativado:true}:{}) };
 }
 
 function destinatarioFiscal(os) {
@@ -163,7 +180,7 @@ async function desvincularPedido(db, os, b, usuario, direitos) {
     if (!direitos.baixar)
       falhar(403, "Você precisa de permissão para alterar o status do pedido na Central.");
     const [outra] = await db(
-      "SELECT id FROM of_os WHERE (pedido=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.destino.pedido.id'))=?) AND id<>? LIMIT 1",
+      "SELECT id FROM of_os WHERE excluida_em IS NULL AND (pedido=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.destino.pedido.id'))=?) AND id<>? LIMIT 1",
       [id, String(id), os.id],
     );
     if (outra) falhar(409, "O pedido anterior tem vínculo com outra OS. Confira na Central.");
@@ -191,7 +208,7 @@ async function desvincularPedido(db, os, b, usuario, direitos) {
       const detalhe =
         typeof baixa?.detalhe === "string" ? JSON.parse(baixa.detalhe) : baixa?.detalhe;
       if (
-        baixa?.acao !== "pedido_baixado_na_coleta" ||
+        !["pedido_baixado_na_coleta","pedido_reativado_na_coleta"].includes(baixa?.acao) ||
         detalhe?.os !== os.id ||
         !detalhe.status?.de
       )
@@ -240,7 +257,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     let pedido = null;
     if (u && numero) {
       const [p] = await pedidosDoRestaurante(db, u, numero);
-      if (p && Number(b.pedidoId) === p.id && !p.arquivado && p.status !== "cancelado")
+      if (p && Number(b.pedidoId) === p.id && !p.arquivado && !p.excluido_em && p.status !== "cancelado")
         pedido = {id:p.id, numero:p.numero, baixado:false};
     }
     const destinoPreparado = {
@@ -299,3 +316,4 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     });
   return { destino, pedidoAnterior: anterior?.pedido || null };
 }
+
