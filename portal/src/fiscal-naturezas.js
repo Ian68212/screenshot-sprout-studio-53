@@ -143,7 +143,7 @@ export function mountNaturezasFiscais(router, wrap, service = servicoNaturezasFi
   const root = "/fiscal/central/naturezas";
   const guarded = fn => wrap(async (req, res) => {
     if (!req.usuario) return res.sendStatus(401);
-    if (!req.usuario.ativo || req.usuario.perfil !== "admin" || req.usuario.senha_provisoria) return res.sendStatus(403);
+    if (!req.usuario.ativo || req.usuario.senha_provisoria || (req.usuario.perfil !== "admin" && !(req.fiscalAccess?.acesso && (req.method === "GET" || req.method === "HEAD" || (req.fiscalAccess.emitir && req.method === "POST" && req.path === root+"/aplicar"))))) return res.sendStatus(403);
     if (req.method === "POST" && (!req.is("application/json") || req.get("origin") !== "https://rodrinoxpro.com.br")) return res.sendStatus(403);
     res.set("Cache-Control", "private, no-store");
     try { return await fn(req, res); } catch (error) {
