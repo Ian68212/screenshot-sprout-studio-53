@@ -39,9 +39,9 @@ async function selectOne(run,u,i,lock=false){const [r]=await run("SELECT * FROM 
 const person=async(run,v)=>{let n=id(v);const [u]=await run("SELECT id,nome,perfil,ativo,senha_provisoria,email,setor_id,cargo_id FROM usuarios WHERE id=? AND ativo=1",[n]);check(u&&(!u.senha_provisoria||u.email),"Selecione um colaborador ativo e habilitado.");return u};
 router.get("/avisos",wrap(async(req,res)=>{const u=req.usuario;const [r]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE (aprovador=? AND status='analise') OR (financeiro=? AND status IN ('aprovada','liberada') AND liberado<aprovado) OR (solicitante=? AND status='revisao')",[u.id,u.id,u.id]);const [v]=await q("SELECT COUNT(*) total FROM rp_corp_solicitacao WHERE solicitante=? OR aprovador=? OR financeiro=?",[u.id,u.id,u.id]);res.json({count:Number(r.total),available:isAdmin(u)||Number(v.total)>0})}));
 router.get("/",wrap(async(req,res)=>{
- const u=req.usuario,admin=isAdmin(u),config=await q("SELECT * FROM rp_corp_config ORDER BY categoria");
+ const u=req.usuario,admin=isAdmin(u),config=await q("SELECT c.*,a.nome aprovador_nome,f.nome financeiro_nome FROM rp_corp_config c LEFT JOIN usuarios a ON a.id=c.aprovador LEFT JOIN usuarios f ON f.id=c.financeiro ORDER BY c.categoria");
  const rows=await q(listSql+(admin?"":" WHERE s.solicitante=? OR s.aprovador=? OR s.financeiro=?")+" ORDER BY s.id DESC",admin?[]:[u.id,u.id,u.id]);
- res.json({usuario:{id:u.id,nome:u.nome},admin,criar:await canCreate(u),pagar:await canPay(u),categorias:[...new Set([...defaults,...config.map(c=>c.categoria).filter(c=>c!=="*")])],config:admin?config:[],configurado:config.some(c=>c.categoria==="*"),registros:rows.map(r=>({...r,itens:asJSON(r.itens),pendente:pending(u,r)})),equipe:admin?await q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome"):[]});
+ res.json({usuario:{id:u.id,nome:u.nome},admin,criar:await canCreate(u),pagar:await canPay(u),categorias:[...new Set([...defaults,...config.map(c=>c.categoria).filter(c=>c!=="*")])],config:admin?config:[],rotas:config.map(c=>({categoria:c.categoria,aprovador:c.aprovador,aprovador_nome:c.aprovador_nome,financeiro_nome:c.financeiro_nome})),configurado:config.some(c=>c.categoria==="*"),registros:rows.map(r=>({...r,itens:asJSON(r.itens),pendente:pending(u,r)})),equipe:admin?await q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome"):[]});
 }));
 router.post("/config",wrap(async(req,res)=>{
  const u=req.usuario;check(isAdmin(u),"Somente administradores configuram responsáveis.",403);
@@ -65,8 +65,18 @@ router.post("/",upload,wrap(async(req,res)=>{
  const u=req.usuario;check(await canCreate(u),"Sem acesso a Gestão de Compras.",403);const {b,arquivos}=await body(req),v=form(b),key=uuid(b.chave);
  const result=await transaction(async run=>{
   const [old]=await run("SELECT id,solicitante FROM rp_corp_solicitacao WHERE chave=?",[key]);if(old){check(same(u.id,old.solicitante),"Operação inválida.",403);return old.id}
-  const [cfg]=await run("SELECT * FROM rp_corp_config WHERE categoria IN (?, '*') ORDER BY categoria='*' ASC LIMIT 1",[v.categoria]);check(cfg,"Configure os responsáveis antes de enviar.");
-  await person(run,cfg.aprovador);await person(run,cfg.financeiro);check(!same(u.id,cfg.aprovador),"O solicitante não pode aprovar a própria solicitação. Configure outro aprovador.");
+  let cfg;
+  if(b.aprovador!=null||b.financeiro!=null){
+   check(isAdmin(u),"Somente administradores podem definir responsáveis diretamente na solicitação.",403);
+   cfg={aprovador:id(b.aprovador),financeiro:id(b.financeiro)};
+  }else{
+   [cfg]=await run("SELECT * FROM rp_corp_config WHERE categoria IN (?, '*') ORDER BY categoria='*' ASC LIMIT 1",[v.categoria]);
+   check(cfg,"Categoria sem responsáveis. Solicite ao administrador a configuração da regra.");
+  }
+  const aprovador=await person(run,cfg.aprovador),financeiro=await person(run,cfg.financeiro);
+  check(!same(u.id,aprovador.id),"O solicitante não pode aprovar a própria solicitação. Escolha outro aprovador.");
+  check(await canPay(financeiro),"O responsável financeiro precisa da permissão Criar em Contas a Pagar.");
+  cfg={aprovador:aprovador.id,financeiro:financeiro.id};
   const r=await run("INSERT INTO rp_corp_solicitacao(chave,solicitante,aprovador,financeiro,titulo,categoria,prioridade,justificativa,itens,estimado,status) VALUES(?,?,?,?,?,?,?,?,?,?,'analise')",[key,u.id,cfg.aprovador,cfg.financeiro,v.titulo,v.categoria,v.prioridade,v.justificativa,JSON.stringify(v.itens),v.estimado]);
   await event(run,u,r.insertId,key,"enviada",v.justificativa,v.estimado,arquivos);return r.insertId
  });res.json({id:result})
