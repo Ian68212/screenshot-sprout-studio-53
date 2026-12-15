@@ -5,7 +5,7 @@
   const mode = location.pathname.includes("/oficial") ? "oficial" : "homologacao";
   const apiBase = "/colaborador/api/central-pedidos/" + mode;
   const statusNames = {
-    novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", pcp: "Encaminhado ao PCP",
+    novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", previsao_os: "Enviado para previsão de OS", pcp: "Encaminhado ao PCP",
     producao: "Em produção", expedicao: "Aguardando expedição", enviado_os: "Enviado para ordem de serviço",
     concluido: "Concluído", cancelado: "Cancelado",
   };
@@ -27,7 +27,7 @@
     cancel: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0z M9 9l6 6 M15 9l-6 6",
     filter: "M3 5h18l-7 8v5l-4 2v-7z",
   };
-  const statusIcons = { novo: "package", em_analise: "search", planejamento: "clock", pcp: "forward",
+  const statusIcons = { novo: "package", em_analise: "search", planejamento: "clock", previsao_os: "calendar", pcp: "forward",
     producao: "production", expedicao: "truck", enviado_os: "forward", concluido: "check", cancelado: "cancel" };
   const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", ...statusIcons };
   const icon = key => `<svg class="cp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
@@ -38,7 +38,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    ordem_servico_enviada: "Ordem de serviço confirmada no ERP",
+    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", previsao_os_enviada: "Enviado para previsão de OS", previsao_os_convertida: "Previsão convertida em OS oficial",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
     pedido_cancelado_na_coleta: "Pedido cancelado na coleta", baixa_coleta_desfeita: "Baixa da coleta desfeita",
@@ -326,11 +326,11 @@
     const hasPCP = vinculos.some(link => link.tipo === "pcp");
     const op = vinculos.find(link => link.tipo === "op");
     const hasTask = vinculos.some(link => link.tipo === "tarefa");
-    const terminal = pedido.arquivado || ["cancelado","concluido","enviado_os"].includes(pedido.status);
-    const podeEnviar = p.enviarOS && !pedido.arquivado && !["novo","cancelado","enviado_os"].includes(pedido.status);
+    const terminal = pedido.arquivado || ["cancelado","concluido","enviado_os","previsao_os"].includes(pedido.status);
+    const podeEnviar = p.enviarOS && !pedido.arquivado && !["novo","cancelado","enviado_os","previsao_os"].includes(pedido.status);
     const pendente = ordemServico && !ordemServico.bling_id;
     const statusOptions = Object.fromEntries(Object.entries(statusNames).filter(([key]) =>
-      key !== "enviado_os" && (hasPCP || !["pcp","producao"].includes(key))));
+      !["enviado_os","previsao_os"].includes(key) && (hasPCP || !["pcp","producao"].includes(key))));
     if (podeEnviar) statusOptions.enviar_os = "Enviar para ordem de serviço";
     const geMenu = document.querySelector('nav button[data-tab="gestao-empresarial"]');
     body.innerHTML = `<dl class="cp-facts">
@@ -341,6 +341,7 @@
     </dl>
     ${data.oficinaId ? `<p><a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaId)}">Abrir OS RX-${show(data.oficinaId)}</a></p>` : podeEnviar && !ordemServico ? `<p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS</a></p>` : ""}<h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
+    ${data.previsao ? `<p><strong>${data.previsao.convertida_em ? "Previsão convertida em OS" : "Pedido enviado para previsão de OS"}</strong> · <a href="/colaborador/oficina/previsoes.html?pedido=${encodeURIComponent(id)}">Abrir previsão</a></p>` : p.enviarOS && !terminal && !ordemServico && !data.oficinaId ? '<button type="button" data-command="forecast">Pedido visualizado · Enviar para previsão de OS</button>' : ""}
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
       <strong>${icon("check")} Ordem de serviço confirmada no ERP</strong>
       <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID do registro " + show(ordemServico.bling_id)}</p>
@@ -348,7 +349,7 @@
     </div>` : pendente ? `<div class="cp-transfer"><strong>Confirmação pendente no ERP</strong>
       <p>Consulte o envio antes de tentar criar outra ordem de serviço para este pedido.</p>
       ${p.verificarEnvioAnterior ? '<button type="button" data-command="verify-os">Verificar envio</button>' : ""}</div>` : ""}
-    ${p.status && !ordemServico && !data.oficinaId ? `<form data-operation="status" class="cp-form">
+    ${p.status && !ordemServico && !data.oficinaId && pedido.status !== "previsao_os" ? `<form data-operation="status" class="cp-form">
       ${select("status", "Status operacional", statusOptions, pedido.status)}
       ${select("tipo", "Classificação", typeNames, pedido.tipo, "Selecione")}
       <label>Prazo<input type="date" name="prazo" value="${escape(pedido.prazo)}"></label><button type="submit">Salvar andamento</button>
@@ -368,7 +369,7 @@
       </details><button type="submit" disabled>Salvar responsável</button></form>` : ""}
     <div class="cp-actions">
     ${p.pcp && !hasPCP && !pendente && (!terminal || podeEnviar) ? '<button type="button" data-command="pcp">Encaminhar ao PCP</button>' : ""}
-    ${p.arquivar && !pendente ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
+    ${p.arquivar && !pendente && pedido.status !== "previsao_os" ? `<button type="button" data-command="archive">${pedido.arquivado ? "Desarquivar" : "Arquivar"}</button>` : ""}</div>
     ${p.tarefas && !hasTask && !terminal ? `<form data-operation="task" class="cp-form"><label>Projeto de equipe<select name="projeto" required disabled><option value="">Carregando…</option></select></label>
       ${select("prioridade", "Prioridade", { baixa:"Baixa", normal:"Normal", alta:"Alta", urgente:"Urgente" }, "normal")}
       <button type="submit" disabled>Criar tarefa vinculada</button><small data-project-status></small></form>` : ""}
@@ -476,6 +477,7 @@
       const button = event.target.closest("button");
       if (!button) return;
       if (button.dataset.version) openVersion(id, button.dataset.version);
+      if (button.dataset.command === "forecast") change(button, "/previsao-os", "POST", {});
       if (button.dataset.command === "pcp") change(button, "/pcp", "POST", { paraOrdemServico: pedido.status === "concluido" });
       if (button.dataset.command === "archive") change(button, "", "PATCH", { arquivado: !pedido.arquivado });
       if (button.dataset.command === "verify-os") change(button, "/ordem-servico", "POST", {});
@@ -612,3 +614,4 @@
   setInterval(() => { if (!document.hidden) refreshSummary(); }, 45000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSummary(); });
 })();
+

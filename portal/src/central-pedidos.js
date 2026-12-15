@@ -1,3 +1,4 @@
+import { salvarPrevisao, statusPrevisao } from "./oficina/previsoes.js";
 import {prepararOficina} from "./oficina/base.js";
 import {requireAction,moduleActions} from "./module-actions.js";
 import { randomInt } from "node:crypto";
@@ -20,7 +21,7 @@ import { permissaoCriarOS, podeEnviarOS, statusEnviadoOS } from "./central-pedid
 
 const router = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } });
-const statuses = ["novo", "em_analise", "planejamento", "pcp", "producao", "expedicao", statusEnviadoOS, "concluido", "cancelado"];
+const statuses = ["novo", "em_analise", "planejamento", statusPrevisao, "pcp", "producao", "expedicao", statusEnviadoOS, "concluido", "cancelado"];
 const tipos = ["fabricacao", "manutencao", "avaliacao", "assistencia", "outros"];
 const priorities = ["baixa", "normal", "alta", "urgente"];
 const validId = value => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
@@ -54,7 +55,7 @@ function fail(status, message) {
 }
 
 const handle = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(error => {
-  if ([400, 403, 404, 409, 413, 429, 503].includes(error.status)) return res.status(error.status).json({ erro: error.message, codigo: error.code });
+  if ([400, 403, 404, 409, 413, 422, 429, 503].includes(error.status)) return res.status(error.status).json({ erro: error.message, codigo: error.code });
   console.error("[central-pedidos] Falha na API", error.code || "ERRO");
   res.status(500).json({ erro: "Falha ao consultar ou registrar pedidos." });
 });
@@ -239,7 +240,7 @@ router.get("/pcp", handle(async (req, res) => {
   if (!await podeAcessarMenu(req.usuario, "pcp")) fail(403, "PCP não autorizado.");
   const rows = await q(`SELECT ${fields},l.referencia AS encaminhamento ${orderJoins}
     JOIN cp_vinculos l ON l.pedido_id=p.id AND l.tipo='pcp'
-    WHERE ${archived} AND p.status NOT IN ('cancelado','concluido','enviado_os') ORDER BY p.prazo IS NULL,p.prazo,l.criado_em DESC LIMIT 100`);
+    WHERE ${archived} AND p.status NOT IN ('cancelado','concluido','enviado_os','previsao_os') ORDER BY p.prazo IS NULL,p.prazo,l.criado_em DESC LIMIT 100`);
   res.json(rows);
 }));
 
@@ -270,6 +271,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   const [itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes] = await Promise.all(queries);
   await prepararOficina();
   const [oficina] = await q("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL", [id]);
+  const [previsao] = await q("SELECT pedido,os,convertida_em FROM of_previsao WHERE pedido=?", [id]);
   const [ordemServico] = await q("SELECT op_numero,bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=?", [id]);
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
@@ -283,7 +285,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       }
     }
   }
-  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, oficinaId: oficina?.id || null });
+  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, previsao, oficinaId: oficina?.id || null });
 }));
 
 router.post("/pedidos/:id/visualizar", handle(async (req, res) => {
@@ -353,10 +355,11 @@ router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(
     const [user] = await execute("SELECT id FROM usuarios WHERE id=? AND ativo=1 FOR UPDATE", [responsavel]);
     if (!user) fail(400, "Selecione um colaborador ativo.");
   }
-  if (status !== undefined && (!statuses.includes(status) || status === statusEnviadoOS)) fail(400, "Status inválido.");
+  if (status !== undefined && (!statuses.includes(status) || [statusEnviadoOS,statusPrevisao].includes(status))) fail(400, "Status inválido.");
   if (tipo != null && !tipos.includes(tipo)) fail(400, "Classificação inválida.");
   if (prazo != null && !validDay(prazo)) fail(400, "Prazo inválido.");
   if (arquivado !== undefined && typeof arquivado !== "boolean") fail(400, "Arquivamento inválido.");
+  if (order.status === statusPrevisao && (status !== undefined && status !== statusPrevisao || arquivado === true)) fail(409, "Gerencie o encaminhamento na previsão de OS.");
   if (status !== undefined || tipo !== undefined || prazo !== undefined || arquivado !== undefined) {
     const [transfer] = await execute("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
     if (transfer && !transfer.bling_id) fail(409, "Verifique o envio da ordem de serviço antes de alterar o andamento ou arquivar.");
@@ -374,6 +377,22 @@ router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(
     [...changes.map(([, value]) => value), order.id]);
   await evento(execute, order.id, req.usuario.id, "pedido_alterado",
     Object.fromEntries(changes.map(([key, value]) => [key, { de: order[key], para: value }])));
+}));
+
+router.post("/pedidos/:id/previsao-os",requireAction("central-pedidos","editar"), handle(async(req,res)=>{
+  action(req,"status");
+  if(!(await moduleActions(req.usuario,"ordem-servico")).receber)fail(403,"Previsão de OS não autorizada.");
+  if(!validId(req.params.id))fail(404,"Pedido não encontrado.");
+  await prepararOficina();await ensureProfilePhotoSchema();
+  const result=await transaction(async db=>{
+    const f=await salvarPrevisao(db,req.params.id,{},req.usuario);
+    await db(`INSERT INTO cp_visualizacoes(pedido_id,usuario_id,nome,foto_url,primeira,ultima)
+      SELECT ?,id,nome,foto_url,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3) FROM usuarios WHERE id=?
+      ON DUPLICATE KEY UPDATE ultima=VALUES(ultima)`,[f.pedido,req.usuario.id]);
+    if(f.criada)await evento(db,f.pedido,req.usuario.id,"previsao_os_enviada",{});
+    return {pedido:f.pedido};
+  });
+  res.json(result);
 }));
 
 router.post("/pedidos/:id/ordem-servico",requireAction("central-pedidos","criar"),
@@ -405,7 +424,7 @@ router.post("/pedidos/:id/pcp",requireAction("central-pedidos","editar"), mutati
   if (link) return link;
   const [transfer] = await execute("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=? AND bling_id IS NULL", [order.id]);
   if (transfer) fail(409, "Verifique o envio da ordem de serviço antes de encaminhar ao PCP.");
-  if (order.arquivado || ["cancelado",statusEnviadoOS].includes(order.status) ||
+  if (order.arquivado || ["cancelado",statusEnviadoOS,statusPrevisao].includes(order.status) ||
       (order.status === "concluido" && (req.body?.paraOrdemServico !== true || !await serviceOrderAccess(req)))) fail(409, "Pedido inativo.");
   if (!order.tipo) fail(409, "Classifique o pedido antes de encaminhar ao PCP.");
   await execute(`INSERT INTO cp_vinculos VALUES (?,'pcp',?,?,UTC_TIMESTAMP(3))`, [order.id, order.id, req.usuario.id]);
@@ -485,3 +504,4 @@ const criarTarefa = mutation(async (req, order, execute) => {
 });
 
 export default router;
+

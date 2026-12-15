@@ -309,7 +309,9 @@ export async function abrir(db, b, u) {
       falhar(409, "Este pedido já tem um encaminhamento. Consulte o histórico do pedido.");
     if (p.status === "novo")
       falhar(409, "Receba o pedido na Central antes de encaminhar à oficina.");
+    const [previsao]=await db("SELECT dados FROM of_previsao WHERE pedido=? AND convertida_em IS NULL",[pedido]);
     dados = {
+      ...(previsao?{previsaoOS:JSON.parse(previsao.dados)}:{}),
       canal: p.cliente === clienteArcos ? "rede" : "",
       cliente: p.cliente,
       unidade: p.restaurante,
@@ -399,7 +401,7 @@ export async function abrir(db, b, u) {
     [op, maquina, dados.sigla || "", JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
   );
   if (pedido) {
-    await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
+    if(!dados.previsaoOS)await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?", [pedido]);
     await eventoPedido(db, pedido, u.id, "ordem_servico_local", { os: r.insertId });
   }
   await aplicarModelo(db,r.insertId);
@@ -557,6 +559,13 @@ export async function transicao(db, os, b, u) {
     atualizarPrazo(d, { prazoDias: d.prazoDias }, horario);
     const [etapa] = await db("SELECT id FROM of_item WHERE os=? AND LOWER(TRIM(etapa))='desmontagem' ORDER BY id LIMIT 1", [os.id]);
     const desmontagemId = etapa?.id || (await db("INSERT INTO of_item(os,etapa,descricao,executor,situacao,obs) VALUES(?,'Desmontagem','Desmontagem','','Pendente','')", [os.id])).insertId;
+    if(os.pedido && d.previsaoOS){
+      const [p]=await db("SELECT status,arquivado FROM cp_pedidos WHERE id=? FOR UPDATE",[os.pedido]);
+      if(!p||p.arquivado||p.status!=="previsao_os")falhar(409,"Confira o andamento do pedido na Central.");
+      await db("UPDATE of_previsao SET os=?,convertida_em=UTC_TIMESTAMP() WHERE pedido=? AND convertida_em IS NULL",[os.id,os.pedido]);
+      await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?",[os.pedido]);
+      await eventoPedido(db,os.pedido,u.id,"previsao_os_convertida",{os:os.id});
+    }
     original = { ...d, sigla: os.sigla, fotos: fotos.slice(0,2), desmontagemId, autor: u.nome, horario };
   }
   if (os.fase === ETPM && b.fase !== os.fase) {
@@ -708,3 +717,4 @@ export async function foto(db, os, b, u, file) {
   );
   return { id: r.insertId, legenda, categoria };
 }
+

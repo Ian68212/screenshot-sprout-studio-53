@@ -1,3 +1,4 @@
+import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
 import { registrarCustoEtapa, apurarCustoEquipe } from "./custo-equipe.js";
@@ -581,6 +582,20 @@ export function rotasOficina(dir) {
       ),
     );
   }
+  get("/previsoes", ["ordem-servico"], async req=>{
+    if(!(await pedidoPermissions(req.usuario)).visualizar)falhar(403,"Acesso à Central de Pedidos necessário.");
+    return listarPrevisoes(q,req.of.orcamento||req.of.configurar||req.of.aprovar);
+  });
+  get("/previsoes/catalogo", ["receber"], ()=>catalogoPrevisoes(q));
+  post("/previsoes/:id", ["receber"], async req=>{
+    if(!(await pedidoPermissions(req.usuario)).status)falhar(403,"Planejamento do pedido não autorizado.");
+    return transaction(async db=>{
+      const [existe]=await db("SELECT pedido FROM of_previsao WHERE pedido=?",[natural(req.params.id)]);
+      if(!existe)falhar(404,"Encaminhe o pedido pela Central de Pedidos primeiro.");
+      await salvarPrevisao(db,req.params.id,req.body,req.usuario);
+      return {ok:true};
+    });
+  });
   get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
@@ -608,6 +623,10 @@ export function rotasOficina(dir) {
       destinatarioFiscal: os.dados.destinatarioFiscal || os.dados.destino || {cliente: os.dados.cliente, documento: os.dados.cnpj},
     });
     if (oficina) Object.assign(dados, os.dados);
+    if(dados.previsaoOS && !(of.orcamento||of.configurar||of.aprovar)){
+      const {custo,preco,materiais,...rest}=dados.previsaoOS;
+      dados.previsaoOS={...rest,materiais:(materiais||[]).map(({custo,subtotal,...m})=>m)};
+    }
     const base = {
       entrada: !!os.entrada,
       ...(oficina ? { recebidoEm: os.entrada?.horario || null, desmontagemId: os.entrada?.desmontagemId || null } : {}),
@@ -1151,3 +1170,4 @@ export function rotasOficina(dir) {
   r.use(erro);
   return r;
 }
+

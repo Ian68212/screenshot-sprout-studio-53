@@ -128,6 +128,7 @@ function escolherEntrada() {
       btn("Recebimento rápido", () => criar({}, true), true),
       btn("Nova OS completa", () => criar()),
     ] : []),
+    btn("Previsão de Ordens de Serviço", () => location.assign("./previsoes.html")),
     btn("Consultar ordens de serviço", async () => {
       await listar(true);
       mostrarEntrada(false);
@@ -981,6 +982,18 @@ function mudar(aba, etapa) {
   return exibir();
 }
 const linha = (p, n, v) => p.append(el("p", n + ": " + (v || "—")));
+function mostrarPrevisao(esquerda,o){
+    if(o.dados.previsaoOS){
+      const plan=o.dados.previsaoOS, prev=card(esquerda,"Planejamento antecipado");
+      linha(prev,"Serviço previsto",plan.nome||"A definir");
+      linha(prev,"Equipamento",plan.equipamento);
+      linha(prev,"Tempo previsto",plan.minutos!=null?plan.minutos+" min":"A definir");
+      linha(prev,"Ferramentas e máquinas",plan.ferramentas);
+      linha(prev,"Observações",plan.observacoes);
+      if(plan.materiais?.length)tabela(prev,["Material","Quantidade"],plan.materiais.map(m=>[m.nome,m.quantidade+" "+m.unidade]));
+      if(plan.atividades?.length)tabela(prev,["Atividade","Função","Pessoas","Min."],plan.atividades.map(a=>[a.atividade,a.funcao,a.pessoas,a.minutos]));
+    }
+}
 function card(p, t) {
   const c = el("div", null, "subcard");
   c.append(el("h3", t));
@@ -1262,6 +1275,7 @@ async function exibir() {
     if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
     if(o.pedido)linha(info,"Pedido de origem",o.dados.pedidoNumero||o.pedido);
     if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
+    mostrarPrevisao(esquerda,o);
     const gal=card(direita,"Registro de recebimento");
     const entrada=o.fotos.filter(f=>f.categoria!==ETPM);
     const assistencia=entrada.filter(f=>/assistência técnica|assistencia tecnica/i.test(f.legenda||""));
@@ -1275,6 +1289,7 @@ async function exibir() {
     corpo.append(abrir);
   }
   if (guia === "execucao") {
+    mostrarPrevisao(corpo,o);
     const abrir = btn("Abrir produção — execução operacional", () => {
       location.href="./producao-v4.html?os="+encodeURIComponent(o.id)+(new URL(location.href).searchParams.get("item")?"&item="+encodeURIComponent(new URL(location.href).searchParams.get("item")):"");
     }, true);
@@ -1377,6 +1392,7 @@ async function iniciar() {
   fases = a.fases;
   usuario = a.usuario;
   if (!g["ordem-servico"]) throw Error("Acesso a este módulo não autorizado.");
+  $("previsoesOS").onclick = () => location.assign("./previsoes.html");
   $("alternarLista").onclick = () =>
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
@@ -1428,3 +1444,4 @@ async function iniciar() {
   } else await listar(true);
 }
 iniciar().catch((e) => aviso(e.message));
+
