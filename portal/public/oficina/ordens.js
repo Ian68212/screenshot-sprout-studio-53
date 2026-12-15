@@ -1,4 +1,4 @@
-import { ETPM } from "./evidencias.js";
+import { ETR, ETPM } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=atalho-assinatura-1";
 import { resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { confirmarRetorno } from "./reabrir-etapa.js";
@@ -1301,6 +1301,7 @@ async function exibir() {
   if (guia === "financeiro") corpo.classList.add("v8-faturamento-fit");
   if (guia === "destino") corpo.classList.add("v8-destino-fit");
   if (guia === "execucao") corpo.classList.add("v8-producao-fit");
+  if (guia === "recebimento") corpo.classList.add("v8-recebimento-fit");
   const acoes = el("div", null, "actions");
   const footer = el("div",null,"v8-footer");
   footer.append(rodape,acoes);
@@ -1318,25 +1319,152 @@ async function exibir() {
       );
   }
   if (guia === "recebimento") {
-    const grade=el("div",null,"v8-opening"), esquerda=el("div"), direita=el("div");
-    grade.append(esquerda,direita);corpo.append(grade);
-    const info=card(esquerda,"Informações da OS");
-    for(const [n,v] of [["Protocolo",siglaOS(o.id)],["Cliente",o.dados.cliente],["Plaqueta",o.plaqueta],["Tipo de equipamento",o.dados.tipo],["Nº de série",o.dados.serieFabricante],["Prioridade",o.dados.prioridade||"Normal"]])linha(info,n,v);
-    if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
-    if(o.pedido)linha(info,"Pedido de origem",o.dados.pedidoNumero||o.pedido);
-    if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
-    mostrarPrevisao(esquerda,o);
-    const gal=card(direita,"Registro de recebimento");
-    const entrada=o.fotos.filter(f=>f.categoria!==ETPM);
-    const assistencia=entrada.filter(f=>/assistência técnica|assistencia tecnica/i.test(f.legenda||""));
-    const selecionadas=(o.chamado&&assistencia.length?assistencia:entrada).slice(0,2);
-    galeria(gal,{...o,fotos:selecionadas},false,{compacta:true});
-    if(!selecionadas.length)gal.append(el("p","Nenhuma fotografia registrada."));
-    gal.append(el("p",o.entrada?"✓ Recebimento confirmado.":"Recebimento pendente."));
+    if (!document.querySelector("link[data-recebimento-resumo]")) {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = new URL("recebimento-resumo.css?v=recebimento-painel-20261215", import.meta.url).href;
+      css.dataset.recebimentoResumo = "1";
+      document.head.append(css);
+    }
+
+    const svgRecebimento = (nome) => {
+      const paths = {
+        os:"M5 3h14v18H5zM9 3v4h6V3M8 11h8M8 15h8",
+        gear:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 12H2M22 12h-2M12 4V2M12 22v-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4",
+        rede:"M4 18h16M6 18v-7h4v7M14 18V8h4v10M8 8h.01M16 5h.01",
+        pin:"M12 21c-1.5-1.7-6-5.9-6-10a6 6 0 1 1 12 0c0 4.1-4.5 8.3-6 10M12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
+        barcode:"M4 5v14M7 5v14M10 5v14M14 5v14M17 5v14M20 5v14",
+        tag:"M4 4h7l9 9-7 7-9-9zM8 8h.01",
+        file:"M5 3h10l4 4v14H5zM15 3v5h4M8 12h8M8 16h8",
+        calendar:"M5 5h14v15H5zM8 3v4M16 3v4M5 9h14",
+        person:"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21a7 7 0 0 1 14 0",
+        camera:"M4 8h4l2-3h4l2 3h4v11H4zM12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+        open:"M14 4h6v6M20 4l-9 9M18 13v7H4V6h7",
+        check:"M20 6 9 17l-5-5"
+      };
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("viewBox","0 0 24 24");
+      svg.setAttribute("aria-hidden","true");
+      const p=document.createElementNS(svg.namespaceURI,"path");
+      p.setAttribute("d",paths[nome]||paths.os);
+      svg.append(p);
+      return svg;
+    };
+
+    const painel = el("section", null, "rx-rec-card");
+    const cab = el("div", null, "rx-rec-head");
+    const cabIcon=el("span",null,"rx-rec-head-icon");cabIcon.append(svgRecebimento("os"));
+    const cabText=el("div",null,"rx-rec-head-text");
+    cabText.append(el("strong","Abertura / Recebimento"),el("span","Registro de entrada do equipamento na oficina"));
+    const etapa=el("div",null,"rx-rec-step");
+    etapa.append(el("strong","Etapa 1 de 7"));
+    const dots=el("span",null,"rx-rec-dots");
+    for(let n=0;n<7;n++) dots.append(el("i",null,n===0?"active":""));
+    etapa.append(dots);
+    cab.append(cabIcon,cabText,etapa);
+    painel.append(cab);
+
+    const grid=el("div",null,"rx-rec-grid");
+    const dadosBox=el("section",null,"rx-rec-data");
+    const dadosTitle=el("div",null,"rx-rec-section-title");
+    const gear=el("span");gear.append(svgRecebimento("gear"));
+    dadosTitle.append(gear,el("strong","Dados da Ordem de Serviço"));
+    dadosBox.append(dadosTitle);
+
+    const formatarData=(v)=>{
+      if(!v) return "—";
+      const d=new Date(v);
+      return Number.isFinite(d.getTime())
+        ? d.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})
+        : String(v);
+    };
+    const unidadeOrigem=[o.sigla,o.dados.unidade].filter(Boolean).join(" – ")||"—";
+    const clienteRede=canais[o.dados.canal]||o.dados.cliente||"—";
+    const linhasDados=[
+      ["os","OS",siglaOS(o.id)],
+      ["gear","Tipo de equipamento",o.dados.tipo||o.dados.modelo||"—"],
+      ["rede","Cliente / Rede",clienteRede],
+      ["pin","Unidade (Origem)",unidadeOrigem],
+      ["barcode","Nº de série",o.dados.serieFabricante||o.dados.serie||"—"],
+      ["tag","Plaqueta",o.plaqueta||"—"],
+      ["file","Romaneio",o.dados.romaneio||o.dados.numeroRomaneio||o.dados.romaneioNumero||"—"],
+      ["calendar","Data de recebimento",formatarData(o.recebidoEm||o.criado_em)],
+      ["person","Responsável",o.responsavel||"—"],
+    ];
+    for(const [icone,label,valor] of linhasDados){
+      const row=el("div",null,"rx-rec-row");
+      const ic=el("span",null,"rx-rec-row-icon");ic.append(svgRecebimento(icone));
+      row.append(ic,el("strong",label),el("span",valor));
+      dadosBox.append(row);
+    }
+
+    const evidBox=el("section",null,"rx-rec-evidence");
+    const status=el("div",null,o.entrada?"rx-rec-status done":"rx-rec-status pending");
+    const statusIcon=el("span",null,"rx-rec-status-icon");statusIcon.append(svgRecebimento(o.entrada?"check":"os"));
+    const statusText=el("div");
+    statusText.append(
+      el("strong",o.entrada?"Recebimento concluído":"Recebimento pendente"),
+      el("span",o.entrada?"Equipamento recebido e registrado no sistema.":"Finalize os dados e evidências para confirmar o recebimento.")
+    );
+    status.append(statusIcon,statusText);
+    evidBox.append(status);
+
+    const evidenceHead=el("div",null,"rx-rec-evidence-head");
+    const eicon=el("span",null,"rx-rec-evidence-icon");eicon.append(svgRecebimento("camera"));
+    const etext=el("div");
+    etext.append(el("strong","Evidência Técnica de Recebimento (ETR)"));
+    const fotosEtr=o.fotos.filter(f=>f.categoria===ETR);
+    const fotosRecebimento=fotosEtr.length?fotosEtr:o.fotos.filter(f=>f.categoria!==ETPM).slice(0,4);
+    const counter=el("span",fotosRecebimento.length+" de 4 fotos","rx-rec-counter");
+    counter.prepend(svgRecebimento("camera"));
+    evidenceHead.append(eicon,etext,counter);
+    evidBox.append(evidenceHead);
+
+    const fotos=el("div",null,"rx-rec-photos");
+    for(let n=0;n<4;n++){
+      const foto=fotosRecebimento[n];
+      if(foto){
+        const fig=el("figure",null,"rx-rec-photo");
+        const img=el("img");
+        img.src=raiz+"/ordens/"+o.id+"/fotos/"+foto.id;
+        img.alt=foto.legenda||"ETR — Foto "+(n+1);
+        img.loading="lazy";
+        img.tabIndex=0;
+        const cap=el("figcaption","ETR – Foto "+(n+1));
+        fig.append(img,cap);
+        const abrirFoto=()=>{
+          const m=modal("Foto da OS RX-"+o.id);
+          const grande=el("img",null,"grande");
+          grande.src=img.src;grande.alt=img.alt;m.append(grande);
+        };
+        img.onclick=abrirFoto;
+        img.onkeydown=e=>{if(e.key==="Enter")abrirFoto();};
+        fotos.append(fig);
+      } else {
+        const add=btn("Adicionar\nFoto "+(n+1),()=>abrirRecebimentoCompleto(o));
+        add.classList.add("rx-rec-add-photo");
+        const ic=el("span");ic.append(svgRecebimento("camera"));
+        add.prepend(ic);
+        fotos.append(add);
+      }
+    }
+    evidBox.append(fotos);
+
+    const note=el("div",null,"rx-rec-note");
+    const ni=el("span",null,"rx-rec-note-icon");ni.textContent="i";
+    const nt=el("div");
+    nt.append(el("strong","ETR — Evidência Técnica de Recebimento"),el("span","Registro fotográfico da condição do equipamento no momento da entrada na oficina."));
+    note.append(ni,nt);
+    evidBox.append(note);
+
+    grid.append(dadosBox,evidBox);
+    painel.append(grid);
+
     const abrir=btn("Abrir recebimento",()=>abrirRecebimentoCompleto(o),true);
-    abrir.setAttribute("aria-haspopup","dialog");
-    abrir.style.cssText="display:block;width:100%;margin:12px 0 0;padding:12px;font-weight:600";
-    corpo.append(abrir);
+    abrir.classList.add("rx-rec-open");
+    const oi=el("span");oi.append(svgRecebimento("open"));abrir.prepend(oi);
+    painel.append(abrir);
+    corpo.append(painel);
   }
   if (guia === "execucao") {
     if (!document.querySelector("link[data-producao-resumo]")) {
