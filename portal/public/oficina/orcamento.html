@@ -109,6 +109,71 @@ select{appearance:none;-webkit-appearance:none;padding-right:50px;background-ima
 }
 
 [hidden]{display:none!important}.version-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;font-size:15px}.version-bar strong{flex:1;min-width:160px}.version-bar button,#history button,.item-card button{border:1px solid #96b6d5;background:#eef6ff;border-radius:8px;padding:8px 12px;font-size:14px}#message{color:#993625;font-weight:600;margin:8px 0}#history{margin:10px 0;border:1px solid #aab7ca;background:white;padding:10px;border-radius:10px}#history button{display:block;width:100%;text-align:left;margin:5px 0}textarea{width:100%;font:inherit;padding:8px;border:1px solid #aab7ca;border-radius:8px}.item-card input{width:110px;padding:5px;border:1px solid #aab7ca}.item-card{overflow-wrap:anywhere}.version-bar button:disabled,button:disabled{opacity:.65;cursor:not-allowed}#analysis{font-size:14px}.calendar-mini{pointer-events:none}@media print{.version-bar button,.actions,#message,#history,.close-btn,#search,#balance,#drawerClose{display:none!important}.app{background:white}.topbar{height:auto;background:#0d66c6!important;print-color-adjust:exact}.sheet{margin:0;box-shadow:none;width:100%;padding:8px}.form-grid{display:block}.field{margin:8px 0;break-inside:avoid}.side-drawer{display:none!important}#printItems{display:block!important}}
+
+/* Compact portal dialog. Keep the approved palette and icons, not the mockup scale. */
+@media screen {
+  html,body{min-height:0; width:100%; overflow-x:hidden; font-size:13px; background:#eaf4ff}
+  .app{min-height:0; padding-bottom:10px; background:linear-gradient(180deg,#0d66bf 0 65px,#e9f5ff 66px 90%,#c9e3fa 100%)}
+  .topbar{height:70px;min-height:0}
+  .topbar:before{right:140px;width:120px}.topbar:after{right:80px;width:65px}
+  .header-inner{max-width:none;padding:12px 20px;align-items:center}
+  .title-wrap{gap:11px;align-items:center;min-width:0}
+  .big-icon{width:42px;height:42px;flex:0 0 42px}.big-icon svg{width:40px;height:40px}
+  .title-area{min-width:0}.title-area h1{font-size:25px;letter-spacing:-.5px;line-height:1.08}
+  .title-area p{font-size:12px;margin:4px 0 0;line-height:1.2;letter-spacing:0}
+  .close-btn{width:35px;height:35px;flex:0 0 35px;margin:0}.close-btn svg{width:18px;height:18px}
+  .sheet{width:auto;max-width:none;min-height:0;margin:-1px 10px 0;padding:14px 17px 16px;border-radius:14px;box-shadow:0 4px 15px #0e40731c}
+  .sheet:after{border-radius:14px}
+  .version-bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:5px 7px;margin:0 0 12px;align-items:center;position:relative;z-index:1;font-size:12px}
+  .version-bar strong{grid-column:1/-1;min-width:0;font-size:13px;overflow-wrap:anywhere;line-height:1.35}
+  #versionInfo{min-width:0;overflow-wrap:anywhere;line-height:1.35;color:#40546c}
+  .version-bar button,#history button,.item-card button{padding:6px 9px;border-radius:6px;font-size:11.5px;min-height:30px;white-space:normal}
+  #message:empty,#analysis:empty{display:none}
+  #message{margin:0 0 9px;font-size:12px;overflow-wrap:anywhere}
+  #history{margin:0 0 10px;padding:7px;border-radius:7px;max-height:170px;overflow:auto;position:relative;z-index:1}
+  #history button{margin:4px 0;overflow-wrap:anywhere}
+  .form-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 17px}
+  .field.wide,.divider,.actions{grid-column:1/-1}
+  .field.material-lookup{grid-column:auto}
+  .field-head{gap:8px;margin-bottom:5px;min-height:27px}
+  .icon-box{width:29px;height:29px;flex:0 0 29px;border-radius:7px}
+  .icon-box svg{width:20px;height:20px}
+  .field label{font-size:13px;line-height:1.25;font-weight:700;letter-spacing:0;overflow-wrap:anywhere}
+  .control,.control.no-indent,.wide .control{margin-left:0;min-width:0}
+  .input,select{height:35px;font-size:12.5px;line-height:normal;padding:0 10px;border-radius:6px;border-width:1px;min-width:0;max-width:100%}
+  select{padding-right:27px;text-overflow:ellipsis}
+  .select-wrap:after{right:12px;width:6px;height:6px;border-width:2px}
+  .price{font-size:17px;font-weight:750;letter-spacing:.1px}
+  .status-dot{width:10px;height:10px;left:10px}.status-wrap select{padding-left:27px}
+  .date-wrap input{padding-right:12px}.date-wrap .calendar-mini{display:none}
+  #reasonField label,#deadlineField label{display:block;margin-bottom:5px}
+  textarea{font-size:12.5px;padding:7px 9px;resize:vertical;min-height:50px;border-radius:6px}
+  #analysis{font-size:12px;line-height:1.4;overflow-wrap:anywhere;padding:7px 9px;background:#e8f2fc;border-radius:6px}
+  .divider{margin:0}
+  .actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+  .action-btn{height:auto;min-height:38px;padding:6px 8px;gap:7px;font-size:12px;line-height:1.2;border-radius:7px;border-width:1px;text-align:center}
+  .action-btn svg{width:20px;height:20px;flex:0 0 20px}
+  .search-pop{top:40px;border-radius:7px;max-height:180px;overflow:auto}.search-item{font-size:12px;padding:7px 9px}
+  .side-drawer{right:8px;top:8px;width:min(350px,calc(100vw - 16px));max-height:calc(100dvh - 16px);padding:12px;border-radius:12px;visibility:hidden}
+  .side-drawer.open{visibility:visible}
+  .drawer-head{margin-bottom:9px}.drawer-head h2{font-size:16px}
+  .item-card{padding:8px;margin-top:7px;border-radius:7px}
+  .item-card input{width:85px;font-size:12px}.item-card label{display:block;margin:4px 0}
+  .toast{font-size:12px;padding:8px 12px}
+}
+@media screen and (max-width:650px){
+  .version-bar{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .version-bar strong,#versionInfo{grid-column:1/-1}
+  .header-inner{padding:10px 13px}.sheet{padding:12px;margin-inline:7px}
+  .form-grid{gap:10px}
+}
+@media screen and (max-width:460px){
+  .form-grid{grid-template-columns:minmax(0,1fr)}
+  .field.material-lookup{grid-column:1}
+  .version-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .actions{grid-template-columns:minmax(0,1fr)}
+  .title-area h1{font-size:21px}.title-area p{font-size:11px}
+}
 </style>
 </head>
 <body>
@@ -160,12 +225,12 @@ select{appearance:none;-webkit-appearance:none;padding-right:50px;background-ima
         <div class="control date-wrap"><input class="input" id="reserveDate" type="date"/><svg class="calendar-mini" viewBox="0 0 32 32"><rect x="4" y="7" width="24" height="21" rx="3" fill="none" stroke="#263b59" stroke-width="2.5"/><path d="M4 12h24M10 4v6M22 4v6" fill="none" stroke="#263b59" stroke-width="2.5"/></svg></div>
       </section>
 
-      <section class="field wide">
+      <section class="field material-lookup">
         <div class="field-head"><span class="icon-box"><svg viewBox="0 0 48 48"><circle cx="20" cy="20" r="12"/><path d="M29 29l12 12"/></svg></span><label for="search">Buscar peça, código ou depósito</label></div>
         <div class="control" style="position:relative"><input class="input" id="search" placeholder="Digite o nome da peça, código ou depósito..." /><div class="search-pop" id="searchPop"></div></div>
       </section>
 
-      <section class="field wide">
+      <section class="field material-lookup">
         <div class="field-head"><span class="icon-box"><svg viewBox="0 0 48 48"><path d="M7 22l17-13 17 13v19H7V22Z"/><path d="M14 41V25h20v16M20 41V31h8v10"/></svg></span><label for="balance">Saldo no depósito</label></div>
         <div class="control select-wrap"><select id="balance"><option value="">Selecione um material</option></select></div>
       </section>
@@ -183,6 +248,6 @@ select{appearance:none;-webkit-appearance:none;padding-right:50px;background-ima
 <div class="toast" id="toast"></div>
 <aside class="side-drawer" id="drawer"><div class="drawer-head"><h2>Itens adicionados</h2><button id="drawerClose">Fechar</button></div><div id="items"></div></aside>
 
-<script type="module" src="./orcamento.js?v=1"></script>
+<script type="module" src="./orcamento.js?v=compacto-2"></script>
 </body>
 </html>

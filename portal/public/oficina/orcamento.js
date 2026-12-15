@@ -84,3 +84,19 @@ $("budgetForm").onsubmit=async e=>{
 function close(){if(editing&&dirty&&!confirm("Descartar alterações não salvas?"))return;parent.postMessage({type:"rp-orcamento-close"},location.origin);}
 $("closeBtn").onclick=close;window.addEventListener("message",e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==="rp-orcamento-request-close")close();});
 state();safe(load)();
+
+// Fit the dialog to actual content. Only small screens or expanded history need scrolling.
+const compactApp=$("app");
+let lastHeight=0;
+function fitDialog(){
+  if(parent===window||matchMedia("print").matches)return;
+  const height=Math.ceil(compactApp.getBoundingClientRect().height);
+  if(height>0&&height!==lastHeight){lastHeight=height;parent.postMessage({type:"rp-orcamento-size",height},location.origin);}
+}
+if("ResizeObserver" in window)new ResizeObserver(fitDialog).observe(compactApp);
+window.addEventListener("load",fitDialog);
+const fullValue=id=>{const f=$(id);f.title=f.tagName==="SELECT"?(f.selectedOptions[0]?.textContent||""):f.value;};
+function showFullValues(){for(const id of ["composition","service","stock","balance"])fullValue(id);}
+$("budgetForm").addEventListener("input",showFullValues);
+$("budgetForm").addEventListener("focusin",showFullValues);
+new MutationObserver(showFullValues).observe($("versionInfo"),{childList:true,characterData:true,subtree:true});
