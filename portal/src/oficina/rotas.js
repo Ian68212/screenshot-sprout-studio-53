@@ -1,3 +1,4 @@
+import { retornarPrevisaoArcos } from "./retornar-previsao-arcos.js";
 import { desvincularRemessaArcos } from "./desvincular-remessa-arcos.js";
 import { limparAberturaArcos } from "./limpar-abertura-arcos.js";
 import { padronizarEquipamentoArcos } from "./equipamento-arcos.js";
@@ -336,6 +337,13 @@ export function rotasOficina(dir) {
       catch(e){resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao limpar. Consulte o administrador."});}
     }
     res.json({resultados});
+  }));
+  r.post("/gestao-arcos-dourados/retornar-previsao", acessoLoteArcos, exigir("enviarReceber"), exigir("excluir"), wrap(async(req,res)=>{
+    if(req.usuario?.perfil!=="admin" || req.body?.confirmar!==true)falhar(403,"Confirmação administrativa necessária.");
+    const linhas=validarLoteArcos(req.body?.linhas);
+    if(linhas.length!==1)falhar(422,"Informe um pedido por vez.");
+    const resultado=await transaction(db=>retornarPrevisaoArcos(db,linhas[0],req.usuario));
+    res.json({resultados:[resultado]});
   }));
   r.post("/gestao-arcos-dourados/desvincular-remessa", acessoLoteArcos, exigir("emitir"), exigir("excluir"), wrap(async(req,res)=>{
     if(req.body?.confirmar!==true)falhar(422,"Confirme a retirada do vínculo local.");
