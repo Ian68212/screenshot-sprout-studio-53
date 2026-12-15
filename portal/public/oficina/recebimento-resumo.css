@@ -18,3 +18,148 @@
 .rx-rec-open{flex:0 0 39px!important;width:calc(100% - 18px)!important;min-height:39px!important;height:39px!important;margin:0 9px 8px!important;padding:0 14px!important;display:flex!important;align-items:center!important;justify-content:center!important;gap:8px!important;border:1px solid #075cac!important;border-radius:7px!important;background:linear-gradient(100deg,#0872d3,#064a9c)!important;color:#fff!important;font-size:12px!important;font-weight:700!important}.rx-rec-open span{display:grid;place-items:center}.rx-rec-open svg{width:20px;height:20px}
 @media (min-width:851px) and (max-height:820px){.rx-rec-head{flex-basis:43px;padding:0 12px;gap:9px}.rx-rec-head-icon{width:28px;height:28px}.rx-rec-head-icon svg{width:24px;height:24px}.rx-rec-head-text{gap:9px}.rx-rec-head-text strong{font-size:14px}.rx-rec-head-text span{font-size:8.5px;padding-left:9px}.rx-rec-step{min-height:27px;padding:0 9px;font-size:8px}.rx-rec-dots i{width:7px;height:7px}.rx-rec-grid{gap:6px;padding:0 7px}.rx-rec-section-title{min-height:29px;padding:0 8px}.rx-rec-section-title strong{font-size:10.5px}.rx-rec-row{grid-template-columns:22px minmax(95px,35%) minmax(0,1fr);padding:0 7px}.rx-rec-row-icon svg{width:13px;height:13px}.rx-rec-row strong,.rx-rec-row>span:last-child{font-size:7.7px}.rx-rec-evidence{gap:4px;padding:5px}.rx-rec-status{min-height:35px;padding:4px 7px}.rx-rec-status-icon{width:24px;height:24px}.rx-rec-status strong{font-size:10.5px}.rx-rec-status span{font-size:7px}.rx-rec-evidence-icon{width:23px;height:23px}.rx-rec-evidence-head strong{font-size:10px}.rx-rec-counter{min-height:21px;font-size:8px}.rx-rec-photos{gap:4px}.rx-rec-photo figcaption{font-size:6.8px}.rx-rec-note{min-height:31px;padding:4px 6px}.rx-rec-note-icon{width:20px;height:20px}.rx-rec-note strong{font-size:7.8px}.rx-rec-note span{font-size:6.4px}.rx-rec-open{flex-basis:33px!important;min-height:33px!important;height:33px!important;margin:0 7px 6px!important;font-size:10.5px!important}}
 @media(max-width:850px){#body.v8-recebimento-fit{overflow:auto!important}.rx-rec-grid{grid-template-columns:1fr}.rx-rec-data{min-height:320px}.rx-rec-photos{grid-template-columns:repeat(2,minmax(0,1fr));min-height:230px}.rx-rec-head{grid-template-columns:auto 1fr}.rx-rec-step{display:none}.rx-rec-head-text span{display:none}}
+
+/* Tipografia e proporções aprovadas do painel Abertura / Recebimento */
+@media screen and (min-width:1100px){
+  #body.v8-recebimento-fit{
+    padding:3px 7px 4px!important;
+  }
+  #body.v8-recebimento-fit>.rx-rec-card{
+    gap:6px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-head{
+    flex-basis:46px!important;
+    min-height:46px!important;
+    height:46px!important;
+    padding:0 13px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-head-icon{
+    width:29px!important;
+    height:29px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-head-icon svg{
+    width:25px!important;
+    height:25px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-head-text strong{
+    font-size:14.5px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-head-text span{
+    font-size:9px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-step{
+    min-height:28px!important;
+    padding:0 9px!important;
+    font-size:8.5px!important;
+  }
+
+  #body.v8-recebimento-fit .rx-rec-grid{
+    grid-template-columns:minmax(335px,.82fr) minmax(0,1.18fr)!important;
+    gap:7px!important;
+    padding:0 8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-section-title{
+    min-height:31px!important;
+    padding:0 9px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-section-title strong{
+    font-size:11.5px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-row{
+    grid-template-columns:23px minmax(120px,39%) minmax(0,1fr)!important;
+    padding:0 8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-row-icon svg{
+    width:14px!important;
+    height:14px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-row strong{
+    font-size:9.4px!important;
+    line-height:1.05!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-row>span:last-child{
+    font-size:9.4px!important;
+    line-height:1.05!important;
+  }
+
+  #body.v8-recebimento-fit .rx-rec-evidence{
+    gap:5px!important;
+    padding:6px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-status{
+    min-height:40px!important;
+    padding:5px 8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-status-icon{
+    width:27px!important;
+    height:27px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-status strong{
+    font-size:11.5px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-status span{
+    font-size:7.8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-evidence-icon{
+    width:25px!important;
+    height:25px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-evidence-head strong{
+    font-size:10.8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-counter{
+    min-height:23px!important;
+    font-size:8.5px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-photos{
+    gap:5px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-photo figcaption{
+    padding:3px 5px!important;
+    font-size:7.8px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-note{
+    min-height:34px!important;
+    padding:4px 7px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-note strong{
+    font-size:8.3px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-note span{
+    font-size:7px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-open{
+    flex-basis:36px!important;
+    min-height:36px!important;
+    height:36px!important;
+    margin:0 8px 7px!important;
+    font-size:11.5px!important;
+  }
+}
+
+@media screen and (min-width:1100px) and (max-height:820px){
+  #body.v8-recebimento-fit .rx-rec-head{
+    flex-basis:42px!important;
+    min-height:42px!important;
+    height:42px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-grid{
+    grid-template-columns:minmax(330px,.84fr) minmax(0,1.16fr)!important;
+    gap:6px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-section-title{
+    min-height:28px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-row strong,
+  #body.v8-recebimento-fit .rx-rec-row>span:last-child{
+    font-size:9px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-status{
+    min-height:35px!important;
+  }
+  #body.v8-recebimento-fit .rx-rec-open{
+    flex-basis:33px!important;
+    min-height:33px!important;
+    height:33px!important;
+  }
+}
