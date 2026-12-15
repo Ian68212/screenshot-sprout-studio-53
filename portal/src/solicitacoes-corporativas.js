@@ -90,7 +90,14 @@ router.post("/:id/acao",upload,wrap(async(req,res)=>{
   check(Number(b.versao)===Number(r.versao),"Registro atualizado por outra pessoa. Atualize a página.",409);
   let aprovador=r.aprovador,financeiro=r.financeiro;let status=r.status,aprovado=Number(r.aprovado),liberado=Number(r.liberado),utilizado=Number(r.utilizado),valor=null;
   const aprova=same(u.id,r.aprovador)&&!same(u.id,r.solicitante),fin=same(u.id,r.financeiro),autor=same(u.id,r.solicitante);
-  if(["aprovar","recusar","revisar"].includes(acao)){check(aprova&&status==="analise","Somente o aprovador designado pode decidir uma solicitação pendente.",403);if(acao==="aprovar"){valor=cents(b.valor);check(valor<=Number(r.estimado),"Não exceda o orçamento solicitado.");aprovado=valor;status="aprovada"}else{check(nota,"Informe o motivo.");status=acao==="recusar"?"recusada":"revisao"}}
+  if(acao==="excluir"){
+   check(isAdmin(u),"Somente administradores podem excluir solicitações.",403);
+   check(["analise","revisao","aprovada"].includes(status)&&liberado===0&&utilizado===0,"Solicitação já possui verba liberada ou está encerrada.",409);
+   check(nota,"Informe o motivo da exclusão.");
+   const [despesa]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? LIMIT 1",[i]);check(!despesa,"A solicitação possui despesas vinculadas.",409);
+   status="cancelada";
+  }
+  else if(["aprovar","recusar","revisar"].includes(acao)){check(aprova&&status==="analise","Somente o aprovador designado pode decidir uma solicitação pendente.",403);if(acao==="aprovar"){valor=cents(b.valor);check(valor<=Number(r.estimado),"Não exceda o orçamento solicitado.");aprovado=valor;status="aprovada"}else{check(nota,"Informe o motivo.");status=acao==="recusar"?"recusada":"revisao"}}
   else if(acao==="reatribuir"){check(isAdmin(u)&&["analise","revisao","aprovada","liberada"].includes(status),"Somente administradores podem reatribuir solicitações em andamento.",403);const a=await person(run,b.aprovador),f=await person(run,b.financeiro);check(!same(a.id,r.solicitante)&&await canPay(f),"Confira os responsáveis e a permissão financeira.");check(nota,"Informe o motivo da reatribuição.");aprovador=a.id;financeiro=f.id;}
   else if(acao==="reenviar"){check(autor&&status==="revisao","Somente o solicitante pode reenviar.",403);check(nota,"Informe os esclarecimentos.");status="analise"}
   else if(acao==="liberar"){check(fin&&["aprovada","liberada"].includes(status),"Somente o financeiro designado pode liberar verba.",403);valor=cents(b.valor);check(liberado+valor<=aprovado,"A liberação ultrapassa o valor aprovado.");liberado+=valor;status="liberada"}
