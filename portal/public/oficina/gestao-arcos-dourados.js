@@ -219,7 +219,7 @@ function garantirModalRemessas(){
   let d=document.getElementById("remessas-arcos-modal");
   if(d)return d;
   d=document.createElement("dialog");d.id="remessas-arcos-modal";d.className="remessas-arcos-modal";
-  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. O sistema identifica automaticamente o tipo pelo nome do arquivo e vincula cada nota à OS correta.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: LOJA - SIG - NF.pdf · Retorno: SIGLA PEDIDO.pdf</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
+  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. Para retornos com nome numérico, o sistema lê o pedido no PDF e confere a OS.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: LOJA - SIG - NF.pdf · Retorno: SIGLA PEDIDO.pdf ou PDF com chave de acesso</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
   document.body.append(d);
   d.querySelector(".remessas-close").onclick=()=>d.close();
   d.querySelector("#remessas-cancel").onclick=()=>d.close();
@@ -235,6 +235,7 @@ async function abrirImportadorRemessas(){
     const n=String(nome||"").trim();
     if(/LOJA\s*-\s*[A-Z]{3}\s*-?\s*NF/i.test(n))return "remessa";
     if(/^[A-Z]{3}[\s_-]+\d{5,}\.pdf$/i.test(n))return "retorno";
+    if(/^\d{44}(?:[-_ .].*)?\.pdf$/i.test(n))return "retorno";
     return "";
   };
   input.onchange=async()=>{
@@ -260,7 +261,7 @@ async function abrirImportadorRemessas(){
       }
       invalidos.forEach(({file,indice})=>resultados.push({
         tipo:"",indiceGlobal:indice,nome:file.name,
-        erro:"Nome fora dos padrões aceitos: remessa = LOJA - SIG - NF.pdf; retorno = SIGLA PEDIDO.pdf."
+        erro:"Nome não reconhecido. Use LOJA - SIG - NF.pdf, SIGLA PEDIDO.pdf ou o PDF original com chave de acesso."
       }));
       resultados.sort((a,b)=>a.indiceGlobal-b.indiceGlobal);
       for(const r of resultados){
