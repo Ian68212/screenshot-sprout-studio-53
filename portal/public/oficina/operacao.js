@@ -395,7 +395,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (!document.querySelector("link[data-fiscal-compacto]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("fiscal-compacto.css?v=faturamento-painel-unico-20261215", import.meta.url).href;
+      css.href = new URL("fiscal-compacto.css?v=faturamento-fit-sem-scroll-20261215", import.meta.url).href;
       css.dataset.fiscalCompacto = "1";
       document.head.append(css);
     }

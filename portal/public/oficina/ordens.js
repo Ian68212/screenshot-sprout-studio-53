@@ -19,7 +19,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=reativar-pedido-20261215";
-import { operacao, cadastrarServicos } from "./operacao.js?v=previsao-recebimento-faturamento-painel-20261215";
+import { operacao, cadastrarServicos } from "./operacao.js?v=faturamento-fit-sem-scroll-20261215";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
@@ -1298,6 +1298,7 @@ async function exibir() {
   }
   const corpo = el("div");
   corpo.id = "body";
+  if (guia === "financeiro") corpo.classList.add("v8-faturamento-fit");
   const acoes = el("div", null, "actions");
   const footer = el("div",null,"v8-footer");
   footer.append(rodape,acoes);
