@@ -1544,7 +1544,7 @@ function compras() {
           esc(x.decisao || x.acao),
           esc([x.motivo, x.documento, x.obs, x.lote].filter(Boolean).join(" • ")) +
             link(x.arquivo) +
-            (x.ofertas || []).map((p) => link(p.arquivo, p.fornecedor)).join(""),
+            (x.ofertas || []).map((p) => p.arquivo ? button("◉ Visualizar " + esc(p.fornecedor), () => abrirPreviewCotacao(root + "/arquivos/" + encodeURIComponent(p.arquivo), "Orçamento • " + p.fornecedor)) : "").join(""),
         ]),
       );
   return h;
