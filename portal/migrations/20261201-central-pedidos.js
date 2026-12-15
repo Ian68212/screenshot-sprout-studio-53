@@ -1,6 +1,7 @@
-import { q } from "../src/db.js";
+import { q, transaction } from "../src/db.js";
 
 const definitions = [
+  `cp_migracoes (nome VARCHAR(100) PRIMARY KEY, aplicada_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`,
   `cp_pedidos (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     cliente VARCHAR(64) NOT NULL, cnpj CHAR(14) NOT NULL, numero VARCHAR(30) NOT NULL,
@@ -101,6 +102,12 @@ export function ensurePedidosSchema() {
     for (const definition of definitions) {
       await q(`CREATE TABLE IF NOT EXISTS ${definition} ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     }
+    // Uma única vez: recuperar o autor real das previsões antigas sem substituir responsáveis existentes.
+    const [previsoes] = await q("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='of_previsao'");
+    if (previsoes) await transaction(async db => {
+      const marker = await db("INSERT IGNORE INTO cp_migracoes(nome) VALUES (?)", ["previsao_os_responsavel_v1"]);
+      if (marker.affectedRows) await db("UPDATE cp_pedidos p JOIN of_previsao f ON f.pedido=p.id JOIN usuarios u ON u.id=f.autor SET p.responsavel_id=f.autor WHERE p.responsavel_id IS NULL AND p.status='previsao_os' AND p.arquivado=0 AND f.convertida_em IS NULL");
+    });
     const productionColumns = await q("SHOW COLUMNS FROM cp_ordens_servico WHERE Field IN ('op_id','op_numero')");
     if (productionColumns.some(column => column.Null === "NO")) {
       await q("ALTER TABLE cp_ordens_servico MODIFY op_id VARCHAR(18) NULL, MODIFY op_numero VARCHAR(18) NULL");

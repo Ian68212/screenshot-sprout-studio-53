@@ -8,7 +8,7 @@ export async function catalogoPrevisoes(db) {
 }
 export async function salvarPrevisao(db, pedido, b, u) {
   pedido=natural(pedido);
-  const [p]=await db("SELECT id,status,arquivado FROM cp_pedidos WHERE id=? FOR UPDATE",[pedido]);
+  const [p]=await db("SELECT id,status,arquivado,responsavel_id FROM cp_pedidos WHERE id=? FOR UPDATE",[pedido]);
   if(!p||p.arquivado||["cancelado","concluido","enviado_os"].includes(p.status)) falhar(409,"Pedido indisponível para previsão.");
   const [os]=await db("SELECT id FROM of_os WHERE pedido=?",[pedido]);
   const [externa]=await db("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=?",[pedido]);
@@ -29,8 +29,10 @@ export async function salvarPrevisao(db, pedido, b, u) {
     dados.chegada=b.chegada||"";
   }
   await db("INSERT INTO of_previsao(pedido,dados,autor) VALUES(?,?,?) ON DUPLICATE KEY UPDATE dados=VALUES(dados)",[pedido,JSON.stringify(dados),u.id]);
-  await db("UPDATE cp_pedidos SET status=? WHERE id=?",[statusPrevisao,pedido]);
-  return {pedido,dados,criada:!atual};
+  // O primeiro encaminhamento define o responsável; edições posteriores não o substituem.
+  if(!atual) await db("UPDATE cp_pedidos SET status=?,responsavel_id=? WHERE id=?",[statusPrevisao,u.id,pedido]);
+  else await db("UPDATE cp_pedidos SET status=? WHERE id=?",[statusPrevisao,pedido]);
+  return {pedido,dados,criada:!atual,responsavelAnterior:p.responsavel_id,responsavel:atual?p.responsavel_id:u.id};
 }
 export async function listarPrevisoes(db, custos) {
   const rows=await db("SELECT f.pedido,f.dados,f.criado_em,f.convertida_em,f.os,p.numero,p.cliente,p.status,p.arquivado,v.restaurante,i.descricao,o.id rascunho FROM of_previsao f JOIN cp_pedidos p ON p.id=f.pedido JOIN cp_versoes v ON v.id=p.versao_id LEFT JOIN cp_itens i ON i.versao_id=v.id AND i.ordem=1 LEFT JOIN of_os o ON o.pedido=p.id AND o.excluida_em IS NULL ORDER BY f.convertida_em IS NOT NULL,f.criado_em DESC");

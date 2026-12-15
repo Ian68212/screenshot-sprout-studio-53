@@ -389,7 +389,7 @@ router.post("/pedidos/:id/previsao-os",requireAction("central-pedidos","editar")
     await db(`INSERT INTO cp_visualizacoes(pedido_id,usuario_id,nome,foto_url,primeira,ultima)
       SELECT ?,id,nome,foto_url,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3) FROM usuarios WHERE id=?
       ON DUPLICATE KEY UPDATE ultima=VALUES(ultima)`,[f.pedido,req.usuario.id]);
-    if(f.criada)await evento(db,f.pedido,req.usuario.id,"previsao_os_enviada",{});
+    if(f.criada)await evento(db,f.pedido,req.usuario.id,"previsao_os_enviada",{responsavel_id:f.responsavel,responsavel_anterior:f.responsavelAnterior});
     return {pedido:f.pedido};
   });
   res.json(result);

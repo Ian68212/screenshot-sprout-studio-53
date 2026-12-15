@@ -5,7 +5,7 @@
   const mode = location.pathname.includes("/oficial") ? "oficial" : "homologacao";
   const apiBase = "/colaborador/api/central-pedidos/" + mode;
   const statusNames = {
-    novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", previsao_os: "Enviado para previsão de OS", pcp: "Encaminhado ao PCP",
+    novo: "Novo pedido recebido", em_analise: "Em análise", planejamento: "Aguardando planejamento", previsao_os: "Enviado para previsão de ordem de serviço (OS)", pcp: "Encaminhado ao PCP",
     producao: "Em produção", expedicao: "Aguardando expedição", enviado_os: "Enviado para ordem de serviço",
     concluido: "Concluído", cancelado: "Cancelado",
   };
@@ -38,7 +38,7 @@
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
   const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
-    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", previsao_os_enviada: "Enviado para previsão de OS", previsao_os_convertida: "Previsão convertida em OS oficial",
+    ordem_servico_enviada: "Ordem de serviço confirmada no ERP", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
     pedido_cancelado_na_coleta: "Pedido cancelado na coleta", baixa_coleta_desfeita: "Baixa da coleta desfeita",
@@ -341,7 +341,7 @@
     </dl>
     ${data.oficinaId ? `<p><a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaId)}">Abrir OS RX-${show(data.oficinaId)}</a></p>` : podeEnviar && !ordemServico ? `<p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS</a></p>` : ""}<h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
-    ${data.previsao ? `<p><strong>${data.previsao.convertida_em ? "Previsão convertida em OS" : "Pedido enviado para previsão de OS"}</strong> · <a href="/colaborador/oficina/previsoes.html?pedido=${encodeURIComponent(id)}">Abrir previsão</a></p>` : p.enviarOS && !terminal && !ordemServico && !data.oficinaId ? '<button type="button" data-command="forecast">Pedido visualizado · Enviar para previsão de OS</button>' : ""}
+    ${data.previsao ? `<p><strong>${data.previsao.convertida_em ? "Previsão convertida em OS" : "Pedido enviado para previsão de ordem de serviço (OS)"}</strong> · <a href="/colaborador/oficina/previsoes.html?pedido=${encodeURIComponent(id)}">Abrir previsão</a></p>` : p.enviarOS && !terminal && !ordemServico && !data.oficinaId ? '<button type="button" data-command="forecast">Pedido visualizado · Enviar para previsão de OS</button>' : ""}
     ${ordemServico?.bling_id ? `<div class="cp-transfer">
       <strong>${icon("check")} Ordem de serviço confirmada no ERP</strong>
       <p>${ordemServico.op_numero ? "OP #" + show(ordemServico.op_numero) + " · " : ""}${ordemServico.bling_numero ? "OS #" + show(ordemServico.bling_numero) : "ID do registro " + show(ordemServico.bling_id)}</p>
