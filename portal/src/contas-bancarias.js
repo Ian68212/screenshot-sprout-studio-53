@@ -80,6 +80,25 @@ router.post("/:id/ativa",wrap(async(req,res)=>{
  await access(req,true);await ensureBankSchema();const n=id(req.params.id);if(typeof req.body?.ativa!=="boolean")fail(422,"Situação inválida.");
  await transaction(async run=>{const x=await run("UPDATE rp_fin_conta SET ativa=? WHERE id=?",[req.body.ativa?1:0,n]);if(!x.affectedRows)fail(404,"Conta não encontrada.");await auditar(req.usuario.id,"conta_bancaria_situacao",String(n),req.ip,run);});res.json({ok:true});
 }));
+// A exclusão é reservada a cadastros sem uso. Não apaga registros financeiros.
+export async function excluirContaSemVinculo(run,n){
+ const [a]=await run("SELECT id,nome,saldo_inicial,DATE_FORMAT(data_inicial,'%Y-%m-%d') data_inicial FROM rp_fin_conta WHERE id=? FOR UPDATE",[n]);
+ if(!a)fail(404,"Conta não encontrada.");
+ // Conferir vínculos manuais e o identificador estável em todos os registros ERP,
+ // inclusive lançamentos não apresentados no extrato ou títulos ainda em aberto.
+ const [v]=await run("SELECT caixa_id FROM rp_fin_conta_vinculo WHERE conta_id=? LIMIT 1",[n]);
+ const [r]=await run("SELECT id FROM rp_erp_registro WHERE LOCATE(?,dados)>0 LIMIT 1",["[CB-"+n+"]"]);
+ if(v||r)fail(409,"Esta conta possui movimentações ou títulos vinculados. Desative-a para preservar o histórico financeiro.");
+ const deleted=await run("DELETE FROM rp_fin_conta WHERE id=?",[n]);
+ if(deleted.affectedRows!==1)fail(409,"Não foi possível excluir a conta. Atualize a página.");
+ return a;
+}
+router.post("/:id/excluir",wrap(async(req,res)=>{
+ await access(req,true);await ensureBankSchema();await columns();const n=id(req.params.id);
+ if(req.body?.confirmado!==true)fail(422,"Confirme a exclusão da conta.");
+ await transaction(async run=>{const a=await excluirContaSemVinculo(run,n);await auditar(req.usuario.id,"conta_bancaria_excluir",JSON.stringify({id:n,nome:a.nome,saldo_inicial:String(a.saldo_inicial),data_inicial:a.data_inicial}),req.ip,run);});
+ res.json({ok:true});
+}));
 router.post("/movimentar",wrap(async(req,res)=>{
  await access(req,true);await ensureBankSchema();const c=await columns(),b=req.body??{},n=id(b.conta),v=money(b.valor),description=str(b.descricao,150,true);
  if(!validDate(b.data)||!v||!["C","D","T"].includes(b.tipo)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.operation||"")||/\[CB-/i.test(description))fail(422,"Confira data, valor e tipo.");
