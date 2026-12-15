@@ -33,7 +33,7 @@ const isAdmin=u=>u.perfil==="admin";
 const canCreate=async u=>isAdmin(u)||await podeAcessarMenu(u,"gestao-compras");
 const canPay=async u=>isAdmin(u)||((await podeAcessarMenu(u,"contas-pagar"))&&(await moduleActions(u,"contas-pagar")).criar);
 const canSee=(u,r)=>isAdmin(u)||[r.solicitante,r.aprovador,r.financeiro].some(v=>same(u.id,v));
-const pending=(u,r)=>(same(u.id,r.aprovador)&&r.status==="analise")||(same(u.id,r.financeiro)&&["aprovada","liberada"].includes(r.status)&&Number(r.liberado)<Number(r.aprovado))||(same(u.id,r.solicitante)&&r.status==="revisao");
+const pending=(u,r)=>(same(u.id,r.aprovador)&&(!same(u.id,r.solicitante)||isAdmin(u))&&r.status==="analise")||(same(u.id,r.financeiro)&&["aprovada","liberada"].includes(r.status)&&Number(r.liberado)<Number(r.aprovado))||(same(u.id,r.solicitante)&&r.status==="revisao");
 const listSql="SELECT s.*,u.nome solicitante_nome,a.nome aprovador_nome,f.nome financeiro_nome FROM rp_corp_solicitacao s LEFT JOIN usuarios u ON u.id=s.solicitante LEFT JOIN usuarios a ON a.id=s.aprovador LEFT JOIN usuarios f ON f.id=s.financeiro";
 async function selectOne(run,u,i,lock=false){const [r]=await run("SELECT * FROM rp_corp_solicitacao WHERE id=?"+(lock?" FOR UPDATE":""),[i]);check(r&&canSee(u,r),"Solicitação não localizada.",404);return r}
 const person=async(run,v)=>{let n=id(v);const [u]=await run("SELECT id,nome,perfil,ativo,senha_provisoria,email,setor_id,cargo_id FROM usuarios WHERE id=? AND ativo=1",[n]);check(u&&(!u.senha_provisoria||u.email),"Selecione um colaborador ativo e habilitado.");return u};
@@ -74,7 +74,7 @@ router.post("/",upload,wrap(async(req,res)=>{
    check(cfg,"Categoria sem responsáveis. Solicite ao administrador a configuração da regra.");
   }
   const aprovador=await person(run,cfg.aprovador),financeiro=await person(run,cfg.financeiro);
-  check(!same(u.id,aprovador.id),"O solicitante não pode aprovar a própria solicitação. Escolha outro aprovador.");
+  check(!same(u.id,aprovador.id)||isAdmin(u),"Somente administradores podem aprovar a própria solicitação. Escolha outro aprovador.");
   check(await canPay(financeiro),"O responsável financeiro precisa da permissão Criar em Contas a Pagar.");
   cfg={aprovador:aprovador.id,financeiro:financeiro.id};
   const r=await run("INSERT INTO rp_corp_solicitacao(chave,solicitante,aprovador,financeiro,titulo,categoria,prioridade,justificativa,itens,estimado,status) VALUES(?,?,?,?,?,?,?,?,?,?,'analise')",[key,u.id,cfg.aprovador,cfg.financeiro,v.titulo,v.categoria,v.prioridade,v.justificativa,JSON.stringify(v.itens),v.estimado]);
@@ -89,7 +89,7 @@ router.post("/:id/acao",upload,wrap(async(req,res)=>{
   const r=await selectOne(run,u,i,true),[old]=await run("SELECT autor,solicitacao FROM rp_corp_evento WHERE chave=?",[key]);if(old){check(same(u.id,old.autor)&&same(i,old.solicitacao),"Operação inválida.",403);return {ok:true}}
   check(Number(b.versao)===Number(r.versao),"Registro atualizado por outra pessoa. Atualize a página.",409);
   let aprovador=r.aprovador,financeiro=r.financeiro;let status=r.status,aprovado=Number(r.aprovado),liberado=Number(r.liberado),utilizado=Number(r.utilizado),valor=null;
-  const aprova=same(u.id,r.aprovador)&&!same(u.id,r.solicitante),fin=same(u.id,r.financeiro),autor=same(u.id,r.solicitante);
+  const aprova=same(u.id,r.aprovador)&&(!same(u.id,r.solicitante)||isAdmin(u)),fin=same(u.id,r.financeiro),autor=same(u.id,r.solicitante);
   if(acao==="excluir"){
    check(isAdmin(u),"Somente administradores podem excluir solicitações.",403);
    check(["analise","revisao","aprovada"].includes(status)&&liberado===0&&utilizado===0,"Solicitação já possui verba liberada ou está encerrada.",409);
@@ -98,7 +98,7 @@ router.post("/:id/acao",upload,wrap(async(req,res)=>{
    status="cancelada";
   }
   else if(["aprovar","recusar","revisar"].includes(acao)){check(aprova&&status==="analise","Somente o aprovador designado pode decidir uma solicitação pendente.",403);if(acao==="aprovar"){valor=cents(b.valor);check(valor<=Number(r.estimado),"Não exceda o orçamento solicitado.");aprovado=valor;status="aprovada"}else{check(nota,"Informe o motivo.");status=acao==="recusar"?"recusada":"revisao"}}
-  else if(acao==="reatribuir"){check(isAdmin(u)&&["analise","revisao","aprovada","liberada"].includes(status),"Somente administradores podem reatribuir solicitações em andamento.",403);const a=await person(run,b.aprovador),f=await person(run,b.financeiro);check(!same(a.id,r.solicitante)&&await canPay(f),"Confira os responsáveis e a permissão financeira.");check(nota,"Informe o motivo da reatribuição.");aprovador=a.id;financeiro=f.id;}
+  else if(acao==="reatribuir"){check(isAdmin(u)&&["analise","revisao","aprovada","liberada"].includes(status),"Somente administradores podem reatribuir solicitações em andamento.",403);const a=await person(run,b.aprovador),f=await person(run,b.financeiro);check((!same(a.id,r.solicitante)||isAdmin(a))&&await canPay(f),"Confira os responsáveis e a permissão financeira. Somente administradores podem aprovar a própria solicitação.");check(nota,"Informe o motivo da reatribuição.");aprovador=a.id;financeiro=f.id;}
   else if(acao==="reenviar"){check(autor&&status==="revisao","Somente o solicitante pode reenviar.",403);check(nota,"Informe os esclarecimentos.");status="analise"}
   else if(acao==="liberar"){check(fin&&["aprovada","liberada"].includes(status),"Somente o financeiro designado pode liberar verba.",403);valor=cents(b.valor);check(liberado+valor<=aprovado,"A liberação ultrapassa o valor aprovado.");liberado+=valor;status="liberada"}
   else if(acao==="despesa"){check(fin&&status==="liberada"&&await canPay(u),"Somente o financeiro designado com permissão de criar contas pode registrar despesas.",403);valor=cents(b.valor);check(utilizado+valor<=liberado,"Despesa superior ao saldo liberado.");check(arquivos.length,"Anexe o documento da contratação ou compra.");const fornecedor=txt(b.fornecedor,240),documento=txt(b.documento,120),vencimento=date(b.vencimento),forma=txt(b.forma,120);const [dup]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? AND fornecedor=? AND documento=?",[i,fornecedor,documento]);check(!dup,"Este documento já foi lançado nesta solicitação.",409);

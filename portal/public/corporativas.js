@@ -40,14 +40,14 @@ $("close").onclick=()=>$("dialog").close();$("form").onsubmit=async e=>{e.preven
 function regraDaCategoria(categoria,regras){return regras.find(r=>r.categoria===categoria)||regras.find(r=>r.categoria==="*")}
 function responsaveisNaSolicitacao(){
  if(!state.admin)return '<h3>Responsáveis pela autorização</h3><p id="requestRouting" class="muted" role="status"></p>';
- const team=state.equipe.map(u=>[u.id,u.nome]),aprovadores=team.filter(([id])=>!same(id,state.usuario.id));
- return '<h3>Responsáveis pela autorização</h3><div class="grid">'+label("Aprovador gerencial",'<select name="aprovador" required><option value="">Selecione o aprovador</option>'+options(aprovadores)+'</select>')+label("Responsável financeiro",'<select name="financeiro" required><option value="">Selecione o financeiro</option>'+options(team)+'</select>')+'</div><p id="requestRouting" class="muted" role="status"></p><small>Válido somente para esta solicitação; as regras cadastradas não serão alteradas. O financeiro precisa ter permissão para criar contas a pagar.</small>';
+ const team=state.equipe.map(u=>[u.id,u.nome]),aprovadores=team;
+ return '<h3>Responsáveis pela autorização</h3><div class="grid">'+label("Aprovador gerencial",'<select name="aprovador" required><option value="">Selecione o aprovador</option>'+options(aprovadores)+'</select>')+label("Responsável financeiro",'<select name="financeiro" required><option value="">Selecione o financeiro</option>'+options(team)+'</select>')+'</div><p id="requestRouting" class="muted" role="status"></p><small>Válido somente para esta solicitação; as regras cadastradas não serão alteradas. Administradores podem ser aprovadores das próprias solicitações. O financeiro precisa ter permissão para criar contas a pagar.</small>';
 }
 function atualizarResponsaveisDaSolicitacao(){
  const f=$("form"),categoria=f.elements.namedItem("categoria").value,info=$("requestRouting"),regra=regraDaCategoria(categoria,state.admin?state.config:(state.rotas||[]));
  if(state.admin){
   const a=f.elements.namedItem("aprovador"),fin=f.elements.namedItem("financeiro");
-  a.value=regra&&!same(regra.aprovador,state.usuario.id)?String(regra.aprovador):"";
+  a.value=regra?String(regra.aprovador):"";
   fin.value=regra?String(regra.financeiro):"";
   if(!a.value||!fin.value)info.textContent="Selecione os responsáveis que faltam para enviar esta solicitação.";
   else info.textContent=regra.categoria==="*"?"Preenchido pela regra geral. Você pode ajustar aqui.":"Preenchido pela regra da categoria. Você pode ajustar aqui.";
@@ -72,7 +72,7 @@ async function show(id){detail=id;try{const d=await api("/"+id),r=d.registro,c=$
  const note=(title="Observações",req=false)=>label(title,area("nota",req));
  const val=(v)=>label("Valor (R$)",inp("valor","text",(Number(v)/100).toFixed(2).replace(".",","),"required inputmode=decimal"));
  if(state.admin&&["analise","revisao","aprovada","liberada"].includes(r.status)){const team=state.equipe.map(x=>[x.id,x.nome]);action("reatribuir","Reatribuir responsáveis",label("Aprovador",'<select name="aprovador">'+options(team,r.aprovador)+'</select>')+label("Financeiro",'<select name="financeiro">'+options(team,r.financeiro)+'</select>')+note("Motivo",true),fd=>({aprovador:fd.get("aprovador"),financeiro:fd.get("financeiro")}))}
- if(isA&&r.status==="analise"){action("aprovar","Aprovar",val(r.estimado)+note("Observações"),fd=>({valor:cents(fd.get("valor"))}),"primary");action("revisar","Pedir informações",note("Informações necessárias",true),()=>({}));action("recusar","Recusar",note("Motivo da recusa",true),()=>({}))}
+ if(isA&&(!isS||state.admin)&&r.status==="analise"){action("aprovar","Aprovar",val(r.estimado)+note("Observações"),fd=>({valor:cents(fd.get("valor"))}),"primary");action("revisar","Pedir informações",note("Informações necessárias",true),()=>({}));action("recusar","Recusar",note("Motivo da recusa",true),()=>({}))}
  if(isS&&r.status==="revisao")action("reenviar","Responder e reenviar",note("Esclarecimentos",true)+file(),()=>({}),"primary");
  if(isF&&["aprovada","liberada"].includes(r.status)&&Number(r.liberado)<Number(r.aprovado))action("liberar","Liberar verba",val(Number(r.aprovado)-Number(r.liberado))+note(),fd=>({valor:cents(fd.get("valor"))}),"primary");
  if(isF&&r.status==="liberada"){if(state.pagar&&Number(r.liberado)>Number(r.utilizado))action("despesa","Registrar despesa e gerar conta",val(Number(r.liberado)-Number(r.utilizado))+label("Fornecedor",inp("fornecedor","text","","required maxlength=240"))+label("Documento / contrato",inp("documento","text","","required maxlength=120"))+label("Vencimento",inp("vencimento","date","","required"))+label("Forma de pagamento",inp("forma","text","","required maxlength=120"))+note()+file(),fd=>({valor:cents(fd.get("valor")),fornecedor:fd.get("fornecedor"),documento:fd.get("documento"),vencimento:fd.get("vencimento"),forma:fd.get("forma")}),"primary");action("concluir","Concluir prestação de contas",note("Resumo e destino do saldo não utilizado",true)+file(),()=>({}))}
