@@ -332,3 +332,31 @@
     height: 46px !important;
   }
 }
+
+
+/* Refinamento final: mais área útil para o conteúdo da OS */
+@media screen and (min-width:1100px){
+  #title{min-height:64px!important;padding:5px 9px!important;gap:4px!important}
+  #title>span:first-child{font-size:16px!important;gap:5px!important}
+  #title>span:first-child>.tag{font-size:10px!important;padding:3px 8px!important}
+  #title .barbuttons{gap:4px!important}
+  #title .barbuttons button{min-height:28px!important;padding:4px 8px!important;font-size:10px!important}
+  .v8-timeline{--circle:42px!important;padding:7px 8px 5px!important}
+  .v8-timeline:before{top:calc(7px + var(--circle)/2 - 2px)!important}
+  .v8-step{gap:3px!important;font-size:10.5px!important}
+  .v8-fiscal-meta,.v8-sub{font-size:8px!important;padding:2px 5px!important}
+  #detail>.tabs{padding:4px 7px!important;gap:4px!important}
+  #detail>.tabs button{min-height:30px!important;padding:4px 5px!important;font-size:10.3px!important}
+  .v8-footer{padding:5px 7px 6px!important}
+  .v8-minis{gap:5px!important}
+  .v8-mini{height:43px!important;gap:2px!important;padding:3px 2px!important;font-size:9.3px!important}
+  .v8-mini svg{width:17px!important;height:17px!important}
+  .v8-footer>.actions{margin-top:4px!important}
+  .v8-footer>.actions button{min-height:28px!important;padding:4px 8px!important;font-size:10px!important}
+}
+@media screen and (min-width:1100px) and (max-height:820px){
+  #title{min-height:58px!important}
+  .v8-timeline{--circle:39px!important;padding-top:6px!important;padding-bottom:4px!important}
+  .v8-timeline:before{top:calc(6px + var(--circle)/2 - 2px)!important}
+  .v8-mini{height:40px!important}
+}

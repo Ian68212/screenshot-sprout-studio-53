@@ -163,3 +163,55 @@
     height:33px!important;
   }
 }
+
+
+/* Refinamento final do Recebimento: fotos legíveis e tipografia equilibrada */
+@media screen and (min-width:1100px){
+  #body.v8-recebimento-fit{padding:3px 7px 4px!important}
+  #body.v8-recebimento-fit>.rx-rec-card{gap:5px!important}
+  #body.v8-recebimento-fit .rx-rec-head{flex-basis:43px!important;min-height:43px!important;height:43px!important;padding:0 12px!important}
+  #body.v8-recebimento-fit .rx-rec-head-icon{width:27px!important;height:27px!important}
+  #body.v8-recebimento-fit .rx-rec-head-icon svg{width:23px!important;height:23px!important}
+  #body.v8-recebimento-fit .rx-rec-head-text strong{font-size:14px!important}
+  #body.v8-recebimento-fit .rx-rec-head-text span{font-size:8.7px!important}
+  #body.v8-recebimento-fit .rx-rec-step{min-height:27px!important;font-size:8.2px!important}
+  #body.v8-recebimento-fit .rx-rec-grid{grid-template-columns:minmax(345px,.86fr) minmax(0,1.14fr)!important;gap:7px!important;padding:0 8px!important}
+  #body.v8-recebimento-fit .rx-rec-data{grid-template-rows:30px repeat(9,minmax(0,1fr))!important}
+  #body.v8-recebimento-fit .rx-rec-section-title{min-height:30px!important;padding:0 9px!important}
+  #body.v8-recebimento-fit .rx-rec-section-title strong{font-size:11.8px!important}
+  #body.v8-recebimento-fit .rx-rec-row{grid-template-columns:22px minmax(126px,40%) minmax(0,1fr)!important;padding:0 8px!important}
+  #body.v8-recebimento-fit .rx-rec-row-icon svg{width:14px!important;height:14px!important}
+  #body.v8-recebimento-fit .rx-rec-row strong{font-size:10px!important;line-height:1.05!important}
+  #body.v8-recebimento-fit .rx-rec-row>span:last-child{font-size:9.8px!important;line-height:1.05!important}
+  #body.v8-recebimento-fit .rx-rec-evidence{grid-template-rows:38px 27px minmax(88px,1fr) 31px!important;gap:4px!important;padding:5px!important}
+  #body.v8-recebimento-fit .rx-rec-status{min-height:38px!important;height:38px!important;padding:4px 8px!important}
+  #body.v8-recebimento-fit .rx-rec-status-icon{width:26px!important;height:26px!important}
+  #body.v8-recebimento-fit .rx-rec-status strong{font-size:11.8px!important}
+  #body.v8-recebimento-fit .rx-rec-status span{font-size:7.7px!important}
+  #body.v8-recebimento-fit .rx-rec-evidence-head{min-height:27px!important}
+  #body.v8-recebimento-fit .rx-rec-evidence-icon{width:23px!important;height:23px!important}
+  #body.v8-recebimento-fit .rx-rec-evidence-head strong{font-size:10.8px!important}
+  #body.v8-recebimento-fit .rx-rec-counter{min-height:22px!important;font-size:8.5px!important}
+  #body.v8-recebimento-fit .rx-rec-photos{min-height:88px!important;height:100%!important;gap:5px!important}
+  #body.v8-recebimento-fit .rx-rec-photo{min-height:88px!important}
+  #body.v8-recebimento-fit .rx-rec-photo img{min-height:64px!important;object-fit:cover!important}
+  #body.v8-recebimento-fit .rx-rec-photo figcaption{min-height:18px!important;padding:3px 5px!important;font-size:8px!important;line-height:1.05!important}
+  #body.v8-recebimento-fit .rx-rec-add-photo{min-height:88px!important;font-size:8.5px!important}
+  #body.v8-recebimento-fit .rx-rec-note{min-height:31px!important;height:31px!important;padding:3px 7px!important}
+  #body.v8-recebimento-fit .rx-rec-note-icon{width:21px!important;height:21px!important}
+  #body.v8-recebimento-fit .rx-rec-note strong{font-size:8.5px!important}
+  #body.v8-recebimento-fit .rx-rec-note span{font-size:6.8px!important}
+  #body.v8-recebimento-fit .rx-rec-open{flex-basis:34px!important;min-height:34px!important;height:34px!important;margin:0 8px 6px!important;font-size:11.2px!important}
+}
+@media screen and (min-width:1100px) and (max-height:820px){
+  #body.v8-recebimento-fit .rx-rec-head{flex-basis:40px!important;min-height:40px!important;height:40px!important}
+  #body.v8-recebimento-fit .rx-rec-grid{grid-template-columns:minmax(340px,.88fr) minmax(0,1.12fr)!important;gap:6px!important}
+  #body.v8-recebimento-fit .rx-rec-row strong{font-size:9.6px!important}
+  #body.v8-recebimento-fit .rx-rec-row>span:last-child{font-size:9.4px!important}
+  #body.v8-recebimento-fit .rx-rec-evidence{grid-template-rows:35px 25px minmax(78px,1fr) 28px!important}
+  #body.v8-recebimento-fit .rx-rec-photos,
+  #body.v8-recebimento-fit .rx-rec-photo,
+  #body.v8-recebimento-fit .rx-rec-add-photo{min-height:78px!important}
+  #body.v8-recebimento-fit .rx-rec-photo img{min-height:56px!important}
+  #body.v8-recebimento-fit .rx-rec-open{flex-basis:32px!important;min-height:32px!important;height:32px!important}
+}
