@@ -360,3 +360,12 @@
   .v8-timeline:before{top:calc(6px + var(--circle)/2 - 2px)!important}
   .v8-mini{height:40px!important}
 }
+
+
+/* Microajuste de encaixe inferior da OS */
+@media screen and (min-width:1100px){
+  #body.v8-recebimento-fit{overflow:hidden!important}
+  .v8-footer{overflow:hidden!important}
+  .v8-footer>.actions{align-items:center!important}
+  .v8-footer>.actions button{line-height:1!important}
+}
