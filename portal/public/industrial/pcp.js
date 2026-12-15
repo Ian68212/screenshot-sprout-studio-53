@@ -1548,11 +1548,11 @@ function compras() {
     return h + action("definir", "Definir quantidade", id, [["caixas", "Embalagens"]]);
 
   if (c.ofertas) {
-    const menor = Math.min(...c.ofertas.filter(Boolean).map((p) => p.total));
+    const menor = Math.min(...(c.ofertas||[]).filter(Boolean).map((p) => p.total));
     h += table(
       "Proposta|Fornecedor|Total|Por unidade|Entrega|Condições|Arquivo",
       [1, 2, 3].map((slot) => {
-        const p = c.ofertas[slot - 1];
+        const p = c.ofertas?.[slot - 1] || null;
         return [
           edit
             ? action(
@@ -1604,7 +1604,7 @@ function compras() {
         "enviar",
         "Enviar para aprovação",
         id,
-        [["quantidadePropostas","Quantidade de propostas para enviar",[[1,"1 proposta"],[2,"2 propostas"],[3,"3 propostas"]],String(Math.max(1,Math.min(3,c.ofertas.filter(p=>p?.arquivo).length)))]],
+        [["quantidadePropostas","Quantidade de propostas para enviar",[[1,"1 proposta"],[2,"2 propostas"],[3,"3 propostas"]],String(Math.max(1,Math.min(3,(c.ofertas||[]).filter(p=>p?.arquivo).length)))]],
         {},
         hint("Escolha 1, 2 ou 3 propostas válidas com anexos. Apenas propostas cadastradas serão encaminhadas."),
       );
@@ -1624,7 +1624,7 @@ function compras() {
                   [
                     "escolha",
                     "Escolha a proposta",
-                    c.ofertas.map((p, i) => p && (c.propostasEnviadas||[0,1,2]).includes(i) ? [i + 1, p.fornecedor + " • " + cash(p.total)] : null).filter(Boolean),
+                    (c.ofertas||[]).map((p, i) => p && (c.propostasEnviadas||[0,1,2]).includes(i) ? [i + 1, p.fornecedor + " • " + cash(p.total)] : null).filter(Boolean),
                   ],
                 ]
               : []),
@@ -1655,14 +1655,14 @@ function compras() {
       "<h2>Histórico</h2>" +
       table(
         "Data|Responsável|Ação|Registro",
-        c.historico.map((x) => [
+        c.historico.filter(Boolean).map((x) => [
           esc(new Date(x.em).toLocaleString("pt-BR")),
           esc(x.autor),
           esc(x.decisao || x.acao),
           esc([x.slot ? "Cotação "+x.slot : "", x.versao ? "Versão "+x.versao : "", x.anterior?.fornecedor, x.anterior?.forma, x.motivo, x.documento, x.obs, x.lote].filter(Boolean).join(" • ")) +
             (x.anterior?.arquivo?link(x.anterior.arquivo,"Anexo da versão anterior"):"") +
             link(x.arquivo) +
-            (x.ofertas || []).map((p) => p?.arquivo ? button("◉ Visualizar " + esc(p.fornecedor), () => abrirPreviewCotacao(root + "/arquivos/" + encodeURIComponent(p.arquivo), "Orçamento • " + p.fornecedor)) : "").join(""),
+            (Array.isArray(x?.ofertas) ? x.ofertas : []).map((p) => p?.arquivo ? button("◉ Visualizar " + esc(p.fornecedor), () => abrirPreviewCotacao(root + "/arquivos/" + encodeURIComponent(p.arquivo), "Orçamento • " + p.fornecedor)) : "").join(""),
         ]),
       );
   return h;
