@@ -101,3 +101,20 @@ html.financeiro-restrito table td:nth-child(11){display:none!important}
 .page-size select:focus{outline:2px solid #2095df55;border-color:#42a5e6}
 .page-nav{display:inline-flex;align-items:center;gap:2px}
 @media(max-width:760px){footer{align-items:flex-start}.page-controls{width:100%;justify-content:space-between}.page-size{flex-wrap:wrap}}
+
+
+/* Importador em lote de remessas Arcos */
+#remessas-arcos-modal{width:min(860px,94vw);max-height:88vh;padding:0;overflow:hidden;background:#10243a;color:#eff8ff;border:1px solid #42647e;border-radius:14px}
+#remessas-arcos-modal::backdrop{background:#00101dcc}
+.remessas-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;padding:18px 20px 13px;border-bottom:1px solid #304a61;background:#12304a}
+.remessas-head h2{margin:0 0 4px;font-size:19px}.remessas-head p{margin:0;max-width:690px}.remessas-close{flex:none;width:36px;height:36px;padding:0;font-size:22px}
+.remessas-drop{display:grid;gap:5px;margin:16px 20px 10px;padding:14px;border:1px dashed #4f7695;border-radius:10px;background:#0d2033}
+.remessas-drop strong{font-size:13px}.remessas-drop span{color:#a9c0d4;font-size:11px}.remessas-drop input{margin-top:5px;width:100%;background:#152c43}
+.remessas-summary{margin:0 20px 10px;padding:8px 10px;border-radius:7px;background:#17324a;color:#cfe6f5;font-size:12px}
+.remessas-list{margin:0 20px;max-height:43vh;overflow:auto;border:1px solid #304a61;border-radius:9px}
+.remessa-row{display:grid;grid-template-columns:minmax(210px,.9fr) minmax(0,1.1fr);gap:12px;padding:9px 11px;border-bottom:1px solid #284157;font-size:11px;align-items:center}
+.remessa-row:last-child{border-bottom:0}.remessa-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.remessa-row span{color:#c2d6e5}
+.remessa-row.ok{background:#0d382a}.remessa-row.ja{background:#24354a}.remessa-row.importada{background:#0b4b31}.remessa-row.erro{background:#4b2228}.remessa-row.analisando{background:#17324a}
+.remessas-actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px 18px}.remessas-actions #remessas-run{background:#126b46;border-color:#3e916c}.remessas-actions #remessas-run:hover{background:#168057}
+.remessas-batch{background:#184c70;border-color:#427da3;white-space:nowrap}
+@media(max-width:650px){.remessa-row{grid-template-columns:1fr}.remessas-head{padding:14px}.remessas-drop,.remessas-summary,.remessas-list{margin-left:14px;margin-right:14px}.remessas-actions{padding:12px 14px}}
