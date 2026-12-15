@@ -304,3 +304,16 @@
   .cp-metrics-workflow { grid-template-columns:repeat(5,minmax(0,1fr)); }
 }
 .cp-metrics-workflow .cp-metric-label { overflow-wrap:normal; word-break:normal; }
+
+
+.cp-order-table th:nth-child(1){width:29%}.cp-order-table th:nth-child(5){width:19%}.cp-order-table th:nth-child(6){width:9%}
+.cp-row-actions{display:flex;align-items:center;justify-content:center;gap:5px}
+.cp-row-actions .cp-view-order{flex:none;width:30px;height:31px}
+.cp-row-actions .cp-more-order svg{stroke-width:3.2}
+.cp-row-menu{position:fixed;inset:auto;margin:0;z-index:99999;width:max-content;padding:5px;border:1px solid #42647e;border-radius:8px;box-shadow:0 7px 22px #0007;background:#142b40;color:#edf5fd}
+.cp-row-menu button{display:flex;align-items:center;gap:8px;background:transparent;color:#ffb6ba;border:0;padding:10px 12px;cursor:pointer;font:inherit;border-radius:5px}
+.cp-row-menu button:is(:hover,:focus-visible){background:#263f55}
+.cp-table .cp-status[data-status=excluido]{background:#472b38;color:#ffcad0}
+.cp-metrics-workflow [data-metric=excluidos]{border-color:#62404b}
+
+@container cp-layout (min-width:1000px){.cp-metrics-workflow{grid-template-columns:repeat(6,minmax(0,1fr));}}

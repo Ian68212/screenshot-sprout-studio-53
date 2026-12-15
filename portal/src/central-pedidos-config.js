@@ -10,6 +10,8 @@ export const pedidoActions = Object.freeze({
   tarefas: "Criar tarefas de pedidos",
   exportar: "Exportar pedidos",
   arquivar: "Arquivar pedidos",
+  excluir: "Excluir e restaurar pedidos na lixeira",
   integracao: "Administrar sincronização de pedidos",
 });
 export const pedidoModuleKeys = ["central-pedidos", ...Object.keys(pedidoActions).map(action => "pedidos." + action)];
+

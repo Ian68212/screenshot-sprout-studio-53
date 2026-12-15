@@ -78,10 +78,10 @@ function action(req, key) {
 const orderJoins = `FROM cp_pedidos p JOIN cp_versoes v ON v.id=p.versao_id
   LEFT JOIN cp_itens i ON i.versao_id=v.id AND i.ordem=1
   LEFT JOIN usuarios u ON u.id=p.responsavel_id`;
-const fields = `p.id,p.cliente,p.numero,p.status,p.tipo,p.arquivado,p.responsavel_id,u.nome AS responsavel_interno,
+const fields = `p.id,p.cliente,p.numero,p.status,p.tipo,p.arquivado,${at("p.excluido_em")} AS excluido_em,p.excluido_por,(SELECT nome FROM usuarios WHERE id=p.excluido_por) AS excluido_por_nome,p.responsavel_id,u.nome AS responsavel_interno,
   ${day("p.prazo")} AS prazo,${day("v.emissao")} AS emissao,${at("p.recebido_em")} AS recebido_em,
   v.restaurante,v.cnpj_formatado AS cnpj,i.descricao,i.responsavel`;
-const archived = "p.arquivado=0";
+const archived = "p.arquivado=0 AND p.excluido_em IS NULL";
 const unread = "m.pedido_id IS NULL";
 const neverRead = "NOT EXISTS (SELECT 1 FROM cp_visualizacoes x WHERE x.pedido_id=p.id)";
 const overdue = "p.prazo<? AND p.status NOT IN ('concluido','cancelado','enviado_os')";
@@ -95,7 +95,7 @@ async function serviceOrderAccess(req) {
 function filters(query, userId) {
   const rules = [];
   const params = [userId];
-  rules.push(query.arquivado === "1" ? "p.arquivado=1" : archived);
+  rules.push(query.excluidos === "1" ? "p.excluido_em IS NOT NULL" : query.arquivado === "1" ? "p.arquivado=1 AND p.excluido_em IS NULL" : archived);
   const dates = [["inicio", ">=", false], ["fim", "<", true]];
   for (const [key, operator, inclusive] of dates) {
     if (!query[key]) continue;
@@ -135,6 +135,7 @@ function filters(query, userId) {
 }
 
 export async function statsPedidos(userId) {
+  await ensurePedidosSchema();
   const date = hoje();
   const [counts] = await q(`SELECT
     COUNT(CASE WHEN p.recebido_em>=? AND p.recebido_em<? THEN 1 END) AS hoje,
@@ -147,7 +148,8 @@ export async function statsPedidos(userId) {
     WHERE ${archived}`, [limiteUtc(date), limiteUtc(amanha(date)),
     limiteUtc(date.slice(0, 8) + "01"), limiteUtc(amanha(date)),
     limiteUtc(date.slice(0, 4) + "-01-01"), limiteUtc(amanha(date)), date, userId]);
-  return { ...counts, data: date };
+  const [trash] = await q("SELECT COUNT(*) AS excluidos FROM cp_pedidos WHERE excluido_em IS NOT NULL");
+  return { ...counts, excluidos:trash.excluidos, data: date };
 }
 
 router.get("/resumo", handle(async (req, res) => {
@@ -159,7 +161,7 @@ router.get("/resumo", handle(async (req, res) => {
     ${orderJoins} JOIN cp_notificacoes n ON n.pedido_id=p.id AND n.usuario_id=?
     LEFT JOIN cp_visualizacoes m ON m.pedido_id=p.id AND m.usuario_id=n.usuario_id
     WHERE ${archived} AND ${unread} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 10`, [req.usuario.id]) : [];
-  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, enviarOS: !!req.pedidoAccess.status && !!(await moduleActions(req.usuario,"ordem-servico")).receber, verificarEnvioAnterior: false } });
+  res.json({ counts, avisos, totalAvisos: unreadAlerts.total, permissions: { ...req.pedidoAccess, excluir: !!req.pedidoAccess.excluir && !!(await moduleActions(req.usuario,"central-pedidos")).excluir, enviarOS: !!req.pedidoAccess.status && !!(await moduleActions(req.usuario,"ordem-servico")).receber, verificarEnvioAnterior: false } });
 }));
 
 router.get("/pedidos", handle(async (req, res) => {
@@ -167,7 +169,7 @@ router.get("/pedidos", handle(async (req, res) => {
   const { sql, params } = filters(req.query, req.usuario.id);
   const page = Math.min(100000, validId(req.query.pagina) ? Number(req.query.pagina) : 1);
   const [rows, [total]] = await Promise.all([
-    q(`SELECT ${fields},u.foto_url AS responsavel_foto,${unread} AS nao_visto,${neverRead} AS nunca_visto ${sql} ORDER BY p.recebido_em DESC,p.id DESC LIMIT 40 OFFSET ?`,
+    q(`SELECT ${fields},u.foto_url AS responsavel_foto,${unread} AS nao_visto,${neverRead} AS nunca_visto ${sql} ORDER BY ${req.query.excluidos==="1" ? "p.excluido_em DESC," : ""}p.recebido_em DESC,p.id DESC LIMIT 40 OFFSET ?`,
       [...params, (page - 1) * 40]),
     q(`SELECT COUNT(*) AS total ${sql}`, params),
   ]);
@@ -331,18 +333,39 @@ router.get("/pedidos/:id/:tipo/:arquivo", handle(async (req, res) => {
   res.attachment(nomeArquivo(file.nome)).type("application/octet-stream").send(file.conteudo);
 }));
 
-function mutation(work) {
+function mutation(work, {lixeira=false}={}) {
   return handle(async (req, res) => {
     if (!validId(req.params.id)) fail(404, "Pedido não encontrado.");
     const result = await transaction(async execute => {
-      const [order] = await execute(`SELECT p.id,p.status,p.tipo,p.arquivado,p.responsavel_id,p.cliente,p.numero,
+      const [order] = await execute(`SELECT p.id,p.status,p.tipo,p.arquivado,p.excluido_em,p.responsavel_id,p.cliente,p.numero,
         ${day("p.prazo")} prazo,v.restaurante FROM cp_pedidos p JOIN cp_versoes v ON v.id=p.versao_id WHERE p.id=? FOR UPDATE`, [req.params.id]);
       if (!order) fail(404, "Pedido não encontrado.");
+      if(order.excluido_em && !lixeira)fail(409,"Pedido na lixeira. Restaure antes de alterar.");
       return work(req, order, execute);
     });
     res.json(result ?? { ok: true });
   });
 }
+
+router.post("/pedidos/:id/lixeira",requireAction("central-pedidos","excluir"),mutation(async(req,order,db)=>{
+  action(req,"excluir");
+  const restaurar=req.body?.restaurar;
+  if(typeof restaurar!=="boolean")fail(400,"Escolha excluir ou restaurar.");
+  if(restaurar){
+    if(!order.excluido_em)return {ok:true};
+    await db("UPDATE cp_pedidos SET arquivado=excluido_arquivado_anterior,excluido_em=NULL,excluido_por=NULL,excluido_arquivado_anterior=0 WHERE id=?",[order.id]);
+    await evento(db,order.id,req.usuario.id,"pedido_restaurado",{});
+  }else{
+    if(order.excluido_em)return {ok:true};
+    const [pendente]=await db("SELECT pedido_id FROM cp_ordens_servico WHERE pedido_id=? AND bling_id IS NULL",[order.id]);
+    if(pendente)fail(409,"Confirme o encaminhamento pendente no ERP antes de excluir.");
+    // O arquivamento impede que o pedido excluído seja usado por fluxos existentes.
+    // Os vínculos, itens, versões e anexos são preservados; nenhuma OS é excluída.
+    await db("UPDATE cp_pedidos SET excluido_arquivado_anterior=arquivado,arquivado=1,excluido_em=UTC_TIMESTAMP(3),excluido_por=? WHERE id=?",[req.usuario.id,order.id]);
+    await evento(db,order.id,req.usuario.id,"pedido_excluido",{statusAnterior:order.status});
+  }
+  return {ok:true};
+},{lixeira:true}));
 
 router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(async (req, order, execute) => {
   const updates = { status: "status", tipo: "status", prazo: "status", arquivado: "arquivar", responsavel_id: "delegar" };
@@ -504,4 +527,5 @@ const criarTarefa = mutation(async (req, order, execute) => {
 });
 
 export default router;
+
 

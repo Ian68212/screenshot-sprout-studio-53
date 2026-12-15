@@ -8,6 +8,7 @@ const definitions = [
     recebido_em DATETIME(3) NOT NULL, versao_id BIGINT UNSIGNED NULL,
     status VARCHAR(40) NOT NULL DEFAULT 'novo', tipo VARCHAR(32) NULL,
     responsavel_id BIGINT UNSIGNED NULL, prazo DATE NULL, arquivado TINYINT NOT NULL DEFAULT 0,
+    excluido_em DATETIME(3) NULL, excluido_por BIGINT UNSIGNED NULL, excluido_arquivado_anterior TINYINT NOT NULL DEFAULT 0,
     UNIQUE KEY pedido_identidade (cliente,cnpj,numero), KEY pedido_recebimento (arquivado,recebido_em,id),
     KEY pedido_status (arquivado,status,prazo)
   )`,
@@ -102,6 +103,13 @@ export function ensurePedidosSchema() {
     for (const definition of definitions) {
       await q(`CREATE TABLE IF NOT EXISTS ${definition} ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     }
+    const cols = await q("SHOW COLUMNS FROM cp_pedidos");
+    for (const [name,def] of [["excluido_em","DATETIME(3) NULL"],["excluido_por","BIGINT UNSIGNED NULL"],["excluido_arquivado_anterior","TINYINT NOT NULL DEFAULT 0"]]) {
+      if (!cols.some(c=>c.Field===name)) {
+        try { await q("ALTER TABLE cp_pedidos ADD COLUMN "+name+" "+def); }
+        catch(error){ if(error.code!=="ER_DUP_FIELDNAME")throw error; }
+      }
+    }
     // Uma única vez: recuperar o autor real das previsões antigas sem substituir responsáveis existentes.
     const [previsoes] = await q("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='of_previsao'");
     if (previsoes) await transaction(async db => {
@@ -115,3 +123,4 @@ export function ensurePedidosSchema() {
   })().catch(error => { ready = undefined; throw error; });
   return ready;
 }
+

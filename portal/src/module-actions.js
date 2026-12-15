@@ -8,7 +8,7 @@ export const ACTION_CATALOG=Object.freeze({
   "admin.site":all,"gestao-empresarial":all,"chat-interno":all,atendimento:["criar","editar"],"link.email":all,
   "admin.email":["criar","editar"],rh:["criar"],"rh.gerenciar":["criar","editar","excluir"],
   "assistencia-tecnica":["criar","editar","excluir","laudos","garantia","orcamentos","integrar","configurar","exportar"], marketing:all, documentos:all, contratos:all, propostas:all, "projetos-patentes":all,
-  seguranca:[...all,"fichas","entregas","excluirassinatura","configurardocumentos"], "central-pedidos":["criar","editar"], "link.drive":["criar","excluir"],
+  seguranca:[...all,"fichas","entregas","excluirassinatura","configurardocumentos"], "central-pedidos":["criar","editar","excluir"], "link.drive":["criar","excluir"],
   "admin.pessoas":all, "admin.candidaturas":["editar","excluir"], monitoramento:["criar","editar"]
 });
 
@@ -49,3 +49,4 @@ export function requireAction(module,action){
     }catch(error){next(error);}
   };
 }
+

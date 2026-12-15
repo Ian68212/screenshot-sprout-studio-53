@@ -9,10 +9,14 @@
     producao: "Em produção", expedicao: "Aguardando expedição", enviado_os: "Enviado para ordem de serviço",
     concluido: "Concluído", cancelado: "Cancelado",
   };
+  const workflowNames = {...statusNames, excluidos:"Excluídos"};
   const typeNames = { fabricacao: "Fabricação", manutencao: "Manutenção", avaliacao: "Avaliação técnica", assistencia: "Assistência", outros: "Outros serviços" };
   const metricNames = { hoje: "Recebidos hoje", mes: "Recebidos no mês", ano: "Recebidos no ano", nao_vistos: "Ainda não vi",
     atrasados: "Atrasados" };
   const iconPaths = {
+    trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
+    more: "M12 5v.01M12 12v.01M12 19v.01",
+    restore: "M3 12a9 9 0 1 0 3-7M3 3v6h6",
     package: "m3 7 9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7.5 5l9 4v3",
     calendar: "M5 6h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M7 3v6 M17 3v6 M3 11h18 M8 15h2 M14 15h2 M8 18h2",
     chart: "M3 20h18 M6 16v-4 M12 16V8 M18 16V4",
@@ -29,7 +33,7 @@
   };
   const statusIcons = { novo: "package", em_analise: "search", planejamento: "clock", previsao_os: "calendar", pcp: "forward",
     producao: "production", expedicao: "truck", enviado_os: "forward", concluido: "check", cancelado: "cancel" };
-  const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", ...statusIcons };
+  const metricIcons = { hoje: "package", mes: "calendar", ano: "chart", nao_vistos: "eye", atrasados: "alert", excluidos:"trash", ...statusIcons };
   const icon = key => `<svg class="cp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${iconPaths[key]}"></path></svg>`;
   const metricCards = labels => Object.entries(labels).map(([key, label]) => `<button type="button" data-metric="${key}" aria-pressed="false">
@@ -37,7 +41,7 @@
     </button>`).join("");
   const fieldNames = { cliente: "Cliente", restaurante: "Restaurante", cnpj: "CNPJ", numero: "Número do pedido",
     responsavel: "Responsável", descricao: "Descrição", inicio: "Recebidos a partir de", fim: "Recebidos até" };
-  const eventNames = { pedido_recebido: "Pedido recebido", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
+  const eventNames = { pedido_recebido: "Pedido recebido", pedido_excluido:"Pedido enviado à lixeira", pedido_restaurado:"Pedido restaurado da lixeira", versao_importada: "Nova versão recebida", pedido_alterado: "Dados operacionais alterados",
     ordem_servico_enviada: "Ordem de serviço confirmada no ERP", previsao_os_enviada: "Enviado para previsão de ordem de serviço (OS)", previsao_os_convertida: "Previsão convertida em OS oficial",
     pedido_cadastrado_na_coleta: "Pedido cadastrado na coleta", destino_os_confirmado: "Destino da OS confirmado",
     destino_os_desvinculado: "Pedido desvinculado da coleta", pedido_baixado_na_coleta: "Pedido baixado na coleta",
@@ -175,6 +179,7 @@
       state.set("fim", now);
     } else if (metric === "nao_vistos") state.set("visualizacao", "minha");
     else if (metric === "atrasados") state.set("atrasados", "1");
+    else if (metric === "excluidos") state.set("excluidos", "1");
     else state.set("status", metric);
     syncForm(root.querySelector("form"), state);
     root.querySelectorAll("[data-metric]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.metric === metric)));
@@ -186,6 +191,7 @@
     const list = root.querySelector(".cp-results");
     const exporter = root.querySelector(".cp-export");
     if (exporter) exporter.href = apiBase + "/exportar?" + state;
+    root.querySelector(".cp-results-head h3").textContent=state.get("excluidos")==="1"?"Excluídos · Lixeira":"Pedidos";
     list.textContent = "Carregando pedidos…";
     try {
       const { rows, total, page } = await api("/pedidos?" + state);
@@ -197,16 +203,44 @@
           <small class="cp-order-client">${show(order.cliente)}</small><span class="cp-order-description">${show(order.descricao)}</span></td>
           <td>${show(order.restaurante)}<small>${show(order.cnpj)}</small></td>
           <td><span class="cp-received">${icon("calendar")}<time datetime="${escape(order.recebido_em)}">${stamp(order.recebido_em)}</time></span></td>
-          <td><span class="cp-status" data-status="${escape(order.status)}">${icon(statusIcons[order.status] || "package")}${show(statusNames[order.status])}</span></td>
+          <td>${order.excluido_em ? `<span class="cp-status" data-status="excluido">${icon("trash")}Excluído</span><small>${stamp(order.excluido_em)} · ${show(order.excluido_por_nome)}</small><small>Status anterior: ${show(statusNames[order.status])}</small>` : `<span class="cp-status" data-status="${escape(order.status)}">${icon(statusIcons[order.status] || "package")}${show(statusNames[order.status])}</span>`}</td>
           <td>${personCard(orderPerson(order))}${order.prazo ? `<small>Prazo ${day(order.prazo)}</small>` : ""}</td>
-          <td><button type="button" class="cp-view-order" data-order="${order.id}" aria-label="Visualizar pedido #${show(order.numero)}"
-            title="Visualizar pedido">${icon("eye")}</button></td></tr>`).join("")}</tbody></table></div>`
-        : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>';
+          <td><div class="cp-row-actions"><button type="button" class="cp-view-order" data-order="${order.id}" aria-label="Visualizar pedido #${show(order.numero)}"
+            title="Visualizar pedido">${icon("eye")}</button>${summary?.permissions.excluir ? `<button type="button" class="cp-view-order cp-more-order" data-order-menu="${order.id}" data-numero="${escape(order.numero)}" data-excluido="${order.excluido_em?"1":"0"}" aria-label="Ações do pedido #${show(order.numero)}" aria-haspopup="menu" title="Mais ações">${icon("more")}</button>` : ""}</div></td></tr>`).join("")}</tbody></table></div>`
+        : (state.get('excluidos')==='1' ? '<p class="cp-empty">Nenhum pedido na lixeira.</p>' : '<p class="cp-empty">Nenhum pedido encontrado nesse recorte.</p>');
       if (total > 40) list.insertAdjacentHTML("beforeend", `<div class="cp-pagination"><button type="button" data-page="${page - 1}" ${page === 1 ? "disabled" : ""}>Anterior</button>
         <span>Página ${page} de ${Math.ceil(total / 40)}</span><button type="button" data-page="${page + 1}" ${page * 40 >= total ? "disabled" : ""}>Próxima</button></div>`);
     } catch (error) {
       if (token === newestList) list.textContent = error.message;
     }
+  }
+
+  function openRowMenu(root,button){
+    document.querySelector(".cp-row-menu")?.remove();
+    const restaurar=button.dataset.excluido==="1", id=button.dataset.orderMenu, numero=button.dataset.numero;
+    const menu=document.createElement("div");
+    menu.className="cp cp-row-menu";
+    menu.setAttribute("popover","auto");menu.setAttribute("role","menu");
+    const action=document.createElement("button");action.type="button";action.setAttribute("role","menuitem");
+    action.innerHTML=icon(restaurar?"restore":"trash")+(restaurar?"Restaurar pedido":"Excluir pedido");
+    menu.append(action);document.body.append(menu);
+    const rect=button.getBoundingClientRect();
+    if(typeof menu.showPopover==="function")menu.showPopover();
+    menu.style.left=Math.max(8,Math.min(rect.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+"px";
+    menu.style.top=Math.max(8,Math.min(rect.bottom+5,innerHeight-menu.offsetHeight-8))+"px";
+    menu.addEventListener("toggle",e=>{if(e.newState==="closed")menu.remove();});
+    action.focus();
+    action.onclick=async()=>{
+      menu.remove();
+      if(!confirm(restaurar?"Restaurar o pedido #"+numero+"?":"Mover o pedido #"+numero+" para a lixeira? Os documentos e vínculos existentes serão preservados."))return;
+      button.disabled=true;
+      try{
+        await api("/pedidos/"+id+"/lixeira","POST",{restaurar});
+        state.delete("pagina");
+        await refreshSummary();
+        if(root.isConnected)await loadList(root);
+      }catch(e){alert(e.message);button.disabled=false;}
+    };
   }
 
   function renderAssignees(form, users, pedido) {
@@ -318,10 +352,11 @@
 
   async function drawOrder(body, id) {
     const path = "/pedidos/" + id;
-    const p = summary?.permissions || {};
+    let p = summary?.permissions || {};
     const data = await api(path);
     if (!body.isConnected) return;
     const { pedido, itens, origens, comentarios, anexos, vinculos, eventos, visualizacoes, versoes, ordemServico } = data;
+    if(pedido.excluido_em)p={...p,enviarOS:false,status:false,delegar:false,pcp:false,arquivar:false,tarefas:false,comentar:false,verificarEnvioAnterior:false};
     body.closest("dialog").querySelector("h2").textContent = `Pedido #${pedido.numero} · ${pedido.restaurante}`;
     const hasPCP = vinculos.some(link => link.tipo === "pcp");
     const op = vinculos.find(link => link.tipo === "op");
@@ -336,9 +371,10 @@
     body.innerHTML = `<dl class="cp-facts">
       ${title("Cliente", show(pedido.cliente))}${title("Restaurante", show(pedido.restaurante))}${title("CNPJ", show(pedido.cnpj))}
       ${title("Emissão", day(pedido.emissao))}${title("Recebimento", stamp(pedido.recebido_em))}
-      ${title("Status", show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
+      ${title("Status", pedido.excluido_em ? "Excluído · "+show(statusNames[pedido.status]) : show(statusNames[pedido.status]))}${title("Classificação", show(typeNames[pedido.tipo]))}
       ${title("Responsável interno", personCard(orderPerson(pedido)))}${title("Prazo", day(pedido.prazo))}
     </dl>
+    ${pedido.excluido_em ? `<p>Pedido na lixeira desde ${stamp(pedido.excluido_em)} · ${show(pedido.excluido_por_nome)}. Restaure para alterar.</p>` : ""}
     ${data.oficinaId ? `<p><a href="/colaborador/oficina/index.html?os=${encodeURIComponent(data.oficinaId)}">Abrir OS RX-${show(data.oficinaId)}</a></p>` : podeEnviar && !ordemServico ? `<p><a href="/colaborador/oficina/index.html?pedido=${encodeURIComponent(id)}">Enviar para OS</a></p>` : ""}<h3>Itens do pedido</h3>${itemsTable(itens)}
     <section class="cp-panel"><h3>Acompanhamento</h3><p role="status" class="cp-feedback"></p>
     ${data.previsao ? `<p><strong>${data.previsao.convertida_em ? "Previsão convertida em OS" : "Pedido enviado para previsão de ordem de serviço (OS)"}</strong> · <a href="/colaborador/oficina/previsoes.html?pedido=${encodeURIComponent(id)}">Abrir previsão</a></p>` : p.enviarOS && !terminal && !ordemServico && !data.oficinaId ? '<button type="button" data-command="forecast">Pedido visualizado · Enviar para previsão de OS</button>' : ""}
@@ -544,13 +580,14 @@
     const p = summary.permissions;
     root.innerHTML = `<header class="cp-motion-header"><iframe sandbox tabindex="-1" title="Central de Pedidos" src="/colaborador/assets/central-de-pedidos-motion.html?v=2"></iframe></header><div class="cp-indicators">
         <div class="cp-metrics cp-metrics-overview" role="group" aria-label="Recebimentos e atenção">${metricCards(metricNames)}</div>
-        <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(statusNames)}</div>
+        <div class="cp-metrics cp-metrics-workflow" role="group" aria-label="Etapas dos pedidos">${metricCards(workflowNames)}</div>
       </div>
       <details class="cp-surface cp-filter-surface" ${root.clientWidth >= 1250 && window.innerHeight >= 860 ? "open" : ""}><summary class="cp-filter-title">${icon("filter")}Filtros</summary><form class="cp-form cp-filters">
         ${Object.entries(fieldNames).map(([key, label]) => `<label>${label}<input name="${key}" type="${["inicio","fim"].includes(key) ? "date" : "search"}"></label>`).join("")}
         ${select("status", "Status", statusNames, "", "Todos")}
         ${select("visualizacao", "Visualização", { minha:"Ainda não vi", nenhuma:"Ninguém abriu", visualizado:"Já aberto por alguém" }, "", "Todas")}
         ${select("arquivado", "Arquivamento", { 1:"Arquivados" }, "", "Ativos")}
+        ${select("excluidos", "Lixeira", {1:"Excluídos"}, "", "Não excluídos")}
         <div class="cp-actions"><button type="submit">${icon("search")}Filtrar</button><button type="button" data-clear>Limpar</button>
           ${p.exportar ? '<a class="cp-export" download>Exportar CSV</a>' : ""}
           ${p.integracao ? '<button type="button" data-integration>Sincronização</button>' : ""}
@@ -574,6 +611,7 @@
       if (button.dataset.metric) applyMetric(root, button.dataset.metric);
       if (button.dataset.page) { state.set("pagina", button.dataset.page); loadList(root); }
       if (button.dataset.order) openOrder(button.dataset.order);
+      if (button.dataset.orderMenu) openRowMenu(root,button);
       if (button.hasAttribute("data-clear")) {
         state = new URLSearchParams();
         root.querySelectorAll("[data-metric]").forEach(button => button.setAttribute("aria-pressed", "false"));
@@ -614,4 +652,5 @@
   setInterval(() => { if (!document.hidden) refreshSummary(); }, 45000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSummary(); });
 })();
+
 
