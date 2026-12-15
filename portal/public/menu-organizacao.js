@@ -131,6 +131,9 @@ const realTargets=()=>({email:menu.querySelector("[data-sidebar-email]"),whatsap
   if(url.pathname!==expected){url.pathname=expected;link.href=url.pathname+url.search+url.hash;}
  }
 const noticeCounts={email:0,whatsapp:0,chat:0,pedidos:0};
+let corporateCount=0,corporateAvailable=false;
+async function pollCorporate(){try{const r=await fetch("/colaborador/api/solicitacoes-corporativas/avisos",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();corporateCount=Math.max(0,Number(d.count)||0);corporateAvailable=d.available===true;}catch{corporateCount=0;corporateAvailable=false;}renderNotices();}
+setTimeout(pollCorporate,1000);setInterval(pollCorporate,30000);
 const notif=proxy("Notificações","bell",2,()=>{notificationPanel.hidden=!notificationPanel.hidden;notif.setAttribute("aria-expanded",String(!notificationPanel.hidden));renderNotices()});
 notif.setAttribute("aria-expanded","false");
 const email=proxy("E-mails","mail",3,()=>{const target=realTargets().email;if(eligible(target))target.click()});
@@ -150,7 +153,7 @@ function eligible(el){
 function setCount(node,n){const b=node.querySelector(".rp-quick-count");const value=n>99?"99+":String(n);if(b.textContent!==value)b.textContent=value;b.hidden=!n}
 function renderNotices(){
  const targets=realTargets();email.hidden=!eligible(targets.email);
- let total=0;for(const [k,t] of Object.entries(targets))if(eligible(t))total+=noticeCounts[k];
+ let total=corporateCount;for(const [k,t] of Object.entries(targets))if(eligible(t))total+=noticeCounts[k];
  setCount(notif,total);setCount(email,eligible(targets.email)?noticeCounts.email:0);
  if(notificationPanel.hidden)return;
  const titles={email:"E-mail corporativo",whatsapp:"Central de Atendimento",chat:"Chat Interno",pedidos:"Central de Pedidos"};
@@ -163,6 +166,7 @@ function renderNotices(){
   entry.addEventListener("click",open);entry.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}});
   notificationPanel.append(entry);
  }
+ if(corporateAvailable){const entry=document.createElement("div");entry.className="rp-notice-entry";entry.tabIndex=0;entry.setAttribute("role","button");entry.textContent="Solicitações corporativas · "+corporateCount;const open=()=>{notificationPanel.hidden=true;notif.setAttribute("aria-expanded","false");window.open("/colaborador/corporativas.html?modo=pendencias","_blank","noopener")};entry.onclick=open;entry.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}};notificationPanel.append(entry)}
  if(!notificationPanel.childElementCount)notificationPanel.textContent="Nenhuma central de notificações disponível.";
 }
 window.addEventListener("rp-notification-state",e=>{const d=e.detail||{};if(Object.hasOwn(noticeCounts,d.source)){noticeCounts[d.source]=Math.max(0,Number(d.count)||0);renderNotices()}});

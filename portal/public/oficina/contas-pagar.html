@@ -7,7 +7,7 @@
   <meta name="description" content="Gestão de contas a pagar: lançamentos, vencimentos, documentos e pagamentos do financeiro.">
   <title>Contas a Pagar | Rodrinox Pro</title>
   <link rel="stylesheet" href="contas-pagar.css?v=20261213-nome1">
-  <script src="contas-pagar.js?v=20261213-nome1" defer></script>
+  <script src="contas-pagar.js?v=corporativas-1" defer></script>
   <script src="contas-pagar-dialogs.js?v=20261214-estorno1" defer></script>
 </head>
 <body>
@@ -19,6 +19,7 @@
     </div>
     <button class="header-control period-control" type="button" data-action="date-range" title="Selecionar período de vencimento"><svg class="icon"><use href="#i-calendar"></use></svg><span id="date-range-label">Todos os períodos</span></button>
     <label class="account-control"><span class="sr-only">Conta financeira</span><select id="account-filter"><option value="all">Todas as contas financeiras</option></select><svg class="icon"><use href="#i-chevron-down"></use></svg></label>
+    <a class="header-control" href="/colaborador/corporativas.html?modo=financeiro">Gestão de Verbas</a>
     <button class="include-button" id="include" type="button" data-action="include"><svg class="icon"><use href="#i-plus"></use></svg>Incluir conta</button>
   </header>
   <section class="payable-kpis" aria-label="Indicadores gerais do financeiro">
@@ -40,7 +41,7 @@
         </div>
         <form class="filter-grid" id="filter-form">
           <label class="field">Situação<select id="filter-status"><option value="open">Em aberto</option><option value="overdue">Atrasadas</option><option value="upcoming">A vencer</option><option value="partial">Parcialmente pagas</option><option value="paid">Pagas</option><option value="canceled">Canceladas</option><option value="all">Todas as situações</option></select></label>
-          <label class="field">Origem<select id="filter-origin"><option value="all">Todas as origens</option><option value="alimentacao">Alimentação / restaurantes</option><option value="os">Ordens de serviço</option><option value="industrial">Produção industrial</option><option value="manual">Lançamentos do financeiro</option></select></label><label class="field">Categoria<select id="filter-category"><option value="all">Todas as categorias</option></select></label>
+          <label class="field">Origem<select id="filter-origin"><option value="all">Todas as origens</option><option value="alimentacao">Alimentação / restaurantes</option><option value="os">Ordens de serviço</option><option value="industrial">Produção industrial</option><option value="corporativa">Solicitações corporativas</option><option value="manual">Lançamentos do financeiro</option></select></label><label class="field">Categoria<select id="filter-category"><option value="all">Todas as categorias</option></select></label>
           <label class="field">Tipo de pagamento<select id="filter-type"><option value="all">Todas</option><option>Única</option><option>Parcelada</option><option>Recorrente</option></select></label>
           <label class="field">Forma de pagamento<select id="filter-method"><option value="all">Todas</option><option>Boleto</option><option>Pix</option><option>Cartão</option><option>Transferência</option><option>Dinheiro</option></select></label>
           <label class="field">Valor<input id="filter-value" inputmode="decimal" autocomplete="off" placeholder="R$" aria-label="Filtrar por valor exato"></label>

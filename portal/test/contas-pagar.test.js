@@ -21,7 +21,7 @@ const normalized = (record, options = {}) => normalizePayable(record, columns, {
 function fixture(initial = [], options = {}) {
   let state = { rows: new Map(initial.map(record => [record.id, structuredClone(record)])), meta: new Map(), operations: new Map(), audits: [], nextId: Math.max(0, ...initial.map(record => record.id)) + 1 };
   const calls = [];
-  const links = { os: [], meals: [], industry: [], manualFiles: [], mealFiles: [], osFiles: [], industryFiles: [], ...options.links };
+  const links = { os: [], meals: [], industry: [], corporate: [], manualFiles: [], mealFiles: [], osFiles: [], industryFiles: [], ...options.links };
   async function execute(target, sql, params = [], transactional = false) {
     const query = sql.replace(/\s+/g, " ").trim();
     calls.push({ query, params: structuredClone(params), transactional });
@@ -45,6 +45,7 @@ function fixture(initial = [], options = {}) {
     }
     if (query.includes(" FROM of_titulo ")) return links.os.filter(item => params.includes(item.registro));
     if (query.includes(" FROM alimentacao_erp_vinculos ")) return links.meals.filter(item => params.includes(item.registro_id));
+    if (query.includes(" FROM rp_corp_despesa ")) return links.corporate.filter(item => params.includes(item.registro_id));
     if (query.includes(" FROM ind_registro ")) return links.industry.filter(item => params.includes(Number(JSON.parse(item.dados).registro)));
     if (query.includes(" FROM rp_cp_anexo ")) return links.manualFiles.filter(item => params.includes(item.registro_id));
     if (query.includes(" FROM alimentacao_comprovantes ")) return links.mealFiles.filter(item => params.includes(item.fechamento_id));
@@ -320,4 +321,11 @@ test("rotas retornam erros de permissão e validação, usam JSON e não armazen
   response = await fetch(url + "/contas-pagar/salvar", { method: "POST", body: "texto" }); assert.equal(response.status, 415);
   response = await fetch(url + "/contas-pagar/salvar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operation: randomUUID(), record: form({ amount: -1 }) }) }); assert.equal(response.status, 422);
   assert.equal(f.state.rows.size, 1);
+});
+
+
+test("conta corporativa preserva vínculo e permite baixa, sem editar ou excluir a origem",async()=>{
+ const origin=(await loadPayableOrigins(async sql=>sql.includes("FROM rp_corp_despesa")?[{id:3,solicitacao:8,registro_id:1}]:[],[1])).get("1");
+ assert.equal(origin.type,"corporativa");assert.equal(origin.sourceId,"8");
+ const r=normalized(row(1),{origin});assert.equal(r.canPay,true);assert.equal(r.canEdit,false);assert.equal(r.canDelete,false);
 });

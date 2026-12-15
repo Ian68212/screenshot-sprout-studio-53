@@ -180,6 +180,8 @@ export async function loadPayableOrigins(run, ids, { lock = false } = {}) {
       paymentFileIds: Array.isArray(data.baixas) ? data.baixas.filter(value => value?.arquivo != null).map(value => String(payableId(value.arquivo))) : [],
       url: "/colaborador/oficial/?abrir=industrial&secao=Financeiro" });
   }
+  const corporate = await optionalTable(run, `SELECT id,solicitacao,registro_id FROM rp_corp_despesa WHERE registro_id IN (${slots})` + ending, normalized);
+  for(const row of corporate) assign(row.registro_id,{type:"corporativa",id:String(row.id),sourceId:String(row.solicitacao),url:"/colaborador/corporativas.html?id="+row.solicitacao});
   return map;
 }
 
@@ -219,7 +221,7 @@ export function normalizePayable(row, columns, { origin = { type: "manual", id: 
     canEdit: Boolean(permissions.edit && manual && untouched),
     canPay: Boolean(permissions.pay && status !== "canceled" && origin.type !== "industrial" && (origin.type === "alimentacao" ? mealReady : balance > 0 && ["open", "partial"].includes(status))),
     canDelete: Boolean(permissions.delete && manual && untouched),
-    canReversePayment: Boolean(permissions.delete && permissions.pay && ["manual","alimentacao"].includes(origin.type) && paidAmount > 0 && ["paid","partial"].includes(status) && (manual || origin.status === "pago")),
+    canReversePayment: Boolean(permissions.delete && permissions.pay && ["manual","alimentacao","corporativa"].includes(origin.type) && paidAmount > 0 && ["paid","partial"].includes(status) && (manual || origin.type==="corporativa" || origin.status === "pago")),
     canDeleteMeal: Boolean(permissions.delete && origin.type === "alimentacao" && origin.status === "aguardando_pagamento" && untouched && !origin.hasPaymentProof),
     canManageAttachments: Boolean(permissions.manage && manual),
   };
@@ -308,7 +310,7 @@ export function createContasPagarService(injected = {}) {
     return rows.map(row => {
       if (Number(row.versao) !== expected.get(String(row.id))) fail(409, "A conta #" + row.id + " mudou. Reabra a consulta antes de continuar.");
       const origin = origins.get(String(row.id));
-      if (origin.type !== "manual") fail(409, "A conta #" + row.id + " pertence a " + ({ os: "uma OS", alimentacao: "um fechamento de alimentação", industrial: "um processo industrial" })[origin.type] + ". Faça a operação pelo módulo de origem.");
+      if (origin.type !== "manual") fail(409, "A conta #" + row.id + " pertence a " + ({ os: "uma OS", alimentacao: "um fechamento de alimentação", industrial: "um processo industrial", corporativa: "uma solicitação corporativa" })[origin.type] + ". Faça a operação pelo módulo de origem.");
       return { row, normalized: normalizePayable(row, context.columns, { origin, permissions, today }), data: rowData(row, context.columns), meta: rowMeta(row) };
     });
   }

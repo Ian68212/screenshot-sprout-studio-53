@@ -1473,7 +1473,7 @@ function compras() {
   const c = s.compras[detail];
   if (!c)
     return (
-      title("Gestão de Compras", g.solicitarCompra ? button("+ Nova solicitação",novaSolicitacaoCompra,"primary") : "") +
+      title("Gestão de Compras", (g.solicitarCompra ? button("+ Solicitar material",novaSolicitacaoCompra,"primary") : "") + button("Solicitações corporativas",()=>{location.href="/colaborador/corporativas.html"},"primary")) +
       '<div class="cards">' + [["Solicitações","Cotação"],["Em revisão","Revisão"],["Aguardando aprovação","Em análise"],["Aprovadas","Aprovada"],["Aguardando entrega","A receber"],["Recebimento parcial","Parcial"],["Recebidas","Recebida"]].map(([label,estado])=>button(label+"<b>"+all(s.compras).filter(c=>c.status===estado).length+"</b>",()=>go("Compras",null,estado))).join("") + "</div>" +
       search() +
       button("Todas", () => go("Compras")) +

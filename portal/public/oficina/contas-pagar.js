@@ -176,7 +176,7 @@
     if (f.search) labels.push('Pesquisa');
     if (f.status !== 'open') labels.push({ all: 'Todas as situações', overdue: 'Atrasadas', upcoming: 'A vencer', paid: 'Pagas', partial: 'Parcialmente pagas', canceled: 'Canceladas' }[f.status] || 'Situação');
     ['category', 'type', 'method', 'account'].forEach(k => { if (f[k] !== 'all') labels.push(f[k]); });
-    if (f.origin !== 'all') labels.push(({alimentacao:'Alimentação',os:'Ordens de serviço',industrial:'Produção industrial',manual:'Financeiro'})[f.origin]);
+    if (f.origin !== 'all') labels.push(({alimentacao:'Alimentação',os:'Ordens de serviço',industrial:'Produção industrial',corporativa:'Solicitações corporativas',manual:'Financeiro'})[f.origin]);
     if (f.value) labels.push('Valor');
     if (f.document) labels.push('Documento');
     if (f.from || f.to) labels.push('Período: pagamento para pagas / vencimento para pendentes');
@@ -187,7 +187,7 @@
   function rowHtml(r) {
     const status = App.status(r), id = App.esc(r.id), checked = App.selected.has(r.id);
     const kind = { Paga: 'paid', Parcial: 'partial', Cancelada: 'canceled', Atrasada: 'overdue' }[status] || 'open';
-    const origin = r.origin?.type === 'os' ? 'OS RX-' + (r.origin.os || '') : r.origin?.type === 'alimentacao' ? 'Alimentação' : r.origin?.type === 'industrial' ? 'Produção' : 'Financeiro';
+    const origin = r.origin?.type === 'os' ? 'OS RX-' + (r.origin.os || '') : r.origin?.type === 'alimentacao' ? 'Alimentação' : r.origin?.type === 'industrial' ? 'Produção' : r.origin?.type === 'corporativa' ? 'SCOR-'+r.origin.sourceId : 'Financeiro';
     const method = [r.method, r.bank].filter(Boolean).join(' · ') || '—';
     const methodName = String(r.method || '').trim(), bankName = String(r.bank || '').trim();
     const methodMarkup = '<span class="payable-method">'+App.esc(methodName || bankName || '—')+'</span>'+(methodName && bankName && normalizeText(methodName)!==normalizeText(bankName) ? '<small class="payable-bank">'+App.esc(bankName)+'</small>' : '');
