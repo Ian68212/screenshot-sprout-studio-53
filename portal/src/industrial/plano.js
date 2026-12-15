@@ -133,6 +133,7 @@ export function nova(s, produto, quantidade, dados = {}, pai = null) {
     prazo: dados.prazo || "",
     cliente: dados.cliente || "",
     pedido: dados.pedido || "",
+    ...(dados.finalidade ? { finalidade: dados.finalidade } : {}),
     responsavel: dados.responsavel || "",
     ...(dados.responsavelId ? {responsavelId:dados.responsavelId} : {}),
     os: dados.os || null,
@@ -293,14 +294,21 @@ export function prever(s, b) {
   const id = natural(b.item),
     n = natural(b.quantidade);
   ok(n <= 1000 && s.itens[id]?.inteiro, "Informe até 1.000 unidades de um produto inteiro.");
+  const pedido = texto(b.pedido), cliente = texto(b.cliente);
+  const finalidade = b.finalidade == null ? (pedido || cliente ? "encomenda" : "estoque") : b.finalidade;
+  ok(["estoque", "interna", "encomenda"].includes(finalidade), "Selecione a finalidade da produção.");
+  if (finalidade === "encomenda") {
+    if (b.finalidade != null) ok(pedido, "Informe o número do pedido comercial.");
+    if (pedido || b.finalidade != null) ok(cliente, "Informe o cliente da encomenda.");
+  }
   const op = nova(copia, id, n, {
     prazo: dia(b.prazo),
     responsavel: nome(b.responsavel),
     ...(b.responsavelId ? {responsavelId:natural(b.responsavelId)} : {}),
-    cliente: texto(b.cliente),
-    pedido: texto(b.pedido),
+    finalidade,
+    cliente: finalidade === "encomenda" ? cliente : "",
+    pedido: finalidade === "encomenda" ? pedido : "",
   });
-  ok(!op.pedido || op.cliente, "Informe o cliente da encomenda.");
   planejar(copia, { simular: true });
   const ordens = Object.values(copia.ordens).filter((x) => x.id > antes);
   const compras = Object.values(copia.compras).filter((x) => x.id > antes);
