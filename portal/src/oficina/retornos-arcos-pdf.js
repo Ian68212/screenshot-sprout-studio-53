@@ -43,7 +43,13 @@ export async function analisarRetornosArcos(db,files=[]){
       const dados=dadosDanfeRetorno(f.originalname,texto);
       if(!dados.pedido){
         const encontrados=[...new Set(base.map(o=>o.pedido).filter(p=>/^\d{5,}$/.test(p)&&new RegExp("(^|[^0-9])"+p+"([^0-9]|$)").test(texto)))];
-        if(encontrados.length!==1)throw Error(encontrados.length?"Mais de um pedido encontrado no PDF. Vincule manualmente.":"Pedido da rede não identificado no PDF. Use SIGLA PEDIDO.pdf.");
+        if(encontrados.length!==1){
+          resultados.push({indice,nome:f.originalname,...dados,manual:true,
+            aviso:encontrados.length?"Mais de um pedido encontrado. Selecione a OS correta.":"Pedido não identificado no PDF. Selecione a OS correta.",
+            opcoes:base.filter(o=>o.pedido).map(o=>({...o,ja:retornos.has(String(o.id))}))
+          });
+          continue;
+        }
         dados.pedido=encontrados[0];
         const correspondentes=base.filter(o=>o.pedido===dados.pedido);
         if(correspondentes.length===1)dados.sigla=correspondentes[0].sigla;
