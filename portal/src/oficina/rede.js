@@ -40,9 +40,11 @@ export function caminhoDocumento(acesso, os) {
     assinatura(acesso, "documento/" + os)
   );
 }
-const ordensRecebidas = ["o.excluida_em IS NULL", "o.entrada IS NOT NULL", "o.fase<>'Rascunho'"];
-const ordensDaRede = [
-  "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'",
+const ordensAtivas = ["o.excluida_em IS NULL"];
+const ordemRede = "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'";
+const ordensRecebidas = [...ordensAtivas, "o.entrada IS NOT NULL", "o.fase<>'Rascunho'"];
+const ordensDaRedeConfirmadas = [
+  ordemRede,
   "o.unidade_id IS NOT NULL",
   "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.conferido'))='true'",
 ];
@@ -52,7 +54,7 @@ export async function ordemDoAcesso(db, acessoId, osId, chave) {
   const [row] = await db(
     `SELECT a.id AS acesso,a.assinatura,o.id,o.maquina,o.dados,o.entrada,o.fase,o.atualizado_em
     FROM of_rede_acesso a JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
-    WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensRecebidas, ...ordensDaRede].join(" AND ")}`,
+    WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}`,
     [natural(acessoId), os],
   );
   conferir(row && { id: row.acesso, assinatura: row.assinatura }, "documento/" + os, chave);
@@ -128,14 +130,18 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if (pagina > 100000) falhar(422, "Página inválida.");
   const canal = acesso ? "rede" : texto(filtros.canal, 20);
   const sigla = texto(filtros.sigla, 80);
-  const condicoes = [...ordensRecebidas];
+  const interno = !acesso;
+  const condicoes = interno
+    ? [...ordensAtivas]
+    : acesso.unidade
+      ? [...ordensRecebidas, ...ordensDaRedeConfirmadas]
+      : [...ordensAtivas, ordemRede];
   const valores = [];
   if (canal && !acesso) {
     if (!canais.includes(canal)) falhar(422, "Tipo de atendimento inválido.");
     condicoes.push("JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))=?");
     valores.push(canal);
   }
-  if (acesso) condicoes.push(...ordensDaRede);
   if (acesso?.unidade) {
     condicoes.push("o.unidade_id=?");
     valores.push(acesso.unidade);
@@ -164,13 +170,13 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   const [resumo] = await db(
     "SELECT " +
       Object.entries(intervalos)
-        .map(([k, sql]) => "COUNT(DISTINCT CASE WHEN " + sql + " THEN o.maquina END) AS " + k)
+        .map(([k, sql]) => "COUNT(DISTINCT CASE WHEN " + sql + " THEN o.id END) AS " + k)
         .join(",") +
       de,
     [...periodo, ...valores],
   );
   const rows = await db(
-    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,${chegada} AS recebido` +
+    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,o.criado_em AS criado,${chegada} AS recebido` +
       de +
       " AND " +
       intervalos[visao] +
@@ -196,7 +202,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
       return {
         id: row.id,
         documento: acesso
-          ? caminhoDocumento(acesso, row.id)
+          ? (row.recebido ? caminhoDocumento(acesso, row.id) : "")
           : "/colaborador/api/oficina/ordens/" + row.id + "/impressao?visualizar=1",
         plaqueta: rotuloMaquina(row.maquina),
         sigla: row.sigla,
@@ -205,6 +211,9 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         modelo: d.modelo || "",
         canal: d.canal || "",
         recebido: row.recebido,
+        cadastro: row.criado,
+        recebimentoConfirmado: !!row.recebido,
+        origemIdentificada: !!(row.sigla || d.unidade),
         fase: row.fase === "Concluída" ? "Concluída · aguardando coleta" : row.fase,
         previsao: d.prazo || "",
         entregue: d.entrega?.data || "",
