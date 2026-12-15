@@ -86,10 +86,10 @@ export async function desenharRecebimento({
   pagina.drawImage(qr, { x: x(446), y: y(334), width: x(83), height: 83 * sy });
   vinculo(439, 247, 694, 337, destino);
   if (ordem && d.identificacao) {
-    const { endereco, tipo, romaneio, pedidoDestino, restauranteDestino } = d.identificacao;
+    const { endereco, tipo, pedidoDestino, restauranteDestino } = d.identificacao;
     const grupos = [
       [29, 510, [["Empresa", c.empresa], ["CNPJ / CPF", c.documento], ["Endereço", endereco]]],
-      [537, 1026, [["Nº de série", c.serie], ["Tipo de equipamento", tipo], ["Plaqueta", d.plaqueta], ["Nº do romaneio", romaneio], ...(pedidoDestino ? [["Número pedido Rede Arcos Dourados", pedidoDestino]] : []), ...(restauranteDestino ? [["Restaurante de destino", restauranteDestino]] : [])]],
+      [537, 1026, [["Nº de série", c.serie], ["Tipo de equipamento", tipo], ...(pedidoDestino ? [["Número pedido Rede Arcos Dourados", pedidoDestino]] : []), ["Plaqueta", d.plaqueta], ...(restauranteDestino ? [["Restaurante de destino", restauranteDestino]] : [])]],
     ];
     for (const [inicio, fim, campos] of grupos) {
       pagina.drawRectangle({ x: x(inicio), y: y(522), width: x(fim - inicio), height: 127 * sy, color: branco });
