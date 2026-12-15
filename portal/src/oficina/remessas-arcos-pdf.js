@@ -1,0 +1,79 @@
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+const soDigitos=s=>String(s||"").replace(/\D/g,"");
+const normaliza=s=>String(s||"").trim().toUpperCase();
+
+export function siglaArquivoRemessa(nome){
+  return normaliza(nome).match(/LOJA\s*-\s*([A-Z]{3})\s*-?\s*NF/)?.[1]||"";
+}
+export function dadosDanfeRemessa(nome,texto){
+  const sigla=siglaArquivoRemessa(nome);
+  if(!sigla)throw Error("Nome do arquivo sem sigla no padrão LOJA - SIG - NF.pdf.");
+  const bruto=String(texto||"").replace(/\u00a0/g," ");
+  if(!/REMESSA\s+PARA\s+CONSERTO/i.test(bruto))throw Error("O PDF não está identificado como REMESSA PARA CONSERTO.");
+  const candidatos=[
+    ...(bruto.match(/(?:\d{4}\s+){10}\d{4}/g)||[]),
+    ...(bruto.match(/\b\d{44}\b/g)||[])
+  ];
+  let chave="";
+  for(const x of candidatos){
+    const d=soDigitos(x);
+    if(d.length===44&&d.slice(20,22)==="55"){chave=d;break;}
+  }
+  if(!chave)throw Error("Chave de acesso da NF-e não identificada no PDF.");
+  const m=bruto.match(/Emiss[aã]o\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i)||bruto.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+  if(!m)throw Error("Data de emissão não identificada no PDF.");
+  if(!/\b6400015443\b/.test(bruto))throw Error("Item 6400015443 não foi identificado no DANFE.");
+  const numero=String(Number(chave.slice(25,34)));
+  if(!numero||numero==="NaN")throw Error("Número da NF-e inválido.");
+  return {
+    sigla,chave,numero,data:m[3]+"-"+m[2]+"-"+m[1],
+    pessoa:"ARCOS DOURADOS COMERCIO DE ALIMENTOS SA",
+    itensRemessa:"6400015443;1.0000"
+  };
+}
+export async function textoPdfRemessa(bytes){
+  const loading=getDocument({
+    data:new Uint8Array(bytes),
+    disableWorker:true,
+    useWorkerFetch:false,
+    isEvalSupported:false
+  });
+  const pdf=await loading.promise,partes=[];
+  try{
+    for(let i=1;i<=pdf.numPages;i++){
+      const pagina=await pdf.getPage(i),conteudo=await pagina.getTextContent();
+      partes.push(conteudo.items.map(x=>x.str).join(" "));
+      pagina.cleanup();
+    }
+  }finally{
+    await pdf.destroy();
+  }
+  return partes.join("\n");
+}
+export async function analisarRemessasArcos(db,files=[]){
+  const ordens=await db("SELECT o.id,o.fase,o.dados FROM of_os o WHERE o.excluida_em IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'");
+  const existentes=await db("SELECT os,COUNT(*) qtd FROM of_documento WHERE tipo='Remessa' AND estado<>'Cancelado' GROUP BY os");
+  const qtd=new Map(existentes.map(x=>[String(x.os),Number(x.qtd)||0]));
+  const destinos=ordens.map(o=>{
+    let d={};try{d=JSON.parse(o.dados)||{};}catch{}
+    const destino=d.destino||d.destinoPreparado||{};
+    return {id:o.id,fase:o.fase,sigla:normaliza(destino.sigla),destino:[destino.sigla,destino.unidade].filter(Boolean).join(" · ")};
+  });
+  const resultados=[];
+  for(let indice=0;indice<files.length;indice++){
+    const f=files[indice];
+    try{
+      if(!f?.buffer?.length||f.buffer.subarray(0,5).toString()!=="%PDF-")throw Error("Selecione um PDF válido.");
+      const dados=dadosDanfeRemessa(f.originalname,await textoPdfRemessa(f.buffer));
+      const candidatas=destinos.filter(o=>o.sigla===dados.sigla);
+      if(!candidatas.length)throw Error("Nenhuma OS encontrada com destino "+dados.sigla+".");
+      if(candidatas.length>1)throw Error("Há "+candidatas.length+" OS com destino "+dados.sigla+". Vincule manualmente para evitar erro.");
+      const os=candidatas[0];
+      resultados.push({indice,nome:f.originalname,...dados,os:{...os,ja:(qtd.get(String(os.id))||0)>0}});
+    }catch(e){
+      resultados.push({indice,nome:f?.originalname||("Arquivo "+(indice+1)),erro:e.message||"Não foi possível analisar este PDF."});
+    }
+  }
+  return resultados;
+}

@@ -7,6 +7,7 @@ import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
 import { prepararServicosOrcamento } from "./orcamento-itens.js";
 import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
+import { analisarRemessasArcos } from "./remessas-arcos-pdf.js";
 import { gerarControleExcel } from "./controle-arcos-xlsx.js";
 import { lerInformacoesDanfe } from "../fiscal-danfe-empresa.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
@@ -117,6 +118,10 @@ const uploadFiscal = multer({
   { name: "certificado", maxCount: 1 },
   { name: "pdf", maxCount: 1 },
 ]);
+const uploadRemessasArcos = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 30, fields: 4, fieldSize: 4096 },
+}).array("arquivos",30);
 const gates = {
   criarCliente: ["cadastro-clientes", "criar"],
   editarCliente: ["cadastro-clientes", "editar"],
@@ -301,6 +306,16 @@ export function rotasOficina(dir) {
     const financeiroPermitido=!!req.of["contas-receber"];
     res.json(await transaction(db=>gestaoArcos(db,req.query,{financeiroPermitido})));
   }));
+  r.post("/gestao-arcos-dourados/remessas/analisar",
+    exigir("ordem-servico"),exigir("emitir"),uploadRemessasArcos,
+    wrap(async(req,res)=>{
+      if(!req.usuario?.ativo||req.usuario.senha_provisoria||!await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+        falhar(403,"Acesso à importação de remessas não autorizado.");
+      const files=req.files||[];
+      if(!files.length)falhar(422,"Selecione pelo menos um PDF.");
+      res.json({resultados:await analisarRemessasArcos(q,files)});
+    })
+  );
   const acessoLoteArcos = wrap(async (req,res,next)=>{
     if (!req.usuario?.ativo || req.usuario.senha_provisoria || !req.of.receber || !req.of.aprovar ||
         !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
