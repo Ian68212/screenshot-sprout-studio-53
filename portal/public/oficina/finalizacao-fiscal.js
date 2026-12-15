@@ -376,6 +376,13 @@ export async function emitirServico(o, atualizar, doc) {
     forma=campo(m,"Forma de pagamento");
     datas=campo(m,"Vencimentos (um por linha, AAAA-MM-DD)","area");
     if(pendente){forma.value=pendente.dados.forma;datas.value=pendente.dados.parcelas.map(p=>p.data).join("\n");forma.readOnly=true;datas.readOnly=true;}
+    else{
+      const base=campo(m,"Data de referência da emissão","date",new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()));
+      const prazo=campo(m,"Prazo de pagamento (dias corridos)","number","45");prazo.min="0";prazo.step="1";
+      datas.parentElement.before(base.parentElement,prazo.parentElement);
+      function recalcular(){const n=Number(prazo.value);if(!base.value||prazo.value===""||!Number.isSafeInteger(n)||n<0)return;const d=new Date(base.value+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);if(Number.isFinite(d.getTime()))datas.value=d.toISOString().slice(0,10);}
+      base.addEventListener("change",recalcular);prazo.addEventListener("input",recalcular);datas.addEventListener("input",()=>{prazo.value="";});recalcular();
+    }
   }
   const cert=campo(m,"Certificado A1 (opcional se configurado no servidor)","file"), senha=campo(m,"Senha do A1","password");
   cert.accept=".pfx,.p12";
