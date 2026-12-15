@@ -18,8 +18,9 @@ export function resumoFiscal(o) {
 }
 
 export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa = false) {
+  const remessaExterna = remessa && externa;
   const m = modal(
-    externa ? "Nota emitida fora da Rodrinox Pro · " + (tipoInicial || "Remessa") : remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
+    remessaExterna ? "Anexar nota fiscal de remessa" : externa ? "Nota emitida fora da Rodrinox Pro · " + (tipoInicial || "Remessa") : remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
   );
   const tipo = remessa
     ? null
@@ -31,21 +32,34 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa =
   if (tipoInicial) tipo.disabled = true;
   const arquivo = campo(
     m,
-    externa ? "XML autorizado da nota" : remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",
+    remessaExterna ? "XML da nota (opcional)" : externa ? "XML autorizado da nota" : remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",
     "file",
   );
-  const pdf = externa && campo(m,"PDF da mesma nota","file");
+  const pdf = externa && campo(m,remessaExterna ? "PDF da nota fiscal de remessa" : "PDF da mesma nota","file");
   if (pdf) pdf.accept=".pdf";
   const a1 = el("div"),
     servico = el("div"),
     financeiro = el("div");
   const campos = {};
+  const dadosRemessa = el("div");
   const chave = crypto.randomUUID();
   if (remessa) {
     arquivo.accept = ".xml";
-    m.append(
-      el("p", "O portal lê a chave, o remetente e os itens do XML para preparar o retorno."),
-    );
+    m.append(el("p", remessaExterna
+      ? "Você pode anexar somente o PDF. Se não tiver o XML, informe os dados da nota para preparar o retorno."
+      : "O portal lê a chave, o remetente e os itens do XML para preparar o retorno."));
+    if (remessaExterna) {
+      m.append(dadosRemessa);
+      campos.numero = campo(dadosRemessa,"Número da nota fiscal");
+      campos.pessoa = campo(dadosRemessa,"Remetente / razão social","text",o.dados.cliente || "");
+      campos.data = campo(dadosRemessa,"Data de emissão","date");
+      campos.chaveEntrada = campo(dadosRemessa,"Chave de acesso (44 dígitos, se disponível)");
+      campos.itensRemessa = campo(dadosRemessa,"Itens da nota: código e quantidade separados por ponto e vírgula (um por linha)","area");
+      campos.itensRemessa.placeholder = "Ex.: CILINDRO;1";
+      const atualizarModo = () => { dadosRemessa.hidden = !!arquivo.files[0]; };
+      arquivo.addEventListener("change",atualizarModo);
+      atualizarModo();
+    }
   } else {
     m.append(a1, servico, financeiro);
     a1.append(
@@ -114,16 +128,18 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa =
     };
     tipo.onchange();
   }
-  const confirmar = externa && campo(m,"Confirmo que esta nota foi autorizada em produção pelo emissor externo e que os dois arquivos correspondem à nota.","checkbox");
+  const confirmar = externa && campo(m,remessaExterna ? "Conferi a nota de remessa recebida e os dados e arquivos correspondem ao documento do cliente." : "Confirmo que esta nota foi autorizada em produção pelo emissor externo e que os dois arquivos correspondem à nota.","checkbox");
   const salvar = btn(
-      externa ? "Registrar nota autorizada externamente" : remessa ? "Importar remessa" : "Conferir e vincular nota",
+      remessaExterna ? "Salvar nota fiscal de remessa" : externa ? "Registrar nota autorizada externamente" : remessa ? "Importar remessa" : "Conferir e vincular nota",
       async () => {
-        if (!arquivo.files[0]) throw Error("Selecione o arquivo da nota.");
+        if (!arquivo.files[0] && !remessaExterna) throw Error("Selecione o arquivo da nota.");
+        if (remessaExterna && !arquivo.files[0] && (!campos.numero.value.trim() || !campos.pessoa.value.trim() || !campos.data.value || !campos.itensRemessa.value.trim()))
+          throw Error("Informe o número, remetente, data e itens da nota fiscal de remessa.");
         const body = new FormData();
-        body.append("arquivo", arquivo.files[0]);
+        if (arquivo.files[0]) body.append("arquivo", arquivo.files[0]);
         body.append("chave", chave);
         if (externa) {
-          if (!pdf.files[0] || !confirmar.checked) throw Error("Selecione o PDF e confirme a autorização externa.");
+          if (!pdf.files[0] || !confirmar.checked) throw Error(remessaExterna ? "Selecione o PDF e confirme a conferência da nota recebida." : "Selecione o PDF e confirme a autorização externa.");
           body.append("pdf",pdf.files[0]);
           body.append("externa","1");
           body.append("confirmada","1");
