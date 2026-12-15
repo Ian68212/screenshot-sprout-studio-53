@@ -1,4 +1,4 @@
-import { montarPainel } from "./rede-painel.js?v=rascunhos-rede-20261215";
+import { montarPainel } from "./rede-painel.js?v=pagamento-20261215";
 const root = document.getElementById("painel");
 const segredo = location.hash.slice(1);
 if (!/^(?:[1-9]\d{0,15}\.)?[a-f0-9]{64}$/.test(segredo))
