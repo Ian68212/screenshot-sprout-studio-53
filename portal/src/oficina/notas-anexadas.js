@@ -189,6 +189,37 @@ export async function arquivoDaNota(db, os, doc, extensao, bytes) {
   ]);
 }
 
+// PDF de entrada é evidência recebida, não uma autorização eletrônica validada pelo portal.
+export async function importarRemessaPdf(db, os, b, pdf, emitente) {
+  if (pdf?.subarray(0,5).toString() !== "%PDF-" || pdf.length > 5 * 1024 * 1024 || b.confirmada !== "1")
+    falhar(422,"Selecione o PDF da remessa e confirme a conferência.");
+  const chaveEntrada = texto(b.chaveEntrada, 70).replace(/\s/g,"");
+  if (chaveEntrada && (!/^\d{44}$/.test(chaveEntrada) || chaveEntrada.slice(20,22) !== "55" || chaveEntrada.slice(6,20) === emitente))
+    falhar(422,"Confira a chave de acesso da NF-e de remessa do cliente.");
+  const pessoa = texto(b.pessoa,200), numeroDoc = texto(b.numero,100);
+  if (!pessoa || !numeroDoc) falhar(422,"Informe o remetente e o número da nota.");
+  const itens = texto(b.itensRemessa,4096).split(/\r?\n/).filter(l=>l.trim()).map(l=>{
+    const partes=l.split(";");
+    if(partes.length!==2) falhar(422,"Informe os itens no formato código;quantidade.");
+    return {codigo:partes[0].trim(),quantidade:partes[1].trim()};
+  });
+  const [existente] = await db("SELECT d.id,d.os FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",[hash(pdf)]);
+  if (existente) {
+    if (String(existente.os)!==String(os.id)) falhar(409,"O PDF desta remessa já está em outra OS.");
+    return {id:existente.id};
+  }
+  if (chaveEntrada) {
+    const [anterior] = await db("SELECT id FROM of_documento WHERE tipo='Remessa' AND estado<>'Cancelado' AND (chave_oficial=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=?) LIMIT 1 FOR UPDATE",["REMESSA:"+chaveEntrada,chaveEntrada]);
+    if (anterior) falhar(409,"A remessa já está cadastrada. Consulte o registro existente.");
+  }
+  const doc = await documento(db,os,{tipo:"Remessa",numero:numeroDoc,pessoa,data:b.data,chaveEntrada,itens});
+  const [r] = await db("SELECT dados FROM of_documento WHERE id=?",[doc.id]);
+  const dados={...JSON.parse(r.dados),remessaPdfManual:true,...(chaveEntrada?{remetente:chaveEntrada.slice(6,20)}:{})};
+  await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(dados),doc.id]);
+  await arquivoDaNota(db,os.id,doc.id,"pdf",pdf);
+  return {id:doc.id};
+}
+
 export async function importarRemessa(db, os, nota, bytes, emitente) {
   if (nota.destinatario !== emitente || nota.emitente === emitente)
     falhar(422, "A remessa precisa ter a Rodrinoxpro como destinatária.");
