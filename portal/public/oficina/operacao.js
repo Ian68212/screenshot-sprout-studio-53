@@ -1,5 +1,5 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
-import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=agenda-financeira-20261215";
+import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=remessa-pdf-20261215";
 import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=previsao-recebimento-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
@@ -493,7 +493,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     f.append(topo);
     const grade = el("div", null, "fiscal-categorias");
     f.append(grade);
-    const remessas = sec(grade, "1. Remessa recebida"),
+    const remessas = sec(grade, "1. Nota fiscal de remessa"),
       retornos = sec(grade, "2. Nota fiscal de retorno"),
       servicos = sec(grade, "3. Nota fiscal de serviço"),
       produtos = sec(grade, "4. Nota fiscal de produto");
@@ -593,7 +593,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (g.emitir) {
       for (const [grupo,tipo] of [[remessas,"Remessa"],[retornos,"Retorno"],[servicos,"NFS-e"],[produtos,"NF-e"]]) {
         const externo = decorarBotaoFiscal(
-          btn("Anexar XML e PDF externos",
+          btn(tipo === "Remessa" ? "Anexar PDF (XML opcional)" : "Anexar XML e PDF externos",
             () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true),
           "clip",
           "verde",
@@ -639,6 +639,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
                 : ""),
         ),
       );
+      if (d.dados.remessaPdfManual) grupo.append(el("small","PDF recebido · dados conferidos manualmente (sem XML)."));
       if (d.dados.externa && g["emissao-notas"]) {
         const url=raiz+"/ordens/"+o.id+"/notas/"+d.id+"/externa/";
         grupo.append(el("p","Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
