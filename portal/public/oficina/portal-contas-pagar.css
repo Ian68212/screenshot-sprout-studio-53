@@ -1,19 +1,19 @@
-/* Contas a Pagar ocupa somente a área de trabalho. A navegação das duas
+/* Contas a Pagar e Contas Bancárias ocupam somente a área de trabalho. A navegação das duas
    shells permanece disponível; outros módulos conservam o layout original. */
-:is(html, body):has(.work:not(.module-open) > main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+:is(html, body):has(.work:not(.module-open) > main > #details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) {
   height: 100% !important;
   min-height: 0 !important;
   overflow: hidden !important;
   padding-bottom: 0 !important;
 }
 
-.shell:has(> .work:not(.module-open) > main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+.shell:has(> .work:not(.module-open) > main > #details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) {
   height: 100dvh !important;
   min-height: 0 !important;
   overflow: hidden !important;
 }
 
-.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) {
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) {
   display: flex !important;
   flex-direction: column;
   height: 100dvh !important;
@@ -25,11 +25,11 @@
 
 /* O cabeçalho móvel conserva a altura real definida pela shell. O restante
    da viewport é distribuído por flex, sem valores fixos ou escala do conteúdo. */
-.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) > .top {
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) > .top {
   flex: 0 0 auto;
 }
 
-.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe[data-contas-pagar]) > main {
+.work:not(.module-open):has(> main > #details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) > main {
   display: flex !important;
   flex-direction: column;
   flex: 1 1 0%;
@@ -40,8 +40,8 @@
   overflow: hidden !important;
 }
 
-.work:not(.module-open) > main > #details:not([hidden]):has(> #items > iframe[data-contas-pagar]),
-.work:not(.module-open) > main > #details:not([hidden]) > #items:has(> iframe[data-contas-pagar]) {
+.work:not(.module-open) > main > #details:not([hidden]):has(> #items > iframe:is([data-contas-pagar],[data-contas-bancarias])),
+.work:not(.module-open) > main > #details:not([hidden]) > #items:has(> iframe:is([data-contas-pagar],[data-contas-bancarias])) {
   display: flex !important;
   flex-direction: column;
   flex: 1 1 0%;
@@ -56,11 +56,11 @@
   overflow: hidden !important;
 }
 
-#details:not([hidden]):has(> #items > iframe[data-contas-pagar]) > :is(.back, #sectionTitle) {
+#details:not([hidden]):has(> #items > iframe:is([data-contas-pagar],[data-contas-bancarias])) > :is(.back, #sectionTitle) {
   display: none !important;
 }
 
-#details:not([hidden]) > #items > iframe[data-contas-pagar] {
+#details:not([hidden]) > #items > iframe:is([data-contas-pagar],[data-contas-bancarias]) {
   display: block;
   flex: 1 1 0%;
   width: 100% !important;

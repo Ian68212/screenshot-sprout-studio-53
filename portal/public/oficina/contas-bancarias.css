@@ -1,2 +1,68 @@
 *{box-sizing:border-box}body{margin:0;background:#f0f5f8;color:#17374d;font:15px system-ui,sans-serif}header{background:#10374f;color:white;padding:20px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px}h1{font-size:25px;margin:0}header p{margin:4px 0 0;color:#c0d8e8}header button{background:#194a68;color:white;border-color:#648ba2}main{padding:20px;max-width:1800px;margin:auto}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.cards article,.panel{border:1px solid #c8d7e0;border-radius:12px;background:#fff;padding:18px}.cards article{background:linear-gradient(#fff,#edf5fa);color:#527083}.cards strong{display:block;color:#10374f;font-size:28px;margin-top:8px}.panel{margin-top:16px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h2{font-size:19px;margin:0}.actions{display:flex;gap:8px;flex-wrap:wrap}button,select,input{font:inherit;color:inherit;border:1px solid #bfd0db;border-radius:7px;background:#fff;padding:10px 12px}button{cursor:pointer;font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}button:hover:not(:disabled){border-color:#145b8a}.primary{background:#155a89;border-color:#155a89;color:white}.scroll{overflow:auto;margin-top:14px}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th{background:#eaf1f6;font-size:13px;padding:12px 9px}td{border-bottom:1px solid #e0e8ed;padding:13px 9px}td small{display:block;color:#627a8a;margin-top:4px}td button{padding:7px 9px;margin:2px}.positive{color:#137a50}.negative,.error{color:#a32c30}.tag{display:inline-block;padding:4px 9px;background:#e2f3ea;border-radius:20px;color:#197a51;font-size:12px}.inactive{background:#e5e8eb;color:#5d6972}.notice{padding:12px 15px;border-radius:8px;background:#e5f1f8;color:#315d77}.muted{color:#647a88;font-size:13px}#message{padding:10px;background:#e2f3ea;border-radius:8px}#message.error{background:#ffe8e8}dialog{width:min(680px,94vw);border:0;border-radius:14px;padding:24px;color:#17374d;box-shadow:0 16px 70px #1239;max-height:90vh;overflow:auto}dialog::backdrop{background:#13384f88}form label{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-weight:600}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}form .check{flex-direction:row;align-items:center;font-weight:400}[hidden]{display:none!important}#movements td:nth-child(3){white-space:normal;min-width:180px}@media(max-width:750px){main{padding:12px}.cards{grid-template-columns:repeat(2,1fr)}.cards strong{font-size:21px}.formgrid{grid-template-columns:1fr}header{padding:14px}h1{font-size:20px}}
 button.danger{color:#a32c30;border-color:#e1b9bc}button.danger:hover:not(:disabled){background:#fff1f1;border-color:#a32c30}
+
+/* Ocupa a viewport real do módulo. Paginação mantém as listas acessíveis sem
+   barras aninhadas; em telas estreitas a única rolagem é a da própria página. */
+html{height:100%;min-width:0}body{min-height:100%;font-size:14px}
+header{padding:13px 20px;min-height:59px;background:#10374f}
+h1{font-size:22px;line-height:1.25}
+header button{padding:8px 12px}
+main{width:100%;max-width:none;padding:14px 18px;margin:0}
+.cards{gap:10px}.cards article{padding:12px 14px;border-radius:10px}
+.cards strong{font-size:25px;margin-top:4px;line-height:1.15;overflow-wrap:anywhere}
+main>.notice{margin:10px 0;padding:9px 12px;font-size:13px}
+#message{margin:0 0 8px;padding:7px 10px;font-size:13px}
+.panel{padding:12px 14px;margin-top:10px;border-radius:10px;min-width:0}
+.row{gap:8px}h2{font-size:17px}.actions{gap:6px}
+.panel button,.panel select{padding:7px 10px;font-size:13px}
+.scroll{margin-top:9px;min-width:0}
+table{table-layout:fixed;white-space:normal;font-size:13px}
+th{padding:8px 6px;font-size:12px;line-height:1.2}
+td{padding:7px 6px;overflow-wrap:anywhere;line-height:1.3}
+#accountPanel th:nth-child(1){width:16%}#accountPanel th:nth-child(2){width:12%}
+#accountPanel th:nth-child(3){width:11%}#accountPanel th:nth-child(4),#accountPanel th:nth-child(5){width:9%}
+#accountPanel th:nth-child(6){width:12%}#accountPanel th:nth-child(7){width:8%}#accountPanel th:nth-child(8){width:23%}
+#statement th:nth-child(1){width:13%}#statement th:nth-child(2){width:20%}#statement th:nth-child(3){width:42%}#statement th:nth-child(4){width:12%}
+#movements td:nth-child(3){min-width:0}
+#accountPanel td:last-child button{padding:5px 7px;font-size:12px;margin:1px}
+#accounts tr{height:72px}#movements tr{height:44px}
+#accounts td strong,#accounts td small,#movements td .cell-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin-top:6px;color:#627a8a;font-size:12px}
+.pager>div{display:flex;gap:5px}.pager button{padding:4px 7px;font-size:12px}
+dialog{padding:18px;max-height:calc(100dvh - 24px)}dialog form label{margin:8px 0}dialog .notice{margin:8px 0}
+@media(min-width:900px) and (min-height:650px){
+ body{display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
+ header{flex:none}
+ main{flex:1 1 0%;min-height:0;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+ main>.notice,#message,.panel{margin:0}
+ .cards,main>.notice,#message{flex:none}
+ .panel{display:flex;flex-direction:column;flex:1 1 0%;min-height:0}
+ .panel>.row,.pager{flex:none}
+ .panel .scroll{flex:1 1 0%;min-height:0;overflow:auto;scrollbar-width:thin}
+ #accountPanel{flex:1.12 1 0%}
+ #statement{flex:1 1 0%}
+}
+@media(max-width:899px){
+ header{padding:12px 14px}h1{font-size:19px}main{padding:10px}
+ .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cards strong{font-size:21px}.panel{padding:10px}
+ table,thead,tbody,tr,td{display:block;width:100%}thead{display:none}
+ #accounts tr,#movements tr{height:auto;border-bottom:1px solid #dce7ef;padding:8px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+ td{border:0;padding:4px 6px}td[colspan]{grid-column:1/-1}
+ #accounts td:last-child,#movements td:nth-child(3){grid-column:1/-1}
+ #accounts td:not([colspan]):nth-child(1)::before{content:"Conta / Banco"}
+ #accounts td:not([colspan]):nth-child(2)::before{content:"Agência / Conta"}
+ #accounts td:not([colspan]):nth-child(3)::before{content:"Saldo inicial"}
+ #accounts td:not([colspan]):nth-child(4)::before{content:"Entradas"}
+ #accounts td:not([colspan]):nth-child(5)::before{content:"Saídas"}
+ #accounts td:not([colspan]):nth-child(6)::before{content:"Saldo registrado"}
+ #accounts td:not([colspan]):nth-child(7)::before{content:"Situação"}
+ #movements td:not([colspan]):nth-child(1)::before{content:"Data"}
+ #movements td:not([colspan]):nth-child(2)::before{content:"Conta"}
+ #movements td:not([colspan]):nth-child(3)::before{content:"Histórico"}
+ #movements td:not([colspan]):nth-child(4)::before{content:"Tipo"}
+ #movements td:not([colspan]):nth-child(5)::before{content:"Valor"}
+ td:not([colspan])::before{display:block;color:#627a8a;font-size:11px}
+ #accounts td strong,#accounts td small,#movements td .cell-text{white-space:normal;overflow:visible}
+ .scroll{overflow:visible}
+}
