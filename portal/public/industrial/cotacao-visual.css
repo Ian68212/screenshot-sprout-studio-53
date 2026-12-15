@@ -33,3 +33,46 @@ dialog.cotacao-visual-rodrinox form{padding:18px 24px!important;display:block!im
 .rx-cotacao-left>#error{margin:0;color:#a32e2e}
 @media(max-width:1000px){.rx-cotacao-layout{grid-template-columns:1fr}.rx-cotacao-payment{grid-row:2}.rx-cotacao-fields{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:620px){dialog.cotacao-visual-rodrinox{width:99vw!important;max-width:99vw!important}.rx-cotacao-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.rx-cotacao-fields>label,.rx-cotacao-fields>.rx-field-prevista,.rx-cotacao-fields>.rx-field-validade{grid-column:span 1}.rx-cotacao-attachments{grid-template-columns:1fr}.rx-cotacao-attachments h3{grid-column:1}dialog.cotacao-visual-rodrinox form{padding:12px!important}}
+
+/* Janela centralizada: sem barras em resoluções desktop usuais. */
+dialog.cotacao-visual-rodrinox[open]{
+  position:fixed!important;inset:0!important;margin:auto!important;
+  box-sizing:border-box!important;width:min(1160px,calc(100vw - 48px))!important;
+  max-width:calc(100vw - 48px)!important;
+  max-height:calc(100dvh - 36px)!important;
+  overflow:hidden!important;display:flex!important;flex-direction:column!important;
+}
+dialog.cotacao-visual-rodrinox>.top{position:relative!important;flex:0 0 auto;padding:10px 17px!important;min-height:48px}
+dialog.cotacao-visual-rodrinox #title{font-size:17px!important;line-height:1.2!important}
+dialog.cotacao-visual-rodrinox #close{padding:7px 12px!important}
+dialog.cotacao-visual-rodrinox form{min-height:0!important;flex:1 1 auto!important;overflow:auto!important;padding:12px 16px!important;scrollbar-width:thin}
+.rx-cotacao-layout{grid-template-columns:minmax(0,2.1fr) minmax(275px,0.95fr)!important;gap:12px!important}
+.rx-cotacao-left{gap:9px!important}
+.rx-cotacao-fields{gap:9px 10px!important}
+.rx-cotacao-fields>label{gap:3px!important;font-size:11px!important;line-height:1.2!important}
+.rx-cotacao-fields>label input{height:34px!important;font-size:12px!important;padding:5px 9px!important}
+.rx-cotacao-fields .rx-field-fornecedor button,.rx-cotacao-fields .rx-field-cnpj button{height:31px!important;min-width:28px!important}
+.rx-payment-panel{padding:9px!important;gap:6px!important}
+.rx-payment-panel>strong:first-child{margin:-9px -9px 5px!important;padding:10px 12px!important;font-size:14px!important}
+.rx-payment-panel select,.rx-payment-panel input:not([type=checkbox]){height:32px!important;font-size:12px!important;padding:4px 8px!important}
+.rx-payment-panel button{padding:4px 7px!important;font-size:11px!important}
+.rx-payment-panel small{padding:7px!important;font-size:11px!important;line-height:1.35!important}
+.rx-cotacao-attachments{padding:10px!important;gap:8px!important;grid-template-columns:minmax(145px,0.85fr) minmax(200px,1.15fr)!important}
+.rx-cotacao-attachments h3{font-size:13px!important}
+.rx-drop{min-height:86px!important;font-size:11px!important;gap:2px!important}
+.rx-drop-icon{font-size:24px!important}
+.rx-cotacao-left>#send{padding:8px 20px!important;font-size:14px!important}
+.rx-file-card{padding:7px!important;gap:6px!important}
+.rx-file-card button{padding:5px!important}
+dialog.cotacao-visual-rodrinox .rx-payment-panel [hidden]{display:none!important}
+@media(max-width:850px){
+ dialog.cotacao-visual-rodrinox[open]{width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px)!important}
+ .rx-cotacao-layout{grid-template-columns:1fr!important}
+ .rx-cotacao-attachments{grid-template-columns:1fr!important}
+}
+@media(max-height:680px) and (min-width:851px){
+ .rx-cotacao-fields{gap:6px 9px!important}
+ .rx-cotacao-fields>label input{height:30px!important}
+ .rx-drop{min-height:68px!important}
+ .rx-payment-panel{gap:4px!important}
+}
