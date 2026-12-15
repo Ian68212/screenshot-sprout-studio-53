@@ -97,6 +97,32 @@ export async function acessoExterno(db, segredo) {
   return acesso;
 }
 
+// Dados mínimos para o acompanhamento; nunca exportar XML, chave fiscal, valores ou protocolos.
+export function notasDoAcompanhamento(rows, restrito = false) {
+  const tipos = [["remessa","Remessa","Não anexada"],["retorno","Retorno","Não anexada"],["servico","NFS-e","Ainda não gerada"]];
+  return Object.fromEntries(tipos.map(([campo,tipo,vazio])=>{
+    if(restrito && campo!=="remessa") return [campo,[{status:"Indisponível neste acesso",tom:"neutro"}]];
+    const docs=rows.filter(r=>r.tipo===tipo);
+    if(!docs.length)return [campo,[{status:vazio,tom:"pendente"}]];
+    return [campo,docs.map(r=>{
+      const n=String(r.numero??"").trim();
+      const numero=/^[A-Za-z0-9./-]{1,50}$/.test(n)?n:"";
+      const resultado=(status,tom,mostrar=false)=>({status,tom,...(mostrar&&numero?{numero}:{})});
+      if(r.estado==="Cancelado")return resultado("Cancelada","cancelada",true);
+      if(tipo==="Remessa"){
+        if(Number(r.anexada)===1)return resultado("Anexada","ok",true);
+        return resultado("Registrada · arquivo não anexado","pendente",true);
+      }
+      if(r.estado==="Autorizado"&&Number(r.confirmada)===1)return resultado("Nota fiscal gerada","ok",true);
+      if(r.estado==="Autorizado")return resultado("Aguardando confirmação","pendente");
+      if(r.estado==="Rascunho")return resultado("Em preparação","pendente");
+      if(["Rejeitado","Recusado"].includes(r.estado))return resultado("Não autorizada","cancelada");
+      if(r.estado==="Em processamento")return resultado("Em processamento","pendente");
+      return resultado("Aguardando autorização","pendente");
+    })];
+  }));
+}
+
 export async function painelRecebimentos(db, filtros, acesso = null) {
   const pagina = natural(filtros.pagina || 1);
   if (pagina > 100000) falhar(422, "Página inválida.");
@@ -152,11 +178,18 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
       (pagina - 1) * 50,
     visao === "hoje" ? [...valores, ...periodo] : valores,
   );
+  const paginaRows=rows.slice(0,50);
+  const fiscais=new Map();
+  if(acesso && paginaRows.length){
+    const ids=paginaRows.map(r=>r.id);
+    const docs=await db("SELECT d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id) AS anexada FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids);
+    for(const d of docs){const key=String(d.os);if(!fiscais.has(key))fiscais.set(key,[]);fiscais.get(key).push(d);}
+  }
   return {
     hoje,
     resumo,
     proxima: rows.length > 50,
-    ordens: rows.slice(0, 50).map((row) => {
+    ordens: paginaRows.map((row) => {
       const d = JSON.parse(row.dados);
       const destino = d.destino;
       const mostrarDestino = destino && (!acesso?.unidade || acesso.unidade == destino.unidadeId);
@@ -177,6 +210,9 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         entregue: d.entrega?.data || "",
         pedido: mostrarDestino ? destino.pedido?.numero || "" : "",
         destino: mostrarDestino ? [destino.sigla, destino.unidade].filter(Boolean).join(" · ") : "",
+        ...(acesso?{notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
+          Boolean(acesso.unidade && ((destino && !mostrarDestino) ||
+            (d.destinatarioFiscal?.documento && String(d.destinatarioFiscal.documento).replace(/\D/g,"")!==String(d.cnpj||"").replace(/\D/g,"")))))}:{}),
       };
     }),
   };
