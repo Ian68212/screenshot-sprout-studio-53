@@ -1249,7 +1249,7 @@ async function exibir() {
     : 4;
   const fiscalOk = fiscalPct >= 100 && fiscalPendencias === 0;
   const fiscalParcial = fiscalPct > 0 && !fiscalOk;
-  const svgPaths = {"wrench":"M14 6a5 5 0 0 0-6 6L2 18a2 2 0 0 0 4 4l6-6a5 5 0 0 0 6-6l-4 4-4-4z","clipboard":"M8 4H5v18h14V4h-3M8 2h8v5H8zM8 12h8M8 16h8","calculator":"M5 2h14v20H5zM8 5h8v4H8zM8 13h1m3 0h1m3 0h1M8 17h1m3 0h1m3 0h1","gear":"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z","pin":"M12 21C10.4 19.3 4 13.5 4 9.5C4 5.1 7.6 2 12 2C16.4 2 20 5.1 20 9.5C20 13.5 13.6 19.3 12 21Z M15 9.5A3 3 0 1 1 9 9.5A3 3 0 1 1 15 9.5Z","receipt":"M5 2h10l4 4v16H5zM15 2v5h4M9 11h6M9 15h6M9 18h4","box":"M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 4l10 5","truck":"M1 4h14v14H1zM15 9h5l3 4v5h-8M5 18a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0","check":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM7 12l3 3 7-7","clock":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 5v7l4 2","flask":"M9 2h6M10 2v8L3 21h18l-7-11V2M7 15h10","plus":"M12 4v16M4 12h16","history":"M3 12a9 9 0 1 1 3 7M3 4v8h8M12 7v6l4 2","trash":"M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7","chart":"M3 20h18M5 17V9h3v8M11 17V4h3v13M17 17v-6h3v6"};
+  const svgPaths = {"wrench":"M14 6a5 5 0 0 0-6 6L2 18a2 2 0 0 0 4 4l6-6a5 5 0 0 0 6-6l-4 4-4-4z","clipboard":"M8 4H5v18h14V4h-3M8 2h8v5H8zM8 12h8M8 16h8","calculator":"M5 2h14v20H5zM8 5h8v4H8zM8 13h1m3 0h1m3 0h1M8 17h1m3 0h1m3 0h1","gear":"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z","pin":"M12 21C10.4 19.3 4 13.5 4 9.5C4 5.1 7.6 2 12 2C16.4 2 20 5.1 20 9.5C20 13.5 13.6 19.3 12 21Z M15 9.5A3 3 0 1 1 9 9.5A3 3 0 1 1 15 9.5Z","receipt":"M5 2h10l4 4v16H5zM15 2v5h4M9 11h6M9 15h6M9 18h4","box":"M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 4l10 5","truck":"M1 4h14v14H1zM15 9h5l3 4v5h-8M5 18a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0","check":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM7 12l3 3 7-7","clock":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 5v7l4 2","flask":"M9 2h6M10 2v8L3 21h18l-7-11V2M7 15h10","plus":"M12 4v16M4 12h16","history":"M3 12a9 9 0 1 1 3 7M3 4v8h8M12 7v6l4 2","trash":"M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7","chart":"M3 20h18M5 17V9h3v8M11 17V4h3v13M17 17v-6h3v6","image":"M4 5h16v14H4zM7 15l3-3 2 2 3-4 3 5M8 9h.01","list":"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"};
   function desenho(nome) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
     svg.setAttribute("viewBox","0 0 24 24");
@@ -1300,6 +1300,7 @@ async function exibir() {
   corpo.id = "body";
   if (guia === "financeiro") corpo.classList.add("v8-faturamento-fit");
   if (guia === "destino") corpo.classList.add("v8-destino-fit");
+  if (guia === "execucao") corpo.classList.add("v8-producao-fit");
   const acoes = el("div", null, "actions");
   const footer = el("div",null,"v8-footer");
   footer.append(rodape,acoes);
@@ -1316,48 +1317,110 @@ async function exibir() {
         ),
       );
   }
-  if (guia === "execucao" && (o.fase === ETPM || inspecionada === ETPM || ["Concluída","Entregue"].includes(o.fase))) {
-    const fotosFinais = el("section");
-    fotosFinais.append(el("h3", ETPM));
-    corpo.append(fotosFinais);
-    galeria(fotosFinais, o, g.executar && o.fase===ETPM, { pos:true });
-  }
-  if (guia === "recebimento") {
-    const grade=el("div",null,"v8-opening"), esquerda=el("div"), direita=el("div");
-    grade.append(esquerda,direita);corpo.append(grade);
-    const info=card(esquerda,"Informações da OS");
-    for(const [n,v] of [["Protocolo",siglaOS(o.id)],["Cliente",o.dados.cliente],["Plaqueta",o.plaqueta],["Tipo de equipamento",o.dados.tipo],["Nº de série",o.dados.serieFabricante],["Prioridade",o.dados.prioridade||"Normal"]])linha(info,n,v);
-    if(o.chamado)info.append(link("Chamado "+(o.dados.chamadoProtocolo||o.chamado),"/colaborador/assistencia-tecnica?chamado="+o.chamado));
-    if(o.pedido)linha(info,"Pedido de origem",o.dados.pedidoNumero||o.pedido);
-    if(o.origem_id)info.append(btn("OS anterior "+o.dados.numeroOrigem,()=>verOriginal(o)));
-    mostrarPrevisao(esquerda,o);
-    const gal=card(direita,"Registro de recebimento");
-    const entrada=o.fotos.filter(f=>f.categoria!==ETPM);
-    const assistencia=entrada.filter(f=>/assistência técnica|assistencia tecnica/i.test(f.legenda||""));
-    const selecionadas=(o.chamado&&assistencia.length?assistencia:entrada).slice(0,2);
-    galeria(gal,{...o,fotos:selecionadas},false,{compacta:true});
-    if(!selecionadas.length)gal.append(el("p","Nenhuma fotografia registrada."));
-    gal.append(el("p",o.entrada?"✓ Recebimento confirmado.":"Recebimento pendente."));
-    const abrir=btn("Abrir recebimento",()=>abrirRecebimentoCompleto(o),true);
-    abrir.setAttribute("aria-haspopup","dialog");
-    abrir.style.cssText="display:block;width:100%;margin:12px 0 0;padding:12px;font-weight:600";
-    corpo.append(abrir);
-  }
   if (guia === "execucao") {
-    mostrarPrevisao(corpo,o);
+    if (!document.querySelector("link[data-producao-resumo]")) {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = new URL("producao-resumo.css?v=producao-painel-20261215", import.meta.url).href;
+      css.dataset.producaoResumo = "1";
+      document.head.append(css);
+    }
+
+    const total = o.itens.length;
+    const concluidas = o.itens.filter((i) => ["Concluído", "Dispensado"].includes(i.situacao)).length;
+    const pct = total ? Math.round((concluidas / total) * 100) : 0;
+    const fotosEtpm = o.fotos.filter((f) => f.categoria === ETPM);
+    const etpmCompleto = fotosEtpm.length >= 2;
+    const execucaoConcluida = pct >= 100;
+
+    const painel = el("section", null, "rx-prod-card");
+    const grade = el("div", null, "rx-prod-grid");
+    const colunaFotos = el("section", null, "rx-prod-etpm");
+    const colunaResumo = el("section", null, "rx-prod-resumo");
+
+    const cabFotos = el("div", null, "rx-prod-etpm-head");
+    const iconFotos = el("span", null, "rx-prod-icon");
+    iconFotos.append(desenho("image"));
+    const textosFotos = el("div", null, "rx-prod-title");
+    textosFotos.append(
+      el("strong", ETPM),
+      el("small", fotosEtpm.length + " de 2 fotos da máquina finalizada"),
+    );
+    const badgeEtpm = el(
+      "span",
+      etpmCompleto ? "ETPM completo" : "ETPM pendente",
+      etpmCompleto ? "rx-prod-badge done" : "rx-prod-badge pending",
+    );
+    cabFotos.append(iconFotos, textosFotos, badgeEtpm);
+    colunaFotos.append(cabFotos);
+
+    const gal = el("div", null, "rx-prod-gallery");
+    colunaFotos.append(gal);
+    galeria(gal, {...o, fotos:fotosEtpm}, g.executar && o.fase === ETPM, { pos:true, compacta:true });
+
+    const estado = el("div", null, execucaoConcluida ? "rx-prod-state done" : "rx-prod-state active");
+    const stateIcon = el("span", null, "rx-prod-state-icon");
+    stateIcon.append(desenho(execucaoConcluida ? "check" : "gear"));
+    const stateText = el("div");
+    stateText.append(
+      el("strong", execucaoConcluida ? "Execução concluída" : "Execução em andamento"),
+      el("small", execucaoConcluida ? "Produção finalizada conforme procedimento técnico." : "Existem etapas de execução ainda em andamento."),
+    );
+    estado.append(stateIcon,stateText);
+    colunaResumo.append(estado);
+
+    const etapas = el("div", null, "rx-prod-stages");
+    const tituloEtapas = el("div", null, "rx-prod-stages-title");
+    const listIcon = el("span");
+    listIcon.append(desenho("list"));
+    tituloEtapas.append(listIcon, el("strong", "Etapas da execução"));
+    etapas.append(tituloEtapas);
+    const chips = el("div", null, "rx-prod-chips");
+    if (o.itens.length) {
+      for (const item of o.itens) {
+        const feito = ["Concluído", "Dispensado"].includes(item.situacao);
+        const chip = el("span", null, feito ? "rx-prod-chip done" : "rx-prod-chip");
+        const ic = el("span", null, "rx-prod-chip-icon");
+        ic.append(desenho(feito ? "check" : "clock"));
+        chip.append(ic, el("span", item.descricao || item.nome || "Etapa"));
+        chips.append(chip);
+      }
+    } else {
+      chips.append(el("span", "Nenhuma etapa cadastrada", "rx-prod-chip muted"));
+    }
+    if (o.dados.previsaoOS) chips.append(el("span", "Planejamento antecipado disponível", "rx-prod-chip info"));
+    etapas.append(chips);
+    colunaResumo.append(etapas);
+
+    const progresso = el("div", null, "rx-prod-progress");
+    const progressoCab = el("div", null, "rx-prod-progress-head");
+    progressoCab.append(el("span", "Progresso da execução"), el("strong", pct + "%"));
+    const trilho = el("div", null, "rx-prod-progress-track");
+    trilho.setAttribute("role","progressbar");
+    trilho.setAttribute("aria-label","Progresso da execução");
+    trilho.setAttribute("aria-valuemin","0");
+    trilho.setAttribute("aria-valuemax","100");
+    trilho.setAttribute("aria-valuenow",String(pct));
+    const barra = el("span", null, "rx-prod-progress-fill");
+    barra.style.width = pct + "%";
+    trilho.append(barra);
+    progresso.append(progressoCab,trilho);
+    colunaResumo.append(progresso);
+
+    grade.append(colunaFotos,colunaResumo);
+    painel.append(grade);
+
     const abrir = btn("Abrir produção — execução operacional", () => {
       location.href="./producao-v4.html?os="+encodeURIComponent(o.id)+(new URL(location.href).searchParams.get("item")?"&item="+encodeURIComponent(new URL(location.href).searchParams.get("item")):"");
     }, true);
-    abrir.classList.add("rx-open-production");
-    const total=o.itens.length, concluidas=o.itens.filter(i=>["Concluído","Dispensado"].includes(i.situacao)).length;
-    const pct=total?Math.round(concluidas/total*100):0;
-    const painel=el("section",null,"rx-production-summary"), cab=el("div",null,"rx-production-summary-head");
-    cab.append(el("span","Progresso da execução"),el("strong",pct+"%"));
-    const grafico=el("div",null,"rx-production-summary-track"), marca=el("div",null,"rx-production-summary-fill");
-    grafico.setAttribute("role","progressbar");grafico.setAttribute("aria-label","Progresso da execução");grafico.setAttribute("aria-valuemin","0");grafico.setAttribute("aria-valuemax","100");grafico.setAttribute("aria-valuenow",String(pct));
-    marca.style.width=pct+"%";grafico.append(marca);painel.append(cab,grafico);
-    corpo.append(abrir,painel);
+    abrir.classList.add("rx-prod-open");
+    const gear = el("span", null, "rx-prod-open-icon");
+    gear.append(desenho("gear"));
+    abrir.prepend(gear);
+    painel.append(abrir);
+    corpo.append(painel);
   }
+
   if (["orcamento", "materiais", "financeiro"].includes(guia)) {
     if(guia==="financeiro" && g["contas-receber"]){
       const f=el("div",null,"subcard");
