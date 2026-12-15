@@ -18,7 +18,7 @@ import {
   tabela,
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
-import { coleta } from "./destino.js?v=iud-arte-20261215";
+import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=faturamento-fit-polido-20261215";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
@@ -1299,6 +1299,7 @@ async function exibir() {
   const corpo = el("div");
   corpo.id = "body";
   if (guia === "financeiro") corpo.classList.add("v8-faturamento-fit");
+  if (guia === "destino") corpo.classList.add("v8-destino-fit");
   const acoes = el("div", null, "actions");
   const footer = el("div",null,"v8-footer");
   footer.append(rodape,acoes);

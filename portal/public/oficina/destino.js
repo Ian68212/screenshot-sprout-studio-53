@@ -13,7 +13,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
   if (compacto && !document.querySelector("link[data-iud-resumo]")) {
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = new URL("destino-resumo.css?v=iud-arte-20261215", import.meta.url).href;
+    css.href = new URL("destino-resumo.css?v=iud-fit-perfeito-20261215", import.meta.url).href;
     css.dataset.iudResumo = "1";
     document.head.append(css);
   }
@@ -178,16 +178,25 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     if (compacto) preparado.classList.add("iud-preparado");
     box.append(preparado);
   }
+  function areaAcoesIud() {
+    let area = box.querySelector(":scope > .iud-acoes");
+    if (!area) {
+      area = el("div", null, "iud-acoes");
+      box.append(area);
+    }
+    return area;
+  }
   function botaoDestino(fn) {
     const b = btn("Abrir destino", fn, true);
     b.setAttribute("aria-haspopup", "dialog");
     if (compacto) {
       b.classList.add("iud-abrir");
       b.prepend(svgIud("abrir"));
+      areaAcoesIud().append(b);
     } else {
       b.style.cssText = "display:block;width:100%;margin:14px 0 0;padding:15px;font-size:1.1rem;font-weight:600";
+      box.append(b);
     }
-    box.append(b);
   }
   if (antecipado) {
     if (compacto) botaoDestino(() => abrir(!(g.receber || g.executar), true));
@@ -233,7 +242,8 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
       remover.classList.add("iud-remover");
       remover.prepend(svgIud("lixeira"));
     }
-    box.append(remover);
+    if (compacto) areaAcoesIud().append(remover);
+    else box.append(remover);
   }
 
   function abrir(previa = false, emJanela = false, tipoAtual = tipoInicial, rascunho = null) {
