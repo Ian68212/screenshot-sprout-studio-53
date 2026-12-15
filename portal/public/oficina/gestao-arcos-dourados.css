@@ -26,3 +26,11 @@ html,body{width:100%;min-width:0;margin:0}body{overflow-x:hidden}.top{height:42p
 .export-options button:disabled{opacity:.65;cursor:wait}
 .export-options button:focus-visible,#export:focus-visible{outline:2px solid #84ccff;outline-offset:2px}
 @media(max-width:760px){.export-wrap{margin-left:auto}}
+
+.financial-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px;font-size:11px}
+.financial-filters label{display:flex;align-items:center;gap:5px;color:#c9d9ec}
+.financial-filters select,.financial-filters input{background:#172a41;color:#e5effa;border:1px solid #34506a;border-radius:6px;padding:6px;font:inherit;min-width:0}
+.financial-filters input{color-scheme:dark}
+#customDates{display:flex;gap:8px;flex-wrap:wrap}#customDates[hidden]{display:none}
+#periodHint{color:#a8bfda;font-size:10px}.finance-date{font-weight:600;white-space:normal;margin:2px 0 4px}.finance-date small,.finance-muted{display:block;color:#adbed3;font-size:10px;font-weight:400;line-height:1.3}
+.tag.red{background:#762b32;color:#ffe0e2}.tablewrap{overflow:auto}table{min-width:1050px}
