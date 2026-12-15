@@ -395,36 +395,54 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
     if (!document.querySelector("link[data-fiscal-compacto]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("fiscal-compacto.css?v=dispensa-fiscal-2", import.meta.url).href;
+      css.href = new URL("fiscal-compacto.css?v=pendencias-fiscais-20261215", import.meta.url).href;
       css.dataset.fiscalCompacto = "1";
       document.head.append(css);
     }
+    const fiscal = o.situacaoFiscal || {};
+    const fiscalItens = fiscal.itens || {};
+    const percentualFiscal = Number.isFinite(Number(fiscal.percentual))
+      ? Math.max(0, Math.min(100, Number(fiscal.percentual)))
+      : 0;
+    const pendenciasFiscal = Number.isFinite(Number(fiscal.pendenciasTotal))
+      ? Math.max(0, Number(fiscal.pendenciasTotal))
+      : 4;
     const topo = el("div", null, "fiscal-cabecalho");
-    topo.append(el("p", resumoFiscal(o)));
-    const motivo = o.situacaoFiscal?.justificativa;
-    if (motivo || g.emitir) {
-      const controle = el("div", null, "fiscal-dispensa");
-      const ignorar = btn(motivo ? "Etapa das notas ignorada" : "Ignorar esta etapa das notas", () => {
-        const m = modal("Ignorar esta etapa das notas");
-        const campoMotivo = campo(m, "Justificativa obrigatória", "area");
-        campoMotivo.maxLength = 1000;
-        campoMotivo.required = true;
-        m.append(btn("Salvar justificativa", async () => {
-          const justificativa = campoMotivo.value.trim();
-          if (!justificativa) {
-            campoMotivo.focus();
-            throw Error("Informe a justificativa.");
-          }
-          await enviar("ignorar-etapa-fiscal", { justificativa });
-        }, true));
-        campoMotivo.focus();
-      });
-      controle.append(ignorar);
-      if (motivo) {
-        ignorar.disabled = true;
-        controle.append(el("p", "Justificativa: " + motivo));
-      }
-      topo.append(controle);
+    const resumo = el("div", null, "fiscal-resumo");
+    const resumoTexto = el("div", null, "fiscal-resumo-texto");
+    const resumoStatus = el(
+      "span",
+      pendenciasFiscal
+        ? pendenciasFiscal +
+            " pendência" +
+            (pendenciasFiscal === 1 ? "" : "s") +
+            " fiscal" +
+            (pendenciasFiscal === 1 ? "" : "is")
+        : "Sem pendências fiscais",
+      pendenciasFiscal ? "fiscal-resumo-pendente" : "fiscal-resumo-ok",
+    );
+    resumoTexto.append(
+      el("strong", "Faturamento · " + percentualFiscal + "% concluído"),
+      resumoStatus,
+    );
+    const progresso = el("div", null, "fiscal-progresso");
+    progresso.setAttribute("role", "progressbar");
+    progresso.setAttribute("aria-label", "Progresso do faturamento");
+    progresso.setAttribute("aria-valuemin", "0");
+    progresso.setAttribute("aria-valuemax", "100");
+    progresso.setAttribute("aria-valuenow", String(percentualFiscal));
+    const preenchimento = el("span");
+    preenchimento.style.width = percentualFiscal + "%";
+    progresso.append(preenchimento);
+    resumo.append(resumoTexto, progresso);
+    topo.append(resumo);
+    if (fiscal.justificativa) {
+      const legado = el("div", null, "fiscal-dispensa-legado");
+      legado.append(
+        el("strong", "Etapa fiscal dispensada anteriormente"),
+        el("span", fiscal.justificativa),
+      );
+      topo.append(legado);
     }
     f.append(topo);
     const grade = el("div", null, "fiscal-categorias");
@@ -433,6 +451,80 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       retornos = sec(grade, "2. Nota fiscal de retorno"),
       servicos = sec(grade, "3. Nota fiscal de serviço"),
       produtos = sec(grade, "4. Nota fiscal de produto");
+    const configurarObrigacaoFiscal = (chave, grupo) => {
+      const item = fiscalItens[chave] || {};
+      const estado = item.concluido
+        ? ["Concluído", "concluido"]
+        : item.dispensado
+          ? ["Não necessário", "dispensado"]
+          : ["Pendente", "pendente"];
+      grupo.dataset.fiscalEstado = estado[1];
+      const linha = el("div", null, "fiscal-item-status");
+      linha.append(el("span", estado[0], "fiscal-status " + estado[1]));
+      const marcar = el("label", null, "fiscal-nao-necessario");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = !!item.dispensado && !item.concluido;
+      check.disabled = !g.emitir || !!item.concluido;
+      marcar.append(check, el("span", "Não necessário"));
+      if (g.emitir && !item.concluido) {
+        check.addEventListener("change", async () => {
+          if (!check.checked) {
+            await enviar("dispensa-fiscal-item", { item: chave, dispensado: false });
+            return;
+          }
+          check.checked = false;
+          const m = modal("Marcar como não necessário");
+          m.append(
+            el(
+              "p",
+              "Esta obrigação deixará de contar como pendência do faturamento, mas a decisão ficará registrada no histórico da OS.",
+            ),
+          );
+          const campoMotivo = campo(m, "Motivo / justificativa", "area");
+          campoMotivo.maxLength = 500;
+          campoMotivo.required = true;
+          m.append(
+            btn(
+              "Confirmar como não necessário",
+              async () => {
+                const justificativa = campoMotivo.value.trim();
+                if (!justificativa) {
+                  campoMotivo.focus();
+                  throw Error("Informe a justificativa.");
+                }
+                await enviar("dispensa-fiscal-item", {
+                  item: chave,
+                  dispensado: true,
+                  justificativa,
+                });
+              },
+              true,
+            ),
+          );
+          campoMotivo.focus();
+        });
+      }
+      linha.append(marcar);
+      const titulo = grupo.querySelector("h2");
+      if (titulo) titulo.insertAdjacentElement("afterend", linha);
+      else grupo.prepend(linha);
+      if (item.dispensado && item.justificativa && !item.concluido) {
+        const justificativa = el(
+          "small",
+          "Justificativa: " + item.justificativa,
+          "fiscal-justificativa",
+        );
+        linha.insertAdjacentElement("afterend", justificativa);
+      }
+    };
+    for (const [chave, grupo] of [
+      ["remessa", remessas],
+      ["retorno", retornos],
+      ["nfse", servicos],
+      ["nfe", produtos],
+    ])
+      configurarObrigacaoFiscal(chave, grupo);
     if (g.emitir)
       remessas.append(
         btn("Importar XML", () => anexarNota(o, reabrir, true), true),

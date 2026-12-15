@@ -669,15 +669,60 @@ export function rotasOficina(dir) {
     const run = (sql) => q(sql, [os.id]);
     if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
     const [situacaoFiscal] = await run(
-      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas FROM of_documento WHERE os=? AND estado<>'Cancelado'",
+      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
     const [dispensa] = await run("SELECT dados FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' ORDER BY id DESC LIMIT 1");
+    const dispensasEventos = await run(
+      "SELECT dados FROM of_evento WHERE os=? AND tipo='dispensa-fiscal-item' ORDER BY id",
+    );
+    const dispensas = {};
+    for (const evento of dispensasEventos) {
+      try {
+        const dadosDispensa = JSON.parse(evento.dados);
+        if (["remessa", "retorno", "nfse", "nfe"].includes(dadosDispensa.item))
+          dispensas[dadosDispensa.item] = {
+            dispensado: dadosDispensa.dispensado === true,
+            justificativa: dadosDispensa.justificativa || "",
+          };
+      } catch {}
+    }
+    const dispensaGlobal = dispensa ? JSON.parse(dispensa.dados) : null;
+    const definicoesFiscal = [
+      ["remessa", "Remessa recebida", Number(situacaoFiscal.remessa_recebida) > 0],
+      ["retorno", "Nota fiscal de retorno", Number(situacaoFiscal.retorno_emitido) > 0],
+      ["nfse", "Nota fiscal de serviço", Number(situacaoFiscal.nfse_emitida) > 0],
+      ["nfe", "Nota fiscal de produto", Number(situacaoFiscal.nfe_emitida) > 0],
+    ];
+    const itensFiscal = Object.fromEntries(
+      definicoesFiscal.map(([chave, nome, concluido]) => {
+        const registro = dispensas[chave] || {};
+        const dispensado = !!dispensaGlobal || !!registro.dispensado;
+        return [
+          chave,
+          {
+            nome,
+            concluido: !!concluido,
+            dispensado,
+            resolvido: !!concluido || dispensado,
+            justificativa: dispensaGlobal?.justificativa || registro.justificativa || "",
+          },
+        ];
+      }),
+    );
+    const listaFiscal = Object.values(itensFiscal);
+    const pendenciasFiscal = listaFiscal.filter((item) => !item.resolvido);
     base.situacaoFiscal = {
-      justificativa: dispensa ? JSON.parse(dispensa.dados).justificativa : "",
+      justificativa: dispensaGlobal?.justificativa || "",
       emitidas: Number(situacaoFiscal.emitidas),
       externas: Number(situacaoFiscal.externas),
       remessas: Number(situacaoFiscal.remessas),
       pendentes: Number(situacaoFiscal.pendentes),
+      itens: itensFiscal,
+      percentual: Math.round(
+        (listaFiscal.filter((item) => item.resolvido).length / listaFiscal.length) * 100,
+      ),
+      pendenciasTotal: pendenciasFiscal.length,
+      pendenciasNomes: pendenciasFiscal.map((item) => item.nome),
     };
     const [
       fotos,
@@ -774,6 +819,20 @@ export function rotasOficina(dir) {
     const [registrada] = await db("SELECT id FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' LIMIT 1", [os.id]);
     if (registrada) falhar(409, "A etapa já foi ignorada nesta OS. Atualize a tela.");
     return { justificativa };
+  });
+  mut("dispensa-fiscal-item", ["emitir"], async (_db, _os, b) => {
+    const item = texto(b.item, 20);
+    if (!["remessa", "retorno", "nfse", "nfe"].includes(item))
+      falhar(422, "Obrigação fiscal inválida.");
+    const dispensado =
+      b.dispensado === true ||
+      b.dispensado === 1 ||
+      b.dispensado === "1" ||
+      b.dispensado === "true";
+    const justificativa = dispensado ? texto(b.justificativa, 500) : "";
+    if (dispensado && !justificativa)
+      falhar(422, "Informe o motivo para marcar esta obrigação como não necessária.");
+    return { item, dispensado, justificativa };
   });
   get("/responsaveis", ["receber"], () => q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome,id"));
   mut("ficha", ["receber"], ficha);

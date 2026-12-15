@@ -84,3 +84,16 @@ main>.layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
 @media screen and (min-width:851px) and (max-height:800px){#metrics .metric{height:47px}.v8-timeline{--circle:clamp(34px,3.2vw,48px)}.v8-mini{height:44px;gap:3px}.v8-mini svg{width:19px;height:19px}.v8-footer{padding:5px 8px}.v8-footer>.actions{margin-top:5px}}
 @media screen and (max-width:850px){.layout,.v8-opening{grid-template-columns:1fr}.headtools{width:100%}.v8-minis{grid-template-columns:repeat(4,minmax(0,1fr))}.v8-timeline{--circle:clamp(29px,5vw,42px);gap:2px}.v8-step{font-size:10px}.v8-sub{font-size:8px;padding:2px}#entradaMobile h1{color:#173f5b}}
 @media print{.v8-timeline,.v8-footer,.v8-tecnicas{display:none!important}}
+
+
+/* Faturamento independente da etapa física da OS */
+.v8-step.fiscal-pendente .v8-circle{background:#fff3d3;color:#8a5a00;border-color:#e4b84f}
+.v8-step.fiscal-parcial .v8-circle{background:#f7c65b;color:#654500;border-color:#d9a62f}
+.v8-fiscal-meta{font-size:9px;line-height:1.1;color:#8a5a00;background:#fff5d8;border:1px solid #f0d58c;border-radius:999px;padding:2px 6px;font-weight:700;white-space:nowrap}
+.v8-step.done .v8-fiscal-meta{color:#08712b;background:#e2f7e8;border-color:#a9dfb8}
+.v8-mini{position:relative}
+.v8-mini.fiscal-pendente{background:#fff5dc;color:#795000;border:1px solid #efd28b}
+.v8-mini.fiscal-parcial{background:#ffedbd;color:#6c4900;border:1px solid #e9c464}
+.v8-fiscal-badge{position:absolute;top:3px;right:7px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#d97706;color:white;border:2px solid #fff;font-size:10px;line-height:1;font-weight:800;box-sizing:border-box}
+.tag.fiscal-alerta{background:#fff3cd!important;color:#7c5200!important;border-color:#f0cc72!important}
+@media(max-width:850px){.v8-fiscal-meta{font-size:8px;padding:2px 4px}.v8-fiscal-badge{right:3px}}

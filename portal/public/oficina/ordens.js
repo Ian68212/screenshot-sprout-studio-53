@@ -1177,7 +1177,21 @@ async function exibir() {
   botoes.setAttribute("aria-label", "Ações da ordem");
   leg.append(etiqueta(o.fase));
   if (canais[o.dados.canal]) leg.append(el("span", canais[o.dados.canal], "tag"));
-  if (["Concluída", "Entregue"].includes(o.fase)) leg.append(el("span", resumoFiscal(o), "tag"));
+  if (["Concluída", "Entregue"].includes(o.fase)) {
+    const sf = o.situacaoFiscal || {};
+    const pct = Number(sf.percentual);
+    const pend = Number(sf.pendenciasTotal);
+    const temResumoNovo = Number.isFinite(pct) && Number.isFinite(pend);
+    const textoFiscal = temResumoNovo
+      ? "Faturamento " +
+        pct +
+        "% · " +
+        (pend ? pend + " pendência" + (pend === 1 ? "" : "s") : "sem pendências")
+      : resumoFiscal(o);
+    const tagFiscal = el("span", textoFiscal, "tag");
+    tagFiscal.classList.add(temResumoNovo && pend > 0 ? "fiscal-alerta" : "concluida");
+    leg.append(tagFiscal);
+  }
   titulo.replaceChildren(leg, botoes);
   if (g.receber) botoes.append(btn("Editar", () => abrirRecebimentoCompleto(o)));
   botoes.append(botao("Relatório ao Cliente", () => mudar("relatorio"), "client-report" + (guia==="relatorio"?" report-active":"")), botao("Histórico da máquina", () => mudar("historico"), "machine-history" + (guia==="historico"?" history-active":"")));
@@ -1227,8 +1241,14 @@ async function exibir() {
   ];
   const grupoFase = f => ["Rascunho","Recebida"].includes(f)?0:["Em diagnóstico","Em orçamento"].includes(f)?1:f==="Concluída"?(o.dados.destino?5:3):f==="Entregue"?6:2;
   const grupoAtual = grupoFase(o.fase);
-  const fiscalOk = !!(o.situacaoFiscal?.justificativa || o.situacaoFiscal?.externas || o.situacaoFiscal?.emitidas);
-  const fiscalParcial = !!o.situacaoFiscal?.remessas;
+  const fiscalPct = Number.isFinite(Number(o.situacaoFiscal?.percentual))
+    ? Math.max(0, Math.min(100, Number(o.situacaoFiscal.percentual)))
+    : 0;
+  const fiscalPendencias = Number.isFinite(Number(o.situacaoFiscal?.pendenciasTotal))
+    ? Math.max(0, Number(o.situacaoFiscal.pendenciasTotal))
+    : 4;
+  const fiscalOk = fiscalPct >= 100 && fiscalPendencias === 0;
+  const fiscalParcial = fiscalPct > 0 && !fiscalOk;
   const svgPaths = {"wrench":"M14 6a5 5 0 0 0-6 6L2 18a2 2 0 0 0 4 4l6-6a5 5 0 0 0 6-6l-4 4-4-4z","clipboard":"M8 4H5v18h14V4h-3M8 2h8v5H8zM8 12h8M8 16h8","calculator":"M5 2h14v20H5zM8 5h8v4H8zM8 13h1m3 0h1m3 0h1M8 17h1m3 0h1m3 0h1","gear":"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z","pin":"M12 21C10.4 19.3 4 13.5 4 9.5C4 5.1 7.6 2 12 2C16.4 2 20 5.1 20 9.5C20 13.5 13.6 19.3 12 21Z M15 9.5A3 3 0 1 1 9 9.5A3 3 0 1 1 15 9.5Z","receipt":"M5 2h10l4 4v16H5zM15 2v5h4M9 11h6M9 15h6M9 18h4","box":"M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10M7 4l10 5","truck":"M1 4h14v14H1zM15 9h5l3 4v5h-8M5 18a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0","check":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM7 12l3 3 7-7","clock":"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 5v7l4 2","flask":"M9 2h6M10 2v8L3 21h18l-7-11V2M7 15h10","plus":"M12 4v16M4 12h16","history":"M3 12a9 9 0 1 1 3 7M3 4v8h8M12 7v6l4 2","trash":"M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7M14 10v7","chart":"M3 20h18M5 17V9h3v8M11 17V4h3v13M17 17v-6h3v6"};
   function desenho(nome) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -1239,20 +1259,36 @@ async function exibir() {
     svg.append(p);
     return svg;
   }
-  const estadoGrupo = i => i===4?(fiscalOk?"done":fiscalParcial?"fiscal-parcial":""):(i===3&&o.dados.destino||i<grupoAtual||o.fase==="Entregue")?"done":i===grupoAtual?"active":"";
+  const estadoGrupo = i => i===4?(fiscalOk?"done":fiscalParcial?"fiscal-parcial":"fiscal-pendente"):(i===3&&o.dados.destino||i<grupoAtual||o.fase==="Entregue")?"done":i===grupoAtual?"active":"";
   const etapas = el("div",null,"v8-timeline"), rodape = el("div",null,"v8-minis");
   grupos.forEach(([nome,aba,icone],i)=>{
     const estado=estadoGrupo(i), ativo=guia===aba||(i===2&&guia==="materiais");
     const b=botao("",()=>mudar(aba), "v8-step "+estado+(ativo?" viewing":""));
     const circulo=el("span",null,"v8-circle");circulo.append(desenho(icone));
     b.append(circulo,el("span",nome));
+    if(i===4) {
+      b.append(
+        el(
+          "small",
+          fiscalOk
+            ? "100% · concluído"
+            : fiscalPct +
+                "% · " +
+                fiscalPendencias +
+                " pendência" +
+                (fiscalPendencias === 1 ? "" : "s"),
+          "v8-fiscal-meta",
+        ),
+      );
+    }
     if(estado==="active")b.append(el("small","Em andamento","v8-sub"));
     b.setAttribute("aria-pressed",String(ativo));
     if(estado==="active")b.setAttribute("aria-current","step");
     etapas.append(b);
     const mini=botao("",()=>mudar(aba),"v8-mini "+estado+(ativo?" viewing":""));
     mini.append(desenho(estado==="done"?"check":icone),el("span",i===5?"Coleta":nome));
-    mini.setAttribute("aria-label",nome);rodape.append(mini);
+    if(i===4 && fiscalPendencias>0) mini.append(el("b",String(fiscalPendencias),"v8-fiscal-badge"));
+    mini.setAttribute("aria-label",i===4 ? nome+" · "+fiscalPct+"% · "+fiscalPendencias+" pendências" : nome);rodape.append(mini);
   });
   const abas = el("div",null,"tabs");
   for(const [k,n] of Object.entries(guias)){
