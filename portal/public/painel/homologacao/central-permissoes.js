@@ -199,7 +199,7 @@ window.abrirCentralPermissoes = function(p, s) {
  frame.className = "matriz-permissoes-frame";
  frame.title = "Central unificada de permissões";
  frame.style.cssText = "width:100%;display:block;height:calc(100dvh - 36px);min-height:340px;border:0";
- frame.src = "./matriz-permissoes.html";
+ frame.src = "./matriz-permissoes.html?v=layout-compacto-20261215";
  frame.onload = () => frame.contentWindow.iniciarMatriz?.({
    people, labels, taskLabels, profiles: openCustomProfiles,
    rules: () => abrirRegrasAnteriores(people, structure)

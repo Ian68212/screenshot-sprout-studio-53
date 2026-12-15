@@ -33,4 +33,124 @@ header,.layout,footer,.filters,.toolbar,.levels{min-width:0}
 @media(max-width:760px){.layout{display:flex}.toolbar>*{max-width:100%}.tablewrap table{min-width:0}.tablewrap th,.tablewrap td{padding:5px 3px}.tablewrap select{max-width:100%}.tablewrap button.module{white-space:normal}.brand{min-width:0}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.left #people{display:flex;flex-direction:column}.tablewrap td:nth-child(n+4):nth-child(-n+6),.tablewrap th:nth-child(n+4):nth-child(-n+6){display:none}.metric{flex:1 1 100px}}
 .category-row td{background:#14334b;text-align:left;padding:7px 8px}.category-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.category-label{padding:4px 7px;text-align:left;font-weight:700;background:transparent;border:0;color:#eaf6ff;flex:1;min-width:135px}.category-bulk{font-size:10px;padding:5px}.category-bar .switch{flex:0 0 40px}.category-bar small{white-space:nowrap}
-</style></head><body><header><div class="brand"><svg viewBox="0 0 48 52" fill="none" stroke="currentColor" stroke-width="3"><path d="M24 3C16 9 9 10 4 11v16c0 11 12 19 20 22 8-3 20-11 20-22V11C35 10 31 8 24 3Z"/><path d="m14 25 7 7 14-16"/></svg><div><h1>Permissões de acesso</h1><small>Central Unificada de Permissões · Colaboradores, Perfis e Setores</small></div></div><div class="metric"><i>♙</i><div><b id="mc">—</b><small>Colaboradores</small></div></div><div class="metric"><i>◇</i><div><b id="mp">—</b><small>Perfis</small></div></div><div class="metric"><i>▦</i><div><b id="mm">—</b><small>Módulos</small></div></div><div class="metric"><i class="green">✓</i><div><b id="pct">—</b><small>Acessos liberados</small></div></div><button title="Histórico">◴</button><button class="primary">▣ Salvar alterações</button></header><main class="layout"><aside class="panel left"><div class="tabs" id="tabs"></div><input class="search" id="personSearch" placeholder="⌕ Buscar colaborador..."><div id="people"></div><button style="width:100%;margin-top:12px" id="addEntity">Regras por perfil, setor e cargo</button></aside><section class="panel"><h2>Matriz de permissões por módulo</h2><p class="muted" style="margin-top:4px">Gerencie categorias do menu e os níveis de acesso de cada módulo. Ocultar uma categoria não revoga os níveis internos; use Bloquear módulos para retirar acessos.</p><div class="filters"><select aria-label="Filtrar por setor do colaborador" id="profileFilter"></select><select id="sectorFilter"></select><select id="levelFilter"></select><input id="moduleSearch" placeholder="⌕ Buscar módulo..."></div><div class="toolbar"><label><input type="checkbox" id="all"> Selecionar todos</label><small>Ações em massa:</small><select id="bulk"></select><button class="primary">✓ Aplicar</button></div><div class="tablewrap"><table><thead><tr><th></th><th>Módulo</th><th>Acesso</th><th>Criar</th><th>Editar</th><th>Excluir</th><th>Admin.</th></tr></thead><tbody id="rows"></tbody></table></div><div class="toolbar" style="margin-top:10px"><button>Catálogo de módulos</button><button>▣ Copiar permissões</button><button>◉ Simular acesso</button></div></section><aside class="panel right"><div id="profileCard"></div><h3>Nível de acesso <small>(módulo selecionado)</small></h3><div class="levels" id="levels"></div><div class="detail" id="detail"></div><div class="diagnostic"><div><small>Origem da regra</small><p id="origin"></p></div><div><small>Diagnóstico</small><p class="green" id="diag">Aguardando consulta</p></div></div></aside></main><footer><b>Legenda:</b><span><i class="dot"></i> Permissão ativa</span><span><i class="dot off"></i> Permissão inativa</span><span class="gold">♛ Master = acesso global</span><span class="spacer"></span><span class="pending" id="pending">Sem alterações</span><small id="last"></small></footer><dialog id="modal"><div id="modalBody"></div></dialog><div id="toast"></div><script src="./matriz-permissoes.js?v=categorias-20261212"></script></body></html>
+
+/* Compact responsive permissions workspace. All permission controls remain available. */
+:root{color-scheme:dark;--matrix-gap:8px;--matrix-line:#31546b;--matrix-scroll:#42667f}
+html,body{max-width:100%;min-width:0}
+body{font-size:13px;line-height:1.35;background:#071b2c}
+button,input,select{font-size:12px;padding:6px 8px;border-radius:6px;min-width:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #56c4ff;outline-offset:2px}
+button[hidden]{display:none!important}
+h1{font-size:23px;letter-spacing:-.55px;line-height:1.15}
+h2{font-size:17px;line-height:1.25}
+h3{font-size:13px}
+header{padding:8px 10px;gap:7px;justify-content:space-between}
+.brand{gap:8px;flex:1 1 230px;margin-right:0;min-width:0}
+.brand svg{width:36px;flex:0 0 36px}
+.brand small{font-size:10px;line-height:1.25;display:block;margin-top:3px}
+.metric{padding:5px 9px;gap:6px;border-radius:7px;flex:0 0 auto}
+.metric b{font-size:19px;line-height:1.15}
+.metric small{font-size:10px;white-space:nowrap}
+.metric i{font-size:18px}
+header>.primary{min-height:34px;white-space:nowrap;padding:7px 10px}
+.layout{padding:8px 9px;gap:var(--matrix-gap);grid-template-columns:minmax(160px,15fr) minmax(0,66fr) minmax(200px,19fr);min-height:0;align-items:stretch}
+.panel{border-radius:9px;padding:8px;min-width:0;min-height:0}
+.left{display:flex;flex-direction:column;gap:6px}
+.left>.tabs,.left>.search,.left>#profileFilter,.left>#addEntity{flex:0 0 auto;margin:0!important}
+.tabs{padding:2px;gap:2px;border-radius:7px}
+.tabs button{padding:6px 3px;font-size:10.5px;min-width:0;flex:1 1 auto;white-space:nowrap}
+.search,#profileFilter{width:100%;height:32px}
+.left #people{display:flex;flex-direction:column;gap:4px;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:2px;flex:1 1 auto}
+.left #people>.person{flex:none}
+.person{min-height:43px;padding:5px 6px;gap:6px;margin:0;border-radius:6px}
+.person .avatar{width:30px;height:30px;flex:0 0 30px;font-size:11px}
+.person .avatar:after{width:7px;height:7px}
+.person b{font-size:11.5px;line-height:1.2;display:block}
+.person small{font-size:10px;line-height:1.2;margin-top:2px}
+#addEntity{font-size:11px;padding:6px}
+.layout>section{display:flex;flex-direction:column;gap:6px}
+.layout>section>:not(.tablewrap){flex:0 0 auto}
+.matrix-note{font-size:11px;line-height:1.3;margin:0!important}
+.filters{margin:0;gap:5px;grid-template-columns:minmax(0,1.1fr) minmax(0,.85fr) minmax(0,1.15fr)}
+.filters>*{height:31px;width:100%;font-size:11.5px}
+.toolbar{gap:5px;padding:5px;margin:0!important;border-radius:7px}
+.toolbar>label{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
+.toolbar input[type=checkbox],td input[type=checkbox]{margin:0;width:14px;height:14px;accent-color:#269aff;cursor:pointer}
+.toolbar select{min-width:94px;flex:1 1 116px;font-size:11px}
+.toolbar>small{font-size:10px}
+.toolbar button{font-size:11px;padding:5px 7px;min-height:29px}
+.bulk-tools button{white-space:nowrap}
+.tablewrap{flex:1 1 auto;min-height:150px;max-height:none;overflow:auto;border-radius:7px;overscroll-behavior:contain}
+.tablewrap table{table-layout:fixed;min-width:512px;width:100%;font-size:12px}
+.tablewrap th,.tablewrap td{display:table-cell;padding:4px 3px;vertical-align:middle}
+.tablewrap td:nth-child(n+4):nth-child(-n+6),.tablewrap th:nth-child(n+4):nth-child(-n+6){display:table-cell}
+.tablewrap tr.selected .module{border-color:#42a5ed;background:#153e5a}
+.tablewrap th{height:32px;font-size:11.5px;white-space:nowrap}
+.tablewrap th:nth-child(1){width:24px}
+.tablewrap th:nth-child(3){width:112px}
+.tablewrap th:nth-child(n+4){width:49px}
+.tablewrap td select{height:29px;padding:3px 2px;font-size:11px;max-width:100%}
+.tablewrap .module{display:block;width:100%;font-size:11.5px;line-height:1.25;text-align:left;padding:4px 5px;white-space:normal;overflow-wrap:anywhere}
+.switch{width:32px;height:18px;border-radius:12px}
+.switch:after{width:13px;height:13px;left:2px;top:2.5px}
+.switch.on:after{left:17px}
+.category-row td{padding:3px 5px}
+.category-bar{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.category-label{min-width:98px;padding:4px;font-size:12px;flex:1 1 120px;overflow-wrap:anywhere}
+.category-bar small{font-size:10px}
+.category-bar .switch{flex:0 0 32px}
+.category-bulk{font-size:10px;padding:4px 5px;white-space:nowrap}
+.right{display:flex;flex-direction:column;gap:7px;font-size:12px;overflow:auto;overscroll-behavior:contain}
+#profileCard{border-bottom:1px solid var(--matrix-line);padding:2px 1px 7px;overflow-wrap:anywhere}
+#profileCard b{font-size:13px}
+#profileCard p{font-size:11px;color:#a4bdcf;margin-top:2px}
+.right>h3 small{display:block;font-size:10px}
+.levels{margin:0;gap:4px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.levels button{min-height:30px;font-size:10.5px;padding:4px 2px;overflow-wrap:anywhere}
+.detail{padding:7px;border-radius:7px}
+.detail h3{padding:2px 0 7px;margin-bottom:4px;overflow-wrap:anywhere}
+.detail>button{font-size:11px;width:100%;margin-bottom:4px}
+.permission{padding:6px 0;gap:5px;font-size:11px}
+.permission span{flex:1;min-width:0;overflow-wrap:anywhere}
+.permission .switch{flex:none}
+.diagnostic{display:grid;grid-template-columns:1fr;gap:5px;margin:0;padding:7px;border-radius:7px;font-size:11px}
+.diagnostic small{font-size:10px}
+.diagnostic p{overflow-wrap:anywhere}
+footer{margin:0 9px 8px;padding:6px 9px;gap:9px;font-size:11px;border-radius:7px}
+.dot{width:22px;height:11px}
+.pending{padding:4px 6px;font-size:11px}
+.tablewrap,.right,#people{scrollbar-width:thin;scrollbar-color:var(--matrix-scroll) #091e2e}
+@media(min-width:1000px) and (min-height:520px){
+ body{height:100dvh;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+ .layout{min-height:0}
+ .layout>.left,.layout>section{overflow:hidden}
+ .right{grid-column:auto}
+}
+@media(min-width:1000px) and (max-width:1199px){
+ .layout{grid-template-columns:166px minmax(0,1fr) 202px}
+ .brand small{max-width:255px}
+ .metric{padding:5px 6px}
+ .bulk-tools small{display:none}
+}
+@media(max-width:999px), (max-height:519px){
+ body{display:block;height:auto;min-height:100vh;overflow:auto}
+ .layout{grid-template-columns:minmax(155px,22%) minmax(0,1fr)}
+ .left #people{max-height:65vh}
+ .tablewrap{max-height:65vh;min-height:180px}
+ .right{grid-column:1/-1;overflow:visible}
+ .right .levels{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .diagnostic{grid-template-columns:1fr 1fr}
+}
+@media(max-width:600px){
+ .layout{display:flex;flex-direction:column;padding:6px}
+ .brand{flex-basis:100%}
+ .metric{flex:1 1 90px}
+ .left #people{max-height:190px}
+ .filters{grid-template-columns:1fr 1fr}
+ .filters #moduleSearch{grid-column:1/-1}
+ .tablewrap{max-height:55vh}
+ .right .levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+ footer{gap:6px}
+ footer .spacer{display:none}
+}
+</style></head><body><header><div class="brand"><svg viewBox="0 0 48 52" fill="none" stroke="currentColor" stroke-width="3"><path d="M24 3C16 9 9 10 4 11v16c0 11 12 19 20 22 8-3 20-11 20-22V11C35 10 31 8 24 3Z"/><path d="m14 25 7 7 14-16"/></svg><div><h1>Permissões de acesso</h1><small>Central Unificada de Permissões · Colaboradores, Perfis e Setores</small></div></div><div class="metric"><i>♙</i><div><b id="mc">—</b><small>Colaboradores</small></div></div><div class="metric"><i>◇</i><div><b id="mp">—</b><small>Perfis</small></div></div><div class="metric"><i>▦</i><div><b id="mm">—</b><small>Módulos</small></div></div><div class="metric"><i class="green">✓</i><div><b id="pct">—</b><small>Acessos liberados</small></div></div><button title="Histórico">◴</button><button class="primary">▣ Salvar alterações</button></header><main class="layout"><aside class="panel left"><div class="tabs" id="tabs"></div><input class="search" id="personSearch" placeholder="⌕ Buscar colaborador..."><select aria-label="Filtrar colaboradores por setor" id="profileFilter"></select><div id="people"></div><button style="width:100%;margin-top:12px" id="addEntity">Regras por perfil, setor e cargo</button></aside><section class="panel"><h2>Matriz de permissões por módulo</h2><p class="muted matrix-note">Ocultar a categoria não revoga acessos. Use “Bloquear módulos” para retirar permissões.</p><div class="filters"><select aria-label="Filtrar por categoria do módulo" id="sectorFilter"></select><select aria-label="Filtrar por nível de acesso" id="levelFilter"></select><input aria-label="Buscar módulo" id="moduleSearch" placeholder="⌕ Buscar módulo..."></div><div class="toolbar bulk-tools"><label><input type="checkbox" id="all"> Selecionar todos</label><small>Ações em massa:</small><select id="bulk"></select><button class="primary">✓ Aplicar</button></div><div class="tablewrap"><table><thead><tr><th></th><th>Módulo</th><th>Acesso</th><th>Criar</th><th>Editar</th><th>Excluir</th><th>Admin.</th></tr></thead><tbody id="rows"></tbody></table></div><div class="toolbar" style="margin-top:10px"><button>Catálogo de módulos</button><button>▣ Copiar permissões</button><button>◉ Simular acesso</button></div></section><aside class="panel right"><div id="profileCard"></div><h3>Nível de acesso <small>(módulo selecionado)</small></h3><div class="levels" id="levels"></div><div class="detail" id="detail"></div><div class="diagnostic"><div><small>Origem da regra</small><p id="origin"></p></div><div><small>Diagnóstico</small><p class="green" id="diag">Aguardando consulta</p></div></div></aside></main><footer><b>Legenda:</b><span><i class="dot"></i> Permissão ativa</span><span><i class="dot off"></i> Permissão inativa</span><span class="gold">♛ Master = acesso global</span><span class="spacer"></span><span class="pending" id="pending">Sem alterações</span><small id="last"></small></footer><dialog id="modal"><div id="modalBody"></div></dialog><div id="toast"></div><script src="./matriz-permissoes.js?v=categorias-20261212"></script></body></html>
