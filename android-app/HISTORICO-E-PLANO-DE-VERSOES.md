@@ -1,6 +1,6 @@
 # Rodrinox Pro Android — histórico, decisões e controle de versões
 
-Atualizado em 2026-11-15. Este documento é a referência técnica persistente para continuidade do aplicativo, sem depender do histórico de conversas. Conferir sempre o código, os commits, os artefatos e os testes antes de marcar uma funcionalidade como concluída.
+Atualizado em 2026-12-14. Este documento é a referência técnica persistente para continuidade do aplicativo, sem depender do histórico de conversas. Conferir sempre o código, os commits, os artefatos e os testes antes de marcar uma funcionalidade como concluída.
 
 ## Fontes oficiais
 - Repositório principal: `Ian68212/screenshot-sprout-studio-53`.
@@ -8,7 +8,7 @@ Atualizado em 2026-11-15. Este documento é a referência técnica persistente p
 - Portal do Colaborador: `https://www.rodrinoxpro.com.br/colaborador/oficial/`.
 - Painel administrativo: `https://www.rodrinoxpro.com.br/colaborador/painel/oficial/`.
 - Android: `android-app/` — WebView do portal, com base Java.
-- Download atual: `https://github.com/Ian68212/screenshot-sprout-studio-53/releases/latest/download/Rodrinox-Pro-Android.apk` (ATENÇÃO: latest pode apontar para versão anterior; não presumir que corresponde ao código).
+- Download atual: `https://github.com/Ian68212/screenshot-sprout-studio-53/releases/download/android-v1.0.39-99/Rodrinox-Pro-1.0.39-99.apk` (release específico, aprovado).
 
 ## Linha do tempo verificada
 - Versões antigas: existem releases e builds anteriores; consultar histórico do GitHub. Não inventar recursos ou datas sem inspecionar cada versão.
@@ -16,6 +16,8 @@ Atualizado em 2026-11-15. Este documento é a referência técnica persistente p
 - 1.0.3: `versionCode 4`; adicionado `POST_NOTIFICATIONS` e pedido de permissão em Android 13+. Isso NÃO equivale a push remoto, entrega em background nem chamadas de entrada.
 - Correção do login em 2026-11-15: CSS do modo app em `portal/public/index.html` alterado para impedir a sobreposição dos placeholders sobre textos já desenhados na imagem de fundo. Necessita teste visual real.
 - 1.0.5: versão de trabalho solicitada pelo proprietário. NÃO declarar homologada, publicada ou com push/chamadas funcionais sem evidência de build, testes e integração de servidor.
+
+- 1.0.39 (build 99): publicado por autorização específica do proprietário. APK da execução 49419280008, commit `d0de50d47f6c68239cf114c7c8240b7c9176e7bf`, SHA-256 `4148aedc4bcbd1007a29b358cd402cd1813b13454256c64c7c9296ee65bee2c6`. Certificado e identificador de pacote iguais ao build 98, versionCode superior. Renovação da sessão e recuperação de falhas temporárias; testes automatizados de persistência passaram. Instalação sobre o build 98 e login em dispositivo físico ainda requerem homologação. Distribuição mantém o identificador histórico `br.com.rodrinoxpro.portal.teste` e sufixo de versão `-teste` para compatibilidade.
 
 ## Regressões relatadas e critérios de aceite
 1. **Ícone**: preservar o ícone aprovado anteriormente; comparar assets e APKs de releases históricos antes de substituir; não redesenhar.
