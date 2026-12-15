@@ -29,4 +29,15 @@ $("clear").onclick=()=>{active=0;page=1;for(const k of ["search","global",...key
 $("prev").onclick=()=>{page=Math.max(1,page-1);load();};$("next").onclick=()=>{page=Math.min(result?.paginas||1,page+1);load();};
 $("close").onclick=()=>$("modal").close();
 $("export").onclick=async()=>{try{const x=await fetchRows(params({export:"1"}));const cols=fields.filter(f=>f[0]!=="actions").concat([["remessa","Remessa"],["saldo","Saldo"],["situacaoFinanceira","Situação financeira"]]);const cell=v=>{let s=String(v??"");if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};const csv=[cols.map(f=>cell(f[1])).join(";"),...x.ordens.map(d=>cols.map(([k])=>cell(["value","paid","saldo"].includes(k)?(d[k]/100).toFixed(2):d[k])).join(";"))].join("\n");const u=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=u;a.download="arcos-dourados.csv";a.click();URL.revokeObjectURL(u);}catch(e){alert(e.message);}};
+$("excel-notas").onclick=async()=>{
+  const button=$("excel-notas");button.disabled=true;
+  try{
+    const r=await fetch("../api/oficina/gestao-arcos-dourados/controle-notas.xlsx?"+params({export:"1"}),{credentials:"same-origin",cache:"no-store"});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.erro||"Não foi possível gerar o Excel ("+r.status+").");}
+    if(!r.headers.get("content-type")?.includes("spreadsheetml"))throw Error("Sessão expirada ou resposta inválida. Atualize a página.");
+    const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");
+    a.href=u;a.download="controle-de-notas-fiscais-arcos-dourados.xlsx";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);
+  }catch(e){alert(e.message);}finally{button.disabled=false;}
+};
 document.querySelectorAll("[data-icon]").forEach(e=>e.innerHTML=ico(e.dataset.icon));for(const id of ["global","search"]){const e=$(id),w=document.createElement("span");w.className="searchwrap "+id;e.before(w);w.append(e);w.insertAdjacentHTML("afterbegin",ico("search"));}placeholder();load();
+
