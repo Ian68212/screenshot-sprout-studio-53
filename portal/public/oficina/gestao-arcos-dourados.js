@@ -188,16 +188,34 @@ setInterval(()=>{if(!document.hidden&&!$("modal").open)load();},60000);
 
 
 /* Importação em lote de notas de remessa por sigla do destino */
+// Enviar um PDF por requisição evita o limite de 30 arquivos do servidor.
+async function analisarPdfsArcosNoServidor(files,tipo){
+  const resultados=new Array(files.length);
+  let proximo=0;
+  async function trabalhador(){
+    while(proximo<files.length){
+      const indice=proximo++,file=files[indice];
+      try{
+        if(file.size>5*1024*1024)throw Error("PDF maior que o limite de 5 MB.");
+        const form=new FormData();form.append("arquivos",file,file.name);
+        const r=await fetch("../api/oficina/gestao-arcos-dourados/"+tipo+"/analisar",{
+          method:"POST",credentials:"same-origin",cache:"no-store",headers:{"X-Portal":"1"},body:form
+        });
+        const out=await r.json().catch(()=>null);
+        if(!r.ok||!Array.isArray(out?.resultados))
+          throw Error(out?.erro||("Falha ao analisar este PDF (HTTP "+r.status+")."));
+        if(!out.resultados[0])throw Error("O servidor não retornou a análise deste PDF.");
+        resultados[indice]={...out.resultados[0],indice};
+      }catch(e){
+        resultados[indice]={indice,nome:file.name,erro:e.message||"Falha ao enviar este PDF."};
+      }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(2,files.length)},()=>trabalhador()));
+  return resultados;
+}
 async function analisarRemessasNoServidor(files){
-  const form=new FormData();
-  files.forEach(file=>form.append("arquivos",file,file.name));
-  const r=await fetch("../api/oficina/gestao-arcos-dourados/remessas/analisar",{
-    method:"POST",credentials:"same-origin",cache:"no-store",
-    headers:{"X-Portal":"1"},body:form
-  });
-  const out=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(out.erro||("Falha ao analisar as remessas ("+r.status+")."));
-  return out.resultados||[];
+  return analisarPdfsArcosNoServidor(files,"remessas");
 }
 async function postarRemessaPdf(os,file,dados){
   const form=new FormData();
@@ -350,9 +368,7 @@ instalarImportadorRemessas();
 
 
 async function analisarRetornosNoServidor(files){
-  const form=new FormData();files.forEach(file=>form.append("arquivos",file,file.name));
-  const r=await fetch("../api/oficina/gestao-arcos-dourados/retornos/analisar",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"X-Portal":"1"},body:form});
-  const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.erro||("Falha ao analisar os retornos ("+r.status+")."));return out.resultados||[];
+  return analisarPdfsArcosNoServidor(files,"retornos");
 }
 async function postarRetornoPdf(os,file,dados){
   const form=new FormData();
