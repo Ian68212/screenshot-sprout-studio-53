@@ -161,8 +161,82 @@ function action(acao, label, id, list = [], extra = {}, html = "") {
   if (!g[acao] && acao !== "baixa") return "";
   return button(label, () => {
     modal(label, html + fields(list), (b, f) => execute(acao, { id, ...extra, ...b }, f));
-    if (acao === "proposta") iniciarBuscaFornecedorCotacao();
+    if (acao === "proposta") { iniciarBuscaFornecedorCotacao(); iniciarCondicoesPagamentoCotacao(); }
   });
+}
+// Configurador de condições comerciais das três propostas de compra.
+function iniciarCondicoesPagamentoCotacao() {
+  const campo=dlg.querySelector('[name="forma"]');
+  if(!campo)return;
+  const label=campo.closest("label");
+  if(!label)return;
+  campo.type="hidden";
+  const panel=document.createElement("div");
+  panel.style.cssText="display:grid;gap:10px;padding:12px;border:1px solid #d0dfeb;border-radius:10px;background:#f7fbff";
+  label.appendChild(panel);
+  const make=(tag,attrs={},parent=panel)=>{
+    const el=document.createElement(tag);
+    for(const [k,v] of Object.entries(attrs))k==="text"?el.textContent=v:el.setAttribute(k,v);
+    parent.appendChild(el);return el;
+  };
+  const title=make("strong",{text:"Configurar pagamento"});
+  const metodo=make("select",{});
+  for(const [v,t] of [["boleto","Boleto bancário"],["pix","Pix"],["cartao","Cartão de crédito"],["transferencia","Transferência bancária"],["outro","Outro"]])make("option",{value:v,text:t},metodo);
+  const modalidade=make("select");
+  for(const [v,t] of [["vista","À vista"],["prazo","A prazo / Parcelado"]])make("option",{value:v,text:t},modalidade);
+  const prazo=make("div");prazo.style.cssText="display:grid;gap:7px";
+  const presets=make("div",{},prazo);presets.style.cssText="display:flex;gap:5px;flex-wrap:wrap";
+  const dias=make("input",{type:"number",min:"1",max:"36500",step:"1",placeholder:"Prazo em dias"},prazo);
+  dias.value="30";
+  for(const d of [10,15,28,30,45,60,90]){
+    const b=make("button",{type:"button",text:d+" dias"},presets);
+    b.style.cssText="padding:5px 8px;border:1px solid #a8bfd5;border-radius:6px;background:white;color:#173b5a;cursor:pointer";
+    b.onclick=()=>{dias.value=String(d);refresh();};
+  }
+  const parcelaBox=make("div");parcelaBox.style.cssText="display:grid;gap:5px";
+  make("span",{text:"Número de parcelas"},parcelaBox);
+  const parcelas=make("input",{type:"number",min:"1",max:"120",step:"1",value:"3"},parcelaBox);
+  const intervalo=make("input",{type:"number",min:"1",max:"36500",step:"1",value:"30",placeholder:"Intervalo entre parcelas (dias)"},parcelaBox);
+  const entradaBox=make("label");entradaBox.style.cssText="display:flex;align-items:center;gap:8px";
+  const entrada=make("input",{type:"checkbox"},entradaBox);
+  make("span",{text:"Pagamento de entrada"},entradaBox);
+  const percentual=make("input",{type:"number",min:"1",max:"99",step:"1",value:"50",placeholder:"Entrada (%)"});
+  const outro=make("input",{type:"text",maxlength:"120",placeholder:"Descreva a forma de pagamento"});
+  const observacao=make("input",{type:"text",maxlength:"200",placeholder:"Observações adicionais (opcional)"});
+  const resumo=make("small",{text:""});
+  resumo.style.cssText="color:#244c6e;font-weight:600;overflow-wrap:anywhere";
+  function refresh(){
+    const aPrazo=modalidade.value==="prazo",cartao=metodo.value==="cartao";
+    prazo.hidden=!aPrazo||cartao;parcelaBox.hidden=!aPrazo;
+    intervalo.hidden=cartao;
+    percentual.hidden=!entrada.checked;
+    outro.hidden=metodo.value!=="outro";
+    let valid=true;
+    let texto=metodo.options[metodo.selectedIndex].text;
+    if(metodo.value==="outro"){texto=outro.value.trim();valid=!!texto;}
+    if(aPrazo){
+      const n=Number(parcelas.value);
+      valid=valid&&Number.isInteger(n)&&n>=1&&n<=120;
+      if(cartao)texto+=" • "+n+"x";
+      else {
+        const d=Number(dias.value),inter=Number(intervalo.value);
+        valid=valid&&Number.isInteger(d)&&d>=1&&d<=36500;
+        if(n>1)valid=valid&&Number.isInteger(inter)&&inter>=1&&inter<=36500;
+        texto+=" • "+(n>1?n+" parcelas, primeira em "+d+" dias, intervalo "+inter+" dias":d+" dias");
+      }
+    }else texto+=" • À vista";
+    if(entrada.checked){
+      const pct=Number(percentual.value);
+      valid=valid&&Number.isInteger(pct)&&pct>=1&&pct<=99;
+      texto+=" • Entrada "+pct+"%";
+    }
+    if(observacao.value.trim())texto+=" • "+observacao.value.trim();
+    campo.value=valid?texto:"";
+    resumo.textContent=valid?texto:"Confira os dados de pagamento antes de confirmar.";
+    campo.setCustomValidity(valid?"":"Condição de pagamento inválida.");
+  }
+  for(const el of [metodo,modalidade,dias,parcelas,intervalo,entrada,percentual,outro,observacao])el.addEventListener("input",refresh);
+  refresh();
 }
 // Autocomplete de fornecedores usando o cadastro ERP, sem criar registros paralelos.
 function iniciarBuscaFornecedorCotacao() {
