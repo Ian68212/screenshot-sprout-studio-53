@@ -6,7 +6,7 @@ const soDigitos=s=>String(s||"").replace(/\D/g,"");
 export function dadosArquivoRetorno(nome){
   const base=normaliza(nome).replace(/\.PDF$/i,"").trim();
   const m=base.match(/^([A-Z]{3})[\s_-]+(\d{5,})$/);
-  if(!m)throw Error("Nome do arquivo fora do padrão SIGLA PEDIDO.pdf.");
+  if(!m)return null;
   return {sigla:m[1],pedido:m[2]};
 }
 export function dadosDanfeRetorno(nome,texto){
@@ -19,7 +19,12 @@ export function dadosDanfeRetorno(nome,texto){
   if(!m)throw Error("Data de emissão não identificada no PDF.");
   const numero=String(Number(chave.slice(25,34)));
   if(!numero||numero==="NaN")throw Error("Número da NF-e inválido.");
-  return {...arquivo,chave,numero,data:m[3]+"-"+m[2]+"-"+m[1]};
+  if(!arquivo){
+    if(!/\b(?:RETORNO|DEVOLU[CÇ][AÃ]O)\b/i.test(bruto))throw Error("O PDF não foi identificado como retorno ou devolução.");
+    const chaveNome=normaliza(nome).match(/^(\d{44})(?:[-_ .]|$)/)?.[1];
+    if(chaveNome&&chaveNome!==chave)throw Error("A chave do nome difere da chave do PDF.");
+  }
+  return {...(arquivo||{}),chave,numero,data:m[3]+"-"+m[2]+"-"+m[1]};
 }
 export async function analisarRetornosArcos(db,files=[]){
   const ordens=await db("SELECT o.id,o.fase,o.pedido,o.dados,(SELECT p.numero FROM cp_pedidos p WHERE p.id=o.pedido) pedido_numero FROM of_os o WHERE o.excluida_em IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'");
@@ -34,7 +39,15 @@ export async function analisarRetornosArcos(db,files=[]){
     const f=files[indice];
     try{
       if(!f?.buffer?.length||f.buffer.subarray(0,5).toString()!=="%PDF-")throw Error("Selecione um PDF válido.");
-      const dados=dadosDanfeRetorno(f.originalname,await textoPdfRemessa(f.buffer));
+      const texto=await textoPdfRemessa(f.buffer);
+      const dados=dadosDanfeRetorno(f.originalname,texto);
+      if(!dados.pedido){
+        const encontrados=[...new Set(base.map(o=>o.pedido).filter(p=>/^\d{5,}$/.test(p)&&new RegExp("(^|[^0-9])"+p+"([^0-9]|$)").test(texto)))];
+        if(encontrados.length!==1)throw Error(encontrados.length?"Mais de um pedido encontrado no PDF. Vincule manualmente.":"Pedido da rede não identificado no PDF. Use SIGLA PEDIDO.pdf.");
+        dados.pedido=encontrados[0];
+        const correspondentes=base.filter(o=>o.pedido===dados.pedido);
+        if(correspondentes.length===1)dados.sigla=correspondentes[0].sigla;
+      }
       let candidatas=base.filter(o=>o.sigla===dados.sigla&&o.pedido===dados.pedido),aviso="";
       if(!candidatas.length){
         const porPedido=base.filter(o=>o.pedido===dados.pedido);
