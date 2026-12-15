@@ -1,3 +1,4 @@
+import { prepararServicosOrcamento } from "./orcamento-itens.js";
 import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
@@ -736,7 +737,7 @@ export function rotasOficina(dir) {
       fotos,
       itens: itens.map(i=>({...i,processo:i.processo ? JSON.parse(i.processo) : {passos:[],responsaveis:[]}})),
       ...((of.configurar||of.orcamento||of.aprovar||of["contas-receber"])&&oficina?{custoEquipe:apurarCustoEquipe(itens,await run("SELECT c.item,c.dados FROM of_custo_etapa c JOIN of_item i ON i.id=c.item WHERE i.os=?"))}:{}),
-      orcamentos: await Promise.all(orcamentos.map(async (r) => {const [c]=of.configurar||of.orcamento||of.aprovar||of["contas-receber"]?await q("SELECT dados FROM of_orcamento_config WHERE orcamento=?",[r.id]):[];return {...r,materiais:JSON.parse(r.materiais),...(c?{config:JSON.parse(c.dados)}:{})};})),
+      orcamentos: await Promise.all(orcamentos.map(async (r) => {const [c]=of.configurar||of.orcamento||of.aprovar||of["contas-receber"]?await q("SELECT dados FROM of_orcamento_config WHERE orcamento=?",[r.id]):[];const [ss]=await q("SELECT dados FROM of_orcamento_servicos WHERE orcamento=?",[r.id]);const servicos=ss?JSON.parse(ss.dados).map(({config,...item})=>({...item,...(of.configurar||of.orcamento||of.aprovar||of["contas-receber"]?{config}:{})})):undefined;return {...r,materiais:JSON.parse(r.materiais),...(servicos?{servicos}:{}),...(c?{config:JSON.parse(c.dados)}:{})};})),
       materiais,
       ferramentas,
       documentos: documentos.map((r) => ({ ...r, dados: JSON.parse(r.dados) })),
@@ -862,15 +863,24 @@ export function rotasOficina(dir) {
     const [titulo]=await db("SELECT id FROM of_titulo WHERE os=? AND tipo='contas_receber' LIMIT 1",[o.id]);
     const [fiscal]=await db("SELECT id FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e') AND estado<>'Cancelado' LIMIT 1",[o.id]);
     if(titulo||fiscal)falhar(409,"Já existe documento fiscal ou título financeiro. Revise no financeiro antes de alterar o orçamento.");
+    let composto=null;
+    if(b.servicos!==undefined){
+      composto=await prepararServicosOrcamento(db,b.servicos);
+      Object.assign(b,{nome:composto.nome,modelo:composto.modelo,preco:composto.preco,materiais:composto.materiais});
+    }else if(anterior){
+      const [ss]=await db("SELECT dados FROM of_orcamento_servicos WHERE orcamento=?",[anterior.id]);
+      if(ss&&JSON.parse(ss.dados).length>1)falhar(409,"Atualize a tela para editar um orçamento com vários serviços.");
+    }
     if(!Array.isArray(b.materiais)||new Set(b.materiais.map(x=>String(x.estoque))).size!==b.materiais.length)falhar(422,"Confira os materiais; não repita o mesmo saldo.");
     b.planejar=b.materiais.length>0&&b.situacao!=="Recusado"&&(modo==="antecipar"||(modo==="aprovar"&&b.situacao==="Aprovado"));
     if(o.fase==="Concluída"&&b.planejar)falhar(409,"OS concluída: selecione não reservar estoque.");
     const validade=b.validade?dia(b.validade):null;
     const prazo=b.prazo?dia(b.prazo):null;
     if(b.planejar&&b.situacao!=="Aprovado"&&!validade)falhar(422,"Informe a validade da reserva antecipada.");
-    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");if(!Array.isArray(b.materiais))falhar(422,"Confira os materiais.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
+    if(!composto&&b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");if(!Array.isArray(b.materiais))falhar(422,"Confira os materiais.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
     const r = await orcar(db, o, b);
-    if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=calcularServico(entradaServico(JSON.parse(s.dados)),r.previsto,r.preco);await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(config)]);}}
+    if(composto){await db("INSERT INTO of_orcamento_servicos(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(composto.servicos)]);if(composto.config)await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(composto.config)]);}
+    else if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=calcularServico(entradaServico(JSON.parse(s.dados)),r.previsto,r.preco);await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(config)]);}}
     await vincularOS(db,o,b,u,r,req.of.aprovar);
     await db("INSERT INTO of_orcamento_versao(orcamento,autor,nome_autor,motivo,modo,validade,prazo) VALUES(?,?,?,?,?,?,?)",[r.id,u.id,u.nome,motivo||"Criação do orçamento",modo,validade,prazo]);
     return r;

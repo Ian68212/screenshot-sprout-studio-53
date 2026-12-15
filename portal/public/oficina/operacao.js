@@ -1,4 +1,4 @@
-import { abrirOrcamento } from "./orcamento-modal.js?v=compacto-2";
+import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=envio-fiscal-20261213";
 import { camposPrazo } from "./prazo.js";
