@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {filtrarArcos,financeiro} from "../src/oficina/gestao-arcos-dourados.js";
+const row=(id,extra={})=>({id,os:"OS RX-"+id,date:"2026-12-10",origin:"JDI",dest:"CPS",equipment:"Cilindro",order:String(id),status:"Entregue",nf:"",remessa:"",retorno:"",value:0,paid:0,saldo:0,ativos:0,conferir:false,situacaoFinanceira:"Sem lançamento",...extra});
+const data=[row(1),row(2,{value:10000,saldo:10000,ativos:1,situacaoFinanceira:"A receber",remessa:"12"}),row(3,{value:20000,paid:20000,ativos:1,situacaoFinanceira:"Pago",nf:"34",retorno:"56"}),row(4,{value:10000,paid:3000,saldo:7000,ativos:1,situacaoFinanceira:"Parcial"})];
+test("indicadores reconciliam sem duplicar categorias fiscais",()=>{const r=filtrarArcos(data,{period:0},"2026-12-14");assert.deepEqual(r.indicadores.map(x=>x.quantidade),[4,2,1,3,1,1,1]);assert.equal(r.resumo.valor,40000);assert.equal(r.resumo.recebido,23000);assert.equal(r.resumo.saldo,17000);assert.equal(r.resumo.pendenteNF,17000);});
+test("sem lançamento não é paga",()=>{assert.equal(filtrarArcos(data,{period:0,category:2}).total,1);assert.equal(financeiro([],[],{}).situacaoFinanceira,"Sem lançamento");});
+test("vínculo duplicado ou ausente exige conferência",()=>{const r=financeiro([{id:1,vinculos:2,modulo:"contas_receber"},{id:null}],[],{});assert.equal(r.situacaoFinanceira,"Conferir");assert.equal(r.value,0);});
+test("busca e filtros combinados",()=>{assert.equal(filtrarArcos(data,{period:0,origin:"JDI",search:"cilindro",category:1}).total,2);assert.equal(filtrarArcos(data,{period:0,dest:"ITU"}).total,0);});
+test("paginação e exportação integral",()=>{const rows=Array.from({length:14},(_,i)=>row(i+1));const r=filtrarArcos(rows,{period:0,page:2});assert.equal(r.ordens.length,6);assert.equal(r.paginas,3);assert.equal(filtrarArcos(rows,{period:0,export:"1"}).ordens.length,14);});
+test("período exclui datas antigas",()=>{assert.equal(filtrarArcos([row(1,{date:"2025-01-01"}),row(2)],{period:30},"2026-12-14").total,1);});
