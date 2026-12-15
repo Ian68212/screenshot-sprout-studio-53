@@ -1273,9 +1273,31 @@ function instalarResponsavelPrevisao(original){
   dlg.addEventListener("close",limpar,{once:true,signal});
   if(original?.responsavel)carregar().catch(()=>{});
 }
+const finalidadesProducao = [
+  ["estoque", "Reposição de estoque"],
+  ["interna", "Consumo interno / fabricação de componentes"],
+  ["encomenda", "Produção sob encomenda"],
+];
+const finalidadeOrdem = o => o.finalidade || (o.pai ? "interna" : o.pedido || o.cliente ? "encomenda" : "estoque");
+const nomeFinalidade = o => finalidadesProducao.find(([id]) => id === finalidadeOrdem(o))?.[1] || "Produção";
+function instalarFinalidadePrevisao() {
+  const finalidade = dlg.querySelector('[name="finalidade"]');
+  const update = () => {
+    const encomenda = finalidade.value === "encomenda";
+    for (const campo of ["pedido", "cliente"]) {
+      const input = dlg.querySelector('[name="' + campo + '"]');
+      input.closest("label").style.display = encomenda ? "" : "none";
+      input.disabled = !encomenda;
+      input.required = encomenda;
+    }
+  };
+  finalidade.addEventListener("change", update);
+  update();
+}
 function previsao(qtd = 3, produto = "", salva = null, fabricar = false) {
   const original = salva?.ordens[0];
-  const pedido = new URLSearchParams(location.search).get("pedido");
+  const pedido = new URLSearchParams(location.search).get("pedido") || "";
+  const finalidade = original ? finalidadeOrdem(original) : pedido ? "encomenda" : "estoque";
   modal(
     salva
       ? "Usar previsão " + salva.id
@@ -1298,7 +1320,8 @@ function previsao(qtd = 3, produto = "", salva = null, fabricar = false) {
           (produto ? new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) : ""),
       ],
       ["responsavel", "Responsável", "text", original?.responsavel || ""],
-      ["pedido", "Pedido • vazio para estoque", "text", original?.pedido ?? pedido, true],
+      ["finalidade", "Finalidade da produção", finalidadesProducao, finalidade],
+      ["pedido", "Nº do pedido comercial", "text", original?.pedido ?? pedido, true],
       ["cliente", "Cliente da encomenda", "text", original?.cliente || "", true],
     ]),
     async (b) => {
@@ -1318,6 +1341,7 @@ function previsao(qtd = 3, produto = "", salva = null, fabricar = false) {
                   cash(r.ordens[0].previsto),
               )
             : "") +
+          hint("Finalidade: " + nomeFinalidade(r.ordens[0]) + (r.ordens[0].pedido ? " • Pedido " + r.ordens[0].pedido + " • " + r.ordens[0].cliente : "")) +
           resumo(r) +
           (salva || fabricar ? "" : button("Salvar só a previsão", () => execute("previsao", b))),
         () => execute("confirmar", { ...b, assinatura: r.assinatura }),
@@ -1327,6 +1351,7 @@ function previsao(qtd = 3, produto = "", salva = null, fabricar = false) {
     "Calcular materiais",
   );
   instalarResponsavelPrevisao(original);
+  instalarFinalidadePrevisao();
 }
 const aberta = (o) => !["Concluída", "Cancelada"].includes(o.status);
 const atrasada = (o) => aberta(o) && o.prazo && o.prazo < today();
@@ -1374,7 +1399,7 @@ function ordens() {
           o.os
             ? "Orçamento #" + o.orcamento
             : item(o.produto) +
-              hint(o.pai ? "Vinculada a " + ord(s.ordens[o.pai]) : [o.pedido, o.cliente].join(" ")),
+              hint(o.pai ? "Vinculada a " + ord(s.ordens[o.pai]) : [nomeFinalidade(o), o.pedido, o.cliente].filter(Boolean).join(" • ")),
           esc(o.responsavel),
           date(o.prazo),
           atrasada(o) ? "Atrasada • " + esc(o.status) : esc(o.status),
@@ -1407,7 +1432,7 @@ function detalhe(o) {
             " de " +
             o.quantidade +
             " prontas • " +
-            (o.cliente || "Para estoque"),
+            (nomeFinalidade(o) + (o.cliente ? " • " + o.cliente : "") + (o.pedido ? " • Pedido " + o.pedido : "")),
     ) +
     (!o.os ? '<div id="op-execution-root"></div>' : "") +
     "<section><h2>Vínculos</h2>" +
@@ -1953,7 +1978,7 @@ function previsoesSalvas() {
                   " • " +
                   new Date(p.em).toLocaleString("pt-BR") +
                   " • Prazo " +
-                  date(o.prazo),
+                  date(o.prazo) + " • " + nomeFinalidade(o),
               ) +
               "</div>" +
               (p.op
