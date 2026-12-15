@@ -144,7 +144,7 @@ export function montarPainel(root, consultar, interno = false) {
             "Situação",
             "Previsão para coleta",
             "Entrega realizada",
-            ...(!interno?["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado"]:[]),
+            ...(!interno?["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado","Status do pagamento"]:[]),
           ],
           r.ordens.map((o) => [
             o.recebimentoConfirmado ? diaLocal(o.recebido) : ("Cadastro · " + diaLocal(o.cadastro)),
@@ -162,6 +162,7 @@ export function montarPainel(root, consultar, interno = false) {
               notaFiscal(o.notas?.remessa,"Status indisponível"),
               notaFiscal(o.notas?.retorno,"Status indisponível"),
               notaFiscal(o.notas?.servico,"Status indisponível"),
+              notaFiscal(o.pagamento ? [o.pagamento] : [],"Sem lançamento no contas a receber"),
             ]:[]),
           ]),
         );
