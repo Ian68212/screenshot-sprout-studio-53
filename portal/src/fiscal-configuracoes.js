@@ -90,7 +90,7 @@ export function mountConfiguracoesFiscais(router,wrap){
  const url="/fiscal/central/configuracoes";
  const allowed=req=>req.usuario?.ativo&&req.usuario.perfil==="admin"&&!req.usuario.senha_provisoria;
  router.get(url,wrap(async(req,res)=>{
-  if(!allowed(req))return res.sendStatus(403);
+  if(!allowed(req) && !req.fiscalAccess?.acesso)return res.sendStatus(403);
   res.set("Cache-Control","private, no-store");res.json(await lerConfiguracaoFiscal());
  }));
  router.post(url,wrap(async(req,res)=>{
