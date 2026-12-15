@@ -9,6 +9,10 @@ export default defineConfig({
   // Hostinger executa o servidor Node.js persistente.
   preset: "node_server",
   serveStatic: "node",
+  // O leitor de DANFE depende do worker e dos binários do canvas em runtime.
+  // Mantê-los externos ao bundle e copiar o pacote completo evita que o Nitro
+  // gere um chunk pdfjs sem o pdf.worker.mjs correspondente.
+  traceDeps: ["pdfjs-dist*", "@napi-rs/canvas*"],
   // Inclui explicitamente os arquivos do portal no pacote .output/public.
   publicAssets: [
     {
