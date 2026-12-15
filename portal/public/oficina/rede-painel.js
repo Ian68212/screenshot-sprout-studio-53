@@ -24,6 +24,18 @@ function equipamento(o) {
   a.className = "rede-documento";
   return a;
 }
+function notaFiscal(notas, vazio) {
+  const wrap=el("div",null,"rede-notas");
+  const itens=Array.isArray(notas)&&notas.length?notas:[{status:vazio,tom:"pendente"}];
+  for(const n of itens){
+    const item=el("div",null,"rede-nota");
+    const tom=["ok","pendente","cancelada","neutro"].includes(n.tom)?n.tom:"neutro";
+    item.append(el("span",n.status,"rede-nota-status "+tom));
+    if(n.numero)item.append(el("strong","Nº "+n.numero,"rede-nota-numero"));
+    wrap.append(item);
+  }
+  return wrap;
+}
 export function montarPainel(root, consultar, interno = false) {
   const filtros = el("div", null, "rede-filtros"),
     paginas = el("div", null, "rede-filtros");
@@ -105,6 +117,7 @@ export function montarPainel(root, consultar, interno = false) {
             "Situação",
             "Previsão para coleta",
             "Entrega realizada",
+            ...(!interno?["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado"]:[]),
           ],
           r.ordens.map((o) => [
             diaLocal(o.recebido),
@@ -118,6 +131,11 @@ export function montarPainel(root, consultar, interno = false) {
             o.fase,
             o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
             diaLocal(o.entregue),
+            ...(!interno?[
+              notaFiscal(o.notas?.remessa,"Status indisponível"),
+              notaFiscal(o.notas?.retorno,"Status indisponível"),
+              notaFiscal(o.notas?.servico,"Status indisponível"),
+            ]:[]),
           ]),
         );
       if (pagina > 1)
