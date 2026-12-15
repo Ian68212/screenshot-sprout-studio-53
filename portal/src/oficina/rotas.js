@@ -9,6 +9,7 @@ import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
 import { chaveDanfeRemessa, extrairDadosRemessaPdf } from "./leitura-remessa-pdf.js";
 import { analisarRemessasArcos, textoPdfRemessa } from "./remessas-arcos-pdf.js";
+import { analisarRetornosArcos } from "./retornos-arcos-pdf.js";
 import { gerarControleExcel } from "./controle-arcos-xlsx.js";
 import { lerInformacoesDanfe } from "../fiscal-danfe-empresa.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
@@ -32,6 +33,7 @@ import {
   conferirServico,
   importarRemessa,
   importarRemessaPdf,
+  importarRetornoPdf,
   guardarRemessaPendente,
   completarRemessaPendente,
   lerNfeProtocolada,
@@ -317,6 +319,16 @@ export function rotasOficina(dir) {
       const files=req.files||[];
       if(!files.length)falhar(422,"Selecione pelo menos um PDF.");
       res.json({resultados:await analisarRemessasArcos(q,files)});
+    })
+  );
+  r.post("/gestao-arcos-dourados/retornos/analisar",
+    exigir("ordem-servico"),exigir("emitir"),uploadRemessasArcos,
+    wrap(async(req,res)=>{
+      if(!req.usuario?.ativo||req.usuario.senha_provisoria||!await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+        falhar(403,"Acesso à importação de retornos não autorizado.");
+      const files=req.files||[];
+      if(!files.length)falhar(422,"Selecione pelo menos um PDF.");
+      res.json({resultados:await analisarRetornosArcos(q,files)});
     })
   );
   const acessoLoteArcos = wrap(async (req,res,next)=>{
@@ -746,7 +758,7 @@ export function rotasOficina(dir) {
     const run = (sql) => q(sql, [os.id]);
     if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
     const [situacaoFiscal] = await run(
-      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN (tipo='Remessa' AND estado='Registrado') OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
+      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN (tipo='Remessa' AND estado='Registrado') OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND ((estado='Autorizado' AND protocolo IS NOT NULL) OR estado='Registrado') THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
     const [dispensa] = await run("SELECT dados FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' ORDER BY id DESC LIMIT 1");
     const dispensasEventos = await run(
@@ -1329,6 +1341,14 @@ export function rotasOficina(dir) {
             if(extraido)return importarRemessaPdf(db,os,{...extraido,leituraAutomatica:true},pdf,cnpj);
             return guardarRemessaPendente(db,os,pdf,motivo,chavePdf);
           })));
+          return;
+        }
+        if (b.tipo === "Retorno" && externa && !bytes?.length) {
+          if (b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-")
+            falhar(422,"Selecione o PDF do retorno e confirme a conferência dos dados.");
+          chave(b.chave);
+          res.json(await transaction(db => alterar(db,req.params.id,b,req.usuario,"anexar-nota",os =>
+            importarRetornoPdf(db,os,b,pdf))));
           return;
         }
         if (b.tipo === "Remessa" && externa && !bytes?.length) {

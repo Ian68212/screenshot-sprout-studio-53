@@ -125,6 +125,7 @@ export function notasDoAcompanhamento(rows, restrito = false) {
         if(Number(r.anexada)===1)return resultado("Anexada","ok",true);
         return resultado("Registrada · arquivo não anexado","pendente",true);
       }
+      if(tipo==="Retorno"&&r.estado==="Registrado"&&Number(r.anexada)===1)return resultado("Nota de retorno anexada","ok",true);
       if(r.estado==="Autorizado"&&Number(r.confirmada)===1)return resultado("Nota fiscal gerada","ok",true);
       if(r.estado==="Autorizado")return resultado("Aguardando confirmação","pendente");
       if(r.estado==="Rascunho")return resultado("Em preparação","pendente");
