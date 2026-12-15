@@ -288,3 +288,71 @@ body{overscroll-behavior-x:none}
 @media(max-width:1280px){
   .header-actions .remessas-batch,#abrir-lote-arcos,#export{white-space:nowrap}
 }
+
+/* Ajuste da janela de importação à área disponível */
+#remessas-arcos-modal[open]{
+  position:fixed;inset:0;margin:auto;
+  display:flex;flex-direction:column;
+  width:min(900px,calc(100vw - 24px));
+  max-width:calc(100vw - 24px);
+  max-height:calc(100vh - 24px);
+  max-height:calc(100dvh - 24px);
+  min-height:0;overflow:hidden;
+  box-shadow:0 16px 48px #00101c80;
+}
+#remessas-arcos-modal .remessas-head,
+#remessas-arcos-modal .remessas-drop,
+#remessas-arcos-modal .remessas-summary,
+#remessas-arcos-modal .remessas-actions{flex:0 0 auto;min-width:0}
+#remessas-arcos-modal .remessas-head{padding:14px 18px 11px;gap:12px}
+#remessas-arcos-modal .remessas-head>div{min-width:0}
+#remessas-arcos-modal .remessas-head h2{font-size:17px;margin:0 0 4px}
+#remessas-arcos-modal .remessas-head p{font-size:12px;line-height:1.4}
+#remessas-arcos-modal .remessas-drop{margin:12px 16px 8px;padding:10px 12px;gap:4px}
+#remessas-arcos-modal .remessas-drop input{min-width:0;width:100%;font-size:12px;padding:6px}
+#remessas-arcos-modal .remessas-summary{margin:0 16px 8px;padding:7px 9px}
+#remessas-arcos-modal .remessas-list{
+  flex:1 1 auto;min-height:0;max-height:none;
+  margin:0 16px;overflow:auto;overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+#remessas-arcos-modal .remessa-row{
+  grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);
+  gap:10px;padding:9px 10px;align-items:center;font-size:12px;
+}
+#remessas-arcos-modal .remessa-row>strong{
+  min-width:0;white-space:normal;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+#remessas-arcos-modal .remessa-row>div,
+#remessas-arcos-modal .remessa-row span{min-width:0;overflow-wrap:anywhere}
+#remessas-arcos-modal .remessa-row select{
+  display:block;width:100%;max-width:100%;min-width:0;
+  padding:7px 24px 7px 8px;font-size:12px;line-height:1.3;
+  text-overflow:ellipsis;
+}
+#remessas-arcos-modal .remessas-actions{
+  padding:10px 16px 14px;border-top:1px solid #304a61;
+  margin-top:8px;background:#10243a;
+}
+#remessas-arcos-modal .remessas-actions button{font-size:12px;padding:8px 12px;white-space:normal}
+.header-actions #abrir-lote-arcos[hidden]{display:none!important}
+.header-actions .remessas-batch,#abrir-lote-arcos{
+  min-width:0;max-width:100%;font-size:12px;
+  white-space:normal;line-height:1.2;overflow:visible;text-overflow:clip;
+}
+.header-actions .remessas-batch{flex:0 1 auto;padding:7px 10px}
+@media(max-width:620px){
+  #remessas-arcos-modal[open]{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
+  #remessas-arcos-modal .remessa-row{grid-template-columns:minmax(0,1fr);gap:5px}
+  #remessas-arcos-modal .remessas-head{padding:10px 12px}
+  #remessas-arcos-modal .remessas-drop{margin:8px 10px 6px;padding:8px}
+  #remessas-arcos-modal .remessas-summary,#remessas-arcos-modal .remessas-list{margin-left:10px;margin-right:10px}
+  #remessas-arcos-modal .remessas-actions{padding:8px 10px 10px}
+}
+@media(max-height:480px){
+  #remessas-arcos-modal .remessas-head p,#remessas-arcos-modal .remessas-drop>span{display:none}
+  #remessas-arcos-modal .remessas-head{padding:7px 12px}
+  #remessas-arcos-modal .remessas-drop{margin:5px 10px;padding:6px}
+  #remessas-arcos-modal .remessas-actions{margin-top:4px;padding:5px 10px}
+}
