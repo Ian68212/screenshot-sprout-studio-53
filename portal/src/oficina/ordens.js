@@ -393,6 +393,7 @@ export async function abrir(db, b, u) {
       };
     }
   } else maquina = (await db("INSERT INTO of_maquina () VALUES ()")).insertId;
+  dados.responsavelId = Number(u.id);
   const r = await db(
     "INSERT INTO of_os(operacao,maquina,sigla,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,?,'Rascunho',?,?,?,?,?,?)",
     [op, maquina, dados.sigla || "", JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
@@ -473,14 +474,24 @@ export async function ficha(db, os, b) {
   d.conferido =
     !!b.conferido && !!d.cliente && !!(normalizeCnpj(d.cnpj) || (!unidade && normalizeCpf(d.cnpj)));
   if (!d.conferido) await db("UPDATE of_publicacao SET token=NULL WHERE os=?", [os.id]);
+  let responsavel = texto(b.responsavel || os.responsavel, 180);
+  if (Object.hasOwn(b, "responsavelId")) {
+    const [pessoa] = await db("SELECT id,nome FROM usuarios WHERE id=? AND ativo=1", [natural(b.responsavelId)]);
+    if (!pessoa) falhar(422, "O responsável selecionado não está ativo no cadastro de colaboradores.");
+    d.responsavelId = Number(pessoa.id);
+    responsavel = texto(pessoa.nome, 180);
+  } else if (responsavel !== os.responsavel) {
+    // Clientes legados podem editar o nome; não manter um ID incompatível.
+    delete d.responsavelId;
+  }
   await db("UPDATE of_os SET sigla=?,unidade_id=?,dados=?,responsavel=? WHERE id=?", [
     sigla,
     unidade,
     JSON.stringify(d),
-    texto(b.responsavel || os.responsavel, 180),
+    responsavel,
     os.id,
   ]);
-  return { campos: d, responsavel: b.responsavel || os.responsavel };
+  return { campos: d, responsavel };
 }
 async function roteiroDaOficina(db) {
   const [c] = await db("SELECT fases FROM of_config WHERE id=1");
