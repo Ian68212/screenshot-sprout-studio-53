@@ -101,7 +101,7 @@ export async function documento(db, os, b, externa = false) {
     if (tipo === "Retorno") {
       origem = natural(b.origem);
       const [rem] = await db(
-        "SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' FOR UPDATE",
+        "SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' AND estado='Registrado' FOR UPDATE",
         [origem, os.id],
       );
       if (!rem) falhar(409, "Remessa não localizada nesta OS.");
@@ -286,6 +286,8 @@ export async function saldoRemessas(db, os) {
     "SELECT id,tipo,dados FROM of_documento WHERE os=? AND (tipo='Remessa' AND estado<>'Cancelado' OR tipo='Retorno' AND estado='Autorizado')",
     [os],
   );
+  if (rows.some(r=>r.tipo==="Remessa"&&JSON.parse(r.dados).remessaPendente))
+    falhar(409,"Complete a leitura da remessa anexada antes de emitir a nota principal.");
   const remessas = new Map();
   for (const r of rows.filter((v) => v.tipo === "Remessa"))
     remessas.set(r.id, new Map(JSON.parse(r.dados).itens.map(({ codigo, qtd }) => [codigo, qtd])));

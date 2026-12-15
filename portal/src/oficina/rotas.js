@@ -7,7 +7,8 @@ import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
 import { prepararServicosOrcamento } from "./orcamento-itens.js";
 import { catalogoPrevisoes, listarPrevisoes, salvarPrevisao } from "./previsoes.js";
 import { gestaoArcos } from "./gestao-arcos-dourados.js";
-import { analisarRemessasArcos } from "./remessas-arcos-pdf.js";
+import { chaveDanfeRemessa, extrairDadosRemessaPdf } from "./leitura-remessa-pdf.js";
+import { analisarRemessasArcos, textoPdfRemessa } from "./remessas-arcos-pdf.js";
 import { gerarControleExcel } from "./controle-arcos-xlsx.js";
 import { lerInformacoesDanfe } from "../fiscal-danfe-empresa.js";
 import { custosCargosCHP, prepararCHP, equipeCHP } from "../rh-chp.js";
@@ -31,6 +32,8 @@ import {
   conferirServico,
   importarRemessa,
   importarRemessaPdf,
+  guardarRemessaPendente,
+  completarRemessaPendente,
   lerNfeProtocolada,
   validarNfeAnexada,
 } from "./notas-anexadas.js";
@@ -743,7 +746,7 @@ export function rotasOficina(dir) {
     const run = (sql) => q(sql, [os.id]);
     if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
     const [situacaoFiscal] = await run(
-      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN tipo='Remessa' OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
+      "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN (tipo='Remessa' AND estado='Registrado') OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
     const [dispensa] = await run("SELECT dados FROM of_evento WHERE os=? AND tipo='ignorar-etapa-fiscal' ORDER BY id DESC LIMIT 1");
     const dispensasEventos = await run(
@@ -1296,6 +1299,38 @@ export function rotasOficina(dir) {
       const consulta = ["NF-e","Retorno"].includes(b.tipo);
       const pfx = enviado || (externa && consulta ? Buffer.from(process.env.SEFAZ_PFX_BASE64 || "", "base64") : null);
       try {
+        if (b.tipo === "Remessa" && b.automatico === "1") {
+          if ((!bytes?.length && !pdf?.length) || (pdf && pdf.subarray(0,5).toString()!=="%PDF-") || b.documentoExterno || (b.pendente && (!bytes?.length || pdf)))
+            falhar(422,"Selecione o PDF ou o XML da nota de remessa.");
+          chave(b.chave);
+          await obter(q,req.params.id);
+          const cnpj=await emitenteProducao();
+          let leitura="",extraido,motivo="Não foi possível ler o PDF. Anexe o XML para completar.";
+          if(pdf) {
+            try {leitura=await textoPdfRemessa(pdf);extraido=extrairDadosRemessaPdf(leitura,cnpj);}
+            catch { /* O original ficará disponível para conferência, sem inventar dados. */ }
+          }
+          const chavePdf=chaveDanfeRemessa(leitura);
+          const nota=bytes?lerNfeProtocolada(bytes):null;
+          if(nota&&chavePdf&&chavePdf!==nota.chave)falhar(422,"O PDF e o XML não correspondem à mesma nota.");
+          if((nota&&pdf)||b.pendente)await q("CREATE TABLE IF NOT EXISTS of_nota_externa (doc BIGINT UNSIGNED PRIMARY KEY, os BIGINT UNSIGNED NOT NULL, xml MEDIUMBLOB NOT NULL, pdf MEDIUMBLOB NOT NULL, autor BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB");
+          res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"anexar-nota",async os=>{
+            if(b.pendente)return completarRemessaPendente(db,os,natural(b.pendente),nota,bytes,cnpj,req.usuario.id);
+            if(nota){
+              const doc=await importarRemessa(db,os,nota,bytes,cnpj);
+              if(pdf){
+                const [ja]=await db("SELECT SHA2(xml,256) x,SHA2(pdf,256) p FROM of_nota_externa WHERE doc=? FOR UPDATE",[doc.id]);
+                if(ja&&(ja.x!==hash(bytes)||ja.p!==hash(pdf)))falhar(409,"Esta nota já possui outro conjunto de anexos.");
+                if(!ja)await db("INSERT INTO of_nota_externa(doc,os,xml,pdf,autor) VALUES(?,?,?,?,?)",[doc.id,os.id,bytes,pdf,req.usuario.id]);
+                await db("UPDATE of_documento SET dados=JSON_SET(dados,'$.externa',1) WHERE os=? AND id=?",[os.id,doc.id]);
+              }
+              return doc;
+            }
+            if(extraido)return importarRemessaPdf(db,os,{...extraido,leituraAutomatica:true},pdf,cnpj);
+            return guardarRemessaPendente(db,os,pdf,motivo,chavePdf);
+          })));
+          return;
+        }
         if (b.tipo === "Remessa" && externa && !bytes?.length) {
           if (b.documentoExterno || b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-")
             falhar(422,"Selecione o PDF da remessa e confirme a conferência dos dados.");

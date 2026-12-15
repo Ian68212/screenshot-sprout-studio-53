@@ -17,7 +17,30 @@ export function resumoFiscal(o) {
   return "Nenhuma nota principal emitida registrada";
 }
 
+export function anexarRemessaAutomatica(o, atualizar, pendente=null) {
+  const m=modal(pendente?"Completar remessa com XML":"Anexar nota fiscal de remessa");
+  const arquivo=campo(m,pendente?"XML da mesma nota":"Arquivo da nota (PDF ou XML)","file");
+  arquivo.accept=pendente?".xml":".pdf,.xml";
+  arquivo.multiple=!pendente;
+  m.append(el("p",pendente?"Escolha o XML correspondente ao PDF já salvo.":"Selecione o PDF, o XML ou ambos da mesma nota. Os dados serão identificados automaticamente."));
+  const chave=crypto.randomUUID();
+  m.append(btn("Salvar nota fiscal de remessa",async()=>{
+    const arquivos=Array.from(arquivo.files||[]);
+    const pdf=arquivos.filter(f=>/\.pdf$/i.test(f.name)),xml=arquivos.filter(f=>/\.xml$/i.test(f.name));
+    if(!arquivos.length||pdf.length>1||xml.length>1||pdf.length+xml.length!==arquivos.length||pendente&&(!xml.length||pdf.length))
+      throw Error("Escolha um PDF e/ou um XML da mesma nota.");
+    const body=new FormData();
+    body.append("tipo","Remessa");body.append("automatico","1");body.append("chave",chave);
+    if(pdf.length)body.append("pdf",pdf[0]);
+    if(xml.length)body.append("arquivo",xml[0]);
+    if(pendente)body.append("pendente",String(pendente));
+    await api("/ordens/"+o.id+"/anexar-nota",body);
+    fecha();await atualizar(o.id);
+  },true));
+}
+
 export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa = false) {
+  if(remessa&&externa)return anexarRemessaAutomatica(o,atualizar);
   const remessaExterna = remessa && externa;
   const m = modal(
     remessaExterna ? "Anexar nota fiscal de remessa" : externa ? "Nota emitida fora da Rodrinox Pro · " + (tipoInicial || "Remessa") : remessa ? "Importar XML da remessa recebida" : "Anexar nota principal já emitida",
@@ -29,7 +52,7 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa =
         ["NF-e", "NF-e de produto"],
         ["NFS-e", "NFS-e de serviço"],
       ], tipoInicial);
-  if (tipoInicial) tipo.disabled = true;
+  if (tipoInicial && tipo) tipo.disabled = true;
   const arquivo = campo(
     m,
     remessaExterna ? "XML da nota (opcional)" : externa ? "XML autorizado da nota" : remessa ? "XML processado da remessa" : "Arquivo da nota já emitida",

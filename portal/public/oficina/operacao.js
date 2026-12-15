@@ -1,6 +1,6 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
-import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=remessa-pdf-20261215";
-import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=previsao-recebimento-20261215";
+import { anexarNota, anexarRemessaAutomatica, resumoFiscal } from "./anexar-nota.js?v=remessa-auto-20261215";
+import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=remessa-auto-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
 import {
@@ -627,7 +627,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             " · " +
             d.tipo +
             " · " +
-            d.estado +
+            (d.dados.remessaPendente?"PDF anexado · leitura pendente":d.estado) +
             " · " +
             (d.dados.numero || "") +
             " " +
@@ -639,10 +639,15 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
                 : ""),
         ),
       );
+      if(d.dados.remessaPendente){
+        grupo.append(el("small",d.dados.motivoLeitura||"PDF salvo; complete com o XML para preparar o retorno."));
+        if(g.emitir)grupo.append(btn("Completar com XML",()=>anexarRemessaAutomatica(o,reabrir,d.id)));
+      }
+      if(d.dados.remessaPdfAutomatico)grupo.append(el("small","Dados extraídos do PDF recebido · sem validação eletrônica da SEFAZ."));
       if (d.dados.remessaPdfManual) grupo.append(el("small","PDF recebido · dados conferidos manualmente (sem XML)."));
       if (d.dados.externa && g["emissao-notas"]) {
         const url=raiz+"/ordens/"+o.id+"/notas/"+d.id+"/externa/";
-        grupo.append(el("p","Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
+        grupo.append(el("p",d.tipo==="Remessa"?"Arquivos da remessa recebida":"Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
         continue;
       }
       if (d.tipo === "Remessa" && g["emissao-notas"]) {
@@ -758,7 +763,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         datas = campo(m, "Vencimentos (um por linha, AAAA-MM-DD)", "area"),
         origem = sel(m, "Remessa de origem", [
           ["", "Selecione"],
-          ...o.documentos.filter((d) => d.tipo === "Remessa").map((d) => [d.id, d.dados.numero]),
+          ...o.documentos.filter((d) => d.tipo === "Remessa" && d.estado==="Registrado").map((d) => [d.id, d.dados.numero]),
         ]),
         chaveEntrada = campo(m, "Chave da remessa de entrada"),
         itens = campo(
@@ -863,7 +868,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       remessas.append(
         decorarBotaoFiscal(btn("Registrar manualmente", () => registrar("Remessa")), "edit"),
       );
-      if (o.documentos.some((d) => d.tipo === "Remessa"))
+      if (o.documentos.some((d) => d.tipo === "Remessa" && d.estado==="Registrado"))
         retornos.append(
           decorarBotaoFiscal(btn("Preparar retorno da remessa", () => registrar("Retorno")), "retorno"),
         );

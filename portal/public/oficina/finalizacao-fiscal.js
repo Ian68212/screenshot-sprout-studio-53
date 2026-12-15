@@ -45,9 +45,9 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
       for (const item of d.dados.itens)
         rem.set(item.codigo, (rem.get(item.codigo) || 0) - item.qtd);
   }
-  if ([...saldo.values()].some((rem) => [...rem.values()].some((qtd) => qtd > 0)))
+  if (o.documentos.some(d=>d.tipo==="Remessa"&&d.estado!=="Cancelado"&&d.dados.remessaPendente)||[...saldo.values()].some((rem) => [...rem.values()].some((qtd) => qtd > 0)))
     servicos.append(
-      el("p", "Autorize o retorno das remessas registradas antes de emitir a nota principal."),
+      el("p", "Complete as remessas pendentes e autorize seus retornos antes de emitir a nota principal."),
     );
   else {
     servicos.append(
@@ -62,7 +62,7 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
 export function remessasDisponiveisRetorno(documentos) {
   const mapa = new Map();
   for (const d of documentos) {
-    if (d.tipo !== "Remessa" || d.estado === "Cancelado" || !/^\d{44}$/.test(d.dados?.chaveEntrada || "")) continue;
+    if (d.tipo !== "Remessa" || d.estado !== "Registrado" || !/^\d{44}$/.test(d.dados?.chaveEntrada || "")) continue;
     const saldo = new Map();
     for (const i of d.dados.itens || []) saldo.set(i.codigo, (saldo.get(i.codigo) || 0) + Number(i.qtd));
     mapa.set(String(d.id), { remessa:d, saldo });

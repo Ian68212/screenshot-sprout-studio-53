@@ -191,7 +191,7 @@ export async function arquivoDaNota(db, os, doc, extensao, bytes) {
 
 // PDF de entrada é evidência recebida, não uma autorização eletrônica validada pelo portal.
 export async function importarRemessaPdf(db, os, b, pdf, emitente) {
-  if (pdf?.subarray(0,5).toString() !== "%PDF-" || pdf.length > 5 * 1024 * 1024 || b.confirmada !== "1")
+  if (pdf?.subarray(0,5).toString() !== "%PDF-" || pdf.length > 5 * 1024 * 1024 || (b.confirmada !== "1" && b.leituraAutomatica !== true))
     falhar(422,"Selecione o PDF da remessa e confirme a conferência.");
   const chaveEntrada = texto(b.chaveEntrada, 70).replace(/\s/g,"");
   if (chaveEntrada && (!/^\d{44}$/.test(chaveEntrada) || chaveEntrada.slice(20,22) !== "55" || chaveEntrada.slice(6,20) === emitente))
@@ -203,10 +203,10 @@ export async function importarRemessaPdf(db, os, b, pdf, emitente) {
     if(partes.length!==2) falhar(422,"Informe os itens no formato código;quantidade.");
     return {codigo:partes[0].trim(),quantidade:partes[1].trim()};
   });
-  const [existente] = await db("SELECT d.id,d.os FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",[hash(pdf)]);
+  const [existente] = await db("SELECT d.id,d.os,d.estado FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",[hash(pdf)]);
   if (existente) {
     if (String(existente.os)!==String(os.id)) falhar(409,"O PDF desta remessa já está em outra OS.");
-    return {id:existente.id};
+    return {id:existente.id,pendente:existente.estado==="Rascunho"};
   }
   if (chaveEntrada) {
     const [anterior] = await db("SELECT id FROM of_documento WHERE tipo='Remessa' AND estado<>'Cancelado' AND (chave_oficial=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=?) LIMIT 1 FOR UPDATE",["REMESSA:"+chaveEntrada,chaveEntrada]);
@@ -214,10 +214,36 @@ export async function importarRemessaPdf(db, os, b, pdf, emitente) {
   }
   const doc = await documento(db,os,{tipo:"Remessa",numero:numeroDoc,pessoa,data:b.data,chaveEntrada,itens});
   const [r] = await db("SELECT dados FROM of_documento WHERE id=?",[doc.id]);
-  const dados={...JSON.parse(r.dados),remessaPdfManual:true,...(chaveEntrada?{remetente:chaveEntrada.slice(6,20)}:{})};
+  const dados={...JSON.parse(r.dados),...(b.leituraAutomatica===true?{remessaPdfAutomatico:true}:{remessaPdfManual:true}),...(chaveEntrada?{remetente:chaveEntrada.slice(6,20)}:{})};
   await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(dados),doc.id]);
   await arquivoDaNota(db,os.id,doc.id,"pdf",pdf);
   return {id:doc.id};
+}
+
+export async function guardarRemessaPendente(db, os, pdf, motivo, chaveDetectada) {
+  const [existente]=await db("SELECT d.id,d.os,d.estado FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",[hash(pdf)]);
+  if(existente){
+    if(String(existente.os)!==String(os.id))falhar(409,"O PDF desta remessa já está em outra OS.");
+    return {id:existente.id,pendente:existente.estado==="Rascunho"};
+  }
+  const dados={numero:"",pessoa:"",data:"",forma:"",total:0,parcelas:[],itens:[],origem:null,chaveEntrada:"",remessaPendente:true,motivoLeitura:motivo,chaveDetectada:chaveDetectada||""};
+  const r=await db("INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,?,'Rascunho',?,NULL)",[os.id,"Remessa",JSON.stringify(dados)]);
+  await arquivoDaNota(db,os.id,r.insertId,"pdf",pdf);
+  return {id:r.insertId,pendente:true};
+}
+
+export async function completarRemessaPendente(db,os,id,nota,xml,emitente,autor){
+  if(nota.destinatario!==emitente||nota.emitente===emitente)falhar(422,"A remessa precisa ter a Rodrinoxpro como destinatária.");
+  const [r]=await db("SELECT d.id,d.dados,a.conteudo FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.os=? AND d.id=? AND d.tipo='Remessa' AND d.estado='Rascunho' AND a.mime='application/pdf' FOR UPDATE",[os.id,id]);
+  if(!r||!JSON.parse(r.dados).remessaPendente)falhar(409,"Remessa pendente não localizada nesta OS.");
+  const anterior=JSON.parse(r.dados);
+  if(anterior.chaveDetectada&&anterior.chaveDetectada!==nota.chave)falhar(422,"O XML não corresponde à chave encontrada no PDF.");
+  const [duplicada]=await db("SELECT id FROM of_documento WHERE id<>? AND tipo='Remessa' AND estado<>'Cancelado' AND (chave_oficial=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=?) LIMIT 1 FOR UPDATE",[id,"REMESSA:"+nota.chave,nota.chave]);
+  if(duplicada)falhar(409,"Esta remessa já está registrada.");
+  const dados={numero:nota.numero,pessoa:nota.pessoa,data:nota.data,forma:"",total:0,parcelas:[],itens:nota.itens,origem:null,chaveEntrada:nota.chave,remetente:nota.emitente,externa:1,remessaXmlComplementar:true};
+  await db("INSERT INTO of_nota_externa(doc,os,xml,pdf,autor) VALUES(?,?,?,?,?)",[id,os.id,xml,r.conteudo,autor]);
+  await db("UPDATE of_documento SET estado='Registrado',dados=?,chave_oficial=?,protocolo=? WHERE id=? AND os=?",[JSON.stringify(dados),"REMESSA:"+nota.chave,nota.protocolo,id,os.id]);
+  return {id,pendente:false};
 }
 
 export async function importarRemessa(db, os, nota, bytes, emitente) {
@@ -322,7 +348,7 @@ export async function anexarRetorno(db, os, nota, bytes) {
     falhar(409, "Esta chave já está vinculada a outro documento.");
   }
   if (nota.referencias.length !== 1) falhar(422, "O retorno deve referenciar uma única remessa desta OS.");
-  const [origem] = await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Remessa' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=? FOR UPDATE", [os.id, nota.referencias[0]]);
+  const [origem] = await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Remessa' AND estado='Registrado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=? FOR UPDATE", [os.id, nota.referencias[0]]);
   if (!origem || nota.destinatario !== nota.referencias[0].slice(6,20))
     falhar(422, "Confira a remessa de origem e o destinatário do retorno.");
   const rascunhos = await db("SELECT id,dados FROM of_documento WHERE os=? AND tipo='Retorno' AND estado='Rascunho' AND chave_oficial IS NULL AND JSON_EXTRACT(dados,'$.origem')=? FOR UPDATE",[os.id,origem.id]);
