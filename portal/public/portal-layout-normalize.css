@@ -1,0 +1,33 @@
+/* Rodrinox Pro — normalização responsiva da estrutura compartilhada.
+   Escopo limitado ao shell: componentes específicos mantêm seus próprios estilos. */
+html{min-width:0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{min-width:0;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+.shell{max-width:100%;min-width:0}
+.shell>.work,.work{min-width:0;max-width:100%}
+.work main,.work #details,.work #items,.work #adminWorkspace{min-width:0;max-width:100%}
+.work :is(.rh-app,.rh-workspace,.rh-list,.rh-detail,.rh-table-wrap){min-width:0;max-width:100%}
+.work :is(.features,.two,.cards,.grid){min-width:0;max-width:100%}
+.work :is(h1,h2,h3,h4,p,small,label,th,td){overflow-wrap:break-word}
+.work :is(img,video,canvas){max-width:100%;height:auto}
+.work iframe{max-width:100%}
+.work :is(input,select,textarea){max-width:100%;min-width:0}
+.work :is(button,a){overflow-wrap:anywhere}
+.work :is(table){max-width:100%}
+.work :is(.scroll,.rh-table-wrap){max-width:100%;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#297ab3 #0b253f}
+.side{box-sizing:border-box;max-width:100%;min-width:0}
+.side nav,.side .quick{min-width:0}
+.side :is(button,a){max-width:100%;overflow-wrap:anywhere}
+.work :is(.scroll,.rh-table-wrap),.side,.work main{scrollbar-width:thin;scrollbar-color:#2676b0 #0a243e}
+.work :is(.scroll,.rh-table-wrap)::-webkit-scrollbar,.side::-webkit-scrollbar,.work main::-webkit-scrollbar{width:7px;height:7px}
+.work :is(.scroll,.rh-table-wrap)::-webkit-scrollbar-thumb,.side::-webkit-scrollbar-thumb,.work main::-webkit-scrollbar-thumb{background:#2676b0;border-radius:8px}
+.work :is(.scroll,.rh-table-wrap)::-webkit-scrollbar-track,.side::-webkit-scrollbar-track,.work main::-webkit-scrollbar-track{background:#0a243e}
+@media(min-width:761px) and (max-width:1280px){
+ .shell>.side{width:clamp(220px,21vw,270px)}
+ .work main{padding-left:clamp(12px,1.4vw,24px);padding-right:clamp(12px,1.4vw,24px)}
+ .work .features{gap:clamp(8px,1vw,20px)}
+}
+@media(max-width:760px){
+ .work main{padding-left:12px;padding-right:12px}
+ .work .features{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@media(max-width:440px){.work .features{grid-template-columns:1fr}}
