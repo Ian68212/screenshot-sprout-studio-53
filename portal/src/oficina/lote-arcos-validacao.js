@@ -25,3 +25,11 @@ export function correspondeArcos(dados,pedido,sigla) {
     String(destino.sigla||"").toUpperCase()===String(sigla).toUpperCase();
 }
 
+
+const json=v=>typeof v==="string"?JSON.parse(v):v||{};
+export function correspondeEquipamentoArcos(row,pedido,sigla) {
+  const d=json(row.dados),dest=d.destino||d.destinoPreparado||{};
+  const numero=dest.pedido?.numero||row.pedido_numero||dest.numero||d.pedidoNumero;
+  return String(numero||"")===String(pedido) &&
+    String(dest.sigla||"").toUpperCase()===String(sigla).toUpperCase();
+}

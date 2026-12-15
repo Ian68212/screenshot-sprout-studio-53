@@ -1,3 +1,4 @@
+import { padronizarEquipamentoArcos } from "./equipamento-arcos.js";
 import { reconciliarArcos } from "./reconciliacao-arcos.js";
 import { importarArcos, validarLoteArcos } from "./lote-arcos.js";
 import { prepararServicosOrcamento } from "./orcamento-itens.js";
@@ -313,6 +314,15 @@ export function rotasOficina(dir) {
     for (const linha of linhas) {
       try { resultados.push(await transaction(db=>reconciliar?reconciliarArcos(db,linha,req.usuario):importarArcos(db,linha,req.usuario))); }
       catch (e) { resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao gravar. Consulte o administrador."}); }
+    }
+    res.json({resultados});
+  }));
+  r.post("/gestao-arcos-dourados/equipamento-lote", acessoLoteArcos, exigir("receber"), wrap(async (req,res)=>{
+    const linhas=validarLoteArcos(req.body?.linhas);
+    const resultados=[];
+    for(const linha of linhas){
+      try{resultados.push(await transaction(db=>padronizarEquipamentoArcos(db,linha,req.usuario)));}
+      catch(e){resultados.push({...linha,situacao:"Pendente",erro:e.oficina?e.message:"Falha ao gravar. Consulte o administrador."});}
     }
     res.json({resultados});
   }));
