@@ -137,6 +137,27 @@ export function conferirServico(bytes, b) {
       !["NFSe", "Nfse", "CompNfse", "ConsultarNfseResposta"].includes(xml.documentElement.localName)
     )
       falhar(422, "Selecione o XML da NFS-e emitida.");
+    if (b.documentoExterno) {
+      const all=(parent,...names)=>Array.from(parent?.getElementsByTagName("*")||[]).filter(n=>names.includes(n.localName));
+      const direct=(parent,...names)=>Array.from(parent?.childNodes||[]).find(n=>names.includes(n.localName))?.textContent?.trim();
+      const read=(parent,...names)=>all(parent,...names)[0]?.textContent?.trim();
+      const notas=all(xml,"InfNfse","infNFSe");
+      if(notas.length!==1) falhar(422,"O XML precisa conter uma única NFS-e emitida.");
+      const info=notas[0], nacional=info.localName==="infNFSe";
+      const prestador=all(info,"PrestadorServico","Prestador","emit")[0], tomador=all(info,"TomadorServico","Tomador","toma")[0];
+      const numeroXml=direct(info,"Numero","nNFSe");
+      const codigoXml=direct(info,"CodigoVerificacao")||(nacional?info.getAttribute("Id")?.replace(/^NFS/i,""):"");
+      const dataXml=direct(info,"DataEmissao","dhProc")||read(info,"dhEmi");
+      const valorXml=read(info,"ValorServicos","vServ");
+      const cnpjXml=read(prestador,"Cnpj","CNPJ"), tomadorXml=read(tomador,"Cnpj","CNPJ","Cpf","CPF");
+      if ((numeroXml&&numeroXml!==String(b.numero).trim()) ||
+          (codigoXml&&codigoXml.toUpperCase()!==String(b.codigo).trim().toUpperCase()) ||
+          (dataXml&&/^\d{4}-\d{2}-\d{2}/.test(dataXml)&&dataXml.slice(0,10)!==b.data) ||
+          (cnpjXml&&codigoDocumento(cnpjXml)!==codigoDocumento(b.prestador||"")) ||
+          (tomadorXml&&codigoDocumento(tomadorXml)!==codigoDocumento(b.tomador||"")) ||
+          (valorXml&&numero(valorXml)!==numero(b.valor)))
+        falhar(422,"Os dados informados não correspondem ao XML anexado. Confira a nota fiscal.");
+    }
   }
   const codigo = texto(b.codigo, 70);
   const prestador = codigoDocumento(texto(b.prestador, 25));
@@ -223,7 +244,7 @@ export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
     [chave],
   );
   if (ja) {
-    if (ja.os === os.id && ja.tipo === tipo && ja.estado === "Autorizado")
+    if (ja.os === os.id && ja.tipo === tipo && ja.estado === "Autorizado" && (!b.documentoExterno || String(ja.id) === String(b.documentoExterno)))
       return { id: ja.id, estado: ja.estado };
     falhar(409, "A nota já está vinculada a outro documento. Confira o registro existente.");
   }
@@ -232,6 +253,7 @@ export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
     os,
     {
       tipo,
+      ...(b.externa === "1" && tipo === "NFS-e" && b.documentoExterno ? { documentoExterno: b.documentoExterno } : {}),
       numero: tipo === "NF-e" ? nota.numero : b.numero,
       data: tipo === "NF-e" ? nota.data : b.data,
       valor: tipo === "NF-e" ? nota.valor : b.valor,
@@ -248,6 +270,7 @@ export async function anexarFaturamento(db, os, b, nota, bytes, usuario, cnpj) {
   const dados = {
     ...JSON.parse(r.dados),
     conferencia: tipo === "NF-e" ? "SEFAZ-SP" : "manual",
+    ...(b.externa === "1" ? { externa: 1 } : {}),
     ...(tipo === "NFS-e" ? { emissor: b.emissor, autorConferencia: usuario.nome } : {}),
   };
   await arquivoDaNota(
@@ -285,3 +308,4 @@ export async function anexarRetorno(db, os, nota, bytes) {
   await autorizarDocumento(db,os,r,dados,nota.chave,nota.protocolo);
   return doc;
 }
+

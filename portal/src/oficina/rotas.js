@@ -1162,6 +1162,7 @@ export function rotasOficina(dir) {
           falhar(422,"Escolha o arquivo e o tipo de nota.");
         if (externa && (b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-" || bytes.subarray(0,5).toString() === "%PDF-"))
           falhar(422,"Selecione o XML e o PDF da mesma nota e confirme a emissão externa.");
+        if (b.documentoExterno && (!externa || b.tipo !== "NFS-e")) falhar(422,"Vínculo de importação inválido.");
         chave(b.chave);
         await obter(q, req.params.id);
         const cnpj = await emitenteProducao();
@@ -1174,6 +1175,11 @@ export function rotasOficina(dir) {
             b.tipo === "Retorno" ? await anexarRetorno(db,os,nota,bytes) :
             await anexarFaturamento(db,os,b,nota,bytes,req.usuario,cnpj);
           if (externa) {
+            if (b.documentoExterno) {
+              const [alvo] = await db("SELECT id,dados FROM of_documento WHERE os=? AND id=? FOR UPDATE",[os.id,doc.id]);
+              if (!alvo || String(doc.id)!==String(b.documentoExterno) || JSON.parse(alvo.dados).externa!==1)
+                falhar(409,"A nota não corresponde ao rascunho externo selecionado.");
+            }
             const [ja] = await db("SELECT SHA2(xml,256) x, SHA2(pdf,256) p FROM of_nota_externa WHERE doc=? FOR UPDATE",[doc.id]);
             if (ja && (ja.x !== hash(bytes) || ja.p !== hash(pdf))) falhar(409,"Esta nota já possui outro conjunto de anexos.");
             if (!ja) await db("INSERT INTO of_nota_externa(doc,os,xml,pdf,autor) VALUES(?,?,?,?,?)",[doc.id,os.id,bytes,pdf,req.usuario.id]);
@@ -1234,6 +1240,7 @@ export function rotasOficina(dir) {
     if (!["pdf","xml"].includes(formato)) falhar(404,"Formato inválido.");
     const [f]=await q("SELECT a."+formato+" AS arquivo FROM of_nota_externa a JOIN of_os o ON o.id=a.os WHERE a.os=? AND a.doc=? AND o.excluida_em IS NULL",[natural(req.params.id),natural(req.params.doc)]);
     if (!f) falhar(404,"Arquivo não encontrado.");
+    if (formato==="pdf") res.set("X-DANFE-Origem","arquivo-original");
     res.attachment("nota-"+req.params.doc+"."+formato);
     readFile(res,{...f,mime:formato==="pdf"?"application/pdf":"application/xml"});
   }));
@@ -1275,5 +1282,6 @@ export function rotasOficina(dir) {
   r.use(erro);
   return r;
 }
+
 
 

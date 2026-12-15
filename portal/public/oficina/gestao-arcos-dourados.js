@@ -16,7 +16,7 @@ function previsao(d){
   if(!dates.size)return '<span class="finance-muted">Recebido</span>';
   return [...dates.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([dt,v])=>'<div class="finance-date">'+esc(fmtDate(dt))+'<small>'+cash(v.saldo)+' em aberto</small></div>').join("")+(d.prazos?.length?'<small class="finance-muted">'+esc(d.prazos.join(" / "))+' dias da emissão</small>':"");
 }
-function nota(d){return ((d.nfEmitida??!!d.nf)?'<span class="tag green">Emitida</span> '+esc(d.nf||"Nº não informado"):'<span class="tag purple">Sem NF</span>')+(d.emissoes?.length?'<small class="finance-muted">'+d.emissoes.map(fmtDate).map(esc).join(" · ")+'</small>':"");}
+function nota(d){return ((d.nfEmitida??!!d.nf)?'<span class="tag green">Emitida'+(d.nfExterna?"*":"")+'</span> '+esc(d.nf||"Nº não informado"):'<span class="tag purple">Sem NF</span>')+(d.nfExterna?'<small class="finance-muted">* Emissão fora do Portal Rodrinox Pro</small>':"")+(d.emissoes?.length?'<small class="finance-muted">'+d.emissoes.map(fmtDate).map(esc).join(" · ")+'</small>':"");}
 function corFinanceira(s){return s==="Recebida"||s==="Pago"?"green":s==="Vencida"?"red":s==="Conferir"?"purple":s==="Parcialmente recebida"?"blue":"amber";}
 function render(x){const g=x.indicadores,t=x.resumo,pct=t.valor?t.recebido/t.valor*100:0; $("periodHint").textContent=x.dateMode==="vencimento"?"Somente parcelas com vencimento no período.":x.dateMode==="pagamento"?"Última baixa; valores acumulados dos títulos, não fluxo de caixa.":"";
 $("cards").innerHTML=g.map((v,i)=>'<button class="kpi '+(active===i?"active":"")+'" style="--c:'+colors[i]+'" data-cat="'+i+'"><span class="ki">'+ico(names[i])+'</span>'+(i?cats[i]:"Total de OS")+'<strong>'+(i?cash(v.valor):v.quantidade)+'</strong><small>'+v.quantidade+' OS</small></button>').join("");
@@ -66,5 +66,6 @@ document.querySelectorAll("[data-icon]").forEach(e=>e.innerHTML=ico(e.dataset.ic
 window.addEventListener("focus",()=>{if(!document.hidden)load();});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
 setInterval(()=>{if(!document.hidden&&!$("modal").open)load();},60000);
+
 
 

@@ -35,7 +35,8 @@ function rows(){
  for(const x of archive)keys.add(x.key);
  return [...pre,...prod,...data.os.filter(x=>x.tipo!=="NFS-e"&&!keys.has(x.chave)).map(osRow),...archive];
 }
-function osRow(x){return {id:"os:"+x.id,source:"os",type:x.tipo==="NF-e"?"Venda":x.tipo==="NFS-e"?"Serviço":x.tipo,numero:x.numero,date:x.data||x.criado,name:x.pessoa||"OS RX-"+x.os,nature:x.tipo+" · OS RX-"+x.os+(x.solicitacao?.servicos?.length?" · "+x.solicitacao.servicos.join(" / "):""),state:stateOf(x.estado),amount:x.valor,key:x.chave,protocol:x.protocolo,raw:x};}
+const externalPath=x=>"/colaborador/api/oficina/ordens/"+encodeURIComponent(x.os)+"/notas/"+encodeURIComponent(x.id)+"/externa/";
+function osRow(x){return {id:"os:"+x.id,source:"os",type:x.tipo==="NF-e"?"Venda":x.tipo==="NFS-e"?"Serviço":x.tipo,numero:x.numero,date:x.data||x.criado,name:x.pessoa||"OS RX-"+x.os,nature:x.tipo+" · OS RX-"+x.os+(x.solicitacao?.servicos?.length?" · "+x.solicitacao.servicos.join(" / "):""),state:stateOf(x.estado),amount:x.valor,key:x.chave,protocol:x.protocolo,raw:x,external:x.externa===true,xml:x.externa===true?externalPath(x)+"xml":null};}
 function filtered(){const q=normalize($("search").value),st=$("status").value,a=$("from").value,b=$("to").value;return rows().filter(x=>(!kind||x.type===kind)&&(!q||normalize([x.numero,x.serie,x.name,x.doc,x.key,x.nature].join(" ")).includes(q))&&(!st||x.state===st||(st==="autorizada"&&x.state==="arquivo"))&&(!a||day(x.date)>=a)&&(!b||day(x.date)&&day(x.date)<=b));}
 function selRows(){return rows().filter(x=>selected.has(x.id));}
 
@@ -58,7 +59,7 @@ function render(){
  $("kindbar").hidden=tab!=="nfe";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("selected",b.dataset.tab===tab));document.querySelectorAll("[data-env]").forEach(b=>b.classList.toggle("selected",b.dataset.env===env));document.querySelectorAll("[data-kind]").forEach(b=>b.classList.toggle("selected",b.dataset.kind===kind));
  $("envHint").textContent=env==="homologacao"?"Nenhuma nota real será emitida.":"Revise a operação antes de transmitir.";
  $("kpis").innerHTML=[["Registros carregados",all.length],["Rascunhos / pré-cadastros",all.filter(x=>["rascunho","preparacao"].includes(x.state)).length],["Autorizadas / XML",all.filter(x=>["autorizada","arquivo"].includes(x.state)).length],["Pendentes / rejeitadas",all.filter(x=>["pendente","rejeitada","em_consulta"].includes(x.state)).length]].map(([n,v])=>'<div class="kpi"><b>'+v+'</b><span>'+esc(n)+'</span></div>').join("");
- $("rows").innerHTML=visible.length?visible.map(x=>'<tr><td><input type="checkbox" data-select="'+esc(x.id)+'" '+(selected.has(x.id)?"checked":"")+' aria-label="Selecionar nota"></td><td><b>'+esc(x.numero||"—")+'</b>'+(x.serie!=null?'<div class="small">Série '+esc(x.serie)+'</div>':"")+'</td><td>'+br(x.date)+'</td><td>'+esc(x.name||"—")+(x.doc?'<div class="small">'+esc(x.doc)+'</div>':"")+'</td><td>'+esc(x.nature||x.type||"—")+'<div class="small">'+esc(({prod:"Portal próprio",archive:"Histórico importado",pre:"Não fiscal",os:"Ordem de serviço",test:"Teste",draft:"Teste",giss:"GissOnline teste",avulsa:"NFS-e avulsa"})[x.source])+'</div></td><td><span class="chip '+esc(x.state)+'">'+esc(label(x.state))+'</span></td><td>'+money(x.amount)+'</td><td><button class="rowbtn" data-open="'+esc(x.id)+'" aria-label="Ações da nota" aria-haspopup="menu" aria-expanded="false">•••</button></td></tr>').join(""):'<tr><td colspan="8">Nenhum registro encontrado nesta consulta.</td></tr>';
+ $("rows").innerHTML=visible.length?visible.map(x=>'<tr><td><input type="checkbox" data-select="'+esc(x.id)+'" '+(selected.has(x.id)?"checked":"")+' aria-label="Selecionar nota"></td><td><b>'+esc(x.numero||"—")+'</b>'+(x.serie!=null?'<div class="small">Série '+esc(x.serie)+'</div>':"")+'</td><td>'+br(x.date)+'</td><td>'+esc(x.name||"—")+(x.doc?'<div class="small">'+esc(x.doc)+'</div>':"")+'</td><td>'+esc(x.nature||x.type||"—")+'<div class="small">'+esc(({prod:"Portal próprio",archive:"Histórico importado",pre:"Não fiscal",os:"Ordem de serviço",test:"Teste",draft:"Teste",giss:"GissOnline teste",avulsa:"NFS-e avulsa"})[x.source])+'</div></td><td><span class="chip '+esc(x.state)+'">'+esc(x.external&&x.state==="autorizada"?"Nota fiscal emitida*":label(x.state))+'</span>'+(x.external?'<div class="small">* Emissão fora do Portal Rodrinox Pro</div>':"")+'</td><td>'+money(x.amount)+'</td><td><button class="rowbtn" data-open="'+esc(x.id)+'" aria-label="Ações da nota" aria-haspopup="menu" aria-expanded="false">•••</button></td></tr>').join(""):'<tr><td colspan="8">Nenhum registro encontrado nesta consulta.</td></tr>';
  $("all").checked=visible.length>0&&visible.every(x=>selected.has(x.id));$("all").indeterminate=visible.some(x=>selected.has(x.id))&&!$("all").checked;
  $("count").textContent=list.length+" registro(s) · Página "+pg+" de "+count;$("pages").innerHTML='<button data-page="'+(pg-1)+'" '+(pg===1?"disabled":"")+'>‹ Anterior</button> <button data-page="'+(pg+1)+'" '+(pg===count?"disabled":"")+'>Próxima ›</button>';
  $("moreArchive").hidden=tab!=="nfe"||env!=="producao"||!cursor;
@@ -394,6 +395,7 @@ async function reconcile(row,step){
  const v=await r.json().catch(()=>({}));if(!r.ok)throw Error(v.erro||"Conciliação fiscal da OS indisponível.");return v;
 }
 function danfeLink(row){
+ if(row?.external&&row.source==="os")return externalPath(row.raw)+"pdf";
  if(!row?.protocol||!["archive","prod","test"].includes(row.source))return "";
  const origem=row.source==="archive"?"arquivo":row.source;
  const id=row.source==="archive"?row.raw?.arquivo:row.key;
@@ -469,6 +471,35 @@ function closeRowMenu(focus=false){
  const menu=$("rowMenu");if(menu)menu.hidden=true;
  if(rowMenuAnchor){rowMenuAnchor.setAttribute("aria-expanded","false");if(focus&&rowMenuAnchor.isConnected)rowMenuAnchor.focus();rowMenuAnchor=null;}
 }
+function externalNote(row){
+ if(!canImportExternal(row))return;
+ const raw=row.raw;
+ const originalDates=(raw.parcelas||[]).map(p=>day(p.data)).filter(Boolean);
+ const originalDate=day(raw.data);
+ modal("Anexar nota fiscal emitida fora do portal",'<p class="note"><strong>OS RX-'+esc(raw.os)+' · '+esc(row.name)+'</strong><br>Valor previsto: '+money(row.amount)+' · NFS-e de serviço</p><form data-form="externalNote" data-row="'+esc(row.id)+'" data-chave="'+crypto.randomUUID()+'"><div class="formgrid"><label>XML da NFS-e emitida *<input name="arquivo" type="file" accept=".xml,application/xml,text/xml" required></label><label>PDF da mesma nota *<input name="pdf" type="file" accept=".pdf,application/pdf" required></label>'+select("emissor","Emissor externo",[["giss","GissOnline"],["nacional","Emissor Nacional de NFS-e"]],"giss")+input("numero","Número da NFS-e","","text",true)+input("codigo","Código de verificação / chave","","text",true)+input("data","Data real de emissão","","date",true)+input("prestador","CNPJ do prestador","","text",true)+input("tomador","CPF/CNPJ do tomador",raw.destinatario,"text",true)+input("valor","Valor da nota (R$)",row.amount==null?"":Number(row.amount).toFixed(2),"text",true)+input("forma","Forma de pagamento",raw.forma,"text",true)+area("vencimentos","Vencimentos (um por linha, AAAA-MM-DD)",originalDates.join("\n"))+'</div><p class="note">Confira os vencimentos a partir da data real da emissão. A nota será registrada no rascunho atual, sem transmissão ou uso de certificado digital.</p><label><span><input type="checkbox" name="conferida" required> Confirmei a autenticidade da nota no emissor oficial e que XML, PDF, tomador, valor e vencimentos correspondem à operação.</span></label><div class="formactions"><button type="button" data-fv-close>Cancelar</button><button class="primary" type="submit">Confirmar e registrar nota fiscal</button></div></form>');
+ const form=$("dialogBody").querySelector('[data-form="externalNote"]');
+ form.elements.vencimentos.required=true;
+ const recalc=()=>{const date=day(form.elements.data.value);if(!date||!originalDate||!originalDates.length)return;const base=Date.parse(originalDate+"T00:00:00Z");form.elements.vencimentos.value=originalDates.map(d=>new Date(Date.parse(date+"T00:00:00Z")+Math.max(0,Date.parse(d+"T00:00:00Z")-base)).toISOString().slice(0,10)).join("\n");};
+ form.elements.data.addEventListener("change",recalc);
+ form.elements.arquivo.addEventListener("change",async()=>{
+  const file=form.elements.arquivo.files[0];if(!file)return;
+  try{
+   if(file.size>5*1024*1024)throw Error("XML acima de 5 MB.");
+   const doc=new DOMParser().parseFromString(await file.text(),"application/xml");if(doc.querySelector("parsererror"))throw Error("XML inválido.");
+   if(!form.isConnected||form.elements.arquivo.files[0]!==file)return;
+   const find=(p,...names)=>Array.from(p?.getElementsByTagName("*")||[]).find(n=>names.includes(n.localName));
+   const value=(p,...names)=>find(p,...names)?.textContent?.trim()||"";
+   const info=find(doc,"InfNfse","infNFSe");if(!info)return;
+   const national=info.localName==="infNFSe";form.elements.emissor.value=national?"nacional":"giss";
+   const provider=find(info,"PrestadorServico","Prestador","emit"),taker=find(info,"TomadorServico","Tomador","toma");
+   const direct=(p,...names)=>Array.from(p?.children||[]).find(n=>names.includes(n.localName))?.textContent?.trim()||"";
+   const values={numero:direct(info,"Numero","nNFSe"),codigo:direct(info,"CodigoVerificacao")||(national?info.getAttribute("Id")?.replace(/^NFS/i,""):""),data:day(direct(info,"DataEmissao","dhProc")||value(info,"dhEmi")),prestador:value(provider,"Cnpj","CNPJ"),tomador:value(taker,"Cnpj","CNPJ","Cpf","CPF"),valor:value(info,"ValorServicos","vServ")};
+   for(const [k,v] of Object.entries(values))if(v)form.elements[k].value=v;
+   recalc();
+  }catch(e){error(e);}
+ });
+}
+function canImportExternal(row){return env==="producao"&&tab==="nfse"&&row?.source==="os"&&row.raw?.tipo==="NFS-e"&&row.state==="rascunho"&&!row.protocol&&!row.key&&!row.raw.temGiss&&!row.external;}
 function rowActions(row){
  const nfe=["prod","archive","test","draft"].includes(row.source),auth=["autorizada","arquivo"].includes(row.state)&&!!row.protocol,prod=row.source==="prod",test=row.source==="test",archive=row.source==="archive",active=auth&&row.state!=="cancelada",xml=!!row.xml,pdf=!!danfeLink(row);
  const own=prod||test,os=data.os.find(x=>x.chave&&x.chave===row.key)|| (row.source==="os"?row.raw:null);
@@ -476,6 +507,7 @@ function rowActions(row){
  const docReason="Exige documento autorizado com XML disponível.";
  return [
  ["details","Visualizar nota","eye",true,""],
+ ...(row.source==="os"&&row.raw?.tipo==="NFS-e"&&env==="producao"?[["external","Anexar nota fiscal emitida fora do portal","plus",canImportExternal(row),"Disponível para rascunhos sem emissão iniciada."]]:[]),
  ["editDraft","Revisar dados","edit",prod&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state),"A ficha só pode ser reaberta antes do envio ou após uma rejeição confirmada."],
  ["prepareSend","Enviar NF-e","send",env==="producao"&&tab==="nfe"&&productionSelection([row]).mode==="send","Exige nota de produção disponível para envio."],
  ["email","Enviar por e-mail","mail",active&&xml&&env==="producao",env==="homologacao"?"Não envie testes como documentos fiscais.":docReason],
@@ -545,7 +577,7 @@ function attachmentLinks(row){
  const downloadIcon='<svg class="nf-download-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3"/></svg>';
  return '<div class="nf-document-actions" aria-label="Arquivos da nota fiscal">'+
    (row.xml?'<a class="nf-document-download nf-document-xml" href="'+esc(row.xml)+'" aria-label="Baixar arquivo XML da NF-e">'+xmlIcon+'<span class="nf-document-copy"><strong>Baixar XML</strong><small>Documento fiscal eletrônico</small></span>'+downloadIcon+'</a>':"")+
-   (danfeLink(row)?'<a class="nf-document-download nf-document-pdf" href="'+esc(danfeLink(row))+'" aria-label="Baixar DANFE em PDF">'+pdfIcon+'<span class="nf-document-copy"><strong>Baixar DANFE em PDF</strong><small>Original ou versão gerada</small></span>'+downloadIcon+'</a>':"")+
+   (danfeLink(row)?'<a class="nf-document-download nf-document-pdf" href="'+esc(danfeLink(row))+'" aria-label="Baixar DANFE em PDF">'+pdfIcon+'<span class="nf-document-copy"><strong>'+(row.external?"Baixar PDF original":"Baixar DANFE em PDF")+'</strong><small>'+(row.external?"Emissão externa":"Original ou versão gerada")+'</small></span>'+downloadIcon+'</a>':"")+
    '</div>';
 }
 async function mailFiscal(row,mirror=false){
@@ -567,6 +599,7 @@ function whatsappFiscal(row){
  modal("Enviar por WhatsApp",'<p class="note">Baixe os documentos abaixo. O botão abrirá a conversa com uma mensagem pronta; anexe os arquivos e confirme o envio no WhatsApp. Nenhum arquivo é publicado em link público.</p>'+attachmentLinks(row)+'<form data-form="fiscalWhatsapp" data-row="'+esc(row.id)+'">'+input("telefone","Telefone com DDI e DDD (ex.: 5511999999999)","","tel",true)+area("mensagem","Mensagem","Olá, segue a NF-e nº "+(row.numero||"")+" da Rodrinox Pro. Atenciosamente.")+'<div class="formactions"><button class="primary">Abrir WhatsApp</button></div></form>');
 }
 function pdfFiscal(row){
+ if(row.external){modal("PDF original · "+row.raw.tipo+" "+(row.numero||""),'<p class="note">Documento anexado após emissão fora do Portal Rodrinox Pro.</p>'+attachmentLinks(row));return;}
  modal("DANFE / PDF · NF-e "+(row.numero||""),'<p class="note">Baixe o PDF e imprima no leitor de PDF. Quando não houver DANFE original arquivado, o portal gera apenas modelo de conferência, identificado como tal.</p>'+attachmentLinks(row));
 }
 async function labelsFiscal(row,transport){
@@ -577,6 +610,7 @@ async function runRowAction(row,action){
  if(!row||!rowActions(row).some(x=>x[0]===action&&x[3]))return;
  switch(action){
  case "details":info(row);break;
+ case "external":externalNote(row);break;
  case "editDraft":reopenFiscal(row);break;
  case "prepareSend":directSend([row]);break;
  case "email":await mailFiscal(row);break;
@@ -607,7 +641,7 @@ async function info(row){
  if(token!==fiscalViewVersion||!dialog.open)return;
  try{
   const content=window.rpFiscalViewer.render(doc,row);
-  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+content+'<div class="formactions fv-footer">'+(row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.raw?.reservado&&productionSelection([row]).mode==="send"?'<button data-nf-link="'+esc(row.id)+'">Conferir e enviar NF-e</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">'+(row.raw?.solicitacao&&row.state==="rascunho"?"Emitir NFS-e da OS":"Abrir documentos da OS")+'</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
+  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+(row.external?'<p class="note">Nota fiscal emitida* · Emissão fora do Portal Rodrinox Pro. Documentos conferidos pelo usuário.</p>'+attachmentLinks(row):"")+content+'<div class="formactions fv-footer">'+(row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.raw?.reservado&&productionSelection([row]).mode==="send"?'<button data-nf-link="'+esc(row.id)+'">Conferir e enviar NF-e</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">'+(row.raw?.solicitacao&&row.state==="rascunho"?"Emitir NFS-e da OS":"Abrir documentos da OS")+'</button>':"")+(row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
   $("fvHeaderActions").innerHTML=(row.source==="prod"&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state)?'<button type="button" data-fiscal-reopen="'+esc(row.id)+'" class="primary">Revisar dados</button>':"")+(row.source==="pre"?'<button type="button" data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'" class="fv-header-link">Baixar XML</a>':"");
   dialog.scrollTop=0;
  }catch(e){$("dialogBody").innerHTML='<p class="fv-notice fv-warning">'+esc(e.message)+'</p>'+window.rpFiscalViewer.fallback(row,null);}
@@ -632,7 +666,18 @@ document.addEventListener("submit",async e=>{
  const manualForm=form.id==="nfManual";const buttons=[...new Set([...form.querySelectorAll("button"),...(manualForm?document.querySelectorAll('[form="nfManual"], [data-nf-cancel]'):[])])];const disabledBefore=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);$("error").textContent="";if(manualForm)nfSaveStatus("Salvando pré-cadastro…","saving");
  const fd=new FormData(form),v=Object.fromEntries(fd),type=form.dataset.form;
  try{
-  if(type==="fiscalReopen"){
+  if(type==="externalNote"){
+   const row=rows().find(x=>x.id===form.dataset.row);
+   if(!canImportExternal(row))throw Error("Atualize a lista: o rascunho não está disponível.");
+   if(v.conferida!=="on")throw Error("Confirme a autenticidade e a correspondência dos arquivos.");
+   fd.set("conferida","1");fd.set("confirmada","1");fd.set("externa","1");fd.set("tipo","NFS-e");fd.set("documentoExterno",String(row.raw.id));fd.set("chave",form.dataset.chave);
+   const resp=await fetch("/colaborador/api/oficina/ordens/"+encodeURIComponent(row.raw.os)+"/anexar-nota",{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1"},body:fd});
+   const result=await resp.json().catch(()=>({}));if(!resp.ok)throw Error(result.erro||"Não foi possível registrar a nota.");
+   await refresh();
+   const updated=rows().find(x=>x.id==="os:"+result.id&&x.external&&x.state==="autorizada");
+   modal("Nota fiscal registrada",'<p class="note">Nota fiscal emitida* · Emissão fora do Portal Rodrinox Pro. XML e PDF armazenados.</p>'+(updated?attachmentLinks(updated):'<p>Atualize a lista para consultar os anexos.</p>'));
+  }
+  else if(type==="fiscalReopen"){
    const row=rows().find(x=>x.id===form.dataset.row);
    if(!row||row.source!=="prod"||row.raw?.fichaEditavel!==true||row.raw.hash!==form.dataset.hash)throw Error("A nota mudou. Atualize a lista e confira a versão atual.");
    const result=await api("/fiscal/producao/notas/"+encodeURIComponent(row.key)+"/revisar-ficha",{hash:form.dataset.hash,confirmar:true});
@@ -848,3 +893,4 @@ document.addEventListener("focusin",e=>{if(!$("fiscalConfigMenu").hidden&&!e.tar
 let fiscalEnvTouched=false;
 render();
 (async()=>{try{fiscalSettings=await api(fiscalSettingsPath);if(!initialContext&&!fiscalEnvTouched&&!selected.size&&tab==="nfe")env=fiscalSettings.dados.nfe?.ambiente||env;render();}catch(e){$("notice").textContent="Preferências fiscais indisponíveis: "+e.message;}await refresh();})();
+

@@ -156,7 +156,11 @@ export async function documento(db, os, b, externa = false) {
   };
   if (tipo === "Compra" && !numeroDoc) falhar(422, "Informe o número do documento de compra.");
   if (tipo === "NFS-e") {
-    const pendentes = await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND tipo='NFS-e' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.solicitacao.origem'))='contas-receber' FOR UPDATE",[os.id]);
+    const alvo = b.documentoExterno == null ? null : natural(b.documentoExterno);
+    const pendentes = alvo
+      ? await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND id=? AND tipo='NFS-e' AND chave_oficial IS NULL AND protocolo IS NULL FOR UPDATE",[os.id,alvo])
+      : await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND tipo='NFS-e' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.solicitacao.origem'))='contas-receber' FOR UPDATE",[os.id]);
+    if (alvo && (!externa || pendentes.length !== 1)) falhar(409,"O rascunho selecionado não está mais disponível para importação.");
     if (pendentes.length) {
       const p = pendentes[0], anterior = JSON.parse(p.dados);
       if (!externa || pendentes.length !== 1 || p.estado !== "Rascunho" || anterior.giss)
@@ -516,4 +520,5 @@ export async function baixar(db, os, b, u, tipo) {
   ]);
   return { titulo: b.id, valor: b.valor, autor: u.nome };
 }
+
 
