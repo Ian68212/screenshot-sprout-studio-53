@@ -26,6 +26,9 @@ function titulosProjetados(rows,cols,map){
   });
 }
 const datasValidas=xs=>[...new Set(xs.map(dataISO).filter(Boolean))].sort();
+export function titulosEfetivosPorFase(fase,titulos=[]){
+  return ["Concluída","Entregue"].includes(fase)?titulos:[];
+}
 function resumoParcelas(parcelas,conferir,hoje){
   const ativos=parcelas.length,value=parcelas.reduce((s,t)=>s+t.valor,0),paid=parcelas.reduce((s,t)=>s+t.recebido,0),saldo=parcelas.reduce((s,t)=>s+t.saldo,0);
   const abertos=parcelas.filter(t=>t.saldo>0),vencimentos=datasValidas(parcelas.map(t=>t.vencimento)),abertosDatas=datasValidas(abertos.map(t=>t.vencimento));
@@ -53,7 +56,8 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
   const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
   const ordens=os.map(o=>{
     const d=json(o.dados),e=json(o.entrada),dest=d.destino||d.destinoPreparado||{},
-      titulos=financeiroPermitido?titulosProjetados(ts.get(String(o.id))||[],cols,map):[],
+      titulosProjetadosOs=financeiroPermitido?titulosProjetados(ts.get(String(o.id))||[],cols,map):[],
+      titulos=titulosEfetivosPorFase(o.fase,titulosProjetadosOs),
       parcelas=financeiroPermitido
         ?titulos.filter(t=>!t.revisar&&t.situacao!=="Cancelada").map(t=>({vencimento:t.vencimento,dataRecebimento:t.dataRecebimento,valor:t.valor,recebido:t.recebido,saldo:t.saldo}))
         :[],

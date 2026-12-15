@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {filtrarArcos,financeiro,gestaoArcos} from "../src/oficina/gestao-arcos-dourados.js";
+import {filtrarArcos,financeiro,gestaoArcos,titulosEfetivosPorFase} from "../src/oficina/gestao-arcos-dourados.js";
 const row=(id,extra={})=>({id,os:"OS RX-"+id,date:"2026-12-10",origin:"JDI",dest:"CPS",equipment:"Cilindro",order:String(id),status:"Entregue",nf:"",remessa:"",retorno:"",value:0,paid:0,saldo:0,ativos:0,conferir:false,situacaoFinanceira:"Sem lançamento",...extra});
 const data=[row(1),row(2,{value:10000,saldo:10000,ativos:1,situacaoFinanceira:"A receber",remessa:"12"}),row(3,{value:20000,paid:20000,ativos:1,situacaoFinanceira:"Pago",nf:"34",retorno:"56"}),row(4,{value:10000,paid:3000,saldo:7000,ativos:1,situacaoFinanceira:"Parcial"})];
 test("indicadores reconciliam sem duplicar categorias fiscais",()=>{const r=filtrarArcos(data,{period:0},"2026-12-14");assert.deepEqual(r.indicadores.map(x=>x.quantidade),[4,2,1,3,1,1,1]);assert.equal(r.resumo.valor,40000);assert.equal(r.resumo.recebido,23000);assert.equal(r.resumo.saldo,17000);assert.equal(r.resumo.pendenteNF,17000);});
@@ -33,4 +33,12 @@ test("tamanho de página configurável até 1000",()=>{
  assert.equal(r1000.ordens.length,1000);assert.equal(r1000.paginas,2);assert.equal(r1000.pageSize,1000);
  const limitado=filtrarArcos(rows,{period:0,pageSize:5000});
  assert.equal(limitado.pageSize,1000);assert.equal(limitado.ordens.length,1000);
+});
+
+test("títulos só são efetivos após conclusão da OS",()=>{
+ const titulos=[{id:1,saldo:2668965,situacao:"Em aberto"}];
+ assert.deepEqual(titulosEfetivosPorFase("Rascunho",titulos),[]);
+ assert.deepEqual(titulosEfetivosPorFase("Em execução",titulos),[]);
+ assert.deepEqual(titulosEfetivosPorFase("Concluída",titulos),titulos);
+ assert.deepEqual(titulosEfetivosPorFase("Entregue",titulos),titulos);
 });
