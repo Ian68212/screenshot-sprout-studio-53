@@ -134,6 +134,7 @@ export function nova(s, produto, quantidade, dados = {}, pai = null) {
     cliente: dados.cliente || "",
     pedido: dados.pedido || "",
     responsavel: dados.responsavel || "",
+    ...(dados.responsavelId ? {responsavelId:dados.responsavelId} : {}),
     os: dados.os || null,
     etapas: [...new Set(linhas.map((l) => l.etapa))].map((nome) => ({ nome, status: "Pendente" })),
   });
@@ -226,7 +227,7 @@ export function planejar(s, { repor = [], simular = false } = {}) {
         l.coberto = outras.reduce((a, x) => a + (x.quantidade - x.prontas) * Q, 0);
         if (faltam > l.coberto) {
           const n = natural((faltam - l.coberto) / Q);
-          const sub = nova(s, l.item, n, { prazo: o.prazo, responsavel: o.responsavel }, o.id);
+          const sub = nova(s, l.item, n, { prazo: o.prazo, responsavel: o.responsavel, responsavelId:o.responsavelId }, o.id);
           sub.indice = idx;
           for (const r of sub.linhas) {
             const pp = pool[r.item];
@@ -295,6 +296,7 @@ export function prever(s, b) {
   const op = nova(copia, id, n, {
     prazo: dia(b.prazo),
     responsavel: nome(b.responsavel),
+    ...(b.responsavelId ? {responsavelId:natural(b.responsavelId)} : {}),
     cliente: texto(b.cliente),
     pedido: texto(b.pedido),
   });
