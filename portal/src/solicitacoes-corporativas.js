@@ -50,6 +50,13 @@ router.post("/config",wrap(async(req,res)=>{
  await q("INSERT INTO rp_corp_config(categoria,aprovador,financeiro,atualizado_por) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE aprovador=VALUES(aprovador),financeiro=VALUES(financeiro),atualizado_por=VALUES(atualizado_por)",[cat,a.id,f.id,u.id]);
  res.json({ok:true});
 }));
+router.post("/config/excluir",wrap(async(req,res)=>{
+ const u=req.usuario;check(isAdmin(u),"Somente administradores podem excluir regras.",403);
+ const cat=txt(req.body?.categoria,120),a=id(req.body?.aprovador),f=id(req.body?.financeiro);
+ const deleted=await q("DELETE FROM rp_corp_config WHERE categoria=? AND aprovador=? AND financeiro=?",[cat,a,f]);
+ check(deleted.affectedRows===1,"A regra não existe mais ou foi alterada. Atualize a página.",409);
+ res.json({ok:true});
+}));
 const upload=multer({storage:multer.memoryStorage(),limits:{files:5,fileSize:5*1024*1024,fields:1,fieldSize:50000}}).array("arquivo",5);
 async function body(req){let b=req.body;if(req.is("multipart/form-data")){try{b=JSON.parse(b.dados)}catch{err(422,"Dados inválidos.")}}check(b&&typeof b==="object","Dados inválidos.");const arquivos=[];for(const f of req.files||[]){const mime=(await fileTypeFromBuffer(f.buffer))?.mime;check(["application/pdf","image/jpeg","image/png","image/webp"].includes(mime),"Use PDF, JPG, PNG ou WebP.");arquivos.push({nome:f.originalname.replace(/[^a-zA-Z0-9_.-]/g,"_").slice(-150),mime,corpo:f.buffer})}return {b,arquivos}}
 async function event(run,u,i,key,acao,nota,valor,files){const ev=await run("INSERT INTO rp_corp_evento(solicitacao,chave,autor,acao,nota,valor) VALUES(?,?,?,?,?,?)",[i,key,u.id,acao,nota,valor]);for(const f of files)await run("INSERT INTO rp_corp_anexo(solicitacao,evento,nome,mime,corpo) VALUES(?,?,?,?,?)",[i,ev.insertId,f.nome,f.mime,f.corpo]);return ev.insertId}
