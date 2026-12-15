@@ -5,9 +5,10 @@ let active=0,page=1,sort="os",dir="asc",controller,seq=0,result;
 const fields=[["os","Nº da OS"],["date","Recebimento"],["origin","Origem"],["dest","Destino"],["equipment","Equipamento"],["order","Nº do pedido"],["status","Status operacional"],["nf","Nota fiscal / emissão"],["retorno","Tipo de Nota"],["value","Valor / saldo (R$)"],["situacaoFinanceira","Situação Financeira"],["vencimento","Previsão de recebimento"],["actions","Ações"]];
 const keys=["origin","dest","equipment","status"];
 const cash=n=>money(n/100);
-function params(extra={}){return new URLSearchParams({period:$("period").value,dateMode:$("dateMode").value,from:$("from").value,to:$("to").value,finStatus:$("finStatus").value,search:$("search").value,category:active,page,sort,dir,...Object.fromEntries(keys.map(k=>[k,$(k).value])),...extra});}
+let activePeriod=$("period").value,appliedRange={from:"",to:""};
+function params(extra={}){return new URLSearchParams({period:activePeriod,dateMode:$("dateMode").value,from:appliedRange.from,to:appliedRange.to,finStatus:$("finStatus").value,search:$("search").value,category:active,page,sort,dir,...Object.fromEntries(keys.map(k=>[k,$(k).value])),...extra});}
 async function fetchRows(p,signal){const r=await fetch("../api/oficina/gestao-arcos-dourados?"+p,{credentials:"same-origin",signal,cache:"no-store"});if(!r.ok)throw Error(r.status===403?"Acesso não autorizado.":"Não foi possível consultar a gestão ("+r.status+").");return r.json();}
-async function load(){if($("period").value==="custom"&&(!$("from").value||!$("to").value||$("from").value>$("to").value)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;result=null;$("rows").innerHTML='<tr><td colspan="13">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="13">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}}
+async function load(){if(activePeriod==="custom"&&(!appliedRange.from||!appliedRange.to||appliedRange.from>appliedRange.to)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;result=null;$("rows").innerHTML='<tr><td colspan="13">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="13">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}}
 const fmtDate=d=>d?d.split("-").reverse().join("/"):"—";
 function previsao(d){
   if(!d.parcelas?.length)return '<span class="finance-muted">Sem previsão</span>';
@@ -33,11 +34,58 @@ $("page").innerHTML=[...new Set([1,2,3,4,5,page,x.paginas].filter(n=>n<=x.pagina
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-cat],[data-page],[data-os],[data-link]");if(!b)return;if(b.dataset.cat!=null){active=+b.dataset.cat;page=1;load();}else if(b.dataset.page!=null){page=+b.dataset.page;load();}else if(b.dataset.os!=null){const d=result?.ordens[+b.dataset.os];if(d)window.open("ordens.html?os="+encodeURIComponent(d.id),"_blank","noopener");}else{const d=result?.ordens[+b.dataset.link];if(d?.link&&/^https:\/\/rodrinoxpro\.com\.br\/colaborador\/api\/acompanhamento-os\/laudos\//.test(d.link))window.open(d.link,"_blank","noopener");else alert("Relatório ainda não publicado.");}});
 $("head").innerHTML=fields.map(([k,l])=>'<th data-sort="'+k+'">'+l+'</th>').join("");$("head").onclick=e=>{const k=e.target.closest("[data-sort]")?.dataset.sort;if(k&&k!=="actions"){dir=sort===k&&dir==="asc"?"desc":"asc";sort=k;load();}};
-function atualizarPeriodos(){const modo=$("dateMode").value;const items=modo==="vencimento"?[["next30","Próximos 30 dias"],["next60","Próximos 60 dias"],["next90","Próximos 90 dias"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["0","Todo o período"],["custom","Personalizado"]]:[["90","Últimos 90 dias"],["30","Últimos 30 dias"],["0","Todo o período"],["custom","Personalizado"]];$("period").replaceChildren(...items.map(([v,l])=>new Option(l,v)));$("period").value=modo==="vencimento"?"next90":"90";$("customDates").hidden=true;}
-$("dateMode").onchange=()=>{atualizarPeriodos();page=1;load();};$("period").addEventListener("change",()=>{$("customDates").hidden=$("period").value!=="custom";});
-let timer;for(const k of ["search",...keys,"period","from","to","finStatus"])$(k).addEventListener(k==="search"?"input":"change",()=>{page=1;clearTimeout(timer);timer=setTimeout(load,k==="search"?250:0);});
+function atualizarPeriodos(preservar=false){
+  const modo=$("dateMode").value;
+  const items=modo==="vencimento"?[["next30","Próximos 30 dias"],["next60","Próximos 60 dias"],["next90","Próximos 90 dias"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["0","Todo o período"],["custom","Personalizado"]]:[["90","Últimos 90 dias"],["30","Últimos 30 dias"],["0","Todo o período"],["custom","Personalizado"]];
+  $("period").replaceChildren(...items.map(([v,l])=>new Option(l,v)));
+  if(!preservar||activePeriod!=="custom")activePeriod=modo==="vencimento"?"next90":"90";
+  $("period").value=activePeriod;
+}
+let timer;
+function consultarAgora(){page=1;clearTimeout(timer);load();}
+function mensagemPeriodo(texto="",erro=false){
+  $("rangeHint").textContent=texto;
+  $("rangeHint").classList.toggle("range-error",erro);
+}
+function limparDatas(){
+  appliedRange={from:"",to:""};
+  $("from").value=$("to").value="";
+  mensagemPeriodo();
+}
+function aplicarPeriodo(){
+  const from=$("from").value,to=$("to").value;
+  if(!from||!to||!$("from").checkValidity()||!$("to").checkValidity()||from>to){
+    $("period").value=activePeriod;
+    mensagemPeriodo(!from||!to?"Informe a data inicial e a data final.":"A data inicial deve ser anterior ou igual à final.",true);
+    (!from||from>to?$("from"):$("to")).focus();
+    return false;
+  }
+  appliedRange={from,to};
+  activePeriod="custom";
+  $("period").value=activePeriod;
+  mensagemPeriodo("Período aplicado.");
+  consultarAgora();
+  return true;
+}
+$("applyPeriod").onclick=aplicarPeriodo;
+for(const id of ["from","to"]){
+  $(id).addEventListener("input",()=>mensagemPeriodo("Clique em Aplicar período para atualizar a consulta."));
+  $(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();aplicarPeriodo();}});
+}
+$("dateMode").onchange=()=>{atualizarPeriodos(true);consultarAgora();};
+$("period").addEventListener("change",()=>{
+  const escolhido=$("period").value;
+  if(escolhido==="custom"){
+    aplicarPeriodo();
+    return;
+  }
+  activePeriod=escolhido;
+  limparDatas();
+  consultarAgora();
+});
+for(const k of ["search",...keys,"finStatus"])$(k).addEventListener(k==="search"?"input":"change",()=>{page=1;clearTimeout(timer);timer=setTimeout(load,k==="search"?250:0);});
 $("global").oninput=e=>{$("search").value=e.target.value;page=1;clearTimeout(timer);timer=setTimeout(load,250);};
-$("clear").onclick=()=>{active=0;page=1;for(const k of ["search","global",...keys])$(k).value="";$("dateMode").value="recebimento";atualizarPeriodos();$("period").value="0";$("finStatus").value="";$("from").value=$("to").value="";load();};
+$("clear").onclick=()=>{active=0;for(const k of ["search","global",...keys])$(k).value="";$("dateMode").value="recebimento";atualizarPeriodos();activePeriod="0";$("period").value=activePeriod;$("finStatus").value="";limparDatas();consultarAgora();};
 $("prev").onclick=()=>{page=Math.max(1,page-1);load();};$("next").onclick=()=>{page=Math.min(result?.paginas||1,page+1);load();};
 $("close").onclick=()=>$("modal").close();
 const exportButton=$("export"),exportOptions=$("export-options");

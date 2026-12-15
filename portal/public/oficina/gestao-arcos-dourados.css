@@ -50,8 +50,14 @@ h2{font-size:15px;line-height:1.2;margin:0 0 10px;letter-spacing:-.2px}
 .financial-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;font-size:12px}
 .financial-filters label{display:flex;align-items:center;gap:6px;min-width:0;color:#cbdaea}
 .financial-filters select,.financial-filters input{font-size:12px;padding:7px;max-width:100%}
-#customDates{display:flex;gap:8px;flex-wrap:wrap}#customDates[hidden]{display:none}
-#periodHint{color:var(--muted);font-size:11px}
+#customDates{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+#customDates input{width:135px;min-width:0;font-variant-numeric:tabular-nums}
+#applyPeriod{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:7px 9px;background:#154a70;border-color:#3c759b}
+#applyPeriod:hover{background:#21688f}
+#rangeHint,#periodHint{color:var(--muted);font-size:11px}
+#rangeHint:empty,#periodHint:empty{display:none}
+#rangeHint.range-error{color:#ffb5ac}
+@media(max-width:650px){#customDates{width:100%;gap:8px}#customDates label{flex:1 1 130px;display:grid;gap:4px}#customDates input{width:100%}#applyPeriod{width:100%;justify-content:center}}
 .tablewrap{width:100%;min-width:0;overflow-x:auto;border:1px solid var(--edge);border-radius:9px;scrollbar-width:thin;scrollbar-color:var(--scroll) var(--bg)}
 table{width:100%;min-width:1060px;border-collapse:collapse;table-layout:fixed;font-size:11px;line-height:1.35;text-align:left}
 th{background:#1a334b;font-weight:700;cursor:pointer;color:#e9f4ff}
