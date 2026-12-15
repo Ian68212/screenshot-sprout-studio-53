@@ -91,38 +91,70 @@ router.get("/:id/fornecedores",wrap(async(req,res)=>{
  res.json({registros:dados.registros.map(f=>({id:f.id,nome:f.nome,fantasia:f.fantasia,documento:f.documento})),mais:dados.mais});
 }));
 async function despesasComPagamento(i){
- const rows=await q("SELECT d.*,r.dados conta_dados FROM rp_corp_despesa d LEFT JOIN rp_erp_registro r ON r.id=d.registro_id AND r.modulo='contas_pagar' WHERE d.solicitacao=? ORDER BY d.id",[i]);
+ const rows=await q("SELECT d.*,r.dados conta_dados,r.versao conta_versao FROM rp_corp_despesa d LEFT JOIN rp_erp_registro r ON r.id=d.registro_id AND r.modulo='contas_pagar' WHERE d.solicitacao=? ORDER BY d.id",[i]);
  if(!rows.length)return [];
  const base=await baseLocal(),cols=base?.resumo?.contas_pagar?.colunas;
  const map=Array.isArray(cols)?payableColumns(cols):null;
  return rows.map(({conta_dados,...d})=>{
    const data=conta_dados&&map?asJSON(conta_dados):null;
    const pago=data?centavos(data[map.paidAmount]||"0"):null;
-   return {...d,pago,saldo:pago==null?null:Number(d.valor)-pago,situacaoPagamento:data?data[map.status]:null};
+   const status=data?String(data[map.status]||""):null,cancelada=!!status&&/^cancelad|^estornado$/i.test(status);
+   return {...d,pago,saldo:cancelada?0:pago==null?null:Number(d.valor)-pago,situacaoPagamento:status,cancelada};
  });
 }
 router.get("/:id",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [r]=await q(listSql+" WHERE s.id=?",[i]);res.json({registro:{...r,itens:asJSON(r.itens)},eventos:await q("SELECT e.*,u.nome FROM rp_corp_evento e LEFT JOIN usuarios u ON u.id=e.autor WHERE solicitacao=? ORDER BY id",[i]),anexos:await q("SELECT id,evento,nome FROM rp_corp_anexo WHERE solicitacao=? ORDER BY id",[i]),despesas:await despesasComPagamento(i)})}));
 router.get("/:id/anexo/:arquivo",wrap(async(req,res)=>{const i=id(req.params.id);await selectOne(q,req.usuario,i);const [f]=await q("SELECT nome,mime,corpo FROM rp_corp_anexo WHERE solicitacao=? AND id=?",[i,id(req.params.arquivo)]);check(f,"Anexo não localizado.",404);res.set({"X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}).attachment(f.nome).type(f.mime).send(f.corpo)}));
+// A reversão de verba cancela somente títulos sem pagamento pendente de estorno.
+ // Mantém o vínculo com as despesas, documentos e eventos para auditoria.
+export async function regularizarDespesasCorporativas(run,i,cols,utilizado){
+ const rows=await run("SELECT d.id,d.valor,d.registro_id,r.dados,r.versao,r.modulo FROM rp_corp_despesa d LEFT JOIN rp_erp_registro r ON r.id=d.registro_id WHERE d.solicitacao=? ORDER BY d.registro_id FOR UPDATE",[i]);
+ if(!rows.length){check(utilizado===0,"Valor utilizado sem despesas vinculadas. Confira o financeiro.",409);return;}
+ check(Array.isArray(cols),"Base de contas a pagar indisponível.",409);
+ const m=payableColumns(cols),active=[];
+ let total=0;
+ for(const row of rows){
+  check(row.modulo==="contas_pagar"&&row.dados!=null,"Conta vinculada não localizada. Confira o financeiro.",409);
+  const data=asJSON(row.dados);check(Array.isArray(data)&&data.length===cols.length,"Dados da conta vinculada incompatíveis.",409);
+  const situacao=String(data[m.status]||"").trim().toLowerCase(),pago=centavos(data[m.paidAmount]||"0"),amount=centavos(data[m.amount]);
+  check(amount===Number(row.valor)&&pago!==null,"Valores da despesa e da conta divergentes.",409);
+  check(pago===0,"Há pagamento registrado na conta #"+row.registro_id+". Estorne o pagamento nos detalhes da solicitação, após regularizar a movimentação real.",409);
+  if(/^cancelad|^estornado$/.test(situacao))continue;
+  check(["aberto","aberta","em aberto","atrasado","atrasada","em aberto/atrasada"].includes(situacao)&&!data[m.paidDate],"Situação da conta #"+row.registro_id+" incompatível com o cancelamento. Confira o financeiro.",409);
+  total+=amount;active.push({row,data});
+ }
+ check(total===utilizado,"O valor utilizado não corresponde às despesas ativas. Confira a conciliação.",409);
+ for(const {row,data} of active){data[m.status]="cancelado";const result=await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo='contas_pagar' AND versao=?",[JSON.stringify(data),row.registro_id,row.versao]);check(result.affectedRows===1,"A conta foi alterada. Atualize e tente novamente.",409);}
+}
 router.post("/:id/acao",upload,wrap(async(req,res)=>{
  const u=req.usuario,i=id(req.params.id),{b,arquivos}=await body(req),key=uuid(b.chave),acao=txt(b.acao,40),nota=txt(b.nota,4000,false);
+ const cols=["estornar","cancelar","excluir"].includes(acao)&&isAdmin(u)?(await baseLocal())?.resumo?.contas_pagar?.colunas:null;
  const result=await transaction(async run=>{
   const r=await selectOne(run,u,i,true),[old]=await run("SELECT autor,solicitacao FROM rp_corp_evento WHERE chave=?",[key]);if(old){check(same(u.id,old.autor)&&same(i,old.solicitacao),"Operação inválida.",403);return {ok:true}}
   check(Number(b.versao)===Number(r.versao),"Registro atualizado por outra pessoa. Atualize a página.",409);
   let aprovador=r.aprovador,financeiro=r.financeiro;let status=r.status,aprovado=Number(r.aprovado),liberado=Number(r.liberado),utilizado=Number(r.utilizado),valor=null;
   const aprova=same(u.id,r.aprovador)&&(!same(u.id,r.solicitante)||isAdmin(u)),fin=same(u.id,r.financeiro),autor=same(u.id,r.solicitante);
-  if(acao==="excluir"){
-   check(isAdmin(u),"Somente administradores podem excluir solicitações.",403);
-   check(["analise","revisao","aprovada"].includes(status)&&liberado===0&&utilizado===0,"Solicitação já possui verba liberada ou está encerrada.",409);
-   check(nota,"Informe o motivo da exclusão.");
-   const [despesa]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? LIMIT 1",[i]);check(!despesa,"A solicitação possui despesas vinculadas.",409);
-   status="cancelada";
+  if(["reabrir","estornar","cancelar","excluir"].includes(acao)){
+   check(isAdmin(u),"Somente administradores podem executar esta ação.",403);
+   check(nota,"Informe o motivo.");
+   if(acao==="reabrir"){
+    check(status==="concluida","Apenas solicitações concluídas podem ser reabertas.",409);
+    status="liberada";
+   }else{
+    if(acao==="estornar")check(["liberada","concluida"].includes(status),"Não há verba liberada para estornar.",409);
+    if(acao==="cancelar")check(["analise","revisao","aprovada","liberada","recusada","concluida"].includes(status),"Solicitação já cancelada ou excluída.",409);
+    if(acao==="excluir")check(status==="cancelada"||(["analise","revisao","aprovada","recusada"].includes(status)&&liberado===0&&utilizado===0),"Cancele a solicitação antes de excluir.",409);
+    await regularizarDespesasCorporativas(run,i,cols,utilizado);
+    valor=liberado;liberado=0;utilizado=0;
+    if(acao==="estornar")status="aprovada";
+    else{aprovado=0;status=acao==="excluir"?"excluida":"cancelada";}
+   }
   }
   else if(["aprovar","recusar","revisar"].includes(acao)){check(aprova&&status==="analise","Somente o aprovador designado pode decidir uma solicitação pendente.",403);if(acao==="aprovar"){valor=cents(b.valor);check(valor<=Number(r.estimado),"Não exceda o orçamento solicitado.");aprovado=valor;status="aprovada"}else{check(nota,"Informe o motivo.");status=acao==="recusar"?"recusada":"revisao"}}
   else if(acao==="reatribuir"){check(isAdmin(u)&&["analise","revisao","aprovada","liberada"].includes(status),"Somente administradores podem reatribuir solicitações em andamento.",403);const a=await person(run,b.aprovador),f=await person(run,b.financeiro);check((!same(a.id,r.solicitante)||isAdmin(a))&&await canPay(f),"Confira os responsáveis e a permissão financeira. Somente administradores podem aprovar a própria solicitação.");check(nota,"Informe o motivo da reatribuição.");aprovador=a.id;financeiro=f.id;}
   else if(acao==="reenviar"){check(autor&&status==="revisao","Somente o solicitante pode reenviar.",403);check(nota,"Informe os esclarecimentos.");status="analise"}
   else if(acao==="liberar"){check(fin&&["aprovada","liberada"].includes(status),"Somente o financeiro designado pode liberar verba.",403);valor=cents(b.valor);check(liberado+valor<=aprovado,"A liberação ultrapassa o valor aprovado.");liberado+=valor;status="liberada"}
-  else if(acao==="despesa"){check(fin&&status==="liberada"&&await canPay(u),"Somente o financeiro designado com permissão de criar contas pode registrar despesas.",403);valor=cents(b.valor);check(utilizado+valor<=liberado,"Despesa superior ao saldo liberado.");check(arquivos.length,"Anexe o documento da contratação ou compra.");const cadastro=await fornecedorPorId(b.fornecedorId,run),fornecedor=txt(cadastro.nome||cadastro.fantasia,240),documento=txt(b.documento,120),vencimento=date(b.vencimento),forma=txt(b.forma,120);check(formasPagamento.has(forma),"Selecione uma forma de pagamento válida.");const [dup]=await run("SELECT id FROM rp_corp_despesa WHERE solicitacao=? AND fornecedor=? AND documento=?",[i,fornecedor,documento]);check(!dup,"Este documento já foi lançado nesta solicitação.",409);
-   const base=await baseLocal(),cols=base?.resumo?.contas_pagar?.colunas;check(Array.isArray(cols),"Base de contas a pagar indisponível.",409);const m=payableColumns(cols),d=cols.map(()=>""),br=n=>(n/100).toFixed(2).replace(".",","),dt=v=>v.split("-").reverse().join("/");
+  else if(acao==="despesa"){check(fin&&status==="liberada"&&await canPay(u),"Somente o financeiro designado com permissão de criar contas pode registrar despesas.",403);valor=cents(b.valor);check(utilizado+valor<=liberado,"Despesa superior ao saldo liberado.");check(arquivos.length,"Anexe o documento da contratação ou compra.");const cadastro=await fornecedorPorId(b.fornecedorId,run),fornecedor=txt(cadastro.nome||cadastro.fantasia,240),documento=txt(b.documento,120),vencimento=date(b.vencimento),forma=txt(b.forma,120);check(formasPagamento.has(forma),"Selecione uma forma de pagamento válida.");const previous=await run("SELECT d.id,r.dados FROM rp_corp_despesa d LEFT JOIN rp_erp_registro r ON r.id=d.registro_id WHERE d.solicitacao=? AND d.fornecedor=? AND d.documento=?",[i,fornecedor,documento]);
+   const base=await baseLocal(),cols=base?.resumo?.contas_pagar?.colunas;check(Array.isArray(cols),"Base de contas a pagar indisponível.",409);const m=payableColumns(cols);check(previous.every(x=>x.dados!=null&&/^cancelad|^estornado$/i.test(String(asJSON(x.dados)[m.status]||""))),"Este documento já foi lançado nesta solicitação.",409);const d=cols.map(()=>""),br=n=>(n/100).toFixed(2).replace(".",","),dt=v=>v.split("-").reverse().join("/");
    const fields={supplier:fornecedor,history:"Solicitação corporativa SCOR-"+i+" · "+r.titulo,method:forma,category:r.categoria,due:dt(vencimento),amount:br(valor),discount:"0,00",paidAmount:"0,00",status:"aberto",type:"Única",document:documento,notes:nota};
    for(const [k,v] of Object.entries(fields))if(m[k]>=0)d[m[k]]=v;
    const saved=await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('contas_pagar',?,?)",[JSON.stringify(d),key]);const ev=await event(run,u,i,key,acao,nota||fornecedor+" · "+documento,valor,arquivos);await run("INSERT INTO rp_corp_despesa(solicitacao,evento,registro_id,fornecedor,valor,documento) VALUES(?,?,?,?,?,?)",[i,ev,saved.insertId,fornecedor,valor,documento]);utilizado+=valor;
