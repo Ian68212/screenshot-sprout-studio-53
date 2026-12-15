@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id),api="/colaborador/api/contas-bancarias",money=n=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n/100),today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()),br=d=>d.split("-").reverse().join("/");
 const esc=s=>String(s??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
 let state={accounts:[],movements:[],canWrite:false},editing=null,loading=false,moveOperation;
-async function request(path="",body){const r=await fetch(api+path,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||j.message||"Não foi possível concluir a operação ("+r.status+").");return j}
+async function request(path="",body){const r=await fetch(api+path,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||j.message||"Não foi possível concluir a operação ("+r.status+").");return j}
 function msg(s,error=false){$("message").hidden=false;$("message").className=error?"error":"";$("message").textContent=s}
 function options(select,accounts,empty="Selecione"){select.replaceChildren(new Option(empty,""),...accounts.map(a=>new Option(a.nome+" · "+a.banco,a.id)))}
 function render(){const a=state.accounts;for(const [k,f] of [["total","balance"],["entries","entries"],["exits","exits"]])$(k).textContent=money(a.reduce((s,x)=>s+x[f],0));$("active").textContent=a.filter(x=>x.ativa).length;

@@ -362,7 +362,11 @@ r.use((req, res, next) => {
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))
     );
     const mesmaOficina = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && req.path.startsWith("/api/oficina/") && (req.is("application/json") || req.is("multipart/form-data"));
-    if (!mesmoFormularioSst && !mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    // Cadastro bancário: exceção restrita aos POSTs JSON do portal oficial, com autorização na rota.
+    const sameOriginBank = req.method === "POST" && origin === "https://rodrinoxpro.com.br"
+      && /^\/api\/contas-bancarias\/(?:salvar|movimentar|conciliar|[1-9]\d{0,15}\/ativa)$/.test(req.path)
+      && req.is("application/json");
+    if (!mesmoFormularioSst && !mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory && !sameOriginBank) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });
