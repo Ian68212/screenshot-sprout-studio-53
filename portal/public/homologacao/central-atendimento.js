@@ -362,7 +362,7 @@ const actionTarget = selectedContactId();
 const assistencia = document.querySelector('#menu button[data-tab="assistencia-tecnica"]');
 if(active?.id && selected!=="contatos" && selected!=="meta" && assistencia && !assistencia.hidden){
  const abrir=document.createElement("button");
- abrir.type="button";abrir.textContent="Protocolar na Assistência Técnica";
+ abrir.type="button";abrir.className="ca-protocol-action";abrir.textContent="Protocolar na Assistência Técnica";abrir.setAttribute("aria-label","Protocolar na Assistência Técnica");
  abrir.addEventListener("click",()=>{
   const params=new URLSearchParams({ticket:active.id,solicitante:nameOf(active)||""});
   window.rpAssistenciaOrigem="?"+params;
