@@ -473,9 +473,9 @@ export function rotasOficina(dir) {
     const busca = texto(req.query.busca, 40);
     if (busca && !/^\d{1,18}$/.test(busca)) return [];
     return q(
-      "SELECT id,numero FROM rp_hist_os" +
-        (busca ? " WHERE numero=?" : "") +
-        " ORDER BY numero DESC LIMIT 80",
+      "SELECT o.id,o.numero,c.criado_em cancelada_em FROM rp_hist_os o LEFT JOIN of_historico_cancelamento c ON c.os_id=o.id" +
+        (busca ? " WHERE o.numero=?" : "") +
+        " ORDER BY o.numero DESC LIMIT 80",
       busca ? [busca] : [],
     );
   });
@@ -495,11 +495,11 @@ export function rotasOficina(dir) {
   });
   get("/historico/:id", ["ordem-servico"], async (req) => {
     const id = texto(req.params.id, 18),
-      [old] = await q("SELECT numero,lista,ficha FROM rp_hist_os WHERE id=?", [id]);
+      [old] = await q("SELECT o.numero,o.lista,o.ficha,c.criado_em cancelada_em,c.motivo FROM rp_hist_os o LEFT JOIN of_historico_cancelamento c ON c.os_id=o.id WHERE o.id=?", [id]);
     if (!old) falhar(404, "OS anterior não localizada.");
     const d = JSON.parse(old.ficha || old.lista || "{}");
     return {
-      numero: old.numero,
+      numero: old.numero, cancelada_em:old.cancelada_em, cancelamento_motivo:old.motivo,
       equipamento: d.equipamento || "",
       serie: d.numeroSerie || "",
       cliente: d.contato?.nome || "",
@@ -1170,4 +1170,5 @@ export function rotasOficina(dir) {
   r.use(erro);
   return r;
 }
+
 

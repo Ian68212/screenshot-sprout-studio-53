@@ -1,3 +1,6 @@
+import { cancelarOSHistorica } from "./oficina/cancelamento-historico.js";
+import { serviceOperationExists } from "./service-order-operations.js";
+import { ensureHistory } from "./erp-historico-db.js";
 import { salvarPrevisao, statusPrevisao } from "./oficina/previsoes.js";
 import {prepararOficina} from "./oficina/base.js";
 import {requireAction,moduleActions} from "./module-actions.js";
@@ -274,7 +277,8 @@ router.get("/pedidos/:id", handle(async (req, res) => {
   await prepararOficina();
   const [oficina] = await q("SELECT id FROM of_os WHERE pedido=? AND excluida_em IS NULL", [id]);
   const [previsao] = await q("SELECT pedido,os,convertida_em FROM of_previsao WHERE pedido=?", [id]);
-  const [ordemServico] = await q("SELECT op_numero,bling_id,bling_numero FROM cp_ordens_servico WHERE pedido_id=?", [id]);
+  const [ordemServico] = await q("SELECT t.op_numero,t.bling_id,t.bling_numero,c.motivo cancelamento_motivo,c.criado_em cancelada_em FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.pedido=t.pedido_id WHERE t.pedido_id=?", [id]);
+  const cancelarOS=!!(req.pedidoAccess.status && req.usuario.perfil==="admin" && ordemServico?.bling_id && !pedido.arquivado && pedido.status==="enviado_os");
   if (vinculos.some(link => link.tipo === "tarefa")) {
     const [board] = await q("SELECT state_json FROM rp_task_board WHERE id=1");
     for (const link of vinculos.filter(link => link.tipo === "tarefa")) {
@@ -287,7 +291,7 @@ router.get("/pedidos/:id", handle(async (req, res) => {
       }
     }
   }
-  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, previsao, oficinaId: oficina?.id || null });
+  res.json({ pedido, itens, origens, anexos, vinculos, comentarios, eventos, visualizacoes, versoes, ordemServico, cancelarOS, previsao, oficinaId: oficina?.id || null });
 }));
 
 router.post("/pedidos/:id/visualizar", handle(async (req, res) => {
@@ -367,6 +371,13 @@ router.post("/pedidos/:id/lixeira",requireAction("central-pedidos","excluir"),mu
   return {ok:true};
 },{lixeira:true}));
 
+router.post("/pedidos/:id/cancelar-os",requireAction("central-pedidos","editar"),handle(async(req,res)=>{
+  action(req,"status");
+  if(req.usuario.perfil!=="admin")fail(403,"Cancelamento de OS histórica reservado à administração.");
+  await prepararOficina();await ensureHistory();
+  return mutation((request,order,db)=>cancelarOSHistorica(db,order,request.body,request.usuario,{operacoes:serviceOperationExists,registrarEvento:evento}))(req,res);
+}));
+
 router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(async (req, order, execute) => {
   const updates = { status: "status", tipo: "status", prazo: "status", arquivado: "arquivar", responsavel_id: "delegar" };
   const received = Object.entries(req.body || {});
@@ -386,6 +397,7 @@ router.patch("/pedidos/:id",requireAction("central-pedidos","editar"), mutation(
   if (status !== undefined || tipo !== undefined || prazo !== undefined || arquivado !== undefined) {
     const [transfer] = await execute("SELECT bling_id FROM cp_ordens_servico WHERE pedido_id=?", [order.id]);
     if (transfer && !transfer.bling_id) fail(409, "Verifique o envio da ordem de serviço antes de alterar o andamento ou arquivar.");
+    if(transfer?.bling_id && order.status==="cancelado" && status!==undefined && status!=="cancelado")fail(409,"Uma OS vinculada cancelada não pode ser reativada por alteração de status.");
     if (order.status === statusEnviadoOS && (status !== undefined || tipo !== undefined || prazo !== undefined)) {
       fail(409, "Este pedido segue em atendimento na Gestão Empresarial.");
     }
@@ -527,5 +539,6 @@ const criarTarefa = mutation(async (req, order, execute) => {
 });
 
 export default router;
+
 
 

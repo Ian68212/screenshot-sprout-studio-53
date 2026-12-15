@@ -54,8 +54,8 @@ async function orders(page=1) {
   const res=await api("/ordens?pagina="+page+"&numero="+encodeURIComponent(el("number").value));orderPage=page;
   const list=el("orderResults");list.replaceChildren();el("detail").replaceChildren();
   for(const item of res.ordens){
-    const b=add(list,"button","OS "+item.numero);b.onclick=async()=>{
-      const detail=el("detail");try{const data=await api("/ordens/"+item.id);detail.replaceChildren();add(detail,"h3","OS "+item.numero+" · "+(item.cliente||""));const files=add(detail,"ul");for(const file of data.anexos){const a=add(add(files,"li"),"a",file.nome);a.href="/colaborador/api/bling/ordens-servico/"+item.id+"/anexos/"+file.id;}add(detail,"pre",JSON.stringify(data.ficha,null,2));}catch(err){detail.textContent=err.message;}
+    const b=add(list,"button","OS "+item.numero+(item.cancelada_em?" · Cancelada no portal":""));b.onclick=async()=>{
+      const detail=el("detail");try{const data=await api("/ordens/"+item.id);detail.replaceChildren();add(detail,"h3","OS "+item.numero+" · "+(item.cliente||""));if(data.cancelada_em)add(detail,"p","Cancelada no portal · "+(data.cancelamento_motivo||""));const files=add(detail,"ul");for(const file of data.anexos){const a=add(add(files,"li"),"a",file.nome);a.href="/colaborador/api/bling/ordens-servico/"+item.id+"/anexos/"+file.id;}add(detail,"pre",JSON.stringify(data.ficha,null,2));}catch(err){detail.textContent=err.message;}
     };
   }if(!res.ordens.length)list.textContent="Nenhuma ordem encontrada no histórico local.";
   pager("orderPages",page,res.mais,orders);
@@ -161,3 +161,4 @@ giss.addEventListener("submit",async e=>{
   } catch(err){msg.textContent=err.message;await carregarLote().catch(()=>{});}
   finally{body.delete("senha");body.delete("certificado");controles.forEach(b=>{b.disabled=false;});}
 });
+

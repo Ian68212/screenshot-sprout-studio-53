@@ -163,13 +163,14 @@ function historico() {
     const rows = await api("/historico?busca=" + encodeURIComponent(num.value));
     out.replaceChildren(
       ...rows.map((v) =>
-        btn("OS " + v.numero, async () => {
+        btn("OS " + v.numero + (v.cancelada_em ? " · Cancelada no portal" : ""), async () => {
           const d = await api("/historico/" + v.id),
             box = modal("OS anterior " + v.numero);
           box.append(el("p", [d.cliente, d.equipamento, d.serie].filter(Boolean).join(" · ")));
           for (const a of d.anexos)
             box.append(link(a.nome, raiz + "/historico/" + v.id + "/anexos/" + a.id), el("br"));
-          if (g.receber)
+          if (d.cancelada_em) box.append(el("p", "Cancelada no portal · " + (d.cancelamento_motivo || "")));
+          if (g.receber && !d.cancelada_em)
             box.append(btn("Acompanhar esta OS na oficina", () => criar({ origem: v.id }), true));
         }),
       ),
@@ -1083,6 +1084,7 @@ async function verOriginal(o) {
   const d = await api("/historico/" + o.origem_id),
     m = modal("OS anterior " + d.numero);
   m.append(el("p", [d.equipamento, d.serie, d.cliente].filter(Boolean).join(" · ")));
+  if (d.cancelada_em) m.append(el("p", "Cancelada no portal · " + (d.cancelamento_motivo || "")));
   for (const a of d.anexos)
     m.append(link(a.nome, raiz + "/historico/" + o.origem_id + "/anexos/" + a.id), el("br"));
 }
@@ -1444,4 +1446,5 @@ async function iniciar() {
   } else await listar(true);
 }
 iniciar().catch((e) => aviso(e.message));
+
 

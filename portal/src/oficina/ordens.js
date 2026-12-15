@@ -362,6 +362,8 @@ export async function abrir(db, b, u) {
     origem = texto(b.origem, 18);
     const [o] = await db("SELECT id,numero,ficha FROM rp_hist_os WHERE id=? FOR UPDATE", [origem]);
     if (!o) falhar(404, "OS histórica não encontrada.");
+    const [cancelada]=await db("SELECT os_id FROM of_historico_cancelamento WHERE os_id=?",[origem]);
+    if(cancelada)falhar(409,"A OS histórica foi cancelada no portal.");
     const [existente] = await db("SELECT id,excluida_em FROM of_os WHERE origem_id=?", [origem]);
     if (existente) return vinculada(existente);
     const ficha = JSON.parse(o.ficha || "{}");
@@ -717,4 +719,5 @@ export async function foto(db, os, b, u, file) {
   );
   return { id: r.insertId, legenda, categoria };
 }
+
 

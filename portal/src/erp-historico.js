@@ -1,3 +1,4 @@
+import { prepararOficina } from "./oficina/base.js";
 import { Router } from "express";
 import { mountLocal } from "./erp-local.js";
 import { mountProducao } from "./erp-producao-routes.js";
@@ -109,15 +110,19 @@ router.post("/ordens/importar",wrap(async(req,res)=>{
 router.get("/ordens",wrap(async(req,res)=>{
   const n=page(req),search=String(req.query.numero||"").trim();
   if(!n || (search&&!isBlingId(search)))return res.sendStatus(400);
-  const rows=await q("SELECT id,numero,lista,ficha IS NOT NULL completa FROM rp_hist_os"+(search?" WHERE numero=?":"")+" ORDER BY numero DESC LIMIT 41 OFFSET "+((n-1)*40),search?[search]:[]);
-  res.json({mais:rows.length>40,ordens:rows.slice(0,40).map(r=>({id:r.id,numero:r.numero,cliente:JSON.parse(r.lista).contato?.nome,completa:!!r.completa}))});
+  await prepararOficina();
+  const rows=await q("SELECT o.id,o.numero,o.lista,o.ficha IS NOT NULL completa,c.criado_em cancelada_em FROM rp_hist_os o LEFT JOIN of_historico_cancelamento c ON c.os_id=o.id"+(search?" WHERE o.numero=?":"")+" ORDER BY o.numero DESC LIMIT 41 OFFSET "+((n-1)*40),search?[search]:[]);
+  res.json({mais:rows.length>40,ordens:rows.slice(0,40).map(r=>({id:r.id,numero:r.numero,cliente:JSON.parse(r.lista).contato?.nome,completa:!!r.completa,cancelada_em:r.cancelada_em}))});
 }));
 router.get("/ordens/:id",wrap(async(req,res)=>{
   if(!isBlingId(req.params.id))return res.sendStatus(400);
-  const [row]=await q("SELECT lista,ficha FROM rp_hist_os WHERE id=?",[req.params.id]);
+  await prepararOficina();
+  const [row]=await q("SELECT o.lista,o.ficha,c.criado_em cancelada_em,c.motivo FROM rp_hist_os o LEFT JOIN of_historico_cancelamento c ON c.os_id=o.id WHERE o.id=?",[req.params.id]);
   if(!row)return res.sendStatus(404);
   const anexos=await q("SELECT id,nome,OCTET_LENGTH(arquivo) tamanho FROM rp_os_anexos WHERE ordem_id=? ORDER BY id",[req.params.id]);
-  res.json({ficha:JSON.parse(row.ficha||row.lista),anexos,completa:!!row.ficha});
+  const ficha=JSON.parse(row.ficha||row.lista);
+  if(row.cancelada_em){ficha.situacaoOriginal=ficha.situacao;ficha.situacao={nome:"Cancelada no portal"};}
+  res.json({ficha,anexos,completa:!!row.ficha,cancelada_em:row.cancelada_em,cancelamento_motivo:row.motivo});
 }));
 
 mountLocal(router,wrap);
@@ -127,3 +132,4 @@ mountFiscalCentral(router,wrap);
 mountEventosNfe(router,wrap);
 mountNfseAvulsa(router,wrap);
 export default router;
+
