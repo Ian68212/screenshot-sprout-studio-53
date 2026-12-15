@@ -1,5 +1,5 @@
 import { anexarNota } from "./anexar-nota.js?v=iud-1";
-import { acao, api, btn, campo, el, fecha, link, modal, moeda, tabela } from "./ui.js";
+import { acao, api, btn, campo, el, fecha, link, modal, moeda, sel, tabela } from "./ui.js";
 
 const emissor = "/colaborador/api/erp-historico/fiscal/producao";
 const autorizada = (d) => d.estado === "Autorizado" && !!d.protocolo;
@@ -57,6 +57,74 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
   }
 }
 
+// A return only consumes quantities that have not been reserved by another
+// active return. The server checks the balance again inside its transaction.
+export function remessasDisponiveisRetorno(documentos) {
+  const mapa = new Map();
+  for (const d of documentos) {
+    if (d.tipo !== "Remessa" || d.estado === "Cancelado" || !/^\d{44}$/.test(d.dados?.chaveEntrada || "")) continue;
+    const saldo = new Map();
+    for (const i of d.dados.itens || []) saldo.set(i.codigo, (saldo.get(i.codigo) || 0) + Number(i.qtd));
+    mapa.set(String(d.id), { remessa:d, saldo });
+  }
+  for (const d of documentos) {
+    if (d.tipo !== "Retorno" || d.estado === "Cancelado") continue;
+    const saldo = mapa.get(String(d.dados?.origem))?.saldo;
+    if (saldo) for (const i of d.dados.itens || []) saldo.set(i.codigo, (saldo.get(i.codigo) || 0) - Number(i.qtd));
+  }
+  return [...mapa.values()].map(({remessa,saldo}) => ({
+    remessa, itens:[...saldo].filter(([,q]) => Number.isSafeInteger(q) && q > 0).map(([codigo,qtd])=>({codigo,qtd}))
+  })).filter(x=>x.itens.length);
+}
+
+export function emitirRetorno(o, atualizar) {
+  const m = modal("Emitir nota de retorno (NF-e)");
+  m.append(el("p","Emitente: Rodrinoxpro · Destinatário: remetente da nota de remessa original."));
+  if (!["Concluída","Entregue"].includes(o.fase)) {
+    m.append(el("p","Conclua o serviço para preparar e autorizar a nota de retorno."));
+    return;
+  }
+  const docs = o.documentos || [];
+  const pendentes = docs.filter(d=>d.tipo==="Retorno" && !["Autorizado","Cancelado"].includes(d.estado) && !d.dados?.conferencia && (d.chave_oficial || d.estado==="Rascunho"));
+  if(pendentes.length){
+    m.append(el("h3","Retornos já preparados"));
+    for(const d of pendentes) m.append(btn((d.chave_oficial?"Revisar e validar":"Continuar emissão")+" · retorno #"+d.id,()=>d.chave_oficial?revisarNfe(o,d,atualizar):prepararNfe(o,atualizar,undefined,d.id),true));
+  }
+  const opcoes = remessasDisponiveisRetorno(docs);
+  if(!opcoes.length){
+    if(!docs.some(d=>d.tipo==="Remessa"&&d.estado!=="Cancelado"&&/^\d{44}$/.test(d.dados?.chaveEntrada||""))){
+      m.append(el("p","Importe o XML da remessa recebida com a chave fiscal original antes de emitir o retorno."));
+      m.append(btn("Importar XML da remessa",()=>anexarNota(o,atualizar,true),true));
+    } else if(!pendentes.length) m.append(el("p","Não há itens com saldo disponível nas remessas cadastradas."));
+    return;
+  }
+  const selecionada=sel(m,"Remessa original",opcoes.map(({remessa:r})=>[String(r.id),[r.dados.numero||("#"+r.id),r.dados.pessoa].filter(Boolean).join(" · ")]),String(opcoes[0].remessa.id));
+  const detalhes=el("div");m.append(detalhes);
+  const chavesOperacao=new Map();
+  const escolhido=()=>opcoes.find(r=>String(r.remessa.id)===selecionada.value);
+  const mostrar=()=>{
+    detalhes.replaceChildren();
+    const x=escolhido();if(!x)return;
+    detalhes.append(el("p","Chave da remessa: "+x.remessa.dados.chaveEntrada));
+    tabela(detalhes,["Código do item","Quantidade a retornar"],x.itens.map(i=>[i.codigo,(i.qtd/10000).toLocaleString("pt-BR",{maximumFractionDigits:4})]));
+  };
+  selecionada.onchange=mostrar;mostrar();
+  m.append(el("p","Será preparado o saldo restante desta remessa. Confira o XML fiscal sem assinatura e os tributos na próxima etapa; a autorização exige confirmação."));
+  m.append(btn("Preparar retorno e continuar",async()=>{
+    const x=escolhido();if(!x)throw Error("Selecione uma remessa com saldo.");
+    const id=String(x.remessa.id);
+    if(!chavesOperacao.has(id))chavesOperacao.set(id,crypto.randomUUID());
+    const r=await acao(o.id,"documento",{
+      chave:chavesOperacao.get(id),tipo:"Retorno",origem:x.remessa.id,pessoa:x.remessa.dados.pessoa||"",
+      data:new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date()),
+      itens:x.itens.map(i=>({codigo:i.codigo,quantidade:(i.qtd/10000).toFixed(4)}))
+    });
+    const retorno={id:r.id,tipo:"Retorno",estado:"Rascunho",dados:{origem:x.remessa.id,itens:x.itens}};
+    await atualizar(o.id);
+    prepararNfe({...o,documentos:[...docs,retorno]},atualizar,undefined,r.id);
+  },true));
+}
+
 export function prepararNfe(o, atualizar, anterior, retorno) {
   const m = modal(
       anterior
@@ -67,8 +135,8 @@ export function prepararNfe(o, atualizar, anterior, retorno) {
     ),
     adquirente = o.dados.destinatarioFiscal || o.dados.destino || { cliente: o.dados.cliente, documento: o.dados.cnpj };
   if (retorno) {
-    const r = o.documentos.find((doc) => doc.id === retorno);
-    const entrada = o.documentos.find((doc) => doc.id === r?.dados.origem);
+    const r = o.documentos.find((doc) => String(doc.id) === String(retorno));
+    const entrada = o.documentos.find((doc) => String(doc.id) === String(r?.dados.origem));
     m.append(
       el(
         "p",

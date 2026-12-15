@@ -2,6 +2,7 @@ import { falhar, natural, numero, texto, dia, decimal } from "./base.js";
 import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { parseXml } from "../nfe-homologacao.js";
+import { emitenteProducao } from "../emitente-producao.js";
 
 
 import { produtoEquipamento } from "./catalogo.js";
@@ -181,13 +182,13 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
     total = no(xml, "ICMSTot");
   const [remessa] =
     r.tipo === "Retorno"
-      ? await db("SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa'", [
+      ? await db("SELECT dados FROM of_documento WHERE id=? AND os=? AND tipo='Remessa' AND estado<>'Cancelado'", [
           dados.origem,
           os.id,
         ])
       : [];
   const entrada = remessa ? JSON.parse(remessa.dados) : null;
-  const destinatario = entrada?.remetente || dados.destinatario;
+  const destinatario = r.tipo === "Retorno" ? entrada?.remetente || (/^\d{44}$/.test(entrada?.chaveEntrada || "") ? entrada.chaveEntrada.slice(6,20) : "") : dados.destinatario;
   if (
     (!destinatario && !os.dados.conferido) ||
     !(val(dest, "CNPJ") || val(dest, "CPF")) ||
@@ -208,11 +209,12 @@ async function conferirXml(db, os, r, dados, source, key, protocolado) {
   }
   if (r.tipo === "Retorno") {
     const ref = entrada?.chaveEntrada;
-    if (
-      !ref ||
-      !Array.from(xml.getElementsByTagNameNS(ns, "refNFe")).some((e) => e.textContent === ref)
-    )
-      falhar(409, "A NF-e deve referenciar a remessa original.");
+    const referencias = Array.from(xml.getElementsByTagNameNS(ns, "refNFe"));
+    const emitente = await emitenteProducao();
+    if (val(no(xml,"emit"),"CNPJ") !== emitente || key.slice(6,20) !== emitente || val(ide,"tpNF") !== "1")
+      falhar(409, "A NF-e de retorno deve ser uma saída emitida pelo CNPJ da Rodrinoxpro.");
+    if (!/^\d{44}$/.test(ref || "") || referencias.length !== 1 || referencias[0].textContent !== ref)
+      falhar(409, "A NF-e deve referenciar exclusivamente a remessa original desta OS.");
     const qtds = new Map();
     for (const el of xml.getElementsByTagNameNS(ns, "prod")) {
       const cod = val(el, "cProd");

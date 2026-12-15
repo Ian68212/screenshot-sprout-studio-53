@@ -1,6 +1,6 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
 import { anexarNota, resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
-import { emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=envio-fiscal-20261213";
+import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=emitir-retorno-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
 import {
@@ -445,6 +445,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
         grupo.append(externo);
       }
     }
+    if (g.emitir && g.emissorAdministrativo) retornos.append(btn("Emitir nota de retorno (NF-e)", () => emitirRetorno(o, reabrir), true));
     faturamentoDaColeta(servicos, produtos, o, g, reabrir);
     for (const d of o.documentos) {
       const grupo =
