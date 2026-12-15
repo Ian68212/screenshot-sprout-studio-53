@@ -211,7 +211,25 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       );
   }
   if (mostrar("orcamento") && (g.configurar || g.orcamento || g.aprovar || o.orcamentos.length)) {
-    p.append(btn("Orçamento", () => abrirOrcamento(o.id,reabrir),true));
+    const acesso=btn("Acessar orçamento", () => abrirOrcamento(o.id,reabrir),true);
+    p.append(acesso);
+    const vigente=o.orcamentos[0];
+    if(vigente){
+      const nomes=(vigente.servicos?.length?vigente.servicos:[vigente]).map(s=>String(s.nome||"").trim()).filter(Boolean);
+      if(nomes.length){
+        const ref=el("div");
+        Object.assign(ref.style,{marginTop:"10px",padding:"12px 14px",border:"1px solid #d0e1ef",borderLeft:"3px solid #1976b8",borderRadius:"8px",background:"#f3f8fd",color:"#183c59",overflowWrap:"anywhere"});
+        const cancelado=["Recusado","Reprovado","Cancelado"].includes(vigente.situacao);
+        const titulo=el("small",cancelado?"Serviços do orçamento cancelado":nomes.length===1?"Serviço a executar":"Serviços a executar");
+        Object.assign(titulo.style,{display:"block",fontSize:"12px",fontWeight:"600",color:"#506b82",marginBottom:"5px"});
+        ref.append(titulo);
+        const lista=el("ul");
+        Object.assign(lista.style,{margin:"0",paddingLeft:nomes.length>1?"18px":"0",listStyle:nomes.length>1?"disc":"none",fontSize:"13px",fontWeight:"600",lineHeight:"1.5"});
+        for(const nome of nomes)lista.append(el("li",nome));
+        ref.append(lista);
+        p.append(ref);
+      }
+    }
   }
 
   if (mostrar("execucao")) {
