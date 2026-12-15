@@ -197,7 +197,8 @@ const paginasControladas={
  "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip"],
  marketing:["/marketing.html","/marketing-tv.html"],
  "projetos-patentes":["/projetos-patentes.html"],
- propostas:["/propostas-comerciais.html"]
+ propostas:["/propostas-comerciais.html"],
+ "emissao-notas":["/emissao-notas.html"]
 };
 for(const [key,pages] of Object.entries(paginasControladas))r.get(pages,wrap(carregarUsuario),exigirModuloMenu(key));
 // A revogação total inclui atalhos avulsos e páginas legadas fora da matriz.
