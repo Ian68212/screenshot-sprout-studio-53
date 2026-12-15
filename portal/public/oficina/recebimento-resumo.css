@@ -504,3 +504,62 @@
     display:none!important;
   }
 }
+
+
+/* Correção definitiva das faixas dos Dados da OS:
+   a cor agora pertence às células, nunca atravessa o texto. */
+#body.v8-recebimento-fit .rx-rec-data{
+  background:#fff!important;
+}
+#body.v8-recebimento-fit .rx-rec-row{
+  padding:0!important;
+  column-gap:0!important;
+  align-items:stretch!important;
+  overflow:hidden!important;
+}
+#body.v8-recebimento-fit .rx-rec-row-icon{
+  width:auto!important;
+  height:auto!important;
+  min-width:0!important;
+  min-height:0!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  align-self:stretch!important;
+  background:#eef6fc!important;
+}
+#body.v8-recebimento-fit .rx-rec-row>strong{
+  min-width:0!important;
+  min-height:0!important;
+  display:flex!important;
+  align-items:center!important;
+  align-self:stretch!important;
+  padding:0 clamp(4px,.55cqw,7px)!important;
+  background:#eef6fc!important;
+  line-height:1.15!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+#body.v8-recebimento-fit .rx-rec-row>span:last-child{
+  min-width:0!important;
+  min-height:0!important;
+  display:flex!important;
+  align-items:center!important;
+  align-self:stretch!important;
+  padding:0 clamp(5px,.65cqw,8px)!important;
+  background:#fff!important;
+  line-height:1.15!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+#body.v8-recebimento-fit .rx-rec-row:first-of-type>span:last-child{
+  width:auto!important;
+  border-radius:0!important;
+  color:#125c9d!important;
+  font-weight:750!important;
+}
+#body.v8-recebimento-fit .rx-rec-row-icon svg{
+  flex:none!important;
+}
