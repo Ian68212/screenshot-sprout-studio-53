@@ -17,7 +17,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=acabados-os-20261214";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=iud-tipo-destinatario-20261214";
 import { operacao, cadastrarServicos } from "./operacao.js?v=estoque-lista-2";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
@@ -602,7 +602,9 @@ async function abrirRecebimentoCompleto(o) {
     for(const x of [q("#copyOS"),q(".os")]){for(const n of [...x.childNodes])if(n.nodeType===3)n.remove();x.append(" "+code);}
     const meta=doc.querySelectorAll(".meta div");
     if(meta[0]){const value=o.recebidoEm||o.criado_em||o.created_at;meta[0].replaceChildren(el("b","Abertura"),value?new Date(value).toLocaleString("pt-BR"):"—");}
-    if(meta[1])meta[1].replaceChildren(el("b","Responsável"),o.responsavel||"—");
+    const nomeCurto=nome=>{const partes=String(nome||"").trim().split(/\s+/).filter(Boolean);return partes.length>1?partes[0]+" "+partes.at(-1):partes[0]||"—";};
+    const mostrarResponsavel=nome=>{if(meta[1]){meta[1].replaceChildren(el("b","Responsável"),nomeCurto(nome));meta[1].title=nome||"";}};
+    mostrarResponsavel(o.responsavel);
     q("#status").textContent=o.fase||"Em recebimento";
     q("#close").onclick=q("#cancel").onclick=()=>d.close();
     q("#copyOS").onclick=async()=>{try{await navigator.clipboard.writeText(code);notify("Número da OS copiado.");}catch{notify(code);}};
@@ -643,11 +645,129 @@ async function abrirRecebimentoCompleto(o) {
       }
       for(const [id,name] of Object.entries(map))bind(q("#"+id),control(name));
       const extra=doc.createElement("div");extra.className="extra-oficial";const fields=q(".fields");fields.insertBefore(extra,fields.children[1]);const responsavelExtra=doc.createElement("div");responsavelExtra.className="extra-oficial";fields.append(responsavelExtra);
-      for(const name of ["Sigla do restaurante de origem","Restaurante de origem","Unidade","Responsável atual"]){
+      for(const name of ["Sigla do restaurante de origem","Restaurante de origem","Unidade"]){
         const real=control(name);if(!real)continue;
         const label=doc.createElement("label");label.textContent=name;
         const target=doc.createElement(real.tagName.toLowerCase());if(real.tagName==="INPUT")target.type=real.type;
-        label.append(target);(name==="Responsável atual"?responsavelExtra:extra).append(label);bind(target,real);mirrors.push(()=>{label.hidden=real.disabled&&real.parentElement.hidden||real.parentElement.hidden;});
+        label.append(target);extra.append(label);bind(target,real);mirrors.push(()=>{label.hidden=real.disabled&&real.parentElement.hidden||real.parentElement.hidden;});
+      }
+      const resp=control("Responsável atual");
+      if(resp){
+        const field=doc.createElement("div");field.className="resp-field";
+        const label=doc.createElement("label");label.textContent="Responsável atual";label.htmlFor="resp-trigger";
+        const trigger=doc.createElement("button");trigger.id="resp-trigger";trigger.type="button";trigger.className="resp-trigger";trigger.setAttribute("aria-haspopup","dialog");trigger.setAttribute("aria-expanded","false");trigger.setAttribute("aria-controls","resp-picker");
+        const popup=doc.createElement("div");popup.id="resp-picker";popup.className="resp-picker";popup.hidden=true;popup.setAttribute("role","dialog");popup.setAttribute("aria-labelledby","resp-picker-title");
+        const heading=doc.createElement("div");heading.className="resp-heading";
+        const titulo=doc.createElement("strong");titulo.id="resp-picker-title";titulo.textContent="Selecionar colaborador";
+        const close=doc.createElement("button");close.type="button";close.className="resp-close";close.textContent="×";close.setAttribute("aria-label","Fechar seleção");
+        heading.append(titulo,close);
+        const search=doc.createElement("input");search.type="search";search.className="resp-search";search.placeholder="Pesquisar colaborador…";search.setAttribute("aria-label","Pesquisar colaborador");search.autocomplete="off";
+        const status=doc.createElement("div");status.className="resp-status";status.setAttribute("role","status");
+        const lista=doc.createElement("div");lista.className="resp-list";
+        popup.append(heading,search,status,lista);field.append(label,trigger,popup);responsavelExtra.append(field);
+        const css=doc.createElement("style");css.textContent=`
+          .resp-field{position:relative;min-width:0}
+          .resp-field>label{display:block;margin-bottom:4px}
+          .resp-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;border:1px solid #c8d6e2;background:#fbfdff;border-radius:6px;padding:4px 9px;color:#173b59;font-size:13px;text-align:left}
+          .resp-trigger:hover,.resp-trigger[aria-expanded=true]{border-color:#1686d5;background:#f1f7fd}
+          .resp-trigger .resp-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          .resp-caret{font-size:17px;color:#3976a4;flex:none}
+          .resp-avatar{display:inline-flex;width:30px;height:30px;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:50%;background:#e3eef7;color:#32648a;font-size:11px;font-weight:600}
+          .resp-avatar img{width:100%;height:100%;object-fit:cover}
+          .resp-picker{position:absolute;top:100%;left:0;width:100%;min-width:240px;max-width:100%;z-index:28;display:flex;flex-direction:column;max-height:330px;background:white;border:1px solid #c2d3e1;border-radius:9px;box-shadow:0 12px 28px #13395730;padding:10px 10px 5px;color:#173b59}
+          .resp-picker.above{top:auto;bottom:100%}
+          .resp-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 1px 7px;font-size:13px}
+          .resp-close{border:0;background:transparent;color:#526d80;font-size:20px;line-height:1;padding:1px 6px;border-radius:4px}
+          .resp-close:hover{background:#e8f2fc}
+          .resp-picker .resp-search{width:100%;min-width:0;border:1px solid #b8cddd;border-radius:6px;padding:8px 10px;font-size:13px;background:#f8fbfd;color:#102238;flex-shrink:0}
+          .resp-search:focus{outline:2px solid #1686d524;border-color:#087fd6}
+          .resp-status{padding:7px 3px 5px;font-size:11px;color:#667b8e;flex:none}
+          .resp-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;scrollbar-color:#b1c5d6 transparent}
+          .resp-list button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:white;border:0;border-bottom:1px solid #e5edf3;border-radius:4px;color:#173b59;padding:7px 8px;font-size:13px;min-height:44px}
+          .resp-list button:last-child{border-bottom:0}
+          .resp-list button:hover,.resp-list button:focus-visible,.resp-list button.selected{background:#eaf4fe;color:#075ba4;outline:none}
+          .resp-list button:focus-visible{box-shadow:inset 3px 0 #1979c9}
+          .resp-list .resp-name{min-width:0;flex:1;overflow-wrap:anywhere}
+          .resp-list .resp-name small{display:block;font-size:10px;color:#63778a}
+          .resp-check{color:#147a4a;margin-left:auto;flex:none}
+          @media(max-width:700px){.resp-picker{min-width:0;max-height:300px}}
+        `;doc.head.append(css);
+        let pessoas,selecionado=null,selecionadoId=Number(o.dados.responsavelId)||null,rodada=0,leaveTimer;
+        const normalizar=valor=>String(valor||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+        function avatar(p){
+          const box=doc.createElement("span");box.className="resp-avatar";
+          const iniciais=nomeCurto(p.nome).split(" ").map(x=>x[0]).join("").toUpperCase().slice(0,2);
+          box.textContent=iniciais;
+          if(p.foto_url){const img=doc.createElement("img");img.alt="";img.loading="lazy";img.onerror=()=>{box.textContent=iniciais;};box.replaceChildren(img);img.src=p.foto_url;}
+          return box;
+        }
+        function mostrar(){
+          const p=selecionado||{nome:resp.value};
+          const name=doc.createElement("span");name.className="resp-name";name.textContent=resp.value?nomeCurto(resp.value):"Selecione o colaborador";
+          const caret=doc.createElement("span");caret.className="resp-caret";caret.textContent="⌄";
+          trigger.replaceChildren(avatar(p),name,caret);trigger.title=resp.value||"Selecionar colaborador";
+          trigger.disabled=resp.disabled||resp.readOnly;
+          mostrarResponsavel(resp.value);
+        }
+        mostrar();
+        function posicionar(){
+          const rect=field.getBoundingClientRect(),footer=q(".foot")?.getBoundingClientRect(),h=frame.contentWindow.innerHeight;
+          const bottom=Math.min(h,footer&&footer.top>rect.bottom?footer.top:h),below=bottom-rect.bottom,above=rect.top;
+          const up=below<275&&above>below;popup.classList.toggle("above",up);popup.style.maxHeight=Math.max(135,Math.min(330,(up?above:below)-5))+"px";
+        }
+        function fechar(focus=false){
+          ++rodada;clearTimeout(leaveTimer);popup.hidden=true;trigger.setAttribute("aria-expanded","false");if(focus)trigger.focus({preventScroll:true});
+        }
+        function render(){
+          if(!pessoas)return;
+          const termo=normalizar(search.value),rows=pessoas.filter(p=>normalizar(p.nome).includes(termo)||normalizar(nomeCurto(p.nome)).includes(termo));
+          const counts=new Map();for(const p of pessoas){const k=normalizar(nomeCurto(p.nome));counts.set(k,(counts.get(k)||0)+1);}
+          status.textContent=rows.length?rows.length+(rows.length===1?" colaborador":" colaboradores"):"Nenhum colaborador encontrado.";
+          lista.replaceChildren();
+          for(const p of rows){
+            const b=doc.createElement("button");b.type="button";b.title=p.nome;
+            const name=doc.createElement("span");name.className="resp-name";name.textContent=nomeCurto(p.nome);
+            if(counts.get(normalizar(nomeCurto(p.nome)))>1){const full=doc.createElement("small");full.textContent=p.nome;name.append(full);}
+            b.append(avatar(p),name);
+            if(Number(p.id)===selecionadoId){b.classList.add("selected");const tick=doc.createElement("span");tick.className="resp-check";tick.textContent="✓";b.append(tick);}
+            b.onclick=()=>{resp.dispatchEvent(new CustomEvent("oficina:selecionar-responsavel",{detail:p}));selecionado=p;selecionadoId=Number(p.id);mostrar();fechar(true);};
+            lista.append(b);
+          }
+          lista.scrollTop=0;
+        }
+        async function abrir(){
+          if(trigger.disabled||!popup.hidden)return;
+          const n=++rodada;popup.hidden=false;trigger.setAttribute("aria-expanded","true");search.value="";lista.replaceChildren();status.textContent="Carregando colaboradores…";posicionar();search.focus({preventScroll:true});
+          try{
+            const rows=pessoas||await api("/responsaveis");
+            if(n!==rodada||popup.hidden||!frame.isConnected)return;
+            pessoas=rows;
+            if(!selecionado){
+              selecionado=pessoas.find(p=>Number(p.id)===selecionadoId)||null;
+              if(!selecionado&&!selecionadoId){const matches=pessoas.filter(p=>normalizar(p.nome)===normalizar(resp.value));if(matches.length===1){selecionado=matches[0];selecionadoId=Number(selecionado.id);}}
+              if(selecionado)mostrar();
+            }
+            render();
+          }catch(e){if(n===rodada&&!popup.hidden)status.textContent="Não foi possível carregar os colaboradores. "+e.message;}
+        }
+        trigger.onclick=()=>popup.hidden?abrir():fechar(true);
+        trigger.addEventListener("keydown",e=>{if(e.key==="ArrowDown"){e.preventDefault();abrir();}if(e.key==="Escape"&&!popup.hidden){e.preventDefault();e.stopPropagation();fechar(true);}});
+        close.onclick=()=>fechar(true);search.addEventListener("input",render);
+        popup.addEventListener("keydown",e=>{
+          if(e.key==="Escape"){e.preventDefault();e.stopPropagation();fechar(true);return;}
+          if(e.key==="Enter"&&e.target===search){e.preventDefault();return;}
+          if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+          const buttons=[...lista.querySelectorAll("button")];if(!buttons.length)return;
+          e.preventDefault();const i=buttons.indexOf(doc.activeElement);
+          if(e.key==="ArrowUp"&&i===0){search.focus();return;}
+          buttons[Math.max(0,Math.min(buttons.length-1,i+(e.key==="ArrowDown"?1:-1)))].focus();
+        });
+        field.addEventListener("pointerenter",()=>clearTimeout(leaveTimer));
+        field.addEventListener("pointerleave",e=>{if(e.pointerType==="mouse"&&!popup.hidden){clearTimeout(leaveTimer);leaveTimer=setTimeout(()=>fechar(),180);}});
+        field.addEventListener("focusout",e=>{if(e.relatedTarget&&!field.contains(e.relatedTarget))fechar();});
+        doc.addEventListener("pointerdown",e=>{if(!popup.hidden&&!field.contains(e.target))fechar();});
+        frame.contentWindow.addEventListener("resize",()=>{if(!popup.hidden)posicionar();});
+        d.addEventListener("close",()=>fechar(),{once:true});
       }
       const check=secao.querySelector('input[type="checkbox"]');if(check){const target=q("#checked");target.checked=check.checked;target.onchange=()=>{check.checked=target.checked;};mirrors.push(()=>{target.checked=check.checked;});}
       const client=control("Cliente / razão social");
