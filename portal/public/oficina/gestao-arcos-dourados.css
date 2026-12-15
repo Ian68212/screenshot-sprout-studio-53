@@ -118,3 +118,173 @@ html.financeiro-restrito table td:nth-child(11){display:none!important}
 .remessas-actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px 18px}.remessas-actions #remessas-run{background:#126b46;border-color:#3e916c}.remessas-actions #remessas-run:hover{background:#168057}
 .remessas-batch{background:#184c70;border-color:#427da3;white-space:nowrap}
 @media(max-width:650px){.remessa-row{grid-template-columns:1fr}.remessas-head{padding:14px}.remessas-drop,.remessas-summary,.remessas-list{margin-left:14px;margin-right:14px}.remessas-actions{padding:12px 14px}}
+
+
+/* Gestão Arcos — enquadramento responsivo por largura útil */
+html,body{max-width:100%;overflow-x:hidden}
+body{container-type:inline-size;container-name:arcos-page}
+main{max-width:100%;overflow:visible}
+
+/* Cabeçalho: reserva espaço real para as ações antes de comprimir texto. */
+header{
+  display:grid;
+  grid-template-columns:minmax(300px,1fr) minmax(500px,590px);
+  align-items:start;
+  gap:14px;
+}
+.brand-title{min-width:0;align-self:center}
+.brand-title>div{min-width:0}
+.brand-title h1,.brand-title p{overflow:hidden;text-overflow:ellipsis}
+.header-controls{
+  width:100%;
+  min-width:0;
+  max-width:none;
+  display:grid;
+  grid-template-rows:auto auto;
+  gap:7px;
+}
+.header-controls>.top{min-width:0}
+.header-controls>.top input{width:100%;height:36px}
+.header-actions{
+  display:flex;
+  justify-content:flex-end;
+  align-items:stretch;
+  flex-wrap:nowrap;
+  gap:6px;
+  min-width:0;
+}
+.header-actions>*{min-width:0}
+.header-actions button,
+.header-actions select{
+  height:36px;
+  min-height:36px;
+  box-sizing:border-box;
+}
+.header-actions>button,
+.header-actions .remessas-batch,
+#abrir-lote-arcos,
+#export{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-size:11px;
+  line-height:1;
+  padding:7px 9px;
+}
+.header-actions .remessas-batch{
+  flex:1 1 138px;
+  min-width:128px;
+  max-width:158px;
+}
+#abrir-lote-arcos{
+  flex:0 1 112px;
+  min-width:100px;
+  max-width:118px;
+}
+.periodwrap{
+  flex:1 1 138px;
+  min-width:126px;
+  max-width:160px;
+}
+.periodwrap select{
+  width:100%;
+  font-size:11px;
+  padding-right:24px;
+}
+.export-wrap{
+  flex:0 0 auto;
+  min-width:88px;
+}
+#export{min-width:88px}
+
+/* Cards e gráficos nunca forçam a largura da página. */
+.cards,.charts,.tabs,.toolbar,.financial-filters,.tablewrap,footer{max-width:100%}
+.kpi{overflow:hidden}
+.kpi strong,.kpi small{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+
+/* A tabela pode ser larga, mas somente ela rola horizontalmente. */
+.tablewrap{
+  overflow-x:auto;
+  overflow-y:hidden;
+  overscroll-behavior-x:contain;
+  max-width:100%;
+}
+table{min-width:1040px}
+body{overscroll-behavior-x:none}
+
+/* Larguras intermediárias: cabeçalho vira duas linhas antes dos botões quebrarem. */
+@container arcos-page (max-width:1280px){
+  header{
+    grid-template-columns:1fr;
+    gap:9px;
+  }
+  .header-controls{
+    grid-template-columns:minmax(280px,1fr) auto;
+    grid-template-rows:auto;
+    align-items:center;
+  }
+  .header-actions{
+    justify-content:flex-end;
+  }
+  .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .charts{grid-template-columns:1fr 1fr}
+  .summary{grid-column:1/-1}
+  .summary #summary{display:grid!important;grid-template-columns:1fr 1fr;gap:0 18px}
+  .tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .toolbar{grid-template-columns:minmax(220px,2fr) repeat(2,minmax(135px,1fr))}
+  .toolbar #equipment,.toolbar #status,.toolbar #clear{min-width:0}
+}
+
+/* Em espaço mais curto, ações ocupam uma faixa própria e continuam em uma linha. */
+@container arcos-page (max-width:980px){
+  .header-controls{
+    grid-template-columns:1fr;
+  }
+  .header-actions{
+    display:grid;
+    grid-template-columns:minmax(125px,1.35fr) minmax(100px,1fr) minmax(125px,1.2fr) minmax(86px,.75fr);
+    width:100%;
+  }
+  .header-actions .remessas-batch,
+  #abrir-lote-arcos,
+  .periodwrap,
+  .export-wrap,
+  #export{
+    width:100%;
+    max-width:none;
+    min-width:0;
+  }
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .charts{grid-template-columns:1fr}
+  .summary{grid-column:auto}
+  .summary #summary{display:block!important}
+  .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toolbar #search{grid-column:1/-1}
+  .financial-filters{align-items:flex-end}
+}
+
+/* Pequeno: empilha sem cortar ou vazar. */
+@container arcos-page (max-width:680px){
+  main{padding:10px 8px 16px}
+  .brand-title{gap:8px}
+  .arches{width:40px;height:40px}
+  h1{font-size:20px}
+  .header-actions{
+    grid-template-columns:1fr 1fr;
+  }
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .toolbar{grid-template-columns:1fr}
+  .toolbar>*{grid-column:auto!important}
+  .financial-filters{display:grid;grid-template-columns:1fr}
+  .financial-filters label,#customDates{width:100%}
+}
+
+/* Compatibilidade: quando container queries não existirem, evita quebra de texto dos botões. */
+@media(max-width:1280px){
+  .header-actions .remessas-batch,#abrir-lote-arcos,#export{white-space:nowrap}
+}
