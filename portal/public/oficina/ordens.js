@@ -19,7 +19,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=reativar-pedido-20261215";
-import { operacao, cadastrarServicos } from "./operacao.js?v=estoque-lista-2";
+import { operacao, cadastrarServicos } from "./operacao.js?v=orcamento-versionado-1";
 import { galeria } from "./fotos.js?v=etr-desmontagem-1";
 import { recebidos } from "./rede-interna.js?v=previsao-lote-1";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
@@ -1324,7 +1324,8 @@ async function exibir() {
     if(guia==="financeiro" && g["contas-receber"]){
       const f=el("div",null,"subcard");
       Object.assign(f.style,{display:"flex",alignItems:"center",gap:"16px",flexWrap:"wrap"});
-      const valor=Number(o.dados.precoFinal)>0 ? Number(o.dados.precoFinal) : Number(o.orcamentos.find(x=>x.situacao==="Aprovado")?.preco ?? o.orcamentos.find(x=>x.situacao!=="Recusado" && x.situacao!=="Reprovado")?.preco ?? 0);
+      const vigente=o.orcamentos[0];
+      const valor=vigente?.modo ? (vigente.situacao==="Recusado"?0:Number(vigente.preco)) : Number(o.dados.precoFinal)>0 ? Number(o.dados.precoFinal) : ["Recusado","Reprovado"].includes(vigente?.situacao)?0:Number(vigente?.preco??0);
       const registrado=totalFinanceiro(o).faturado;
       const v=el("div"); v.style.flex="1";
       v.append(el("small","Valor total a faturar"),el("h3",moeda(valor)));
@@ -1348,14 +1349,6 @@ async function exibir() {
         f.append(enviar);
       }
       corpo.append(f);
-    }
-    if(guia==="orcamento"){
-      const f=card(corpo,"Resumo financeiro");
-      if(g["contas-receber"]){const t=totalFinanceiro(o);for(const [n,k] of [["Faturado","faturado"],["Recebido","recebido"],["A receber","saldo"]])linha(f,n,moeda(t[k]));}
-      else f.append(el("p","Consulta financeira restrita ao setor autorizado."));
-      const custos=o.materiais.filter(m=>["Consumo","Entrega","Devolução"].includes(m.tipo)).reduce((a,m)=>a+Math.round((m.qtd/10000)*m.custo)*(m.tipo==="Devolução"?-1:1),0);
-      linha(f,"Custo consumido",moeda(custos));
-      if(guia==="orcamento"){const rows=[];const v=o.orcamentos[0];if(v)rows.push([v.nome,"Serviço",1,moeda(v.preco),moeda(v.preco)]);for(const m of o.materiais.filter(m=>["Consumo","Entrega","Devolução"].includes(m.tipo))){const qtd=(m.qtd/10000)*(m.tipo==="Devolução"?-1:1);rows.push([m.finalidade||"#"+m.estoque,m.tipo,qtd.toLocaleString("pt-BR")+" "+m.unidade,moeda(m.custo),moeda(Math.round(qtd*m.custo))]);}const itens=card(corpo,"Serviços e materiais");tabela(itens,["Descrição","Tipo","Quant.","Unit. (R$)","Total (R$)"],rows);if(!rows.length)itens.append(el("p","Nenhum serviço ou material registrado."));linha(itens,"Orçamento",moeda(v?.preco||0));}
     }
     await operacao(corpo, o, g, () => atualizar(o.id), guia);
     for (const d of corpo.querySelectorAll(":scope > details")) d.open = true;

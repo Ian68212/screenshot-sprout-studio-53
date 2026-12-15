@@ -94,7 +94,7 @@ export async function vincularOS(db, os, b, u, orc, aprovar = false) {
       "A revisão de uma reserva aprovada requer permissão de aprovação.",
     );
     ok(
-      orc.situacao !== "Em orçamento" || anterior.provisoria,
+      ["Aprovado","Recusado"].includes(orc.situacao) || anterior.provisoria,
       "A OS já possui uma versão aprovada. Revise com a aprovação do responsável.",
     );
     liberar(s, anterior, u);
@@ -645,3 +645,4 @@ export async function avulso(db, os, b, u, fn, { adicionalRmp = false } = {}) {
   await salvar(db, atualizado, u, { chave: b.chave, acao: "Movimento OS", os: os.id, id });
   return r;
 }
+

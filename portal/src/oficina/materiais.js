@@ -117,6 +117,7 @@ export async function composicao(db, lista) {
       codigo: s.codigo,
       nome: s.nome,
       unidade: s.unidade,
+      deposito: s.deposito,
       quantidade: decimal(qtd, 4),
       custo: custo == null ? null : decimal(custo),
       subtotal,
@@ -131,7 +132,7 @@ export async function orcar(db, os, b) {
   const { materiais, previsto } = await composicao(db, b.materiais);
   const preco = numero(b.preco),
     situacao = texto(b.situacao || "Em orçamento", 50);
-  if (!["Em orçamento", "Aprovado", "Recusado"].includes(situacao))
+  if (!["Em orçamento", "Em análise", "Aprovado", "Recusado"].includes(situacao))
     falhar(422, "Situação inválida.");
   const r = await db(
     "INSERT INTO of_orcamento(os,modelo,nome,materiais,previsto,preco,situacao) VALUES(?,?,?,?,?,?,?)",
@@ -252,3 +253,4 @@ export async function ferramenta(db, os, b, u) {
   } else falhar(422, "Operação inválida.");
   return { codigo, pessoa, tipo: b.tipo, condicao: b.condicao || "" };
 }
+

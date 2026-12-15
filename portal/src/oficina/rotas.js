@@ -42,6 +42,7 @@ import {
   evento,
   chave,
   hash,
+  dia,
 } from "./base.js";
 import {
   abrir,
@@ -685,7 +686,7 @@ export function rotasOficina(dir) {
             "SELECT i.*,p.dados AS processo,IF(t.item IS NULL,COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,i.inicio,COALESCE(i.fim,IF(i.situacao='Em execução',NOW(),i.inicio)))),0),t.segundos+COALESCE(GREATEST(0,TIMESTAMPDIFF(SECOND,t.retomado,NOW())),0)) AS segundos FROM of_item i LEFT JOIN of_item_processo p ON p.item=i.id LEFT JOIN of_tempo_item t ON t.item=i.id WHERE i.os=? ORDER BY i.id",
           )
         : [],
-      oficina || financeiro ? run("SELECT * FROM of_orcamento WHERE os=? ORDER BY id DESC") : [],
+      oficina || financeiro ? run("SELECT o.*,v.nome_autor,v.motivo,v.modo,DATE_FORMAT(v.validade,'%Y-%m-%d') AS validade,DATE_FORMAT(v.prazo,'%Y-%m-%d') AS prazo,(SELECT e.nome FROM of_evento e WHERE e.os=o.os AND e.tipo='orcamento' AND JSON_UNQUOTE(JSON_EXTRACT(e.dados,'$.id'))=CAST(o.id AS CHAR) ORDER BY e.id DESC LIMIT 1) AS autor_legado FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC") : [],
       run("SELECT * FROM of_movimento WHERE os=? ORDER BY id DESC"),
       run(
         "SELECT e.*,f.codigo FROM of_emprestimo e JOIN of_ferramenta f ON f.id=e.ferramenta WHERE e.os=? ORDER BY e.id DESC",
@@ -851,10 +852,27 @@ export function rotasOficina(dir) {
   mut("orcamento", ["orcamento", "aprovar"], async (db, o, b, u, req) => {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
+    const [anterior]=await db("SELECT id FROM of_orcamento WHERE os=? ORDER BY id DESC LIMIT 1",[o.id]);
+    if (Number(b.orcamentoAnterior||0)!==Number(anterior?.id||0)) falhar(409,"O orçamento mudou. Reabra a tela antes de salvar.");
+    const motivo=texto(b.motivo,1000);
+    if(anterior&&!motivo)falhar(422,"Informe o motivo da atualização.");
+    const modo=b.modo || "aprovar";
+    if(!["aprovar","antecipar","nenhum"].includes(modo))falhar(422,"Modo de reserva inválido.");
+    if(o.fase==="Entregue")falhar(409,"OS entregue: orçamento disponível somente para consulta.");
+    const [titulo]=await db("SELECT id FROM of_titulo WHERE os=? AND tipo='contas_receber' LIMIT 1",[o.id]);
+    const [fiscal]=await db("SELECT id FROM of_documento WHERE os=? AND tipo IN ('NF-e','NFS-e') AND estado<>'Cancelado' LIMIT 1",[o.id]);
+    if(titulo||fiscal)falhar(409,"Já existe documento fiscal ou título financeiro. Revise no financeiro antes de alterar o orçamento.");
+    if(!Array.isArray(b.materiais)||new Set(b.materiais.map(x=>String(x.estoque))).size!==b.materiais.length)falhar(422,"Confira os materiais; não repita o mesmo saldo.");
+    b.planejar=b.materiais.length>0&&b.situacao!=="Recusado"&&(modo==="antecipar"||(modo==="aprovar"&&b.situacao==="Aprovado"));
+    if(o.fase==="Concluída"&&b.planejar)falhar(409,"OS concluída: selecione não reservar estoque.");
+    const validade=b.validade?dia(b.validade):null;
+    const prazo=b.prazo?dia(b.prazo):null;
+    if(b.planejar&&b.situacao!=="Aprovado"&&!validade)falhar(422,"Informe a validade da reserva antecipada.");
     if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=JSON.parse(s.dados);if(!config.ativo)falhar(422,"Serviço inativo.");if(!Array.isArray(b.materiais))falhar(422,"Confira os materiais.");b.materiais=b.materiais.map(x=>({estoque:x.estoque,quantidade:x.quantidade}));}}
     const r = await orcar(db, o, b);
     if(b.modelo){const [s]=await db("SELECT dados FROM of_servico_config WHERE modelo=?",[natural(b.modelo)]);if(s){const config=calcularServico(entradaServico(JSON.parse(s.dados)),r.previsto,r.preco);await db("INSERT INTO of_orcamento_config(orcamento,dados) VALUES(?,?)",[r.id,JSON.stringify(config)]);}}
     await vincularOS(db,o,b,u,r,req.of.aprovar);
+    await db("INSERT INTO of_orcamento_versao(orcamento,autor,nome_autor,motivo,modo,validade,prazo) VALUES(?,?,?,?,?,?,?)",[r.id,u.id,u.nome,motivo||"Criação do orçamento",modo,validade,prazo]);
     return r;
   });
   get("/avisos-materiais", ["executar","estoque"], async req => {

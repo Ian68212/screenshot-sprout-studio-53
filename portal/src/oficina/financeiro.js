@@ -379,8 +379,8 @@ export async function conciliar(db, os, b) {
 export async function enviarContasReceber(db, os, b) {
   if (!["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Conclua o serviço antes de enviar ao financeiro.");
-  const [orc] = await db("SELECT preco FROM of_orcamento WHERE os=? AND situacao NOT IN ('Recusado','Reprovado') ORDER BY (situacao='Aprovado') DESC,id DESC LIMIT 1", [os.id]);
-  const total = Number(os.dados.precoFinal) > 0 ? Number(os.dados.precoFinal) : Number(orc?.preco ?? 0);
+  const [orc] = await db("SELECT o.preco,o.situacao,v.orcamento AS versionado FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1", [os.id]);
+  const total = orc?.versionado ? (orc.situacao==="Recusado" ? 0 : Number(orc.preco)) : Number(os.dados.precoFinal) > 0 ? Number(os.dados.precoFinal) : ["Recusado","Reprovado"].includes(orc?.situacao) ? 0 : Number(orc?.preco ?? 0);
   if (!Number.isSafeInteger(total) || total <= 0) falhar(422, "Informe um orçamento válido ou valor final positivo.");
   const existentes = await titulos(db, os.id, "contas_receber");
   const registrado = existentes.filter(t => !String(t.situacao).startsWith("cancelado")).reduce((s,t)=>s+t.total,0);
@@ -467,3 +467,4 @@ export async function baixar(db, os, b, u, tipo) {
   ]);
   return { titulo: b.id, valor: b.valor, autor: u.nome };
 }
+
