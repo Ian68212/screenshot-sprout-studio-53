@@ -1322,7 +1322,7 @@ async function exibir() {
     if (!document.querySelector("link[data-recebimento-resumo]")) {
       const css = document.createElement("link");
       css.rel = "stylesheet";
-      css.href = new URL("recebimento-resumo.css?v=ajuste-fino-recebimento-20261215", import.meta.url).href;
+      css.href = new URL("recebimento-resumo.css?v=ajuste-fino-etr-quadro-20261215", import.meta.url).href;
       css.dataset.recebimentoResumo = "1";
       document.head.append(css);
     }
