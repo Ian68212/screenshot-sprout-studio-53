@@ -32,7 +32,17 @@ export function extrairDadosRemessaPdf(texto, cnpj) {
   const secoes=[...bruto.matchAll(/DADOS\s+DOS\s+PRODUTOS\s*\/\s*SERVI[ÇC]OS(.*?)(?=C[ÁA]LCULO\s+DO\s+ISSQN|DADOS\s+ADICIONAIS|$)/gi)];
   if(!secoes.length)throw Error("Tabela de itens não identificada.");
   for(const [,secao] of secoes){
-    const corpo=secao.match(/(?:ICMS\s+IPI|AL[IÍ]Q\.?\s+IPI)\s+(.+)$/i)?.[1];
+    // PDF.js pode extrair os rótulos das alíquotas em ordem diferente.
+    // Só aceita o início de uma linha completa após os campos de identificação.
+    const cabecalho=secao.match(/(?:ICMS\s+IPI|AL[IÍ]Q\.?\s+IPI)\s+(.+)$/i)?.[1];
+    let corpo=cabecalho;
+    if(!corpo && /NCM/i.test(secao) && /CFOP/i.test(secao) && /QTDE|QUANTIDADE/i.test(secao)){
+      const limite=secao.search(/\b(?:QTDE|QUANTIDADE)\b/i);
+      const trecho=secao.slice(limite);
+      // O código numérico do produto deve preceder a descrição e o NCM.
+      const primeira=trecho.match(/(?:^|\s)(\d{4,80}\s+[^\s].*?\s+\d{8}\s+\d{2,3}\s+[56]\.?915\s+[A-Z0-9]{1,8}\s+\d+(?:\.\d{3})*,\d{2,4})/i);
+      if(primeira) corpo=trecho.slice(primeira.index+primeira[0].indexOf(primeira[1]));
+    }
     if(!corpo)throw Error("Cabeçalho da tabela de itens não identificado.");
     const linha=/^([A-Z0-9_.\/-]{1,80})\s+(.+?)\s+(\d{8})\s+(\d{2,3})\s+([56]\.?915)\s+([A-Z0-9]{1,8})\s+(\d+(?:\.\d{3})*,\d{2,4})\s+(?:(?:\d+(?:\.\d{3})*,\d{2,4})\s+){7}\d+(?:\.\d{3})*,\d{2,4}(?:\s+|$)/i;
     let resto=corpo.trim();
