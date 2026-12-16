@@ -1315,16 +1315,19 @@ function referenciaFolha(folha){
       const frame=document.createElement("iframe");
       frame.title="Painel do RH · Gestão de Ponto e Jornada";
       frame.src="/colaborador/rh-gestao.html?v=pendencias-20261214";
+      const mobileFrame = window.matchMedia("(max-width: 780px)");
       frame.style.cssText="width:100%;height:0;border:0;border-radius:10px;display:block";
+      frame.setAttribute("scrolling","auto");
       root.replaceChildren(frame);
       let frameObserver;
       frame.addEventListener("load",()=>{
         frameObserver?.disconnect();
         const doc=frame.contentDocument;
         if(!doc?.body)return;
-        const resize=()=>{if(!frame.isConnected){frameObserver?.disconnect();return;}frame.style.height=Math.ceil(doc.body.getBoundingClientRect().height)+"px";};
+        const resize=()=>{if(!frame.isConnected){frameObserver?.disconnect();return;}if(mobileFrame.matches){const top=Math.max(0,frame.getBoundingClientRect().top);const viewport=window.visualViewport?.height||window.innerHeight;frame.style.height=Math.max(240,Math.floor(viewport-top))+"px";doc.documentElement.style.overflowY="auto";doc.body.style.touchAction="pan-y";}else{doc.documentElement.style.overflowY="";doc.body.style.touchAction="";frame.style.height=Math.ceil(doc.body.getBoundingClientRect().height)+"px";}};
         frameObserver=new ResizeObserver(resize);
         frameObserver.observe(doc.body);
+        frameObserver.observe(root);
         resize();
       });
       atualizarPainelAberto=null;
