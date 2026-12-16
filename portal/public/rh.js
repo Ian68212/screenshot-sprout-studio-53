@@ -853,6 +853,8 @@ function referenciaFolha(folha){
        inicio=null;alvo=null;movendo=false;
      }
      button.onpointerdown=e=>{
+       // Touch gestures scroll the table/page; tap opens the existing adjustment dialog.
+       if(e.pointerType==="touch"){suprimirClique=false;return;}
        if(!e.isPrimary || e.button!==0)return;
        suprimirClique=false;inicio={id:e.pointerId,x:e.clientX,y:e.clientY};
        button.setPointerCapture(e.pointerId);
