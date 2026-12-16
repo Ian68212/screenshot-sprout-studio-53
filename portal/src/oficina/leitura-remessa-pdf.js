@@ -11,7 +11,7 @@ export function chaveDanfeRemessa(texto) {
   });
   return validas.length===1?validas[0]:"";
 }
-export function extrairDadosRemessaPdf(texto, cnpj) {
+export function extrairDadosRemessaPdf(texto, cnpj, textoPosicional=texto) {
   cnpj=digitos(cnpj);
   const bruto=String(texto || "").replace(/\s+/g," ").trim();
   const chave=chaveDanfeRemessa(bruto);
@@ -29,7 +29,8 @@ export function extrairDadosRemessaPdf(texto, cnpj) {
   if(!Number.isFinite(dia.getTime())||dia.toISOString().slice(0,10)!==iso||chave.slice(2,6)!==data[3].slice(2)+data[2])
     throw Error("Data de emissão inconsistente.");
   const itens=new Map();
-  const secoes=[...bruto.matchAll(/DADOS\s+DOS\s+PRODUTOS\s*\/\s*SERVI[ÇC]OS(.*?)(?=C[ÁA]LCULO\s+DO\s+ISSQN|DADOS\s+ADICIONAIS|$)/gi)];
+  const tabela=String(textoPosicional||texto).replace(/\s+/g," ");
+  const secoes=[...tabela.matchAll(/DADOS\s+DOS\s+PRODUTOS\s*\/\s*SERVI[ÇC]OS(.*?)(?=C[ÁA]LCULO\s+DO\s+ISSQN|DADOS\s+ADICIONAIS|$)/gi)];
   if(!secoes.length)throw Error("Tabela de itens não identificada.");
   for(const [,secao] of secoes){
     // PDF.js pode extrair os rótulos das alíquotas em ordem diferente.
