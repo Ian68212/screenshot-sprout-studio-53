@@ -1352,6 +1352,37 @@ export function rotasOficina(dir) {
           })));
           return;
         }
+        if (b.tipo === "Retorno" && b.automatico === "1") {
+          if(Boolean(bytes?.length)===Boolean(pdf?.length))falhar(422,"Selecione um PDF ou um XML.");
+          chave(b.chave);
+          const cnpj=String(await emitenteProducao()).replace(/\D/g,"");
+          await obter(q,req.params.id);
+          if(bytes?.length){
+            const nota=lerNfeProtocolada(bytes);
+            if(nota.emitente!==cnpj)falhar(422,"O XML não foi emitido pela Rodrinoxpro.");
+            // A consulta de autorização usa exclusivamente o certificado configurado no servidor.
+            const cert=Buffer.from(process.env.SEFAZ_PFX_BASE64||"","base64");
+            try{
+              const validada=await validarNfeAnexada(bytes,cert,process.env.SEFAZ_PFX_PASSWORD);
+              res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"anexar-nota",os=>anexarRetorno(db,os,validada,bytes))));
+            }finally{cert.fill(0);}
+            return;
+          }
+          if(pdf.subarray(0,5).toString()!=="%PDF-")falhar(422,"Selecione um PDF válido.");
+          const bruto=(await textoPdfRemessa(pdf)).replace(/\s+/g," ");
+          const key=chaveDanfeRemessa(bruto);
+          if(!key||key.slice(6,20)!==cnpj||!/RETORNO\s+DE\s+MERCADORIA|RETORNO\s+(?:DE|PARA)\s+CONSERTO/i.test(bruto)||! /\b[56]\.?916\b/.test(bruto))falhar(422,"Não foi possível confirmar os dados do DANFE de retorno.");
+          const dest=bruto.match(/DESTINAT[ÁA]RIO\s*\/\s*REMETENTE(.*?)(?:TOTAL DOS PRODUTOS|C[ÁA]LCULO DO IMPOSTO|TRANSPORTADOR)/i)?.[1]||"";
+          const data=dest.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
+          if(!data||key.slice(2,6)!==data[3].slice(2)+data[2])falhar(422,"Data de emissão não identificada.");
+          const docs=(dest.match(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g)||[]).map(x=>x.replace(/\D/g,""));
+          res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"anexar-nota",os=>{
+            const esperado=String(os.dados.destinatarioFiscal?.documento||os.dados.destino?.documento||os.dados.cnpj||"").replace(/\D/g,"");
+            if(!esperado||!docs.includes(esperado))falhar(422,"O destinatário do PDF não corresponde à OS.");
+            return importarRetornoPdf(db,os,{confirmada:"1",numero:String(Number(key.slice(25,34))),data:data[3]+"-"+data[2]+"-"+data[1],chaveRetorno:key},pdf);
+          })));
+          return;
+        }
         if (b.tipo === "Retorno" && externa && !bytes?.length) {
           if (b.confirmada !== "1" || pdf?.subarray(0,5).toString() !== "%PDF-")
             falhar(422,"Selecione o PDF do retorno e confirme a conferência dos dados.");
