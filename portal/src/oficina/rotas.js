@@ -1307,7 +1307,7 @@ export function rotasOficina(dir) {
       chave(b.chave);
       const cnpj=await emitenteProducao();
       res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"reprocessar-remessa",os=>
-        reprocessarRemessaPendente(db,os,natural(req.params.doc),async (pdf,emitente)=>extrairDadosRemessaPdf(await textoPdfRemessa(pdf),emitente),cnpj))));
+        reprocessarRemessaPendente(db,os,natural(req.params.doc),async (pdf,emitente)=>extrairDadosRemessaPdf(await textoPdfRemessa(pdf),emitente,await textoPdfRemessa(pdf,true)),cnpj))));
     }));
   r.post(
     "/ordens/:id/anexar-nota",
@@ -1328,7 +1328,7 @@ export function rotasOficina(dir) {
           const cnpj=await emitenteProducao();
           let leitura="",extraido,motivo="Não foi possível ler o PDF. Anexe o XML para completar.";
           if(pdf) {
-            try {leitura=await textoPdfRemessa(pdf);extraido=extrairDadosRemessaPdf(leitura,cnpj);}
+            try {leitura=await textoPdfRemessa(pdf);extraido=extrairDadosRemessaPdf(leitura,cnpj,await textoPdfRemessa(pdf,true));}
             catch (erro) { motivo = leitura ? "PDF salvo. "+String(erro.message || "Dados incompletos.")+" Confira manualmente ou complemente com XML." : "PDF salvo, mas o leitor não conseguiu extrair texto. Confira manualmente ou complemente com XML."; }
           }
           const chavePdf=chaveDanfeRemessa(leitura);
