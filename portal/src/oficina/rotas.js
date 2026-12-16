@@ -1375,10 +1375,17 @@ export function rotasOficina(dir) {
           const dest=bruto.match(/DESTINAT[ÁA]RIO\s*\/\s*REMETENTE(.*?)(?:TOTAL DOS PRODUTOS|C[ÁA]LCULO DO IMPOSTO|TRANSPORTADOR)/i)?.[1]||"";
           const data=dest.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
           if(!data||key.slice(2,6)!==data[3].slice(2)+data[2])falhar(422,"Data de emissão não identificada.");
-          const docs=(dest.match(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g)||[]).map(x=>x.replace(/\D/g,""));
-          res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"anexar-nota",os=>{
-            const esperado=String(os.dados.destinatarioFiscal?.documento||os.dados.destino?.documento||os.dados.cnpj||"").replace(/\D/g,"");
-            if(!esperado||!docs.includes(esperado))falhar(422,"O destinatário do PDF não corresponde à OS.");
+          const pos=(await textoPdfRemessa(pdf,true)).replace(/\s+/g," ");
+          const secaoPos=pos.match(/DESTINAT[ÁA]RIO\s*\/\s*REMETENTE(.*?)(?:TOTAL DOS PRODUTOS|C[ÁA]LCULO DO IMPOSTO|TRANSPORTADOR)/i)?.[1]||"";
+          const docs=[...new Set(([dest,secaoPos].join(" ").match(/\b\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}\b/g)||[]).map(x=>x.replace(/\D/g,"")).filter(x=>x!==cnpj))];
+          res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"anexar-nota",async os=>{
+            const normalizar=x=>String(x||"").replace(/\D/g,"");
+            const destino=normalizar(os.dados.destino?.documento||os.dados.destinoPreparado?.documento);
+            const fiscal=normalizar(os.dados.destinatarioFiscal?.documento);
+            const remessas=await db("SELECT dados FROM of_documento WHERE os=? AND tipo='Remessa' AND estado='Registrado' FOR UPDATE",[os.id]);
+            const origens=[...new Set(remessas.map(r=>{const d=JSON.parse(r.dados);return normalizar(d.remetente||String(d.chaveEntrada||"").slice(6,20));}).filter(x=>x.length===14&&x!==cnpj))];
+            const esperado=origens.length===1?origens[0]:destino||fiscal||normalizar(os.dados.cnpj);
+            if(origens.length>1||!esperado||!docs.includes(esperado)||(destino&&destino!==esperado))falhar(422,"Confira o destinatário: PDF "+(docs.join(", ")||"não identificado")+"; destino OS "+(destino||"não cadastrado")+"; fiscal "+(fiscal||"não cadastrado")+"; remessa "+(origens.join(", ")||"não identificada")+".");
             return importarRetornoPdf(db,os,{confirmada:"1",numero:String(Number(key.slice(25,34))),data:data[3]+"-"+data[2]+"-"+data[1],chaveRetorno:key},pdf);
           })));
           return;
