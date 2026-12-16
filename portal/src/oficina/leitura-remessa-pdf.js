@@ -12,6 +12,7 @@ export function chaveDanfeRemessa(texto) {
   return validas.length===1?validas[0]:"";
 }
 export function extrairDadosRemessaPdf(texto, cnpj) {
+  cnpj=digitos(cnpj);
   const bruto=String(texto || "").replace(/\s+/g," ").trim();
   const chave=chaveDanfeRemessa(bruto);
   if (!chave) throw Error("Chave de acesso não identificada com segurança.");
