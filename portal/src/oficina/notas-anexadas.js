@@ -437,3 +437,26 @@ export async function anexarRetorno(db, os, nota, bytes) {
   return doc;
 }
 
+
+export async function reprocessarRemessaPendente(db, os, id, ler, emitente) {
+  const [r]=await db("SELECT d.id,d.dados,a.conteudo FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.os=? AND d.id=? AND d.tipo='Remessa' AND d.estado='Rascunho' AND a.mime='application/pdf' FOR UPDATE",[os.id,id]);
+  if(!r || !JSON.parse(r.dados).remessaPendente) falhar(409,"Remessa pendente não localizada nesta OS.");
+  const anterior=JSON.parse(r.dados);
+  let extraido;
+  try { extraido=await ler(r.conteudo,emitente); }
+  catch(e) {
+    const motivo="PDF preservado. "+String(e.message||"Leitura incompleta.").slice(0,300)+" Confira manualmente ou complemente com XML.";
+    await db("UPDATE of_documento SET dados=? WHERE id=? AND os=?",[JSON.stringify({...anterior,motivoLeitura:motivo}),id,os.id]);
+    return {id,pendente:true,motivo};
+  }
+  const chave=extraido.chaveEntrada;
+  if(anterior.chaveDetectada && anterior.chaveDetectada!==chave) falhar(422,"A chave extraída diverge da leitura anterior.");
+  const [duplicada]=await db("SELECT id FROM of_documento WHERE id<>? AND tipo='Remessa' AND estado<>'Cancelado' AND (chave_oficial=? OR JSON_UNQUOTE(JSON_EXTRACT(dados,'$.chaveEntrada'))=?) LIMIT 1 FOR UPDATE",[id,"REMESSA:"+chave,chave]);
+  if(duplicada) falhar(409,"Esta remessa já está registrada.");
+  const itens=extraido.itensRemessa.split("\n").map(l=>{const [codigo,q]=l.split(";");return {codigo:texto(codigo,80),qtd:numero(q,4)};});
+  if(!itens.length||itens.length>200||itens.some(i=>!i.codigo||!i.qtd))falhar(422,"Confira os itens da remessa.");
+  const dados={numero:extraido.numero,pessoa:extraido.pessoa,data:dia(extraido.data),forma:"",total:0,parcelas:[],itens,origem:null,chaveEntrada:chave,remetente:chave.slice(6,20),remessaPdfAutomatico:true,remessaPendente:false,reprocessadoEm:new Date().toISOString()};
+  await db("UPDATE of_documento SET estado='Registrado',dados=? WHERE id=? AND os=?",[JSON.stringify(dados),id,os.id]);
+  await vincularRetornosPendentes(db,os,id,dados);
+  return {id,pendente:false};
+}
