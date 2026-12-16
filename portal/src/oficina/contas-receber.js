@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mountC6 } from "./c6-cobrancas.js";
 import { q, transaction, auditar } from "../db.js";
 import { ensureBankSchema, requireRegisteredBank } from "../contas-bancarias.js";
 import { baseLocal } from "../erp-local.js";
@@ -31,7 +32,7 @@ function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u00
 export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
 async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
 function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
-function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),editarCadastro:Boolean(req.of.editarCliente),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
+function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {c6:u.perfil==="admin",criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),editarCadastro:Boolean(req.of.editarCliente),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
 async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
 async function origins(run,ids,lock=false){
@@ -127,6 +128,12 @@ export function validarEdicaoIntegrada(b,x,ctx){
 }
 export function mountContasReceber(router){
  const root="/contas-receber-dashboard",wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
+ mountC6(router,root+"/c6",{loadTitle:async(req,id,run,lock)=>{
+  const sch=await schema(),p=permissions(req);
+  if(lock)return (await lockRows(run,[id],sch,p)).get(String(id)).x;
+  const [r]=await run("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo=? AND id=?",[MOD,id]);if(!r)fail(404,"Título não localizado.");
+  return project(r,sch.cols,sch.map,p,(await origins(run,[id])).get(String(id)));
+ }});
  router.get(root,wrap(async(req,res)=>{
   const p=permissions(req),sch=await schema(),cursor=req.query.cursor==null||req.query.cursor==="0"?0:integer(req.query.cursor,"Cursor");
   const raw=await q("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo=? AND id>? ORDER BY id LIMIT 201",[MOD,cursor]),page=raw.slice(0,200),links=await origins(q,page.map(r=>r.id));

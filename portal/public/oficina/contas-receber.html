@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contas a Receber | Rodrinox Pro</title>
-<link rel="stylesheet" href="contas-receber.css?v=20261213.2">
+<link rel="stylesheet" href="contas-receber.css?v=c6-20261216">
 </head>
 <body>
 <main class="shell">
@@ -114,7 +114,7 @@
           <button class="side-action active" data-batch="baixar"><i data-icon="check-circle"></i><span>Baixar selecionados</span></button>
           <button class="side-action" data-batch="categorias"><i data-icon="bookmark"></i><span>Alterar categorias</span></button>
           <button class="side-action" data-batch="remessa" disabled title="Integração bancária ou de envio pendente"><i data-icon="send"></i><span>Gerar remessa</span></button>
-          <button class="side-action" data-batch="boletos" disabled title="Integração bancária ou de envio pendente"><i data-icon="barcode"></i><span>Gerar boletos em PDF</span></button>
+          <button class="side-action" data-batch="boletos" id="c6PrepareBtn" disabled title="Selecione um título para preparar a cobrança C6"><i data-icon="barcode"></i><span>Boletos C6 Bank</span></button>
           <button class="side-action" data-batch="emails" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail"></i><span>Enviar boletos por e-mail</span></button>
           <button class="side-action" data-batch="recibos"><i data-icon="printer"></i><span>Imprimir demonstrativos</span></button>
           <button class="side-action" data-batch="cobranca" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail-open"></i><span>Enviar e-mail de cobrança</span></button>
@@ -125,10 +125,11 @@
         <div class="summary-title"><h3>Ferramentas de apoio</h3></div>
         <div class="support-links">
           <button id="manageReceipts">Gerenciar recebimentos</button>
+          <button id="c6SettingsBtn" disabled>Integração bancária · C6</button>
           <button id="manageRecurring" disabled title="Configuração de recorrências pendente">Gerenciar contas recorrentes</button>
           <button id="manageCategories">Gerenciar categorias</button>
         </div>
-        <p class="note">Base operacional do ERP Rodrinox. Recebimentos vinculados à OS e à produção seguem os fluxos de origem. Remessa, boletos bancários e envio automático exigem integração específica.</p>
+        <p class="note">Base operacional do ERP Rodrinox. Recebimentos vinculados à OS e à produção seguem os fluxos de origem. Boletos C6: homologação e preparação de cobrança. A emissão real e a baixa bancária serão liberadas somente após validação.</p>
       </aside>
     </div>
   </section>
@@ -190,11 +191,23 @@
 <dialog id="receiptDialog"><form id="receiptForm"><div class="modal-header"><div><h2>Registrar recebimento</h2><p>Confirme somente valores efetivamente recebidos.</p></div><button type="button" class="icon-btn" data-close="receiptDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body"><p id="receiptSummary"></p><div class="form-grid"><label>Data do recebimento<input class="field" name="data" type="date" required></label><label class="span2">Conta financeira<select class="field" name="conta" required><option value="">Selecione a conta cadastrada</option></select></label><label>Valor recebido (R$)<input class="field" name="valor" required inputmode="decimal"></label></div><p class="warning">A baixa será gravada no ERP e no caixa. Para várias contas, será utilizado o saldo integral de cada título.</p><p id="receiptError" role="alert" class="warning hidden"></p></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="receiptDialog">Cancelar</button><button class="btn success" id="confirmReceipt">Confirmar recebimento</button></div></form></dialog>
 <dialog id="categoryDialog"><form id="categoryForm"><div class="modal-header"><h2>Alterar categorias</h2><button type="button" class="icon-btn" data-close="categoryDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body"><p id="categorySummary"></p><label>Categoria<input class="field" name="categoria" list="list-categoria" maxlength="120" required></label><p id="categoryError" class="warning hidden" role="alert"></p></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="categoryDialog">Cancelar</button><button class="btn" id="confirmCategory">Salvar categorias</button></div></form></dialog>
 <dialog id="toolsDialog"><div class="modal-header"><h2 id="toolsTitle">Ferramentas</h2><button type="button" class="icon-btn" data-close="toolsDialog" data-icon="x" aria-label="Fechar"></button></div><div class="modal-body" id="toolsContent"></div><div class="modal-footer"><button type="button" class="btn-soft" data-close="toolsDialog">Fechar</button></div></dialog>
+<dialog id="c6Dialog" aria-labelledby="c6Title">
+  <div class="modal-header c6-head"><div class="c6-brand" aria-hidden="true">C6</div><div class="c6-head-title"><h2 id="c6Title">Boletos C6 Bank</h2><p>Integração bancária · Contas a Receber</p></div><button type="button" class="icon-btn" data-close="c6Dialog" data-icon="x" aria-label="Fechar"></button></div>
+  <div class="modal-body c6-body">
+    <div class="c6-state"><strong>Homologação</strong><span class="c6-tag">Emissão real bloqueada</span><p id="c6AuthState" role="status">Consultando configuração…</p></div>
+    <p id="c6Error" class="warning hidden" role="alert"></p><p id="c6Message" class="note" role="status" aria-live="polite"></p>
+    <section class="c6-section" id="c6AccountSection"><h3>Conta de recebimento</h3><div class="c6-account"><label>Banco C6 · 336<select id="c6BankAccount" class="field"><option value="">Selecione uma conta cadastrada</option></select></label><button type="button" class="btn" id="c6SaveAccount" disabled>Vincular conta</button></div><p class="note">Cadastre a conta em Gestão de Contas Bancárias, se necessário. As credenciais ficam somente no servidor; nunca devem ser inseridas nesta tela.</p></section>
+    <section class="c6-section hidden" id="c6TitleSection"><h3>Cobrança vinculada ao título</h3><dl class="c6-title-grid"><div><dt>Cliente</dt><dd id="c6Customer">—</dd></div><div><dt>Saldo do título</dt><dd id="c6Value">—</dd></div><div><dt>Vencimento</dt><dd id="c6Due">—</dd></div><div><dt>Origem</dt><dd id="c6Origin">—</dd></div></dl><p class="note" id="c6DraftState">Nenhum rascunho.</p><button type="button" class="btn" id="c6SaveDraft" disabled>Preparar cobrança</button><p class="note">O rascunho não é um boleto registrado e não altera os saldos do ERP.</p></section>
+    <section class="c6-section"><div class="c6-section-head"><h3>Homologação bancária</h3><span class="c6-tag">Sandbox · carteira 21</span></div><p class="note">As operações abaixo usam somente o pagador fictício configurado no servidor. Não enviam dados dos títulos, não enviam e-mails e não registram recebimentos reais.</p><div class="c6-actions"><button type="button" class="btn-soft" id="c6TestAuth" disabled>Testar conexão</button><button type="button" class="btn" id="c6EmitTest" disabled>Emitir boleto de teste</button><button type="button" class="btn-soft" id="c6Reload">Atualizar</button></div><div id="c6Tests" class="c6-tests"></div></section>
+    <section class="c6-section"><h3>Ativação em produção</h3><ul class="c6-list"><li>Credenciais de homologação e certificado mTLS.</li><li>Validar boleto, Pix, consulta, PDF e cancelamento no sandbox.</li><li>Homologar com o banco e conferir liquidação e conciliação antes de ativar emissão real e baixa automática.</li></ul><a href="https://developers.c6bank.com.br/create-access" target="_blank" rel="noopener noreferrer">Solicitar acesso no C6 Developers</a></section>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn-soft" data-close="c6Dialog">Fechar</button></div>
+</dialog>
 <div id="receiptPrint" hidden></div><div class="toast" id="toast" hidden role="status">
   <div class="toast-icon" data-icon="check-circle"></div>
   <div id="toastText">Alteração salva.</div>
 </div>
 
-<script src="contas-receber.js?v=edicao-integrada-20261215" defer></script>
+<script src="contas-receber.js?v=c6-20261216" defer></script>
 </body>
 </html>
