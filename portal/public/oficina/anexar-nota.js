@@ -40,6 +40,7 @@ export function anexarRemessaAutomatica(o, atualizar, pendente=null) {
 }
 
 export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa = false) {
+  if(tipoInicial==="Retorno"&&externa)return anexarRetornoSimples(o,atualizar);
   if(remessa&&externa)return anexarRemessaAutomatica(o,atualizar);
   const remessaExterna = remessa && externa;
   const m = modal(
@@ -189,4 +190,21 @@ export function anexarNota(o, atualizar, remessa = false, tipoInicial, externa =
     );
   if (externa) salvar.style.backgroundColor="#177245";
   m.append(salvar);
+}
+
+export function anexarRetornoSimples(o, atualizar, formato="pdf") {
+  const m=modal(formato==="xml"?"Importar XML de retorno":"Anexar PDF de retorno");
+  const arquivo=campo(m,"Arquivo da nota fiscal","file");
+  arquivo.accept=formato==="xml"?".xml":".pdf";
+  m.append(el("p",formato==="xml"?"O portal confere o XML e consulta a SEFAZ com o certificado configurado no servidor.":"O PDF será registrado como documento externo, sem confirmação eletrônica da SEFAZ."));
+  const chave=crypto.randomUUID();
+  m.append(btn("Salvar nota de retorno",async()=>{
+    const f=arquivo.files[0];
+    if(!f||!f.name.toLowerCase().endsWith("."+formato))throw Error("Selecione o arquivo "+formato.toUpperCase()+".");
+    const body=new FormData();
+    body.append("tipo","Retorno");body.append("automatico","1");body.append("chave",chave);
+    body.append(formato==="xml"?"arquivo":"pdf",f);
+    await api("/ordens/"+o.id+"/anexar-nota",body);
+    fecha();await atualizar(o.id);
+  },true));
 }
