@@ -641,7 +641,13 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       );
       if(d.dados.remessaPendente){
         grupo.append(el("small",d.dados.motivoLeitura||"PDF salvo; complete com o XML para preparar o retorno."));
-        if(g.emitir)grupo.append(btn("Completar com XML",()=>anexarRemessaAutomatica(o,reabrir,d.id)));
+        if(g.emitir)grupo.append(
+          decorarBotaoFiscal(btn("Reprocessar PDF",async()=>{
+            await api("/ordens/"+o.id+"/remessas/"+d.id+"/reprocessar",{chave:crypto.randomUUID()});
+            await reabrir();
+          },true),"upload","azul"),
+          btn("Completar com XML",()=>anexarRemessaAutomatica(o,reabrir,d.id))
+        );
       }
       if(d.dados.remessaPdfAutomatico)grupo.append(el("small","Dados extraídos do PDF recebido · sem validação eletrônica da SEFAZ."));
       if (d.dados.remessaPdfManual) grupo.append(el("small","PDF recebido · dados conferidos manualmente (sem XML)."));
