@@ -1,5 +1,5 @@
 import { abrirOrcamento } from "./orcamento-modal.js?v=multiservicos-1";
-import { anexarNota, anexarRemessaAutomatica, resumoFiscal } from "./anexar-nota.js?v=remessa-auto-20261215";
+import { anexarNota, anexarRemessaAutomatica, anexarRetornoSimples, resumoFiscal } from "./anexar-nota.js?v=retorno-simples-20261216";
 import { emitirRetorno, emitirServico, faturamentoDaColeta, prepararNfe, revisarNfe } from "./finalizacao-fiscal.js?v=remessa-auto-20261215";
 import { camposPrazo } from "./prazo.js";
 import { painelServicos } from "./cadastro-servicos.js?v=protecao-cadastro-20261214";
@@ -592,6 +592,10 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       );
     if (g.emitir) {
       for (const [grupo,tipo] of [[remessas,"Remessa"],[retornos,"Retorno"],[servicos,"NFS-e"],[produtos,"NF-e"]]) {
+        if(tipo==="Retorno"){
+          grupo.append(decorarBotaoFiscal(btn("Anexar PDF",()=>anexarRetornoSimples(o,reabrir,"pdf"),true),"clip","verde"),decorarBotaoFiscal(btn("Importar XML",()=>anexarRetornoSimples(o,reabrir,"xml"),true),"upload","azul"));
+          continue;
+        }
         const externo = decorarBotaoFiscal(
           btn(tipo === "Remessa" ? "Anexar PDF (XML opcional)" : "Anexar XML e PDF externos",
             () => anexarNota(o,reabrir,tipo === "Remessa",tipo === "Remessa" ? undefined : tipo,true),true),
@@ -632,7 +636,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             (d.dados.numero || "") +
             " " +
             (d.protocolo || "") +
-            (d.dados.conferencia === "GissOnline" ? " · Autorizada pelo GissOnline" : d.dados.conferencia === "manual"
+            (d.dados.conferencia === "GissOnline" ? " · Autorizada pelo GissOnline" : d.dados.conferencia === "PDF externo" ? " · PDF externo sem validação eletrônica" : d.dados.conferencia === "manual"
               ? " · Conferida no portal pelo operador"
               : d.dados.conferencia
                 ? " · Consulta SEFAZ confirmada"
@@ -651,7 +655,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
       }
       if(d.dados.remessaPdfAutomatico)grupo.append(el("small","Dados extraídos do PDF recebido · sem validação eletrônica da SEFAZ."));
       if (d.dados.remessaPdfManual) grupo.append(el("small","PDF recebido · dados conferidos manualmente (sem XML)."));
-      if (d.dados.externa && g["emissao-notas"]) {
+      if (d.dados.externa && !d.dados.retornoPdfManual && g["emissao-notas"]) {
         const url=raiz+"/ordens/"+o.id+"/notas/"+d.id+"/externa/";
         grupo.append(el("p",d.tipo==="Remessa"?"Arquivos da remessa recebida":"Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
         continue;
