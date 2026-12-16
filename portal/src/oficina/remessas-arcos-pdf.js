@@ -50,7 +50,7 @@ async function carregarPdfJsServidor(){
   })();
   return pdfJsPromise;
 }
-export async function textoPdfRemessa(bytes){
+export async function textoPdfRemessa(bytes, porPosicao=false){
   const {getDocument}=await carregarPdfJsServidor();
   const loading=getDocument({
     data:new Uint8Array(bytes),
@@ -62,7 +62,15 @@ export async function textoPdfRemessa(bytes){
   try{
     for(let i=1;i<=pdf.numPages;i++){
       const pagina=await pdf.getPage(i),conteudo=await pagina.getTextContent();
-      partes.push(conteudo.items.map(x=>x.str).join(" "));
+      if(!porPosicao){partes.push(conteudo.items.map(x=>x.str).join(" "));}else{const linhas=[];
+      for(const item of conteudo.items){
+        if(!item.str?.trim()||!item.transform)continue;
+        const x=item.transform[4],y=item.transform[5];
+        let linha=linhas.find(l=>Math.abs(l.y-y)<=2);
+        if(!linha){linha={y,items:[]};linhas.push(linha);}
+        linha.items.push({x,str:item.str});
+      }
+      partes.push(linhas.sort((a,b)=>b.y-a.y).map(l=>l.items.sort((a,b)=>a.x-b.x).map(i=>i.str).join(" ")).join("\n"));}
       pagina.cleanup();
     }
   }finally{
