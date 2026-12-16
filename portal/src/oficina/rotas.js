@@ -36,6 +36,7 @@ import {
   importarRetornoPdf,
   guardarRemessaPendente,
   completarRemessaPendente,
+  reprocessarRemessaPendente,
   lerNfeProtocolada,
   validarNfeAnexada,
 } from "./notas-anexadas.js";
@@ -1300,6 +1301,14 @@ export function rotasOficina(dir) {
   );
   r.post("/ordens/:id/giss", exigir("emitir"), exigir("emissorAdministrativo"), uploadFiscal,
     wrap(async (req, res) => res.json(await operarServicoGiss(req))));
+  r.post("/ordens/:id/remessas/:doc/reprocessar", exigir("emitir"),
+    wrap(async (req,res)=>{
+      const b=req.body;
+      chave(b.chave);
+      const cnpj=await emitenteProducao();
+      res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"reprocessar-remessa",os=>
+        reprocessarRemessaPendente(db,os,natural(req.params.doc),async (pdf,emitente)=>extrairDadosRemessaPdf(await textoPdfRemessa(pdf),emitente),cnpj))));
+    }));
   r.post(
     "/ordens/:id/anexar-nota",
     exigir("emitir"),
