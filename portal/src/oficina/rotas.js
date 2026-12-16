@@ -1320,7 +1320,7 @@ export function rotasOficina(dir) {
           let leitura="",extraido,motivo="Não foi possível ler o PDF. Anexe o XML para completar.";
           if(pdf) {
             try {leitura=await textoPdfRemessa(pdf);extraido=extrairDadosRemessaPdf(leitura,cnpj);}
-            catch { /* O original ficará disponível para conferência, sem inventar dados. */ }
+            catch (erro) { motivo = leitura ? "PDF salvo. "+String(erro.message || "Dados incompletos.")+" Confira manualmente ou complemente com XML." : "PDF salvo, mas o leitor não conseguiu extrair texto. Confira manualmente ou complemente com XML."; }
           }
           const chavePdf=chaveDanfeRemessa(leitura);
           const nota=bytes?lerNfeProtocolada(bytes):null;
