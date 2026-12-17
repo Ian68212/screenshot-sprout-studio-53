@@ -821,7 +821,7 @@ async function abrirRecebimentoCompleto(o) {
       equipmentRow.classList.remove("equal");
       equipmentRow.classList.add("half");
       q('label[for="tag"]').textContent="Plaqueta número de série";
-      q("#serial").closest(".field").remove();
+      q("#serial")?.closest(".field")?.remove();
       const map={service:"Tipo de atendimento",rom:"Número do romaneio",client:"Cliente / razão social",cpf:"CPF / CNPJ",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
       const mirrors=[];
       function bind(target,real){
@@ -1303,7 +1303,6 @@ function resumo(p, o) {
   for (const [n, v] of [
     ["Protocolo", siglaOS(o.id)],
     ["Número de série", o.dados.numeroSerie || String(o.maquina || "")],
-    ["Número adicional de série", o.dados.serieFabricante || o.dados.serie],
     ["Cliente", o.dados.cliente],
     ["Tipo de equipamento", o.dados.tipo],
     ["Marca e modelo", o.dados.modelo],
@@ -1492,7 +1491,6 @@ async function exibir() {
     ["CPF / CNPJ", o.dados.cnpj],
     ["Marca e modelo", o.dados.modelo],
     ["Número de série", o.dados.numeroSerie || String(o.maquina || "")],
-    ["Número adicional de série", o.dados.serieFabricante || o.dados.serie],
     ["Prioridade", o.dados.prioridade || "Normal"],
   ]) {
     const s = el("span");
@@ -1657,7 +1655,6 @@ async function exibir() {
       ["rede","Cliente / Rede",clienteRede],
       ["pin","Unidade (Origem)",unidadeOrigem],
       ["barcode","Número de série",o.dados.numeroSerie||String(o.maquina||"")||"—"],
-      ["tag","Número adicional de série",o.dados.serieFabricante||o.dados.serie||"—"],
       ["calendar","Data de recebimento",o.dados.aberturaLimpa&&!o.entrada?"—":formatarData(o.recebidoEm||o.criado_em)],
       ["person","Responsável",o.responsavel||"—"],
     ];
