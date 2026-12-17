@@ -501,25 +501,30 @@ export async function abrir(db, b, u) {
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
 }
+function normalizarNumeroSerie(valor) {
+  return String(valor || "")
+    .replace(/^RX[\s-]*/i, "")
+    .replace(/\s+/g, "")
+    .toUpperCase();
+}
+async function validarNumeroSerieUnico(db, os, numeroSerie) {
+  const serieNormalizada = normalizarNumeroSerie(numeroSerie);
+  if (!serieNormalizada) falhar(422, "Informe o número de série.");
+  const existentes = await db("SELECT id,dados,maquina FROM of_os WHERE id<>? AND excluida_em IS NULL", [os.id]);
+  for (const existente of existentes) {
+    let dadosExistente = {};
+    try { dadosExistente = JSON.parse(existente.dados || "{}"); } catch {}
+    const serieExistente = normalizarNumeroSerie(dadosExistente.numeroSerie || existente.maquina);
+    if (serieExistente && serieExistente === serieNormalizada)
+      falhar(409, "Este número de série já está cadastrado na OS RX-" + String(existente.id).padStart(6, "0") + ".");
+  }
+}
 export async function alterarNumeroSerie(db, os, b) {
   if (Number(b.versao) !== Number(os.versao))
     falhar(409, "A OS foi atualizada. Reabra antes de alterar o número de série.");
   let numeroSerie = texto(b.numeroSerie, 80).trim();
   numeroSerie = numeroSerie.replace(/^RX[\s-]*/i, "").trim();
-  if (!numeroSerie) falhar(422, "Informe o número de série.");
-  const normalizarSerie = (valor) => String(valor || "")
-    .replace(/^RX[\s-]*/i, "")
-    .replace(/\s+/g, "")
-    .toUpperCase();
-  const serieNormalizada = normalizarSerie(numeroSerie);
-  const existentes = await db("SELECT id,dados,maquina FROM of_os WHERE id<>? AND excluida_em IS NULL", [os.id]);
-  for (const existente of existentes) {
-    let dadosExistente = {};
-    try { dadosExistente = JSON.parse(existente.dados || "{}"); } catch {}
-    const serieExistente = normalizarSerie(dadosExistente.numeroSerie || existente.maquina);
-    if (serieExistente && serieExistente === serieNormalizada)
-      falhar(409, "Este número de série já está cadastrado na OS RX-" + String(existente.id).padStart(6, "0") + ".");
-  }
+  await validarNumeroSerieUnico(db, os, numeroSerie);
   const anterior = String(os.dados.numeroSerie || os.maquina || "").trim();
   const dados = { ...os.dados, numeroSerie };
   await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify(dados), os.id]);
@@ -529,6 +534,11 @@ export async function alterarNumeroSerie(db, os, b) {
 export async function ficha(db, os, b) {
   if (Number(b.versao) !== os.versao) falhar(409, "A OS foi atualizada. Reabra antes de salvar.");
   const d = { ...os.dados };
+  if (Object.hasOwn(b, "plaqueta") && String(b.plaqueta || "").trim()) {
+    const numeroSerie = texto(b.plaqueta, 80).replace(/^RX[\s-]*/i, "").trim();
+    await validarNumeroSerieUnico(db, os, numeroSerie);
+    d.numeroSerie = numeroSerie;
+  }
   for (const k of camposEntrada)
     if (Object.hasOwn(b, k)) d[k] = texto(b[k], k === "sigla" ? 80 : 1200);
   await registrarTipo(db, d, b);
