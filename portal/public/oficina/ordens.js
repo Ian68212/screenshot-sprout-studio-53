@@ -523,6 +523,40 @@ function exibirMarcadas() {
   $("totalMarcadas").textContent =
     marcadas.size + " " + (marcadas.size === 1 ? "OS selecionada" : "OS selecionadas");
   $("excluirMarcadas").disabled = !marcadas.size;
+  $("dispensarProdutoMarcadas").disabled = !marcadas.size;
+  $("exigirProdutoMarcadas").disabled = !marcadas.size;
+}
+function alterarProdutoFiscalEmLote(dispensado) {
+  const ordens=[...marcadas.values()];
+  if(!ordens.length)return;
+  const m=modal((dispensado?"Marcar NF de produto como não necessária":"Voltar a exigir NF de produto")+" em "+ordens.length+" OS?");
+  m.append(el("p",dispensado
+    ?"A obrigação “Nota fiscal de produto” será marcada como Não necessário somente nas OS selecionadas. As demais obrigações fiscais não serão alteradas."
+    :"A obrigação “Nota fiscal de produto” voltará a ficar necessária nas OS selecionadas quando ainda não houver NF-e autorizada."));
+  let justificativa=null;
+  if(dispensado){
+    justificativa=el("textarea");
+    justificativa.rows=3;
+    justificativa.placeholder="Justificativa obrigatória. Ex.: serviço sem fornecimento de produto faturável.";
+    justificativa.maxLength=500;
+    m.append(justificativa);
+  }
+  const acoes=el("div",null,"confirmacao-os");
+  const cancelar=btn("Cancelar",fecha);
+  const confirmar=botao(dispensado?"Confirmar · Não necessário":"Confirmar · Voltar a exigir",async()=>{
+    const motivo=justificativa?.value.trim()||"";
+    if(dispensado&&!motivo){justificativa.focus();aviso("Informe a justificativa para a dispensa fiscal em lote.");return;}
+    confirmar.disabled=true;
+    try{
+      const r=await api("/ordens/dispensa-produto-lote",{chave:crypto.randomUUID(),ordens,dispensado,justificativa:motivo});
+      fecha();
+      modoSelecao(false);
+      await listar(true);
+      if(ordem?.id&&ordens.some(x=>x.id===ordem.id))await selecionar(ordem.id,guia);
+      aviso(r.total+" "+(r.total===1?"OS atualizada":"OS atualizadas")+" · NF de produto "+(dispensado?"marcada como não necessária.":"voltou a ser necessária."));
+    }catch(e){aviso(e.message);confirmar.disabled=false;}
+  });
+  acoes.append(cancelar,confirmar);m.append(acoes);cancelar.focus();
 }
 function confirmarExclusaoEmLote() {
   const ordens = [...marcadas.values()];
@@ -646,6 +680,7 @@ async function listar(automatico = false) {
         fase: $("filter").value,
         prioridade: $("priority").value,
         grupo,
+        limite: "100",
       }),
   );
   if (n !== sequenciaLista) return;
@@ -662,6 +697,7 @@ async function listar(automatico = false) {
   const mover = async (v) => {
     pagina = v;
     await listar(true);
+    $("list").scrollTop = 0;
   };
   if (r.paginas > 1) {
     if (pagina > 1) p.append(btn("‹ Anterior", () => mover(pagina - 1)));
@@ -1935,6 +1971,8 @@ async function iniciar() {
     exibirMarcadas();
   };
   $("excluirMarcadas").onclick = confirmarExclusaoEmLote;
+  $("dispensarProdutoMarcadas").onclick = () => alterarProdutoFiscalEmLote(true);
+  $("exigirProdutoMarcadas").onclick = () => alterarProdutoFiscalEmLote(false);
   const filtrar = () => {
     if (selecionando) modoSelecao(false);
     expandirLista(true);
