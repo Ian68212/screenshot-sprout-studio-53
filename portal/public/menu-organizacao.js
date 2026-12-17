@@ -583,7 +583,7 @@ async function refresh(){try{const data=await api();current=complete(data.ordem)
 refresh();refreshCategoryPolicy();window.addEventListener("focus",refresh);window.addEventListener("focus",refreshCategoryPolicy);setInterval(refresh,60000);setInterval(refreshCategoryPolicy,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true,subtree:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
 const trigger=document.getElementById("menuOrderNav");if(!trigger)return;
-trigger.hidden=true;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{});
+trigger.hidden=!window.rpGlobalAdmin;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{if(window.rpGlobalAdmin)trigger.hidden=false;});
 
 
 trigger.addEventListener("click",()=>{
