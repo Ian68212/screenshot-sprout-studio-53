@@ -1,5 +1,5 @@
 import { api, el, raiz } from "./ui.js";
-import { grupos, camposCliente, controlados, limite } from "./campos-cliente.js?v=2";
+import { grupos, camposCliente, controlados, limite } from "./campos-cliente.js?v=3";
 const $ = (id) => document.getElementById(id);
 let direitos = {},
   pagina = 1,
@@ -73,7 +73,7 @@ async function listar(p = 1) {
             [
               c.fantasia !== c.nome && c.fantasia,
               c.siglaRestaurante && "Sigla " + c.siglaRestaurante,
-              c.codigo && c.codigo !== c.siglaRestaurante && "Cód. " + c.codigo,
+              c.codigo && c.codigo !== c.siglaRestaurante && "Código / sigla " + c.codigo,
             ]
               .filter(Boolean)
               .join(" · "),

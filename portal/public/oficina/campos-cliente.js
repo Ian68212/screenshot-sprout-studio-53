@@ -15,7 +15,7 @@ export const camposCliente = [
   ["ie", "IE / RG", "Inscrição estadual", "geral"],
   ["ieIsento", "IE isento", "Isenção de inscrição estadual", "geral"],
   ["im", null, "Inscrição municipal", "geral"],
-  ["codigo", "Código", "Código", "geral"],
+  ["codigo", "Código", "Código / sigla", "geral"],
   ["idOrigem", "ID", "ID de origem", "geral"],
   ["papel", "Tipo contato", "Tipo de contato", "geral"],
   ["situacao", "Situação", "Situação", "geral"],

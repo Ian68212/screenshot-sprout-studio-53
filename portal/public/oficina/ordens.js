@@ -498,7 +498,13 @@ function renderizarOrdens() {
       desc.append(identificacao);
     }
     desc.append(equipamento, origem);
-    b.append(desc, etiqueta(faseDoCartao(x)));
+    const rodape=el("div",null,"ticket-rodape");
+    const origemChip=el("span","Origem: "+(x.origemIdentificador||"—"),"ticket-local ticket-origem");
+    const destinoChip=el("span","Destino: "+(x.destinoIdentificador||"—"),"ticket-local ticket-destino");
+    origemChip.title="Sigla/código de origem";
+    destinoChip.title="Sigla/código de destino";
+    rodape.append(origemChip,destinoChip,etiqueta(faseDoCartao(x)));
+    b.append(desc,rodape);
     if (selecionando) {
       const linha = el("div", null, "ordem-marcavel");
       const check = el("input");

@@ -98,6 +98,9 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
   );
   const ordens = rows.map(({ dados, ...ordem }) => {
     const d = JSON.parse(dados);
+    const destino=d.destino||d.destinoPreparado||{};
+    const origemIdentificador=String(ordem.sigla||d.sigla||d.clienteCodigo||"").trim().toUpperCase();
+    const destinoIdentificador=String(destino.sigla||destino.codigo||"").trim().toUpperCase();
     return {
       ...ordem,
       modelo: d.modelo || "",
@@ -110,6 +113,8 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
             tipo: d.tipo || "",
             cliente: d.cliente || "",
             prioridade: d.prioridade || "Normal",
+            origemIdentificador,
+            destinoIdentificador,
           }
         : {}),
     };
@@ -443,23 +448,20 @@ export async function ficha(db, os, b) {
   }
   if (b.clienteId != null && b.clienteId !== "") {
     const id = natural(b.clienteId);
-    let nome = os.dados.cliente,
-      documento = os.dados.cnpj;
-    if (
-      id !== os.dados.clienteId ||
-      b.cliente !== nome ||
-      codigoDocumento(b.cnpj) !== codigoDocumento(documento)
-    ) {
-      const c = await obterCliente(db, id, true);
-      nome = c.nome;
+    const c = await obterCliente(db, id, true);
+    const nome = c.nome,
       documento = c.documento;
-    }
     if (unidade && (!documento || codigoDocumento(documento) !== codigoDocumento(d.cnpj)))
       falhar(
         422,
         "O cliente selecionado tem documento diferente da unidade. Confira a unidade do romaneio.",
       );
-    Object.assign(d, { clienteId: id, cliente: nome, cnpj: codigoDocumento(documento) });
+    Object.assign(d, {
+      clienteId: id,
+      cliente: nome,
+      cnpj: codigoDocumento(documento),
+      clienteCodigo: String(c.codigo || "").trim().toUpperCase(),
+    });
   } else if (
     Object.hasOwn(b, "clienteId") ||
     os.dados.cliente !== d.cliente ||

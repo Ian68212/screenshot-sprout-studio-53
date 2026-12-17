@@ -264,7 +264,8 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
       tipoDestino:tipo,
       unidadeId:u?.id || null, sigla:u?.sigla || "", unidade:u?.unidade || "",
       clienteId:c?.id || null, cliente:c?.nome || u?.cliente || u?.unidade || os.dados.cliente || "",
-      documento:c?.documento || u?.cnpj || os.dados.cnpj || "", pedido,
+      documento:c?.documento || u?.cnpj || os.dados.cnpj || "",
+      codigo:String(u?.sigla || c?.codigo || "").trim().toUpperCase(), pedido,
       numero, emissao:b.emissao ? dia(b.emissao) : null, preparadoEm:new Date().toISOString()
     };
     await db("UPDATE of_os SET dados=? WHERE id=?", [
@@ -300,6 +301,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     clienteId: c?.id || null,
     cliente: nome,
     documento,
+    codigo: String(u?.sigla || c?.codigo || "").trim().toUpperCase(),
     pedido,
     confirmadoEm: new Date().toISOString(),
     responsavel: usuario.nome,
