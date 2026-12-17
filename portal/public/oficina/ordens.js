@@ -18,7 +18,7 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261217-catalogo";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
 import { galeria } from "./fotos.js?v=etr-recebimento-3-20261217";
