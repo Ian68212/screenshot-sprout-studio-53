@@ -462,7 +462,7 @@ export async function abrir(db, b, u) {
       };
     }
   } else maquina = (await db("INSERT INTO of_maquina () VALUES ()")).insertId;
-  dados.responsavelId = Number(u.id);
+  // Toda OS nova começa sem obrigação de NF-e de produto.\n  // Se houver produto para faturar, o operador desmarca essa opção na etapa de faturamento.\n  dados.notaProdutoNaoNecessaria = true;\n  dados.responsavelId = Number(u.id);
   const r = await db(
     "INSERT INTO of_os(operacao,maquina,sigla,fase,dados,pedido,chamado,origem_id,responsavel,autor) VALUES(?,?,?,'Rascunho',?,?,?,?,?,?)",
     [op, maquina, dados.sigla || "", JSON.stringify(dados), pedido, chamado, origem, u.nome, u.id],
