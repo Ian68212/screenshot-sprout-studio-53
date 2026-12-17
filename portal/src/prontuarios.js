@@ -90,7 +90,30 @@ router.get("/:id/sst",admin,wrap(async(req,res)=>{
  cursos=rows.map(({conteudo,...c})=>{const data=typeof conteudo==="string"?JSON.parse(conteudo):conteudo;const total=data.modulos?.length||0;const etapas=progress.filter(p=>String(p.curso_id)===String(c.id)&&Number.isInteger(Number(p.etapa))&&Number(p.etapa)>=0&&Number(p.etapa)<total).length;return {...c,total,etapas,status:total&&etapas>=total?"Concluído":etapas?"Em andamento":"Pendente"};});
  }
  await auditar(req.usuario.id,"prontuario_sst_visualizado",id,req.ip);
- res.json({documentos,treinamentos,cursos});
+ const epis=await exists(["sst_epi_registros"])?await q(`SELECT id,estado,entrega,baixa,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.item.nome')) titulo,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.instante')) criado_em,JSON_UNQUOTE(JSON_EXTRACT(prova,'$.instante')) assinado_em,(pdf_hash IS NOT NULL AND pdf IS NOT NULL) tem_pdf FROM sst_epi_registros WHERE usuario_id=? AND estado NOT IN ('excluido','rascunho') ORDER BY entrega DESC,id DESC`,[id]):null;
+ res.json({documentos,treinamentos,cursos,epis});
+}));
+// Read-only consolidated sources; the original records and signatures remain authoritative.
+router.get("/:id/assinaturas",admin,wrap(async(req,res)=>{
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ if(!(await q("SELECT id FROM usuarios WHERE id=?",[id])).length)return res.sendStatus(404);
+ const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
+ const sources=[
+ ["epis",["sst_epi_registros"],`SELECT id,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.item.nome')) titulo,estado status,entrega data,JSON_UNQUOTE(JSON_EXTRACT(prova,'$.instante')) assinado_em,(pdf_hash IS NOT NULL AND pdf IS NOT NULL) tem_pdf FROM sst_epi_registros WHERE usuario_id=? AND estado NOT IN ('excluido','rascunho') ORDER BY entrega DESC,id DESC`],
+ ["sst",["sst_documentos","sst_assinaturas"],`SELECT d.id,d.titulo,d.categoria,d.criado_em data,a.assinado_em,CASE WHEN a.assinado_em IS NULL THEN 'pendente' ELSE 'assinado' END status FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? ORDER BY d.id DESC`],
+ ["ponto",["rp_rh_folhas_assinatura"],`SELECT id,titulo,inicio,fim,criado_em data,assinado_em,CASE WHEN assinado_em IS NULL THEN 'pendente' ELSE 'assinado' END status FROM rp_rh_folhas_assinatura WHERE usuario_id=? ORDER BY id DESC`],
+ ["epis_anteriores",["sst_epi_registros","sst_epi_assinaturas_excluidas"],`SELECT x.id,r.id registro_id,JSON_UNQUOTE(JSON_EXTRACT(r.ficha,'$.item.nome')) titulo,x.excluida_em data,JSON_UNQUOTE(JSON_EXTRACT(x.prova,'$.instante')) assinado_em,'assinatura excluída' status FROM sst_epi_assinaturas_excluidas x JOIN sst_epi_registros r ON r.id=x.registro_id WHERE r.usuario_id=? ORDER BY x.id DESC`]
+ ];
+ const result={};for(const [key,tables,sql] of sources)result[key]=tables.every(t=>available.has(t))?await q(sql,[id]):null;
+ await auditar(req.usuario.id,"prontuario_assinaturas_visualizado",id,req.ip);res.json(result);
+}));
+router.get("/:id/acessos",admin,wrap(async(req,res)=>{
+ if(req.usuario.perfil!=="admin")return res.sendStatus(403);
+ const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
+ const [usuario]=await q("SELECT id,nome,email,ativo,perfil,senha_provisoria FROM usuarios WHERE id=?",[id]);if(!usuario)return res.sendStatus(404);
+ const page=Number(req.query.pagina||1);if(!Number.isSafeInteger(page)||page<1||page>10000)return res.sendStatus(400);
+ const eventos=await q("SELECT acao,criado_em FROM auditoria WHERE usuario_id=? AND acao IN ('login','login_falhou') ORDER BY criado_em DESC LIMIT 51 OFFSET "+((page-1)*50),[id]);
+ await auditar(req.usuario.id,"prontuario_acessos_visualizado",id,req.ip);res.json({usuario,eventos:eventos.slice(0,50),mais:eventos.length>50});
 }));
 router.get("/dashboard",admin,wrap(async(req,res)=>{
  const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
@@ -418,6 +441,8 @@ router.get("/:id/linha-do-tempo",admin,wrap(async(req,res)=>{
  ["contratos",["contratos"],"SELECT id,criado_em data,'Contrato vinculado' titulo FROM contratos WHERE colaborador_id=?"],
  ["rh",["rp_rh_pedidos"],"SELECT id,criado_em data,'Solicitação de RH registrada' titulo FROM rp_rh_pedidos WHERE usuario_id=? AND excluido_em IS NULL"],
  ["sst",["sst_documentos","sst_assinaturas"],"SELECT d.id,d.criado_em data,CASE WHEN d.categoria='Entrega de EPI' THEN 'Entrega de EPI registrada' ELSE 'Documento SST vinculado' END titulo FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=?"],
+ ["epi",["sst_epi_registros"],"SELECT id,COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(prova,'$.instante')),'null'),entrega) data,CONCAT('Ficha de EPI: ',estado) titulo FROM sst_epi_registros WHERE usuario_id=? AND estado NOT IN ('excluido','rascunho')"],
+ ["ponto",["rp_rh_folhas_assinatura"],"SELECT id,COALESCE(assinado_em,criado_em) data,CASE WHEN assinado_em IS NULL THEN 'Folha de ponto enviada' ELSE 'Folha de ponto assinada' END titulo FROM rp_rh_folhas_assinatura WHERE usuario_id=?"],
  ["treinamentos",["sst_treinamentos","sst_treinamento_convites"],"SELECT t.id,t.inicio data,'Treinamento programado' titulo FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id WHERE c.usuario_id=? AND t.excluido_em IS NULL"],
  ["cursos",["academy_matriculas"],"SELECT curso_id id,criado_em data,'Matrícula em curso' titulo FROM academy_matriculas WHERE usuario_id=?"],
  ["trabalhista",["rp_prontuario_trabalhista"],"SELECT id,inicio data,CONCAT('Registro trabalhista: ',tipo) titulo FROM rp_prontuario_trabalhista WHERE usuario_id=?"],
