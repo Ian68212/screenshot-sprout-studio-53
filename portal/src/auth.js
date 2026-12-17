@@ -19,7 +19,7 @@ export const mensagemSenha = "Use uma senha de pelo menos 12 caracteres e até 7
 export const gerarHash = (senha) => bcrypt.hash(senha, 12);
 const bloqueado = (u) => u.bloqueado_ate && new Date(u.bloqueado_ate) > new Date();
 
-export async function login(identificador, senha, ip, validarCaixa = validarSenhaHostinger, dispositivo = null) {
+export async function login(identificador, senha, ip, validarCaixa = validarSenhaHostinger, dispositivo = null, somenteAdmin = false) {
   await ensureAuthSchema();
   const endereco = identificador.trim().toLowerCase();
   const corporativo = endereco.includes("@");
@@ -56,6 +56,7 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
       await auditar(u.id, "login_falhou", "Credenciais recusadas", ip, execute);
       return null;
     }
+    if (somenteAdmin && (atual.perfil !== "admin" || (!atual.email && atual.senha_provisoria))) return null;
     await execute("UPDATE usuarios SET tentativas_falhas=0, bloqueado_ate=NULL WHERE id=?", [u.id]);
     const token = await criarSessao(u.id, execute);
     if (dispositivo && (atual.email || !atual.senha_provisoria)) await vincularDispositivo(execute, dispositivo, atual, token);

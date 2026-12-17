@@ -118,6 +118,23 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useEffect(() => {
+    let stopped = false;
+    async function verifyMaintenance() {
+      try {
+        const r = await fetch("/colaborador/api/manutencao/status", {cache:"no-store",credentials:"same-origin"});
+        if (!r.ok || stopped) return;
+        const status = await r.json();
+        if (status.ativo && !stopped) {
+          window.location.replace("/colaborador/manutencao.html?retorno="+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash));
+        }
+      } catch { /* a consulta será repetida */ }
+    }
+    void verifyMaintenance();
+    const timer = window.setInterval(verifyMaintenance, 10000);
+    window.addEventListener("focus", verifyMaintenance);
+    return () => { stopped = true; window.clearInterval(timer); window.removeEventListener("focus", verifyMaintenance); };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

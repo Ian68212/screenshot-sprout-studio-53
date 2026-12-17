@@ -13,15 +13,7 @@ export default defineConfig({
   // Mantê-los externos ao bundle e copiar o pacote completo evita que o Nitro
   // gere um chunk pdfjs sem o pdf.worker.mjs correspondente.
   traceDeps: ["pdfjs-dist*", "@napi-rs/canvas*"],
-  // Inclui explicitamente os arquivos do portal no pacote .output/public.
-  publicAssets: [
-    {
-      dir: "./portal/public",
-      baseURL: "colaborador",
-      maxAge: 0,
-      fallthrough: true,
-    },
-  ],
+  // Os arquivos do portal ficam fora da camada estática pública: Express aplica autenticação e manutenção.
   serverDir: "./server",
   plugins: ["./portal/src/central-pedidos-worker.js"],
   // O worker resolve esta dependência em tempo de execução. Copiá-la de forma
@@ -32,6 +24,7 @@ export default defineConfig({
       const target = join(nitro.options.output.serverDir, "node_modules", "libxml2-wasm");
       await mkdir(dirname(target), { recursive: true });
       await cp(source, target, { recursive: true, dereference: true, force: true });
+      await cp(join(process.cwd(), "portal", "public"), join(nitro.options.output.serverDir, "portal-public"), { recursive: true, dereference: true, force: true });
     },
   },
 
@@ -39,6 +32,10 @@ export default defineConfig({
   // Registrar explicitamente como format "node" preserva req/res originais
   // e evita respostas 200 vazias na conversão entre H3 e Express.
   routes: {
+    "/admin": { handler: "./portal/src/server.js", format: "node" },
+    "/admin/": { handler: "./portal/src/server.js", format: "node" },
+    "/adm": { handler: "./portal/src/server.js", format: "node" },
+    "/adm/": { handler: "./portal/src/server.js", format: "node" },
     "/tvapp": { handler: "./portal/src/tvapp-entry.js", format: "node" },
     "/tvapp/": { handler: "./portal/src/tvapp-entry.js", format: "node" },
     "/tv": { handler: "./portal/src/tv-entry.js", format: "node" },

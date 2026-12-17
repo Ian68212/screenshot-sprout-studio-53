@@ -1,3 +1,4 @@
+import { installMaintenance } from "./maintenance.js";
 import { demands, sales, store, iniciarDemandas } from "./centrais.js";
 import {requireAction} from "./module-actions.js";
 import { todosModulosBloqueados, moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
@@ -79,6 +80,11 @@ const app = express();
 function localizarPastaPublica() {
   const candidatos = [
     process.env.PORTAL_PUBLIC_DIR,
+    path.resolve(process.cwd(), ".output", "server", "portal-public"),
+    path.resolve(process.cwd(), "server", "portal-public"),
+    path.resolve(process.cwd(), "portal-public"),
+    path.resolve(dir, "portal-public"),
+    path.resolve(dir, "..", "portal-public"),
     // Durante o build Nitro copia publicAssets para .output/public.
     path.resolve(process.cwd(), ".output", "public", "colaborador"),
     path.resolve(process.cwd(), "public", "colaborador"),
@@ -101,6 +107,9 @@ function localizarPastaPublica() {
     let atual = path.resolve(inicio);
     for (let nivel = 0; nivel < 7; nivel++) {
       for (const relativa of [
+        path.join(".output", "server", "portal-public"),
+        path.join("server", "portal-public"),
+        "portal-public",
         path.join(".output", "public", "colaborador"),
         path.join("public", "colaborador"),
         path.join("nodejs", "public", "colaborador"),
@@ -170,6 +179,8 @@ app.post(["/fiscal/central/preparacoes", "/fiscal/central/naturezas", "/fiscal/c
 app.post([BASE + "/api/erp-historico/fiscal/central/informacoes-empresa", "/api/erp-historico/fiscal/central/informacoes-empresa"],express.json({limit:"8mb"}));
 app.use(express.json({ limit: "100kb", verify(req,_res,buf){ if(req.originalUrl?.includes("/api/whatsapp-meta/webhook")) req.rawBody=Buffer.from(buf); } }));
 app.use(cookieParser());
+installMaintenance(app, { publicDir, base: BASE, carregarUsuario, COOKIE });
+
 
 const r = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -412,7 +423,8 @@ r.post("/api/login", limiteLogin, wrap(async (req, res) => {
       typeof senha !== "string" || !senha || senha.length > 1024)
     return res.status(400).json({ erro: "Informe o e-mail corporativo ou nome de usuário e a senha." });
   const dispositivo = clienteDispositivo(req) ? chaveDispositivo(req.body?.chaveDispositivo) : null;
-  const sessao = await login(identificador, senha, req.ip, undefined, dispositivo);
+  const somenteAdmin = req.body?.maintenanceAdmin === true;
+  const sessao = await login(identificador, senha, req.ip, undefined, somenteAdmin ? null : dispositivo, somenteAdmin);
   if (sessao?.indisponivel) return res.status(503).json({ erro: "Serviço de autenticação temporariamente indisponível." });
   if (!sessao) return res.status(401).json({ erro: "Não foi possível entrar. Confira suas credenciais ou tente mais tarde." });
   if (sessao.usuario) {
