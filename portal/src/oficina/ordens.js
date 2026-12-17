@@ -140,7 +140,7 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
 export async function relatorioOrdens(db, filtros = {}) {
   const { filtro, valores } = consulta(filtros);
   const rows = await db(
-    "SELECT id,fase,espera,sigla,maquina,plaqueta,responsavel,criado_em,entrada,dados,origem_id FROM of_os" +
+    "SELECT id,fase,espera,sigla,maquina,responsavel,criado_em,entrada,dados,origem_id FROM of_os" +
       filtro +
       " ORDER BY id DESC LIMIT 5001",
     valores,
@@ -181,7 +181,7 @@ export async function relatorioOrdens(db, filtros = {}) {
       dataRecebimento: entrada.horario || "",
       recebidoPor: entrada.autor || row.responsavel || "",
       status: row.fase === "Concluída" ? "Aguardando coleta" : row.fase || "",
-      plaqueta: row.plaqueta || "",
+      plaqueta: row.maquina ? rotuloMaquina(row.maquina) : "",
       pedido: destino.pedido?.numero || destino.numero || d.pedidoNumero || "",
       romaneio: d.romaneio || "",
       dataEntrega: d.entrega?.data || "",
