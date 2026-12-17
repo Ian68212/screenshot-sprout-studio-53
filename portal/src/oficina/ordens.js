@@ -137,6 +137,43 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
     indicadores: indicadores[0],
   };
 }
+export async function relatorioOrdens(db, filtros = {}) {
+  const { filtro, valores } = consulta(filtros);
+  const rows = await db(
+    "SELECT id,fase,espera,sigla,maquina,plaqueta,responsavel,criado_em,entrada,dados,origem_id FROM of_os" +
+      filtro +
+      " ORDER BY id DESC LIMIT 5001",
+    valores,
+  );
+  if (rows.length > 5000) falhar(422, "O relatório excede 5.000 OS. Aplique filtros antes de exportar.");
+  const ordens = rows.map((row) => {
+    let d = {}, entrada = {};
+    try { d = typeof row.dados === "string" ? JSON.parse(row.dados) : row.dados || {}; } catch {}
+    try { entrada = typeof row.entrada === "string" ? JSON.parse(row.entrada) : row.entrada || {}; } catch {}
+    const destino = d.destino || d.destinoPreparado || {};
+    const origem = String(row.sigla || d.sigla || d.clienteCodigo || "").trim().toUpperCase();
+    const destinoId = String(destino.sigla || destino.codigo || "").trim().toUpperCase();
+    const osOrigem = d.numeroOrigem ? String(d.numeroOrigem) : row.origem_id ? "OS RX-" + String(row.origem_id).padStart(6, "0") : "";
+    return {
+      os: "OS RX-" + String(row.id).padStart(6, "0"),
+      osOrigem, origem, destino: destinoId,
+      serie: d.serieFabricante || d.serie || "",
+      tipo: d.tipo || d.modelo || "",
+      clienteOrigem: d.cliente || d.unidade || "",
+      clienteDestino: destino.cliente || destino.unidade || "",
+      dataRecebimento: entrada.horario || "",
+      recebidoPor: entrada.autor || row.responsavel || "",
+      status: row.fase === "Concluída" ? "Aguardando coleta" : row.fase || "",
+      plaqueta: row.plaqueta || "",
+      pedido: destino.pedido?.numero || destino.numero || d.pedidoNumero || "",
+      romaneio: d.romaneio || "",
+      dataEntrega: d.entrega?.data || "",
+      responsavel: row.responsavel || "",
+    };
+  });
+  return { total: ordens.length, ordens };
+}
+
 function vinculada(os) {
   if (os.excluida_em) falhar(409, "A OS vinculada está na lixeira. Restaure-a em Histórico.");
   return { id: os.id };

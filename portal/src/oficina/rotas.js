@@ -69,6 +69,7 @@ import {
   item,
   foto,
   listarOrdens,
+  relatorioOrdens,
   moverLixeira,
   excluirEmLote,
   importarAssistencia,
@@ -707,6 +708,7 @@ export function rotasOficina(dir) {
     });
   });
   get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
+  get("/relatorios/ordens", ["ordem-servico"], (req) => relatorioOrdens(q, req.query));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
     const b = req.body;
