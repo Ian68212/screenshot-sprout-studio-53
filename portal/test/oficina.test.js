@@ -357,7 +357,7 @@ test(
       for (let i=0;i<quantidade;i++) await transaction(async db =>
         foto(db, await obter(db,o.id,true),{chave:randomUUID(),categoria,item},u,{buffer:png}));
     }
-    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/duas fotos/);
+    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/três fotos/);
     const ph = await Promise.all(
       Array.from({ length: 2 }, () =>
         transaction(async (db) =>
@@ -365,6 +365,7 @@ test(
         ),
       ),
     );
+    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/três fotos/);
     const key = randomUUID();
     const repet = () =>
       transaction(async (db) =>
@@ -373,7 +374,7 @@ test(
     assert.equal((await repet()).id, (await repet()).id);
     await mut(os, "receber", transicao, { fase: "Recebida" });
     const atual = await obter(q, os.id);
-    assert.equal(atual.entrada.fotos.length, 2);
+    assert.equal(atual.entrada.fotos.length, 3);
     const [anel, estanho] = await q(
       "SELECT id FROM rp_erp_registro WHERE modulo='saldos_estoque' ORDER BY id",
     );
@@ -394,9 +395,9 @@ test(
     const [novaEtapa] = await q("SELECT inicio,fim FROM of_item WHERE id=?", [desmontagem.id]);
     assert.deepEqual(novaEtapa, { inicio: null, fim: null });
     const inicial = await transaction(db => publicar(db, atual, {etapa:"Recebida"}));
-    assert.equal((await publicado(q,inicial.token)).fotos.length,2);
-    await evidencias(os,"Execução",1,desmontagem.id);
     assert.equal((await publicado(q,inicial.token)).fotos.length,3);
+    await evidencias(os,"Execução",1,desmontagem.id);
+    assert.equal((await publicado(q,inicial.token)).fotos.length,4);
     await assert.rejects(mut(os,"item",item,{...desmontagem,situacao:"Concluído"}),/duas fotos da desmontagem/);
     await evidencias(os,"Execução",1,desmontagem.id);
     assert.deepEqual((await publicado(q,inicial.token)).fotos.map(f=>f.origem),["Recebimento","Recebimento","Desmontagem","Desmontagem"]);
@@ -576,7 +577,7 @@ test(
           conferido: true,
           versao: 1,
         });
-        await evidencias(nova, ETR, 2);
+        await evidencias(nova, ETR, 3);
         await mut(nova, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(nova);
         const [produto] = await produtosEquipamento(q, "", "Anel");
@@ -644,7 +645,7 @@ test(
           );
         const remessa = await importar();
         assert.equal((await importar()).id, remessa.id);
-        await evidencias(ordem, ETR, 2);
+        await evidencias(ordem, ETR, 3);
         await mut(ordem, "receber", transicao, { fase: "Recebida" });
         await concluirOficina(ordem);
         await assert.rejects(saldoRemessas(q, ordem.id), /Autorize o retorno/);
@@ -1034,7 +1035,7 @@ test(
         const token = gestor.caminho.split("#")[1];
         const geral = await acessoExterno(q, token);
         assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
-        await evidencias(redeOS, ETR, 2);
+        await evidencias(redeOS, ETR, 3);
         await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);
         const interno = (await painelRecebimentos(q, { visao: "andamento" })).ordens.find(
