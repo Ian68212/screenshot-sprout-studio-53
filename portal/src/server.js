@@ -1,3 +1,4 @@
+import { demands, sales, store, iniciarDemandas } from "./centrais.js";
 import {requireAction} from "./module-actions.js";
 import { todosModulosBloqueados, moduleLevel as delegatedLevel, requireModule as delegatedModule } from "./module-access.js";
 import { alterarCorporativa } from "./senha-corporativa.js";
@@ -546,6 +547,9 @@ r.use("/api/sst/minha-ficha", exigirModuloMenu("seguranca"), epiPessoal);
 r.use("/api/estoque-local/epis", exigirModuloMenu("estoque-local"), epiEstoque);
 r.use("/api/sst/fichas-epi", exigirModuloMenu("seguranca"), epiGestao);
 r.use("/api/sst", exigirModuloMenu("seguranca"), sstRouter);
+r.use("/api/central-demandas", exigir("painel"), demands);
+r.use("/api/central-vendas", exigir("painel"), sales);
+r.use("/api/public/loja", store);
 r.use("/api/contas-bancarias", exigir("painel"), contasBancarias);
 r.use("/api/solicitacoes-corporativas", exigir("painel"), corporativas);
 r.use("/api/oficina/industrial", exigir("painel"), industrial);
@@ -1470,6 +1474,7 @@ if (process.env.DB_NAME && process.env.DB_USER) {
   }).catch(e => console.warn("[erp-local] Conferência pendente", e.code || e.name)));
 }
 iniciarPedidosWorker();
+if (process.env.DB_NAME && process.env.DB_USER) iniciarDemandas();
 iniciarPedidosAutomaticos();
 iniciarSincronizacao(chamarDigiSac);
 export default app;

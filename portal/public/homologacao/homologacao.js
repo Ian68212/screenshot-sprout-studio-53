@@ -39,6 +39,8 @@ async function mostrarContatos(){
 }
 
 const moduleRoutes = {
+  "central-demandas": {url:"/colaborador/centrais.html",title:"Central de Demandas"},
+  "central-vendas": {url:"/colaborador/centrais.html?modulo=vendas",title:"Central de Vendas"},
   permissoes: {url:"/colaborador/matriz-delegada.html",title:"Permissões de Acesso"},
   organograma: {url:"/colaborador/gestao-delegada.html?modulo=organograma",title:"Organograma"},
   recrutamento: {url:"/colaborador/gestao-delegada.html?modulo=recrutamento",title:"Recrutamento"},
