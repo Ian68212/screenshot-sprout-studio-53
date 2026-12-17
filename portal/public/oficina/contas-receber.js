@@ -141,7 +141,7 @@ $("c6SaveDraft").onclick=()=>c6Run(async()=>{await c6Request("/preparar",{id:c6C
 $("c6TestAuth").onclick=()=>c6Run(async()=>{await c6Request("/testar",{});c6Text("c6Message","Autenticação mTLS e OAuth confirmada no sandbox.")},false);
 $("c6EmitTest").onclick=()=>{if(!confirm("Emitir cobrança fictícia de R$ 1,23 no ambiente de homologação? Nenhum dado de cliente real será enviado."))return;const ref=c6RequestId||Array.from(crypto.getRandomValues(new Uint8Array(13)),v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();c6RequestId=ref;c6Run(async()=>{await c6Request("/sandbox/emitir",{confirmado:true,referencia:ref});c6RequestId=null;c6Text("c6Message","Solicitação de homologação registrada. Consulte a situação abaixo.")})};
 $("c6Reload").onclick=()=>c6Run(c6Refresh,false);$("c6Dialog").addEventListener("cancel",e=>{if(c6Busy)e.preventDefault()});$("c6Dialog").querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(!c6Busy)$("c6Dialog").close()});
-if(innerWidth<=600)setView("cards");load();
+if(innerWidth<=600)setView("cards");const c6InitialLoad=load();
 
 
 
@@ -194,3 +194,17 @@ $("c6ManagePrepare").onclick=()=>c6ManageRun(async()=>{await c6Request("/prepara
 $("c6ManageReload").onclick=()=>c6ManageRun(()=>c6ManageRefresh());$("c6ManageMore").onclick=()=>c6ManageRun(()=>c6ManageRefresh(true));
 $("c6ManageSearch").oninput=c6ManageDraw;$("c6ManageFilter").onchange=c6ManageDraw;$("c6ManageDetailClose").onclick=()=> $("c6ManageDetail").classList.add("hidden");
 $("c6ManageDialog").addEventListener("cancel",e=>{if(c6ManageBusy)e.preventDefault()});$("c6ManageDialog").querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(!c6ManageBusy)$("c6ManageDialog").close()});
+
+// Entrada pelo atalho da Gestão de Contas Bancárias: mesmas permissões e modais existentes.
+const c6EntryParams=new URLSearchParams(location.search);
+if(c6EntryParams.get("origem")==="contas-bancarias"){
+ $("c6ReturnBank").hidden=false;$("c6ReturnBank").onclick=()=>location.assign("contas-bancarias.html");
+ const mode=c6EntryParams.get("c6");
+ if(mode==="configuracao"||mode==="gestao")c6InitialLoad.then(()=>{
+  if(stale){notice("Não foi possível abrir a integração C6. Atualize a consulta de Contas a Receber.",true);return}
+  if(mode==="configuracao"&&permissions.c6)c6Open();
+  else if((permissions.c6Gestao||permissions.c6)&&mode==="gestao")c6ManageOpen();
+  else if(mode==="configuracao"&&permissions.c6Gestao){c6ManageOpen();alertIn("c6ManageError","A configuração bancária é exclusiva do administrador. Você pode gerenciar as cobranças preparadas.")}
+  else notice("Seu usuário não possui permissão para acessar esta função do C6. Solicite acesso ao administrador.",true);
+ });
+}

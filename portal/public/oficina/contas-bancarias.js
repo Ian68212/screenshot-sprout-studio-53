@@ -27,7 +27,21 @@ function renderAccounts(){const a=pageRows("account",state.accounts,72);
 $("accounts").innerHTML=a.map(x=>'<tr><td><strong title="'+esc(x.nome)+'">'+esc(x.nome)+'</strong><small title="'+esc(x.banco+' · '+x.tipo)+'">'+esc(x.banco)+' · '+esc(x.tipo)+'</small></td><td>'+esc(x.agencia||"—")+' / '+esc(x.numero)+'</td><td>'+money(x.saldo_inicial)+'<small>'+br(x.data_inicial)+'</small></td><td class="positive">'+money(x.entries)+'</td><td class="negative">'+money(x.exits)+'</td><td><strong class="'+(x.balance<0?"negative":"")+'">'+money(x.balance)+'</strong></td><td><span class="tag '+(x.ativa?"":"inactive")+'">'+(x.ativa?"Ativa":"Inativa")+'</span></td><td><button data-extract="'+x.id+'">Extrato</button>'+(state.canWrite?'<button data-edit="'+x.id+'">Editar</button><button data-active="'+x.id+'">'+(x.ativa?"Desativar":"Reativar")+'</button><button class="danger" data-delete="'+x.id+'">Excluir</button>':"")+'</td></tr>').join("")||'<tr><td colspan="8">Nenhuma conta cadastrada.</td></tr>';
 } 
 function renderMovements(){const selected=$("filter").value;const a=new Map(state.accounts.map(x=>[x.id,x.nome]));const rows=state.movements.filter(m=>!selected||m.accountId===selected).sort((a,b)=>b.date.localeCompare(a.date)||Number(b.id)-Number(a.id));$("movements").innerHTML=pageRows("movement",rows,44).map(m=>'<tr><td>'+br(m.date)+'</td><td>'+'<span class="cell-text" title="'+esc(a.get(m.accountId)||"Conta #"+m.accountId)+'">'+esc(a.get(m.accountId)||"Conta #"+m.accountId)+'</span></td><td><span class="cell-text" title="'+esc(m.history)+'">'+esc(m.history)+'</span></td><td class="'+(m.type==="C"?"positive":"negative")+'">'+(m.type==="C"?"Entrada":"Saída")+'</td><td>'+money(m.value)+'</td></tr>').join("")||'<tr><td colspan="5">Nenhuma movimentação vinculada.</td></tr>'}
-async function load(){if(loading)return;loading=true;$("refresh").disabled=true;try{state=await request();render()}catch(e){msg(e.message,true)}finally{loading=false;$("refresh").disabled=false}}
+async function loadC6Status(){
+ const status=$("c6BankStatus");$("c6Open").hidden=false;$("c6Summary").hidden=false;status.dataset.configured="false";status.textContent="Consultando configuração…";
+ try{
+ const r=await fetch("/colaborador/api/oficina/contas-receber-dashboard/c6",{credentials:"same-origin",cache:"no-store"});
+ if(r.status===401||r.status===403){status.textContent="Configuração reservada ao administrador de Contas a Receber.";return}
+ if(!r.ok)throw Error("Consulta indisponível");
+ const result=await r.json();if(result.ambiente!=="homologacao"||typeof result.config?.ready!=="boolean")throw Error("Resposta inválida");
+ status.dataset.configured=String(result.config.ready);
+ const account=result.conta?.label?" · Conta vinculada: "+result.conta.label:" · Conta de recebimento não vinculada";
+ status.textContent=(result.config.ready?"Credenciais configuradas · teste de conexão necessário":"Aguardando credenciamento do C6")+account+" · Emissão real bloqueada";
+ }catch{status.textContent="Não foi possível consultar a integração. Abra o C6 para verificar."}
+}
+function openC6(mode){location.assign("contas-receber.html?c6="+mode+"&origem=contas-bancarias")}
+$("c6Open").onclick=()=>openC6("configuracao");$("c6Manage").onclick=()=>openC6("gestao");
+async function load(){if(loading)return;loading=true;$("refresh").disabled=true;try{state=await request();render();void loadC6Status()}catch(e){msg(e.message,true)}finally{loading=false;$("refresh").disabled=false}}
 function formError(form,s=""){form.querySelector(".error").textContent=s}
 function openAccount(a){editing=a;const f=$("accountForm");f.reset();formError(f);$("accountTitle").textContent=a?"Editar conta bancária":"Nova conta bancária";for(const k of ["nome","banco","agencia","numero","tipo"])if(a)f.elements[k].value=a[k];f.elements.data_inicial.max=today();f.elements.data_inicial.value=a?.data_inicial||today();f.elements.saldo_inicial.value=a?String(a.saldo_inicial/100).replace(".",","):"0,00";for(const k of ["data_inicial","saldo_inicial"])f.elements[k].disabled=!!a;$("accountDialog").showModal()}
 async function submit(form,path,body,success){const b=form.querySelector('[type="submit"]')||form.querySelector("button.primary");if(b.disabled)return;b.disabled=true;formError(form);try{await request(path,body);form.closest("dialog").close();msg(success);await load()}catch(e){formError(form,e.message)}finally{b.disabled=false}}

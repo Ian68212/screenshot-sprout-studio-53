@@ -66,3 +66,6 @@ dialog{padding:18px;max-height:calc(100dvh - 24px)}dialog form label{margin:8px 
  #accounts td strong,#accounts td small,#movements td .cell-text{white-space:normal;overflow:visible}
  .scroll{overflow:visible}
 }
+
+/* Atalho para a integração existente; preserva as áreas paginadas. */
+.bank-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.bank-header-actions #c6Open{display:inline-flex;align-items:center;gap:7px;background:#e9f3fa;color:#10374f;border-color:#e9f3fa}.bank-header-actions svg{width:19px;height:19px;flex:none}.c6-summary{display:flex;align-items:center;gap:12px;flex:none;background:#fff;border:1px solid #c8d7e0;border-radius:10px;padding:9px 12px;min-width:0}.c6-symbol{background:#20252a;color:#fff;font-weight:800;font-size:18px;border-radius:7px;padding:7px 9px;flex:none}.c6-summary-info{display:grid;gap:3px;flex:1;min-width:0}.c6-summary-info span{font-size:12px;color:#6a5529;overflow-wrap:anywhere}.c6-summary-info span[data-configured="true"]{color:#315d77}.c6-summary button{font-size:13px;padding:7px 10px;flex:none}@media(max-width:750px){header{flex-wrap:wrap;gap:8px}.bank-header-actions{justify-content:flex-start;width:100%}.bank-header-actions button{font-size:12px}.c6-summary{margin:9px 0;flex-wrap:wrap}.c6-summary-info{min-width:150px}.c6-summary button{margin-left:auto}}
