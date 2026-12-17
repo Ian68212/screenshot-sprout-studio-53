@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { mountC6Central } from "./c6-central.js";
 import { randomUUID } from "node:crypto";
 import { q, transaction, auditar } from "./db.js";
 import { baseLocal } from "./erp-local.js";
@@ -125,5 +126,6 @@ router.post("/conciliar",wrap(async(req,res)=>{
  await run("INSERT INTO rp_fin_conta_vinculo(caixa_id,conta_id,autor) VALUES(?,?,?)",[cash,n,req.usuario.id]);await auditar(req.usuario.id,"conta_bancaria_conciliar",JSON.stringify({n,cash}),req.ip,run);
  });res.json({ok:true});
 }));
+mountC6Central(router,{access,ensureBankSchema,columns,ledger});
 router.use((e,req,res,next)=>e?.status>=400&&e.status<500?res.status(e.status).json({erro:e.message}):next(e));
 export default router;
