@@ -4,12 +4,7 @@ import { pathToFileURL } from "node:url";
 const soDigitos=s=>String(s||"").replace(/\D/g,"");
 const normaliza=s=>String(s||"").trim().toUpperCase();
 
-export function siglaArquivoRemessa(nome){
-  return normaliza(nome).match(/LOJA\s*-\s*([A-Z]{3})\s*-?\s*NF/)?.[1]||"";
-}
-export function dadosDanfeRemessa(nome,texto){
-  const sigla=siglaArquivoRemessa(nome);
-  if(!sigla)throw Error("Nome do arquivo sem sigla no padrão LOJA - SIG - NF.pdf.");
+export function dadosDanfeRemessa(_nome,texto){
   const bruto=String(texto||"").replace(/\u00a0/g," ");
   if(!/REMESSA\s+PARA\s+CONSERTO/i.test(bruto))throw Error("O PDF não está identificado como REMESSA PARA CONSERTO.");
   const candidatos=[
@@ -80,6 +75,8 @@ export async function textoPdfRemessa(bytes, porPosicao=false){
 }
 export async function analisarRemessasArcos(db,files=[]){
   const ordens=await db("SELECT o.id,o.fase,o.dados FROM of_os o WHERE o.excluida_em IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'");
+  const unidades=await db("SELECT id,sigla,unidade,cnpj FROM of_unidade");
+  const unidadesPorCnpj=new Map(unidades.map(u=>[soDigitos(u.cnpj),u]));
   const existentes=await db("SELECT os,COUNT(*) qtd FROM of_documento WHERE tipo='Remessa' AND estado<>'Cancelado' GROUP BY os");
   const qtd=new Map(existentes.map(x=>[String(x.os),Number(x.qtd)||0]));
   const destinos=ordens.map(o=>{
@@ -93,11 +90,18 @@ export async function analisarRemessasArcos(db,files=[]){
     try{
       if(!f?.buffer?.length||f.buffer.subarray(0,5).toString()!=="%PDF-")throw Error("Selecione um PDF válido.");
       const dados=dadosDanfeRemessa(f.originalname,await textoPdfRemessa(f.buffer));
-      const candidatas=destinos.filter(o=>o.sigla===dados.sigla);
-      if(!candidatas.length)throw Error("Nenhuma OS encontrada com destino "+dados.sigla+".");
-      if(candidatas.length>1)throw Error("Há "+candidatas.length+" OS com destino "+dados.sigla+". Vincule manualmente para evitar erro.");
+      const unidade=unidadesPorCnpj.get(dados.emitenteCnpj);
+      if(!unidade)throw Error("Nenhuma unidade cadastrada corresponde ao CNPJ do emitente "+dados.emitenteCnpj+".");
+      const candidatas=destinos.filter(o=>{
+        let d={};try{d=JSON.parse(ordens.find(x=>String(x.id)===String(o.id))?.dados)||{};}catch{}
+        const dest=d.destino||d.destinoPreparado||{};
+        return String(dest.unidadeId||"")===String(unidade.id) ||
+          soDigitos(dest.documento||dest.cnpj||"")===dados.emitenteCnpj;
+      });
+      if(!candidatas.length)throw Error("Nenhuma OS encontrada para a unidade "+unidade.sigla+".");
+      if(candidatas.length>1)throw Error("Há "+candidatas.length+" OS para a unidade "+unidade.sigla+". Vincule manualmente para evitar erro.");
       const os=candidatas[0];
-      resultados.push({indice,nome:f.originalname,...dados,os:{...os,ja:(qtd.get(String(os.id))||0)>0}});
+      resultados.push({indice,nome:f.originalname,...dados,sigla:normaliza(unidade.sigla),unidade:unidade.unidade,os:{...os,ja:(qtd.get(String(os.id))||0)>0}});
     }catch(e){
       resultados.push({indice,nome:f?.originalname||("Arquivo "+(indice+1)),erro:e.message||"Não foi possível analisar este PDF."});
     }
