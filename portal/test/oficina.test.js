@@ -472,7 +472,7 @@ test(
     const pub = await transaction((db) =>
       publicar(db, atual, { fotos: ph.map((p) => p.id), etapa: "Diagnóstico" }),
     );
-    const complementar = await repet();
+    const complementar = await transaction(async db => foto(db, await obter(db, os.id, true), { chave: randomUUID() }, u, { buffer: png }));
     // Uma publicação anterior pode conter fotos complementares no JSON salvo.
     const legado = {...pub.dados, fotos: [...pub.dados.fotos, complementar]};
     await q("UPDATE of_publicacao SET dados=? WHERE os=?", [JSON.stringify(legado), os.id]);
@@ -483,7 +483,7 @@ test(
     const assinatura = pub.url.split("/").at(-1);
     assert.deepEqual(await consultarLaudo(q, os.id, assinatura), snapshot);
     assert.deepEqual(await relatorioParaImpressao(q, atual, true), snapshot);
-    assert.equal((await relatorioParaImpressao(q, atual)).fotos.length, 5);
+    assert.equal((await relatorioParaImpressao(q, atual)).fotos.length, 6);
     const pdf = await pdfOS(q, snapshot, new URL("../public/", import.meta.url).pathname);
     assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
     await assert.rejects(fotoPublica(q, snapshot, 99999));
