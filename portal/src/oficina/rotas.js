@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { retornarPrevisaoArcos } from "./retornar-previsao-arcos.js";
 import { desvincularRemessaArcos } from "./desvincular-remessa-arcos.js";
 import { limparAberturaArcos } from "./limpar-abertura-arcos.js";
@@ -347,7 +348,7 @@ export function rotasOficina(dir) {
           if(alvo.estado==="Registrado"||alvo.estado==="Autorizado")
             resultados.push({nome:file.originalname,ok:true,ja:true,os:alvo.os,tipo:alvo.tipo,numero:nota.numero,chave:nota.chave});
           else if(alvo.tipo==="Remessa" && dadosDocumento.remessaPendente){
-            await transaction(db=>alterar(db,alvo.os,{versao:alvo.versao,tipo:"Remessa",automatico:"1",pendente:String(alvo.id),chave:crypto.randomUUID()},req.usuario,"anexar-nota",(os)=>completarRemessaPendente(db,os,alvo.id,nota,file.buffer,cnpj,req.usuario.id)));
+            await transaction(db=>alterar(db,alvo.os,{versao:alvo.versao,tipo:"Remessa",automatico:"1",pendente:String(alvo.id),chave:randomUUID()},req.usuario,"anexar-nota",(os)=>completarRemessaPendente(db,os,alvo.id,nota,file.buffer,cnpj,req.usuario.id)));
             resultados.push({nome:file.originalname,ok:true,os:alvo.os,tipo:alvo.tipo,numero:nota.numero,chave:nota.chave});
           }else throw Error("A nota encontrada não está aguardando complemento por XML.");
         }catch(e){ resultados.push({nome:file.originalname,erro:e.message||"XML inválido."}); }
