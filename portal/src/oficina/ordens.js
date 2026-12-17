@@ -182,6 +182,7 @@ export async function relatorioOrdens(db, filtros = {}) {
       dataRecebimento: entrada.horario || "",
       recebidoPor: entrada.autor || row.responsavel || "",
       status: row.fase === "Concluída" ? "Aguardando coleta" : row.fase || "",
+      plaqueta: row.maquina ? rotuloMaquina(row.maquina) : "",
       plaquetaInterna: row.maquina ? rotuloMaquina(row.maquina) : "",
       pedido: destino.pedido?.numero || destino.numero || d.pedidoNumero || "",
       romaneio: d.romaneio || "",
