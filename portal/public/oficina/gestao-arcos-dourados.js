@@ -217,6 +217,21 @@ async function analisarPdfsArcosNoServidor(files,tipo){
 async function analisarRemessasNoServidor(files){
   return analisarPdfsArcosNoServidor(files,"remessas");
 }
+async function importarXmlsNoServidor(files){
+  const form=new FormData();
+  for(const file of files){
+    if(file.size>5*1024*1024)throw Error("XML maior que o limite de 5 MB.");
+    form.append("arquivos",file,file.name);
+  }
+  const r=await fetch("../api/oficina/gestao-arcos-dourados/xml/importar",{
+    method:"POST",credentials:"same-origin",cache:"no-store",
+    headers:{"X-Portal":"1"},body:form
+  });
+  const out=await r.json().catch(()=>null);
+  if(!r.ok||!Array.isArray(out?.resultados))
+    throw Error(out?.erro||("Falha ao importar os XML (HTTP "+r.status+")."));
+  return out.resultados;
+}
 async function postarRemessaPdf(os,file,dados){
   const form=new FormData();
   for(const [k,v] of Object.entries({
@@ -237,7 +252,7 @@ function garantirModalRemessas(){
   let d=document.getElementById("remessas-arcos-modal");
   if(d)return d;
   d=document.createElement("dialog");d.id="remessas-arcos-modal";d.className="remessas-arcos-modal";
-  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. Para retornos com nome numérico, o sistema lê o pedido no PDF e confere a OS.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: qualquer nome de PDF · Retorno: SIGLA PEDIDO.pdf ou PDF com chave de acesso</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
+  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione vários PDFs ou XMLs fiscais. O XML é conferido pela chave da nota e completa automaticamente a nota pendente na OS.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs ou XMLs</strong><span>PDF: análise automática · XML: vinculação pela chave fiscal</span><input id="remessas-files" type="file" accept="application/pdf,.pdf,application/xml,text/xml,.xml" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
   document.body.append(d);
   d.querySelector(".remessas-close").onclick=()=>d.close();
   d.querySelector("#remessas-cancel").onclick=()=>d.close();
@@ -259,7 +274,29 @@ async function abrirImportadorRemessas(){
   input.onchange=async()=>{
     preparados=[];lista.replaceChildren();run.disabled=true;
     const files=[...(input.files||[])];
-    if(!files.length){summary.textContent="Nenhum PDF selecionado.";return;}
+    if(!files.length){summary.textContent="Nenhum PDF ou XML selecionado.";return;}
+    const xmls=files.filter(file=>/\.xml$/i.test(file.name)||/xml/i.test(file.type));
+    if(xmls.length){
+      if(xmls.length!==files.length){
+        summary.textContent="Misture arquivos PDF e XML em lotes separados.";
+        return;
+      }
+      summary.textContent="Importando "+xmls.length+" XML(s)…";
+      try{
+        const resultados=await importarXmlsNoServidor(xmls);
+        lista.replaceChildren();
+        let ok=0,erro=0;
+        for(const r of resultados){
+          const row=document.createElement("div");
+          row.className="remessa-row "+(r.erro?"erro":r.ja?"ja":"ok");
+          row.innerHTML="<strong>"+esc(r.nome)+"</strong><span>"+esc(r.erro||(r.ja?"OS RX-"+String(r.os).padStart(6,"0")+" · "+r.tipo+" · já registrada":"OS RX-"+String(r.os).padStart(6,"0")+" · "+r.tipo+" · XML importado"))+"</span>";
+          lista.append(row);r.erro?erro++:ok++;
+        }
+        summary.textContent=ok+" XML(s) importado(s) · "+erro+" falha(s)";
+        run.disabled=true;await load();
+      }catch(e){summary.textContent=e.message||"Falha ao importar XML.";}
+      return;
+    }
     summary.textContent="Analisando "+files.length+" arquivo(s)…";
     const grupos={remessa:[],retorno:[]},origem={remessa:[],retorno:[]},invalidos=[];
     files.forEach((file,indice)=>{
