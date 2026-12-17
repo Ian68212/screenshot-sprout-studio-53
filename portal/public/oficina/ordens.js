@@ -347,8 +347,7 @@ const camposRelatorioGeral = [
   ["osOrigem","Nº da OS de origem"],
   ["origem","Origem · sigla/código"],
   ["destino","Destino · sigla/código"],
-  ["plaqueta","Plaqueta Rodrinox"],
-  ["numeroSerie","Número de série"],
+  ["numeroSerie","Plaqueta número de série"],
   ["serieAdicional","Número adicional de série"],
   ["tipo","Tipo de equipamento"],
   ["clienteOrigem","Cliente de origem"],
@@ -367,8 +366,8 @@ const camposRelatorioGeral = [
 ];
 const rotuloCampoRelatorio=Object.fromEntries(camposRelatorioGeral);
 const presetsRelatorio={
-  movimentacao:["os","osOrigem","origem","destino","plaqueta","numeroSerie"],
-  operacional:["os","origem","destino","plaqueta","numeroSerie","serieAdicional","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
+  movimentacao:["os","osOrigem","origem","destino","numeroSerie"],
+  operacional:["os","origem","destino","numeroSerie","serieAdicional","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
   fiscal:["os","origem","destino","notaRemessa","notaProduto","notaServico","notaRetorno"],
   completo:camposRelatorioGeral.map(([k])=>k),
 };
@@ -444,7 +443,7 @@ async function abrirCentralRelatorios(){
   }
   for(const [k,nome] of camposRelatorioGeral){
     const l=el("label"),c=el("input");c.type="checkbox";c.value=k;c.checked=selecionados.has(k);
-    c.onchange=()=>{presetAtual="";c.checked?selecionados.add(k):selecionados.delete(k);if(k==="numeroSerie"&&c.checked){selecionados.add("plaqueta");const p=fields.querySelector('input[value="plaqueta"]');if(p)p.checked=true;}atualizarPreset();renderPreview();};
+    c.onchange=()=>{presetAtual="";c.checked?selecionados.add(k):selecionados.delete(k);atualizarPreset();renderPreview();};
     l.append(c,document.createTextNode(nome));fields.append(l);
   }
   const pdf=btn("PDF / Imprimir",()=>{const cols=[...selecionados];if(!cols.length)return aviso("Selecione pelo menos um campo.");imprimirRelatorioGeral(dados,cols,"Relatório de Ordens de Serviço");},"primary");
