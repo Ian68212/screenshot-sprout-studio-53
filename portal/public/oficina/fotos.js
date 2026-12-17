@@ -48,7 +48,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
   const contador = el("p");
   function contar() {
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
-    else if (entrada) contador.textContent = Math.min(2, os.fotos.length) + " de 2 fotos obrigatórias do recebimento";
+    else if (entrada) contador.textContent = Math.min(3, os.fotos.filter(f=>f.categoria===ETR&&!f.item).length) + " de 3 fotos obrigatórias do recebimento";
     else if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
   }
   if ((!compacta && entrada) || pos || desmontagem) { parent.insertBefore(contador, acoes); contar(); }
@@ -100,7 +100,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
           p = {
             file: f,
             chave: k,
-            categoria: entrada && os.fotos.length < 2 ? ETR : vista || categoria.value,
+            categoria: entrada && os.fotos.filter(f=>f.categoria===ETR&&!f.item).length < 3 ? ETR : vista || categoria.value,
             item: etapa || item?.value || "",
             os: os.id,
             substituir,
