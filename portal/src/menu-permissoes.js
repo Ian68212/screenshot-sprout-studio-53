@@ -126,10 +126,14 @@ export const MENU_CATEGORIES = Object.freeze([
     "label": "Administrativo e Sistema",
     "modules": [
       "admin.visao",
+      "admin.controle",
+      "admin.telefonia",
       "telefonia",
       "admin.permissoes",
+      "admin.ordem",
       "admin.site",
       "admin.email",
+      "admin.drive",
       "ambiente-virtual",
       "ferramentas",
       "aplicativos",
@@ -144,7 +148,7 @@ export function categoryVisibility(user, levels) {
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
 const comunicacao = {"central-demandas":"Central de Demandas","central-vendas":"Central de Vendas","alimentacao.receber":"Receber pedidos de alimentação","cadastro-fornecedores":"Cadastro de Fornecedores","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","contas-bancarias":"Gestão de Contas Bancárias","estoque-local":"Estoque","gestao-compras":"Gestão de Compras","ordem-servico":"Ordem de Serviço","gestao-arcos-dourados":"Gestão Arcos Dourados","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
-const ROTULOS = { ...comunicacao, marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
+const ROTULOS = { ...comunicacao, "admin.controle":"Controle", "admin.telefonia":"Telefonia UserVoz", "admin.ordem":"Organização do Menu", "admin.email":"Gerenciar Caixas de E-mail", "admin.drive":"Gestão de Arquivos", marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
 const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.controle","admin.telefonia","admin.ordem","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","admin.email","admin.drive"]);
 const SCOPES = new Set(["perfil","setor","cargo","usuario"]);
