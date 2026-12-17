@@ -765,7 +765,8 @@ async function abrirRecebimentoCompleto(o) {
       q("#brand").closest(".field").remove();
       equipmentRow.classList.remove("equal");
       equipmentRow.classList.add("half");
-      q('label[for="serial"]').textContent="Número de série do equipamento";
+      q('label[for="tag"]').textContent="Plaqueta número de série";
+      q('label[for="serial"]').textContent="Número adicional de série, quando houver";
       const map={service:"Tipo de atendimento",rom:"Número do romaneio",tag:"Plaqueta Rodrinox",client:"Cliente / razão social",cpf:"CPF / CNPJ",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
       const mirrors=[];
       function bind(target,real){
