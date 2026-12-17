@@ -18,10 +18,10 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=camera-recebimento-1";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimento-rapido-catalogo-20261217";
 import { coleta } from "./destino.js?v=reabrir-coleta-1";
 import { operacao } from "./operacao.js?v=remessa-pdf-20261215";
-import { catalogoEstoque } from "./catalogo.js";
+import { catalogoEstoque } from "./catalogo.js?v=recebimento-rapido-catalogo-20261217";
 const params = new URLSearchParams(location.search),
   mod = params.get("modulo") || "ordem-servico",
   root = document.querySelector("#tela"),
