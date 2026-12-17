@@ -310,7 +310,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         produtoId: produtoSelecionado(),
         clienteId,
         canal: canal.value,
-        romaneio: romaneio.value,
+        ...(rapido ? {} : { romaneio: romaneio.value }),
         prioridade: prioridade.value,
         ...prazo.valores(),
         sigla: usaRestaurante() ? sigla.value : "",
@@ -348,9 +348,42 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       );
     const mensagem = el("p");
     if (rapido) {
+      const transporte = el("div", null, "documento-transporte-rapido");
+      const transporteLabel = el("label", "Documento do transporte · opcional");
+      const transporteInput = el("input");
+      transporteInput.type = "file";
+      transporteInput.accept = "image/*,.pdf,application/pdf";
+      const transporteStatus = el("small", o.transporteDocumento?.nome || "Nenhum documento anexado.");
+      transporteStatus.className = "documento-transporte-status";
+      transporteLabel.append(transporteInput);
+      transporte.append(transporteLabel, transporteStatus);
+      transporteInput.addEventListener("change", async () => {
+        const arquivo = transporteInput.files?.[0];
+        if (!arquivo) return;
+        transporteStatus.textContent = "Enviando documento…";
+        const form = new FormData();
+        form.append("arquivo", arquivo);
+        form.append("chave", crypto.randomUUID());
+        try {
+          const resposta = await fetch(raiz + "/ordens/" + o.id + "/transporte-documento", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "X-Portal": "1" },
+            body: form,
+          });
+          const dados = await resposta.json().catch(() => ({}));
+          if (!resposta.ok) throw Error(dados.erro || "Não foi possível anexar o documento.");
+          o.transporteDocumento = dados;
+          transporteStatus.textContent = "Documento anexado.";
+        } catch (erro) {
+          transporteStatus.textContent = erro.message;
+          transporteInput.value = "";
+        }
+      });
+      romaneio.parentElement.hidden = true;
       const principais = el("div", null, "recepcao-principal");
       principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
-        romaneio.parentElement, inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
+        transporte, inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
       lerCondicao = condicaoDeChegada(principais, o.dados.estado || "");
       inputs.serieFabricante.autocomplete = "off";
       mensagem.setAttribute("role", "status");
