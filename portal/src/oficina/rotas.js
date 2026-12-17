@@ -39,6 +39,7 @@ import {
   reprocessarRemessaPendente,
   lerNfeProtocolada,
   validarNfeAnexada,
+  excluirDocumentoFiscalAnexado,
 } from "./notas-anexadas.js";
 import { parseXml } from "../nfe-homologacao.js";
 import { Router } from "express";
@@ -1313,6 +1314,11 @@ export function rotasOficina(dir) {
       res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"reprocessar-remessa",os=>
         reprocessarRemessaPendente(db,os,natural(req.params.doc),async (pdf,emitente)=>extrairDadosRemessaPdf(await textoPdfRemessa(pdf),emitente,await textoPdfRemessa(pdf,true)),cnpj))));
     }));
+  r.post("/ordens/:id/documentos/:doc/excluir-anexo", exigir("emitir"), wrap(async(req,res)=>{
+    const b=req.body||{};chave(b.chave);
+    res.json(await transaction(db=>alterar(db,req.params.id,b,req.usuario,"excluir-anexo-fiscal",os=>
+      excluirDocumentoFiscalAnexado(db,os,natural(req.params.doc)))));
+  }));
   r.post(
     "/ordens/:id/anexar-nota",
     exigir("emitir"),
