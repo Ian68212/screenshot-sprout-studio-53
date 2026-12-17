@@ -83,11 +83,52 @@ if(u.perfil!=="admin")show("pessoas");else if(adminTab)show(adminTab.dataset.adm
  else{title.textContent="RH-"+String(row.id).padStart(4,"0")+" · "+row.assunto;detail.textContent="Status: "+row.status+" · Criado: "+date(row.criado_em)+" · Atualizado: "+date(row.atualizado_em);}
  card.append(title,detail);if(kind==="contratos")card.append(button("Consultar versões e arquivos",async()=>{try{const versions=await request("/colaborador/api/contratos/"+encodeURIComponent(row.id)+"/versoes");if(integrations.requestToken!==token)return;const list=document.createElement("div");for(const v of versions){const a=document.createElement("a");a.href="/colaborador/api/contratos/"+encodeURIComponent(row.id)+"/versoes/"+encodeURIComponent(v.id);a.textContent="Baixar versão "+v.versao+" · "+v.arquivo_nome;a.style.display="block";list.append(a);}if(!versions.length)list.textContent="Nenhum arquivo vinculado.";card.append(list);}catch(e){status.textContent=e.message;}}));integrations.append(card);}
  }catch(err){if(integrations.requestToken===token)status.textContent=err.message;}};
+ const verSst=async(url,nome)=>{
+   const d=document.createElement("dialog");d.style.cssText="width:min(1000px,94vw);max-height:92vh;border:1px solid #58758b;border-radius:12px;padding:16px;background:#f5f8fb;color:#17364c;box-shadow:0 14px 50px #0006";
+   const header=document.createElement("div"),title=document.createElement("strong"),close=document.createElement("button"),body=document.createElement("div");
+   header.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px";title.textContent=nome;close.textContent="Fechar";close.type="button";close.onclick=()=>d.close();header.append(title,close);d.append(header,body);body.textContent="Carregando documento…";document.body.append(d);let objectUrl="";
+   d.onclose=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);d.remove();};d.showModal();
+   try{
+     const r=await fetch(url,{credentials:"same-origin",cache:"no-store"});if(!r.ok){const err=await r.json().catch(()=>null);throw Error(err?.erro||"Documento indisponível ("+r.status+").");}
+     if(!d.isConnected)return;
+     const type=r.headers.get("content-type")||"";
+     if(type.includes("application/json")){
+       const f=await r.json(),item=f.item||{};body.replaceChildren();
+       const rows=[["EPI",item.nome],["C.A.",item.ca],["Quantidade",item.quantidade],["Unidade",item.unidade],["Fabricante",item.fabricante],["Modelo",item.modelo],["Categoria",item.categoria],["Motivo",item.motivo],["Entrega",f.entrega],["Baixa",f.baixa],["Responsável",f.responsavel],["Local",f.local],["Estado",f.estado],["Assinante",f.assinante],["Assinado em",f.assinado_em],["Observações",f.observacoes],["Termo",f.termo]];
+       for(const [k,v] of rows){if(v===null||v===undefined||v==="")continue;const line=document.createElement("p");line.textContent=k+": "+v;body.append(line);}
+     }else{
+       const blob=await r.blob();if(!d.isConnected)return;
+       if(!/application\/pdf|image\//i.test(type))throw Error("Formato de documento indisponível para visualização.");
+       objectUrl=URL.createObjectURL(blob);body.replaceChildren();
+       const frame=document.createElement("iframe");frame.title=nome;frame.src=objectUrl;frame.style.cssText="width:100%;height:65vh;border:1px solid #c3d2de;background:white";
+       const download=document.createElement("a");download.href=objectUrl;download.download="documento."+(/pdf/i.test(type)?"pdf":/png/i.test(type)?"png":"jpg");download.textContent="Baixar arquivo";download.style.cssText="display:inline-block;margin:10px 0;color:#1263a2";
+       body.append(frame,download);
+     }
+   }catch(err){body.textContent=err.message;}
+ };
+ const olhoSst=(url,nome)=>{
+   const b=document.createElement("button");b.type="button";b.title="Visualizar "+nome;b.setAttribute("aria-label",b.title);
+   b.style.cssText="display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid #82a9c5;border-radius:7px;cursor:pointer";
+   b.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+   b.append(document.createTextNode("Visualizar"));b.onclick=()=>verSst(url,nome);return b;
+ };
+ const relatorioSstForm=()=>{
+   const form=document.createElement("form");form.style.cssText="display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid #8caec5;border-radius:9px;margin:8px 0 18px";
+   const hoje=new Date(),local=new Date(hoje.toLocaleString("en-US",{timeZone:"America/Sao_Paulo"})),iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+   const inicio=document.createElement("input"),fim=document.createElement("input");
+   for(const [label,input,value] of [["De",inicio,local.getFullYear()+"-01-01"],["Até",fim,iso(local)]]){
+     const l=document.createElement("label");l.textContent=label;l.style.cssText="display:grid;gap:4px";input.type="date";input.required=true;input.value=value;l.append(input);form.append(l);
+   }
+   const b=document.createElement("button");b.type="submit";b.textContent="Gerar relatório PDF";form.prepend(Object.assign(document.createElement("strong"),{textContent:"Relatório de Segurança do Trabalho"}));form.append(b);
+   const msg=document.createElement("p");msg.setAttribute("role","status");form.append(msg);
+   form.onsubmit=e=>{e.preventDefault();if(inicio.value>fim.value){msg.textContent="A data inicial deve ser anterior ou igual à final.";return;}msg.textContent="";verSst("/colaborador/api/prontuarios/"+id+"/sst/relatorio.pdf?"+new URLSearchParams({inicio:inicio.value,fim:fim.value}),"Relatório de Segurança do Trabalho");};
+   return form;
+ };
  const loadSst=async training=>{show(integrations);integrations.replaceChildren();const status=document.createElement("p");status.setAttribute("role","status");status.textContent="Carregando...";integrations.append(status);const token=Symbol();integrations.requestToken=token;
  try{const data=await request("/colaborador/api/prontuarios/"+id+"/sst");if(integrations.requestToken!==token)return;status.textContent="";
- const group=(label,rows,describe,linkFor)=>{const heading=document.createElement("h3");heading.textContent=label;integrations.append(heading);if(!rows?.length){const empty=document.createElement("p");empty.textContent=rows===null?"Módulo indisponível.":"Nenhum registro vinculado.";integrations.append(empty);return;}for(const row of rows){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";title.textContent=row.titulo||"Registro #"+row.id;detail.textContent=describe(row);card.append(title,detail);const href=linkFor?.(row);if(href){const a=document.createElement("a");a.href=href;a.target="_blank";a.rel="noopener";a.textContent="Abrir documento original";card.append(a);}integrations.append(card);}};
+ const group=(label,rows,describe,linkFor)=>{const heading=document.createElement("h3");heading.textContent=label;integrations.append(heading);if(!rows?.length){const empty=document.createElement("p");empty.textContent=rows===null?"Módulo indisponível.":"Nenhum registro vinculado.";integrations.append(empty);return;}for(const row of rows){const card=document.createElement("article"),title=document.createElement("strong"),detail=document.createElement("p");card.className="admin-panel";title.textContent=row.titulo||"Registro #"+row.id;detail.textContent=describe(row);card.append(title,detail);const href=linkFor?.(row);if(href)card.append(olhoSst(href,row.titulo||"Registro #"+row.id));integrations.append(card);}};
  if(training){group("Treinamentos SST",data.treinamentos,r=>String(r.inicio||"").slice(0,16)+" · "+r.local+" · "+(r.status||"Aguardando resposta"));group("Cursos",data.cursos,r=>r.area+" · "+r.etapas+"/"+r.total+" etapas · "+r.status);}
- else{const epiLink=r=>r.tem_pdf?"/colaborador/api/sst/fichas-epi/registros/"+encodeURIComponent(r.id)+"/pdf?original=1":null;const docLink=r=>"/colaborador/api/sst/"+encodeURIComponent(r.id)+"/documento-colaborador?usuario="+encodeURIComponent(id);
+ else{integrations.append(relatorioSstForm());const epiLink=r=>"/colaborador/api/prontuarios/"+encodeURIComponent(id)+"/sst/epis/"+encodeURIComponent(r.id)+(r.tem_pdf?"/pdf":"");const docLink=r=>"/colaborador/api/sst/"+encodeURIComponent(r.id)+"/documento-colaborador?usuario="+encodeURIComponent(id);
  group("Fichas individuais de EPI",data.epis,r=>String(r.entrega||"").slice(0,10)+" · "+(r.assinado_em?"Assinado em "+String(r.assinado_em).slice(0,10):r.estado),epiLink);
  group("Entregas de EPI — documentos SST",data.documentos?.filter(r=>["Entrega de EPI","Fichas de EPI","Retirada de EPI"].includes(r.categoria))??null,r=>String(r.criado_em||"").slice(0,10)+" · "+(r.assinado_em?"Assinado em "+String(r.assinado_em).slice(0,10):"Assinatura pendente"),docLink);
  group("Outros documentos SST",data.documentos?.filter(r=>!["Entrega de EPI","Fichas de EPI","Retirada de EPI"].includes(r.categoria))??null,r=>r.categoria+" · "+(r.assinado_em?"Assinado em "+String(r.assinado_em).slice(0,10):"Assinatura pendente"),docLink);}
