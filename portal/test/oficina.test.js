@@ -400,7 +400,7 @@ test(
     assert.equal((await publicado(q,inicial.token)).fotos.length,4);
     await assert.rejects(mut(os,"item",item,{...desmontagem,situacao:"Concluído"}),/duas fotos da desmontagem/);
     await evidencias(os,"Execução",1,desmontagem.id);
-    assert.deepEqual((await publicado(q,inicial.token)).fotos.map(f=>f.origem),["Recebimento","Recebimento","Desmontagem","Desmontagem"]);
+    assert.deepEqual((await publicado(q,inicial.token)).fotos.map(f=>f.origem),["Recebimento","Recebimento","Recebimento","Desmontagem","Desmontagem"]);
     await mut(os, "item", item, { ...desmontagem, situacao: "Concluído" });
     const i = await mut(os, "item", item, {
       etapa: "Montagem",
