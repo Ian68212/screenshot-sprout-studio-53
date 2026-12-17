@@ -82,7 +82,7 @@ function consulta(filtros) {
 }
 export async function listarOrdens(db, filtros = {}, painel = false) {
   const { filtro, valores, pagina } = consulta(filtros);
-  const limite = painel ? 8 : 50;
+  const limite = painel ? 100 : 50;
   const foto = painel ? ",(SELECT MIN(f.id) FROM of_foto f WHERE f.os=of_os.id) AS foto" : "";
   const rows = await db(
     "SELECT id,fase,espera,sigla,maquina,chamado,responsavel,criado_em,dados" +
@@ -259,6 +259,30 @@ export async function excluirEmLote(db, b, u) {
       await moverLixeira(db, ordem.id, { chave: operacao, versao: ordem.versao }, u, true),
     );
   return { ordens: movidas };
+}
+
+
+export async function dispensarProdutoEmLote(db, b, u) {
+  if (!Array.isArray(b.ordens) || !b.ordens.length || b.ordens.length > 100)
+    falhar(422, "Selecione de 1 a 100 ordens de serviço.");
+  const operacao = chave(b.chave);
+  const dispensado = b.dispensado === true || b.dispensado === 1 || b.dispensado === "1" || b.dispensado === "true";
+  const justificativa = dispensado ? texto(b.justificativa,500) : "";
+  if (dispensado && !justificativa)
+    falhar(422,"Informe o motivo para marcar a nota fiscal de produto como não necessária.");
+  const ordens = b.ordens.map(x=>({id:natural(x?.id),versao:natural(x?.versao)}));
+  if (new Set(ordens.map(x=>x.id)).size !== ordens.length) falhar(422,"A seleção contém ordens repetidas.");
+  const atualizadas=[];
+  for (const selecionada of ordens.sort((a,b)=>a.id-b.id)) {
+    const [os]=await db("SELECT id,versao,fase,excluida_em FROM of_os WHERE id=? FOR UPDATE",[selecionada.id]);
+    if(!os||os.excluida_em||os.fase==="Cancelada") falhar(409,"Uma das OS selecionadas não está disponível. Atualize a lista.");
+    if(Number(os.versao)!==selecionada.versao) falhar(409,"Uma das OS mudou. Atualize a lista antes de aplicar a ação em lote.");
+    const chaveEvento=operacao.slice(0,28)+"-"+String(os.id).slice(-7);
+    await evento(db,os.id,"dispensa-fiscal-item",chaveEvento,{item:"nfe",dispensado,justificativa,lote:true},u);
+    await db("UPDATE of_os SET versao=versao+1 WHERE id=?",[os.id]);
+    atualizadas.push({id:os.id,dispensado});
+  }
+  return {ordens:atualizadas,total:atualizadas.length};
 }
 
 // Importação idempotente das evidências já registradas pela assistência.
