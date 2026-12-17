@@ -161,7 +161,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     const unidades = sel(campos, "Restaurante de origem", [["", "Origem ainda não identificada"]]);
     const origemResolvida = el("small");
     const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
-    const plaqueta = campo(campos, "Plaqueta Rodrinox", "text", o.plaqueta);
+    const plaqueta = campo(campos, "Plaqueta número de série", "text", o.plaqueta);
     plaqueta.readOnly = true;
     const inputs = {};
     const nomes = {
@@ -310,7 +310,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         produtoId: produtoSelecionado(),
         clienteId,
         canal: canal.value,
-        ...(rapido ? {} : { romaneio: romaneio.value }),
+        ...(rapido ? { plaqueta: plaqueta.value } : { romaneio: romaneio.value }),
         prioridade: prioridade.value,
         ...prazo.valores(),
         sigla: usaRestaurante() ? sigla.value : "",
@@ -381,9 +381,10 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         }
       });
       romaneio.parentElement.hidden = true;
+      inputs.serieFabricante.parentElement.hidden = true;
       const principais = el("div", null, "recepcao-principal");
       principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
-        transporte, inputs.tipo.closest(".catalogo-equipamento"), inputs.serieFabricante.parentElement);
+        transporte, inputs.tipo.closest(".catalogo-equipamento"), plaqueta.parentElement);
       lerCondicao = condicaoDeChegada(principais, o.dados.estado || "");
       inputs.serieFabricante.autocomplete = "off";
       mensagem.setAttribute("role", "status");
