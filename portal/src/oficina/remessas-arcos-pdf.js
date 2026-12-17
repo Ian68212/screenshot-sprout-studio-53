@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
@@ -103,6 +104,21 @@ export async function analisarRemessasArcos(db,files=[]){
       if(!candidatas.length)throw Error("Nenhuma OS encontrada para a unidade "+unidade.sigla+".");
       if(candidatas.length>1)throw Error("Há "+candidatas.length+" OS para a unidade "+unidade.sigla+". Vincule manualmente para evitar erro.");
       const os=candidatas[0];
+      const digest=createHash("sha256").update(f.buffer).digest("hex");
+      const [duplicada]=await db(
+        "SELECT d.os,d.estado FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1",
+        [digest],
+      );
+      if(duplicada&&String(duplicada.os)!==String(os.id)){
+        const duplicataOsId=Number(duplicada.os);
+        resultados.push({
+          indice,nome:f.originalname,...dados,sigla:normaliza(unidade.sigla),unidade:unidade.unidade,
+          erro:"Este PDF já está anexado a outra OS.",
+          duplicataOsId,
+          duplicataOs:"OS RX-"+String(duplicataOsId).padStart(6,"0"),
+        });
+        continue;
+      }
       resultados.push({indice,nome:f.originalname,...dados,sigla:normaliza(unidade.sigla),unidade:unidade.unidade,os:{...os,ja:(qtd.get(String(os.id))||0)>0}});
     }catch(e){
       resultados.push({indice,nome:f?.originalname||("Arquivo "+(indice+1)),erro:e.message||"Não foi possível analisar este PDF."});
