@@ -382,6 +382,33 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       });
       romaneio.parentElement.hidden = true;
       inputs.serieFabricante.parentElement.hidden = true;
+      const alterarPlaqueta = btn("Alterar número de série", async () => {
+        const atual = plaqueta.value || "";
+        const informado = window.prompt("Informe o número de série desta máquina:", atual);
+        if (informado === null) return;
+        const numeroSerie = String(informado).trim().replace(/^RX[\s-]*/i, "").trim();
+        if (!numeroSerie) {
+          aviso("Informe o número de série.");
+          return;
+        }
+        try {
+          const atualizado = await api("/ordens/" + o.id + "/numero-serie", {
+            chave: crypto.randomUUID(),
+            versao: o.versao,
+            numeroSerie,
+          });
+          plaqueta.value = atualizado.numeroSerie || numeroSerie;
+          o.plaqueta = plaqueta.value;
+          o.dados.numeroSerie = plaqueta.value;
+          o.versao = Number(o.versao || 0) + 1;
+          aviso("Número de série atualizado.");
+        } catch (erro) {
+          aviso(erro.message);
+        }
+      });
+      alterarPlaqueta.type = "button";
+      alterarPlaqueta.className = "alterar-plaqueta";
+      plaqueta.parentElement.append(alterarPlaqueta);
       const principais = el("div", null, "recepcao-principal");
       principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
         transporte, inputs.tipo.closest(".catalogo-equipamento"), plaqueta.parentElement);
