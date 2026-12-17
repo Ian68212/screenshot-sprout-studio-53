@@ -7,7 +7,7 @@ Object.assign(labels,{"ambiente-virtual":"Ambiente Virtual","utility.admin":"Adm
 const defaults=[...Object.keys(labels).filter(k=>k.startsWith("shortcut.")),...Object.keys(labels).filter(k=>!k.startsWith("shortcut."))];
 const key=e=>e.id==="adminLink"?"utility.admin":e.id==="siteLink"?"utility.site":e.hasAttribute("data-sidebar-email")?"shortcut.email":e.id==="contractsNav"?"contratos":e.id==="telefoniaAdminNav"?"admin.telefonia":e.id==="menuOrderNav"?"admin.ordem":e.dataset.adminTab?"admin."+e.dataset.adminTab:e.dataset.menuOrderKey||e.dataset.menuPermissao||e.dataset.tab||e.dataset.module||e.dataset.matriz||(e.matches("a[href*='gestao-arquivos']")?"admin.drive":e.matches("a[href*='email-caixas']")?"admin.email":e.matches("a[href*='propostas-comerciais']")?"propostas":e.id?"nav."+e.id.toLowerCase():e.matches("a[href]")?"link."+e.getAttribute("href").split(/[?#]/)[0].toLowerCase().replace(/[^a-z0-9.:-]+/g,"-"):null);
 const shortcut=e=>e.dataset.rpShortcutKey||(e.dataset.open==="whatsapp"?"shortcut.whatsapp":e.dataset.open==="chat"?"shortcut.chat":e.hasAttribute("data-sidebar-email")?"shortcut.email":/ligaç|telefon/i.test(e.textContent)?"shortcut.phone":null);
-function discover(){for(const e of menu.querySelectorAll(".sidebar-utility-links a")){if(e.textContent.includes("Portal atual"))e.remove();}for(const e of menu.querySelectorAll("button,a")){const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);if(k&&!["atendimento","chat-interno"].includes(k)&&!labels[k]&&/^[a-z0-9.:-]{1,80}$/.test(k)){labels[k]=e.textContent.trim().replace(/^[^\p{L}\p{N}]+/u,"").trim()||k;defaults.push(k);}}}
+function discover(){for(const e of menu.querySelectorAll(".sidebar-utility-links a")){if(e.textContent.includes("Portal atual"))e.remove();}for(const e of menu.querySelectorAll("button,a")){const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);if(k&&!(k==="admin.controle"&&e.hidden)&&!["atendimento","chat-interno"].includes(k)&&!labels[k]&&/^[a-z0-9.:-]{1,80}$/.test(k)){labels[k]=e.textContent.trim().replace(/^[^\p{L}\p{N}]+/u,"").trim()||k;defaults.push(k);}}}
 const complete=a=>[...new Set([...a.filter(k=>defaults.includes(k)),...defaults])];
 discover();let current=[...defaults], hiddenKeys=new Set(), customNames={}, originalText=new WeakMap();
 // Keep original DOM ancestry and event handlers; flatten only the layout boxes.
@@ -44,7 +44,7 @@ const categories=[
  ["Projetos e Patentes","tools",["projetos-patentes"]],
  ["Comercial","users",["central-vendas","propostas","marketing"]],
  ["Documentos e Arquivos","folder",["documentos","comunicados","treinamentos","admin.drive"]],
- ["Administrativo e Sistema","gear",["admin.visao","admin.telefonia","admin.permissoes","admin.ordem","admin.site","admin.email","ambiente-virtual","ferramentas","aplicativos","suporte","utility.admin","utility.site"]]
+ ["Administrativo e Sistema","gear",["admin.visao","admin.controle","admin.telefonia","admin.permissoes","admin.ordem","admin.site","admin.email","ambiente-virtual","ferramentas","aplicativos","suporte","utility.admin","utility.site"]]
 ];
 const glyphs={home:"M3 10 12 3 21 10V21H15V14H9V21H3Z",bell:"M18 8A6 6 0 0 0 6 8C6 15 3 15 3 17H21C21 15 18 15 18 8M10 21H14",mail:"M3 5H21V19H3ZM3 6 12 13 21 6",users:"M16 21V18A5 5 0 0 0 11 13H7A5 5 0 0 0 2 18V21M9 4A4 4 0 1 0 9 12A4 4 0 1 0 9 4M17 5A3 3 0 0 1 17 11M18 14Q22 14 22 19V21",doc:"M5 3H14L19 8V21H5ZM14 3V8H19M8 13H16M8 17H16",factory:"M3 21V9L9 13V7L15 12V3H19L21 21ZM7 17H9M13 17H15",box:"M3 7 12 3 21 7V17L12 21 3 17ZM3 7 12 12 21 7M12 12V21",chart:"M3 3V21H21M7 17V12M12 17V8M17 17V4",coin:"M3 6A9 3 0 1 0 21 6A9 3 0 1 0 3 6M3 6V16C3 20 21 20 21 16V6M3 11C3 15 21 15 21 11",shield:"M12 3 21 7V13Q21 19 12 22Q3 19 3 13V7ZM8 12 11 15 16 9",tools:"M14 6 18 2 22 6 18 10 14 9 6 21 3 18 14 6",folder:"M3 6H10L12 9H21V20H3Z",gear:"M12 8A4 4 0 1 0 12 16A4 4 0 1 0 12 8M12 2V6M12 18V22M2 12H6M18 12H22M5 5 8 8M16 16 19 19M5 19 8 16M16 8 19 5"};
 function vector(k){return '<svg class="rp-category-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(glyphs[k]||glyphs.doc)+'"/></svg>'}
@@ -270,7 +270,7 @@ function renderCategories(){
   const isTop=k==="inicio"||k==="agenda";
   const g=categoryIndex.get(k)??categories.length-1;
   const moduleKey=k==="ordem-producao"?"pcp":k;
-  const allowed=eligible(e)&&(isTop||isQuick||categoryAllowed(g)&&menuPolicy?.[moduleKey]!==false);
+  const allowed=eligible(e)&&(k==="admin.controle"||isTop||isQuick||categoryAllowed(g)&&menuPolicy?.[moduleKey]!==false);
   e.classList.toggle("rp-category-denied",!isTop&&!isQuick&&!allowed);
   e.classList.toggle("rp-category-item",!isTop&&!isQuick);
   e.classList.toggle("rp-menu-top",isTop);
@@ -304,7 +304,7 @@ function renderCategories(){
    }
    if(allowed&&k!=="shortcut.email"){hasQuick=true;quickCount++;}
   }else{
-   const i=current.indexOf(k);const pcpIndex=current.indexOf("pcp");const position=k==="ordem-producao"&&pcpIndex>=0?pcpIndex*2+1:(i<0?999:i*2);e.style.setProperty("order",String(1001+g*1000+position),"important");
+   const i=current.indexOf(k);const pcpIndex=current.indexOf("pcp");const adminIndex=current.indexOf("admin.visao");const position=k==="admin.controle"&&adminIndex>=0?adminIndex*2+1:k==="ordem-producao"&&pcpIndex>=0?pcpIndex*2+1:(i<0?999:i*2);e.style.setProperty("order",String(1001+g*1000+position),"important");
    const active=e.classList.contains("active")||e.getAttribute("aria-current")==="page";
    if(active&&!activeBefore.has(e)&&allowed){categoryExpansion.open(g);activeBefore.add(e)}
    if(!active)activeBefore.delete(e);
@@ -314,9 +314,10 @@ function renderCategories(){
   }
  }
  // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
- for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",!categoryAllowed(g)||!categoryExpansion.isOpen(g));
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",(!categoryAllowed(g)&&key(el)!=="admin.controle")||!categoryExpansion.isOpen(g));
  headers.forEach((h,i)=>{
-  const show=categoryAllowed(i)&&visible[i];if(h.hidden===show)h.hidden=!show;
+  const ownerControl = categoryIndex.get("admin.controle")===i && eligible(document.getElementById("maintenanceNav"));
+  const show=(categoryAllowed(i)||ownerControl)&&visible[i];if(h.hidden===show)h.hidden=!show;
   
   const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
   if(toggle.getAttribute("aria-expanded")!==String(open))toggle.setAttribute("aria-expanded",String(open));
@@ -571,9 +572,9 @@ function apply(){
  for(const e of menu.querySelectorAll("button,a")){
   const k=e.closest("#sidebarAttendance")?shortcut(e):key(e);
   if(k&&e.closest("#sidebarAttendance"))e.dataset.rpShortcutKey=k;
-  if(k){const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(n.parentElement.closest("svg,i,.badge,[class*=count],[class*=badge]")||!/[\p{L}]/u.test(n.nodeValue))continue;if(!originalText.has(n))originalText.set(n,n.nodeValue);const original=originalText.get(n);const next=k==="shortcut.whatsapp"?"Central WhatsApp":Object.hasOwn(customNames,k)?original.replace(/[\p{L}].*$/u,()=>customNames[k]):original;if(n.nodeValue!==next)n.nodeValue=next;break;}}
+  if(k){const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){if(n.parentElement.closest("svg,i,.badge,[class*=count],[class*=badge]")||!/[\p{L}]/u.test(n.nodeValue))continue;if(!originalText.has(n))originalText.set(n,n.nodeValue);const original=originalText.get(n);const next=k==="admin.controle"?original:k==="shortcut.whatsapp"?"Central WhatsApp":Object.hasOwn(customNames,k)?original.replace(/[\p{L}].*$/u,()=>customNames[k]):original;if(n.nodeValue!==next)n.nodeValue=next;break;}}
   const i=current.indexOf(k);
-  if(i>=0)e.style.setProperty("order",String(i),"important");e.classList.toggle("rp-order-hidden",k!=="admin.ordem"&&hiddenKeys.has(k));
+  if(i>=0)e.style.setProperty("order",String(i),"important");e.classList.toggle("rp-order-hidden",k!=="admin.ordem"&&k!=="admin.controle"&&hiddenKeys.has(k));
  }
  renderCategories();
 }
