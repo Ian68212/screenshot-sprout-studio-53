@@ -214,6 +214,13 @@ async function carregarAtendimentoDoPortal(usuario) {
 }
 
 export async function podeAcessarMenu(usuario, botao) {
+  // O administrador geral não pode perder o acesso operacional à Oficina
+  // por uma regra antiga ou por uma configuração de menu desatualizada.
+  if (
+    usuario?.perfil === "admin" &&
+    ["ordem-servico", "gestao-arcos-dourados"].includes(botao)
+  )
+    return true;
   if (botao==="gestao-empresarial" || botao==="link.bling") return false;
   if (chavesAtendimento.includes(botao)) {
     if (!usuario?.ativo) return false;
