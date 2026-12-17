@@ -1658,7 +1658,6 @@ async function exibir() {
       ["pin","Unidade (Origem)",unidadeOrigem],
       ["barcode","Número de série",o.dados.numeroSerie||String(o.maquina||"")||"—"],
       ["tag","Número adicional de série",o.dados.serieFabricante||o.dados.serie||"—"],
-      ["file","Romaneio",o.dados.romaneio||o.dados.numeroRomaneio||o.dados.romaneioNumero||"—"],
       ["calendar","Data de recebimento",o.dados.aberturaLimpa&&!o.entrada?"—":formatarData(o.recebidoEm||o.criado_em)],
       ["person","Responsável",o.responsavel||"—"],
     ];
