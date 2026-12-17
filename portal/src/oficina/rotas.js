@@ -790,7 +790,14 @@ export function rotasOficina(dir) {
     const itensFiscal = Object.fromEntries(
       definicoesFiscal.map(([chave, nome, concluido]) => {
         const registro = dispensas[chave] || {};
-        const dispensado = !!dispensaGlobal || !!registro.dispensado;
+        const possuiDispensaExplicita = Object.prototype.hasOwnProperty.call(dispensas, chave);
+        const padraoProdutoNaoNecessario =
+          chave === "nfe" &&
+          dados.notaProdutoNaoNecessaria === true &&
+          !possuiDispensaExplicita &&
+          !dispensaGlobal;
+        const dispensado =
+          !!dispensaGlobal || !!registro.dispensado || padraoProdutoNaoNecessario;
         return [
           chave,
           {
