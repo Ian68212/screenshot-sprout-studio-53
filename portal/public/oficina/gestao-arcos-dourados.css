@@ -63,7 +63,7 @@ table{width:100%;min-width:1060px;border-collapse:collapse;table-layout:fixed;fo
 th{background:#1a334b;font-weight:700;cursor:pointer;color:#e9f4ff}
 th,td{padding:9px 6px;vertical-align:middle;overflow-wrap:anywhere}
 td{border-top:1px solid #273e53;background:#0c2033}tr:nth-child(even) td{background:#10263a}tr:hover td{background:#19364e}
-th:nth-child(1){width:7.5%}th:nth-child(2){width:7.5%}th:nth-child(3),th:nth-child(4){width:5%}th:nth-child(5){width:9%}th:nth-child(6){width:7%}th:nth-child(7){width:9%}th:nth-child(8){width:8%}th:nth-child(9){width:6%}th:nth-child(10){width:10%}th:nth-child(11){width:8%}th:nth-child(12){width:11%}th:nth-child(13){width:7%}
+th:nth-child(1){width:7%}th:nth-child(2){width:7%}th:nth-child(3),th:nth-child(4){width:4%}th:nth-child(5){width:7%}th:nth-child(6){width:6%}th:nth-child(7){width:7%}th:nth-child(8),th:nth-child(9){width:14%}th:nth-child(10){width:9%}th:nth-child(11),th:nth-child(12){width:8%}th:nth-child(13){width:5%}
 td:nth-child(2),td:nth-child(10){font-variant-numeric:tabular-nums}
 td:last-child{white-space:nowrap;text-align:center}td button{padding:5px 3px;background:transparent;border:0;border-radius:4px}td button:hover{background:#254765}td .ico{width:15px;height:15px}
 .tag{display:inline-block;padding:4px 5px;border-radius:5px;font-size:10px;line-height:1.25;background:#243b56;color:#e8f2ff;max-width:100%}.tag .ico{width:13px;height:13px;margin-right:3px}
@@ -86,12 +86,12 @@ html.financeiro-restrito #tabs button:nth-child(3),
 html.financeiro-restrito #excel-notas{display:none!important}
 html.financeiro-restrito .charts{grid-template-columns:1fr!important}
 html.financeiro-restrito .financial-filters label:has(#finStatus){display:none!important}
-html.financeiro-restrito table th:nth-child(9),
-html.financeiro-restrito table td:nth-child(9),
 html.financeiro-restrito table th:nth-child(10),
 html.financeiro-restrito table td:nth-child(10),
 html.financeiro-restrito table th:nth-child(11),
-html.financeiro-restrito table td:nth-child(11){display:none!important}
+html.financeiro-restrito table td:nth-child(11),
+html.financeiro-restrito table th:nth-child(12),
+html.financeiro-restrito table td:nth-child(12){display:none!important}
 
 
 /* Seletor de quantidade por página */
@@ -356,3 +356,7 @@ body{overscroll-behavior-x:none}
   #remessas-arcos-modal .remessas-drop{margin:5px 10px;padding:6px}
   #remessas-arcos-modal .remessas-actions{margin-top:4px;padding:5px 10px}
 }
+
+/* Situação fiscal por obrigação: sem misturar notas de tipos diferentes. */
+.fiscal-cell{vertical-align:middle}.fiscal-stack{display:grid;gap:5px}.fiscal-item{min-width:0;display:flex;align-items:center;gap:3px 5px;flex-wrap:wrap}.fiscal-item+.fiscal-item{border-top:1px solid #2c4359;padding-top:5px}.fiscal-label{font-size:10px;font-weight:600;color:#d4e6f6;flex:1 1 100%;line-height:1.2}.fiscal-item .tag{padding:3px 5px;font-size:10px;line-height:1.25}.fiscal-number{font-size:10px;color:#a8c4d9;overflow-wrap:anywhere;max-width:100%;line-height:1.2}.fiscal-item .tag .ico{width:11px;height:11px;vertical-align:-1px}
+@media(min-width:1300px){.fiscal-label{font-size:11px}.fiscal-item .tag{font-size:10px}}

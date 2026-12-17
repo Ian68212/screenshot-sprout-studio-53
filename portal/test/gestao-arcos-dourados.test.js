@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {filtrarArcos,financeiro,gestaoArcos,titulosEfetivosPorFase} from "../src/oficina/gestao-arcos-dourados.js";
+import {filtrarArcos,financeiro,gestaoArcos,titulosEfetivosPorFase,projetarNotasFiscais} from "../src/oficina/gestao-arcos-dourados.js";
 const row=(id,extra={})=>({id,os:"OS RX-"+id,date:"2026-12-10",origin:"JDI",dest:"CPS",equipment:"Cilindro",order:String(id),status:"Entregue",nf:"",remessa:"",retorno:"",value:0,paid:0,saldo:0,ativos:0,conferir:false,situacaoFinanceira:"Sem lançamento",...extra});
 const data=[row(1),row(2,{value:10000,saldo:10000,ativos:1,situacaoFinanceira:"A receber",remessa:"12"}),row(3,{value:20000,paid:20000,ativos:1,situacaoFinanceira:"Pago",nf:"34",retorno:"56"}),row(4,{value:10000,paid:3000,saldo:7000,ativos:1,situacaoFinanceira:"Parcial"})];
 test("indicadores reconciliam sem duplicar categorias fiscais",()=>{const r=filtrarArcos(data,{period:0},"2026-12-14");assert.deepEqual(r.indicadores.map(x=>x.quantidade),[4,2,1,3,1,1,1]);assert.equal(r.resumo.valor,40000);assert.equal(r.resumo.recebido,23000);assert.equal(r.resumo.saldo,17000);assert.equal(r.resumo.pendenteNF,17000);});
@@ -48,4 +48,14 @@ test("normaliza fase antes de aceitar título efetivo",()=>{
  assert.deepEqual(titulosEfetivosPorFase(" Rascunho ",t),[]);
  assert.deepEqual(titulosEfetivosPorFase("CONCLUÍDA",t),t);
  assert.deepEqual(titulosEfetivosPorFase(" entregue ",t),t);
+});
+
+test("quatro situações fiscais independentes, dispensa do produto e documentos válidos",()=>{
+ const docs=[{tipo:"Remessa",estado:"Registrado",dados:{numero:"101"}},{tipo:"Retorno",estado:"Autorizado",protocolo:"P",dados:{numero:"102"}},{tipo:"NFS-e",estado:"Cancelado",protocolo:"P",dados:{numero:"103"}},{tipo:"NF-e",estado:"Rascunho",dados:{numero:"104"}}];
+ const r=projetarNotasFiscais({notaProdutoNaoNecessaria:true},docs);
+ assert.equal(r.nfse.status,"pendente");assert.equal(r.nfe.status,"nao_necessaria");assert.equal(r.remessa.status,"emitida");assert.equal(r.retorno.status,"emitida");
+ const rev=projetarNotasFiscais({notaProdutoNaoNecessaria:true},docs,[{tipo:"dispensa-fiscal-item",dados:{item:"nfe",dispensado:true}},{tipo:"dispensa-fiscal-item",dados:{item:"nfe",dispensado:false}}]);
+ assert.equal(rev.nfe.status,"pendente");
+ const emit=projetarNotasFiscais({notaProdutoNaoNecessaria:true},[{tipo:"NF-e",estado:"Autorizado",protocolo:"P",dados:{numero:"105",externa:1}},{tipo:"NFS-e",estado:"Autorizado",dados:{numero:"106"}}]);
+ assert.equal(emit.nfe.status,"emitida");assert.equal(emit.nfe.externa,true);assert.equal(emit.nfse.status,"pendente");
 });

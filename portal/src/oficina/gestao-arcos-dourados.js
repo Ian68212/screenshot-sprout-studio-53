@@ -5,6 +5,33 @@ import { baseLocal } from "../erp-local.js";
 import { urlPublicada } from "./relatorio.js";
 import { falhar, rotuloMaquina } from "./base.js";
 const json = v => typeof v === "string" ? JSON.parse(v) : v || {};
+// Espelha as obrigações fiscais da ficha da OS, sem alterar os documentos.
+export function projetarNotasFiscais(dados={}, documentos=[], eventos=[]){
+  const dispensas=new Map();
+  let dispensaGlobal=false;
+  for(const evento of eventos){
+    try{
+      const d=json(evento.dados);
+      if(evento.tipo==="ignorar-etapa-fiscal")dispensaGlobal=true;
+      else if(evento.tipo==="dispensa-fiscal-item"&&["nfe","nfse","remessa","retorno"].includes(d.item))dispensas.set(d.item,d.dispensado===true);
+    }catch{}
+  }
+  const definicoes=[
+    ["nfse","NFS-e",n=>n.estado==="Autorizado"&&!!n.protocolo],
+    ["nfe","NF-e",n=>n.estado==="Autorizado"&&!!n.protocolo],
+    ["remessa","Remessa",n=>n.estado==="Registrado"],
+    ["retorno","Retorno",n=>n.estado==="Registrado"||(n.estado==="Autorizado"&&!!n.protocolo)]
+  ];
+  return Object.fromEntries(definicoes.map(([chave,tipo,validar])=>{
+    const notas=documentos.filter(n=>n.tipo===tipo&&validar(n));
+    const dispensada=dispensaGlobal||dispensas.get(chave)===true||(chave==="nfe"&&!dispensas.has(chave)&&dados.notaProdutoNaoNecessaria===true);
+    return [chave,{
+      status:notas.length?"emitida":dispensada?"nao_necessaria":"pendente",
+      numeros:[...new Set(notas.map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", "),
+      externa:notas.some(n=>json(n.dados).externa===1)
+    }];
+  }));
+}
 const eligible = "o.excluida_em IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'";
 export function financeiro(rows, cols, map) {
   let value=0,paid=0,saldo=0,ativos=0,conferir=false;
@@ -49,11 +76,12 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
   const tit=financeiroPermitido
     ?await db("SELECT t.os,r.id,r.versao,r.modulo,r.dados,(SELECT COUNT(*) FROM of_titulo x WHERE x.registro=t.registro) AS vinculos FROM of_titulo t JOIN of_os o ON o.id=t.os LEFT JOIN rp_erp_registro r ON r.id=t.registro WHERE t.tipo='contas_receber' AND "+eligible)
     :[];
-  const docs=await db("SELECT d.os,d.tipo,d.estado,d.dados FROM of_documento d JOIN of_os o ON o.id=d.os WHERE "+eligible);
+  const docs=await db("SELECT d.os,d.tipo,d.estado,d.dados,d.protocolo FROM of_documento d JOIN of_os o ON o.id=d.os WHERE "+eligible);
+  const eventosFiscais=await db("SELECT e.os,e.tipo,e.dados FROM of_evento e JOIN of_os o ON o.id=e.os WHERE "+eligible+" AND e.tipo IN ('ignorar-etapa-fiscal','dispensa-fiscal-item') ORDER BY e.id");
   const orcs=financeiroPermitido?await db("SELECT b.os,b.preco,b.situacao FROM of_orcamento b JOIN of_os o ON o.id=b.os WHERE "+eligible+" AND b.id=(SELECT MAX(x.id) FROM of_orcamento x WHERE x.os=b.os)"):[];
   const pedidos=await db("SELECT o.id,p.numero FROM of_os o JOIN cp_pedidos p ON p.id=o.pedido WHERE "+eligible);
   const by=(rows,key)=>{const m=new Map();for(const r of rows){const k=String(r[key]);if(!m.has(k))m.set(k,[]);m.get(k).push(r);}return m;};
-  const ts=by(tit,"os"),ds=by(docs,"os"),ps=by(pedidos,"id"),bs=by(orcs,"os");
+  const ts=by(tit,"os"),ds=by(docs,"os"),ps=by(pedidos,"id"),bs=by(orcs,"os"),es=by(eventosFiscais,"os");
   const hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
   const ordens=os.map(o=>{
     const d=json(o.dados),e=json(o.entrada),dest=d.destino||d.destinoPreparado||{},
@@ -71,6 +99,7 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
     const orcamento=bs.get(String(o.id))?.[0];
     const {previsaoServico,saldoProjetado,valorProjetado}=projetarRecebimento({financeiroPermitido,titulos,financeiro:f,orcamento,fase:o.fase});
     const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado","Registrado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,previsaoServico,saldoProjetado,valorProjetado,situacaoFinanceira:previsaoServico?"Previsão sem título":f.situacaoFinanceira,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
+    ordem.notasFiscais=projetarNotasFiscais(d,ds.get(String(o.id))||[],es.get(String(o.id))||[]);
     if(controleNotas){
       ordem.controle=controleDaOrdem({dados:d,ordem,documentos:ds.get(String(o.id))||[],titulos,ultimoOrcamento:bs.get(String(o.id))?.[0]});
     }
