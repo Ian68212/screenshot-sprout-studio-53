@@ -26,8 +26,24 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
     );
     return;
   }
+  const notasProduto = o.documentos.filter(
+    (d) => d.tipo === "NF-e" && d.estado !== "Cancelado",
+  ).length;
   servicos.append(btn("Anexar nota de serviço já emitida", () => anexarNota(o, atualizar, false, "NFS-e")));
-  produtos.append(btn("Anexar nota de produto já emitida", () => anexarNota(o, atualizar, false, "NF-e")));
+  produtos.append(
+    btn(
+      notasProduto
+        ? "Anexar outra nota de produto já emitida"
+        : "Anexar nota de produto já emitida",
+      () => anexarNota(o, atualizar, false, "NF-e"),
+    ),
+  );
+  produtos.append(
+    el(
+      "small",
+      "A OS pode ter várias notas de produto. Desmarque “Não necessário” para incluir ou emitir produtos.",
+    ),
+  );
 
 
   if (!g.emissorAdministrativo) {
@@ -52,7 +68,15 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
   else {
     servicos.append(
       btn("Emitir nota de serviço (NFS-e)", () => emitirServico(o, atualizar), true));
-    produtos.append(btn("Emitir nota de produto (NF-e)", () => prepararNfe(o, atualizar), true),
+    produtos.append(
+      btn(
+        notasProduto
+          ? "Emitir outra nota de produto (NF-e)"
+          : "Emitir nota de produto (NF-e)",
+        () => prepararNfe(o, atualizar),
+        true,
+      ),
+    ),
     );
   }
 }
