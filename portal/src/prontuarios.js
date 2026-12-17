@@ -1,3 +1,4 @@
+import { relatorioSstCompacto } from "./prontuario-sst-pdf.js";
 import { fileTypeFromBuffer } from "file-type";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import {workbook} from "./planilha.js";
@@ -93,6 +94,48 @@ router.get("/:id/sst",admin,wrap(async(req,res)=>{
  const epis=await exists(["sst_epi_registros"])?await q(`SELECT id,estado,entrega,baixa,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.item.nome')) titulo,JSON_UNQUOTE(JSON_EXTRACT(ficha,'$.instante')) criado_em,JSON_UNQUOTE(JSON_EXTRACT(prova,'$.instante')) assinado_em,(pdf_hash IS NOT NULL AND pdf IS NOT NULL) tem_pdf FROM sst_epi_registros WHERE usuario_id=? AND estado NOT IN ('excluido','rascunho') ORDER BY entrega DESC,id DESC`,[id]):null;
  res.json({documentos,treinamentos,cursos,epis});
 }));
+// Relatório por período das fontes vinculadas ao prontuário.
+function diaSst(v){
+ if(!v)return "";
+ if(v instanceof Date)return Number.isNaN(v.getTime())?"":v.toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
+ const s=String(v);if(/Z$|[+-]\d\d:\d\d$/.test(s)){const d=new Date(s);if(!Number.isNaN(d.getTime()))return d.toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});}
+ return /^\d{4}-\d\d-\d\d/.test(s)?s.slice(0,10):"";
+}
+function dataSst(v){
+ if(typeof v!=="string"||!/^\d{4}-\d\d-\d\d$/.test(v))return false;
+ const d=new Date(v+"T12:00:00Z");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v;
+}
+function jsonSst(v){if(!v)return null;if(Buffer.isBuffer(v))v=v.toString("utf8");return typeof v==="string"?JSON.parse(v):v;}
+router.get("/:id/sst/relatorio.pdf",admin,wrap(async(req,res)=>{
+ const id=req.params.id,{inicio,fim}=req.query;
+ if(!/^[1-9]\d*$/.test(id)||!dataSst(inicio)||!dataSst(fim)||inicio>fim)return res.status(400).json({erro:"Informe um período válido, com início anterior ou igual ao fim."});
+ const [pessoa]=await q("SELECT u.id,u.nome,s.nome setor,c.nome cargo funcao FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.id=?",[id]);
+ if(!pessoa)return res.sendStatus(404);
+ const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
+ const has=(...tables)=>tables.every(t=>available.has(t));
+ const period=(rows,key)=>rows.filter(r=>{const d=diaSst(r[key]);return d&&d>=inicio&&d<=fim;});
+ const epis=has("sst_epi_registros")?period((await q("SELECT id,estado,entrega,baixa,ficha,prova,pdf_hash FROM sst_epi_registros WHERE usuario_id=? AND estado NOT IN ('excluido','rascunho') ORDER BY entrega,id",[id])).map(r=>({...r,ficha:jsonSst(r.ficha),prova:jsonSst(r.prova)})),"entrega"):null;
+ const documentos=has("sst_documentos","sst_assinaturas")?period(await q("SELECT d.id,d.titulo,d.categoria,d.criado_em,a.assinado_em FROM sst_documentos d JOIN sst_assinaturas a ON a.documento_id=d.id WHERE a.usuario_id=? ORDER BY d.criado_em,d.id",[id]),"criado_em"):null;
+ const treinamentos=has("sst_treinamentos","sst_treinamento_convites","sst_treinamento_respostas")?period(await q("SELECT t.id,t.titulo,t.inicio,t.local,r.status FROM sst_treinamentos t JOIN sst_treinamento_convites c ON c.treinamento_id=t.id LEFT JOIN sst_treinamento_respostas r ON r.treinamento_id=t.id AND r.usuario_id=c.usuario_id WHERE c.usuario_id=? AND t.excluido_em IS NULL ORDER BY t.inicio",[id]),"inicio"):null;
+ let cursos=null;
+ if(has("academy_cursos","academy_matriculas","academy_progresso")){
+  const rows=period(await q("SELECT c.id,c.titulo,c.area,c.conteudo,m.criado_em FROM academy_cursos c JOIN academy_matriculas m ON m.curso_id=c.id WHERE m.usuario_id=? AND c.estado='publicado'",[id]),"criado_em");
+  const progress=await q("SELECT curso_id,etapa,concluido_em FROM academy_progresso WHERE usuario_id=?",[id]);
+  cursos=rows.map(({conteudo,...r})=>{const total=jsonSst(conteudo)?.modulos?.length||0,etapas=progress.filter(p=>String(p.curso_id)===String(r.id)&&Number.isInteger(Number(p.etapa))&&Number(p.etapa)>=0&&Number(p.etapa)<total).length;return {...r,total,etapas,status:total&&etapas>=total?"Concluído":etapas?"Em andamento":"Pendente"};});
+ }
+ const bytes=await relatorioSstCompacto({pessoa,epis,documentos,treinamentos,cursos,inicio,fim},req.app.locals.portalPublicDir);
+ await auditar(req.usuario.id,"prontuario_sst_relatorio",id,req.ip);
+ res.set("Content-Disposition",'inline; filename="Seguranca-Trabalho-'+id+'-'+inicio+'-'+fim+'.pdf"').type("application/pdf").send(bytes);
+}));
+router.get("/:id/sst/epis/:registro/pdf",admin,wrap(async(req,res)=>{
+ const {id,registro}=req.params;if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(registro))return res.sendStatus(400);
+ const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=? AND usuario_id=? AND estado NOT IN ('excluido','rascunho')",[registro,id]);
+ if(!r?.pdf||!r.pdf_hash)return res.status(404).json({erro:"Comprovante assinado indisponível."});
+ if(crypto.createHash("sha256").update(r.pdf).digest("hex")!==r.pdf_hash)return res.status(409).json({erro:"Falha na verificação do comprovante original."});
+ await auditar(req.usuario.id,"prontuario_sst_comprovante",id,req.ip);
+ res.set("Content-Disposition",'inline; filename="Ficha-EPI-'+registro+'.pdf"').type("application/pdf").send(r.pdf);
+}));
+
 // Read-only consolidated sources; the original records and signatures remain authoritative.
 router.get("/:id/assinaturas",admin,wrap(async(req,res)=>{
  const id=req.params.id;if(!/^[1-9]\d*$/.test(id))return res.sendStatus(400);
