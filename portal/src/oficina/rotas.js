@@ -75,6 +75,7 @@ import {
   relatorioOrdens,
   moverLixeira,
   excluirEmLote,
+  dispensarProdutoEmLote,
   importarAssistencia,
 } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMaterial } from "./materiais.js";
@@ -718,6 +719,9 @@ export function rotasOficina(dir) {
   });
   post("/ordens/excluir-lote", ["excluir"], (req) =>
     transaction((db) => excluirEmLote(db, req.body, req.usuario)),
+  );
+  post("/ordens/dispensa-produto-lote", ["emitir"], (req) =>
+    transaction((db) => dispensarProdutoEmLote(db, req.body, req.usuario)),
   );
   for (const tipo of ["excluir", "restaurar"]) {
     post("/ordens/:id/" + tipo, ["excluir"], (req) =>
