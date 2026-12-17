@@ -20,7 +20,7 @@ import {
 } from "./ui.js";
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
-import { operacao, cadastrarServicos } from "./operacao.js?v=retorno-simples-20261216";
+import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
 import { galeria } from "./fotos.js?v=etr-recebimento-3-20261217";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
