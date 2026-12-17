@@ -325,6 +325,36 @@ export function rotasOficina(dir) {
       res.json({resultados:await analisarRemessasArcos(q,files)});
     })
   );
+  r.post("/gestao-arcos-dourados/xml/importar",
+    exigir("ordem-servico"),exigir("emitir"),uploadRemessasArcos,
+    wrap(async(req,res)=>{
+      if(!req.usuario?.ativo||req.usuario.senha_provisoria||!await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
+        falhar(403,"Acesso à importação de XML não autorizado.");
+      const files=req.files||[];
+      if(!files.length)falhar(422,"Selecione pelo menos um XML.");
+      const cnpj=await emitenteProducao();
+      const resultados=[];
+      for(const file of files){
+        try{
+          const nota=lerNfeProtocolada(file.buffer);
+          const [alvo]=await q(
+            "SELECT d.id,d.os,d.tipo,d.estado,d.dados documento,o.versao,o.dados os_dados FROM of_documento d JOIN of_os o ON o.id=d.os WHERE d.estado<>'Cancelado' AND (JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.chaveEntrada'))=? OR JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.chaveRetorno'))=? OR JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.chave'))=?) ORDER BY d.id DESC LIMIT 1",
+            [nota.chave,nota.chave,nota.chave],
+          );
+          if(!alvo) throw Error("Nenhuma nota pendente com essa chave foi encontrada nas OS.");
+          const dadosDocumento=JSON.parse(alvo.documento||"{}");
+          const osDados=JSON.parse(alvo.os_dados||"{}");
+          if(alvo.estado==="Registrado"||alvo.estado==="Autorizado")
+            resultados.push({nome:file.originalname,ok:true,ja:true,os:alvo.os,tipo:alvo.tipo,numero:nota.numero,chave:nota.chave});
+          else if(alvo.tipo==="Remessa" && dadosDocumento.remessaPendente){
+            await transaction(db=>alterar(db,alvo.os,{versao:alvo.versao,tipo:"Remessa",automatico:"1",pendente:String(alvo.id),chave:crypto.randomUUID()},req.usuario,"anexar-nota",(os)=>completarRemessaPendente(db,os,alvo.id,nota,file.buffer,cnpj,req.usuario.id)));
+            resultados.push({nome:file.originalname,ok:true,os:alvo.os,tipo:alvo.tipo,numero:nota.numero,chave:nota.chave});
+          }else throw Error("A nota encontrada não está aguardando complemento por XML.");
+        }catch(e){ resultados.push({nome:file.originalname,erro:e.message||"XML inválido."}); }
+      }
+      res.json({resultados});
+    })
+  );
   r.post("/gestao-arcos-dourados/retornos/analisar",
     exigir("ordem-servico"),exigir("emitir"),uploadRemessasArcos,
     wrap(async(req,res)=>{
