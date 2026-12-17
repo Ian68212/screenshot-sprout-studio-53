@@ -127,6 +127,14 @@ router.get("/:id/sst/relatorio.pdf",admin,wrap(async(req,res)=>{
  await auditar(req.usuario.id,"prontuario_sst_relatorio",id,req.ip);
  res.set("Content-Disposition",'inline; filename="Seguranca-Trabalho-'+id+'-'+inicio+'-'+fim+'.pdf"').type("application/pdf").send(bytes);
 }));
+router.get("/:id/sst/epis/:registro",admin,wrap(async(req,res)=>{
+ const {id,registro}=req.params;if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(registro))return res.sendStatus(400);
+ const [r]=await q("SELECT id,estado,entrega,baixa,ficha,prova FROM sst_epi_registros WHERE id=? AND usuario_id=? AND estado NOT IN ('excluido','rascunho')",[registro,id]);
+ if(!r)return res.sendStatus(404);
+ const f=jsonSst(r.ficha)||{},p=jsonSst(r.prova);
+ await auditar(req.usuario.id,"prontuario_sst_ficha",id,req.ip);
+ res.json({id:r.id,estado:r.estado,entrega:r.entrega,baixa:r.baixa,item:f.item||{},responsavel:f.responsavel?.nome,local:f.local,observacoes:f.observacoes,termo:f.termo,assinante:p?.nome,assinado_em:p?.instante});
+}));
 router.get("/:id/sst/epis/:registro/pdf",admin,wrap(async(req,res)=>{
  const {id,registro}=req.params;if(!/^[1-9]\d*$/.test(id)||!/^[1-9]\d*$/.test(registro))return res.sendStatus(400);
  const [r]=await q("SELECT pdf,pdf_hash FROM sst_epi_registros WHERE id=? AND usuario_id=? AND estado NOT IN ('excluido','rascunho')",[registro,id]);
