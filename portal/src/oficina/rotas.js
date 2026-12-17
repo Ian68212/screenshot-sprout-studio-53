@@ -132,7 +132,7 @@ const uploadFiscal = multer({
 const uploadRemessasArcos = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 30, fields: 4, fieldSize: 4096 },
-}).array("arquivos",30);
+}).array("arquivos",100);
 const gates = {
   criarCliente: ["cadastro-clientes", "criar"],
   editarCliente: ["cadastro-clientes", "editar"],
