@@ -623,11 +623,11 @@ export async function transicao(db, os, b, u) {
         422,
         "Confira a sigla, selecione a unidade da rede e confirme o cliente antes de registrar a chegada.",
       );
-    const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? AND item IS NULL ORDER BY id", [
-      os.id,
+    const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id", [
+      os.id, ETR,
     ]);
-    if (fotos.length < 2) falhar(422, "Salve as duas fotos do recebimento antes de confirmar.");
-    for (const f of fotos.slice(0,2)) {
+    if (fotos.length < 3) falhar(422, "Salve as três fotos obrigatórias do recebimento antes de confirmar.");
+    for (const f of fotos.slice(0,3)) {
       if (f.categoria !== ETR) await db("UPDATE of_foto SET categoria=? WHERE os=? AND id=?", [ETR, os.id, f.id]);
       f.categoria = ETR;
     }
@@ -642,7 +642,7 @@ export async function transicao(db, os, b, u) {
       await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?",[os.pedido]);
       await eventoPedido(db,os.pedido,u.id,"previsao_os_convertida",{os:os.id});
     }
-    original = { ...d, sigla: os.sigla, fotos: fotos.slice(0,2), desmontagemId, autor: u.nome, horario };
+    original = { ...d, sigla: os.sigla, fotos: fotos.slice(0,3), desmontagemId, autor: u.nome, horario };
   }
   if (os.fase === ETPM && b.fase !== os.fase) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
@@ -776,8 +776,8 @@ export async function foto(db, os, b, u, file) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
     if (Number(r.n) >= 2) falhar(409,"As duas fotos pós-manutenção já foram registradas.");
   } else if (os.fase === "Rascunho") {
-    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=?", [os.id]);
-    if (Number(r.n) < 2 || b.substituir) categoria = ETR;
+    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item IS NULL AND categoria=?", [os.id, ETR]);
+    if (Number(r.n) < 3 || b.substituir) categoria = ETR;
     else if (categoria === ETR) categoria = "Complementar";
   } else if (b.item && Number(b.item) === Number(os.entrada?.desmontagemId)) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item=? AND categoria=?", [os.id, b.item, ETR]);
