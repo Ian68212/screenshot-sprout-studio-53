@@ -21,7 +21,7 @@ import {
 import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261215";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=retorno-simples-20261216";
-import { galeria } from "./fotos.js?v=etr-desmontagem-1";
+import { galeria } from "./fotos.js?v=etr-recebimento-3-20261217";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
@@ -726,7 +726,7 @@ async function abrirRecebimentoCompleto(o) {
     if(!response.ok)throw Error("Não foi possível carregar o modelo V4.");
     const source=new DOMParser().parseFromString(await response.text(),"text/html");
     source.querySelectorAll("script").forEach(x=>x.remove());
-    if(!source.querySelector("#form")||!source.querySelector("#slot1"))throw Error("Modelo de recebimento inválido.");
+    if(!source.querySelector("#form")||!source.querySelector("#slot2"))throw Error("Modelo de recebimento inválido.");
     frame.srcdoc="<!doctype html>"+source.documentElement.outerHTML;
     await new Promise((resolve,reject)=>{frame.onload=resolve;frame.onerror=reject;});
     if(!d.open||!frame.isConnected)return;
@@ -1142,7 +1142,7 @@ async function abrirRecebimentoCompleto(o) {
       const save=buttons.find(x=>x.textContent.trim()==="Salvar alterações"),confirm=buttons.find(x=>x.textContent.trim()==="Confirmar recebimento");
       q("#save").hidden=!save;q("#confirm").hidden=!confirm;
       q("#save").onclick=()=>{save?.click();};
-      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#equip").value.trim()){q("#equip").focus();return notify("Selecione o tipo de equipamento.");}if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria==="ETR"&&!f.item).length<2&&q("#count").textContent!=="2 de 2 fotos")return notify("Adicione as duas fotos obrigatórias.");confirm?.click();};
+      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#equip").value.trim()){q("#equip").focus();return notify("Selecione o tipo de equipamento.");}if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria===ETR&&!f.item).length<3)return notify("Adicione as três fotos obrigatórias do recebimento.");confirm?.click();};
       const timer=setInterval(()=>{if(!d.open||!frame.isConnected){clearInterval(timer);return;}mirrors.forEach(fn=>fn());const error=document.querySelector("#aviso")?.textContent;if(error&&error!==sourceForm.dataset.erro){sourceForm.dataset.erro=error;notify(error);}},300);
       d.addEventListener("close",()=>clearInterval(timer),{once:true});
     }
@@ -1150,7 +1150,7 @@ async function abrirRecebimentoCompleto(o) {
       const buttons=[...gal.querySelectorAll(".acoes button")],camera=buttons[0],gallery=buttons[1];
       q("#gallery").onclick=()=>gallery?.click();q("#gallery").hidden=!gallery;
       const box=gal.querySelector(".fotos");
-      const refresh=()=>{const images=[...box.querySelectorAll("figure img")].slice(0,2);for(let i=0;i<2;i++){const slot=q("#slot"+i),img=slot.querySelector("img");if(images[i]){img.src=images[i].src;img.hidden=false;slot.classList.add("filled");}else{img.hidden=true;slot.classList.remove("filled");}slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(images[i])images[i].click();else camera?.click();};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=images.length+" de 2 fotos";q("#count").style.background=images.length===2?"#d9f1dd":"#fbd9d9";q("#count").style.color=images.length===2?"#18752c":"#b50000";};
+      const refresh=()=>{const images=[...box.querySelectorAll("figure")].filter(fig=>o.fotos.some(f=>String(f.id)===fig.dataset.foto&&f.categoria===ETR&&!f.item)).map(fig=>fig.querySelector("img")).slice(0,3);for(let i=0;i<3;i++){const slot=q("#slot"+i),img=slot.querySelector("img");if(images[i]){img.src=images[i].src;img.hidden=false;slot.classList.add("filled");}else{img.hidden=true;slot.classList.remove("filled");}slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(images[i])images[i].click();else camera?.click();};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=images.length+" de 3 fotos";q("#count").style.background=images.length===3?"#d9f1dd":"#fbd9d9";q("#count").style.color=images.length===3?"#18752c":"#b50000";};
       refresh();const observer=new MutationObserver(refresh);observer.observe(box,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
       // Keep upload progress and retry actions visible; photo cards use the original V4 appearance.
       const fila=box.previousElementSibling;if(fila){const status=doc.createElement("div");status.className="official-gallery";q(".photos").after(status);const reflect=()=>{status.replaceChildren(...Array.from(fila.children,n=>{const v=doc.importNode(n,true);const orig=n.querySelectorAll("button"),copy=v.querySelectorAll("button");copy.forEach((b,i)=>b.onclick=()=>orig[i].click());if(n.tagName==="BUTTON")v.onclick=()=>n.click();return v;}));};const progressObserver=new MutationObserver(reflect);progressObserver.observe(fila,{childList:true,subtree:true,characterData:true,attributes:true});d.addEventListener("close",()=>progressObserver.disconnect(),{once:true});reflect();}
