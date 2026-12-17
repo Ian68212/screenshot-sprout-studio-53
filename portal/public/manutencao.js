@@ -26,7 +26,14 @@
       }
       restoring = true;
       render("online", "Servidor disponível", "Restabelecendo o acesso ao portal…");
-      const target = new URLSearchParams(location.search).get("retorno");
+      const params = new URLSearchParams(location.search);
+      // Quando incorporada por cima do portal, só sinaliza disponibilidade.
+      // A página principal confirma o estado no servidor e retira a tela, sem sair da sessão.
+      if (params.get("modo") === "overlay" && window.parent !== window) {
+        window.parent.postMessage({type: "rp-maintenance-available"}, location.origin);
+        return;
+      }
+      const target = params.get("retorno");
       if (location.pathname.endsWith("/manutencao.html")) {
         let dest = "/colaborador/";
         if (target && target.startsWith("/") && !target.startsWith("//") && !target.includes("\\") && !target.startsWith("/colaborador/manutencao.html")) dest = target;
@@ -39,7 +46,7 @@
     }
   }
   // Preserva o tempo de espera e o retorno automático da versão anterior.
-  setInterval(check, 10000);
+  setInterval(check, 5000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   check();
 })();

@@ -1,9 +1,99 @@
 (() => {
+  // A manutenção é uma pausa de acesso, não um encerramento de sessão.
+  // A mesma página fica por trás da tela integral, mantendo o formulário e a navegação.
+  let overlay = null;
+  let pending = false;
+  let previousOverflow = "";
+  let previousFocus = null;
+  let observer = null;
+  let scheduled = false;
+  const blocked = new Map();
+  function setInert(el) {
+    if (el === overlay || blocked.has(el)) return;
+    blocked.set(el, el.hasAttribute("inert"));
+    el.setAttribute("inert", "");
+  }
+  function showMaintenance() {
+    if (overlay || location.pathname.endsWith("/manutencao.html")) return;
+    if (!document.body) {
+      if (!scheduled) {
+        scheduled = true;
+        document.addEventListener("DOMContentLoaded", () => { scheduled = false; checkMaintenance(); }, { once: true });
+      }
+      return;
+    }
+    const dialog = document.createElement("dialog");
+    dialog.id = "rp-maintenance-overlay";
+    dialog.setAttribute("aria-label", "Servidor em processo de atualização");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.style.cssText = "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#071226;z-index:2147483647;overflow:hidden;color:#f5f8ff";
+    const fallback = document.createElement("p");
+    fallback.style.cssText = "position:absolute;inset:0;display:grid;place-content:center;margin:0;text-align:center;padding:24px;font:600 18px system-ui";
+    fallback.textContent = "Servidor em processo de atualização. Por favor, aguarde.";
+    const frame = document.createElement("iframe");
+    frame.title = "Rodrinox Pro — atualização do servidor";
+    frame.src = "/colaborador/manutencao.html?modo=overlay";
+    frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;background:#071226";
+    dialog.append(fallback, frame);
+    overlay = dialog;
+    previousFocus = document.activeElement;
+    previousOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    if (document.fullscreenElement && typeof document.exitFullscreen === "function") document.exitFullscreen().catch(() => {});
+    Array.from(document.body.children).forEach(setInert);
+    document.body.append(dialog);
+    observer = new MutationObserver(() => Array.from(document.body.children).forEach(setInert));
+    observer.observe(document.body, {childList: true});
+    dialog.addEventListener("cancel", event => event.preventDefault());
+    try { dialog.showModal(); }
+    catch { dialog.setAttribute("open", ""); }
+    frame.focus();
+  }
+  function hideMaintenance() {
+    if (!overlay) return;
+    observer?.disconnect();
+    observer = null;
+    const dialog = overlay;
+    overlay = null;
+    if (typeof dialog.close === "function" && dialog.open) dialog.close();
+    dialog.remove();
+    for (const [el, wasInert] of blocked) {
+      if (!wasInert) el.removeAttribute("inert");
+    }
+    blocked.clear();
+    document.documentElement.style.overflow = previousOverflow;
+    if (previousFocus?.isConnected && typeof previousFocus.focus === "function") previousFocus.focus({preventScroll: true});
+    previousFocus = null;
+    window.dispatchEvent(new Event("rp-maintenance-ended"));
+  }
   function maintenance() {
     if (location.pathname.endsWith("/manutencao.html")) return;
-    try { const target=window.top; const original=target.location.pathname+target.location.search+target.location.hash; target.location.replace("/colaborador/manutencao.html?retorno="+encodeURIComponent(original)); } catch { location.replace("/colaborador/manutencao.html"); }
+    if (window.top === window) { showMaintenance(); return; }
+    try {
+      if (typeof window.top.rpMaintenanceShow === "function") window.top.rpMaintenanceShow();
+      else {
+        const origin = window.top.location.pathname + window.top.location.search + window.top.location.hash;
+        window.top.location.replace("/colaborador/manutencao.html?retorno=" + encodeURIComponent(origin));
+      }
+    } catch { location.replace("/colaborador/manutencao.html"); }
   }
-  async function checkMaintenance(){try{const r=await fetchOriginal("/colaborador/api/manutencao/status",{cache:"no-store",credentials:"same-origin"});if(r.ok){const v=await r.json();if(v.ativo&&!v.admin)maintenance();}}catch{}}
+  window.rpMaintenanceShow = showMaintenance;
+  async function checkMaintenance() {
+    if (pending || location.pathname.endsWith("/manutencao.html")) return;
+    pending = true;
+    try {
+      const r = await fetchOriginal("/colaborador/api/manutencao/status", {
+        cache: "no-store", credentials: "same-origin",
+        ...(typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? {signal: AbortSignal.timeout(8000)} : {})
+      });
+      if (!r.ok) return;
+      const v = await r.json();
+      if (typeof v.ativo !== "boolean") return;
+      if (v.ativo && !v.admin) maintenance();
+      else hideMaintenance();
+    } catch { /* mantém a tela de espera se a conexão não estiver confirmada */ }
+    finally { pending = false; }
+  }
   const message = "Você não tem permissão para excluir esse documento.";
   function notify(method, url, status, denied) {
     if (status !== 403 || !url) return;
@@ -42,5 +132,15 @@
     methods.set(this, method);
     return open.call(this, method, ...args);
   };
-  checkMaintenance(); setInterval(checkMaintenance,10000); window.addEventListener("focus",checkMaintenance); document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkMaintenance()});
+
+  if (window.top === window) {
+    checkMaintenance();
+    setInterval(checkMaintenance, 5000);
+    window.addEventListener("focus", checkMaintenance);
+    window.addEventListener("pageshow", checkMaintenance);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkMaintenance(); });
+    window.addEventListener("message", event => {
+      if (event.origin === location.origin && overlay && event.source === overlay.querySelector("iframe")?.contentWindow && event.data?.type === "rp-maintenance-available") checkMaintenance();
+    });
+  }
 })();

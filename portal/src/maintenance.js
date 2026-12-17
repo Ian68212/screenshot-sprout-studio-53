@@ -45,7 +45,12 @@ export function installMaintenance(app, {publicDir,base,carregarUsuario,COOKIE})
   app.get(["/admin","/admin/","/adm","/adm/",base+"/admin",base+"/adm"], (_req,res) => noStore(res).redirect(302,base+"/admin-acesso.html"));
   app.get(variants("/api/manutencao/status"),wrap(async(req,res)=>{
     const info = await state();
-    const admin = info.ativo ? await auth(req,res) : false;
+    // Uma consulta em modo de espera mantém a sessão válida segundo a política
+    // normal de inatividade, sem criar sessão nem revalidar um token revogado.
+    let admin = false;
+    if (info.ativo && req.cookies?.[COOKIE]) {
+      try { admin = await auth(req,res); } catch { /* mantém o bloqueio quando a sessão não puder ser confirmada */ }
+    }
     noStore(res).json({ativo:info.ativo,admin});
   }));
   // Endpoint para o proxy institucional: HTTP 403 ativa o bloqueio.
