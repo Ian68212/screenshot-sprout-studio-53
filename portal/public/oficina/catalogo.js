@@ -174,3 +174,37 @@ export function catalogoEstoque(root) {
   };
   return consultar();
 }
+
+export function instalarCatalogoAcabados(input, atual) {
+  const label = input.parentElement,
+    box = el("div", null, "catalogo-equipamento");
+  label.before(box);
+  box.append(label);
+  const lista = el("datalist");
+  lista.id = "acabados-" + crypto.randomUUID();
+  input.setAttribute("list", lista.id);
+  input.placeholder = "Digite ou selecione um produto acabado";
+  box.append(lista);
+  let produto = atual || null, rodada = 0, timer, mapa = new Map();
+  async function carregar(termo = "") {
+    const n = ++rodada;
+    const rows = await api("/equipamentos/acabados?busca=" + encodeURIComponent(termo));
+    if (n !== rodada || !box.isConnected) return;
+    mapa = new Map(rows.map((p) => [String(p.nome).trim().toUpperCase(), p]));
+    lista.replaceChildren(...rows.map((p) => {
+      const option = new Option(p.nome, p.nome);
+      if (p.codigo) option.label = p.codigo;
+      return option;
+    }));
+    const selecionado = mapa.get(input.value.trim().toUpperCase());
+    if (selecionado) produto = selecionado;
+  }
+  input.addEventListener("focus", () => carregar(input.value.trim()).catch(() => {}));
+  input.addEventListener("input", () => {
+    produto = mapa.get(input.value.trim().toUpperCase()) || null;
+    clearTimeout(timer);
+    timer = setTimeout(() => carregar(input.value.trim()).catch(() => {}), 180);
+  });
+  carregar(input.value.trim()).catch(() => {});
+  return () => produto?.id || atual?.id || null;
+}
