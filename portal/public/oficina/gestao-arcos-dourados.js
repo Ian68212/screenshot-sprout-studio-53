@@ -95,7 +95,7 @@ $("count").textContent=x.total?("Exibindo "+inicio+"–"+fim+" de "+x.total+" re
 pageSize=x.pageSize||pageSize;if($("pageSize"))$("pageSize").value=String(pageSize);
 $("page").innerHTML=[...new Set([1,2,3,4,5,page,x.paginas].filter(n=>n<=x.paginas))].sort((a,b)=>a-b).map(n=>'<button data-page="'+n+'" class="'+(n===page?"active":"")+'">'+n+'</button>').join("");
 }
-document.addEventListener("click",e=>{const b=e.target.closest("[data-cat],[data-page],[data-os],[data-link]");if(!b)return;if(b.dataset.cat!=null){active=+b.dataset.cat;page=1;load();}else if(b.dataset.page!=null){page=+b.dataset.page;load();}else if(b.dataset.os!=null){const d=result?.ordens[+b.dataset.os];if(d)window.open("ordens.html?os="+encodeURIComponent(d.id),"_blank","noopener");}else{const d=result?.ordens[+b.dataset.link];if(d?.link&&/^https:\/\/rodrinoxpro\.com\.br\/colaborador\/api\/acompanhamento-os\/laudos\//.test(d.link))window.open(d.link,"_blank","noopener");else alert("Relatório ainda não publicado.");}});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-cat],[data-page],[data-os],[data-link],[data-open-os]");if(!b)return;if(b.dataset.openOs!=null){window.open("ordens.html?os="+encodeURIComponent(b.dataset.openOs),"_blank","noopener");}else if(b.dataset.cat!=null){active=+b.dataset.cat;page=1;load();}else if(b.dataset.page!=null){page=+b.dataset.page;load();}else if(b.dataset.os!=null){const d=result?.ordens[+b.dataset.os];if(d)window.open("ordens.html?os="+encodeURIComponent(d.id),"_blank","noopener");}else{const d=result?.ordens[+b.dataset.link];if(d?.link&&/^https:\/\/rodrinoxpro\.com\.br\/colaborador\/api\/acompanhamento-os\/laudos\//.test(d.link))window.open(d.link,"_blank","noopener");else alert("Relatório ainda não publicado.");}});
 $("head").innerHTML=fields.map(([k,l])=>'<th data-sort="'+k+'">'+l+'</th>').join("");$("head").onclick=e=>{const k=e.target.closest("[data-sort]")?.dataset.sort;if(k&&k!=="actions"){dir=sort===k&&dir==="asc"?"desc":"asc";sort=k;load();}};
 function atualizarPeriodos(preservar=false){
   const modo=$("dateMode").value;
@@ -306,7 +306,11 @@ async function abrirImportadorRemessas(){
         }
         if(r.erro){
           row.className="remessa-row erro";
-          row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+'</span>';
+          if(r.duplicataOsId){
+            row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+' '+esc(r.duplicataOs||("OS RX-"+String(r.duplicataOsId).padStart(6,"0")))+'.</span><button type="button" class="remessa-open-os" data-open-os="'+esc(r.duplicataOsId)+'">Abrir OS</button>';
+          }else{
+            row.innerHTML='<strong>'+esc(r.nome||file?.name||"Arquivo")+'</strong><span>'+esc(r.erro)+'</span>';
+          }
           lista.append(row);continue;
         }
         const os=r.os,ja=!!os?.ja;
