@@ -507,6 +507,19 @@ export async function alterarNumeroSerie(db, os, b) {
   let numeroSerie = texto(b.numeroSerie, 80).trim();
   numeroSerie = numeroSerie.replace(/^RX[\s-]*/i, "").trim();
   if (!numeroSerie) falhar(422, "Informe o número de série.");
+  const normalizarSerie = (valor) => String(valor || "")
+    .replace(/^RX[\s-]*/i, "")
+    .replace(/\s+/g, "")
+    .toUpperCase();
+  const serieNormalizada = normalizarSerie(numeroSerie);
+  const existentes = await db("SELECT id,dados,maquina FROM of_os WHERE id<>? AND excluida_em IS NULL", [os.id]);
+  for (const existente of existentes) {
+    let dadosExistente = {};
+    try { dadosExistente = JSON.parse(existente.dados || "{}"); } catch {}
+    const serieExistente = normalizarSerie(dadosExistente.numeroSerie || existente.maquina);
+    if (serieExistente && serieExistente === serieNormalizada)
+      falhar(409, "Este número de série já está cadastrado na OS RX-" + String(existente.id).padStart(6, "0") + ".");
+  }
   const anterior = String(os.dados.numeroSerie || os.maquina || "").trim();
   const dados = { ...os.dados, numeroSerie };
   await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify(dados), os.id]);
