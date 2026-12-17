@@ -109,7 +109,7 @@ function jsonSst(v){if(!v)return null;if(Buffer.isBuffer(v))v=v.toString("utf8")
 router.get("/:id/sst/relatorio.pdf",admin,wrap(async(req,res)=>{
  const id=req.params.id,{inicio,fim}=req.query;
  if(!/^[1-9]\d*$/.test(id)||!dataSst(inicio)||!dataSst(fim)||inicio>fim)return res.status(400).json({erro:"Informe um período válido, com início anterior ou igual ao fim."});
- const [pessoa]=await q("SELECT u.id,u.nome,s.nome setor,c.nome cargo funcao FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.id=?",[id]);
+ const [pessoa]=await q("SELECT u.id,u.nome,s.nome setor,c.nome funcao FROM usuarios u LEFT JOIN setores s ON s.id=u.setor_id LEFT JOIN cargos c ON c.id=u.cargo_id WHERE u.id=?",[id]);
  if(!pessoa)return res.sendStatus(404);
  const available=new Set((await q("SELECT TABLE_NAME nome FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE()")).map(r=>r.nome));
  const has=(...tables)=>tables.every(t=>available.has(t));
