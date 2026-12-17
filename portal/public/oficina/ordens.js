@@ -1681,14 +1681,14 @@ async function exibir() {
     const etext=el("div");
     etext.append(el("strong","Evidência Técnica de Recebimento (ETR)"));
     const fotosEtr=o.fotos.filter(f=>f.categoria===ETR);
-    const fotosRecebimento=fotosEtr.length?fotosEtr:o.fotos.filter(f=>f.categoria!==ETPM).slice(0,4);
-    const counter=el("span",fotosRecebimento.length+" de 4 fotos","rx-rec-counter");
+    const fotosRecebimento=fotosEtr.length?fotosEtr:o.fotos.filter(f=>f.categoria!==ETPM).slice(0,3);
+    const counter=el("span",fotosRecebimento.length+" de 3 fotos","rx-rec-counter");
     counter.prepend(svgRecebimento("camera"));
     evidenceHead.append(eicon,etext,counter);
     evidBox.append(evidenceHead);
 
     const fotos=el("div",null,"rx-rec-photos");
-    for(let n=0;n<4;n++){
+    for(let n=0;n<3;n++){
       const foto=fotosRecebimento[n];
       if(foto){
         const fig=el("figure",null,"rx-rec-photo");
