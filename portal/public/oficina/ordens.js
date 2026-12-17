@@ -349,7 +349,6 @@ const camposRelatorioGeral = [
   ["origem","Origem · sigla/código"],
   ["destino","Destino · sigla/código"],
   ["numeroSerie","Plaqueta número de série"],
-  ["serieAdicional","Número adicional de série"],
   ["tipo","Tipo de equipamento"],
   ["clienteOrigem","Cliente de origem"],
   ["clienteDestino","Cliente de destino"],
@@ -368,7 +367,7 @@ const camposRelatorioGeral = [
 const rotuloCampoRelatorio=Object.fromEntries(camposRelatorioGeral);
 const presetsRelatorio={
   movimentacao:["os","osOrigem","origem","destino","numeroSerie"],
-  operacional:["os","origem","destino","numeroSerie","serieAdicional","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
+  operacional:["os","origem","destino","numeroSerie","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
   fiscal:["os","origem","destino","notaRemessa","notaProduto","notaServico","notaRetorno"],
   completo:camposRelatorioGeral.map(([k])=>k),
 };
@@ -822,8 +821,8 @@ async function abrirRecebimentoCompleto(o) {
       equipmentRow.classList.remove("equal");
       equipmentRow.classList.add("half");
       q('label[for="tag"]').textContent="Plaqueta número de série";
-      q('label[for="serial"]').textContent="Número adicional de série, quando houver";
-      const map={service:"Tipo de atendimento",rom:"Número do romaneio",client:"Cliente / razão social",cpf:"CPF / CNPJ",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
+      q("#serial").closest(".field").remove();
+      const map={service:"Tipo de atendimento",rom:"Número do romaneio",client:"Cliente / razão social",cpf:"CPF / CNPJ",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
       const mirrors=[];
       function bind(target,real){
         if(!target||!real)return;
