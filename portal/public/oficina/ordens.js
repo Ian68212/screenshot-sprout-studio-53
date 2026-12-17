@@ -329,10 +329,7 @@ function ferramentas() {
   if (g.executar && g.configurar) ferramentas.append(btn("Entrega sem assinatura", entregaAdministrativa(() => ordem ? atualizar() : listar(false))));
   if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false), {g,usuario})));
   ferramentas.append(
-    btn("▥ Relatórios", () => {
-      if (!ordem) throw Error("Selecione uma OS.");
-      return mudar("relatorio");
-    }),
+    btn("▥ Relatórios", () => abrirCentralRelatorios()),
     btn("◷ Histórico", historico),
   );
   if (g.excluir) {
@@ -345,6 +342,110 @@ function ferramentas() {
     ferramentas.append(atalho);
   }
 }
+const camposRelatorioGeral = [
+  ["os","Nº da OS"],
+  ["osOrigem","Nº da OS de origem"],
+  ["origem","Origem · sigla/código"],
+  ["destino","Destino · sigla/código"],
+  ["serie","Nº de série"],
+  ["tipo","Tipo de equipamento"],
+  ["clienteOrigem","Cliente de origem"],
+  ["clienteDestino","Cliente de destino"],
+  ["dataRecebimento","Data do recebimento"],
+  ["recebidoPor","Quem recebeu"],
+  ["status","Situação"],
+  ["plaqueta","Plaqueta"],
+  ["pedido","Nº do pedido"],
+  ["romaneio","Romaneio"],
+  ["dataEntrega","Data da entrega"],
+  ["responsavel","Responsável atual"],
+];
+const rotuloCampoRelatorio=Object.fromEntries(camposRelatorioGeral);
+const presetsRelatorio={
+  movimentacao:["os","osOrigem","origem","destino","serie"],
+  operacional:["os","origem","destino","serie","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
+  completo:camposRelatorioGeral.map(([k])=>k),
+};
+function parametrosRelatorioAtual(){
+  return new URLSearchParams({busca:$("q").value.trim(),fase:$("filter").value,prioridade:$("priority").value,grupo});
+}
+function formatarDataRelatorio(v){
+  if(!v)return "—";
+  const d=new Date(v);
+  return Number.isNaN(d.getTime())?String(v):d.toLocaleString("pt-BR");
+}
+function valorCampoRelatorio(row,k){
+  return ["dataRecebimento","dataEntrega"].includes(k)?formatarDataRelatorio(row[k]):String(row[k]||"—");
+}
+function baixarCsvRelatorio(rows,campos){
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const linhas=[campos.map(k=>q(rotuloCampoRelatorio[k])).join(";"),...rows.map(r=>campos.map(k=>q(valorCampoRelatorio(r,k))).join(";"))];
+  const blob=new Blob(["\ufeff"+linhas.join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a"),url=URL.createObjectURL(blob);
+  a.href=url;a.download="relatorio-ordens-servico-"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function escaparRelatorio(v){
+  return String(v??"").replace(/[&<>"]/g,c=>c==="&"?"&amp;":c==="<"?"&lt;":c===">"?"&gt;":"&quot;");
+}
+function imprimirRelatorioGeral(rows,campos,titulo){
+  const w=window.open("","_blank");
+  if(!w){aviso("Permita pop-ups para gerar o PDF/relatório.");return;}
+  const cab=campos.map(k=>"<th>"+escaparRelatorio(rotuloCampoRelatorio[k])+"</th>").join("");
+  const corpo=rows.map(r=>"<tr>"+campos.map(k=>"<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>").join("")+"</tr>").join("");
+  const tamanho=campos.length>10?"6.7pt":"7.5pt";
+  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#10263c;margin:0}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0d5f9c;padding-bottom:7px;margin-bottom:10px}h1{font-size:18px;margin:0;color:#0b416b}header p{margin:2px 0;font-size:10px;color:#587083}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:"+tamanho+"}th{background:#0d4f7d;color:white;font-weight:700}th,td{border:1px solid #c9d6df;padding:4px;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even) td{background:#f4f8fb}footer{margin-top:8px;font-size:9px;color:#647786}</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p>"+rows.length+" registro(s) · "+new Date().toLocaleString("pt-BR")+"</p></header><table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table><footer>Relatório gerado pelo Portal Rodrinox Pro.</footer></body></html>";
+  w.document.write(doc);w.document.close();
+  w.onload=()=>setTimeout(()=>w.print(),150);
+}
+async function abrirCentralRelatorios(){
+  let d=document.getElementById("relatorios-gerais-modal");
+  if(!d){
+    d=el("dialog");d.id="relatorios-gerais-modal";
+    const style=el("style");
+    style.textContent="#relatorios-gerais-modal{width:min(930px,94vw);max-height:90dvh;padding:0;border:1px solid #b6cbdc;border-radius:12px;background:#f4f8fb;color:#173b59;overflow:hidden;box-shadow:0 18px 60px #071d3b55}#relatorios-gerais-modal::backdrop{background:#071d3b99}.rg-head{display:flex;justify-content:space-between;align-items:center;background:#123f63;color:white;padding:14px 18px}.rg-head h2{margin:0;font-size:18px}.rg-head button{background:white;color:#123f63;min-width:36px}.rg-body{padding:14px 18px;max-height:calc(90dvh - 62px);overflow:auto}.rg-presets,.rg-actions{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.rg-presets button{background:#e8f2fa;color:#144c74;border:1px solid #b7cfe1}.rg-presets button.active{background:#126caf;color:white}.rg-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.rg-fields label{display:flex;align-items:center;gap:7px;background:white;border:1px solid #d2dfe8;border-radius:7px;padding:8px;font-size:12px}.rg-fields input{width:auto}.rg-status{padding:9px 11px;background:#eaf4fb;border-radius:7px;color:#315f7d}.rg-preview{overflow:auto;max-height:260px;border:1px solid #d3e0e9;border-radius:8px;background:white}.rg-preview table{width:100%;border-collapse:collapse;font-size:11px}.rg-preview th,.rg-preview td{padding:6px;border-bottom:1px solid #e3ebf1;white-space:nowrap}.rg-preview th{position:sticky;top:0;background:#edf5fb}.rg-actions{justify-content:flex-end;position:sticky;bottom:0;background:#f4f8fb;padding-top:9px}.rg-actions .primary{background:#0e78c7;color:white}@media(max-width:700px){.rg-fields{grid-template-columns:1fr 1fr}}";
+    document.head.append(style);document.body.append(d);
+  }
+  const head=el("div",null,"rg-head"),titulo=el("h2","Central de Relatórios"),fechar=btn("×",()=>d.close());
+  fechar.setAttribute("aria-label","Fechar relatórios");head.append(titulo,fechar);
+  const body=el("div",null,"rg-body");
+  body.append(el("p","Escolha um modelo ou personalize os campos. O relatório usa todas as OS que correspondem aos filtros atuais da tela."));
+  const presets=el("div",null,"rg-presets"),fields=el("div",null,"rg-fields"),status=el("div","Carregando registros…","rg-status"),preview=el("div",null,"rg-preview"),actions=el("div",null,"rg-actions");
+  let dados=[],selecionados=new Set(presetsRelatorio.movimentacao),presetAtual="movimentacao";
+  const botoesPreset={};
+  function atualizarPreset(){for(const [k,b] of Object.entries(botoesPreset))b.classList.toggle("active",k===presetAtual);}
+  function renderPreview(){
+    const cols=[...selecionados];preview.replaceChildren();
+    if(!cols.length){preview.append(el("p","Selecione pelo menos um campo."));return;}
+    const t=el("table"),thead=t.createTHead().insertRow(),tbody=t.createTBody();
+    cols.forEach(k=>thead.append(el("th",rotuloCampoRelatorio[k])));
+    for(const row of dados.slice(0,8)){const tr=tbody.insertRow();cols.forEach(k=>tr.insertCell().textContent=valorCampoRelatorio(row,k));}
+    preview.append(t);
+  }
+  function aplicarPreset(nome){
+    presetAtual=nome;selecionados=new Set(presetsRelatorio[nome]);
+    for(const input of fields.querySelectorAll("input"))input.checked=selecionados.has(input.value);
+    atualizarPreset();renderPreview();
+  }
+  for(const [k,nome] of [["movimentacao","Movimentação de máquinas"],["operacional","Operacional"],["completo","Completo"]]){
+    const b=btn(nome,()=>aplicarPreset(k));botoesPreset[k]=b;presets.append(b);
+  }
+  for(const [k,nome] of camposRelatorioGeral){
+    const l=el("label"),c=el("input");c.type="checkbox";c.value=k;c.checked=selecionados.has(k);
+    c.onchange=()=>{presetAtual="";c.checked?selecionados.add(k):selecionados.delete(k);atualizarPreset();renderPreview();};
+    l.append(c,document.createTextNode(nome));fields.append(l);
+  }
+  const pdf=btn("PDF / Imprimir",()=>{const cols=[...selecionados];if(!cols.length)return aviso("Selecione pelo menos um campo.");imprimirRelatorioGeral(dados,cols,"Relatório de Ordens de Serviço");},"primary");
+  const csv=btn("Excel / CSV",()=>{const cols=[...selecionados];if(!cols.length)return aviso("Selecione pelo menos um campo.");baixarCsvRelatorio(dados,cols);});
+  if(ordem)actions.append(btn("Relatório ao cliente desta OS",()=>{d.close();abrirRelatorioCliente(ordem);}));
+  actions.append(csv,pdf);
+  body.append(presets,fields,status,preview,actions);d.replaceChildren(head,body);atualizarPreset();if(!d.open)d.showModal();
+  try{
+    const r=await api("/relatorios/ordens?"+parametrosRelatorioAtual());
+    dados=r.ordens||[];status.textContent=dados.length+" OS encontrada(s) com os filtros atuais.";renderPreview();
+  }catch(e){status.textContent=e.message;pdf.disabled=csv.disabled=true;}
+}
+
 function metricas(d) {
   $("metrics").replaceChildren(
     ...Object.entries(indicadores).map(([k, label], i) => {
