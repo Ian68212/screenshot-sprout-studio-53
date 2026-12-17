@@ -1963,13 +1963,16 @@ async function iniciar() {
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
-  $("selecionarOrdens").hidden = !g.excluir;
+  $("selecionarOrdens").hidden = !(g.excluir || g.emitir);
   $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
   $("marcarPagina").onchange = (e) => {
     const incluir = e.currentTarget.checked;
     for (const os of ordensDaPagina) marcar(os, incluir);
     exibirMarcadas();
   };
+  $("excluirMarcadas").hidden = !g.excluir;
+  $("dispensarProdutoMarcadas").hidden = !g.emitir;
+  $("exigirProdutoMarcadas").hidden = !g.emitir;
   $("excluirMarcadas").onclick = confirmarExclusaoEmLote;
   $("dispensarProdutoMarcadas").onclick = () => alterarProdutoFiscalEmLote(true);
   $("exigirProdutoMarcadas").onclick = () => alterarProdutoFiscalEmLote(false);
