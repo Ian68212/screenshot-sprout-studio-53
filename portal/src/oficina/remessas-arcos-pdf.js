@@ -19,11 +19,13 @@ export function dadosDanfeRemessa(_nome,texto){
   if(!chave)throw Error("Chave de acesso da NF-e não identificada no PDF.");
   const m=bruto.match(/Emiss[aã]o\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i)||bruto.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
   if(!m)throw Error("Data de emissão não identificada no PDF.");
+  const emitenteCnpj=chave.slice(6,20);
+  if(!/^\d{14}$/.test(emitenteCnpj))throw Error("CNPJ do emitente não identificado na chave da NF-e.");
   if(!/\b6400015443\b/.test(bruto))throw Error("Item 6400015443 não foi identificado no DANFE.");
   const numero=String(Number(chave.slice(25,34)));
   if(!numero||numero==="NaN")throw Error("Número da NF-e inválido.");
   return {
-    sigla,chave,numero,data:m[3]+"-"+m[2]+"-"+m[1],
+    emitenteCnpj,chave,numero,data:m[3]+"-"+m[2]+"-"+m[1],
     pessoa:"ARCOS DOURADOS COMERCIO DE ALIMENTOS SA",
     itensRemessa:"6400015443;1.0000"
   };
