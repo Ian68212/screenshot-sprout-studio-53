@@ -237,7 +237,7 @@ function garantirModalRemessas(){
   let d=document.getElementById("remessas-arcos-modal");
   if(d)return d;
   d=document.createElement("dialog");d.id="remessas-arcos-modal";d.className="remessas-arcos-modal";
-  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. Para retornos com nome numérico, o sistema lê o pedido no PDF e confere a OS.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: LOJA - SIG - NF.pdf · Retorno: SIGLA PEDIDO.pdf ou PDF com chave de acesso</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
+  d.innerHTML='<div class="remessas-head"><div><h2>Importar notas fiscais em lote</h2><p>Selecione PDFs de remessa ou de retorno/devolução. Para retornos com nome numérico, o sistema lê o pedido no PDF e confere a OS.</p></div><button type="button" class="remessas-close" aria-label="Fechar">×</button></div><label class="remessas-drop"><strong>Selecionar PDFs</strong><span>Remessa: qualquer nome de PDF · Retorno: SIGLA PEDIDO.pdf ou PDF com chave de acesso</span><input id="remessas-files" type="file" accept="application/pdf,.pdf" multiple></label><div id="remessas-summary" class="remessas-summary"></div><div id="remessas-list" class="remessas-list"></div><div class="remessas-actions"><button type="button" id="remessas-cancel">Cancelar</button><button type="button" id="remessas-run" disabled>Importar notas</button></div>';
   document.body.append(d);
   d.querySelector(".remessas-close").onclick=()=>d.close();
   d.querySelector("#remessas-cancel").onclick=()=>d.close();
@@ -251,10 +251,10 @@ async function abrirImportadorRemessas(){
   let preparados=[];
   const tipoArquivo=nome=>{
     const n=String(nome||"").trim();
-    if(/LOJA\s*-\s*[A-Z]{3}\s*-?\s*NF/i.test(n))return "remessa";
+    // Remessas são identificadas pelo conteúdo do PDF no servidor; o nome é apenas informativo.
     if(/^[A-Z]{3}[\s_-]+\d{5,}\.pdf$/i.test(n))return "retorno";
     if(/^\d{44}(?:[-_ .].*)?\.pdf$/i.test(n))return "retorno";
-    return "";
+    return "remessa";
   };
   input.onchange=async()=>{
     preparados=[];lista.replaceChildren();run.disabled=true;
