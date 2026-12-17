@@ -205,6 +205,28 @@ async function vincularRetornosPendentes(db,os,remessaId,dadosRemessa){
 }
 
 // PDF de entrada é evidência recebida, não uma autorização eletrônica validada pelo portal.
+export async function excluirDocumentoFiscalAnexado(db, os, docId) {
+  const [doc] = await db("SELECT id,tipo,estado,dados,chave_oficial,protocolo FROM of_documento WHERE id=? AND os=? FOR UPDATE",[docId,os.id]);
+  if (!doc || !["Remessa","Retorno"].includes(doc.tipo)) falhar(404,"Documento fiscal anexado não encontrado nesta OS.");
+  const dados = JSON.parse(doc.dados || "{}");
+  const pdfSomente =
+    (doc.tipo==="Remessa" && (dados.remessaPdfAutomatico || dados.remessaPdfManual || dados.remessaPendente)) ||
+    (doc.tipo==="Retorno" && dados.retornoPdfManual);
+  if (!pdfSomente)
+    falhar(409,"Este documento possui XML ou validação fiscal. Use o fluxo fiscal de cancelamento/desvinculação, não a exclusão simples.");
+  const [titulo] = await db("SELECT id FROM of_titulo WHERE doc=? LIMIT 1 FOR UPDATE",[doc.id]);
+  if (titulo) falhar(409,"Este documento possui lançamento financeiro vinculado e não pode ser excluído por esta opção.");
+  if (doc.tipo==="Remessa") {
+    const [retorno] = await db("SELECT id FROM of_documento WHERE os=? AND tipo='Retorno' AND estado<>'Cancelado' AND JSON_EXTRACT(dados,'$.origem')=? LIMIT 1 FOR UPDATE",[os.id,doc.id]);
+    if (retorno) falhar(409,"Esta remessa já possui retorno vinculado. Exclua ou trate o retorno antes da remessa.");
+  }
+  await db("DELETE FROM of_nota_externa WHERE doc=? AND os=?",[doc.id,os.id]);
+  await db("DELETE FROM of_documento_arquivo WHERE doc=? AND os=?",[doc.id,os.id]);
+  const removido = await db("DELETE FROM of_documento WHERE id=? AND os=?",[doc.id,os.id]);
+  if (!removido.affectedRows) falhar(409,"O documento mudou. Atualize a OS antes de tentar novamente.");
+  return {id:doc.id,tipo:doc.tipo,excluido:true};
+}
+
 export async function importarRemessaPdf(db, os, b, pdf, emitente) {
   if (pdf?.subarray(0,5).toString() !== "%PDF-" || pdf.length > 5 * 1024 * 1024 || (b.confirmada !== "1" && b.leituraAutomatica !== true))
     falhar(422,"Selecione o PDF da remessa e confirme a conferência.");
