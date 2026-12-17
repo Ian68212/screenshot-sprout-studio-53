@@ -220,7 +220,13 @@ export async function excluirDocumentoFiscalAnexado(db, os, docId) {
     const [retorno] = await db("SELECT id FROM of_documento WHERE os=? AND tipo='Retorno' AND estado<>'Cancelado' AND JSON_EXTRACT(dados,'$.origem')=? LIMIT 1 FOR UPDATE",[os.id,doc.id]);
     if (retorno) falhar(409,"Esta remessa já possui retorno vinculado. Exclua ou trate o retorno antes da remessa.");
   }
-  await db("DELETE FROM of_nota_externa WHERE doc=? AND os=?",[doc.id,os.id]);
+  // Instalações anteriores criavam esta tabela apenas ao importar XML/PDF externo.
+  // A ausência da tabela implica ausência de anexos nela; mantenha os demais bloqueios fiscais.
+  try {
+    await db("DELETE FROM of_nota_externa WHERE doc=? AND os=?",[doc.id,os.id]);
+  } catch (e) {
+    if (e.code !== "ER_NO_SUCH_TABLE") throw e;
+  }
   await db("DELETE FROM of_documento_arquivo WHERE doc=? AND os=?",[doc.id,os.id]);
   const removido = await db("DELETE FROM of_documento WHERE id=? AND os=?",[doc.id,os.id]);
   if (!removido.affectedRows) falhar(409,"O documento mudou. Atualize a OS antes de tentar novamente.");
