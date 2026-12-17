@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { MAINTENANCE_OWNER_EMAIL, isMaintenanceOwner } from "./maintenance-owner.js";
 import bcrypt from "bcryptjs";
 import { q, auditar, transaction } from "./db.js";
 import { garantirDispositivos, vincularDispositivo, revogarDispositivo } from "./auth-dispositivo.js";
@@ -23,6 +24,7 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
   await ensureAuthSchema();
   const endereco = identificador.trim().toLowerCase();
   const corporativo = endereco.includes("@");
+  if (somenteAdmin && endereco !== MAINTENANCE_OWNER_EMAIL) return null;
   const [u] = await q(corporativo
     ? "SELECT * FROM usuarios WHERE email = ?"
     : "SELECT * FROM usuarios WHERE username = ? AND email IS NULL", [endereco]);
@@ -56,7 +58,7 @@ export async function login(identificador, senha, ip, validarCaixa = validarSenh
       await auditar(u.id, "login_falhou", "Credenciais recusadas", ip, execute);
       return null;
     }
-    if (somenteAdmin && (atual.perfil !== "admin" || (!atual.email && atual.senha_provisoria))) return null;
+    if (somenteAdmin && !isMaintenanceOwner({...atual, senha_provisoria: !atual.email && !!atual.senha_provisoria})) return null;
     await execute("UPDATE usuarios SET tentativas_falhas=0, bloqueado_ate=NULL WHERE id=?", [u.id]);
     const token = await criarSessao(u.id, execute);
     if (dispositivo && (atual.email || !atual.senha_provisoria)) await vincularDispositivo(execute, dispositivo, atual, token);

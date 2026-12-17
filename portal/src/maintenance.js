@@ -1,6 +1,6 @@
 import path from "node:path";
 import { q, transaction, auditar } from "./db.js";
-export const isGlobalAdmin = u => u?.ativo === true && u.perfil === "admin" && !u.senha_provisoria;
+import { MAINTENANCE_OWNER_EMAIL, isMaintenanceOwner } from "./maintenance-owner.js";
 let schema, cached = null, at = 0, pending;
 async function ensure() {
   if (!schema) schema = (async () => {
@@ -38,7 +38,7 @@ export function installMaintenance(app, {publicDir,base,carregarUsuario,COOKIE})
   const auth = async (req,res) => {
     if (!req.cookies?.[COOKIE]) return false;
     await carregarUsuario(req,res,()=>{});
-    return isGlobalAdmin(req.usuario);
+    return isMaintenanceOwner(req.usuario);
   };
   const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
   const send = (res,file,status=200) => noStore(res).status(status).sendFile(path.resolve(publicDir,file));
@@ -60,11 +60,11 @@ export function installMaintenance(app, {publicDir,base,carregarUsuario,COOKIE})
     noStore(res).set("X-Portal-Maintenance",info.ativo?"1":"0").sendStatus(info.ativo ? 403 : 204);
   }));
   app.get(variants("/api/manutencao/admin"),wrap(async(req,res)=>{
-    if (!await auth(req,res)) return noStore(res).status(403).json({erro:"Acesso administrativo restrito."});
+    if (!await auth(req,res)) return noStore(res).status(403).json({erro:"Acesso exclusivo do administrador principal."});
     noStore(res).json(await state(true));
   }));
   app.post(variants("/api/manutencao/admin"),wrap(async(req,res)=>{
-    if (req.get("X-Portal")!=="1" || !await auth(req,res)) return noStore(res).status(403).json({erro:"Acesso administrativo restrito."});
+    if (req.get("X-Portal")!=="1" || !await auth(req,res)) return noStore(res).status(403).json({erro:"Acesso exclusivo do administrador principal."});
     if (typeof req.body?.ativo !== "boolean") return res.status(400).json({erro:"Informe o estado da manutenção."});
     await ensure();
     await transaction(async execute => {
@@ -97,7 +97,13 @@ export function installMaintenance(app, {publicDir,base,carregarUsuario,COOKIE})
     if (!info.ativo) return next();
     let admin=false;
     try { admin=await auth(req,res); } catch { /* sessão não comprovada */ }
-    if (maintenanceDecision({active:true,admin,route,method:req.method,emergencyLogin:req.body?.maintenanceAdmin===true})==="allow") return next();
+    const loginRequest = route === "/api/login" && req.method === "POST";
+    const identifier = req.body?.identificador ?? req.body?.email;
+    const ownerLogin = loginRequest && typeof identifier === "string" &&
+      identifier.trim().toLowerCase() === MAINTENANCE_OWNER_EMAIL;
+    if (ownerLogin) req.maintenanceOwnerOnly = true;
+    if ((!loginRequest || ownerLogin) &&
+      maintenanceDecision({active:true,admin,route,method:req.method,emergencyLogin:ownerLogin})==="allow") return next();
     noStore(res).set("Retry-After","15").set("X-Portal-Maintenance","1");
     if (route.startsWith("/api/") || !["GET","HEAD"].includes(req.method) || !req.accepts("html"))
       return res.status(503).json({codigo:"MANUTENCAO",erro:"Servidor em processo de atualização. Por favor, aguarde para novas implementações."});

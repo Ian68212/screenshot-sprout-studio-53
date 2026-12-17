@@ -423,7 +423,7 @@ r.post("/api/login", limiteLogin, wrap(async (req, res) => {
       typeof senha !== "string" || !senha || senha.length > 1024)
     return res.status(400).json({ erro: "Informe o e-mail corporativo ou nome de usuário e a senha." });
   const dispositivo = clienteDispositivo(req) ? chaveDispositivo(req.body?.chaveDispositivo) : null;
-  const somenteAdmin = req.body?.maintenanceAdmin === true;
+  const somenteAdmin = req.maintenanceOwnerOnly === true || req.body?.maintenanceAdmin === true;
   const sessao = await login(identificador, senha, req.ip, undefined, somenteAdmin ? null : dispositivo, somenteAdmin);
   if (sessao?.indisponivel) return res.status(503).json({ erro: "Serviço de autenticação temporariamente indisponível." });
   if (!sessao) return res.status(401).json({ erro: "Não foi possível entrar. Confira suas credenciais ou tente mais tarde." });

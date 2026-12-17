@@ -1,13 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { maintenanceDecision, isGlobalAdmin } from "../src/maintenance.js";
+import { maintenanceDecision } from "../src/maintenance.js";
+import { MAINTENANCE_OWNER_EMAIL, isMaintenanceOwner } from "../src/maintenance-owner.js";
 const decision=(overrides={})=>maintenanceDecision({active:true,admin:false,route:"/api/contas",method:"GET",emergencyLogin:false,...overrides});
-test("portal normal e administrador autenticado mantêm acesso",()=>{
+test("portal normal e somente o administrador principal mantêm acesso",()=>{
   assert.equal(decision({active:false}),"allow");
   assert.equal(decision({admin:true}),"allow");
-  assert.equal(isGlobalAdmin({ativo:true,perfil:"admin",senha_provisoria:false}),true);
-  assert.equal(isGlobalAdmin({ativo:true,perfil:"gestor"}),false);
-  assert.equal(isGlobalAdmin({ativo:true,perfil:"admin",senha_provisoria:true}),false);
+  assert.equal(isMaintenanceOwner({ativo:true,perfil:"admin",senha_provisoria:false,email:MAINTENANCE_OWNER_EMAIL}),true);
+  assert.equal(isMaintenanceOwner({ativo:1,perfil:"admin",senha_provisoria:false,email:MAINTENANCE_OWNER_EMAIL.toUpperCase()}),true);
+  const otherAdmin = isMaintenanceOwner({ativo:true,perfil:"admin",email:"outro@rodrinoxpro.com.br"});
+  assert.equal(otherAdmin,false);
+  assert.equal(decision({admin:otherAdmin,route:"/painel/oficial/"}),"block");
+  assert.equal(decision({admin:otherAdmin,route:"/api/manutencao/admin",method:"POST"}),"block");
+  assert.equal(isMaintenanceOwner({ativo:true,perfil:"admin",email:"arraian@rodriguespro.com.br"}),false);
+  assert.equal(isMaintenanceOwner({ativo:false,perfil:"admin",email:MAINTENANCE_OWNER_EMAIL}),false);
+  assert.equal(isMaintenanceOwner({ativo:true,perfil:"gestor",email:MAINTENANCE_OWNER_EMAIL}),false);
+  assert.equal(isMaintenanceOwner({ativo:true,perfil:"admin",senha_provisoria:true,email:MAINTENANCE_OWNER_EMAIL}),false);
 });
 test("manutenção bloqueia operações, arquivos e login comum",()=>{
   for(const route of ["/","/painel/oficial/","/api/eu","/api/contas","/documentos/arq.pdf","/api/sessao-app/desafio"])
