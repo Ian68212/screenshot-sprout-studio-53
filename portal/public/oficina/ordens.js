@@ -296,6 +296,7 @@ function ferramentas() {
   $("recebimentos").onclick = () => recebidos(g.configurar);
   $("nova").hidden = !g.receber;
   $("nova").onclick = () => {
+    if (!window.confirm("Deseja abrir uma nova OS?")) return;
     if (matchMedia("(max-width:850px)").matches) {
       mostrarEntrada(true);
       escolherEntrada();
