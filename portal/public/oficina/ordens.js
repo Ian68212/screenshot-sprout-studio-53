@@ -402,13 +402,28 @@ function escaparRelatorio(v){
 function imprimirRelatorioGeral(rows,campos,titulo){
   const w=window.open("","_blank");
   if(!w){aviso("Permita pop-ups para gerar o PDF/relatório.");return;}
-  const cab=campos.map(k=>"<th>"+escaparRelatorio(rotuloCampoRelatorio[k])+"</th>").join("");
-  const corpo=rows.map(r=>"<tr>"+campos.map(k=>camposFiscaisRelatorio.has(k)?("<td><span class=\"fiscal "+(r[k]?"ok":"pendente")+"\">"+escaparRelatorio(valorCampoRelatorio(r,k))+"</span></td>"):("<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>")).join("")+"</tr>").join("");
-  const tamanho=campos.length>10?"6.7pt":"7.5pt";
-  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#10263c;margin:0}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0d5f9c;padding-bottom:7px;margin-bottom:10px}h1{font-size:18px;margin:0;color:#0b416b}header p{margin:2px 0;font-size:10px;color:#587083}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:"+tamanho+"}th{background:#0d4f7d;color:white;font-weight:700}th,td{border:1px solid #c9d6df;padding:4px;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even) td{background:#f4f8fb}.fiscal{display:inline-block;border-radius:999px;padding:3px 6px;font-weight:700;line-height:1.1}.fiscal.ok{background:#dff7e8;color:#17683b;border:1px solid #9bd8b3}.fiscal.pendente{background:#fff2c7;color:#805900;border:1px solid #e7ca70}footer{margin-top:8px;font-size:9px;color:#647786}</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p>"+rows.length+" registro(s) · "+new Date().toLocaleString("pt-BR")+"</p></header><table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table><footer>Relatório gerado pelo Portal Rodrinox Pro.</footer></body></html>";
-  w.document.write(doc);w.document.close();
-  w.onload=()=>setTimeout(()=>w.print(),150);
+  const cab=campos.map(k=>"<th scope=\"col\">"+escaparRelatorio(rotuloCampoRelatorio[k])+"</th>").join("");
+  const corpo=rows.map(r=>"<tr>"+campos.map(k=>camposFiscaisRelatorio.has(k)
+    ? "<td><span class=\"fiscal "+(r[k]?"ok":"pendente")+"\">"+escaparRelatorio(valorCampoRelatorio(r,k))+"</span></td>"
+    : "<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>").join("")+"</tr>").join("");
+  const data=new Date().toLocaleString("pt-BR");
+  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>"+
+    "@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}"+
+    "html,body{margin:0;background:#fff;color:#183247;font-family:Arial,Helvetica,sans-serif}body{padding:12px 16px;font-size:13px}"+
+    "header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:2px solid #126395;padding:0 0 9px;margin-bottom:12px}"+
+    "h1{font-size:22px;line-height:1.15;margin:0 0 3px;color:#104c73;font-weight:700}header p{margin:0;font-size:12px;color:#50677a}.meta{white-space:nowrap;text-align:right}"+
+    "table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}th,td{border:1px solid #c9d6df;padding:5px 7px;vertical-align:middle;overflow-wrap:anywhere}"+
+    "th{background:#104e76;color:#fff;text-align:center;font-weight:700;line-height:1.2}td{text-align:left;line-height:1.25;background:#fff}tbody tr:nth-child(even) td{background:#eff4f8}"+
+    "thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}"+
+    ".fiscal{font-weight:700}.fiscal.ok{color:#17683b}.fiscal.pendente{color:#805900}"+
+    "@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{padding:0;font-size:"+(campos.length>10?"8":"10")+"pt}"+
+    "h1{font-size:16pt}header p{font-size:9pt}table{font-size:inherit}th,td{padding:3px 5px}header{margin-bottom:8px;padding-bottom:6px}}"+
+    "</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p class=\"meta\">"+rows.length+" registro(s) · "+escaparRelatorio(data)+"</p></header>"+
+    "<table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table></body></html>";
+  w.document.open();w.document.write(doc);w.document.close();
+  setTimeout(()=>{if(!w.closed){w.focus();w.print();}},200);
 }
+
 async function abrirCentralRelatorios(){
   let d=document.getElementById("relatorios-gerais-modal");
   if(!d){
