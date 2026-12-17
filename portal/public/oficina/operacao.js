@@ -653,8 +653,19 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
           btn("Completar com XML",()=>anexarRemessaAutomatica(o,reabrir,d.id))
         );
       }
-      if(d.dados.remessaPdfAutomatico)grupo.append(el("small","Dados extraídos do PDF recebido · sem validação eletrônica da SEFAZ."));
-      if (d.dados.remessaPdfManual) grupo.append(el("small","PDF recebido · dados conferidos manualmente (sem XML)."));
+      const pdfSemXml = d.dados.remessaPdfAutomatico || d.dados.remessaPdfManual || d.dados.remessaPendente || d.dados.retornoPdfManual;
+      if(d.dados.remessaPdfAutomatico)grupo.append(el("small","Documento recebido · validação eletrônica pendente. Anexe o XML autorizado para confirmar a NF-e eletronicamente."));
+      if (d.dados.remessaPdfManual) grupo.append(el("small","Documento recebido · conferência manual. Anexe o XML autorizado para validação eletrônica."));
+      if (d.dados.retornoPdfManual) grupo.append(el("small","Documento de retorno recebido · validação eletrônica pendente. Importe o XML autorizado para confirmação pela SEFAZ."));
+      if (pdfSemXml && g.emitir) {
+        const excluir=btn("Excluir documento anexado",async()=>{
+          if(!confirm("Excluir este documento anexado da OS? Esta ação não cancela uma NF-e na SEFAZ."))return;
+          await api("/ordens/"+o.id+"/documentos/"+d.id+"/excluir-anexo",{chave:crypto.randomUUID()});
+          await reabrir();
+        });
+        excluir.style.color="#b42318";
+        grupo.append(excluir);
+      }
       if (d.dados.externa && !d.dados.retornoPdfManual && g["emissao-notas"]) {
         const url=raiz+"/ordens/"+o.id+"/notas/"+d.id+"/externa/";
         grupo.append(el("p",d.tipo==="Remessa"?"Arquivos da remessa recebida":"Emissão externa confirmada"),link("Baixar XML",url+"xml"),link("Baixar PDF",url+"pdf"));
