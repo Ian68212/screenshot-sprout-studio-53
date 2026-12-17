@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contas a Receber | Rodrinox Pro</title>
-<link rel="stylesheet" href="contas-receber.css?v=c6-20261216">
+<link rel="stylesheet" href="contas-receber.css?v=c6-gestao-20261216">
 </head>
 <body>
 <main class="shell">
@@ -117,7 +117,7 @@
           <button class="side-action" data-batch="boletos" id="c6PrepareBtn" disabled title="Selecione um título para preparar a cobrança C6"><i data-icon="barcode"></i><span>Boletos C6 Bank</span></button>
           <button class="side-action" data-batch="emails" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail"></i><span>Enviar boletos por e-mail</span></button>
           <button class="side-action" data-batch="recibos"><i data-icon="printer"></i><span>Imprimir demonstrativos</span></button>
-          <button class="side-action" data-batch="cobranca" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail-open"></i><span>Enviar e-mail de cobrança</span></button>
+          <button class="side-action" id="c6EmailBtn" data-batch="cobranca" disabled title="Preparar mensagem de cobrança sem enviar"><i data-icon="mail-open"></i><span>Preparar e-mail de cobrança</span></button>
         </div>
         <div class="summary-title"><h3>Informações</h3><span class="summary-icon" data-icon="info"></span></div>
         <div class="stat-block"><div class="label">Quantidade de contas</div><div class="value" id="infoCount">—</div></div>
@@ -125,6 +125,7 @@
         <div class="summary-title"><h3>Ferramentas de apoio</h3></div>
         <div class="support-links">
           <button id="manageReceipts">Gerenciar recebimentos</button>
+          <button id="c6ManageBtn" disabled>Gerenciar boletos e conciliação</button>
           <button id="c6SettingsBtn" disabled>Integração bancária · C6</button>
           <button id="manageRecurring" disabled title="Configuração de recorrências pendente">Gerenciar contas recorrentes</button>
           <button id="manageCategories">Gerenciar categorias</button>
@@ -203,11 +204,28 @@
   </div>
   <div class="modal-footer"><button type="button" class="btn-soft" data-close="c6Dialog">Fechar</button></div>
 </dialog>
+<dialog id="c6ManageDialog" aria-labelledby="c6ManageTitle">
+ <div class="modal-header c6-head"><div class="c6-brand" aria-hidden="true">C6</div><div class="c6-head-title"><h2 id="c6ManageTitle">Gestão de boletos C6</h2><p>Contas a Receber · Cobranças e conciliação</p></div><button type="button" class="icon-btn" data-close="c6ManageDialog" data-icon="x" aria-label="Fechar"></button></div>
+ <div class="modal-body c6-body">
+ <div class="c6-state"><strong>Produção bloqueada</strong><p>Rascunhos locais não são boletos registrados. Nenhum pagamento, cancelamento bancário ou e-mail será realizado até a homologação.</p></div>
+ <p id="c6ManageError" class="warning hidden" role="alert"></p><p id="c6ManageMessage" class="note" role="status"></p>
+ <section class="c6-section hidden" id="c6ManageSelected"><h3>Preparar título selecionado</h3><p id="c6ManageSelectedText"></p><button type="button" class="btn" id="c6ManagePrepare" disabled>Preparar cobrança</button></section>
+ <div class="c6-kpis" id="c6ManageKpis" aria-live="polite"></div>
+ <section class="c6-section">
+  <div class="c6-section-head"><h3>Cobranças preparadas</h3><button type="button" id="c6ManageReload" class="btn-soft">Atualizar</button></div>
+  <p id="c6ManageBank" class="note"></p>
+  <div class="c6-filter"><label>Buscar nesta lista<input id="c6ManageSearch" class="field" type="search" placeholder="Cliente, título, OS ou documento"></label><label>Situação<select id="c6ManageFilter" class="field"><option value="">Todas</option><option value="preparado">Preparadas</option><option value="vencido">Vencidas no ERP</option><option value="recebido_erp">Recebidas no ERP</option><option value="cancelado">Rascunhos descartados</option><option value="cancelado_erp">Títulos cancelados</option><option value="desatualizado">Desatualizadas</option><option value="conferir">Conferir</option></select></label></div>
+  <div id="c6ManageRows" class="c6-tests"></div><p id="c6ManageCount" class="note"></p><button type="button" class="btn-soft hidden" id="c6ManageMore">Carregar mais cobranças</button>
+ </section>
+ <section class="c6-section hidden" id="c6ManageDetail"><div class="c6-section-head"><h3 id="c6ManageDetailTitle"></h3><button type="button" class="btn-soft" id="c6ManageDetailClose">Fechar detalhe</button></div><div id="c6ManageDetailBody"></div></section>
+ <section class="c6-section"><h3>Conciliação bancária</h3><p class="note">Liquidações bancárias: aguardando API homologada. A situação financeira exibida vem do ERP, não do C6. Nenhum rascunho ou evento de teste pode dar baixa automática.</p></section>
+ </div><div class="modal-footer"><button type="button" class="btn-soft" data-close="c6ManageDialog">Fechar</button></div>
+</dialog>
 <div id="receiptPrint" hidden></div><div class="toast" id="toast" hidden role="status">
   <div class="toast-icon" data-icon="check-circle"></div>
   <div id="toastText">Alteração salva.</div>
 </div>
 
-<script src="contas-receber.js?v=c6-20261216" defer></script>
+<script src="contas-receber.js?v=c6-gestao-20261216" defer></script>
 </body>
 </html>

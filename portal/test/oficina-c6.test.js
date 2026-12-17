@@ -11,3 +11,33 @@ test('autenticação e endpoints reais do sandbox; token reutilizado; consulta, 
 test('rejeita resposta divergente, sem status, carteira real ou valor divergente',()=>{const ref=reference();assert.equal(safeResult(result(ref,'WAITING_CONFIRMATION'),ref).status,'WAITING_CONFIRMATION');assert.equal(safeResult(result(ref,'PAID'),ref).status,'PAID');assert.throws(()=>safeResult(result(reference()),ref),/referência/);assert.throws(()=>safeResult({...result(ref),amount:6},ref),/valor/);const real=result(ref);real.payment_method.bank_slip.billing_scheme='15';assert.throws(()=>safeResult(real,ref),/carteira/);const unknown=result(ref);delete unknown.status;assert.throws(()=>safeResult(unknown,ref));assert.equal(safeResult(unknown,ref,true).status,'CREATED')});
 test('falha de conexão não reenvia POST e não vaza segredos',async()=>{let post=0;const c=createSandboxClient(env,async x=>{if(x.path==='/v1/auth/')return response(200,{access_token:'sandbox-token',expires_in:600});post++;throw Error('example-secret');});await assert.rejects(c.emitir(reference()),e=>e.status===502&&!e.message.includes('example-secret'));assert.equal(post,1)});
 test('controle de acesso e validação de rascunho não permite título pago, divergente ou vencido',()=>{const req={usuario:{ativo:1,perfil:'admin',senha_provisoria:0},of:{'contas-receber':true}};assert.doesNotThrow(()=>c6Permission(req));assert.throws(()=>c6Permission({...req,usuario:{...req.usuario,perfil:'colaborador'}}),/administradores/);assert.throws(()=>c6Permission({...req,of:{}}));assert.throws(()=>c6Permission({...req,usuario:{...req.usuario,senha_provisoria:1}}));const x={aberta:true,saldo:123,origem:'os',vencimento:'2026-12-20',versao:1,documento:'52998224725'};assert.deepEqual(draftCheck(x,'2026-12-16'),{valor:123,vencimento:'2026-12-20',versao:1});for(const patch of [{aberta:false},{saldo:0},{origem:'multiple'},{revisar:'Erro'},{vencimento:'2026-12-15'},{documento:'123'}])assert.throws(()=>draftCheck({...x,...patch},'2026-12-16'));assert.equal(validBank({ativa:1,banco:'C6 Bank (336)'}),true);assert.equal(validBank({ativa:1,banco:'Outro'}),false);assert.equal(validBank({ativa:0,banco:'C6'}),false)});
+
+import { c6ManagementPermission, draftState, emailPreview } from '../src/oficina/c6-cobrancas.js';
+import { reconciliationReadiness, prepareConfirmedSettlement } from '../src/oficina/c6-conciliacao.js';
+const title={id:'42',versao:2,cliente:'Cliente fictício',email:'cliente@example.invalid',origemLabel:'OS RX-3',origem:'os',aberta:true,saldo:123,vencimento:'2026-12-23',documento:'52998224725',situacao:'Em aberto'};
+const draft={titulo:'42',versao:2,conta:'1',valor:123,vencimento:title.vencimento,cancelado:false};
+test('financeiro autorizado pode gerir rascunhos, nunca configurar conta ou emitir no sandbox',()=>{
+ const r={usuario:{ativo:true,perfil:'colaborador'},of:{'contas-receber':true,receberValor:true}};
+ assert.doesNotThrow(()=>c6ManagementPermission(r));assert.throws(()=>c6Permission(r));
+ for(const bad of [{...r,of:{'contas-receber':true}},{...r,usuario:{...r.usuario,senha_provisoria:true}},{...r,of:{receberValor:true}}])assert.throws(()=>c6ManagementPermission(bad));
+});
+test('estados distinguem ERP, descarte e cobranças que ainda não foram emitidas',()=>{
+ const bank={id:'1'},day='2026-12-16';
+ assert.equal(draftState(draft,title,bank,day),'preparado');
+ assert.equal(draftState({...draft,cancelado:true},title,bank,day),'cancelado');
+ assert.equal(draftState(draft,{...title,versao:3},bank,day),'desatualizado');
+ assert.equal(draftState(draft,{...title,situacao:'Recebida',aberta:false},bank,day),'recebido_erp');
+ assert.equal(draftState(draft,title,bank,'2026-12-24'),'vencido');
+ assert.equal(draftState(draft,null,bank,day),'conferir');
+ assert.equal(reconciliationReadiness(draft,'recebido_erp'),'recebido_no_erp_sem_confirmacao_c6');
+});
+test('prévia de e-mail usa destinatário do título, sem liberar envio, sem linha ou pix fictício',()=>{
+ const mail=emailPreview(title,draft);assert.equal(mail.to,title.email);assert.equal(mail.envioLiberado,false);assert.match(mail.body,/R\$\s*1,23/);
+ assert.throws(()=>emailPreview({...title,email:'a@example.invalid,b@example.invalid'},draft));
+ assert.throws(()=>emailPreview({...title,email:'a@example.invalid\r\nBcc: x@example.test'},draft));
+});
+test('preparação da conciliação exige registro e crédito de produção, com identidade, valor, versão e conta coerentes',()=>{
+ const input={registered:{environment:'production',status:'PAID',bankId:'bank-42',reference:'ref-42',titleId:'42',titleVersion:2,accountId:'1',amount:123},credit:{environment:'production',status:'CREDITED',bankId:'bank-42',reference:'ref-42',transactionId:'credit-42',accountId:'1',amount:123,date:'2026-12-16'},title,account:{id:'1',active:true,label:'C6 [CB-1]',openDate:'2026-12-01'},cols:['Situação','Valor documento','Valor recebido','Data liquidação','Conta financeira','Cliente'],row:['aberto','1,23','0,00','','','Cliente fictício'],cashCols:['Data','Tipo','Valor','Histórico'],now:'2026-12-16'};
+ const r=prepareConfirmedSettlement(input);assert.equal(r.dados[0],'pago');assert.equal(r.caixa[1],'C');assert.equal(r.bankTransactionId,'credit-42');
+ for(const patch of [{credit:{...input.credit,environment:'sandbox'}},{credit:{...input.credit,status:'PAID'}},{credit:{...input.credit,amount:124}},{credit:{...input.credit,bankId:'other'}},{title:{...title,versao:3}},{account:{...input.account,id:'2'}},{title:{...title,aberta:false}}])assert.throws(()=>prepareConfirmedSettlement({...input,...patch}));
+});

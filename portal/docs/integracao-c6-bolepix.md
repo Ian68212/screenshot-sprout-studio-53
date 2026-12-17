@@ -71,3 +71,32 @@ As tabelas MySQL são criadas apenas na primeira abertura autorizada do módulo 
 São independentes, sem alteração em tabelas existentes. O rollback do código não
 remove o histórico do módulo. Fazer backup antes de qualquer mudança de esquema
 ou configuração de produção.
+
+## Gestão de cobranças antes da homologação
+
+Em Contas a Receber, selecione um título e prepare a cobrança ou abra
+**Gerenciar boletos e conciliação**. Usuários com a permissão existente de
+baixar/receber valores no módulo podem gerir rascunhos; somente administradores
+podem vincular a conta bancária, testar credenciais e operar o sandbox.
+
+- Cada título possui um único rascunho ativo por versão, com valor em centavos,
+  vencimento e conta vinculada. Preparações repetidas são idempotentes; descartar
+  um rascunho não cancela um título nem um boleto no banco.
+- O painel carrega páginas de 100 rascunhos, com pesquisa e indicadores dos
+  registros carregados (cliente, documento, origem/OS e situação do ERP).
+- Registro histórico auditável de preparação, descarte e preparação de e-mail.
+  Rascunhos anteriores não ganham eventos retroativos inventados.
+- A mensagem de cobrança utiliza o e-mail registrado do cliente e pode ser
+  preparada e salva no servidor; não há envio SMTP, anexo ou código pagável.
+  Alterar o título exige preparar novamente a cobrança e a mensagem.
+- A conciliação exibe a situação real do título no ERP, separada da situação
+  bancária. O núcleo `c6-conciliacao.js` valida registro/liquidação e crédito
+  de produção, identidade, conta, saldo, versão, data e prepara os dados da
+  baixa via a rotina do ERP; não executa nenhuma baixa, não recebe webhooks
+  e não confia em dados enviados pelo navegador.
+
+Após credenciamento, ainda será necessário implementar e homologar o adaptador
+de produção, reserva de emissão real, confirmação efetiva do crédito, baixa
+transacional idempotente e envio SMTP com PDF bancário confirmado. A produção
+não pode ser habilitada por variável de ambiente nesta versão. Não usar
+o sandbox ou rascunhos para cobrança de clientes.
