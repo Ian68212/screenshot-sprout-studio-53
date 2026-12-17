@@ -76,7 +76,6 @@ export function faturamentoDaColeta(servicos, produtos, o, g, atualizar) {
         () => prepararNfe(o, atualizar),
         true,
       ),
-    ),
     );
   }
 }
