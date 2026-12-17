@@ -50,6 +50,7 @@ function rota(id) {
   history.replaceState(null, "", url);
 }
 async function novo(b) {
+  if (!window.confirm("Deseja abrir uma nova OS?")) return null;
   const r = await api("/ordens", { ...b, chave: crypto.randomUUID() });
   if (document.querySelector("#modal").open) fecha();
   return abrir(r.id);
