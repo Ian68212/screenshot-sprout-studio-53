@@ -64,6 +64,7 @@ import {
 import {
   abrir,
   ficha,
+  alterarNumeroSerie,
   transicao,
   reabrirEtapa,
   item,
@@ -932,6 +933,7 @@ export function rotasOficina(dir) {
   });
   get("/responsaveis", ["receber"], () => q("SELECT id,nome,foto_url FROM usuarios WHERE ativo=1 ORDER BY nome,id"));
   mut("ficha", ["receber"], ficha);
+  mut("numero-serie", ["receber"], alterarNumeroSerie);
   const direitosDestino = async (u) => {
     const permissoes = await pedidoPermissions(u);
     const acoes = await moduleActions(u, "central-pedidos");

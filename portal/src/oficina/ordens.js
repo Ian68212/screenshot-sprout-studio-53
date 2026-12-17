@@ -174,14 +174,15 @@ export async function relatorioOrdens(db, filtros = {}) {
     return {
       os: "OS RX-" + String(row.id).padStart(6, "0"),
       osOrigem, origem, destino: destinoId,
-      serie: d.serieFabricante || d.serie || "",
+      numeroSerie: d.numeroSerie || String(row.maquina || ""),
+      serieAdicional: d.serieFabricante || d.serie || "",
       tipo: d.tipo || d.modelo || "",
       clienteOrigem: d.cliente || d.unidade || "",
       clienteDestino: destino.cliente || destino.unidade || "",
       dataRecebimento: entrada.horario || "",
       recebidoPor: entrada.autor || row.responsavel || "",
       status: row.fase === "Concluída" ? "Aguardando coleta" : row.fase || "",
-      plaqueta: row.maquina ? rotuloMaquina(row.maquina) : "",
+      plaquetaInterna: row.maquina ? rotuloMaquina(row.maquina) : "",
       pedido: destino.pedido?.numero || destino.numero || d.pedidoNumero || "",
       romaneio: d.romaneio || "",
       dataEntrega: d.entrega?.data || "",
@@ -475,6 +476,18 @@ export async function abrir(db, b, u) {
   await evento(db, r.insertId, "abertura", op, { pedido, chamado, origem }, u);
   return { id: r.insertId };
 }
+export async function alterarNumeroSerie(db, os, b) {
+  if (Number(b.versao) !== Number(os.versao))
+    falhar(409, "A OS foi atualizada. Reabra antes de alterar o número de série.");
+  let numeroSerie = texto(b.numeroSerie, 80).trim();
+  numeroSerie = numeroSerie.replace(/^RX[\s-]*/i, "").trim();
+  if (!numeroSerie) falhar(422, "Informe o número de série.");
+  const anterior = String(os.dados.numeroSerie || os.maquina || "").trim();
+  const dados = { ...os.dados, numeroSerie };
+  await db("UPDATE of_os SET dados=? WHERE id=?", [JSON.stringify(dados), os.id]);
+  return { numeroSerie, anterior };
+}
+
 export async function ficha(db, os, b) {
   if (Number(b.versao) !== os.versao) falhar(409, "A OS foi atualizada. Reabra antes de salvar.");
   const d = { ...os.dados };

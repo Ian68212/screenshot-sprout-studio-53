@@ -347,14 +347,14 @@ const camposRelatorioGeral = [
   ["osOrigem","Nº da OS de origem"],
   ["origem","Origem · sigla/código"],
   ["destino","Destino · sigla/código"],
-  ["serie","Nº de série"],
+  ["numeroSerie","Número de série"],
+  ["serieAdicional","Número adicional de série"],
   ["tipo","Tipo de equipamento"],
   ["clienteOrigem","Cliente de origem"],
   ["clienteDestino","Cliente de destino"],
   ["dataRecebimento","Data do recebimento"],
   ["recebidoPor","Quem recebeu"],
   ["status","Situação"],
-  ["plaqueta","Plaqueta"],
   ["pedido","Nº do pedido"],
   ["romaneio","Romaneio"],
   ["dataEntrega","Data da entrega"],
@@ -366,8 +366,8 @@ const camposRelatorioGeral = [
 ];
 const rotuloCampoRelatorio=Object.fromEntries(camposRelatorioGeral);
 const presetsRelatorio={
-  movimentacao:["os","osOrigem","origem","destino","serie"],
-  operacional:["os","origem","destino","serie","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
+  movimentacao:["os","osOrigem","origem","destino","numeroSerie"],
+  operacional:["os","origem","destino","numeroSerie","serieAdicional","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
   fiscal:["os","origem","destino","notaRemessa","notaProduto","notaServico","notaRetorno"],
   completo:camposRelatorioGeral.map(([k])=>k),
 };
@@ -765,9 +765,9 @@ async function abrirRecebimentoCompleto(o) {
       q("#brand").closest(".field").remove();
       equipmentRow.classList.remove("equal");
       equipmentRow.classList.add("half");
-      q('label[for="tag"]').textContent="Plaqueta número de série";
+      q('label[for="tag"]').textContent="Número de série";
       q('label[for="serial"]').textContent="Número adicional de série, quando houver";
-      const map={service:"Tipo de atendimento",rom:"Número do romaneio",tag:"Plaqueta Rodrinox",client:"Cliente / razão social",cpf:"CPF / CNPJ",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
+      const map={service:"Tipo de atendimento",rom:"Número do romaneio",client:"Cliente / razão social",cpf:"CPF / CNPJ",serial:"Número de série do fabricante",access:"Acessórios",condition:"Estado de chegada",damage:"Avarias",notes:"Observações internas",priority:"Prioridade",days:"Prazo em dias corridos",pickup:"Previsão para coleta"};
       const mirrors=[];
       function bind(target,real){
         if(!target||!real)return;
@@ -782,6 +782,35 @@ async function abrirRecebimentoCompleto(o) {
         for(const event of ["input","change"])target.addEventListener(event,()=>{real.value=target.value;real.dispatchEvent(new Event(event,{bubbles:true}));});
       }
       for(const [id,name] of Object.entries(map))bind(q("#"+id),control(name));
+      const tagTarget=q("#tag");
+      if(tagTarget){
+        const serialAtual=String(o.dados.numeroSerie || o.maquina || "").replace(/^RX[\s-]*/i,"");
+        tagTarget.value=serialAtual;
+        tagTarget.readOnly=true;
+        tagTarget.placeholder="Informe o número de série";
+        const field=tagTarget.closest(".field");
+        const btnSerie=doc.createElement("button");
+        btnSerie.type="button";
+        btnSerie.className="serial-edit-btn";
+        btnSerie.textContent="Alterar número de série";
+        btnSerie.style.cssText="margin-top:5px;min-height:28px;padding:5px 10px;border:1px solid #8db9d8;border-radius:6px;background:#eef7fd;color:#155f91;font-size:10px;font-weight:700";
+        btnSerie.onclick=async()=>{
+          const atual=tagTarget.value||"";
+          const informado=frame.contentWindow.prompt("Informe o número de série desta máquina:",atual);
+          if(informado===null)return;
+          const numeroSerie=String(informado).trim().replace(/^RX[\s-]*/i,"").trim();
+          if(!numeroSerie){notify("Informe o número de série.");return;}
+          try{
+            const r=await api("/ordens/"+o.id+"/numero-serie",{chave:crypto.randomUUID(),versao:o.versao,numeroSerie});
+            o.dados.numeroSerie=r.numeroSerie;
+            o.versao=Number(o.versao||0)+1;
+            tagTarget.value=r.numeroSerie;
+            notify("Número de série atualizado.");
+            await listar(false);
+          }catch(e){notify(e.message);}
+        };
+        field?.append(btnSerie);
+      }
       const romTarget=q("#rom");
       if(romTarget){
         romTarget.placeholder="ou informe o número do romaneio aqui";
@@ -1218,7 +1247,8 @@ function resumo(p, o) {
   const info = card(esq, "Informações da OS");
   for (const [n, v] of [
     ["Protocolo", siglaOS(o.id)],
-    ["Plaqueta", o.plaqueta],
+    ["Número de série", o.dados.numeroSerie || String(o.maquina || "")],
+    ["Número adicional de série", o.dados.serieFabricante || o.dados.serie],
     ["Cliente", o.dados.cliente],
     ["Tipo de equipamento", o.dados.tipo],
     ["Marca e modelo", o.dados.modelo],
@@ -1406,7 +1436,8 @@ async function exibir() {
     ["Cliente", o.dados.cliente],
     ["CPF / CNPJ", o.dados.cnpj],
     ["Marca e modelo", o.dados.modelo],
-    ["Nº de série", o.dados.serieFabricante],
+    ["Número de série", o.dados.numeroSerie || String(o.maquina || "")],
+    ["Número adicional de série", o.dados.serieFabricante || o.dados.serie],
     ["Prioridade", o.dados.prioridade || "Normal"],
   ]) {
     const s = el("span");
@@ -1570,8 +1601,8 @@ async function exibir() {
       ["gear","Tipo de equipamento",o.dados.tipo||o.dados.modelo||"—"],
       ["rede","Cliente / Rede",clienteRede],
       ["pin","Unidade (Origem)",unidadeOrigem],
-      ["barcode","Nº de série",o.dados.serieFabricante||o.dados.serie||"—"],
-      ["tag","Plaqueta",o.dados.aberturaLimpa&&!o.entrada?"—":o.plaqueta||"—"],
+      ["barcode","Número de série",o.dados.numeroSerie||String(o.maquina||"")||"—"],
+      ["tag","Número adicional de série",o.dados.serieFabricante||o.dados.serie||"—"],
       ["file","Romaneio",o.dados.romaneio||o.dados.numeroRomaneio||o.dados.romaneioNumero||"—"],
       ["calendar","Data de recebimento",o.dados.aberturaLimpa&&!o.entrada?"—":formatarData(o.recebidoEm||o.criado_em)],
       ["person","Responsável",o.responsavel||"—"],
