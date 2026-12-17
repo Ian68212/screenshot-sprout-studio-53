@@ -403,26 +403,30 @@ function escaparRelatorio(v){
 function imprimirRelatorioGeral(rows,campos,titulo){
   const w=window.open("","_blank");
   if(!w){aviso("Permita pop-ups para gerar o PDF/relatório.");return;}
-  const cab=campos.map(k=>"<th scope=\"col\">"+escaparRelatorio(rotuloCampoRelatorio[k])+"</th>").join("");
-  const corpo=rows.map(r=>"<tr>"+campos.map(k=>camposFiscaisRelatorio.has(k)
-    ? "<td><span class=\"fiscal "+(r[k]?"ok":"pendente")+"\">"+escaparRelatorio(valorCampoRelatorio(r,k))+"</span></td>"
-    : "<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>").join("")+"</tr>").join("");
+  const esc=escaparRelatorio;
   const data=new Date().toLocaleString("pt-BR");
-  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>"+
-    "@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}"+
-    "html,body{margin:0;background:#fff;color:#183247;font-family:Arial,Helvetica,sans-serif}body{padding:12px 16px;font-size:13px}"+
-    "header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:2px solid #126395;padding:0 0 9px;margin-bottom:12px}"+
-    "h1{font-size:22px;line-height:1.15;margin:0 0 3px;color:#104c73;font-weight:700}header p{margin:0;font-size:12px;color:#50677a}.meta{white-space:nowrap;text-align:right}"+
-    "table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}th,td{border:1px solid #c9d6df;padding:5px 7px;vertical-align:middle;overflow-wrap:anywhere}"+
-    "th{background:#104e76;color:#fff;text-align:center;font-weight:700;line-height:1.2}td{text-align:left;line-height:1.25;background:#fff}tbody tr:nth-child(even) td{background:#eff4f8}"+
-    "thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}"+
-    ".fiscal{font-weight:700}.fiscal.ok{color:#17683b}.fiscal.pendente{color:#805900}"+
-    "@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{padding:0;font-size:"+(campos.length>10?"8":"10")+"pt}"+
-    "h1{font-size:16pt}header p{font-size:9pt}table{font-size:inherit}th,td{padding:3px 5px}header{margin-bottom:8px;padding-bottom:6px}}"+
-    "</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p class=\"meta\">"+rows.length+" registro(s) · "+escaparRelatorio(data)+"</p></header>"+
-    "<table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table></body></html>";
+  const valor=(r,k)=>esc(valorCampoRelatorio(r,k));
+  const cab=campos.map(k=>"<th scope=\"col\">"+esc(rotuloCampoRelatorio[k])+"</th>").join("");
+  const corpo=rows.map(r=>"<tr>"+campos.map(k=>camposFiscaisRelatorio.has(k)
+    ? "<td class=\"fiscal "+(r[k]?"ok":"pendente")+"\">"+valor(r,k)+"</td>"
+    : "<td>"+valor(r,k)+"</td>").join("")+"</tr>").join("");
+  const emitidas=k=>rows.filter(r=>!!r[k]).length;
+  const entregues=rows.filter(r=>String(r.status||"").toLowerCase()==="entregue").length;
+  const pendentes=rows.length-entregues;
+  const cartao=(rotulo,numero,classe="")=>"<div class=\"card "+classe+"\"><span>"+esc(rotulo)+"</span><strong>"+esc(numero)+"</strong></div>";
+  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+esc(titulo)+"</title><style>"+
+    "@page{size:A4 landscape;margin:0}*{box-sizing:border-box}"+
+    "html,body{margin:0;background:#fff;color:#132f49;font-family:Arial,Helvetica,sans-serif}body{font-size:10px;padding-bottom:42px}"+
+    ".topo{height:92px;background:#092943;border-bottom:4px solid #f27a1a;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:13px 34px 11px 38px}"+
+    ".topo img{max-width:230px;max-height:62px;object-fit:contain}.topo h1{margin:0;text-align:right;font-size:22px;letter-spacing:1.2px;font-weight:700}.topo p{margin:7px 0 0;text-align:right;font-size:11px;color:#d8e3ec}"+
+    ".conteudo{padding:19px 34px}.titulo{display:flex;justify-content:space-between;align-items:end;border-bottom:1px solid #c9d7e1;padding-bottom:9px;margin-bottom:12px}.titulo h2{margin:0;font-size:18px;letter-spacing:.6px;color:#092943}.titulo p{margin:0;color:#516779;font-size:10px}"+
+    ".cards{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:0 0 13px}.card{background:#e9f0f5;min-height:54px;padding:8px 10px}.card span{display:block;font-size:9px;text-transform:uppercase;font-weight:700;letter-spacing:.4px;color:#183b58}.card strong{display:block;margin-top:5px;font-size:18px;color:#0b2943}.card.green strong{color:#16805a}.card.orange strong{color:#e86d17}.card.red strong{color:#ad2d32}"+
+    "table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:"+(campos.length>10?"8":"10")+"px}th,td{border:1px solid #c8d5de;padding:6px 7px;vertical-align:middle;overflow-wrap:anywhere}th{background:#092943;color:#fff;text-align:center;font-weight:700;line-height:1.15}td{line-height:1.2;background:#fff}tbody tr:nth-child(even) td{background:#e9f0f5}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}.fiscal{font-weight:700}.fiscal.ok{color:#17683b}.fiscal.pendente{color:#805900}.totais td{background:#092943!important;color:#fff;font-weight:700}.totais td.fiscal.ok{background:#17683b!important;color:#fff}.totais td.fiscal.pendente{background:#ad2d32!important;color:#fff}"+
+    ".rodape{position:fixed;bottom:0;left:0;right:0;height:31px;background:#092943;color:#dce8ef;display:flex;align-items:center;justify-content:space-between;padding:0 34px;font-size:9px}"+
+    "@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.topo{height:92px}.conteudo{padding:16px 28px}.cards{gap:5px}.card{min-height:48px;padding:6px 8px}.card strong{font-size:15px}th,td{padding:4px 5px}.rodape{height:27px}}"+
+    "</style></head><body><header class=\"topo\"><img src=\"/colaborador/assets/logo-white-small.png\" alt=\"Rodrinox Pro\"><div><h1>RELATÓRIO DE ORDENS DE SERVIÇO</h1><p>Rodrinox Pro | Controle operacional e fiscal</p></div></header><main class=\"conteudo\"><div class=\"titulo\"><div><h2>"+esc(titulo)+"</h2><p>Período e filtros aplicados na Central de Relatórios</p></div><p>"+rows.length+" registro(s) · "+esc(data)+"</p></div><section class=\"cards\">"+cartao("Ordens de serviço",rows.length)+cartao("Entregues",entregues,"green")+cartao("Em acompanhamento",pendentes,"orange")+cartao("NF remessa emitida",emitidas("notaRemessa"),"green")+cartao("NF produto emitida",emitidas("notaProduto"),"green")+cartao("NF serviço emitida",emitidas("notaServico"),"green")+"</section><table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody><tfoot><tr class=\"totais\"><td colspan=\""+Math.max(1,campos.length-4)+"\">TOTAIS GERAIS</td>"+campos.slice(-4).map(k=>"<td class=\""+(camposFiscaisRelatorio.has(k)?"fiscal ":"")+"\">"+(camposFiscaisRelatorio.has(k)?emitidas(k)+" emitidas":"")+"</td>").join("")+"</tr></tfoot></table></main><footer class=\"rodape\"><span>rodrinoxpro.com.br | Uso interno e contábil</span><span>Emitido em "+esc(data)+" | Página 1</span></footer></body></html>";
   w.document.open();w.document.write(doc);w.document.close();
-  setTimeout(()=>{if(!w.closed){w.focus();w.print();}},200);
+  setTimeout(()=>{if(!w.closed){w.focus();w.print();}},250);
 }
 
 async function abrirCentralRelatorios(){
