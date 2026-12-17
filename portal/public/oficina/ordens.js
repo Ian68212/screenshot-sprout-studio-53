@@ -359,11 +359,16 @@ const camposRelatorioGeral = [
   ["romaneio","Romaneio"],
   ["dataEntrega","Data da entrega"],
   ["responsavel","Responsável atual"],
+  ["notaRemessa","Nota de remessa"],
+  ["notaProduto","Nota de produto"],
+  ["notaServico","Nota de serviço"],
+  ["notaRetorno","Nota de retorno"],
 ];
 const rotuloCampoRelatorio=Object.fromEntries(camposRelatorioGeral);
 const presetsRelatorio={
   movimentacao:["os","osOrigem","origem","destino","serie"],
   operacional:["os","origem","destino","serie","tipo","clienteOrigem","clienteDestino","dataRecebimento","recebidoPor","status"],
+  fiscal:["os","origem","destino","notaRemessa","notaProduto","notaServico","notaRetorno"],
   completo:camposRelatorioGeral.map(([k])=>k),
 };
 function parametrosRelatorioAtual(){
@@ -374,8 +379,14 @@ function formatarDataRelatorio(v){
   const d=new Date(v);
   return Number.isNaN(d.getTime())?String(v):d.toLocaleString("pt-BR");
 }
+const camposFiscaisRelatorio=new Set(["notaRemessa","notaProduto","notaServico","notaRetorno"]);
 function valorCampoRelatorio(row,k){
+  if(camposFiscaisRelatorio.has(k))return row[k]?"Emitida":"Nota ainda não emitida";
   return ["dataRecebimento","dataEntrega"].includes(k)?formatarDataRelatorio(row[k]):String(row[k]||"—");
+}
+function celulaFiscalRelatorio(valor){
+  const span=el("span",valor?"Emitida":"Nota ainda não emitida","rg-fiscal "+(valor?"ok":"pendente"));
+  return span;
 }
 function baixarCsvRelatorio(rows,campos){
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
@@ -392,9 +403,9 @@ function imprimirRelatorioGeral(rows,campos,titulo){
   const w=window.open("","_blank");
   if(!w){aviso("Permita pop-ups para gerar o PDF/relatório.");return;}
   const cab=campos.map(k=>"<th>"+escaparRelatorio(rotuloCampoRelatorio[k])+"</th>").join("");
-  const corpo=rows.map(r=>"<tr>"+campos.map(k=>"<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>").join("")+"</tr>").join("");
+  const corpo=rows.map(r=>"<tr>"+campos.map(k=>camposFiscaisRelatorio.has(k)?("<td><span class=\"fiscal "+(r[k]?"ok":"pendente")+"\">"+escaparRelatorio(valorCampoRelatorio(r,k))+"</span></td>"):("<td>"+escaparRelatorio(valorCampoRelatorio(r,k))+"</td>")).join("")+"</tr>").join("");
   const tamanho=campos.length>10?"6.7pt":"7.5pt";
-  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#10263c;margin:0}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0d5f9c;padding-bottom:7px;margin-bottom:10px}h1{font-size:18px;margin:0;color:#0b416b}header p{margin:2px 0;font-size:10px;color:#587083}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:"+tamanho+"}th{background:#0d4f7d;color:white;font-weight:700}th,td{border:1px solid #c9d6df;padding:4px;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even) td{background:#f4f8fb}footer{margin-top:8px;font-size:9px;color:#647786}</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p>"+rows.length+" registro(s) · "+new Date().toLocaleString("pt-BR")+"</p></header><table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table><footer>Relatório gerado pelo Portal Rodrinox Pro.</footer></body></html>";
+  const doc="<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>"+escaparRelatorio(titulo)+"</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#10263c;margin:0}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0d5f9c;padding-bottom:7px;margin-bottom:10px}h1{font-size:18px;margin:0;color:#0b416b}header p{margin:2px 0;font-size:10px;color:#587083}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:"+tamanho+"}th{background:#0d4f7d;color:white;font-weight:700}th,td{border:1px solid #c9d6df;padding:4px;vertical-align:top;overflow-wrap:anywhere}tr:nth-child(even) td{background:#f4f8fb}.fiscal{display:inline-block;border-radius:999px;padding:3px 6px;font-weight:700;line-height:1.1}.fiscal.ok{background:#dff7e8;color:#17683b;border:1px solid #9bd8b3}.fiscal.pendente{background:#fff2c7;color:#805900;border:1px solid #e7ca70}footer{margin-top:8px;font-size:9px;color:#647786}</style></head><body><header><div><h1>"+escaparRelatorio(titulo)+"</h1><p>Rodrinox Pro · Ordem de Serviço</p></div><p>"+rows.length+" registro(s) · "+new Date().toLocaleString("pt-BR")+"</p></header><table><thead><tr>"+cab+"</tr></thead><tbody>"+corpo+"</tbody></table><footer>Relatório gerado pelo Portal Rodrinox Pro.</footer></body></html>";
   w.document.write(doc);w.document.close();
   w.onload=()=>setTimeout(()=>w.print(),150);
 }
@@ -403,7 +414,7 @@ async function abrirCentralRelatorios(){
   if(!d){
     d=el("dialog");d.id="relatorios-gerais-modal";
     const style=el("style");
-    style.textContent="#relatorios-gerais-modal{width:min(930px,94vw);max-height:90dvh;padding:0;border:1px solid #b6cbdc;border-radius:12px;background:#f4f8fb;color:#173b59;overflow:hidden;box-shadow:0 18px 60px #071d3b55}#relatorios-gerais-modal::backdrop{background:#071d3b99}.rg-head{display:flex;justify-content:space-between;align-items:center;background:#123f63;color:white;padding:14px 18px}.rg-head h2{margin:0;font-size:18px}.rg-head button{background:white;color:#123f63;min-width:36px}.rg-body{padding:14px 18px;max-height:calc(90dvh - 62px);overflow:auto}.rg-presets,.rg-actions{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.rg-presets button{background:#e8f2fa;color:#144c74;border:1px solid #b7cfe1}.rg-presets button.active{background:#126caf;color:white}.rg-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.rg-fields label{display:flex;align-items:center;gap:7px;background:white;border:1px solid #d2dfe8;border-radius:7px;padding:8px;font-size:12px}.rg-fields input{width:auto}.rg-status{padding:9px 11px;background:#eaf4fb;border-radius:7px;color:#315f7d}.rg-preview{overflow:auto;max-height:260px;border:1px solid #d3e0e9;border-radius:8px;background:white}.rg-preview table{width:100%;border-collapse:collapse;font-size:11px}.rg-preview th,.rg-preview td{padding:6px;border-bottom:1px solid #e3ebf1;white-space:nowrap}.rg-preview th{position:sticky;top:0;background:#edf5fb}.rg-actions{justify-content:flex-end;position:sticky;bottom:0;background:#f4f8fb;padding-top:9px}.rg-actions .primary{background:#0e78c7;color:white}@media(max-width:700px){.rg-fields{grid-template-columns:1fr 1fr}}";
+    style.textContent="#relatorios-gerais-modal{width:min(930px,94vw);max-height:90dvh;padding:0;border:1px solid #b6cbdc;border-radius:12px;background:#f4f8fb;color:#173b59;overflow:hidden;box-shadow:0 18px 60px #071d3b55}#relatorios-gerais-modal::backdrop{background:#071d3b99}.rg-head{display:flex;justify-content:space-between;align-items:center;background:#123f63;color:white;padding:14px 18px}.rg-head h2{margin:0;font-size:18px}.rg-head button{background:white;color:#123f63;min-width:36px}.rg-body{padding:14px 18px;max-height:calc(90dvh - 62px);overflow:auto}.rg-presets,.rg-actions{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.rg-presets button{background:#e8f2fa;color:#144c74;border:1px solid #b7cfe1}.rg-presets button.active{background:#126caf;color:white}.rg-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.rg-fields label{display:flex;align-items:center;gap:7px;background:white;border:1px solid #d2dfe8;border-radius:7px;padding:8px;font-size:12px}.rg-fields input{width:auto}.rg-status{padding:9px 11px;background:#eaf4fb;border-radius:7px;color:#315f7d}.rg-preview{overflow:auto;max-height:260px;border:1px solid #d3e0e9;border-radius:8px;background:white}.rg-preview table{width:100%;border-collapse:collapse;font-size:11px}.rg-preview th,.rg-preview td{padding:6px;border-bottom:1px solid #e3ebf1;white-space:nowrap}.rg-preview th{position:sticky;top:0;background:#edf5fb}.rg-fiscal{display:inline-flex;align-items:center;border-radius:999px;padding:3px 7px;font-size:10px;font-weight:700;white-space:nowrap}.rg-fiscal.ok{background:#dff7e8;color:#17683b;border:1px solid #9bd8b3}.rg-fiscal.pendente{background:#fff2c7;color:#805900;border:1px solid #e7ca70}.rg-actions{justify-content:flex-end;position:sticky;bottom:0;background:#f4f8fb;padding-top:9px}.rg-actions .primary{background:#0e78c7;color:white}@media(max-width:700px){.rg-fields{grid-template-columns:1fr 1fr}}";
     document.head.append(style);document.body.append(d);
   }
   const head=el("div",null,"rg-head"),titulo=el("h2","Central de Relatórios"),fechar=btn("×",()=>d.close());
@@ -419,7 +430,7 @@ async function abrirCentralRelatorios(){
     if(!cols.length){preview.append(el("p","Selecione pelo menos um campo."));return;}
     const t=el("table"),thead=t.createTHead().insertRow(),tbody=t.createTBody();
     cols.forEach(k=>thead.append(el("th",rotuloCampoRelatorio[k])));
-    for(const row of dados.slice(0,8)){const tr=tbody.insertRow();cols.forEach(k=>tr.insertCell().textContent=valorCampoRelatorio(row,k));}
+    for(const row of dados.slice(0,8)){const tr=tbody.insertRow();cols.forEach(k=>{const td=tr.insertCell();if(camposFiscaisRelatorio.has(k))td.append(celulaFiscalRelatorio(!!row[k]));else td.textContent=valorCampoRelatorio(row,k);});}
     preview.append(t);
   }
   function aplicarPreset(nome){
@@ -427,7 +438,7 @@ async function abrirCentralRelatorios(){
     for(const input of fields.querySelectorAll("input"))input.checked=selecionados.has(input.value);
     atualizarPreset();renderPreview();
   }
-  for(const [k,nome] of [["movimentacao","Movimentação de máquinas"],["operacional","Operacional"],["completo","Completo"]]){
+  for(const [k,nome] of [["movimentacao","Movimentação de máquinas"],["operacional","Operacional"],["fiscal","Fiscal"],["completo","Completo"]]){
     const b=btn(nome,()=>aplicarPreset(k));botoesPreset[k]=b;presets.append(b);
   }
   for(const [k,nome] of camposRelatorioGeral){

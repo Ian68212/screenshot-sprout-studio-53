@@ -146,6 +146,23 @@ export async function relatorioOrdens(db, filtros = {}) {
     valores,
   );
   if (rows.length > 5000) falhar(422, "O relatório excede 5.000 OS. Aplique filtros antes de exportar.");
+  const ids=rows.map(r=>Number(r.id)).filter(Number.isFinite);
+  const fiscalPorOs=new Map();
+  if(ids.length){
+    const docs=await db(
+      "SELECT os,"+
+      "MAX(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 ELSE 0 END) remessa,"+
+      "MAX(CASE WHEN tipo='Retorno' AND ((estado='Autorizado' AND protocolo IS NOT NULL) OR estado='Registrado') THEN 1 ELSE 0 END) retorno,"+
+      "MAX(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 ELSE 0 END) servico,"+
+      "MAX(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 ELSE 0 END) produto "+
+      "FROM of_documento WHERE estado<>'Cancelado' AND os IN ("+ids.map(()=>"?").join(",")+") GROUP BY os",
+      ids,
+    );
+    for(const d of docs)fiscalPorOs.set(String(d.os),{
+      remessa:!!Number(d.remessa),retorno:!!Number(d.retorno),
+      servico:!!Number(d.servico),produto:!!Number(d.produto),
+    });
+  }
   const ordens = rows.map((row) => {
     let d = {}, entrada = {};
     try { d = typeof row.dados === "string" ? JSON.parse(row.dados) : row.dados || {}; } catch {}
@@ -169,6 +186,10 @@ export async function relatorioOrdens(db, filtros = {}) {
       romaneio: d.romaneio || "",
       dataEntrega: d.entrega?.data || "",
       responsavel: row.responsavel || "",
+      notaRemessa: fiscalPorOs.get(String(row.id))?.remessa || false,
+      notaProduto: fiscalPorOs.get(String(row.id))?.produto || false,
+      notaServico: fiscalPorOs.get(String(row.id))?.servico || false,
+      notaRetorno: fiscalPorOs.get(String(row.id))?.retorno || false,
     };
   });
   return { total: ordens.length, ordens };
