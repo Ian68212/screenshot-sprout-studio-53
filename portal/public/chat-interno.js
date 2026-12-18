@@ -152,6 +152,27 @@ $("composer").addEventListener("submit",async e=>{
  finally{$("send").disabled=false;}
 });
 let uploadingAttachment=false;
+function pastedImageFile(source,index,total){
+ const type=String(source?.type||"image/png").toLowerCase();
+ const rawExt=type.split("/")[1]||"png";
+ const ext=rawExt==="jpeg"?"jpg":rawExt.replace(/[^a-z0-9]+/g,"")||"png";
+ const suffix=total>1?"-"+(index+1):"";
+ const name=String(source?.name||"").trim()||"captura-de-tela-"+Date.now()+suffix+"."+ext;
+ return new File([source],name,{type,lastModified:Date.now()});
+}
+async function sendPastedImages(files){
+ if(!selected){$("state").textContent="Selecione um colaborador antes de colar uma imagem.";return;}
+ if(uploadingAttachment){$("state").textContent="Aguarde o envio atual.";return;}
+ for(let i=0;i<files.length;i++)await sendAttachment(pastedImageFile(files[i],i,files.length));
+}
+$("message").addEventListener("paste",event=>{
+ const images=Array.from(event.clipboardData?.items||[])
+  .filter(item=>item.kind==="file"&&String(item.type||"").startsWith("image/"))
+  .map(item=>item.getAsFile()).filter(Boolean);
+ if(!images.length)return;
+ event.preventDefault();
+ void sendPastedImages(images);
+});
 async function sendAttachment(file){
  if(!file||!selected)return;
  if(uploadingAttachment){$("state").textContent="Aguarde o envio atual.";return;}
@@ -189,7 +210,7 @@ async function sendAttachment(file){
    }
   }
   if(selected===recipient){await refreshMessages(true);await refreshPeople();}
-  $("state").textContent="Documento enviado";
+ $("state").textContent=file.type.startsWith("image/")?"Imagem enviada":"Documento enviado";
  }catch(err){$("state").textContent="Falha no envio: "+err.message;}
  finally{uploadingAttachment=false;$("file").value="";$("attach").disabled=!selected;progress.hidden=true;}
 }
