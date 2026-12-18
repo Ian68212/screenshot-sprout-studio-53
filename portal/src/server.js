@@ -33,6 +33,7 @@ import tvEntry from "./tv-entry.js";
 import empresaDocsRouter from "./documentos-empresa.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter from "./propostas-comerciais.js";
+import {propostaPagamentoPublico} from "./proposta-financeiro.js";
 import { tasksRouter } from "./tasks-official.js";
 import { taskAttachmentsRouter } from "./task-attachments.js";
 import { testeBaseLocal } from "./erp-local.js";
@@ -307,6 +308,7 @@ if (publicDir) {
 } else {
   r.get("/", (_req, res) => res.status(500).type("text/plain").send("Portal: arquivos da interface não encontrados no servidor."));
 }
+r.use("/api/public/proposta-pagamento", propostaPagamentoPublico);
 r.post("/api/telefonia/evento", wrap(receberEventoRamal));
 r.use(wrap(carregarUsuario));
 r.use((req, res, next) => {
@@ -1500,3 +1502,4 @@ if (process.env.DB_NAME && process.env.DB_USER) iniciarDemandas();
 iniciarPedidosAutomaticos();
 iniciarSincronizacao(chamarDigiSac);
 export default app;
+

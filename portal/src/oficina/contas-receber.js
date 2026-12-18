@@ -1,3 +1,4 @@
+import { mountPropostaFinanceiro } from "../proposta-financeiro.js";
 import { randomUUID } from "node:crypto";
 import { mountC6 } from "./c6-cobrancas.js";
 import { q, transaction, auditar } from "../db.js";
@@ -30,7 +31,7 @@ function inputAmount(v){if(!Number.isSafeInteger(v)||v<1||v>MAX)fail(422,"Inform
 function key(v){if(typeof v!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v))fail(422,"Identificador de operação inválido.");return v.toLowerCase()}
 function string(v,max,label){if(typeof v!=="string"||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v))fail(422,"Confira o campo "+label+".");return v.trim()}
 export function mapping(cols){if(!Array.isArray(cols))fail(409,"A base de Contas a Receber está indisponível.");const normalized=cols.map(norm);const m=Object.fromEntries(Object.entries(ALIASES).map(([k,a])=>[k,normalized.findIndex(x=>a.some(v=>norm(v)===x))]));if(REQUIRED.some(k=>m[k]<0))fail(409,"Colunas obrigatórias de Contas a Receber ausentes na base operacional.");return m}
-async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
+export async function schema(){const base=await baseLocal(),cols=base?.resumo?.[MOD]?.colunas,caixa=base?.resumo?.caixa_bancos?.colunas;return {cols,map:mapping(cols),caixa}}
 function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dados):r.dados}catch{fail(409,"Dados inválidos no título #"+r.id+".")}if(!Array.isArray(d)||d.length!==cols.length||d.some(x=>typeof x!=="string"))fail(409,"Colunas incompatíveis no título #"+r.id+".");return d}
 function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {c6:u.perfil==="admin",c6Gestao:u.perfil==="admin"||Boolean(req.of.receberValor),criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),editarCadastro:Boolean(req.of.editarCliente),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
@@ -43,6 +44,8 @@ async function origins(run,ids,lock=false){
  for(const r of os)add(r.registro,r.tipo===MOD&&r.osAtiva?{type:"os",label:"OS RX-"+r.os,os:Number(r.os)}:{type:"multiple",label:"Vínculo incompatível"});
  const ind=await optional(run,"SELECT id,dados FROM ind_registro WHERE grupo='titulos' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.registro')) AS UNSIGNED) IN ("+ph+")"+suffix,ids);
  for(const r of ind){let d;try{d=JSON.parse(r.dados)}catch{fail(409,"Vínculo industrial inválido.")}add(d.registro,d.tipo===MOD?{type:"industrial",label:"Financeiro de produção"}:{type:"multiple",label:"Vínculo incompatível"})}
+ const propostas=await optional(run,"SELECT proposta_id,numero,titulo_id, EXISTS(SELECT 1 FROM rp_proposta_pagamento_arquivo a WHERE a.proposta_id=rp_proposta_oficial.proposta_id AND a.tipo='comprovante') comprovante FROM rp_proposta_oficial WHERE titulo_id IN ("+ph+")"+suffix,ids);
+ for(const r of propostas)add(r.titulo_id,{type:"proposta",label:"Proposta "+r.numero,propostaId:String(r.proposta_id),comprovante:!!r.comprovante});
  return result
 }
 export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},now=today()){
@@ -58,10 +61,10 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditarIntegrado:Boolean(p.editar&&p.abrirOS&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os"].includes(origin.type))};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,propostaId:origin.type==="proposta"?origin.propostaId:null,comprovanteProposta:origin.type==="proposta"&&!!origin.comprovante,osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditarIntegrado:Boolean(p.editar&&p.abrirOS&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os","proposta"].includes(origin.type))};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
-function materialize(b,cols,map,original=null){
+export function materialize(b,cols,map,original=null){
  const d=original?original.slice():cols.map(()=>"");
  for(const k of fields(map)){if(!Object.hasOwn(b,k))continue;let v=b[k];if(k==="valor")v=dec(inputAmount(v));else if(k==="vencimento"||k==="emissao"){if(k==="emissao"&&v==="")v="";else{if(!date(v))fail(422,"Informe uma data válida em "+k+".");v=br(v)}}else v=string(v,k==="observacoes"?1000:k==="cliente"?350:k==="historico"?220:150,k);d[map[k]]=v}
  if(!d[map.cliente].trim()||!iso(d[map.vencimento])||!(amount(d[map.valor])>0))fail(422,"Informe cliente, vencimento e valor positivo.");
@@ -128,6 +131,7 @@ export function validarEdicaoIntegrada(b,x,ctx){
 }
 export function mountContasReceber(router){
  const root="/contas-receber-dashboard",wrap=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
+ mountPropostaFinanceiro(router,root);
  mountC6(router,root+"/c6",{loadTitles:async(req,ids)=>{
   const out=new Map();if(!ids.length)return out;
   const sch=await schema(),p=permissions(req),links=await origins(q,ids);
@@ -277,3 +281,4 @@ export function mountContasReceber(router){
   });res.json({ok:true,quantidade:list.length})
  }))
 }
+
