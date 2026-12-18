@@ -38,7 +38,8 @@ async function fixture(t) {
     assert.ok(target.pathname.startsWith(API_ROOT + "/"), "O módulo utiliza o prefixo da API do portal");
     const path = target.pathname.slice(API_ROOT.length);
     let value;
-    if (path === "/fiscal/central/configuracoes") value = { versao: 1, dados: { nfe: { ambiente: "producao" } } };
+    if (path === "/fiscal/acesso") value = { acesso: true, emitir: true, administrar: true };
+    else if (path === "/fiscal/central/configuracoes") value = { versao: 1, dados: { nfe: { ambiente: "producao" } } };
     else if (path === "/fiscal/producao") value = { notas: [], series: [] };
     else if (path === "/fiscal/central/arquivo") value = { notas: [], proximo: null };
     else if (path === "/fiscal/nfse-teste") value = null;
