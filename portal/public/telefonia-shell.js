@@ -428,7 +428,7 @@
   for (const botao of botoes) {
     botao.setAttribute("aria-controls", painel.id);
     botao.setAttribute("aria-expanded", "false");
-    botao.addEventListener("click", () => abrir(botao));
+    botao.addEventListener("click", event => { event.preventDefault(); abrir(botao); });
   }
   document.addEventListener("rp-portal-module-opening", evento => {
     if (evento.detail !== "telefonia") fechar(false);

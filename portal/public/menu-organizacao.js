@@ -275,7 +275,7 @@ function renderCategories(){
   const isTop=k==="inicio"||k==="agenda";
   const g=displayCategory(k);
   const moduleKey=k==="ordem-producao"?"pcp":k;
-  const allowed=eligible(e)&&(k==="admin.controle"||isTop||isQuick||categoryAllowed(originalCategory(k))&&categoryAllowed(g)&&menuPolicy?.[moduleKey]!==false);
+  const allowed=eligible(e)&&(["admin.controle","admin.ordem"].includes(k)||isTop||isQuick||categoryAllowed(originalCategory(k))&&categoryAllowed(g)&&menuPolicy?.[moduleKey]!==false);
   e.classList.toggle("rp-category-denied",!isTop&&!isQuick&&!allowed);
   e.classList.toggle("rp-category-item",!isTop&&!isQuick);
   e.classList.toggle("rp-menu-top",isTop);
@@ -319,9 +319,9 @@ function renderCategories(){
   }
  }
  // Resolve todas as mudanças de expansão antes de pintar os itens, inclusive navegação por atalhos.
- for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",(!categoryAllowed(g)&&key(el)!=="admin.controle")||!categoryExpansion.isOpen(g));
+ for(const [el,g] of categoryItems)el.classList.toggle("rp-category-closed",(!categoryAllowed(g)&&!["admin.controle","admin.ordem"].includes(key(el)))||!categoryExpansion.isOpen(g));
  headers.forEach((h,i)=>{
-  const ownerControl = categoryIndex.get("admin.controle")===i && eligible(document.getElementById("maintenanceNav"));
+  const ownerControl = categoryIndex.get("admin.controle")===i && (eligible(document.getElementById("maintenanceNav"))||eligible(document.getElementById("menuOrderNav")));
   const show=(categoryAllowed(i)||ownerControl)&&visible[i];if(h.hidden===show)h.hidden=!show;
   
   const open=categoryExpansion.isOpen(i),locked=categoryExpansion.isPinned(i),toggle=h.querySelector(".rp-category-toggle"),pin=h.querySelector(".rp-category-pin");
@@ -587,12 +587,44 @@ async function api(path="",options={}){const r=await fetch(base+path,{credential
 async function refresh(){try{const data=await api();current=complete(data.ordem);hiddenKeys=new Set(data.ocultos||[]);customNames=data.nomes||{};customCategories=data.categorias||{};apply()}catch(e){console.warn("Organização do menu",e)}}
 refresh();refreshCategoryPolicy();window.addEventListener("focus",refresh);window.addEventListener("focus",refreshCategoryPolicy);setInterval(refresh,60000);setInterval(refreshCategoryPolicy,60000);
 const observer=new MutationObserver(apply);observer.observe(menu,{childList:true,subtree:true});const dock=document.getElementById("sidebarAttendance");if(dock)observer.observe(dock,{childList:true,subtree:true});
-const trigger=document.getElementById("menuOrderNav");if(!trigger)return;
-trigger.hidden=!window.rpGlobalAdmin;fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r=>r.ok?r.json():null).then(u=>{trigger.hidden=u?.perfil!=="admin";}).catch(()=>{if(window.rpGlobalAdmin)trigger.hidden=false;});
+// Both portal routes use the same authenticated checks. Never infer access from the URL.
+const trigger=document.getElementById("menuOrderNav");
+const adminPhone=document.getElementById("telefoniaAdminNav");
+const maintenanceNav=document.getElementById("maintenanceNav");
+let adminCheckPending=false;
+function setAdminControls(authorized){
+ if(trigger)trigger.hidden=!authorized;
+ if(adminPhone)adminPhone.hidden=!authorized;
+ if(!authorized&&maintenanceNav)maintenanceNav.hidden=true;
+}
+async function refreshAdminControls(){
+ if(adminCheckPending||(!trigger&&!adminPhone&&!maintenanceNav))return;
+ adminCheckPending=true;
+ try{
+  const session=await fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"});
+  if(session.status===401||session.status===403){setAdminControls(false);return;}
+  if(!session.ok)return;
+  const user=await session.json();
+  const authorized=user?.perfil==="admin"&&!user.senha_provisoria;
+  setAdminControls(authorized);
+  if(authorized&&maintenanceNav){
+   const access=await fetch("/colaborador/api/manutencao/admin",{credentials:"same-origin",cache:"no-store"});
+   if(access.ok)maintenanceNav.hidden=false;
+   else if(access.status===401||access.status===403)maintenanceNav.hidden=true;
+  }
+ }catch(error){console.warn("Controles administrativos: verificação indisponível",error);}
+ finally{adminCheckPending=false;scheduleCategories();}
+}
+refreshAdminControls();
+window.addEventListener("focus",refreshAdminControls);
+window.addEventListener("pageshow",refreshAdminControls);
+setInterval(()=>{if(!document.hidden)refreshAdminControls()},60000);
+if(!trigger)return;
 
 
 trigger.addEventListener("click",()=>{
 if(trigger.hidden||document.getElementById("menuOrderFrame"))return;
+document.dispatchEvent(new CustomEvent("rp-portal-module-opening",{detail:"organizacao-menu"}));
 const main=document.querySelector(".shell > .work > main, .shell > main");if(!main){console.error("Área de conteúdo do portal não encontrada");return;}
 const d=document.createElement("section");d.id="menuOrderFrame";d.style.cssText="display:block;flex:none;min-height:0;min-width:0;width:100%;overflow:hidden;background:#041222";
 const frame=document.createElement("iframe");frame.src="/colaborador/menu-organizacao-editor.html?v=categorias-20261218";frame.title="Organização do Menu";frame.style.cssText="display:block;width:100%;height:100%;min-height:0;border:0";d.append(frame);
