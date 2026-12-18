@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Acesso externo · Rodrinox Pro</title>
+<link rel="stylesheet" href="acesso-externo.css?v=20261218-1">
+<script type="module" src="acesso-externo.js?v=20261218-1"></script>
+</head>
+<body>
+<main class="externo-shell">
+<section class="externo-card" id="loginCard">
+<div class="externo-brand">
+<img src="rod-logo-rede.webp" alt="Rodrinox Pro">
+<div><span>Portal de acompanhamento</span><h1>Acesso externo</h1></div>
+</div>
+<p class="externo-sub">Área destinada a clientes, fornecedores, parceiros e prestadores autorizados.</p>
+<form id="loginForm">
+<label>Usuário<input id="usuario" name="usuario" autocomplete="username" required></label>
+<label>Senha<input id="senha" name="senha" type="password" autocomplete="current-password" required></label>
+<button type="submit">Entrar</button>
+<p id="status" role="status"></p>
+</form>
+</section>
+<section id="painelExterno" hidden>
+<header class="externo-topo">
+<div><strong>Rodrinox Pro</strong><span>Acompanhamento externo</span></div>
+<button id="sair" type="button">Sair</button>
+</header>
+<section id="painel" aria-label="Acompanhamento de equipamentos"></section>
+</section>
+</main>
+</body>
+</html>
