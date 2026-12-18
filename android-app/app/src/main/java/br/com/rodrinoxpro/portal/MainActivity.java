@@ -2,6 +2,8 @@ package br.com.rodrinoxpro.portal;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Context;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.webkit.PermissionRequest;
@@ -15,6 +17,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.ContactsContract;
@@ -32,6 +35,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.URLUtil;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -207,7 +211,43 @@ public class MainActivity extends Activity {
         cookies.setAcceptThirdPartyCookies(configured, true);
 
         attachWebViewClients(configured);
+        if (!telephone) {
+            configured.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+                startPortalDownload(url, userAgent, contentDisposition, mimeType));
+        }
         return configured;
+    }
+
+    private void startPortalDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        try {
+            Uri uri = Uri.parse(url);
+            if (!isHttpsHost(uri, "rodrinoxpro.com.br") && !isHttpsHost(uri, "www.rodrinoxpro.com.br")) {
+                Toast.makeText(this, "Download bloqueado: endereço externo.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String fileName = URLUtil.guessFileName(url, contentDisposition,
+                mimeType == null || mimeType.isEmpty() ? "application/octet-stream" : mimeType);
+            DownloadManager.Request request = new DownloadManager.Request(uri);
+            String cookie = CookieManager.getInstance().getCookie(url);
+            if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
+            if (userAgent != null && !userAgent.isEmpty()) request.addRequestHeader("User-Agent", userAgent);
+            request.addRequestHeader("X-Portal", "1");
+            request.setTitle(fileName);
+            request.setDescription("Baixando documento da Rodrinox Pro");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            if (mimeType != null && !mimeType.isEmpty()) request.setMimeType(mimeType);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+            } else {
+                request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
+            }
+            DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) throw new IllegalStateException("Gerenciador de downloads indisponível");
+            manager.enqueue(request);
+            Toast.makeText(this, "Download iniciado. Verifique a pasta Downloads.", Toast.LENGTH_LONG).show();
+        } catch (Throwable error) {
+            Toast.makeText(this, "Não foi possível baixar o arquivo. Tente novamente.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void attachWebViewClients(final WebView configured) {
