@@ -25,7 +25,7 @@ const tables=[
    FOREIGN KEY(lote) REFERENCES rp_rh_holerite_lote(id)
  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
-async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
+async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);const [col]=await q("SHOW COLUMNS FROM rp_rh_holerite_item LIKE 'pdf_portal'");if(!col){try{await q("ALTER TABLE rp_rh_holerite_item ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
 const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
 function cents(text){
  const matches=[...String(text).matchAll(/(?:líquido(?:\s+a\s+pagar)?|liquido(?:\s+a\s+pagar)?|valor\s+líquido|valor\s+liquido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
