@@ -1018,20 +1018,20 @@ test(
         const retorno = await obter(q, (await create({ chamado: 1 })).id);
         assert.equal(retorno.maquina, original.maquina);
         assert.notEqual(retorno.dados.serieFabricante, original.plaqueta);
-        await q("ALTER TABLE cp_pedidos ADD cnpj CHAR(14), ADD recebido_em DATETIME");
+        await q("ALTER TABLE cp_pedidos ADD cnpj CHAR(14), ADD recebido_em DATETIME, ADD excluido_em DATETIME NULL");
         await q("INSERT INTO cp_versoes VALUES(2,'EX - Restaurante','12345678000195')");
         for (const [id, num, cliente] of [
           [2, "0081", clienteArcos],
           [3, "0082", clienteArcos],
           [4, "0083", "Outro"],
         ])
-          await q("INSERT INTO cp_pedidos VALUES(?,?,?,2,'novo',0,'12345678000195',NOW())", [
+          await q("INSERT INTO cp_pedidos(id,numero,cliente,versao_id,status,arquivado,cnpj,recebido_em) VALUES(?,?,?,2,'novo',0,'12345678000195',NOW())", [
             id,
             num,
             cliente,
           ]);
         await q("INSERT INTO cp_versoes VALUES(3,'Outro restaurante','12345678000195')");
-        await q("INSERT INTO cp_pedidos VALUES(5,'0084',?,3,'novo',0,'12345678000195',NOW())", [
+        await q("INSERT INTO cp_pedidos(id,numero,cliente,versao_id,status,arquivado,cnpj,recebido_em) VALUES(5,'0084',?,3,'novo',0,'12345678000195',NOW())", [
           clienteArcos,
         ]);
         const redeOS = await create();
