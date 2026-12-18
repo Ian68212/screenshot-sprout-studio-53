@@ -7,7 +7,7 @@ function sessao() {
   const s = iniciar(),
     u = { id: 1, nome: "Teste" };
   const run = (acao, dados = {}) =>
-    simular(s, u, { acao, chave: randomUUID(), versao: s.versao, ...dados }, async () => 1);
+    simular(s, u, { acao, chave: randomUUID(), versao: s.versao, ...dados }, async (tipo, id) => ({ tipo, id, arquivo: "teste.pdf" }));
   return { s, run };
 }
 const dados = { item: 1, quantidade: 3, prazo: "2035-01-01", responsavel: "PCP" };
@@ -39,10 +39,10 @@ test("Piloto • três evaporadores, cotação, recebimento, produção, finance
   );
   await run("confirmar", { ...dados, assinatura: r.assinatura });
   const doc = { forma: "Pix", data: "2030-01-02", vencimentos: "2030-01-12" };
-  for (const { id, quantidade, fator } of r.compras) {
+  for (const { id, quantidade, fator } of Object.values(s.compras)) {
     await run("exemplos", { id });
-    await run("enviar", { id });
-    await run("decidir", { id, rev: 4, decisao: "Aprovada", escolha: 1, motivo: "Valor" });
+    await run("enviar", { id, quantidadePropostas: 1 });
+    await run("decidir", { id, rev: s.compras[id].rev, decisao: "Aprovada", escolha: 1, motivo: "Valor" });
     await run("pedido", { id, obs: "Teste" });
     await run("receber", {
       id,
