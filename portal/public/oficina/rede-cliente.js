@@ -26,7 +26,7 @@ else
         method: "POST",
         cache: "no-store",
         credentials: "omit",
-        headers: { Authorization: "Bearer " + segredo },
+        headers: { Authorization: "Bearer " + segredo, "X-Portal": "1" },
         body: dados,
       });
       if (!r.ok) {

@@ -380,7 +380,16 @@ r.use((req, res, next) => {
     const sameOriginBank = req.method === "POST" && origin === "https://rodrinoxpro.com.br"
       && /^\/api\/contas-bancarias\/(?:salvar|movimentar|conciliar|[1-9]\d{0,15}\/(?:ativa|excluir))$/.test(req.path)
       && req.is("application/json");
-    if (!mesmoFormularioSst && !mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory && !sameOriginBank) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
+    // Acesso externo da rede: aceitar somente as duas escritas da origem oficial,
+    // no formato esperado, caso o proxy remova X-Portal. O login e o token
+    // continuam validados pelas rotas; anexos exigem também o Bearer.
+    const mesmaRedeExterna = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
+      (req.path === "/api/acompanhamento-os/rede/login" && req.is("application/json")) ||
+      (/^\/api\/acompanhamento-os\/rede\/remessas\/[1-9]\d{0,15}$/.test(req.path)
+        && req.is("multipart/form-data")
+        && /^Bearer (?:[1-9]\d{0,15}\.)?[a-f0-9]{64}$/.test(req.get("Authorization") || ""))
+    );
+    if (!mesmaRedeExterna && !mesmoFormularioSst && !mesmaOficina && !sameOriginTasks && !sameOriginAttachment && !sameOriginBling && !sameOriginHistory && !sameOriginBank) return res.status(403).json({ erro: "Requisição inválida", etapa: "csrf", codigo: 403 });
   }
   next();
 });
