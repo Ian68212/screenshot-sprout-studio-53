@@ -1,0 +1,107 @@
+import multer from "multer";
+import { createHash, randomUUID } from "node:crypto";
+import { fileTypeFromBuffer } from "file-type";
+import { PDFDocument } from "pdf-lib";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { q, transaction, auditar } from "./db.js";
+import { contasPagarService } from "./oficina/contas-pagar.js";
+import { esquema as esquemaAnexos } from "./oficina/contas-pagar-anexos.js";
+import { requireAction } from "./module-actions.js";
+
+const upload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:15*1024*1024,fields:8,fieldSize:2000}}).single("arquivo");
+let schema;
+const tables=[
+ `CREATE TABLE IF NOT EXISTS rp_rh_holerite_lote(
+   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, chave CHAR(36) NOT NULL UNIQUE,
+   nome VARCHAR(200) NOT NULL, sha256 CHAR(64) NOT NULL UNIQUE, competencia CHAR(7) NOT NULL,
+   paginas INT UNSIGNED NOT NULL, arquivo LONGBLOB NOT NULL, autor BIGINT NOT NULL,
+   criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+ `CREATE TABLE IF NOT EXISTS rp_rh_holerite_item(
+   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,lote BIGINT UNSIGNED NOT NULL,pagina_inicio INT UNSIGNED NOT NULL,pagina_fim INT UNSIGNED NOT NULL,
+   usuario_id BIGINT NULL,nome_extraido VARCHAR(200) NOT NULL,liquido BIGINT UNSIGNED NULL,status VARCHAR(24) NOT NULL DEFAULT 'conferir',
+   pdf MEDIUMBLOB NOT NULL,conta_pagar BIGINT UNSIGNED NULL,arquivo_rh BIGINT UNSIGNED NULL,
+   UNIQUE KEY holerite_lote_paginas(lote,pagina_inicio,pagina_fim),UNIQUE KEY holerite_conta(conta_pagar),INDEX(usuario_id,status),
+   FOREIGN KEY(lote) REFERENCES rp_rh_holerite_lote(id)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+];
+async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
+const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
+function cents(text){
+ const matches=[...String(text).matchAll(/(?:líquido(?:\s+a\s+pagar)?|liquido(?:\s+a\s+pagar)?|valor\s+líquido|valor\s+liquido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
+ if(!matches.length)return null;
+ const raw=matches.at(-1)[1].replace(/\./g,"").replace(",",".");
+ const n=Math.round(Number(raw)*100);return Number.isSafeInteger(n)&&n>0?n:null;
+}
+function employee(text,people){
+ const n=norm(text);const found=people.filter(p=>{const name=norm(p.nome);return name.length>=5&&n.includes(name);});
+ return found.length===1?found[0]:null;
+}
+async function pages(buffer){
+ const task=getDocument({data:new Uint8Array(buffer),disableWorker:true});
+ const pdf=await task.promise,out=[];
+ try{for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),content=await page.getTextContent();out.push(content.items.map(x=>x.str).join(" "));}}finally{await pdf.destroy();}
+ return out;
+}
+async function split(buffer,index){
+ const source=await PDFDocument.load(buffer,{updateMetadata:false}),target=await PDFDocument.create();
+ const [page]=await target.copyPages(source,[index]);target.addPage(page);
+ return Buffer.from(await target.save({useObjectStreams:false,addDefaultPage:false}));
+}
+function safeName(name){return norm(name).replace(/\s+/g,"-").slice(0,80)||"colaborador";}
+function isoMonth(v){return /^\d{4}-(0[1-9]|1[0-2])$/.test(v||"")?v:null;}
+function sendMulter(req,res,next){upload(req,res,e=>e?res.status(e.code==="LIMIT_FILE_SIZE"?413:422).json({erro:"Envie um único PDF de até 15 MB."}):next());}
+
+export function mountRhHolerites(router){
+ router.post("/holerites/analisar",requireAction("rh.gerenciar","criar"),sendMulter,async(req,res,next)=>{
+  try{
+   await ready();const competencia=isoMonth(req.body?.competencia);if(!competencia)return res.status(422).json({erro:"Informe a competência do holerite."});
+   const file=req.file,tipo=file&&await fileTypeFromBuffer(file.buffer).catch(()=>null);
+   if(tipo?.mime!=="application/pdf")return res.status(422).json({erro:"Selecione o PDF original dos holerites."});
+   const sha=createHash("sha256").update(file.buffer).digest("hex"),textos=await pages(file.buffer);
+   if(!textos.length||textos.length>300)return res.status(422).json({erro:"O PDF precisa conter entre 1 e 300 páginas."});
+   const pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),key=req.body.chave||randomUUID();
+   const result=await transaction(async db=>{
+    const [old]=await db("SELECT id FROM rp_rh_holerite_lote WHERE sha256=? FOR UPDATE",[sha]);if(old)return {id:old.id,repetido:true};
+    const saved=await db("INSERT INTO rp_rh_holerite_lote(chave,nome,sha256,competencia,paginas,arquivo,autor) VALUES(?,?,?,?,?,?,?)",[key,String(file.originalname||"holerites.pdf").slice(0,200),sha,competencia,textos.length,file.buffer,req.usuario.id]);
+    const itens=[];
+    for(let i=0;i<textos.length;i++){
+      const pessoa=employee(textos[i],pessoas),liquido=cents(textos[i]),pdf=await split(file.buffer,i);
+      const nome=pessoa?.nome||textos[i].match(/(?:funcion[aá]rio|colaborador|empregado)\s*[:\-]\s*([^|]{5,80})/i)?.[1]?.trim()||"Não identificado";
+      const status=pessoa&&liquido?"pronto":"conferir";
+      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf) VALUES(?,?,?,?,?,?,?,?)",[saved.insertId,i+1,i+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf]);
+      itens.push({id:row.insertId,pagina:i+1,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
+    }
+    await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
+    return {id:saved.insertId,itens};
+   });
+   if(result.repetido)return res.status(409).json({erro:"Este PDF já foi carregado anteriormente.",lote:result.id});
+   res.status(201).json(result);
+  }catch(e){next(e);}
+ });
+ router.post("/holerites/:lote/confirmar",requireAction("rh.gerenciar","criar"),async(req,res,next)=>{
+  try{
+   await ready();const lote=Number(req.params.lote),due=req.body?.vencimento;
+   if(!Number.isSafeInteger(lote)||lote<1||!/^\d{4}-\d{2}-\d{2}$/.test(due||""))return res.status(422).json({erro:"Confira o lote e a data de vencimento."});
+   const [batch]=await q("SELECT id,competencia FROM rp_rh_holerite_lote WHERE id=?",[lote]);if(!batch)return res.status(404).json({erro:"Lote não encontrado."});
+   const itens=await q("SELECT i.*,u.nome FROM rp_rh_holerite_item i LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE i.lote=? ORDER BY i.id",[lote]);
+   if(itens.some(x=>x.status!=="pronto"||!x.usuario_id||!x.liquido))return res.status(409).json({erro:"Revise os holerites não identificados antes de confirmar a importação."});
+   const results=[];
+   for(const item of itens){
+    if(item.conta_pagar){results.push({id:item.id,conta:String(item.conta_pagar),repetido:true});continue;}
+    const fake={...req,body:{operation:randomUUID(),record:{supplier:item.nome,history:"Holerite "+batch.competencia+" · "+item.nome,method:"Transferência bancária",bank:"",category:"Folha de pagamento",due,competence:batch.competencia+"-01",discount:0,amount:Number(item.liquido),type:"Única",document:"HOL-"+batch.competencia+"-"+item.usuario_id,taxId:"",email:"",notes:"Holerite importado pelo RH. Documento original individual anexado."}}};
+    const saved=await contasPagarService.save(fake),conta=Number(saved.id);
+    await transaction(async db=>{
+      const [locked]=await db("SELECT conta_pagar FROM rp_rh_holerite_item WHERE id=? FOR UPDATE",[item.id]);if(locked?.conta_pagar)return;
+      const nome="holerite-original-"+batch.competencia+"-"+safeName(item.nome)+".pdf";
+      await db("INSERT INTO rp_cp_anexo(registro_id,nome,mime,tamanho,corpo,autor) VALUES(?,?,?,?,?,?)",[conta,nome,"application/pdf",item.pdf.length,item.pdf,req.usuario.id]);
+      const arquivo=await db("INSERT INTO rp_rh_arquivos(evento_id,usuario_id,autor_id,chave,titulo,nome,mime,tamanho,bytes) VALUES(NULL,?,?,?,?,?,?,?,?)",[item.usuario_id,req.usuario.id,randomUUID(),"Holerite "+batch.competencia,nome,"application/pdf",item.pdf.length,item.pdf]);
+      await db("UPDATE rp_rh_holerite_item SET conta_pagar=?,arquivo_rh=?,status='publicado' WHERE id=?",[conta,arquivo.insertId,item.id]);
+      await auditar(req.usuario.id,"rh_holerite_publicou",String(item.id),req.ip,db);
+    });
+    results.push({id:item.id,conta:String(conta)});
+   }
+   res.json({ok:true,total:results.length,itens:results});
+  }catch(e){next(e);}
+ });
+}
