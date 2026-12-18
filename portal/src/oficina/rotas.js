@@ -79,6 +79,7 @@ import {
   excluirEmLote,
   dispensarProdutoEmLote,
   disponibilizarColetaEmLote,
+  marcarRecebidaEmLote,
   importarAssistencia,
 } from "./ordens.js";
 import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMaterial } from "./materiais.js";
@@ -742,6 +743,9 @@ export function rotasOficina(dir) {
   );
   post("/ordens/dispensa-produto-lote", ["emitir"], (req) =>
     transaction((db) => dispensarProdutoEmLote(db, req.body, req.usuario)),
+  );
+  post("/ordens/recebida-lote", ["receber"], (req) =>
+    transaction((db) => marcarRecebidaEmLote(db, req.body, req.usuario)),
   );
   post("/ordens/aguardando-coleta-lote", ["executar"], (req) =>
     transaction((db) => disponibilizarColetaEmLote(db, req.body, req.usuario)),
