@@ -6,7 +6,7 @@ body.rede-dashboard-ativa{margin:0;min-width:0;min-height:100dvh;background:radi
 .rede-dashboard,#painelExterno.rede-dashboard{width:100%;max-width:none;min-height:100dvh;margin:0;padding:0 12px 14px;position:relative}
 .rede-dashboard-topo{display:grid;grid-template-columns:minmax(158px,220px) minmax(220px,1fr) minmax(460px,650px);align-items:center;gap:18px;min-height:116px;padding:12px 8px 18px;color:#f4f9ff;border-bottom:2px solid #24a8ff;box-shadow:0 6px 18px #028af72b;position:relative}
 .rede-dashboard-topo:after{content:"";position:absolute;width:35%;height:2px;bottom:-2px;left:17%;background:linear-gradient(90deg,transparent,#70e3ff,transparent);box-shadow:0 0 13px #41d4ff}
-.rede-dashboard-marca{align-self:stretch;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#123f70,#071d40);border:1px solid #347eb6;border-left:0;border-top:0;border-radius:0 0 24px 12px;box-shadow:0 4px 14px #008cfa30;padding:12px;min-width:0}
+.rede-dashboard-marca{align-self:stretch;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:0;box-shadow:none;padding:12px;min-width:0}
 .rede-dashboard-marca img{display:block;width:100%;max-width:205px;height:auto;object-fit:contain}
 .rede-dashboard-titulo h1{font-size:clamp(24px,2.55vw,40px);line-height:1.13;letter-spacing:-.025em;font-weight:700;margin:0 0 5px;color:#f5f9ff}
 .rede-dashboard-titulo p{font-size:clamp(11px,1vw,14px);color:#c5d9eb;margin:0}
