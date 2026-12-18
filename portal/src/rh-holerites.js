@@ -34,13 +34,15 @@ function cents(text){
 }
 function identidadeHolerite(text){
  const s=String(text||"").replace(/\s+/g," ").trim();
- let m=/C[oó]digo\s+Nome\s+do\s+Colaborador\s+(\d{4,8})\s+(.+?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
- if(!m)m=/(?:^|\s)(\d{6})\s+([A-ZÀ-Ý][A-ZÀ-Ý' .-]{4,90}?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
- if(!m)return {codigo:"",nome:"",cpf:""};
- const nome=m[2].replace(/\s+/g," ").trim();
- const depois=s.slice(m.index,m.index+1600);
- const cpf=/CPF\s*:\s*(\d{3}\.\d{3}\.\d{3}-\d{2})/i.exec(depois)?.[1]||"";
- return {codigo:m[1],nome,cpf};
+ const codigo=/\bC[oó]digo\s+(\d{6})\b/i.exec(s)?.[1]||
+   /\b(\d{6})\s+(?:CBO\s*:|[A-ZÀ-Ý][A-ZÀ-Ý' .-]{4,90}\s+Admiss[aã]o\s*:)/i.exec(s)?.[1]||"";
+ let nome=/Nome\s+do\s+Colaborador\s+([A-ZÀ-Ý][A-ZÀ-Ý' .-]{4,100}?)(?=\s+(?:PIS\s*:|Dezembro\/|Janeiro\/|Fevereiro\/|Março\/|Marco\/|Abril\/|Maio\/|Junho\/|Julho\/|Agosto\/|Setembro\/|Outubro\/|Novembro\/|CTPS\s*:|CBO\s*:|Admiss[aã]o\s*:|CPF\s*:))/i.exec(s)?.[1]||"";
+ if(!nome&&codigo){
+   const m=new RegExp("\\b"+codigo+"\\s+([A-ZÀ-Ý][A-ZÀ-Ý' .-]{4,100}?)(?=\\s+(?:Admiss[aã]o\\s*:|CBO\\s*:|CPF\\s*:))","i").exec(s);
+   nome=m?.[1]||"";
+ }
+ const cpf=/CPF\s*:\s*(\d{3}\.\d{3}\.\d{3}-\d{2})/i.exec(s)?.[1]||"";
+ return {codigo,nome:nome.replace(/\s+/g," ").trim(),cpf};
 }
 function distance(a,b){
  a=norm(a).replace(/ /g,"");b=norm(b).replace(/ /g,"");
@@ -128,7 +130,7 @@ async function resumoLote(db,lote){
  const [batch]=await db("SELECT id,competencia,paginas FROM rp_rh_holerite_lote WHERE id=?",[lote]);
  if(!batch)return null;
  const rows=await db("SELECT i.id,i.pagina_inicio,i.usuario_id,i.nome_extraido,i.liquido,i.status,i.conta_pagar,u.nome FROM rp_rh_holerite_item i LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE i.lote=? ORDER BY i.pagina_inicio,i.id",[lote]);
- return {id:batch.id,competencia:batch.competencia,retomado:true,itens:rows.map(x=>({id:x.id,pagina:Number(x.pagina_inicio),usuario_id:x.usuario_id,colaborador:x.nome||x.nome_extraido,liquido:x.liquido==null?null:Number(x.liquido),status:x.status,conta:x.conta_pagar?String(x.conta_pagar):null}))};
+ return {id:batch.id,competencia:batch.competencia,retomado:true,itens:rows.map(x=>({id:x.id,pagina:Number(x.pagina_inicio),usuario_id:x.usuario_id,colaborador:x.nome||x.nome_extraido,nome_extraido:x.nome_extraido,liquido:x.liquido==null?null:Number(x.liquido),status:x.status,conta:x.conta_pagar?String(x.conta_pagar):null}))};
 }
 
 export function mountRhHolerites(router){
