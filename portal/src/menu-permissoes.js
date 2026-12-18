@@ -9,7 +9,7 @@ import { BLING_PERMISSIONS, blingAccess } from "./bling-access.js";
 import { setorRh } from "./rh-politicas.js";
 
 // Controle de VISIBILIDADE da navegação. Autorizações de APIs permanecem independentes.
-export const MENU_KEYS = Object.freeze(["central-demandas","central-vendas","inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","monitoramento-os","gestao-arcos-dourados","cadastro-clientes","cadastro-fornecedores","emissao-notas","contas-pagar","contas-receber","contas-bancarias","estoque-local","gestao-compras","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.controle","admin.telefonia","admin.ordem","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","admin.email","admin.drive"]);
+export const MENU_KEYS = Object.freeze(["central-demandas","central-vendas","inicio","assistencia-tecnica","ambiente-virtual","propostas","marketing","projetos-patentes","monitoramento","documentos","chat-interno","pcp","tarefas","gestao-empresarial","ordem-servico","monitoramento-os","gestao-arcos-dourados","cadastro-clientes","cadastro-fornecedores","acessos-externos","emissao-notas","contas-pagar","contas-receber","contas-bancarias","estoque-local","gestao-compras","gestao-alimentacao","atendimento","atendimento.fila","almoxarifado","qualidade","rh","seguranca","comunicados","treinamentos","ferramentas","aplicativos","contatos","suporte","link.email","ligacao-telefonica","link.drive","link.cameras","link.bling","admin.visao","admin.controle","admin.telefonia","admin.ordem","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","admin.email","admin.drive"]);
 // Category preferences are navigation visibility only; module authorizations remain independent.
 export const MENU_CATEGORIES = Object.freeze([
   {
@@ -19,7 +19,8 @@ export const MENU_CATEGORIES = Object.freeze([
       "cadastro-clientes",
       "admin.pessoas",
       "contatos",
-      "cadastro-fornecedores"
+      "cadastro-fornecedores",
+      "acessos-externos"
     ]
   },
   {
@@ -148,7 +149,7 @@ export function categoryVisibility(user, levels) {
 }
 const RH_MANAGER_KEY = "rh.gerenciar";
 const CONFIG_KEYS = MENU_KEYS.flatMap(key => key === "rh" ? [key, RH_MANAGER_KEY] : [key]).concat(Object.keys(BLING_PERMISSIONS));
-const comunicacao = {"central-demandas":"Central de Demandas","central-vendas":"Central de Vendas","alimentacao.receber":"Receber pedidos de alimentação","cadastro-fornecedores":"Cadastro de Fornecedores","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","contas-bancarias":"Gestão de Contas Bancárias","estoque-local":"Estoque","gestao-compras":"Gestão de Compras","ordem-servico":"Ordem de Serviço","monitoramento-os":"Monitoramento de OS","gestao-arcos-dourados":"Gestão Arcos Dourados","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
+const comunicacao = {"central-demandas":"Central de Demandas","central-vendas":"Central de Vendas","alimentacao.receber":"Receber pedidos de alimentação","cadastro-fornecedores":"Cadastro de Fornecedores","acessos-externos":"Acessos Externos","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","contas-bancarias":"Gestão de Contas Bancárias","estoque-local":"Estoque","gestao-compras":"Gestão de Compras","ordem-servico":"Ordem de Serviço","monitoramento-os":"Monitoramento de OS","gestao-arcos-dourados":"Gestão Arcos Dourados","assistencia-tecnica":"Assistência Técnica","link.email":"Minha caixa de e-mails","ligacao-telefonica":"Ligação telefônica"};
 const ROTULOS = { ...comunicacao, "admin.controle":"Controle", "admin.telefonia":"Telefonia UserVoz", "admin.ordem":"Organização do Menu", "admin.email":"Gerenciar Caixas de E-mail", "admin.drive":"Gestão de Arquivos", marketing: "Marketing", monitoramento: "Monitoramento · Central de operações", ...BLING_PERMISSIONS, rh: "Meu RH · Solicitações próprias", [RH_MANAGER_KEY]: "Painel do RH · Solicitações de todos os colaboradores" };
 const DELEGATED = new Set(["admin.pessoas","admin.organograma","admin.candidaturas"]);
 const ADMIN_KEYS = new Set(["admin.visao","admin.controle","admin.telefonia","admin.ordem","admin.permissoes","admin.organograma","admin.pessoas","admin.candidaturas","admin.site","admin.email","admin.drive"]);
