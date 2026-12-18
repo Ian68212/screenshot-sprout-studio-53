@@ -399,9 +399,9 @@ with sync_playwright() as pw:
             page.get_by_role("button",name="Consultar ordens de serviço",exact=True).click()
         page.get_by_role("button",name="Selecionar OS",exact=True).click()
         expect(page.get_by_role("checkbox",name="Marcar OS RX-000021")).to_be_visible()
-        page.get_by_role("checkbox",name="Marcar todas desta página").check()
+        page.get_by_role("checkbox",name="Marcar todas (até 100)").check()
         expect(page.locator("#totalMarcadas")).to_have_text("8 OS selecionadas")
-        page.get_by_role("checkbox",name="Marcar todas desta página").uncheck()
+        page.get_by_role("checkbox",name="Marcar todas (até 100)").uncheck()
         for id in (21,20):
             page.get_by_role("checkbox",name=f"Marcar OS RX-{id:06d}",exact=True).check()
         page.get_by_role("button",name="Mover para a lixeira",exact=True).click()
