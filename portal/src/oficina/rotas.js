@@ -115,6 +115,7 @@ import {
   listarAcessos,
   ordemDoAcesso,
   notaDoAcesso,
+  anexarRemessaCliente,
 } from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino, retirarPedidoDestino } from "./destino.js";
 import { tiposEquipamento, produtosEquipamento, produtoEquipamento, equipamentosAcabados } from "./catalogo.js";
@@ -210,6 +211,21 @@ export function rotasPublicas(dir) {
       );
       const acesso = await acessoExterno(q, segredo?.[1]);
       res.json(await painelRecebimentos(q, req.query, acesso));
+    }),
+  );
+  r.post(
+    "/rede/remessas/:os",
+    uploadFiscal,
+    wrap(async (req, res) => {
+      const segredo = /^Bearer ((?:[1-9]\d{0,15}\.)?[a-f0-9]{64})$/.exec(
+        req.get("Authorization") || "",
+      );
+      const acesso = await acessoExterno(q, segredo?.[1]);
+      const pdf = req.files?.pdf?.[0]?.buffer;
+      const xml = req.files?.arquivo?.[0]?.buffer || null;
+      res.json(
+        await transaction((db) => anexarRemessaCliente(db, acesso, req.params.os, pdf, xml)),
+      );
     }),
   );
   r.get(
