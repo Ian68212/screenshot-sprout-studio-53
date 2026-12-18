@@ -255,7 +255,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
     ["destino","Restaurante de destino"],
     ["pedido","Pedido de destino"],
     ["situacao","Situação"],
-    ["previsao","Previsão para coleta"],
+    ...(!dashboard?[["previsao","Previsão para coleta"]]:[]),
     ["entrega","Entrega realizada"],
     ["remessa","Nota fiscal de remessa"],
     ["retorno","Nota fiscal de retorno"],
@@ -384,7 +384,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
             "Restaurante de destino",
             "Pedido de destino",
             "Situação",
-            "Previsão para coleta",
+            ...(!dashboard?["Previsão para coleta"]:[]),
             "Entrega realizada",
             ...(!interno?(dashboard?["Notas fiscais e status","Status do pagamento"]:["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado","Status do pagamento"]):[]),
           ],
@@ -398,7 +398,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
             o.destino || "—",
             o.pedido || "—",
             situacao(o,dashboard),
-            o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
+            ...(!dashboard?[o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir"]:[]),
             diaLocal(o.entregue),
             ...(!interno?[
               (() => {
@@ -422,7 +422,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
           ]),
         );
         if(dashboard){
-          const compactos=["Chegada","Restaurante de origem","Equipamento / plaqueta","OS","Restaurante de destino","Pedido","Situação","Prev. coleta","Entrega","Notas fiscais e status","Pagamento"];
+          const compactos=["Chegada","Restaurante de origem","Equipamento / plaqueta","OS","Restaurante de destino","Pedido","Situação","Entrega","Notas fiscais e status","Pagamento"];
           // Preserve semantic table and headings even when CSS lays out records as cards.
           tabelaRede.setAttribute("role","table");
           tabelaRede.setAttribute("aria-label","Equipamentos da Rede");

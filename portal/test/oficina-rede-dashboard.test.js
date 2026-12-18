@@ -16,7 +16,10 @@ test("painel externo usa os contadores reais, agrupa notas e mantém filtros, ac
     const consulta=async params=>{chamadas.push(params);return {resumo:{hoje:1,enviados_hoje:1,entregues_hoje:1,andamento:2,coleta:3,entregues:50,todos:55},ordens:[{id:123,tipo:"Evaporador",plaqueta:"RX-123",recebimentoConfirmado:true,recebido:"2026-12-18T15:00:00Z",fase:"Entregue",documento:"/relatorio.pdf",notas:{remessa:[{status:"Anexada",tom:"ok",arquivo:"/nota.pdf",formato:"PDF"}],retorno:[{status:"Ainda não gerada",tom:"pendente"}]},pagamento:{status:"Sem lançamento no contas a receber",tom:"neutro"}}]}};
     await montarPainel(root,consulta,false,async()=>{});
     assert.equal(document.querySelector("[data-rede-contagem=todos]").textContent,"55");
-    assert.equal(root.querySelectorAll("thead th").length,11);
+    assert.equal(root.querySelectorAll("thead th").length,10);
+    assert.equal(root.querySelector("tbody tr").cells.length,10);
+    assert.equal(root.querySelector("option[value=previsao]"),null);
+    assert.ok(![...root.querySelectorAll("thead th")].some(th=>th.title==="Previsão para coleta"));
     assert.match(root.querySelector("tbody tr").textContent,/Remessa – Anexada.*Retorno – Ainda não gerada.*Aguardando pagamento do cliente/);
     assert.equal(root.querySelector(".rede-situacao").classList.contains("entregue"),true);
     assert.equal(root.querySelector(".rede-visualizar").textContent,"Ver documento");
@@ -25,7 +28,7 @@ test("painel externo usa os contadores reais, agrupa notas e mantém filtros, ac
     document.querySelector("dialog button").click();
     assert.equal(document.querySelector(".rede-dashboard-lateral"),null);
     assert.ok(document.querySelector("#sair"));
-    assert.equal(root.querySelectorAll("tbody .rede-campo-label").length,11);
+    assert.equal(root.querySelectorAll("tbody .rede-campo-label").length,10);
     assert.equal(root.querySelector("table").getAttribute("role"),"table");
     document.querySelector("[data-rede-visao=entregues]").click();
     assert.equal(chamadas.at(-1).get("visao"),"entregues");
