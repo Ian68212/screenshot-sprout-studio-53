@@ -96,3 +96,14 @@ test("tipo da folha separa mensal, 13º e demais eventos no financeiro",()=>{
  assert.match(ui,/13º salário/);
  assert.match(ui,/name="tipo_folha"/);
 });
+
+test("via do colaborador usa o novo contra-cheque visual Rodrinox",()=>{
+ assert.match(source,/logo-horizontal-oficial-colorida\.png/);
+ assert.match(source,/CONTRA-CHEQUE/);
+ assert.match(source,/Dados da Empresa/);
+ assert.match(source,/Dados do Colaborador/);
+ assert.match(source,/Proventos \(R\$\)/);
+ assert.match(source,/Descontos \(R\$\)/);
+ assert.match(source,/Bases de Cálculo/);
+ assert.match(source,/CIÊNCIA E ASSINATURA ELETRÔNICA/);
+});
