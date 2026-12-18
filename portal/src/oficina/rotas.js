@@ -184,6 +184,22 @@ const readFile = (res, f) =>
     .set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" })
     .type(f.mime)
     .send(f.arquivo);
+const readVideo = (req, res, f) => {
+  const bytes = f.arquivo;
+  const total = bytes.length;
+  const range = req.get("Range");
+  res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" }).type(f.mime);
+  if (!range || req.query.baixar === "1") return res.set("Content-Length", String(total)).send(bytes);
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!m) return res.status(416).set("Content-Range", "bytes */" + total).end();
+  let inicio = m[1] ? Number(m[1]) : 0, fim = m[2] ? Number(m[2]) : total - 1;
+  if (!m[1] && m[2]) { const n = Number(m[2]); inicio = Math.max(0, total - n); fim = total - 1; }
+  if (!Number.isSafeInteger(inicio) || !Number.isSafeInteger(fim) || inicio < 0 || inicio >= total || fim < inicio)
+    return res.status(416).set("Content-Range", "bytes */" + total).end();
+  fim = Math.min(fim, total - 1);
+  const parte = bytes.subarray(inicio, fim + 1);
+  return res.status(206).set({ "Content-Range": "bytes " + inicio + "-" + fim + "/" + total, "Content-Length": String(parte.length) }).send(parte);
+};
 async function enviarLaudo(req, res, p, dir, baixar = req.query.baixar === "1") {
   if (req.query.foto != null) return readFile(res, await fotoPublica(q, p, req.query.foto));
   const inline = req.query.visualizar === "1";
