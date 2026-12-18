@@ -21,12 +21,12 @@ const tables=[
  `CREATE TABLE IF NOT EXISTS rp_rh_holerite_item(
    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,lote BIGINT UNSIGNED NOT NULL,pagina_inicio INT UNSIGNED NOT NULL,pagina_fim INT UNSIGNED NOT NULL,
    usuario_id BIGINT NULL,nome_extraido VARCHAR(200) NOT NULL,liquido BIGINT UNSIGNED NULL,status VARCHAR(24) NOT NULL DEFAULT 'conferir',
-   pdf MEDIUMBLOB NOT NULL,pdf_portal MEDIUMBLOB NULL,pdf_assinado MEDIUMBLOB NULL,assinado_em DATETIME NULL,evidencia CHAR(64) NULL,conta_pagar BIGINT UNSIGNED NULL,arquivo_rh BIGINT UNSIGNED NULL,
+   pdf MEDIUMBLOB NOT NULL,pdf_portal MEDIUMBLOB NULL,layout_versao INT UNSIGNED NOT NULL DEFAULT 1,pdf_assinado MEDIUMBLOB NULL,assinado_em DATETIME NULL,evidencia CHAR(64) NULL,conta_pagar BIGINT UNSIGNED NULL,arquivo_rh BIGINT UNSIGNED NULL,
    UNIQUE KEY holerite_lote_paginas(lote,pagina_inicio,pagina_fim),UNIQUE KEY holerite_conta(conta_pagar),INDEX(usuario_id,status),
    FOREIGN KEY(lote) REFERENCES rp_rh_holerite_lote(id)
  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
-async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [table,col,sql] of [["rp_rh_holerite_lote","tipo_folha","ADD COLUMN tipo_folha VARCHAR(24) NOT NULL DEFAULT \'mensal\' AFTER competencia"],["rp_rh_holerite_item","pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["rp_rh_holerite_item","pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["rp_rh_holerite_item","assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["rp_rh_holerite_item","evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SELECT 1 ok FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=? LIMIT 1",[table,col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
+async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [table,col,sql] of [["rp_rh_holerite_lote","tipo_folha","ADD COLUMN tipo_folha VARCHAR(24) NOT NULL DEFAULT \'mensal\' AFTER competencia"],["rp_rh_holerite_item","pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["rp_rh_holerite_item","layout_versao","ADD COLUMN layout_versao INT UNSIGNED NOT NULL DEFAULT 1 AFTER pdf_portal"],["rp_rh_holerite_item","pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["rp_rh_holerite_item","assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["rp_rh_holerite_item","evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SELECT 1 ok FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=? LIMIT 1",[table,col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
 const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
 function cents(text){
  const matches=[...String(text).matchAll(/(?:sal[aá]rio\s+l[ií]quido|l[ií]quido(?:\s+a\s+pagar)?|valor\s+l[ií]quido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
@@ -250,6 +250,19 @@ export function mountRhHolerites(router){
    const [loteExistente]=await q("SELECT id,competencia,tipo_folha FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
    if(loteExistente){
      if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
+     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<2 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
+     if(pendenteLayout){
+       const [batch]=await q("SELECT arquivo,tipo_folha FROM rp_rh_holerite_lote WHERE id=?",[loteExistente.id]);
+       const textos=await pages(batch.arquivo),pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome");
+       const grupos=gruposHolerite(textos),existentes=await q("SELECT id,pagina_inicio FROM rp_rh_holerite_item WHERE lote=? ORDER BY pagina_inicio",[loteExistente.id]);
+       for(const item of existentes){
+         const grupo=grupos.find(g=>g.paginas[0]+1===Number(item.pagina_inicio));if(!grupo)continue;
+         const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido;
+         if(!pessoa||!liquido)continue;
+         const portal=await pdfPortalRodrinox({nome:pessoa.nome,competencia,tipo:batch.tipo_folha||"mensal",liquido,textoOriginal:grupo.texto});
+         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=2 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
+       }
+     }
      const resumo=await resumoLote(q,loteExistente.id);
      if(resumo?.itens?.length){
        res.set("Cache-Control","private, no-store");
@@ -270,7 +283,7 @@ export function mountRhHolerites(router){
       const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
       const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
       const inicio=grupo.paginas[0]+1,fim=grupo.paginas.at(-1)+1;
-      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,2)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
       itens.push({id:row.insertId,pagina:inicio,pagina_fim:fim,codigo:grupo.identidade.codigo,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
     }
     await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
@@ -286,7 +299,7 @@ export function mountRhHolerites(router){
            const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido,pdf=await splitPages(file.buffer,grupo.paginas);
            const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
            const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
-           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,2)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
          }
          await auditar(req.usuario.id,"rh_holerite_reprocessou",String(result.id),req.ip,db);
        });
@@ -315,7 +328,7 @@ export function mountRhHolerites(router){
      if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
      const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
      const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto,tipo:item.tipo_folha||"mensal"});
-     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=? WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=2 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
      await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
      return resumoLote(db,lote);
    });
