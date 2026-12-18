@@ -2,7 +2,6 @@ import multer from "multer";
 import { createHash, randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { q, transaction, auditar } from "./db.js";
 import { contasPagarService } from "./oficina/contas-pagar.js";
 import { esquema as esquemaAnexos } from "./oficina/contas-pagar-anexos.js";
@@ -25,7 +24,7 @@ const tables=[
    FOREIGN KEY(lote) REFERENCES rp_rh_holerite_lote(id)
  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
-async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [col,sql] of [["pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SHOW COLUMNS FROM rp_rh_holerite_item LIKE ?",[col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
+async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [col,sql] of [["pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SELECT 1 ok FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_rh_holerite_item' AND COLUMN_NAME=? LIMIT 1",[col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
 const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
 function cents(text){
  const matches=[...String(text).matchAll(/(?:líquido(?:\s+a\s+pagar)?|liquido(?:\s+a\s+pagar)?|valor\s+líquido|valor\s+liquido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
@@ -38,9 +37,16 @@ function employee(text,people){
  return found.length===1?found[0]:null;
 }
 async function pages(buffer){
- const task=getDocument({data:new Uint8Array(buffer),disableWorker:true});
+ const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
+ const task=getDocument({data:new Uint8Array(buffer),useSystemFonts:true,isEvalSupported:false});
  const pdf=await task.promise,out=[];
- try{for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),content=await page.getTextContent();out.push(content.items.map(x=>x.str).join(" "));}}finally{await pdf.destroy();}
+ try{
+   if(!Number.isSafeInteger(pdf.numPages)||pdf.numPages<1||pdf.numPages>300)throw Error("Quantidade de páginas inválida.");
+   for(let i=1;i<=pdf.numPages;i++){
+     const page=await pdf.getPage(i),content=await page.getTextContent({includeMarkedContent:false});
+     out.push(content.items.map(x=>typeof x.str==="string"?x.str:"").join(" ").replace(/\s+/g," ").trim());
+   }
+ }finally{await pdf.destroy();}
  return out;
 }
 async function split(buffer,index){
@@ -103,7 +109,12 @@ export function mountRhHolerites(router){
    });
    if(result.repetido)return res.status(409).json({erro:"Este PDF já foi carregado anteriormente.",lote:result.id});
    res.status(201).json(result);
-  }catch(e){next(e);}
+  }catch(e){
+    console.error("[rh-holerites] falha ao analisar PDF",{code:e?.code||e?.name||"ERRO",message:String(e?.message||"").slice(0,180)});
+    if(e?.name==="PasswordException")return res.status(422).json({erro:"Este PDF está protegido por senha. Salve uma cópia sem senha e tente novamente."});
+    if(/PDF|Invalid|format|xref|document/i.test(String(e?.message||"")))return res.status(422).json({erro:"Não foi possível ler este PDF. Confirme se o arquivo abre normalmente e não está protegido."});
+    next(e);
+  }
  });
  router.post("/holerites/:lote/confirmar",requireAction("rh.gerenciar","criar"),async(req,res,next)=>{
   try{
