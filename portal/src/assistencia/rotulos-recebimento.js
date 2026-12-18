@@ -74,7 +74,7 @@ export async function rotulosRecebimento(pdf, pagina, normal, negrito, quadros, 
   ]) texto(s,l,b,18,limite,negrito);
 
   for (const [i,[l,r]] of quadros.entries()) {
-    if (!fotos[i]) texto("Sem foto anexada", l + 7, 806, 18, r - l - 14, normal, azul, true);
+    if (!fotos[i]) texto(ordem ? "Aguardando foto" : "Sem foto anexada", l + 7, 806, 18, r - l - 14, normal, azul, true);
   }
 
   const passos = [

@@ -1,4 +1,4 @@
-import { ETR, ETPM } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, slotsETR, VISTAS_ETR } from "../../public/oficina/evidencias.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { laudoIlustrado } from "../assistencia/laudo-ilustrado.js";
 import sharp from "sharp";
@@ -161,7 +161,7 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
   }
   const fotos = paraRede
     ? await evidenciasDoCliente(db, os.id, os.entrada)
-    : await db("SELECT id,categoria,legenda FROM of_foto WHERE os=? ORDER BY id", [os.id]);
+    : await db("SELECT id,categoria,legenda,item FROM of_foto WHERE os=? ORDER BY id", [os.id]);
   return {
     identificacao,
     os: os.id,
@@ -182,7 +182,8 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
 export async function pdfOS(db, p, dir, html = false) {
   const numero = "OS RX-" + String(p.os).padStart(6, "0");
   const destino = p.url || portal + "/api/oficina/ordens/" + p.os + "/impressao";
-  const recebimento = p.fotos.filter(f=>f.categoria===ETR).slice(0,4);
+  const vistas = slotsETR(p.fotos.filter(f=>f.origem!=="Desmontagem"));
+  const recebimento = vistas.filter(Boolean);
   const fotosOrdenadas = [...recebimento,...p.fotos.filter(f=>!recebimento.includes(f) && f.categoria!==ETPM),...p.fotos.filter(f=>f.categoria===ETPM)];
   const reg = {
     tipo: "ordem-servico",
@@ -206,6 +207,8 @@ export async function pdfOS(db, p, dir, html = false) {
       conclusao: p.conclusao,
       compartilhado: !!p.url,
       fotos: fotosOrdenadas.map((f) => f.id),
+      fotoVistasETR: vistas.map(f=>f?.id ?? null),
+      fotoVistasLegadas: vistas.map((f,i)=>!!f && f.legenda!==VISTAS_ETR[i]),
       fotoLegendas: Object.fromEntries(p.fotos.map((f) => [f.id, [f.origem, f.legenda].filter(Boolean).join(" · ")])),
       fotoCategorias: Object.fromEntries(p.fotos.map((f) => [f.id, f.categoria])),
     },

@@ -183,6 +183,30 @@ test("laudo da OS usa a matriz A4 em HTML e PDF com todas as fotos selecionadas 
   const { width, height } = doc.getPages()[0].getSize();
   assert.deepEqual([width, height], [595.28, 841.89]);
 });
+test("ETR no laudo mantém quatro legendas e posições fixas no HTML e PDF", async () => {
+  const dir = new URL("../public/", import.meta.url).pathname;
+  const arquivo = await readFile(dir+"assistencia/previa/exemplo-1.png");
+  const p = {os:94,etapa:"Recebida",atualizado:"2026-12-09T12:00:00Z",fotos:[
+    {id:2,categoria:ETR,legenda:"Cilindro externo",origem:"Recebimento"},
+    {id:1,categoria:ETR,legenda:"Cilindro interno",origem:"Recebimento"},
+    {id:3,categoria:ETR,legenda:"Desmontagem",origem:"Desmontagem"},
+  ]};
+  const lidas=[];
+  const db=async (_, [id])=>{lidas.push(id);return [{arquivo,mime:"image/png"}];};
+  const html=(await pdfOS(db,p,dir,true)).toString();
+  for(const [i,nome] of ["Capa","Cilindro interno","Cuba","Cilindro externo"].entries())
+    assert.match(html,new RegExp("Foto 0"+(i+1)+" — "+nome));
+  assert.equal((html.match(/Aguardando foto/g)||[]).length,2);
+  assert.match(html,/aria-label="Foto 02 — Cilindro interno"/);
+  assert.match(html,/aria-label="Foto 04 — Cilindro externo"/);
+  assert.deepEqual(lidas,[1,2,3]);
+  assert.equal((await PDFDocument.load(await pdfOS(db,p,dir))).getPageCount(),2);
+  const vazio=(await pdfOS(db,{...p,fotos:[]},dir,true)).toString();
+  assert.equal((vazio.match(/Aguardando foto/g)||[]).length,4);
+  assert.match(vazio,/Foto 04 — Cilindro externo/);
+  const legado=(await pdfOS(db,{...p,fotos:[{id:7,categoria:ETR,legenda:"Inspeção"}]},dir,true)).toString();
+  assert.match(legado,/vista não verificada/i);
+});
 test(
   "oficina e financeiro integrados no MySQL descartável",
   { skip: process.env.DB_NAME !== "rodrinox_oficina_test" || process.env.OFICINA_TESTE !== "1" },
@@ -487,7 +511,7 @@ test(
     assert.deepEqual(await relatorioParaImpressao(q, atual, true), snapshot);
     assert.equal((await relatorioParaImpressao(q, atual)).fotos.length, 6);
     const pdf = await pdfOS(q, snapshot, new URL("../public/", import.meta.url).pathname);
-    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 1);
+    assert.equal((await PDFDocument.load(pdf)).getPageCount(), 2); // Desmontagem em página complementar.
     await assert.rejects(fotoPublica(q, snapshot, 99999));
     await transaction((db) => publicar(db, atual, { revogar: true }));
     await assert.rejects(publicado(q, inicial.token));
@@ -1326,7 +1350,7 @@ test(
           const resposta = await fetch(url);
           assert.equal(resposta.status,200);
           const pdf = await PDFDocument.load(await resposta.arrayBuffer());
-          assert.equal(pdf.getPageCount(),1);
+          assert.equal(pdf.getPageCount(),2); // Vistas de desmontagem não ocupam a matriz de recebimento.
           for (const f of externas) {
             const foto = await fetch(url+"?foto="+f.id);
             assert.equal(foto.status,200);

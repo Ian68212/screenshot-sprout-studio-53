@@ -249,7 +249,7 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
   }
   // Além dos quatro quadros da capa, mantenha toda a seleção em páginas A4 com legendas.
   if (ordem) {
-    const adicionais = fotos.filter(fid=>![ETR,ETPM].includes(d.fotoCategorias?.[fid]));
+    const adicionais = fotos.filter(fid=>d.fotoCategorias?.[fid]!==ETPM && (Array.isArray(d.fotoVistasETR) ? !d.fotoVistasETR.includes(fid) : d.fotoCategorias?.[fid]!==ETR));
     const totalFinais = fotos.filter(fid=>d.fotoCategorias?.[fid]===ETPM).length;
     for (const [n, fid] of adicionais.entries()) {
       const i = 4 + totalFinais + n, pos = n % 4;

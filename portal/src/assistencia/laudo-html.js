@@ -1,3 +1,4 @@
+import { VISTAS_ETR } from "../../public/oficina/evidencias.js";
 // Renderiza as mesmas instruções de diagramação do laudo em páginas SVG dentro do HTML.
 import { PDFDocument } from "pdf-lib";
 
@@ -47,7 +48,9 @@ export async function criarLaudoHtml(url,numero,miniatura=false) {
   marcarFoto(img,id,indice,dados){
    if(miniatura)return;
    img.origemHtml=url+"?foto="+encodeURIComponent(id);
-   img.fotoHtml=["Foto "+(indice+1),dados.fotoLegendas?.[id]].filter(Boolean).join(" · ");
+   img.fotoHtml=dados.fotoVistasETR?.[indice]===id
+     ? ["Foto "+String(indice+1).padStart(2,"0")+" — "+VISTAS_ETR[indice],dados.fotoVistasLegadas?.[indice]?"Vista não verificada":null].filter(Boolean).join(" · ")
+     : ["Foto "+(indice+1),dados.fotoLegendas?.[id]].filter(Boolean).join(" · ");
   },
   addPage,getPages:()=>paginas,embedFont:font=>recursos.embedFont(font),
   embedPng:b=>imagem(b,"png"),embedJpg:b=>imagem(b,"jpeg"),

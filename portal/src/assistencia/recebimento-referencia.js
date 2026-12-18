@@ -1,4 +1,4 @@
-import { ETR, ETPM } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, VISTAS_ETR } from "../../public/oficina/evidencias.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { rotulosRecebimento } from "./rotulos-recebimento.js";
@@ -30,12 +30,14 @@ export async function desenharRecebimento({
   const sx = pagina.getWidth() / 1055, sy = pagina.getHeight() / 1491;
   const x = v => v * sx, y = v => (1491 - v) * sy;
   const d = reg.dados, c = d.cabecalho;
-  const fotos = (d.fotos || []).filter(fid => fid && (reg.tipo !== "ordem-servico" || d.fotoCategorias?.[fid] === ETR));
+  const ordem = reg.tipo === "ordem-servico";
+  const fotos = ordem && Array.isArray(d.fotoVistasETR)
+    ? d.fotoVistasETR
+    : (d.fotos || []).filter(fid => fid && (!ordem || d.fotoCategorias?.[fid] === ETR));
   const local = path.join(publicDir, "assistencia", "previa");
   const formulario = await pdf.embedPng(await readFile(path.join(local, "formulario.png")));
   pagina.drawImage(formulario, { x: 0, y: 0, width: pagina.getWidth(), height: pagina.getHeight() });
 
-  const ordem = reg.tipo === "ordem-servico";
   const finais = ordem ? (d.fotos || []).filter(fid => d.fotoCategorias?.[fid] === ETPM).slice(0,2) : [];
   const etapa = limpar(c.etapaEmissao).replace(/\s+/g, " ") || "Não informada";
   const status = etapa.length > 25 ? etapa.slice(0, 24) + "…" : etapa;
@@ -128,17 +130,12 @@ export async function desenharRecebimento({
   for (const [i, [l, r]] of quadros.entries()) {
     const numero = "Foto " + (ordem ? String(i + 1).padStart(2, "0") : String(i + 1));
     const fid = fotos[i];
-    let titulo = numero, legenda = "";
+    let titulo = ordem ? numero + " — " + VISTAS_ETR[i] : numero, legenda = "";
     if (fid) {
       const anexo = await carregarFoto(id, fid);
       const foto = anexo.mime === "image/png" ? await pdf.embedPng(anexo.buffer) : await pdf.embedJpg(Uint8Array.from(anexo.buffer));
       pdf.marcarFoto?.(foto,fid,i,d);
-      const categoria = limpar(d.fotoCategorias?.[fid] || anexo.categoria);
-      const desc = limpar(d.fotoLegendas?.[fid] || anexo.legenda);
-      if (ordem) {
-        if (categoria && categoria.toLocaleLowerCase("pt-BR") !== "documento") titulo += " · " + (categoria === ETR ? "ETR" : categoria);
-        if (desc && desc.toLocaleLowerCase("pt-BR") !== categoria.toLocaleLowerCase("pt-BR")) legenda = desc;
-      }
+      if (ordem && d.fotoVistasLegadas?.[i]) legenda = "Foto anterior · vista não verificada";
       // Janela da foto na matriz. Conservar o enquadramento completo dos anexos recebidos.
       const t = 690, b = 842, raio = 9, k = raio * .552285;
       pagina.pushOperators(pushGraphicsState(), moveTo(x(l + raio), y(t)), lineTo(x(r - raio), y(t)),
@@ -152,7 +149,7 @@ export async function desenharRecebimento({
       pagina.pushOperators(popGraphicsState());
     }
     const estilo = { cor: branco, centro: true };
-    campo("Categoria da " + numero, titulo, l + 4, legenda ? 843 : 848, r - l - 8, legenda ? 12 : 17, estilo);
+    campo("Categoria da " + numero, titulo, l + 4, legenda ? 843 : 848, r - l - 8, legenda ? 12 : (ordem ? 15 : 17), estilo);
     if (legenda) campo("Legenda da " + numero, legenda, l + 4, 856.5, r - l - 8, 12, estilo);
   }
 
