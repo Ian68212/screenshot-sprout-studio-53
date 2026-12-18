@@ -256,6 +256,8 @@ svg {
 .bubble small { display: block; margin-top: 4px; color: #c4dbe3; font-size: .69rem; text-align: right; }
 .bubble audio { display: block; max-width: 100%; }
 .attachment-link { color: inherit; font-weight: 700; text-underline-offset: 3px; }
+.attachment-preview-link { display: block; max-width: min(420px, 100%); margin-bottom: 7px; }
+.attachment-preview { display: block; width: 100%; max-height: 360px; object-fit: contain; border: 1px solid #ffffff26; border-radius: 10px; background: #0b2235; cursor: zoom-in; }
 .attachment-size { display: block; margin-top: 4px; color: #c4dbe3; font-size: .75rem; }
 
 .chat-feedback {
