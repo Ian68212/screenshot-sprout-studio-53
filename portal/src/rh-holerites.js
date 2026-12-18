@@ -34,10 +34,11 @@ function cents(text){
 }
 function identidadeHolerite(text){
  const s=String(text||"").replace(/\s+/g," ").trim();
- const m=/C[oó]digo\s+Nome\s+do\s+Colaborador\s+(\d{4,8})\s+(.+?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
+ let m=/C[oó]digo\s+Nome\s+do\s+Colaborador\s+(\d{4,8})\s+(.+?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
+ if(!m)m=/(?:^|\s)(\d{6})\s+([A-ZÀ-Ý][A-ZÀ-Ý' .-]{4,90}?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
  if(!m)return {codigo:"",nome:"",cpf:""};
  const nome=m[2].replace(/\s+/g," ").trim();
- const depois=s.slice(m.index,m.index+1200);
+ const depois=s.slice(m.index,m.index+1600);
  const cpf=/CPF\s*:\s*(\d{3}\.\d{3}\.\d{3}-\d{2})/i.exec(depois)?.[1]||"";
  return {codigo:m[1],nome,cpf};
 }
@@ -50,9 +51,16 @@ function distance(a,b){
 function employeeByName(nome,people){
  const alvo=norm(nome);if(!alvo)return null;
  const exact=people.filter(p=>norm(p.nome)===alvo);if(exact.length===1)return exact[0];
- const scored=people.map(p=>({p,d:distance(alvo,p.nome),len:Math.max(alvo.replace(/ /g,"").length,norm(p.nome).replace(/ /g,"").length)}))
-   .filter(x=>x.len>=5&&x.d<=Math.max(1,Math.floor(x.len*0.08))).sort((a,b)=>a.d-b.d);
- return scored.length&&(!scored[1]||scored[0].d<scored[1].d)?scored[0].p:null;
+ const tokens=alvo.split(" ").filter(x=>x.length>=2),primeiro=tokens[0]||"",ultimo=tokens.at(-1)||"";
+ const candidatos=people.map(p=>{
+   const n=norm(p.nome),pt=n.split(" ").filter(x=>x.length>=2),common=tokens.filter(t=>pt.includes(t)).length;
+   const d=distance(alvo,p.nome),len=Math.max(alvo.replace(/ /g,"").length,n.replace(/ /g,"").length);
+   const bordas=(primeiro&&pt[0]===primeiro?1:0)+(ultimo&&pt.at(-1)===ultimo?1:0);
+   const score=common*5+bordas*4-d;
+   return {p,d,len,common,bordas,score};
+ }).filter(x=>x.len>=5&&(x.d<=Math.max(2,Math.floor(x.len*0.18))||x.common>=Math.max(2,Math.ceil(tokens.length*0.6))||x.bordas===2))
+   .sort((a,b)=>b.score-a.score||a.d-b.d);
+ return candidatos.length&&(!candidatos[1]||candidatos[0].score>=candidatos[1].score+2)?candidatos[0].p:null;
 }
 async function pages(buffer){
  const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
