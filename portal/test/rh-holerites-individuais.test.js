@@ -115,7 +115,18 @@ test("migração do tipo de folha altera a tabela correta",()=>{
 
 test("visualização regenera automaticamente holerite antigo no layout atual",()=>{
  assert.match(source,/async function viaPortalAtual/);
- assert.match(source,/layout_versao>=3/);
- assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=3/);
+ assert.match(source,/layout_versao>=4/);
+ assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=4/);
  assert.match(source,/Cache-Control","private, no-store/);
+});
+
+test("layout final do Meu RH segue a referência visual aprovada",()=>{
+ assert.match(source,/hero-laser-homologacao\.jpg/);
+ assert.match(source,/CONTRA-CHEQUE/);
+ assert.match(source,/Dados da Empresa/);
+ assert.match(source,/Dados do Colaborador/);
+ assert.match(source,/Horas extras/);
+ assert.match(source,/Benefícios/);
+ assert.match(source,/Salário líquido/);
+ assert.match(source,/Bases de Cálculo/);
 });
