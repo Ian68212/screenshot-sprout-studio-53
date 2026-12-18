@@ -5,7 +5,8 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { q, transaction, auditar } from "./db.js";
 import { contasPagarService } from "./oficina/contas-pagar.js";
 import { esquema as esquemaAnexos } from "./oficina/contas-pagar-anexos.js";
-import { requireAction } from "./module-actions.js";
+import { requireAction, moduleActions } from "./module-actions.js";
+import { podeAcessarMenu } from "./menu-permissoes.js";
 
 const upload=multer({storage:multer.memoryStorage(),limits:{files:1,fileSize:15*1024*1024,fields:8,fieldSize:2000}}).single("arquivo");
 let schema;
@@ -212,10 +213,13 @@ export function mountRhHolerites(router){
    const [batch]=await q("SELECT id,competencia FROM rp_rh_holerite_lote WHERE id=?",[lote]);if(!batch)return res.status(404).json({erro:"Lote não encontrado."});
    const itens=await q("SELECT i.*,u.nome FROM rp_rh_holerite_item i LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE i.lote=? ORDER BY i.id",[lote]);
    if(itens.some(x=>x.status!=="pronto"||!x.usuario_id||!x.liquido))return res.status(409).json({erro:"Revise os holerites não identificados antes de confirmar a importação."});
+   const [menuPagar,acoesPagar]=await Promise.all([podeAcessarMenu(req.usuario,"contas-pagar"),moduleActions(req.usuario,"contas-pagar")]);
+   if(!menuPagar||!acoesPagar?.criar)return res.status(403).json({erro:"Seu usuário precisa de permissão para criar lançamentos em Contas a Pagar."});
+   const financeiroOf={"contas-pagar":true,comprar:true,pagar:!!acoesPagar.baixar};
    const results=[];
    for(const item of itens){
     if(item.conta_pagar){results.push({id:item.id,conta:String(item.conta_pagar),repetido:true});continue;}
-    const fake={...req,body:{operation:randomUUID(),record:{supplier:item.nome,history:"Holerite "+batch.competencia+" · "+item.nome,method:"Transferência bancária",bank:"",category:"Folha de pagamento",due,competence:batch.competencia+"-01",discount:0,amount:Number(item.liquido),type:"Única",document:"HOL-"+batch.competencia+"-"+item.usuario_id,taxId:"",email:"",notes:"Holerite importado pelo RH. Documento original individual anexado."}}};
+    const fake={...req,of:{...(req.of||{}),...financeiroOf},body:{operation:randomUUID(),record:{supplier:item.nome,history:"Holerite "+batch.competencia+" · "+item.nome,method:"Transferência bancária",bank:"",category:"Folha de pagamento",due,competence:batch.competencia+"-01",discount:0,amount:Number(item.liquido),type:"Única",document:"HOL-"+batch.competencia+"-"+item.usuario_id,taxId:"",email:"",notes:"Holerite importado pelo RH. Documento original individual anexado."}}};
     const saved=await contasPagarService.save(fake),conta=Number(saved.id);
     await transaction(async db=>{
       const [locked]=await db("SELECT conta_pagar FROM rp_rh_holerite_item WHERE id=? FOR UPDATE",[item.id]);if(locked?.conta_pagar)return;
@@ -229,7 +233,11 @@ export function mountRhHolerites(router){
     results.push({id:item.id,conta:String(conta)});
    }
    res.json({ok:true,total:results.length,itens:results});
-  }catch(e){next(e);}
+  }catch(e){
+    console.error("[rh-holerites] falha ao criar contas",{code:e?.code||e?.name||"ERRO",status:e?.status||0,message:String(e?.message||"").slice(0,220)});
+    if(e?.status>=400&&e?.status<500)return res.status(e.status).json({erro:e.message});
+    return res.status(500).json({erro:"Não foi possível criar as contas a pagar. Nenhum novo lançamento deve ser confirmado até a conferência do erro."});
+  }
  });
  router.get("/holerites/meus",async(req,res,next)=>{
   try{await ready();const itens=await q("SELECT i.id,l.competencia,i.liquido,i.status,i.assinado_em,i.evidencia FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote WHERE i.usuario_id=? AND i.status IN ('publicado','assinado') ORDER BY l.competencia DESC,i.id DESC",[req.usuario.id]);res.json({itens:itens.map(x=>({...x,liquido:Number(x.liquido)}))});}catch(e){next(e);}
