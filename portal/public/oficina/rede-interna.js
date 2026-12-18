@@ -103,7 +103,7 @@ async function acessos() {
     btn(
       "Criar acesso externo",
       async () => {
-        if (!nome.value.trim() || !usuario.value.trim() || !/^\\d{6}$/.test(senha.value) || (escopo.value === "unidade" && !unidade.value))
+        if (!nome.value.trim() || !usuario.value.trim() || !/^\d{6}$/.test(senha.value) || (escopo.value === "unidade" && !unidade.value))
           throw Error("Identifique o acesso, defina o usuário e uma senha de exatamente 6 dígitos.");
         const r = await api("/rede/acessos", {
           nome: nome.value.trim(),
