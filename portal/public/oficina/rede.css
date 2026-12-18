@@ -158,3 +158,15 @@ dialog:has(.rede-filtros) {
 .rede-nota-preview{width:100%;flex:1;min-height:0;border:1px solid #d8e1e8;border-radius:6px;box-sizing:border-box}
 @media(max-width:600px){.rede-modal-nota{padding:10px}.rede-chegada{gap:5px}.rede-chegada-icone{flex-basis:30px;width:30px;height:30px}}
 @media print{.rede-modal-nota,.rede-chegada-icone{display:none!important}}
+
+.rede-remessa-cliente{display:grid;gap:8px}
+.rede-cliente button.rede-upload-remessa{padding:6px 8px;font-size:11px;font-weight:700;border-color:#8fb5ce;color:#12577d;background:#eef6fb}
+.rede-cliente button.rede-upload-remessa:hover{background:#e2f0f8}
+.rede-modal-upload{height:auto;max-height:90dvh}
+.rede-upload-form{display:grid;gap:14px;overflow:auto}
+.rede-upload-form>p{margin:0;color:#526b7e}
+.rede-upload-form label{display:grid;gap:6px;font-weight:700}
+.rede-upload-form input[type="file"]{box-sizing:border-box;width:100%;font-weight:400}
+.rede-upload-status{min-height:1.4em;font-weight:700;color:#174967}
+.rede-upload-form button[type="submit"]{background:#174967;color:white;border-color:#174967}
+.rede-upload-form button[disabled]{opacity:.6;cursor:wait}
