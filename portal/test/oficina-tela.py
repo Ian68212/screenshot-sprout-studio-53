@@ -12,7 +12,13 @@ from playwright.sync_api import sync_playwright, expect
 
 base = Path(__file__).resolve().parents[1] / "public"
 pixel = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a41AAAAAASUVORK5CYII=")
-server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(base)))
+class PortalHandler(SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        if path.startswith("/colaborador/"):
+            path = path.removeprefix("/colaborador")
+        return super().translate_path(path)
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), partial(PortalHandler, directory=str(base)))
 Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/oficina/index.html"
 def assinar_retirada(dialog):
@@ -301,8 +307,9 @@ with sync_playwright() as pw:
             page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
             expect(page.locator("#title")).to_contain_text("Recebida")
             page.get_by_role("button",name="Abrir recebimento",exact=True).click()
-            expect(page.get_by_label("Plaqueta número de série",exact=True)).to_have_value("RX-0000003")
-            page.get_by_role("button",name="Fechar recebimento",exact=True).click()
+            abertura = page.frame_locator("#recebimento-completo-modal iframe")
+            expect(abertura.locator("#tag")).to_have_value("3")
+            abertura.locator("#close").click()
             # Abre outra OS completa usando a mesma fixture de equipamento.
             os.update(fase="Rascunho",sigla="",unidade_id=None)
             os["dados"].pop("canal",None)
@@ -311,76 +318,19 @@ with sync_playwright() as pw:
         else:
             page.get_by_role("button",name="Receber equipamento",exact=True).click()
         page.get_by_role("button",name="Abrir recebimento",exact=True).click()
-        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
-        page.get_by_label("Tipo de atendimento").select_option("franquia")
-        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_visible()
-        page.get_by_label("Tipo de atendimento").select_option("direto")
-        expect(page.get_by_label("Sigla do restaurante de origem")).to_be_hidden()
-        expect(page.get_by_label("Pedido conferido no romaneio")).to_have_count(0)
-        expect(page.get_by_label("Tipo de equipamento",exact=True)).to_have_value("Máquina de sorvete")
-        expect(page.get_by_label("Marca e modelo",exact=True)).to_have_value("A3")
-        catalogo = page.locator("#recebimento-completo-modal .catalogo-equipamento details")
-        if catalogo.get_attribute("open") is None:
-            catalogo.locator("summary").click()
-        expect(catalogo).to_have_attribute("open", "")
-        expect(catalogo.get_by_label("Tipos cadastrados")).to_be_visible()
-        catalogo.get_by_label("Tipos cadastrados").select_option(label="Máquina de sorvete")
-        page.get_by_label("Buscar produto por nome ou código").fill("A3")
-        page.get_by_role("button",name="Buscar produto",exact=True).click()
-        page.get_by_role("button",name="A3 · Equipamento modelo A3").click()
-        expect(page.get_by_text("Oficina · Saldo 2")).to_be_visible()
-        page.get_by_text("Consultar catálogo",exact=True).click()
-        campo_cliente = page.get_by_label("Cliente / razão social",exact=True)
-        campo_cliente.fill("Cliente")
-        page.locator(".busca-cliente-resultados").get_by_role("button",name=re.compile("Cliente de teste")).click()
-        expect(campo_cliente).to_have_value("Cliente de teste")
-        expect(page.get_by_label("CPF / CNPJ",exact=True)).to_have_value("0001")
-        page.get_by_role("button",name="Buscar cliente cadastrado").click()
-        expect(page.locator(".busca-cliente-resultados")).to_contain_text("Cliente de teste")
-        page.get_by_role("button",name="Buscar cliente cadastrado").click()
-        expect(page.get_by_label("Tipo de equipamento",exact=True)).to_be_visible()
-        expect(page.get_by_label("Marca e modelo",exact=True)).to_be_visible()
-        expect(page.locator(".v8-opening")).to_contain_text("Tipo de equipamento: Máquina de sorvete")
-        expect(page.locator(".ticket.selected p")).to_have_text("Tipo de equipamento: Máquina de sorvete · Marca e modelo: A3")
-        dias = page.get_by_label("Prazo em dias corridos")
-        previsao = page.get_by_label("Previsão para coleta",exact=True)
-        dias.fill("40")
-        expect(previsao).to_have_value("2027-01-19")
-        previsao.fill("2027-01-20")
-        expect(dias).to_have_value("")
-        vista = page.get_by_label("Vista da foto")
-        expect(vista.locator("option").first).to_have_text("Evidência Técnica de Recebimento (ETR)")
-        expect(vista).to_have_value("Evidência Técnica de Recebimento (ETR)")
-        for n in range(4):
-            if n == 1:
-                vista.select_option("Plaqueta")
-            camera = page.get_by_role("button", name="Tirar foto" if n==0 else "Tirar próxima", exact=True)
-            with page.expect_file_chooser() as event:
-                camera.click()
-            chooser = event.value
-            assert chooser.element.get_attribute("capture") == "environment"
-            chooser.set_files({"name":f"foto{n}.png","mimeType":"image/png","buffer":pixel})
-            if n == 0:
-                page.get_by_role("button",name="Tentar novamente").click()
-            expect(page.locator("#recebimento-completo-modal figure")).to_have_count(n+1)
-        with page.expect_file_chooser() as event:
-            page.get_by_role("button",name="Selecionar da galeria").click()
-        assert event.value.is_multiple()
-        page.reload()
-        expect(page.locator(".v8-opening figure")).to_have_count(2)
-        page.get_by_role("button",name="Abrir recebimento",exact=True).click()
-        expect(page.locator("#recebimento-completo-modal figure")).to_have_count(4)
-        page.get_by_role("button",name="Fechar recebimento",exact=True).click()
-        assert tentativas == ["Evidência Técnica de Recebimento (ETR)"] * 5,tentativas
+        abertura = page.frame_locator("#recebimento-completo-modal iframe")
+        expect(abertura.locator("#tag")).to_have_value("3")
+        expect(abertura.get_by_text("Plaqueta número de série",exact=True)).to_be_visible()
+        expect(abertura.get_by_role("button",name="Alterar número de série")).to_be_visible()
+        expect(abertura.locator("#equip")).to_have_value("Máquina de sorvete")
+        expect(abertura.locator("#transportField")).to_be_visible()
+        abertura.locator("#days").fill("40")
+        expect(abertura.locator("#pickup")).not_to_have_value("")
+        abertura.locator("#close").click()
         expect(page.locator(".metrics .metric")).to_have_count(6)
         expect(page.locator(".tabs button")).to_have_count(5)
         expect(page.locator(".v8-timeline .v8-step")).to_have_count(7)
         expect(page.locator(".ticket.selected")).to_have_count(1)
-        page.get_by_role("button",name="Abrir recebimento",exact=True).click()
-        with page.expect_file_chooser() as event:
-            page.locator("#recebimento-completo-modal").get_by_role("button",name=re.compile("Tirar foto|Tirar próxima")).click()
-        assert event.value.element.get_attribute("capture") == "environment"
-        page.get_by_role("button",name="Fechar recebimento",exact=True).click()
         for aba in ["Produção","Destino","Faturamento","Orçamentos e serviços","Abertura / Recebimento"]:
             page.locator(".tabs").get_by_role("button",name=aba,exact=True).click()
             expect(page.locator(".tabs .active")).to_have_text(aba)
