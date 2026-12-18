@@ -115,8 +115,8 @@ test("migração do tipo de folha altera a tabela correta",()=>{
 
 test("visualização regenera automaticamente holerite antigo no layout atual",()=>{
  assert.match(source,/async function viaPortalAtual/);
- assert.match(source,/layout_versao>=6/);
- assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=6/);
+ assert.match(source,/layout_versao>=7/);
+ assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=7/);
  assert.match(source,/Cache-Control","private, no-store/);
 });
 
@@ -141,5 +141,12 @@ test("contra-cheque usa logo oficial embutida e parser estruturado",()=>{
 
 test("visualização só aceita a versão 6 do layout como atual",()=>{
  assert.match(source,/layout_versao\)>=6/);
- assert.match(source,/layout_versao=6/);
+ assert.match(source,/layout_versao=7/);
+});
+
+test("parser usa somente a primeira via duplicada do recibo antes de montar o contra-cheque",()=>{
+ assert.match(source,/function primeiroRecibo/);
+ assert.match(source,/RECIBO DE PAGAMENTO DE SALÁRIO/);
+ assert.match(source,/texto=primeiroRecibo\(texto\)/);
+ assert.match(source,/const titulo="CONTRA-CHEQUE"/);
 });
