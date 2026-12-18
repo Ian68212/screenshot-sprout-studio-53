@@ -27,14 +27,32 @@ const tables=[
 async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [col,sql] of [["pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SELECT 1 ok FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rp_rh_holerite_item' AND COLUMN_NAME=? LIMIT 1",[col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
 const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
 function cents(text){
- const matches=[...String(text).matchAll(/(?:líquido(?:\s+a\s+pagar)?|liquido(?:\s+a\s+pagar)?|valor\s+líquido|valor\s+liquido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
+ const matches=[...String(text).matchAll(/(?:sal[aá]rio\s+l[ií]quido|l[ií]quido(?:\s+a\s+pagar)?|valor\s+l[ií]quido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
  if(!matches.length)return null;
  const raw=matches.at(-1)[1].replace(/\./g,"").replace(",",".");
  const n=Math.round(Number(raw)*100);return Number.isSafeInteger(n)&&n>0?n:null;
 }
-function employee(text,people){
- const n=norm(text);const found=people.filter(p=>{const name=norm(p.nome);return name.length>=5&&n.includes(name);});
- return found.length===1?found[0]:null;
+function identidadeHolerite(text){
+ const s=String(text||"").replace(/\s+/g," ").trim();
+ const m=/C[oó]digo\s+Nome\s+do\s+Colaborador\s+(\d{4,8})\s+(.+?)\s+(?:Admiss[aã]o\s*:|CBO\s*:)/i.exec(s);
+ if(!m)return {codigo:"",nome:"",cpf:""};
+ const nome=m[2].replace(/\s+/g," ").trim();
+ const depois=s.slice(m.index,m.index+1200);
+ const cpf=/CPF\s*:\s*(\d{3}\.\d{3}\.\d{3}-\d{2})/i.exec(depois)?.[1]||"";
+ return {codigo:m[1],nome,cpf};
+}
+function distance(a,b){
+ a=norm(a).replace(/ /g,"");b=norm(b).replace(/ /g,"");
+ const row=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){let prev=row[0];row[0]=i;for(let j=1;j<=b.length;j++){const old=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=old;}}
+ return row[b.length];
+}
+function employeeByName(nome,people){
+ const alvo=norm(nome);if(!alvo)return null;
+ const exact=people.filter(p=>norm(p.nome)===alvo);if(exact.length===1)return exact[0];
+ const scored=people.map(p=>({p,d:distance(alvo,p.nome),len:Math.max(alvo.replace(/ /g,"").length,norm(p.nome).replace(/ /g,"").length)}))
+   .filter(x=>x.len>=5&&x.d<=Math.max(1,Math.floor(x.len*0.08))).sort((a,b)=>a.d-b.d);
+ return scored.length&&(!scored[1]||scored[0].d<scored[1].d)?scored[0].p:null;
 }
 async function pages(buffer){
  const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -49,10 +67,26 @@ async function pages(buffer){
  }finally{await pdf.destroy();}
  return out;
 }
-async function split(buffer,index){
+async function splitPages(buffer,indexes){
  const source=await PDFDocument.load(buffer,{updateMetadata:false}),target=await PDFDocument.create();
- const [page]=await target.copyPages(source,[index]);target.addPage(page);
+ for(const page of await target.copyPages(source,indexes))target.addPage(page);
  return Buffer.from(await target.save({useObjectStreams:false,addDefaultPage:false}));
+}
+function gruposHolerite(textos){
+ const unicos=[],vistos=new Set();
+ for(let i=0;i<textos.length;i++){
+   const texto=textos[i],digest=createHash("sha256").update(norm(texto)).digest("hex");
+   if(vistos.has(digest))continue;
+   vistos.add(digest);
+   const identidade=identidadeHolerite(texto);
+   const anterior=unicos.at(-1);
+   const continua=/Continua\s+na\s+pr[oó]xima\s+p[aá]gina/i.test(texto);
+   if(anterior&&identidade.codigo&&anterior.identidade.codigo===identidade.codigo&&
+      (anterior.continua||!anterior.liquido)&&anterior.paginas.at(-1)===i-1){
+     anterior.paginas.push(i);anterior.texto+=" "+texto;anterior.liquido=cents(anterior.texto);anterior.continua=continua&&!anterior.liquido;
+   }else unicos.push({paginas:[i],texto,identidade,liquido:cents(texto),continua:continua&&!cents(texto)});
+ }
+ return unicos;
 }
 async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal}) {
  const pdf=await PDFDocument.create(),page=pdf.addPage([595,842]),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -100,20 +134,37 @@ export function mountRhHolerites(router){
    const pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),key=req.body.chave||randomUUID();
    const result=await transaction(async db=>{
     const [old]=await db("SELECT id,competencia FROM rp_rh_holerite_lote WHERE sha256=? FOR UPDATE",[sha]);if(old){if(old.competencia!==competencia)throw Object.assign(Error("Este PDF já foi carregado em outra competência ("+old.competencia+")."),{status:409});return {id:old.id,repetido:true};}
+    const grupos=gruposHolerite(textos);
     const saved=await db("INSERT INTO rp_rh_holerite_lote(chave,nome,sha256,competencia,paginas,arquivo,autor) VALUES(?,?,?,?,?,?,?)",[key,String(file.originalname||"holerites.pdf").slice(0,200),sha,competencia,textos.length,file.buffer,req.usuario.id]);
     const itens=[];
-    for(let i=0;i<textos.length;i++){
-      const pessoa=employee(textos[i],pessoas),liquido=cents(textos[i]),pdf=await split(file.buffer,i);
-      const nome=pessoa?.nome||"Não identificado";
-      const status=pessoa&&liquido?"pronto":"conferir";
-      const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:textos[i]}):null;
-      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[saved.insertId,i+1,i+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
-      itens.push({id:row.insertId,pagina:i+1,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
+    for(const grupo of grupos){
+      const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido,pdf=await splitPages(file.buffer,grupo.paginas);
+      const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
+      const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto}):null;
+      const inicio=grupo.paginas[0]+1,fim=grupo.paginas.at(-1)+1;
+      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+      itens.push({id:row.insertId,pagina:inicio,pagina_fim:fim,codigo:grupo.identidade.codigo,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
     }
     await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
     return {id:saved.insertId,itens};
    });
-   if(result.repetido){const existente=await resumoLote(q,result.id);return res.json(existente||{id:result.id,retomado:true,itens:[]});}
+   if(result.repetido){
+     const [usado]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND conta_pagar IS NOT NULL LIMIT 1",[result.id]);
+     if(!usado){
+       await transaction(async db=>{
+         await db("DELETE FROM rp_rh_holerite_item WHERE lote=?",[result.id]);
+         const grupos=gruposHolerite(textos);
+         for(const grupo of grupos){
+           const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido,pdf=await splitPages(file.buffer,grupo.paginas);
+           const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
+           const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto}):null;
+           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+         }
+         await auditar(req.usuario.id,"rh_holerite_reprocessou",String(result.id),req.ip,db);
+       });
+     }
+     const existente=await resumoLote(q,result.id);return res.json(existente||{id:result.id,retomado:true,itens:[]});
+   }
    res.status(201).json(result);
   }catch(e){
     console.error("[rh-holerites] falha ao analisar PDF",{code:e?.code||e?.name||"ERRO",message:String(e?.message||"").slice(0,180)});
