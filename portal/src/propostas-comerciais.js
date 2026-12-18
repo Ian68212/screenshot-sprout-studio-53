@@ -46,14 +46,17 @@ async function validate(body){
 }
 async function consultar(req,id,run=q,lock=false){
  const [sql,args]=scope(req);
- const [p]=await run("SELECT p.*,o.numero AS oficial,o.cliente_id AS clienteId,o.titulo_id AS tituloId,o.token FROM propostas_comerciais p LEFT JOIN rp_proposta_oficial o ON o.proposta_id=p.id WHERE p.id=?"+sql+(lock?" FOR UPDATE":""),[id,...args]);
+ // A confirmação financeira só é lida em consultas; não interfere nos bloqueios de edição.
+ const recebimento=lock?"":",rf.recebido_em AS recebidoFinanceiroEm";
+ const join=lock?"":" LEFT JOIN rp_proposta_recebimento_financeiro rf ON rf.proposta_id=o.proposta_id AND rf.titulo_id=o.titulo_id";
+ const [p]=await run("SELECT p.*,o.numero AS oficial,o.cliente_id AS clienteId,o.titulo_id AS tituloId,o.token"+recebimento+" FROM propostas_comerciais p LEFT JOIN rp_proposta_oficial o ON o.proposta_id=p.id"+join+" WHERE p.id=?"+sql+(lock?" FOR UPDATE":""),[id,...args]);
  if(!p)falha(404,"Proposta não encontrada.");return p;
 }
-const retorno=p=>({id:p.id,numero:p.oficial||p.numero,oficial:!!p.oficial,clienteId:p.clienteId,tituloId:p.tituloId,link:p.token?linkPagamento(p.token):null});
+const retorno=p=>({id:p.id,numero:p.oficial||p.numero,oficial:!!p.oficial,clienteId:p.clienteId,tituloId:p.tituloId,recebidoFinanceiro:!!p.recebidoFinanceiroEm,recebidoFinanceiroEm:p.recebidoFinanceiroEm||null,link:p.token?linkPagamento(p.token):null});
 router.get("/",wrap(async(req,res)=>{
  await ready();const [sql,args]=scope(req);
- const rows=await q("SELECT p.id,p.numero,p.destinatario,p.titulo,p.status,p.criado_em,p.atualizado_em,p.usuario_id,o.numero oficial,o.titulo_id tituloId,o.token,JSON_UNQUOTE(JSON_EXTRACT(p.cliente_json,'$.nome')) clienteNome FROM propostas_comerciais p LEFT JOIN rp_proposta_oficial o ON o.proposta_id=p.id WHERE 1=1"+sql+" ORDER BY p.atualizado_em DESC LIMIT 250",args);
- res.json({propostas:rows.map(({token,...p})=>({...p,link:token?linkPagamento(token):null})),permissoes:await moduleActions(req.usuario,"propostas")});
+ const rows=await q("SELECT p.id,p.numero,p.destinatario,p.titulo,p.status,p.criado_em,p.atualizado_em,p.usuario_id,o.numero oficial,o.titulo_id tituloId,o.token,rf.recebido_em AS recebidoFinanceiroEm,JSON_UNQUOTE(JSON_EXTRACT(p.cliente_json,'$.nome')) clienteNome FROM propostas_comerciais p LEFT JOIN rp_proposta_oficial o ON o.proposta_id=p.id LEFT JOIN rp_proposta_recebimento_financeiro rf ON rf.proposta_id=o.proposta_id AND rf.titulo_id=o.titulo_id WHERE 1=1"+sql+" ORDER BY p.atualizado_em DESC LIMIT 250",args);
+ res.json({propostas:rows.map(({token,...p})=>({...p,recebidoFinanceiro:!!p.recebidoFinanceiroEm,link:token?linkPagamento(token):null})),permissoes:await moduleActions(req.usuario,"propostas")});
 }));
 router.get("/clientes",wrap(async(req,res)=>{
  const busca=str(req.query.busca,160);if(busca.length<2)return res.json({registros:[]});

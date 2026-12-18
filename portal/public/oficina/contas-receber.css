@@ -290,3 +290,12 @@ svg{width:1em;height:1em;display:block}
 .c6-status{padding:4px 8px;background:#eef3f8;color:#284054;font-size:11px;font-weight:650;border-radius:6px}.c6-status[data-state="preparado"]{background:#e1f0fd;color:#135e9d}.c6-status[data-state="recebido_erp"]{background:#e5f6eb;color:#146b38}.c6-status[data-state="vencido"],.c6-status[data-state="conferir"]{background:#fff0d9;color:#89520b}.c6-status[data-state="cancelado"],.c6-status[data-state="cancelado_erp"]{background:#f5e6e6;color:#8d4141}
 .c6-history{display:grid;gap:3px;padding:8px;border-bottom:1px solid #d7e3ed}.c6-mailpreview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border:1px solid #d7e3ed;background:#f4f8fc;border-radius:7px;padding:10px;margin:8px 0}.c6-operacional strong{overflow-wrap:anywhere;min-width:0}
 @media(max-width:600px){.c6-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.c6-filter{grid-template-columns:1fr}}
+
+/* Propostas: ciência do departamento e pagamento são indicadores distintos. */
+.proposal-reception{display:inline-block;padding:4px 7px;margin-top:5px;border-radius:7px;background:#fff4dd;color:#896018;font-size:.74rem;line-height:1.3;font-weight:650;white-space:normal}
+.proposal-reception.confirmed{background:#e4f5eb;color:#146c47}
+.proposal-receive-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:6px 9px;border:1px solid #9bc9b0;background:#edf8f1;color:#176141;border-radius:7px;font-weight:700;cursor:pointer;white-space:nowrap;font-size:.73rem;margin:3px 0}
+.proposal-receive-btn:disabled{opacity:.5;cursor:not-allowed}
+.proposal-action-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.proposal-receive-notice{border:1px solid #d5e3ef;background:#f1f7fb;padding:12px;border-radius:9px;display:grid;gap:7px}
+@media print{.proposal-receive-btn{display:none!important}}

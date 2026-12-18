@@ -6,7 +6,7 @@ import {fileTypeFromBuffer} from "file-type";
 import {q,transaction,auditar} from "./db.js";
 import {schema,materialize,project} from "./oficina/contas-receber.js";
 import {clienteDoFinanceiro} from "./oficina/clientes.js";
-import {falha,idValido,diaLocal,dataValida,lerJson,totalServicos,descricaoFiscal} from "./proposta-regras.js";
+import {falha,idValido,diaLocal,dataValida,lerJson,totalServicos,descricaoFiscal,confirmarRecebimentoProposta} from "./proposta-regras.js";
 
 let ready;
 export function ensurePropostaFinanceiro(){return ready??=(async()=>{
@@ -22,6 +22,10 @@ export function ensurePropostaFinanceiro(){return ready??=(async()=>{
  mime VARCHAR(80) NOT NULL, conteudo MEDIUMBLOB NOT NULL, autor BIGINT NULL,
  criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(proposta_id,tipo)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+ await q(`CREATE TABLE IF NOT EXISTS rp_proposta_recebimento_financeiro (
+ proposta_id BIGINT UNSIGNED PRIMARY KEY, titulo_id BIGINT UNSIGNED NOT NULL UNIQUE,
+ recebido_por BIGINT UNSIGNED NOT NULL, recebido_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 })().catch(e=>{ready=null;throw e;});}
 export const linkPagamento=token=>"/colaborador/pagamento-proposta.html#"+token;
@@ -85,7 +89,7 @@ function publico(d){
   situacao:x.situacao,comprovante:!!comprovante,podeAnexar:aberto(x)&&!comprovante,
   boleto:aberto(x)&&boleto,pix:aberto(x)&&Number(o.pix_saldo)===x.saldo?o.pix||"":""};
 }
-function financeiro(d){return {...publico(d),link:linkPagamento(d.o.token),descricao:descricaoFiscal(lerJson(d.o.itens_json)),comprovanteEm:d.comprovante?.criado_em||null};}
+function financeiro(d,recebidoFinanceiroEm){return {...publico(d),recebidoFinanceiro:!!recebidoFinanceiroEm,recebidoFinanceiroEm:recebidoFinanceiroEm||null,link:linkPagamento(d.o.token),descricao:descricaoFiscal(lerJson(d.o.itens_json)),comprovanteEm:d.comprovante?.criado_em||null};}
 const extensao=m=>({"application/pdf":"pdf","image/png":"png","image/jpeg":"jpg","image/webp":"webp"})[m];
 async function download(run,res,id,tipo){
  const [f]=await run("SELECT mime,conteudo FROM rp_proposta_pagamento_arquivo WHERE proposta_id=? AND tipo=?",[id,tipo]);
@@ -124,7 +128,15 @@ export function mountPropostaFinanceiro(router,root){
  };
  const setup=async(req,write)=>{perm(req,write);await ensurePropostaFinanceiro();return {id:idValido(req.params.id),sch:await schema()};};
  router.get(root+"/proposta/:id",wrap(async(req,res)=>{
-  const {id,sch}=await setup(req,false);res.set("Cache-Control","no-store").json(financeiro(await detalhes(q,id,sch)));
+  const {id,sch}=await setup(req,false),d=await detalhes(q,id,sch);
+  const [rf]=await q("SELECT recebido_em FROM rp_proposta_recebimento_financeiro WHERE proposta_id=? AND titulo_id=?",[d.o.proposta_id,id]);
+  res.set("Cache-Control","no-store").json(financeiro(d,rf?.recebido_em));
+ }));
+ router.post(root+"/proposta/:id/recebido",wrap(async(req,res)=>{
+  perm(req,true);await ensurePropostaFinanceiro();
+  const id=idValido(req.params.id);
+  const r=await transaction(run=>confirmarRecebimentoProposta(run,id,req.usuario.id,req.ip,auditar));
+  res.set("Cache-Control","no-store").json({ok:true,...r});
  }));
  router.post(root+"/proposta/:id/pix",wrap(async(req,res)=>{
   const {id,sch}=await setup(req,true),pix=String(req.body?.pix??"").trim();

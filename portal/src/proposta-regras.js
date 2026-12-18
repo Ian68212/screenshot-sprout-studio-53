@@ -17,3 +17,20 @@ export function totalServicos(itens){
 }
 export const lerJson=v=>typeof v==="string"?JSON.parse(v):v;
 export const descricaoFiscal=itens=>itens.map(i=>i.descricao+" — quantidade: "+i.quantidade).join("\n");
+
+// A ciência do financeiro é independente de qualquer liquidação do título.
+// O chamador deve executar a operação dentro de uma transação, com permissão financeira.
+export async function confirmarRecebimentoProposta(run,tituloId,usuarioId,ip,auditar){
+ const id=idValido(tituloId);
+ const [titulo]=await run("SELECT id FROM rp_erp_registro WHERE modulo='contas_receber' AND id=? FOR UPDATE",[id]);
+ if(!titulo)falha(404,"Título financeiro não localizado.");
+ const [proposta]=await run("SELECT o.proposta_id,o.numero FROM rp_proposta_oficial o JOIN propostas_comerciais p ON p.id=o.proposta_id WHERE o.titulo_id=? FOR UPDATE",[id]);
+ if(!proposta)falha(404,"Título não vinculado a uma proposta comercial.");
+ const args=[proposta.proposta_id,id];
+ const [anterior]=await run("SELECT recebido_em FROM rp_proposta_recebimento_financeiro WHERE proposta_id=? AND titulo_id=? FOR UPDATE",args);
+ if(anterior)return {recebidoFinanceiro:true,recebidoFinanceiroEm:anterior.recebido_em,existente:true};
+ await run("INSERT INTO rp_proposta_recebimento_financeiro(proposta_id,titulo_id,recebido_por) VALUES(?,?,?)",[...args,usuarioId]);
+ await auditar(usuarioId,"proposta_recebida_financeiro",proposta.numero+" · título "+id,ip,run);
+ const [novo]=await run("SELECT recebido_em FROM rp_proposta_recebimento_financeiro WHERE proposta_id=? AND titulo_id=?",args);
+ return {recebidoFinanceiro:true,recebidoFinanceiroEm:novo.recebido_em,existente:false};
+}
