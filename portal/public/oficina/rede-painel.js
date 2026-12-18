@@ -8,6 +8,8 @@ export const canais = {
 };
 const visoes = {
   hoje: "Recebidos hoje",
+  enviados_hoje: "Enviados hoje",
+  entregues_hoje: "Entregues hoje",
   andamento: "Em andamento",
   coleta: "Aguardando coleta",
   entregues: "Entregues",
@@ -192,6 +194,45 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
   sigla.type = "search";
   sigla.placeholder = "Filtrar por sigla";
   sigla.setAttribute("aria-label", "Filtrar por sigla");
+
+  const pesquisa = el("input");
+  pesquisa.type = "search";
+  pesquisa.placeholder = "Pesquisar...";
+  pesquisa.setAttribute("aria-label", "Pesquisar equipamentos da rede");
+
+  const campo = el("select");
+  campo.setAttribute("aria-label", "Categoria da pesquisa");
+  [
+    ["todos","Todas as categorias"],
+    ["chegada","Data de chegada"],
+    ["origem","Restaurante de origem"],
+    ["equipamento","Equipamento / plaqueta"],
+    ["os","Ordem de serviço"],
+    ["destino","Restaurante de destino"],
+    ["pedido","Pedido de destino"],
+    ["situacao","Situação"],
+    ["previsao","Previsão para coleta"],
+    ["entrega","Entrega realizada"],
+    ["remessa","Nota fiscal de remessa"],
+    ["retorno","Nota fiscal de retorno"],
+    ["servico","Nota fiscal do serviço"],
+    ["pagamento","Status do pagamento"],
+  ].forEach(([v,n])=>campo.add(new Option(n,v)));
+
+  const dataInicial = el("input");
+  dataInicial.type = "date";
+  dataInicial.setAttribute("aria-label", "Data inicial da chegada");
+  dataInicial.title = "Data inicial da chegada";
+  const dataFinal = el("input");
+  dataFinal.type = "date";
+  dataFinal.setAttribute("aria-label", "Data final da chegada");
+  dataFinal.title = "Data final da chegada";
+
+  const ordenacao = el("select");
+  ordenacao.setAttribute("aria-label", "Ordenar por data de chegada");
+  ordenacao.add(new Option("Chegada: mais recente","chegada_desc"));
+  ordenacao.add(new Option("Chegada: mais antiga","chegada_asc"));
+
   const canal = el("select");
   canal.setAttribute("aria-label", "Tipo de atendimento");
   canal.add(new Option("Todos os atendimentos", ""));
@@ -206,23 +247,43 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
     p.append(b);
     return b;
   }
-  filtros.append(sigla);
+  const buscaAvancada = el("div", null, "rede-busca-avancada");
+  const periodo = el("div", null, "rede-periodo");
+  const rotIni = el("label", "De");
+  rotIni.append(dataInicial);
+  const rotFim = el("label", "Até");
+  rotFim.append(dataFinal);
+  periodo.append(rotIni, rotFim);
+  buscaAvancada.append(campo, pesquisa, periodo, ordenacao);
+  filtros.append(sigla, buscaAvancada);
   if (interno) filtros.append(canal);
   botao(filtros, "Atualizar", () => {
     pagina = 1;
     carregar();
   });
-  sigla.onsearch = canal.onchange = () => {
+  const filtrar = () => {
     pagina = 1;
     carregar();
   };
-  sigla.onkeydown = (e) => {
-    if (e.key === "Enter") {
-      pagina = 1;
-      carregar();
-    }
+  sigla.onsearch = filtrar;
+  canal.onchange = filtrar;
+  campo.onchange = filtrar;
+  ordenacao.onchange = filtrar;
+  dataInicial.onchange = filtrar;
+  dataFinal.onchange = filtrar;
+  pesquisa.onsearch = filtrar;
+  for (const input of [sigla,pesquisa]) input.onkeydown = (e) => {
+    if (e.key === "Enter") filtrar();
   };
-  if (!interno) instalarImpressao(filtros, consultar, () => ({visao, sigla:sigla.value.trim()}));
+  if (!interno) instalarImpressao(filtros, consultar, () => ({
+    visao,
+    sigla:sigla.value.trim(),
+    busca:pesquisa.value.trim(),
+    campo:campo.value,
+    dataInicial:dataInicial.value,
+    dataFinal:dataFinal.value,
+    ordem:ordenacao.value,
+  }));
   const opcoes = Object.entries(visoes).map(([k, n]) => [
     k,
     n,
@@ -239,7 +300,16 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
     lista.replaceChildren();
     paginas.replaceChildren();
     try {
-      const params = new URLSearchParams({ visao, pagina, sigla: sigla.value.trim() });
+      const params = new URLSearchParams({
+        visao,
+        pagina,
+        sigla: sigla.value.trim(),
+        busca: pesquisa.value.trim(),
+        campo: campo.value,
+        dataInicial: dataInicial.value,
+        dataFinal: dataFinal.value,
+        ordem: ordenacao.value,
+      });
       if (interno && canal.value) params.set("canal", canal.value);
       const r = await consultar(params);
       if (atual !== sequencia || !root.isConnected) return;
