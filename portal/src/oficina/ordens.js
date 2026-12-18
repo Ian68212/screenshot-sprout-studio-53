@@ -839,11 +839,14 @@ export async function transicao(db, os, b, u) {
     d.faturamento = "Aguardando faturamento";
   }
   if (b.fase === "Entregue" && os.fase !== b.fase) {
-    if (usaRestaurante(d.canal) && !d.destino)
-      falhar(
-        409,
-        "Confirme o destino da coleta antes da entrega.",
-      );
+    const destino = d.destino || d.destinoPreparado || null;
+    if (usaRestaurante(d.canal) && !destino)
+      d.destinoPendenteEntrega = {
+        pendente: true,
+        registradoEm: new Date().toISOString(),
+        motivo: "Entrega confirmada antes da identificação do destino",
+      };
+    else delete d.destinoPendenteEntrega;
     d.entrega = { data: new Date().toISOString(), responsavel: u.nome };
   }
   const esperaAtual = ["Concluída", "Entregue"].includes(b.fase) ? "" : b.espera || "";
