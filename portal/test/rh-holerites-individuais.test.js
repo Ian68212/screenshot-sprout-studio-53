@@ -72,3 +72,10 @@ test("identidade do holerite reconhece código, nome e não confunde com o cabe�
  assert.match(source,/employeeByName/);
  assert.match(source,/common\*5\+bordas\*4-d/);
 });
+
+test("confirmação do lote injeta permissões reais de Contas a Pagar",()=>{
+ assert.match(source,/podeAcessarMenu\(req\.usuario,"contas-pagar"\)/);
+ assert.match(source,/moduleActions\(req\.usuario,"contas-pagar"\)/);
+ assert.match(source,/of:\{\.\.\.\(req\.of\|\|\{\}\),\.\.\.financeiroOf\}/);
+ assert.match(source,/Seu usuário precisa de permissão para criar lançamentos em Contas a Pagar/);
+});
