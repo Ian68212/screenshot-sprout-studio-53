@@ -63,6 +63,7 @@ import {
   painelRecebimentos,
   listarAcessos,
   ordemDoAcesso,
+  caminhoDocumento,
 } from "../src/oficina/rede.js";
 import {
   listarClientes,
@@ -1006,7 +1007,7 @@ test(
       assert.deepEqual(await importarFicha(), { inseridos: 0, atualizados: 0, iguais: 2, pendencias: [] });
     });
     await t.test(
-      "rede acompanha apenas chegadas confirmadas e preserva o escopo de cada unidade",
+      "rede geral visualiza cadastro sem fotos e preserva o escopo de cada unidade",
       async () => {
         await q(
           "CREATE TABLE at_chamados(id BIGINT PRIMARY KEY,empresa VARCHAR(80),documento VARCHAR(25),serie VARCHAR(40),modelo VARCHAR(80),protocolo VARCHAR(40),dados LONGTEXT NOT NULL)",
@@ -1049,6 +1050,22 @@ test(
         const token = gestor.caminho.split("#")[1];
         const geral = await acessoExterno(q, token);
         assert.equal((await painelRecebimentos(q, {}, geral)).ordens.length, 0);
+        const pendente = (await painelRecebimentos(q, { visao: "todos" }, geral)).ordens.find(o => o.id === redeOS.id);
+        assert.ok(pendente.documento);
+        assert.equal(pendente.recebimentoConfirmado, false);
+        const previa = await ordemDoAcesso(q, gestor.id, redeOS.id, pendente.documento.split("/").at(-1));
+        assert.equal(previa.entrada, null);
+        const previaRelatorio = await relatorioParaImpressao(q, previa, true);
+        assert.equal(previaRelatorio.recebida, null);
+        assert.equal(previaRelatorio.etapa, "Recebimento pendente");
+        assert.deepEqual(previaRelatorio.fotos, []);
+        assert.match(previaRelatorio.conclusao, /Não comprova/);
+        const pdfPrevia = await PDFDocument.load(await pdfOS(q, previaRelatorio, new URL("../public/", import.meta.url).pathname));
+        assert.ok(pdfPrevia.getPageCount() >= 1);
+        const unidadePrevia = await novoAcesso(q, { nome: "Unidade antes da chegada", escopo: "unidade", unidade: cad.id }, u);
+        const escopoPrevia = await acessoExterno(q, unidadePrevia.caminho.split("#")[1]);
+        assert.ok(!(await painelRecebimentos(q, { visao: "todos" }, escopoPrevia)).ordens.some(o => o.id === redeOS.id));
+        await assert.rejects(ordemDoAcesso(q, unidadePrevia.id, redeOS.id, caminhoDocumento(escopoPrevia, redeOS.id).split("/").at(-1)), /indisponível/);
         await evidencias(redeOS, ETR, 3);
         await mut(redeOS, "etapa", transicao, { fase: "Recebida" });
         const painel = await painelRecebimentos(q, { canal: "direto" }, geral);

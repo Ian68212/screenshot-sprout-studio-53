@@ -140,6 +140,20 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     [os.id],
   );
   const identificacao = await identificacaoDaOrdem(db, os.dados);
+  // Cadastros visíveis no painel geral têm uma prévia, não um comprovante de chegada.
+  if (paraRede && (!os.entrada || os.fase === "Rascunho")) {
+    return {
+      identificacao, os: os.id, cliente: os.dados.cliente, unidade: os.dados.unidade,
+      cnpj: os.dados.cnpj, equipamento: os.dados.modelo || os.dados.tipo,
+      serie: os.dados.serieFabricante, plaqueta: os.plaqueta,
+      recebida: null, atualizado: os.atualizado_em,
+      chegada: "Recebimento físico ainda não confirmado.",
+      etapa: "Recebimento pendente",
+      proximos: "Aguardando confirmação do recebimento e atualização das fotos.",
+      conclusao: "Documento de cadastro preliminar. Não comprova o recebimento do equipamento.",
+      fotos: [],
+    };
+  }
   if (p) {
     const dados = JSON.parse(p.dados);
     dados.fotos = await fotosParaImpressao(db, os, dados.fotos, paraRede);

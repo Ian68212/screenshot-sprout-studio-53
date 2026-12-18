@@ -62,17 +62,20 @@ export function destinoPedidoDaRede(dados={},pedidoVinculado="",unidadeAcesso=nu
 export async function ordemDoAcesso(db, acessoId, osId, chave) {
   const os = natural(osId);
   await prepararOficina();
+  // O acesso geral já lista os cadastros de toda a rede, inclusive antes da confirmação.
+  // As unidades continuam restritas às próprias ordens com recebimento e identidade confirmados.
   const [row] = await db(
     `SELECT a.id AS acesso,a.assinatura,o.id,o.maquina,o.dados,o.entrada,o.fase,o.atualizado_em
     FROM of_rede_acesso a JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
-    WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}`,
+    WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensAtivas, ordemRede].join(" AND ")}
+    AND (a.unidade IS NULL OR (${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}))`,
     [natural(acessoId), os],
   );
   conferir(row && { id: row.acesso, assinatura: row.assinatura }, "documento/" + os, chave);
   return {
     id: os,
     dados: JSON.parse(row.dados),
-    entrada: JSON.parse(row.entrada),
+    entrada: row.entrada ? JSON.parse(row.entrada) : null,
     fase: row.fase,
     atualizado_em: row.atualizado_em,
     plaqueta: rotuloMaquina(row.maquina),
@@ -219,7 +222,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
       return {
         id: row.id,
         documento: acesso
-          ? (row.recebido ? caminhoDocumento(acesso, row.id) : "")
+          ? caminhoDocumento(acesso, row.id)
           : "/colaborador/api/oficina/ordens/" + row.id + "/impressao?visualizar=1",
         plaqueta: rotuloMaquina(row.maquina),
         sigla: row.sigla,
