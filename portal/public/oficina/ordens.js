@@ -18,10 +18,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimento-camera-20261218";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimento-media-20261218";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
-import { galeria } from "./fotos.js?v=recebimento-camera-20261218";
+import { galeria } from "./fotos.js?v=recebimento-media-20261218";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;

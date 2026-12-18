@@ -295,7 +295,10 @@ with sync_playwright() as pw:
             serie=campos.get_by_label("Plaqueta número de série",exact=True)
             expect(serie).to_have_value("")
             expect(serie).to_be_editable()
-            expect(campos.get_by_role("button",name="Fotografar documento")).to_be_visible()
+            expect(campos.get_by_role("button",name="Fotografar documento do transporte")).to_be_visible()
+            expect(campos.locator(".transporte-quadro .vista-preview")).to_be_visible()
+            expect(page.get_by_role("button",name="Gravar vídeo",exact=True)).to_be_visible()
+            expect(page.locator(".video-quadro-adicionar .vista-preview")).to_be_visible()
             for vista in ["Capa","Cilindro interno","Cuba","Cilindro externo"]:
                 expect(page.get_by_role("button",name="Fotografar "+vista,exact=True)).to_be_visible()
             serie.fill("SERIE-TESTE-123")

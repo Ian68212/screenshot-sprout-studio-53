@@ -19,7 +19,7 @@ import {
 import { galeria } from "./fotos.js?v=recebimento-camera-20261218";
 import { fotografar } from "./camera-recebimento.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
-import { evidenciasVideo } from "./videos.js?v=recebimento-camera-20261218";
+import { evidenciasVideo } from "./videos.js?v=recebimento-media-20261218";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -149,7 +149,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
   const fotosPendentes = galeria(fotos, o, g.receber, { rapido, recebimento:true });
-  evidenciasVideo(ent, o, g.receber);
+  const videos = evidenciasVideo(ent, o, g.receber, { rapido });
   if (g.receber) {
     const op = bloco(ent, rapido ? "Demais dados e confirmação do recebimento" : "Identificação e condições de chegada", !rapido && o.fase === "Rascunho"),
       campos = el("div", null, "recepcao-campos");
@@ -340,6 +340,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
               try { await buscar(); }
               catch (erro) { mensagem.textContent = erro.message; return; }
             }
+            if (videos.dataset.enviando === "true") { mensagem.textContent = "Aguarde o envio das evidências em vídeo."; return; }
             if (transporteEnviando) { mensagem.textContent = "Aguarde o envio do documento do transporte."; return; }
             if (!plaqueta.value.trim().replace(/^RX[\s-]*/i,"").trim()) { mensagem.textContent = "Informe o número de série da plaqueta."; plaqueta.focus(); return; }
             if (!canal.value) { mensagem.textContent = "Selecione o tipo de atendimento."; canal.focus(); return; }
@@ -359,25 +360,60 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     if (rapido) {
       const transporte = el("div", null, "documento-transporte-rapido");
       const transporteLabel = el("label", "Documento do transporte · opcional");
-      const transporteStatus = el("small", o.transporteDocumento?.nome || "Nenhum documento anexado.");
-      transporteStatus.className = "documento-transporte-status";
+      const transporteStatus = el("small", "", "documento-transporte-status");
+      transporteStatus.setAttribute("role", "status");
+      const baseDoc = raiz + "/ordens/" + o.id + "/transporte-documento";
+      let versaoDoc = o.transporteDocumento?.atualizado_em || Date.now();
+      const urlDoc = () => baseDoc + "?v=" + encodeURIComponent(versaoDoc);
+      const quadro = btn("", async () => {
+        if (transporteEnviando) return;
+        if (!o.transporteDocumento) return fotografarDocumento();
+        if (o.transporteDocumento.mime?.startsWith("image/")) {
+          const p = modal("Documento do transporte"), img = el("img", null, "grande");
+          img.src = urlDoc(); img.alt = "Documento do transporte"; p.append(img);
+          p.append(link("Abrir documento", urlDoc()));
+        } else window.open(urlDoc(), "_blank", "noopener");
+      });
+      quadro.className = "vista-rapida transporte-quadro";
+      const tela = el("span", null, "vista-preview");
+      const nome = el("strong", "Documento do transporte");
+      const estado = el("span", "", "vista-status");
+      quadro.append(tela, nome, estado);
+      function atualizarQuadro() {
+        const meta = o.transporteDocumento;
+        tela.replaceChildren();
+        if (meta?.mime?.startsWith("image/")) {
+          const img = el("img"); img.src = urlDoc(); img.alt = "Foto do documento do transporte";
+          img.onerror = () => { tela.replaceChildren(el("span", "📄", "vista-camera-icone")); estado.textContent = "Documento anexado · toque para abrir"; };
+          tela.append(img);
+        } else tela.append(el("span", meta ? "PDF" : "📷", "vista-camera-icone"));
+        quadro.classList.toggle("vista-registrada", Boolean(meta));
+        estado.textContent = meta ? "Documento anexado · toque para visualizar" : "Toque para fotografar · opcional";
+        quadro.setAttribute("aria-label", meta ? "Visualizar documento do transporte" : "Fotografar documento do transporte");
+        transporteStatus.textContent = meta ? (meta.nome || "Documento salvo na OS.") : "Nenhum documento anexado.";
+      }
       async function enviarTransporte(arquivo) {
         if (!arquivo || transporteEnviando) return;
-        transporteEnviando = true;
+        transporteEnviando = true; quadro.disabled = true;
         transporteStatus.textContent = "Enviando documento…";
+        estado.textContent = "Enviando documento…";
+        quadro.classList.remove("vista-registrada");
         try {
           const form = new FormData();
           form.append("arquivo", arquivo.type.startsWith("image/") ? await prepareImage(arquivo) : arquivo);
           form.append("chave", crypto.randomUUID());
           const dados = await api("/ordens/" + o.id + "/transporte-documento", form);
           o.transporteDocumento = dados;
+          versaoDoc = dados.atualizado_em || Date.now();
           o.versao = Number(o.versao || 0) + 1;
-          transporteStatus.textContent = "Documento anexado.";
+          atualizarQuadro();
         } catch (erro) {
-          transporteStatus.textContent = erro.message;
-        } finally { transporteEnviando = false; }
+          atualizarQuadro();
+          transporteStatus.textContent = "Não foi possível anexar: " + erro.message;
+        } finally { transporteEnviando = false; quadro.disabled = false; }
       }
       function escolherDocumento(camera=false) {
+        if (transporteEnviando) return;
         const input = el("input");
         input.type = "file";
         input.accept = camera ? "image/*" : "image/*,.pdf,application/pdf";
@@ -385,16 +421,17 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         input.onchange = () => enviarTransporte(input.files?.[0]);
         input.click();
       }
-      const cameraDoc = btn("📷 Fotografar documento", async () => {
+      async function fotografarDocumento() {
         if (transporteEnviando) return;
         if (navigator.mediaDevices?.getUserMedia) {
           try { await enviarTransporte(await fotografar()); }
           catch(erro) { transporteStatus.textContent = erro.message + " Use a opção Câmera do celular se necessário."; }
         } else escolherDocumento(true);
-      }, true);
+      }
       const acoesTransporte = el("div",null,"acoes transporte-acoes");
-      acoesTransporte.append(cameraDoc,btn("Câmera do celular",()=>escolherDocumento(true)),btn("Anexar arquivo ou PDF",()=>escolherDocumento()));
-      transporte.append(transporteLabel, acoesTransporte, transporteStatus);
+      acoesTransporte.append(btn("Câmera do celular",()=>escolherDocumento(true)),btn("Anexar arquivo ou PDF",()=>escolherDocumento()));
+      atualizarQuadro();
+      transporte.append(transporteLabel, quadro, acoesTransporte, transporteStatus);
       romaneio.parentElement.hidden = true;
       inputs.serieFabricante.parentElement.hidden = true;
       const principais = el("div", null, "recepcao-principal");
