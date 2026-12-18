@@ -5,6 +5,10 @@ import sharp from "sharp";
 import { hash, texto, falhar, natural } from "./base.js";
 import { enderecoParaOrdem } from "./clientes.js";
 
+async function videosDoRecebimento(db, os) {
+  return db("SELECT id,nome,mime,criado_em FROM of_video_recebimento WHERE os=? ORDER BY id",[os]);
+}
+
 export async function identificacaoDaOrdem(db, dados) {
   const destino = dados.destino;
   return {
@@ -70,6 +74,7 @@ export async function prepararRelatorio(db, os, b) {
     proximos: texto(b.proximos, 2500) || "Aguardando diagnóstico técnico",
     conclusao: texto(b.conclusao, 2500),
     fotos: selecao,
+    videos: await videosDoRecebimento(db, os.id),
     atualizado: new Date().toISOString(),
   };
 }
@@ -90,7 +95,7 @@ async function evidenciasDoCliente(db, os, entrada) {
 
 async function dadosDoCliente(db, registro) {
   const entrada = JSON.parse(registro.entrada || "null");
-  return {...JSON.parse(registro.dados), identificacao: await identificacaoDaOrdem(db, JSON.parse(registro.dados_os)), fotos: await evidenciasDoCliente(db, registro.os, entrada)};
+  return {...JSON.parse(registro.dados), identificacao: await identificacaoDaOrdem(db, JSON.parse(registro.dados_os)), fotos: await evidenciasDoCliente(db, registro.os, entrada), videos: await videosDoRecebimento(db, registro.os)};
 }
 
 // A assinatura deriva do acesso vigente. Substituir ou revogar o link invalida também o QR impresso.
@@ -151,12 +156,13 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
       etapa: "Recebimento pendente",
       proximos: "Aguardando confirmação do recebimento e atualização das fotos.",
       conclusao: "Documento de cadastro preliminar. Não comprova o recebimento do equipamento.",
-      fotos: [],
+      fotos: [], videos: [],
     };
   }
   if (p) {
     const dados = JSON.parse(p.dados);
     dados.fotos = await fotosParaImpressao(db, os, dados.fotos, paraRede);
+    dados.videos = await videosDoRecebimento(db, os.id);
     return { ...dados, identificacao, os: os.id, url: urlPublicada(os.id, p.token) };
   }
   const fotos = paraRede
@@ -177,6 +183,7 @@ export async function relatorioParaImpressao(db, os, paraRede = false) {
     etapa: os.fase,
     conclusao: os.dados.condicao,
     fotos: paraRede ? fotos : await fotosParaImpressao(db, os, fotos),
+    videos: await videosDoRecebimento(db, os.id),
   };
 }
 export async function pdfOS(db, p, dir, html = false) {
@@ -211,6 +218,10 @@ export async function pdfOS(db, p, dir, html = false) {
       fotoVistasLegadas: vistas.map((f,i)=>!!f && f.legenda!==VISTAS_ETR[i]),
       fotoLegendas: Object.fromEntries(p.fotos.map((f) => [f.id, [f.origem, f.legenda].filter(Boolean).join(" · ")])),
       fotoCategorias: Object.fromEntries(p.fotos.map((f) => [f.id, f.categoria])),
+      videos: (p.videos||[]).map(v=>({
+        id:v.id,nome:v.nome,criado_em:v.criado_em,
+        url:(p.url ? p.url+"/videos/"+v.id : portal+"/api/oficina/ordens/"+p.os+"/videos/"+v.id)
+      })),
     },
   };
   return laudoIlustrado(
@@ -230,5 +241,9 @@ export async function pdfOS(db, p, dir, html = false) {
       return { buffer, mime: "image/jpeg" };
     },
     html,
+    async (vid) => {
+      const [v]=await db("SELECT miniatura AS buffer,miniatura_mime AS mime FROM of_video_recebimento WHERE id=? AND os=?",[natural(vid),p.os]);
+      return v?.buffer ? v : null;
+    },
   );
 }
