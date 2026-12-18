@@ -113,6 +113,7 @@ import {
   painelRecebimentos,
   listarAcessos,
   ordemDoAcesso,
+  notaDoAcesso,
 } from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino, retirarPedidoDestino } from "./destino.js";
 import { tiposEquipamento, produtosEquipamento, produtoEquipamento, equipamentosAcabados } from "./catalogo.js";
@@ -208,6 +209,22 @@ export function rotasPublicas(dir) {
       );
       const acesso = await acessoExterno(q, segredo?.[1]);
       res.json(await painelRecebimentos(q, req.query, acesso));
+    }),
+  );
+  r.get(
+    "/rede/notas/:acesso/:os/:doc/:chave",
+    wrap(async (req, res) => {
+      const { acesso, os, doc, chave } = req.params;
+      const f = await notaDoAcesso(q, acesso, os, doc, chave);
+      if (req.query.baixar === "1") {
+        res.attachment(f.nome);
+        return readFile(res, f);
+      }
+      // XML não é executado como documento ativo no navegador.
+      return res.set("Content-Disposition", 'inline; filename="' + f.nome + '"')
+        .set("X-Content-Type-Options", "nosniff")
+        .type(f.mime === "application/pdf" ? "application/pdf" : "text/plain; charset=utf-8")
+        .send(f.arquivo);
     }),
   );
   r.get(

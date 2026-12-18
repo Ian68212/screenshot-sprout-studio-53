@@ -41,6 +41,11 @@ export function caminhoDocumento(acesso, os) {
     assinatura(acesso, "documento/" + os)
   );
 }
+export function caminhoNotaFiscal(acesso, os, doc) {
+  if (!acesso.id || !acesso.assinatura) return null;
+  return "/colaborador/api/acompanhamento-os/rede/notas/" + acesso.id + "/" + os + "/" + doc + "/" +
+    assinatura(acesso, "nota/" + os + "/" + doc);
+}
 const ordensAtivas = ["o.excluida_em IS NULL"];
 const ordemRede = "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede'";
 const ordensRecebidas = [...ordensAtivas, "o.entrada IS NOT NULL", "o.fase<>'Rascunho'"];
@@ -59,21 +64,22 @@ export function destinoPedidoDaRede(dados={},pedidoVinculado="",unidadeAcesso=nu
     rotulo: mostrar ? [destino?.sigla,destino?.unidade].filter(Boolean).join(" · ") : "",
   };
 }
-export async function ordemDoAcesso(db, acessoId, osId, chave) {
+export async function ordemDoAcesso(db, acessoId, osId, chave, docId = null) {
   const os = natural(osId);
   await prepararOficina();
   // O acesso geral já lista os cadastros de toda a rede, inclusive antes da confirmação.
   // As unidades continuam restritas às próprias ordens com recebimento e identidade confirmados.
   const [row] = await db(
-    `SELECT a.id AS acesso,a.assinatura,o.id,o.maquina,o.dados,o.entrada,o.fase,o.atualizado_em
+    `SELECT a.id AS acesso,a.assinatura,a.unidade AS unidade_acesso,o.id,o.maquina,o.dados,o.entrada,o.fase,o.atualizado_em
     FROM of_rede_acesso a JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
     WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensAtivas, ordemRede].join(" AND ")}
     AND (a.unidade IS NULL OR (${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}))`,
     [natural(acessoId), os],
   );
-  conferir(row && { id: row.acesso, assinatura: row.assinatura }, "documento/" + os, chave);
+  conferir(row && { id: row.acesso, assinatura: row.assinatura }, docId == null ? "documento/" + os : "nota/" + os + "/" + natural(docId), chave);
   return {
     id: os,
+    unidadeAcesso: row.unidade_acesso,
     dados: JSON.parse(row.dados),
     entrada: row.entrada ? JSON.parse(row.entrada) : null,
     fase: row.fase,
@@ -113,8 +119,15 @@ export async function acessoExterno(db, segredo) {
   return acesso;
 }
 
-// Dados mínimos para o acompanhamento; nunca exportar XML, chave fiscal, valores ou protocolos.
-export function notasDoAcompanhamento(rows, restrito = false) {
+// A lista só expõe estado, número e links assinados de anexos autorizados.
+export function notasRestritas(dados, unidadeAcesso) {
+  const { destino, mostrar } = destinoPedidoDaRede(dados, "", unidadeAcesso);
+  return Boolean(unidadeAcesso && ((destino && !mostrar) ||
+    (dados.destinatarioFiscal?.documento && String(dados.destinatarioFiscal.documento).replace(/\D/g,"") !== String(dados.cnpj||"").replace(/\D/g,""))));
+}
+const mimeFiscal = (mime) => ["application/pdf", "application/xml"].includes(mime);
+const notaAnexada = (r) => Number(r.anexada) === 1 && r.estado !== "Cancelado" && mimeFiscal(r.mime);
+export function notasDoAcompanhamento(rows, restrito = false, linkArquivo = null) {
   const tipos = [["remessa","Remessa","Aguardando o cliente enviar a nota de remessa"],["retorno","Retorno","Ainda não gerada"],["servico","NFS-e","Ainda não gerada"]];
   return Object.fromEntries(tipos.map(([campo,tipo,vazio])=>{
     if(restrito && campo!=="remessa") return [campo,[{status:"Indisponível neste acesso",tom:"neutro"}]];
@@ -123,13 +136,17 @@ export function notasDoAcompanhamento(rows, restrito = false) {
     return [campo,docs.map(r=>{
       const n=String(r.numero??"").trim();
       const numero=/^[A-Za-z0-9./-]{1,50}$/.test(n)?n:"";
-      const resultado=(status,tom,mostrar=false)=>({status,tom,...(mostrar&&numero?{numero}:{})});
+      const resultado=(status,tom,mostrar=false)=>({
+        status,tom,...(mostrar&&numero?{numero}:{}),
+        ...(tom==="ok" && linkArquivo && notaAnexada(r) && r.id ? {arquivo:linkArquivo(r.id), formato:r.mime==="application/pdf"?"PDF":"XML"} : {}),
+      });
       if(r.estado==="Cancelado")return resultado("Cancelada","cancelada",true);
       if(tipo==="Remessa"){
         if(Number(r.anexada)===1)return resultado("Anexada","ok",true);
         return resultado("Registrada · arquivo não anexado","pendente",true);
       }
       if(tipo==="Retorno"&&r.estado==="Registrado"&&Number(r.anexada)===1)return resultado("Nota de retorno anexada","ok",true);
+      if(tipo==="NFS-e"&&r.estado==="Registrado"&&Number(r.anexada)===1)return resultado("Nota de serviço anexada","ok",true);
       if(r.estado==="Autorizado"&&Number(r.confirmada)===1)return resultado("Nota fiscal gerada","ok",true);
       if(r.estado==="Autorizado")return resultado("Aguardando confirmação","pendente");
       if(r.estado==="Rascunho")return resultado("Em preparação","pendente");
@@ -138,6 +155,22 @@ export function notasDoAcompanhamento(rows, restrito = false) {
       return resultado("Aguardando autorização","pendente");
     })];
   }));
+}
+
+export async function arquivoFiscalDaOrdem(db, ordem, docId) {
+  const doc = natural(docId);
+  const [r] = await db(
+    "SELECT d.id,d.tipo,d.estado,(d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada,1 AS anexada,a.mime,a.conteudo AS arquivo FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.id=? AND d.os=? AND d.tipo IN ('Remessa','Retorno','NFS-e')",
+    [doc, ordem.id],
+  );
+  if (!r || !notaAnexada(r)) indisponivel();
+  const notas = notasDoAcompanhamento([r], notasRestritas(ordem.dados, ordem.unidadeAcesso), () => "permitido");
+  if (!Object.values(notas).flat().some(n => n.arquivo)) indisponivel();
+  return { mime:r.mime, arquivo:r.arquivo, nome:"nota-" + doc + (r.mime==="application/pdf"?".pdf":".xml") };
+}
+export async function notaDoAcesso(db, acessoId, osId, docId, chave) {
+  const ordem = await ordemDoAcesso(db, acessoId, osId, chave, docId);
+  return arquivoFiscalDaOrdem(db, ordem, docId);
 }
 
 export async function painelRecebimentos(db, filtros, acesso = null) {
@@ -205,7 +238,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if(acesso && paginaRows.length){
     const ids=paginaRows.map(r=>r.id);
     const [docs,financeiro]=await Promise.all([
-      db("SELECT d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id) AS anexada FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
+      db("SELECT d.id,d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada, (SELECT a.mime FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os LIMIT 1) AS mime FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
       situacoesRecebimento(db,ids),
     ]);
     pagamentos=financeiro;
@@ -218,7 +251,6 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     ordens: paginaRows.map((row) => {
       const d = JSON.parse(row.dados);
       const infoDestino=destinoPedidoDaRede(d,row.pedido_numero,acesso?.unidade);
-      const destino=infoDestino.destino,mostrarDestino=infoDestino.mostrar;
       return {
         id: row.id,
         documento: acesso
@@ -241,8 +273,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         destino: infoDestino.rotulo,
         ...(acesso?{
           notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
-            Boolean(acesso.unidade && ((destino && !mostrarDestino) ||
-              (d.destinatarioFiscal?.documento && String(d.destinatarioFiscal.documento).replace(/\D/g,"")!==String(d.cnpj||"").replace(/\D/g,""))))),
+            notasRestritas(d, acesso.unidade), doc => caminhoNotaFiscal(acesso, row.id, doc)),
           pagamento: pagamentos.get(Number(row.id)) || {status:"Sem lançamento no contas a receber",tom:"neutro"},
         }:{}),
       };

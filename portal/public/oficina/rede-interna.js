@@ -1,5 +1,5 @@
 import { api, el, btn, campo, sel, modal, link } from "./ui.js";
-import { montarPainel } from "./rede-painel.js?v=rascunhos-rede-20261215";
+import { montarPainel } from "./rede-painel.js?v=anexos-20261218";
 export function recebidos(configurar) {
   const m = modal("Recebimentos de equipamentos");
   if (configurar) m.append(btn("Gerenciar acessos da rede", acessos));

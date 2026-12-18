@@ -139,3 +139,22 @@ dialog:has(.rede-filtros) {
   text-align: left;
   width: 100%;
 }
+
+/* Anexos fiscais e identificação visual da chegada */
+.rede-chegada{display:flex;align-items:center;gap:8px}
+.rede-chegada-icone{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:8px;background:#dceaf5;color:#18547e}
+.rede-chegada-icone svg{width:26px;height:26px}
+.rede-cliente button.rede-nota-link{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;border:1px solid #a8d4b7;padding:6px 8px;text-align:left;background:#e2f4e9;color:#20673c;cursor:pointer}
+.rede-nota-link svg{width:15px;height:15px;flex:none}
+.rede-nota-link:hover{text-decoration:underline}
+.rede-modal-nota{box-sizing:border-box;width:min(980px,94vw);max-width:94vw;height:min(800px,90dvh);max-height:90dvh;padding:16px;border:1px solid #b8c9d3;border-radius:12px;background:#fff;color:#183447;overflow:hidden}
+.rede-modal-nota[open]{display:flex;flex-direction:column;gap:12px}
+.rede-modal-nota::backdrop{background:#09243bb3}
+.rede-modal-cab,.rede-modal-acoes{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.rede-modal-cab{justify-content:space-between}
+.rede-modal-cab h2{font-size:clamp(16px,3vw,22px);margin:0}
+.rede-modal-acoes a{display:inline-block;color:#095684;font-weight:600;border:1px solid #b8c9d3;border-radius:6px;padding:8px 12px;text-decoration:none}
+.rede-modal-acoes a:first-child{background:#174967;color:white;border-color:#174967}
+.rede-nota-preview{width:100%;flex:1;min-height:0;border:1px solid #d8e1e8;border-radius:6px;box-sizing:border-box}
+@media(max-width:600px){.rede-modal-nota{padding:10px}.rede-chegada{gap:5px}.rede-chegada-icone{flex-basis:30px;width:30px;height:30px}}
+@media print{.rede-modal-nota,.rede-chegada-icone{display:none!important}}
