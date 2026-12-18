@@ -540,9 +540,38 @@ function exibirMarcadas() {
   todas.indeterminate = visiveis > 0 && !todas.checked;
   $("totalMarcadas").textContent =
     marcadas.size + " " + (marcadas.size === 1 ? "OS selecionada" : "OS selecionadas");
+  $("situacaoOrcamentoMarcadas").disabled = !marcadas.size;
   $("excluirMarcadas").disabled = !marcadas.size;
   $("dispensarProdutoMarcadas").disabled = !marcadas.size;
   $("exigirProdutoMarcadas").disabled = !marcadas.size;
+}
+function alterarSituacaoOrcamentoEmLote() {
+  const ordens = [...marcadas.values()];
+  if (!ordens.length) return;
+  const m = modal("Alterar situação do orçamento em lote");
+  m.append(el("p", ordens.length + " OS selecionada(s). A alteração cria uma nova versão do orçamento e mantém os serviços e valores."));
+  const opcoes = [];
+  if (g.orcamento) opcoes.push("Em orçamento", "Em análise", "Recusado");
+  if (g.aprovar) opcoes.push("Aprovado");
+  const situacao = sel(m, "Nova situação", [["", "Selecione a situação"], ...opcoes]);
+  const motivo = campo(m, "Motivo da alteração", "area");
+  motivo.maxLength = 1000;
+  m.append(el("p", "As regras de aprovação, reserva de estoque e bloqueios fiscais serão verificadas para todas as OS selecionadas."));
+  const acoes = el("div", null, "confirmacao-os");
+  const confirmar = btn("Confirmar alteração", async () => {
+    if (!situacao.value || !motivo.value.trim()) throw Error("Selecione a situação e informe o motivo.");
+    const r = await api("/ordens/orcamento-situacao-lote", {
+      chave: crypto.randomUUID(), ordens, situacao: situacao.value, motivo: motivo.value.trim(),
+    });
+    fecha();
+    modoSelecao(false);
+    await listar(true);
+    if (ordem?.id && ordens.some(x => x.id === ordem.id)) await selecionar(ordem.id, guia);
+    aviso(r.alteradas + " orçamento(s) atualizado(s)." + (r.total > r.alteradas ? " " + (r.total-r.alteradas) + " já estavam nessa situação." : ""));
+  }, true);
+  acoes.append(btn("Cancelar", fecha), confirmar);
+  m.append(acoes);
+  situacao.focus();
 }
 function alterarProdutoFiscalEmLote(dispensado) {
   const ordens=[...marcadas.values()];
@@ -1977,13 +2006,15 @@ async function iniciar() {
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
-  $("selecionarOrdens").hidden = !(g.excluir || g.emitir);
+  $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar);
   $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
   $("marcarPagina").onchange = (e) => {
     const incluir = e.currentTarget.checked;
     for (const os of ordensDaPagina) marcar(os, incluir);
     exibirMarcadas();
   };
+  $("situacaoOrcamentoMarcadas").hidden = !(g.orcamento || g.aprovar);
+  $("situacaoOrcamentoMarcadas").onclick = alterarSituacaoOrcamentoEmLote;
   $("excluirMarcadas").hidden = !g.excluir;
   $("dispensarProdutoMarcadas").hidden = !g.emitir;
   $("exigirProdutoMarcadas").hidden = !g.emitir;
