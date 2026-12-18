@@ -133,7 +133,7 @@ router.get("/moderacao/conversas",chatAdmin,moderationGuard,fail(async(req,res)=
 router.get("/moderacao/mensagens/:a/:b",chatAdmin,moderationGuard,fail(async(req,res)=>{
  const a=Number(req.params.a),b=Number(req.params.b),before=Number(req.query.before||Number.MAX_SAFE_INTEGER);
  if(![a,b,before].every(x=>Number.isSafeInteger(x)&&x>0)||a===b)return res.status(400).json({erro:"Conversa inválida"});
- const mensagens=await q(`SELECT m.id,m.remetente_id,m.texto,m.criado_em,u.nome AS remetente,a.nome AS anexo_nome
+ const mensagens=await q(`SELECT m.id,m.remetente_id,m.texto,m.criado_em,u.nome AS remetente,a.nome AS anexo_nome,a.mime AS anexo_mime
  FROM chat_interno_mensagens m JOIN usuarios u ON u.id=m.remetente_id
  LEFT JOIN chat_interno_anexos a ON a.mensagem_id=m.id
  WHERE m.id<? AND ((m.remetente_id=? AND m.destinatario_id=?) OR (m.remetente_id=? AND m.destinatario_id=?))
@@ -146,17 +146,23 @@ router.delete("/mensagens/:id",requireAction("chat-interno","excluir"), chatAdmi
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({erro:"Mensagem inválida"});
   const result=await transaction(async execute=>{
-    const [m]=await execute("SELECT id,remetente_id,destinatario_id,texto FROM chat_interno_mensagens WHERE id=? FOR UPDATE",[id]);
-    if(!m) return 404;
-    const [a]=await execute("SELECT mensagem_id FROM chat_interno_anexos WHERE mensagem_id=?",[id]);
-    if(a || String(m.texto).startsWith("📎 ")) return 409;
+    const [m]=await execute(`SELECT m.id,m.remetente_id,m.destinatario_id,m.texto,
+      a.drive_id AS anexo_drive_id,a.nome AS anexo_nome
+      FROM chat_interno_mensagens m
+      LEFT JOIN chat_interno_anexos a ON a.mensagem_id=m.id
+      WHERE m.id=? FOR UPDATE`,[id]);
+    if(!m) return {status:404};
+    if(m.anexo_drive_id)await execute("DELETE FROM chat_interno_anexos WHERE mensagem_id=?",[id]);
+    else if(String(m.texto).startsWith("📎 "))return {status:409};
     await execute("DELETE FROM chat_interno_mensagens WHERE id=?",[id]);
-    await auditar(req.usuario.id,"chat_mensagem_excluida",JSON.stringify({mensagem_id:id,remetente_id:m.remetente_id,destinatario_id:m.destinatario_id}),req.ip,execute);
-    return 200;
+    await auditar(req.usuario.id,"chat_mensagem_excluida",JSON.stringify({mensagem_id:id,remetente_id:m.remetente_id,destinatario_id:m.destinatario_id,anexo:!!m.anexo_drive_id}),req.ip,execute);
+    return {status:200,driveId:m.anexo_drive_id||null};
   });
-  if(result===404) return res.status(404).json({erro:"Mensagem não encontrada"});
-  if(result===409) return res.status(409).json({erro:"Anexos não podem ser excluídos por este recurso"});
-  res.json({ok:true});
+  if(result.status===404) return res.status(404).json({erro:"Mensagem não encontrada"});
+  if(result.status===409) return res.status(409).json({erro:"Anexo não encontrado para exclusão"});
+  let limpezaPendente=0;
+  if(result.driveId)try{await deleteDriveFile(result.driveId);}catch(_){limpezaPendente=1;}
+  res.json({ok:true,limpezaPendente});
 }));
 router.post("/mensagens",requireAction("chat-interno","criar"), fail(async (req,res) => {
   const id=req.usuario.id, outro=Number(req.body?.destinatario_id), texto=String(req.body?.texto??"").trim();
