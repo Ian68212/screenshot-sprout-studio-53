@@ -20,3 +20,12 @@ test("contas só são criadas após conferência completa do lote",()=>{
  assert.match(ui,/Nenhuma conta a pagar foi criada/);
  assert.match(ui,/Confirmar e criar/);
 });
+
+test("via do colaborador usa layout corporativo Rodrinox separado do original financeiro",()=>{
+ assert.match(source,/RODRINOXPRO \| RECURSOS HUMANOS/);
+ assert.match(source,/HOLERITE INDIVIDUAL/);
+ assert.match(source,/CIÊNCIA DO COLABORADOR/);
+ assert.match(source,/pdf_portal MEDIUMBLOB/);
+ assert.match(source,/const viaPortal=item\.pdf_portal\|\|item\.pdf/);
+ assert.match(source,/INSERT INTO rp_cp_anexo[\s\S]*item\.pdf\.length,item\.pdf/);
+});
