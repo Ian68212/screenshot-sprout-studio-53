@@ -1,5 +1,5 @@
 import { api, el, btn, campo, sel, modal, link } from "./ui.js";
-import { montarPainel } from "./rede-painel.js?v=anexos-20261218";
+import { montarPainel } from "./rede-painel.js?v=busca-avancada-20261218";
 export function recebidos(configurar) {
   const m = modal("Recebimentos de equipamentos");
   if (configurar) m.append(btn("Gerenciar acessos da rede", acessos));
@@ -10,6 +10,18 @@ export function recebidos(configurar) {
 async function acessos() {
   const m = modal("Acessos de acompanhamento");
   const nome = campo(m, "Identificação do acesso");
+  const tipo = sel(m, "Tipo de acesso", [
+    ["cliente","Cliente"],
+    ["fornecedor","Fornecedor"],
+    ["parceiro","Parceiro"],
+    ["prestador","Prestador de serviço"],
+    ["gestor_rede","Gestor de rede"],
+    ["unidade_rede","Unidade da rede"],
+  ]);
+  const usuario = campo(m, "Usuário de acesso");
+  usuario.placeholder = "Ex.: gestor.arcos";
+  const senha = campo(m, "Senha inicial", "password");
+  senha.placeholder = "Mínimo 10 caracteres";
   const escopo = sel(m, "Abrangência", [
     ["unidade", "Somente uma unidade da rede"],
     ["rede", "Gestor · toda a rede Arcos Dourados"],
@@ -33,6 +45,10 @@ async function acessos() {
       campo.hidden = escopo.value !== "unidade";
   };
   m.append(pesquisar);
+  const central = link("Abrir Central de Acessos Externos", "/colaborador/oficina/acessos-externos.html");
+  central.target = "_blank";
+  central.rel = "noopener noreferrer";
+  m.append(central);
   const saida = el("div"),
     lista = el("div");
   const avisoCopia = el("p");
@@ -66,6 +82,7 @@ async function acessos() {
         a.nome + " · " + (a.sigla ? a.sigla + " · " + a.unidade : "Toda a rede") + " ",
       );
       linha.className = "rede-acesso";
+      if (a.usuario) linha.append(el("span", "Usuário: " + a.usuario + " · "));
       linha.append(
         ...acoesLink(a.caminho),
         btn("Revogar", async () => {
@@ -81,12 +98,15 @@ async function acessos() {
   };
   m.append(
     btn(
-      "Gerar link de consulta",
+      "Criar acesso externo",
       async () => {
-        if (!nome.value.trim() || (escopo.value === "unidade" && !unidade.value))
-          throw Error("Identifique o acesso e confira a abrangência.");
+        if (!nome.value.trim() || !usuario.value.trim() || !senha.value || (escopo.value === "unidade" && !unidade.value))
+          throw Error("Identifique o acesso, defina usuário, senha e abrangência.");
         const r = await api("/rede/acessos", {
           nome: nome.value.trim(),
+          tipo: tipo.value,
+          usuario: usuario.value.trim(),
+          senha: senha.value,
           escopo: escopo.value,
           unidade: unidade.value,
         });
@@ -94,7 +114,8 @@ async function acessos() {
         saida.replaceChildren();
         const endereco = campo(saida, "Link privado para compartilhar", "text", url);
         endereco.readOnly = true;
-        avisoCopia.textContent = "Acesso criado.";
+        avisoCopia.textContent = "Acesso criado. Compartilhe o link, o usuário e a senha inicial.";
+        senha.value = "";
         await carregar();
       },
       true,
