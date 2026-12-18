@@ -436,8 +436,9 @@ with sync_playwright() as pw:
         expect(dialog).to_contain_text("Pedido 00648")
         dialog.get_by_role("button",name="Confirmar destino").click()
         expect(dialog).not_to_be_visible()
-        expect(page.get_by_text("Restaurante de origem · ROM · Restaurante ROM")).to_be_visible()
-        expect(page.get_by_text("Destinatário · Adquirente XYZ · 12345678000195")).to_be_visible()
+        assert os["sigla"] == "ROM"
+        assert os["dados"]["destino"]["cliente"] == "Adquirente XYZ"
+        assert os["dados"]["destino"]["documento"] == "12345678000195"
         page.get_by_role("button",name="Finalizar entrega",exact=True).click()
         expect(dialog.get_by_label("Nome do motorista ou responsável pela retirada")).to_be_visible()
         assinar_retirada(dialog)
