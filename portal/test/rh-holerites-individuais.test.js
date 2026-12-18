@@ -44,3 +44,11 @@ test("reenvio do mesmo PDF retoma o lote existente em vez de bloquear",()=>{
  assert.match(source,/if\(result\.repetido\)\{const existente=await resumoLote/);
  assert.doesNotMatch(source,/Este PDF já foi carregado anteriormente/);
 });
+
+test("RH permite revisar colaborador e valor líquido antes de criar contas",()=>{
+ assert.match(source,/\/holerites\/:lote\/itens\/:item\/revisar/);
+ assert.match(source,/rh_holerite_revisou/);
+ assert.match(ui,/Salvar conferência/);
+ assert.match(ui,/Selecione o colaborador e confira o valor líquido/);
+ assert.match(ui,/Nenhuma conta a pagar será criada até todos os holerites/);
+});
