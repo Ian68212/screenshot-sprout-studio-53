@@ -59,3 +59,16 @@ test("quatro situações fiscais independentes, dispensa do produto e documentos
  const emit=projetarNotasFiscais({notaProdutoNaoNecessaria:true},[{tipo:"NF-e",estado:"Autorizado",protocolo:"P",dados:{numero:"105",externa:1}},{tipo:"NFS-e",estado:"Autorizado",dados:{numero:"106"}}]);
  assert.equal(emit.nfe.status,"emitida");assert.equal(emit.nfe.externa,true);assert.equal(emit.nfse.status,"pendente");
 });
+
+// Regressão: 33 OS recentes não podem ocultar as restantes no painel inicial.
+test("todos os períodos por padrão, inclusive OS sem data, e paginação sem perda",()=>{
+ const rows=Array.from({length:55},(_,i)=>row(i+1,{date:i<33?"2026-12-10":i===54?"":"2025-12-10",value:100,saldo:100,ativos:1}));
+ const hoje="2026-12-18";
+ const padrao=filtrarArcos(rows,{},hoje),recente=filtrarArcos(rows,{period:"90"},hoje);
+ assert.equal(padrao.total,55);assert.equal(padrao.indicadores[0].quantidade,55);assert.equal(padrao.resumo.valor,5500);
+ assert.equal(recente.total,33);assert.equal(padrao.paginas,3);
+ const ids=[1,2,3].flatMap(page=>filtrarArcos(rows,{page},hoje).ordens.map(o=>o.id));
+ assert.equal(new Set(ids).size,55);
+ assert.deepEqual(filtrarArcos(rows,{period:"0"},hoje),padrao);
+ assert.equal(filtrarArcos(rows,{period:"0",export:"1"},hoje).ordens.length,55);
+});

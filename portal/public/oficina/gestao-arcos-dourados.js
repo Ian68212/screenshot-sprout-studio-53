@@ -38,10 +38,11 @@ const fields=[["os","Nº da OS"],["date","Recebimento"],["origin","Origem"],["de
 const keys=["origin","dest","equipment","status"];
 const cash=n=>money(n/100);
 if(![...$("finStatus").options].some(o=>o.value==="Previsão sem título"))$("finStatus").add(new Option("Previsão sem título","Previsão sem título"));
-let activePeriod=$("period").value,appliedRange={from:"",to:""};
+let activePeriod="0",appliedRange={from:"",to:""},loading=false;
+$("period").value=activePeriod;
 function params(extra={}){return new URLSearchParams({period:activePeriod,dateMode:$("dateMode").value,from:appliedRange.from,to:appliedRange.to,finStatus:$("finStatus").value,search:$("search").value,category:active,page,pageSize,sort,dir,...Object.fromEntries(keys.map(k=>[k,$(k).value])),...extra});}
-async function fetchRows(p,signal){const r=await fetch("../api/oficina/gestao-arcos-dourados?"+p,{credentials:"same-origin",signal,cache:"no-store"});if(!r.ok)throw Error(r.status===403?"Acesso não autorizado.":"Não foi possível consultar a gestão ("+r.status+").");return r.json();}
-async function load(){if(activePeriod==="custom"&&(!appliedRange.from||!appliedRange.to||appliedRange.from>appliedRange.to)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;result=null;$("rows").innerHTML='<tr><td colspan="13">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="13">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}}
+async function fetchRows(p,signal){const r=await fetch("../api/oficina/gestao-arcos-dourados?"+p,{credentials:"same-origin",signal,cache:"no-store"});if(!r.ok)throw Error(r.status===403?"Acesso não autorizado.":"Não foi possível consultar a gestão ("+r.status+").");if(!r.headers.get("content-type")?.includes("application/json"))throw Error("Sessão expirada ou resposta inválida. Atualize a página.");return r.json();}
+async function load(){if(activePeriod==="custom"&&(!appliedRange.from||!appliedRange.to||appliedRange.from>appliedRange.to)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;loading=false;if($("refresh"))$("refresh").disabled=false;result=null;$("rows").innerHTML='<tr><td colspan="13">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;loading=true;if($("refresh"))$("refresh").disabled=true;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="13">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}finally{if(n===seq){loading=false;if($("refresh"))$("refresh").disabled=false;}}}
 const fmtDate=d=>d?d.split("-").reverse().join("/"):"—";
 function previsao(d){
   if(!d.parcelas?.length)return d.previsaoServico?'<span class="finance-muted">Sem vencimento · previsão</span>':'<span class="finance-muted">Sem previsão</span>';
@@ -107,9 +108,9 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-cat],[data
 $("head").innerHTML=fields.map(([k,l])=>k==="nf"?'<th>Notas fiscais · Serviço / Produto</th>':k==="retorno"?'<th>Notas fiscais · Remessa / Retorno</th>':'<th data-sort="'+k+'">'+l+'</th>').join("");$("head").onclick=e=>{const k=e.target.closest("[data-sort]")?.dataset.sort;if(k&&k!=="actions"){dir=sort===k&&dir==="asc"?"desc":"asc";sort=k;load();}};
 function atualizarPeriodos(preservar=false){
   const modo=$("dateMode").value;
-  const items=modo==="vencimento"?[["next30","Próximos 30 dias"],["next60","Próximos 60 dias"],["next90","Próximos 90 dias"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["0","Todo o período"],["custom","Personalizado"]]:[["90","Últimos 90 dias"],["30","Últimos 30 dias"],["0","Todo o período"],["custom","Personalizado"]];
+  const items=modo==="vencimento"?[["next30","Próximos 30 dias"],["next60","Próximos 60 dias"],["next90","Próximos 90 dias"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["0","Todos os períodos"],["custom","Personalizado"]]:[["90","Últimos 90 dias"],["30","Últimos 30 dias"],["0","Todos os períodos"],["custom","Personalizado"]];
   $("period").replaceChildren(...items.map(([v,l])=>new Option(l,v)));
-  if(!preservar||activePeriod!=="custom")activePeriod=modo==="vencimento"?"next90":"90";
+  if(!preservar||!items.some(([v])=>v===activePeriod))activePeriod="0";
   $("period").value=activePeriod;
 }
 let timer;
@@ -139,6 +140,7 @@ function aplicarPeriodo(){
   return true;
 }
 $("applyPeriod").onclick=aplicarPeriodo;
+if($("refresh"))$("refresh").onclick=()=>{clearTimeout(timer);load();};
 for(const id of ["from","to"]){
   $(id).addEventListener("input",()=>mensagemPeriodo("Clique em Aplicar período para atualizar a consulta."));
   $(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();aplicarPeriodo();}});
@@ -187,9 +189,13 @@ $("excel-notas").onclick=async()=>{
   }catch(e){alert(e.message);}finally{button.disabled=false;}
 };
 document.querySelectorAll("[data-icon]").forEach(e=>e.innerHTML=ico(e.dataset.icon));for(const id of ["global","search"]){const e=$(id),w=document.createElement("span");w.className="searchwrap "+id;e.before(w);w.append(e);w.insertAdjacentHTML("afterbegin",ico("search"));}placeholder();load();
-window.addEventListener("focus",()=>{if(!document.hidden)load();});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
-setInterval(()=>{if(!document.hidden&&!$("modal").open)load();},60000);
+// Web e Android (WebView) consultam a mesma API ao retornar à tela.
+function atualizarSeVisivel(){if(!document.hidden&&!loading&&!$("modal").open)load();}
+window.addEventListener("focus",atualizarSeVisivel);
+document.addEventListener("visibilitychange",atualizarSeVisivel);
+window.addEventListener("pageshow",e=>{if(e.persisted)atualizarSeVisivel();});
+window.addEventListener("online",atualizarSeVisivel);
+setInterval(atualizarSeVisivel,60000);
 
 
 

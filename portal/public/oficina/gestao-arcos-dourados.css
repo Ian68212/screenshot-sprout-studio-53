@@ -360,3 +360,8 @@ body{overscroll-behavior-x:none}
 /* Situação fiscal por obrigação: sem misturar notas de tipos diferentes. */
 .fiscal-cell{vertical-align:middle}.fiscal-stack{display:grid;gap:5px}.fiscal-item{min-width:0;display:flex;align-items:center;gap:3px 5px;flex-wrap:wrap}.fiscal-item+.fiscal-item{border-top:1px solid #2c4359;padding-top:5px}.fiscal-label{font-size:10px;font-weight:600;color:#d4e6f6;flex:1 1 100%;line-height:1.2}.fiscal-item .tag{padding:3px 5px;font-size:10px;line-height:1.25}.fiscal-number{font-size:10px;color:#a8c4d9;overflow-wrap:anywhere;max-width:100%;line-height:1.2}.fiscal-item .tag .ico{width:11px;height:11px;vertical-align:-1px}
 @media(min-width:1300px){.fiscal-label{font-size:11px}.fiscal-item .tag{font-size:10px}}
+
+/* Atualização manual ao lado da busca, inclusive em telas estreitas. */
+.header-controls>.top{display:flex;align-items:center;gap:6px;min-width:0}
+.header-controls>.top .searchwrap{flex:1 1 0;min-width:0}
+#refresh{flex:0 0 auto;height:36px;white-space:nowrap;padding:7px 9px;font-size:11px}

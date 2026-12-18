@@ -114,7 +114,7 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
   const keys=["origin","dest","equipment","status"],sorts=["os","date",...keys,"order","nf","remessa","retorno","value","paid","saldo","emissao","vencimento","situacaoFinanceira"];
   const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const modo=["recebimento","emissao","vencimento","pagamento"].includes(query.dateMode)?query.dateMode:"recebimento";
-  const period=String(query.period??"90"),dias=[30,60,90].includes(Number(period))?Number(period):90;
+  const period=String(query.period??"0"),dias=[30,60,90].includes(Number(period))?Number(period):90;
   let de="",ate="";
   if(period==="custom"){
     de=dataISO(query.from);ate=dataISO(query.to);
