@@ -305,7 +305,7 @@ export function rotasPublicas(dir) {
       if(!v)falhar(404,"Vídeo não encontrado.");
       const nome=String(v.nome||"evidencia-video").replace(/[\r\n"]/g,"_");
       res.set("Content-Disposition",(req.query.baixar==="1"?"attachment":"inline")+'; filename="'+nome+'"');
-      readFile(res,v);
+      readVideo(req,res,v);
     })
   );
 
@@ -1420,8 +1420,8 @@ export function rotasOficina(dir) {
       const [v]=await q("SELECT v.nome,v.mime,v.arquivo FROM of_video_recebimento v JOIN of_os o ON o.id=v.os WHERE v.id=? AND v.os=? AND o.excluida_em IS NULL",[natural(req.params.video),natural(req.params.id)]);
       if(!v)falhar(404,"Vídeo não encontrado.");
       const nome=String(v.nome||"evidencia-video").replace(/[\r\n"]/g,"_");
-      res.set({"Accept-Ranges":"bytes","Content-Disposition":(req.query.baixar==="1"?"attachment":"inline")+'; filename="'+nome+'"'});
-      readFile(res,v);
+      res.set("Content-Disposition",(req.query.baixar==="1"?"attachment":"inline")+'; filename="'+nome+'"');
+      readVideo(req,res,v);
     })
   );
   r.get(
