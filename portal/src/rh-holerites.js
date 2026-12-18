@@ -132,12 +132,12 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  const cep=pick(/CEP\s+([\d-]+)/i),cidade=pick(/CEP\s+[\d-]+\s+([A-ZÀ-Ý]+\/[A-Z]{2})/i,"JUNDIAÍ/SP");
  const admissao=pick(/Admiss[aã]o\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
  const cbo=pick(/CBO\s*:\s*([\d-]+)/i),funcao=pick(/Funç[aã]o\s*:\s*(.+?)\s+CPF\s*:/i);
- const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf),pis=pick(/PIS\s*:\s*([0-9. -]*?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");
+ const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf),pis=pick(/PIS\s*:\s*([0-9. -]*?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");\n const ctps=pick(/CTPS\s*:\s*([0-9.]+)/i),serieCtps=pick(/S[eé]rie\s*:\s*(\d+)/i);
  const salarioBase=pick(/Sal[aá]rio\s+base\s+([\d.]+,\d{2})/i),baseInss=pick(/Base\s+INSS\s+([\d.]+,\d{2})/i);
  const baseFgts=pick(/Base\s+FGTS\s+([\d.]+,\d{2})/i),valorFgts=pick(/Valor\s+FGTS(?:\s*\(8%\))?\s+([\d.]+,\d{2})/i);
  const baseIrrf=pick(/Base\s+IRRF\s+([\d.]+,\d{2})/i);
  const liquido=pick(/SAL[AÁ]RIO\s+L[IÍ]QUIDO\s+R?\$?\s*([\d.]+,\d{2})/i,liquidoFallback?(liquidoFallback/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"");
- const totalMatch=/Totais\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/i.exec(s);
+ const totalMatch=/Totais\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/i.exec(s);\n const codigoEmpresa=pick(/^\s*(\d{5})\s+/i);\n const declaracao=pick(/(Declaro ter recebido o valor l[ií]quido deste recibo\.)/i);
  const inicio=s.search(/C[ÓO]DIGOS\s+DESCRI[ÇC][ÕO]ES/i),fim=inicio>=0?s.indexOf(" Totais ",inicio):-1,zona=inicio>=0&&fim>inicio?s.slice(inicio,fim):"";
  const afterHeader=zona.replace(/^.*?C[ÓO]DIGOS\s+DESCRI[ÇC][ÕO]ES\s+REFER[ÊE]NCIAS\s+PROVENTOS\s+DESCONTOS\s+/i,"");
  const rubricas=[],matches=[...afterHeader.matchAll(/(?:^|\s)(\d{1,6})\s+/g)];
@@ -160,7 +160,7 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  }
  const horasExtras=rubricas.filter(r=>/hora.*extra|horas extras/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
  const beneficios=rubricas.filter(r=>/insalubr|benef[ií]cio|vale/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
- return {empresa:"Rodrinox Pro",cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas,horasExtras,beneficios};
+ const observacoes=[];if(/Feliz Anivers[aá]rio!!!/i.test(s))observacoes.push("Feliz Aniversário!!!");\n return {empresa:"Rodrinox Pro",codigoEmpresa,cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,ctps,serieCtps,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas,horasExtras,beneficios,declaracao,observacoes};
 }
 async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="mensal"}) {
  const dados=dadosHolerite(textoOriginal,nome,liquido),pdf=await PDFDocument.create(),page=pdf.addPage([900,600]);
@@ -196,11 +196,12 @@ async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="m
  page.drawRectangle({x:42,y:408,width:32,height:32,color:blue});page.drawRectangle({x:447,y:408,width:32,height:32,color:orange});
 
  draw("Dados da Empresa",86,414,11,bold,navy);draw("Dados do Colaborador",490,414,11,bold,navy);
- value(dados.empresa||"Rodrinox Pro",86,389,10);draw("CNPJ: "+(dados.cnpj||"—"),86,373,8,font,navy);
+ value(dados.empresa||"Rodrinox Pro",86,389,10);draw((dados.codigoEmpresa?"Código: "+dados.codigoEmpresa+" · ":"")+"CNPJ: "+(dados.cnpj||"—"),86,373,8,font,navy);
  draw([dados.endereco,dados.cep,dados.cidade].filter(Boolean).join(" · ")||"—",86,359,7.4,font,gray);
- label("Matrícula:",490,389);value(dados.matricula,545,389);label("Nome:",635,389);value(dados.colaborador,672,389,8.8);
- label("CPF:",490,373);value(dados.cpf,520,373,8);label("PIS:",635,373);value(dados.pis,662,373,8);
- label("Cargo:",490,358);value(dados.funcao,530,358,8);label("Admissão:",635,358);value(dados.admissao,684,358,8);
+ label("Matrícula:",490,389);value(dados.matricula,545,389);label("Nome:",635,389);value(dados.colaborador,672,389,8.4);
+ label("CPF:",490,373);value(dados.cpf,520,373,7.6);label("PIS:",635,373);value(dados.pis,662,373,7.6);
+ label("Cargo:",490,358);value(dados.funcao,530,358,7.4);label("Admissão:",635,358);value(dados.admissao,684,358,7.4);
+ label("CBO:",490,346);value(dados.cbo,520,346,7.2);label("CTPS:",585,346);value(dados.ctps,620,346,7.2);label("Série:",705,346);value(dados.serieCtps,738,346,7.2);
  // Tabela principal e cards laterais
  const tx=30,ty=118,tw=610,th=220,headerH=28,rowH=21;
  box(tx,ty,tw,th,white,line);
@@ -208,12 +209,12 @@ async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="m
  page.drawRectangle({x:tx,y:ty+th-headerH,width:tw,height:headerH,color:blue});
  ["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"].forEach((h,i)=>draw(h,cols[i]+8,ty+th-19,8.5,bold,white));
  for(let i=1;i<cols.length-1;i++)page.drawLine({start:{x:cols[i],y:ty},end:{x:cols[i],y:ty+th},thickness:.65,color:line});
- const maxRows=8,rows=(dados.rubricas||[]).slice(0,maxRows);
+ const maxRows=12,rows=(dados.rubricas||[]).slice(0,maxRows),dynRowH=Math.min(21,(th-headerH-24)/Math.max(1,maxRows));
  for(let i=0;i<maxRows;i++){
-   const y=ty+th-headerH-(i+1)*rowH;if(i%2===1)page.drawRectangle({x:tx,y,width:tw,height:rowH,color:rgb(.94,.97,.99)});
+   const y=ty+th-headerH-(i+1)*dynRowH;if(i%2===1)page.drawRectangle({x:tx,y,width:tw,height:dynRowH,color:rgb(.94,.97,.99)});
    page.drawLine({start:{x:tx,y},end:{x:tx+tw,y},thickness:.4,color:line});const rr=rows[i];if(!rr)continue;
-   draw(rr.codigo,cols[0]+10,y+6,8.2,font,navy);draw(clean(rr.descricao).slice(0,44),cols[1]+8,y+6,8.2,font,navy);
-   draw(rr.referencia,cols[2]+12,y+6,8.2,font,navy);draw(rr.provento,cols[3]+10,y+6,8.2,font,navy);draw(rr.desconto,cols[4]+10,y+6,8.2,font,navy);
+   draw(rr.codigo,cols[0]+8,y+4.5,7.3,font,navy);draw(clean(rr.descricao).slice(0,50),cols[1]+6,y+4.5,7.3,font,navy);
+   draw(rr.referencia,cols[2]+8,y+4.5,7.3,font,navy);draw(rr.provento,cols[3]+8,y+4.5,7.3,font,navy);draw(rr.desconto,cols[4]+8,y+4.5,7.3,font,navy);
  }
  page.drawRectangle({x:tx,y:ty,width:tw,height:24,color:pale2});draw("Totais",tx+12,ty+8,9.5,bold,white);
  page.drawRectangle({x:tx,y:ty,width:72,height:24,color:blue});draw("Totais",tx+12,ty+8,9.5,bold,white);
@@ -230,6 +231,25 @@ async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="m
  bases.forEach(([n,v],i)=>{const x=230+i*155;label(n,x,86);value(v?"R$ "+v:"—",x,65,11);if(i<3)page.drawLine({start:{x:x+135,y:63},end:{x:x+135,y:96},thickness:.7,color:navy});});
  // assinatura
  box(30,12,840,34,rgb(.98,.99,1),line);draw("CIÊNCIA E ASSINATURA ELETRÔNICA",48,33,8.5,bold,navy);draw("Declaro que tive acesso ao demonstrativo desta competência.",48,18,7.4,font,gray);draw("Aguardando assinatura do colaborador",670,19,8.3,bold,orange);
+
+ if(dados.observacoes?.length)draw(dados.observacoes.join(" · "),32,50,7.2,bold,orange);
+ if(dados.declaracao)draw(dados.declaracao,220,18,6.7,font,gray);
+ const restantes=(dados.rubricas||[]).slice(maxRows);
+ if(restantes.length){
+   for(let offset=0;offset<restantes.length;offset+=20){
+     const pg=pdf.addPage([900,600]);
+     pg.drawRectangle({x:0,y:535,width:900,height:65,color:navy});
+     pg.drawText(clean("Rodrinox Pro · "+titulo+" · Continuação"),{x:32,y:561,size:18,font:bold,color:white});
+     pg.drawText(clean("Colaborador: "+dados.colaborador+" · Competência: "+competencia.split("-").reverse().join("/")),{x:32,y:541,size:9,font,color:white});
+     const x0=30,y0=70,w0=840,h0=440,hh=28,rh=19,cc=[0,75,480,590,700,840].map(v=>x0+v);
+     pg.drawRectangle({x:x0,y:y0,width:w0,height:h0,color:white,borderColor:line,borderWidth:1});
+     pg.drawRectangle({x:x0,y:y0+h0-hh,width:w0,height:hh,color:blue});
+     ["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"].forEach((h,i)=>pg.drawText(clean(h),{x:cc[i]+8,y:y0+h0-19,size:8.5,font:bold,color:white}));
+     const bloco=restantes.slice(offset,offset+20);
+     bloco.forEach((rr,i)=>{const yy=y0+h0-hh-(i+1)*rh;if(i%2===1)pg.drawRectangle({x:x0,y:yy,width:w0,height:rh,color:rgb(.94,.97,.99)});pg.drawText(clean(rr.codigo),{x:cc[0]+8,y:yy+5,size:7.5,font,color:navy});pg.drawText(clean(rr.descricao).slice(0,70),{x:cc[1]+8,y:yy+5,size:7.5,font,color:navy});pg.drawText(clean(rr.referencia),{x:cc[2]+8,y:yy+5,size:7.5,font,color:navy});pg.drawText(clean(rr.provento),{x:cc[3]+8,y:yy+5,size:7.5,font,color:navy});pg.drawText(clean(rr.desconto),{x:cc[4]+8,y:yy+5,size:7.5,font,color:navy});});
+     pg.drawText(clean("Todos os valores acima foram extraídos do recibo original arquivado no RH."),{x:32,y:35,size:7,font,color:gray});
+   }
+ }
  return Buffer.from(await pdf.save());
 }
 function sprintf(fmt,...args){let i=0;return fmt.replace(/%s/g,()=>String(args[i++]??""));}
@@ -268,8 +288,8 @@ async function viaPortalAtual(id){
  const inicio=Math.max(0,Number(item.pagina_inicio)-1),fim=Math.max(inicio,Number(item.pagina_fim)-1);
  const textoOriginal=textos.slice(inicio,fim+1).join(" ");
  const portal=await pdfPortalRodrinox({nome:item.nome,competencia:item.competencia,liquido:Number(item.liquido),textoOriginal,tipo:item.tipo_folha||"mensal"});
- await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=7 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
- return {...item,pdf_portal:portal,layout_versao:7,pdf_atual:portal};
+ await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=8 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
+ return {...item,pdf_portal:portal,layout_versao:8,pdf_atual:portal};
 }
 
 export function mountRhHolerites(router){
@@ -283,7 +303,7 @@ export function mountRhHolerites(router){
    const [loteExistente]=await q("SELECT id,competencia,tipo_folha FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
    if(loteExistente){
      if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
-     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<7 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
+     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<8 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
      if(pendenteLayout){
        const [batch]=await q("SELECT arquivo,tipo_folha FROM rp_rh_holerite_lote WHERE id=?",[loteExistente.id]);
        const textos=await pages(batch.arquivo),pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome");
@@ -293,7 +313,7 @@ export function mountRhHolerites(router){
          const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido;
          if(!pessoa||!liquido)continue;
          const portal=await pdfPortalRodrinox({nome:pessoa.nome,competencia,tipo:batch.tipo_folha||"mensal",liquido,textoOriginal:grupo.texto});
-         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=7 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
+         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=8 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
        }
      }
      const resumo=await resumoLote(q,loteExistente.id);
@@ -316,7 +336,7 @@ export function mountRhHolerites(router){
       const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
       const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
       const inicio=grupo.paginas[0]+1,fim=grupo.paginas.at(-1)+1;
-      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,7)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,8)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
       itens.push({id:row.insertId,pagina:inicio,pagina_fim:fim,codigo:grupo.identidade.codigo,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
     }
     await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
@@ -332,7 +352,7 @@ export function mountRhHolerites(router){
            const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido,pdf=await splitPages(file.buffer,grupo.paginas);
            const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
            const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
-           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,7)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,8)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
          }
          await auditar(req.usuario.id,"rh_holerite_reprocessou",String(result.id),req.ip,db);
        });
@@ -361,7 +381,7 @@ export function mountRhHolerites(router){
      if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
      const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
      const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto,tipo:item.tipo_folha||"mensal"});
-     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=7 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=8 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
      await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
      return resumoLote(db,lote);
    });
