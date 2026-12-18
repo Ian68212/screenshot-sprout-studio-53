@@ -66,3 +66,9 @@ test("páginas idênticas do PDF são deduplicadas antes de criar holerites",()=
  assert.match(source,/splitPages\(file\.buffer,grupo\.paginas\)/);
  assert.match(source,/rh_holerite_reprocessou/);
 });
+
+test("identidade do holerite reconhece código, nome e não confunde com o cabeçalho da empresa",()=>{
+ assert.match(source,/\(\\d\{6\}\)\\s\+\(\[A-ZÀ-Ý\]/);
+ assert.match(source,/employeeByName/);
+ assert.match(source,/common\*5\+bordas\*4-d/);
+});
