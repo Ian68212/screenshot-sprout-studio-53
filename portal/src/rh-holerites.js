@@ -104,7 +104,7 @@ export function mountRhHolerites(router){
     const itens=[];
     for(let i=0;i<textos.length;i++){
       const pessoa=employee(textos[i],pessoas),liquido=cents(textos[i]),pdf=await split(file.buffer,i);
-      const nome=pessoa?.nome||textos[i].match(/(?:funcion[aá]rio|colaborador|empregado)\s*[:\-]\s*([^|]{5,80})/i)?.[1]?.trim()||"Não identificado";
+      const nome=pessoa?.nome||"Não identificado";
       const status=pessoa&&liquido?"pronto":"conferir";
       const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:textos[i]}):null;
       const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal) VALUES(?,?,?,?,?,?,?,?,?)",[saved.insertId,i+1,i+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
@@ -121,6 +121,28 @@ export function mountRhHolerites(router){
     if(/PDF|Invalid|format|xref|document/i.test(String(e?.message||"")))return res.status(422).json({erro:"Não foi possível ler este PDF. Confirme se o arquivo abre normalmente e não está protegido."});
     next(e);
   }
+ });
+ router.post("/holerites/:lote/itens/:item/revisar",requireAction("rh.gerenciar","criar"),async(req,res,next)=>{
+  try{
+   await ready();
+   const lote=Number(req.params.lote),itemId=Number(req.params.item),usuarioId=Number(req.body?.usuario_id),liquido=Number(req.body?.liquido);
+   if(!Number.isSafeInteger(lote)||lote<1||!Number.isSafeInteger(itemId)||itemId<1||!Number.isSafeInteger(usuarioId)||usuarioId<1||!Number.isSafeInteger(liquido)||liquido<=0)
+     return res.status(422).json({erro:"Selecione o colaborador e confira o valor líquido."});
+   const resultado=await transaction(async db=>{
+     const [item]=await db("SELECT i.id,i.lote,i.pagina_inicio,i.conta_pagar,l.competencia,l.arquivo FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote WHERE i.id=? AND i.lote=? FOR UPDATE",[itemId,lote]);
+     if(!item)return null;
+     if(item.conta_pagar)throw Object.assign(Error("Este holerite já gerou uma conta a pagar e não pode ser remapeado."),{status:409});
+     const [usuario]=await db("SELECT id,nome FROM usuarios WHERE id=? AND ativo=1",[usuarioId]);
+     if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
+     const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
+     const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto});
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=? WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
+     return resumoLote(db,lote);
+   });
+   if(!resultado)return res.status(404).json({erro:"Holerite não encontrado neste lote."});
+   res.json(resultado);
+  }catch(e){if(e?.status)return res.status(e.status).json({erro:e.message});next(e);}
  });
  router.post("/holerites/:lote/confirmar",requireAction("rh.gerenciar","criar"),async(req,res,next)=>{
   try{
