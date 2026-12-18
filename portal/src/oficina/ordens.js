@@ -323,6 +323,44 @@ export async function excluirEmLote(db, b, u) {
 }
 
 
+export async function marcarRecebidaEmLote(db,b,u){
+  if(!Array.isArray(b.ordens)||!b.ordens.length||b.ordens.length>100)
+    falhar(422,"Selecione de 1 a 100 ordens de serviço.");
+  const operacao=chave(b.chave);
+  const ordens=b.ordens.map(x=>({id:natural(x?.id),versao:natural(x?.versao)}));
+  if(new Set(ordens.map(x=>x.id)).size!==ordens.length)falhar(422,"A seleção contém ordens repetidas.");
+  const atualizadas=[],ignoradas=[];
+  for(const selecionada of ordens.sort((a,b)=>a.id-b.id)){
+    const [os]=await db("SELECT id,versao,fase,excluida_em,dados,entrada,sigla,unidade_id,pedido FROM of_os WHERE id=? FOR UPDATE",[selecionada.id]);
+    if(!os||os.excluida_em||os.fase==="Cancelada")falhar(409,"Uma das OS selecionadas não está disponível. Atualize a lista.");
+    if(Number(os.versao)!==selecionada.versao)falhar(409,"Uma das OS mudou. Atualize a lista antes de aplicar a ação em lote.");
+    if(os.fase!=="Rascunho"){ignoradas.push({id:os.id,motivo:"OS já recebida ou em etapa posterior"});continue;}
+    const d=JSON.parse(os.dados||"{}");
+    const fotos=await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id",[os.id,ETR]);
+    const horario=new Date().toISOString();
+    atualizarPrazo(d,{prazoDias:d.prazoDias},horario);
+    const [etapa]=await db("SELECT id FROM of_item WHERE os=? AND LOWER(TRIM(etapa))='desmontagem' ORDER BY id LIMIT 1",[os.id]);
+    const desmontagemId=etapa?.id||(await db("INSERT INTO of_item(os,etapa,descricao,executor,situacao,obs) VALUES(?,'Desmontagem','Desmontagem','','Pendente','')",[os.id])).insertId;
+    if(os.pedido&&d.previsaoOS){
+      const [p]=await db("SELECT status,arquivado FROM cp_pedidos WHERE id=? FOR UPDATE",[os.pedido]);
+      if(!p||p.arquivado||p.status!=="previsao_os")falhar(409,"Confira o andamento do pedido na Central antes de marcar o recebimento.");
+      await db("UPDATE of_previsao SET os=?,convertida_em=UTC_TIMESTAMP() WHERE pedido=? AND convertida_em IS NULL",[os.id,os.pedido]);
+      await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?",[os.pedido]);
+      await eventoPedido(db,os.pedido,u.id,"previsao_os_convertida",{os:os.id});
+    }
+    const entrada={...d,sigla:os.sigla||"",fotos:slotsETR(fotos).filter(Boolean),desmontagemId,autor:u.nome,horario,recebimentoEmLote:true};
+    const pendencias=[];
+    if(!d.canal)pendencias.push("Tipo de atendimento");
+    if(usaRestaurante(d.canal)&&(!os.unidade_id||!os.sigla||!d.conferido))pendencias.push("Identificação da origem");
+    pendencias.push(...pendenciasETR(fotos));
+    await db("UPDATE of_os SET fase='Recebida',espera='',entrada=?,dados=?,versao=versao+1 WHERE id=?",[JSON.stringify(entrada),JSON.stringify(d),os.id]);
+    const registro={tipo:"Recebimento em lote",autor:u.nome,registradoEm:horario,pendencias};
+    await evento(db,os.id,"recebimento-lote",operacao.slice(0,28)+"-"+String(os.id).slice(-7),registro,u);
+    atualizadas.push({id:os.id,fase:"Recebida",pendencias});
+  }
+  return {total:ordens.length,alteradas:atualizadas.length,ignoradas:ignoradas.length,ordens:atualizadas,naoAlteradas:ignoradas};
+}
+
 export async function disponibilizarColetaEmLote(db,b,u){
   if(!Array.isArray(b.ordens)||!b.ordens.length||b.ordens.length>100)
     falhar(422,"Selecione de 1 a 100 ordens de serviço.");
