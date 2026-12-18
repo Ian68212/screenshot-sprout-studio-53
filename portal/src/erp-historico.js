@@ -14,8 +14,6 @@ import { isBlingId } from "./bling-finance.js";
 import { sections, backupFiles, readBackup } from "./erp-backup.js";
 import { ensureHistory, saveBackup, attachRecoveredPhotos, orderProgress } from "./erp-historico-db.js";
 
-const router = Router();
-const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 // Delegação fiscal por módulo, sem acesso ao backup, ERP histórico ou credenciais.
 export function rotaFiscalDelegada(method,path,emitir){
  if (method==="GET" || method==="HEAD") return [
@@ -33,6 +31,8 @@ export function rotaFiscalDelegada(method,path,emitir){
   /^\/fiscal\/(?:rascunho|testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar)))$/,
  ].some(r=>r.test(path));
 }
+const router = Router();
+const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 router.use(wrap(async(req,res,next)=>{
   res.set("Cache-Control","private, no-store");
   if (!req.usuario) return res.sendStatus(401);
