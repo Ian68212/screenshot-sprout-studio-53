@@ -41,6 +41,7 @@ import {
   conciliar,
   revisarDocumento,
   prepararNfeDaOficina,
+  enviarContasReceber,
   saldoRemessas,
 } from "../src/oficina/financeiro.js";
 import {
@@ -539,11 +540,17 @@ test(
     );
     for (let j = 0; j < 2; j++)
       await mut(os, "conciliar", conciliar, { doc: nf.id, chaveFiscal: fiscal });
+    // A autorização fiscal não cria títulos automaticamente.
+    assert.deepEqual(await titulos(q, os.id, "contas_receber"), []);
+    const enviar = () => mut(os, "enviar-contas-receber", enviarContasReceber, {
+      forma: info.forma, vencimento: "2027-01-10",
+    });
+    assert.equal((await enviar()).registrado, 300000);
+    assert.equal((await enviar()).registrado, 300000);
     const rec = await titulos(q, os.id, "contas_receber");
-    assert.deepEqual(
-      rec.map((i) => i.total),
-      [150000, 150000],
-    );
+    assert.deepEqual(rec.map((i) => i.total), [300000]);
+    // Simula vínculo fiscal legado para verificar o tratamento do cancelamento.
+    await q("UPDATE of_titulo SET doc=? WHERE id=?", [nf.id, rec[0].id]);
     await mut(os, "baixa", (db, o, b, who) => baixar(db, o, b, who, "contas_receber"), {
       ...rec[0],
       chave: randomUUID(),
@@ -715,7 +722,7 @@ test(
         assert.equal((await anexar()).id, anexada.id);
         assert.equal(anexada.conferencia, "manual");
         assert.equal((await obter(q, ordem.id)).dados.finalizacao, "com-nota");
-        assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 1);
+        assert.equal((await titulos(q, ordem.id, "contas_receber")).length, 0);
       },
     );
     const rem = await mut(os, "doc", documento, {
