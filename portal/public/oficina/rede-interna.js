@@ -21,7 +21,10 @@ async function acessos() {
   const usuario = campo(m, "Usuário de acesso");
   usuario.placeholder = "Ex.: gestor.arcos";
   const senha = campo(m, "Senha inicial", "password");
-  senha.placeholder = "Mínimo 10 caracteres";
+  senha.placeholder = "6 dígitos";
+  senha.inputMode = "numeric";
+  senha.maxLength = 6;
+  senha.pattern = "\\d{6}";
   const escopo = sel(m, "Abrangência", [
     ["unidade", "Somente uma unidade da rede"],
     ["rede", "Gestor · toda a rede Arcos Dourados"],
@@ -100,8 +103,8 @@ async function acessos() {
     btn(
       "Criar acesso externo",
       async () => {
-        if (!nome.value.trim() || !usuario.value.trim() || !senha.value || (escopo.value === "unidade" && !unidade.value))
-          throw Error("Identifique o acesso, defina usuário, senha e abrangência.");
+        if (!nome.value.trim() || !usuario.value.trim() || !/^\\d{6}$/.test(senha.value) || (escopo.value === "unidade" && !unidade.value))
+          throw Error("Identifique o acesso, defina o usuário e uma senha de exatamente 6 dígitos.");
         const r = await api("/rede/acessos", {
           nome: nome.value.trim(),
           tipo: tipo.value,
