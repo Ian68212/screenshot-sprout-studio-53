@@ -115,8 +115,8 @@ test("migração do tipo de folha altera a tabela correta",()=>{
 
 test("visualização regenera automaticamente holerite antigo no layout atual",()=>{
  assert.match(source,/async function viaPortalAtual/);
- assert.match(source,/layout_versao>=7/);
- assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=7/);
+ assert.match(source,/layout_versao>=8/);
+ assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=8/);
  assert.match(source,/Cache-Control","private, no-store/);
 });
 
@@ -141,7 +141,7 @@ test("contra-cheque usa logo oficial embutida e parser estruturado",()=>{
 
 test("visualização só aceita a versão 6 do layout como atual",()=>{
  assert.match(source,/layout_versao\)>=6/);
- assert.match(source,/layout_versao=7/);
+ assert.match(source,/layout_versao=8/);
 });
 
 test("parser usa somente a primeira via duplicada do recibo antes de montar o contra-cheque",()=>{
@@ -149,4 +149,15 @@ test("parser usa somente a primeira via duplicada do recibo antes de montar o co
  assert.match(source,/RECIBO DE PAGAMENTO DE SALÁRIO/);
  assert.match(source,/texto=primeiroRecibo\(texto\)/);
  assert.match(source,/const titulo="CONTRA-CHEQUE"/);
+});
+
+test("contra-cheque do colaborador preserva todos os campos e todas as rubricas",()=>{
+ assert.match(source,/ctps/);
+ assert.match(source,/serieCtps/);
+ assert.match(source,/codigoEmpresa/);
+ assert.match(source,/declaracao/);
+ assert.match(source,/observacoes/);
+ assert.match(source,/const maxRows=12/);
+ assert.match(source,/const restantes=\(dados\.rubricas\|\|\[\]\)\.slice\(maxRows\)/);
+ assert.match(source,/Todos os valores acima foram extraídos do recibo original arquivado no RH/);
 });
