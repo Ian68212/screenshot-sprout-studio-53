@@ -420,10 +420,10 @@ export function mountRhHolerites(router){
    if(!valid)return res.status(401).json({erro:"Senha incorreta."});
    const instante=new Date(),evidencia=createHash("sha256").update(JSON.stringify([item.id,item.usuario_id,item.competencia,item.liquido,instante.toISOString()])).digest("hex");
    const base=await PDFDocument.load(item.pdf_portal),page=base.getPages().at(-1),font=await base.embedFont(StandardFonts.Helvetica),bold=await base.embedFont(StandardFonts.HelveticaBold),navy=rgb(.04,.16,.27),green=rgb(.03,.48,.28);
-   page.drawRectangle({x:30,y:18,width:782,height:45,color:rgb(.93,.97,.95),borderColor:green,borderWidth:1});
-   page.drawText("CIÊNCIA E ASSINATURA ELETRÔNICA",{x:46,y:46,size:9,font:bold,color:navy});
-   page.drawText("Assinado eletronicamente por "+item.nome,{x:46,y:31,size:8.5,font:bold,color:green});
-   page.drawText("Data: "+instante.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" | Evidência: "+evidencia.slice(0,20),{x:500,y:31,size:7.5,font,color:navy});
+   page.drawRectangle({x:30,y:12,width:840,height:34,color:rgb(.93,.97,.95),borderColor:green,borderWidth:1});
+   page.drawText("CIÊNCIA E ASSINATURA ELETRÔNICA",{x:48,y:33,size:8.5,font:bold,color:navy});
+   page.drawText("Assinado eletronicamente por "+item.nome,{x:48,y:18,size:7.8,font:bold,color:green});
+   page.drawText("Data: "+instante.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" | Evidência: "+evidencia.slice(0,20),{x:620,y:18,size:6.8,font,color:navy});
    const assinado=Buffer.from(await base.save());
    await transaction(async db=>{const x=await db("UPDATE rp_rh_holerite_item SET pdf_assinado=?,assinado_em=?,evidencia=?,status='assinado' WHERE id=? AND usuario_id=? AND assinado_em IS NULL",[assinado,instante,evidencia,id,req.usuario.id]);if(!x.affectedRows)throw Object.assign(Error("Holerite já assinado."),{status:409});await auditar(req.usuario.id,"rh_holerite_assinado",String(id),req.ip,db);});
    res.json({ok:true,evidencia});
