@@ -541,6 +541,7 @@ function exibirMarcadas() {
   $("totalMarcadas").textContent =
     marcadas.size + " " + (marcadas.size === 1 ? "OS selecionada" : "OS selecionadas");
   $("situacaoOrcamentoMarcadas").disabled = !marcadas.size;
+  $("receberMarcadas").disabled = !marcadas.size;
   $("aguardandoColetaMarcadas").disabled = !marcadas.size;
   $("excluirMarcadas").disabled = !marcadas.size;
   $("dispensarProdutoMarcadas").disabled = !marcadas.size;
@@ -573,6 +574,33 @@ function alterarSituacaoOrcamentoEmLote() {
   acoes.append(btn("Cancelar", fecha), confirmar);
   m.append(acoes);
   situacao.focus();
+}
+function marcarRecebidaEmLote() {
+  const ordens=[...marcadas.values()];
+  if(!ordens.length)return;
+  const m=modal("Marcar ordens como recebidas");
+  m.append(
+    el("p",ordens.length+" OS selecionada(s). Somente as que ainda estiverem em Rascunho serão marcadas como Recebida."),
+    el("p","Fotos, origem e demais dados que ainda faltarem continuarão como pendências e poderão ser preenchidos depois.")
+  );
+  const lista=el("ul",null,"confirmacao-lista");
+  for(const os of ordens)lista.append(el("li",siglaOS(os.id)));
+  const acoes=el("div",null,"confirmacao-os");
+  const cancelar=btn("Cancelar",fecha);
+  const confirmar=botao("Confirmar recebimento",async()=>{
+    confirmar.disabled=true;
+    try{
+      const r=await api("/ordens/recebida-lote",{chave:crypto.randomUUID(),ordens});
+      fecha();
+      modoSelecao(false);
+      await listar(true);
+      if(ordem?.id&&ordens.some(x=>x.id===ordem.id))await selecionar(ordem.id,"recebimento");
+      aviso(r.alteradas+" OS marcada(s) como recebida(s)."+(r.ignoradas?" "+r.ignoradas+" já estavam recebidas ou em etapa posterior.":""));
+    }catch(e){aviso(e.message);confirmar.disabled=false;}
+  },"green");
+  acoes.append(cancelar,confirmar);
+  m.append(lista,acoes);
+  cancelar.focus();
 }
 function disponibilizarColetaEmLote() {
   const ordens=[...marcadas.values()];
@@ -2035,7 +2063,7 @@ async function iniciar() {
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
-  $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar || g.executar);
+  $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar || g.executar || g.receber);
   $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
   $("marcarPagina").onchange = (e) => {
     const incluir = e.currentTarget.checked;
@@ -2044,6 +2072,8 @@ async function iniciar() {
   };
   $("situacaoOrcamentoMarcadas").hidden = !(g.orcamento || g.aprovar);
   $("situacaoOrcamentoMarcadas").onclick = alterarSituacaoOrcamentoEmLote;
+  $("receberMarcadas").hidden = !g.receber;
+  $("receberMarcadas").onclick = marcarRecebidaEmLote;
   $("aguardandoColetaMarcadas").hidden = !g.executar;
   $("aguardandoColetaMarcadas").onclick = disponibilizarColetaEmLote;
   $("excluirMarcadas").hidden = !g.excluir;
