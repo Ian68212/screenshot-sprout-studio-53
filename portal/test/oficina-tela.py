@@ -374,9 +374,10 @@ with sync_playwright() as pw:
         dialog.get_by_role("button",name="Fechar",exact=True).click()
         pode_excluir=False
         os["dados"].pop("tipo")
+        os["dados"].pop("modelo",None)
         page.reload()
         expect(page.get_by_role("button",name="Abrir recebimento",exact=True)).to_be_visible()
-        expect(page.locator(".v8-opening")).to_contain_text("Tipo de equipamento: —")
+        expect(page.locator(".rx-rec-row").filter(has_text="Tipo de equipamento")).to_contain_text("—")
         expect(page.get_by_role("button",name="Excluir",exact=True)).to_have_count(0)
         expect(atalho_lixeira).to_have_count(0)
         pode_excluir=True
