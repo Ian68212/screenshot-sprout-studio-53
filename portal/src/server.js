@@ -27,6 +27,7 @@ import contasBancarias from "./contas-bancarias.js";
 import {rotasOficina,rotasPublicas} from "./oficina/rotas.js";
 import { criarAssistencia, clienteAssistencia } from "./assistencia-tecnica.js";
 import contratosRouter from "./contratos.js";
+import contratosAssinaturasRouter from "./contratos-assinaturas.js";
 import marketingRouter from "./marketing.js";
 import {tvAdmin,tvPublic} from "./tv-publicacoes.js";
 import tvEntry from "./tv-entry.js";
@@ -145,6 +146,7 @@ const upload = multer({
 });
 app.set("trust proxy", 1);
 const portalSecurity = helmet({ contentSecurityPolicy: { directives: { "script-src": ["'self'"] } } });
+const assinaturasSecurity = helmet({contentSecurityPolicy:{directives:{"script-src":["'self'"],"frame-src":["'self'","blob:"]}}});
 const telefoniaSecurity = helmet({ contentSecurityPolicy: { directives: {
   "script-src": ["'self'"],
   "connect-src": ["'self'", SERVIDOR_SIP],
@@ -166,7 +168,7 @@ const mailReaderPaths = new Set([
 ]);
 app.use((req, res, next) => {
   const rota = req.path.replace(/\/(?:index\.html)?$/, "");
-  const security = mailReaderPaths.has(req.path) ? mailReaderSecurity :
+  const security = [BASE+"/contratos-assinaturas.html","/contratos-assinaturas.html"].includes(req.path) ? assinaturasSecurity : mailReaderPaths.has(req.path) ? mailReaderSecurity :
     telefoniaPaths.has(rota) ? telefoniaSecurity : portalSecurity;
   security(req, res, next);
 });
@@ -582,6 +584,7 @@ r.use("/api/acompanhamento-os",rotasPublicas(publicDir));
 r.use("/api/suporte-cliente", clienteAssistencia);
 r.use("/api/assistencia-tecnica", exigir("painel"), exigirModuloMenu("assistencia-tecnica"), criarAssistencia({chamarDigiSac}));
 r.use("/api/contratos", contratosRouter);
+r.use("/api/contratos-assinaturas", contratosAssinaturasRouter);
 r.use("/api/marketing-tv", tvAdmin);
 r.use("/api/tv-publicacoes", tvPublic);
 r.use("/api/marketing", marketingRouter);

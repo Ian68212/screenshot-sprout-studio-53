@@ -39,6 +39,7 @@ async function mostrarContatos(){
 }
 
 const moduleRoutes = {
+  "contratos-assinaturas":{url:"/colaborador/contratos-assinaturas.html",title:"Meus contratos para assinatura"},
   "central-demandas": {url:"/colaborador/centrais.html",title:"Central de Demandas"},
   "central-vendas": {url:"/colaborador/centrais.html?modulo=vendas",title:"Central de Vendas"},
   permissoes: {url:"/colaborador/matriz-delegada.html",title:"Permissões de Acesso"},

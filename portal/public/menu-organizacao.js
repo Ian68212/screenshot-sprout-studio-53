@@ -3,7 +3,7 @@
 const base="/colaborador/api/menu/ordem", menu=document.getElementById("menu");
 if(!menu)return;
 const labels={"central-demandas":"Central de Demandas","central-vendas":"Central de Vendas","cadastro-fornecedores":"Cadastro de Fornecedores","acessos-externos":"Acessos Externos","gestao-alimentacao":"Gestão de Alimentação","cadastro-clientes":"Cadastro de clientes","emissao-notas":"Emissão de Notas","contas-pagar":"Contas a Pagar","contas-receber":"Contas a Receber","contas-bancarias":"Gestão de Contas Bancárias","estoque-local":"Estoque","gestao-compras":"Gestão de Compras","inicio":"Início","central-pedidos":"Central de Pedidos","assistencia-tecnica":"Assistência Técnica","monitoramento":"Monitoramento","documentos":"Documentos","pcp":"PCP","ordem-producao":"Ordem de Produção","tarefas":"Gestão de Tarefas","projetos-patentes":"Projetos e Patentes","marketing":"Marketing","ordem-servico":"Ordem de Serviço","monitoramento-os":"Monitoramento de OS","gestao-arcos-dourados":"Gestão Arcos Dourados","contratos":"Contratos","almoxarifado":"Almoxarifado","qualidade":"Setor Teste de Qualidade","rh":"Meu RH","rh.gerenciar":"Painel do RH","seguranca":"Segurança do Trabalho","comunicados":"Comunicados","treinamentos":"Treinamentos","ferramentas":"Ferramentas","aplicativos":"Aplicativos","contatos":"Contatos","suporte":"Suporte / TI","propostas":"Propostas Comerciais","admin.visao":"Administração","admin.telefonia":"Telefonia UserVoz","admin.permissoes":"Permissões de Acesso","admin.ordem":"Organização do Menu","admin.organograma":"Organograma","admin.pessoas":"Colaboradores","admin.candidaturas":"Recrutamento","admin.site":"Gerenciador do Site","admin.drive":"Gestão de Arquivos","admin.email":"Gerenciar Caixas de E-mail","shortcut.whatsapp":"Central WhatsApp","shortcut.chat":"Chat Interno","shortcut.email":"Minha caixa de e-mails","shortcut.phone":"Ligação telefônica"};
-Object.assign(labels,{"admin.controle":"Controle","ambiente-virtual":"Ambiente Virtual","utility.admin":"Administração (atalho)","utility.site":"Gerenciar site"});
+Object.assign(labels,{"contratos-assinaturas":"Meus contratos para assinatura","admin.controle":"Controle","ambiente-virtual":"Ambiente Virtual","utility.admin":"Administração (atalho)","utility.site":"Gerenciar site"});
 const defaults=[...Object.keys(labels).filter(k=>k.startsWith("shortcut.")),...Object.keys(labels).filter(k=>!k.startsWith("shortcut."))];
 const key=e=>e.id==="adminLink"?"utility.admin":e.id==="siteLink"?"utility.site":e.hasAttribute("data-sidebar-email")?"shortcut.email":e.id==="contractsNav"?"contratos":e.id==="telefoniaAdminNav"?"admin.telefonia":e.id==="menuOrderNav"?"admin.ordem":e.dataset.adminTab?"admin."+e.dataset.adminTab:e.dataset.menuOrderKey||e.dataset.menuPermissao||e.dataset.tab||e.dataset.module||e.dataset.matriz||(e.matches("a[href*='gestao-arquivos']")?"admin.drive":e.matches("a[href*='email-caixas']")?"admin.email":e.matches("a[href*='propostas-comerciais']")?"propostas":e.id?"nav."+e.id.toLowerCase():e.matches("a[href]")?"link."+e.getAttribute("href").split(/[?#]/)[0].toLowerCase().replace(/[^a-z0-9.:-]+/g,"-"):null);
 const shortcut=e=>e.dataset.rpShortcutKey||(e.dataset.open==="whatsapp"?"shortcut.whatsapp":e.dataset.open==="chat"?"shortcut.chat":e.hasAttribute("data-sidebar-email")?"shortcut.email":/ligaç|telefon/i.test(e.textContent)?"shortcut.phone":null);
@@ -38,7 +38,7 @@ const categories=[
  ["Estoque e Almoxarifado","box",["almoxarifado","estoque-local","estoque","gestao-compras"]],
  ["Gestão Empresarial","chart",["gestao-empresarial","monitoramento","tarefas"]],
  ["Financeiro","coin",["emissao-notas","contas-pagar","contas-receber","contas-bancarias"]],
- ["Recursos Humanos (RH)","users",["rh","rh.gerenciar","admin.organograma","admin.candidaturas","gestao-alimentacao","alimentacao","rh.alimentacao"]],
+ ["Recursos Humanos (RH)","users",["rh","rh.gerenciar","contratos-assinaturas","admin.organograma","admin.candidaturas","gestao-alimentacao","alimentacao","rh.alimentacao"]],
  ["SST – Segurança do Trabalho","shield",["seguranca"]],
  ["Qualidade","shield",["qualidade"]],
  ["Projetos e Patentes","tools",["projetos-patentes"]],
@@ -137,7 +137,9 @@ const realTargets=()=>({email:menu.querySelector("[data-sidebar-email]"),whatsap
  }
 const noticeCounts={email:0,whatsapp:0,chat:0,pedidos:0};
 let corporateCount=0,corporateAvailable=false,corporateItems=[],noticeFilter="all",noticeAnchor=null,sourceCounts={},rhCounts={},materials=[];
-let corporateChecking=false,corporateFailed=false;
+let corporateChecking=false,corporateFailed=false,signaturePending=0,signatureChecking=false;
+async function pollSignatures(){if(signatureChecking)return;signatureChecking=true;try{const r=await fetch("/colaborador/api/contratos-assinaturas/avisos",{credentials:"same-origin",cache:"no-store"});if(r.ok)signaturePending=Math.max(0,Number((await r.json()).count)||0);else signaturePending=0;}catch{signaturePending=0;}finally{signatureChecking=false;renderNotices();}}
+setTimeout(pollSignatures,1200);setInterval(()=>{if(!document.hidden)pollSignatures()},30000);window.addEventListener("focus",pollSignatures);window.addEventListener("rp-contratos-assinaturas-refresh",pollSignatures);
 window.__rpUnifiedNotices=true;
 async function pollCorporate(){if(corporateChecking)return;corporateChecking=true;try{const r=await fetch("/colaborador/api/solicitacoes-corporativas/avisos",{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();corporateCount=Math.max(0,Number(d.count)||0);corporateAvailable=d.available===true;corporateItems=Array.isArray(d.pendencias)?d.pendencias:[];corporateFailed=false;}catch{corporateCount=0;corporateAvailable=false;corporateItems=[];corporateFailed=true;}finally{corporateChecking=false;renderNotices();}}
 setTimeout(pollCorporate,1000);setInterval(()=>{if(!document.hidden)pollCorporate()},30000);window.addEventListener("focus",pollCorporate);
@@ -193,7 +195,8 @@ function renderNotices(){
  add("pending","Almoxarifado","Solicitações de materiais",num(sourceCounts.almoxarifado),go("/colaborador/oficina/estoque-dashboard.html?solicitacoes=1"));
  for(const m of materials.slice(0,20))add("pending","Produção","OS RX-"+String(m.os).padStart(6,"0")+" · "+m.material,1,go("/colaborador/oficina/ordens.html?os="+encodeURIComponent(m.os)+"&aba=execucao"),"Abrir OS");
  add("pending","Produção","Outros materiais disponíveis para retirada",Math.max(0,num(sourceCounts.retirada)-Math.min(20,materials.length)),go("/colaborador/oficina/estoque-dashboard.html?solicitacoes=1"));
- add("pending","Meu RH","Folhas de ponto para assinar",num(rhCounts.folhas),rh("folhasAssinar"),"Assinar");
+ add("pending","Contratos","Contratos e plenariais para assinar",signaturePending,()=>{const a=menu.querySelector('a[data-module="contratos-assinaturas"]');if(a)a.click();else window.open("/colaborador/contratos-assinaturas.html","_blank","noopener");},"Assinar");
+  add("pending","Meu RH","Folhas de ponto para assinar",num(rhCounts.folhas),rh("folhasAssinar"),"Assinar");
  add("pending","Segurança do Trabalho","Documentos ou entregas de EPI pendentes",num(rhCounts.seguranca),rh("seguranca"),"Ver pendências");
  add("pending","Painel do RH","Solicitações na fila da equipe",num(rhCounts.pendentes),rh("pendentes"));
  add("notice","Meu RH","Atualizações de solicitações",num(rhCounts.minhas),rh("minhas"));

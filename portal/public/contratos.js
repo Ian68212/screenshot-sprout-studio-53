@@ -14,6 +14,7 @@ form("category",async d=>{await post("/categorias",Object.fromEntries(d));await 
 form("newContract",async d=>{await api("/anexar",{method:"POST",body:d});$("contractDialog").close();try{await list();}catch(e){console.warn("Contrato salvo; falha ao atualizar lista",e.message);}});
 form("upload",async d=>{if(!current)throw Error("Selecione um contrato.");await api("/"+current.id+"/versoes",{method:"POST",body:d});await list();await detail(current);});
 $("find").onclick=run(list);
+$("showSignatures").onclick=()=>{location.href="/colaborador/contratos-assinaturas.html?origem=contratos";};
 $("showContracts").onclick=()=>{$("contracts").hidden=false;$("models").hidden=true;};
 $("showModels").onclick=run(async()=>{$("contracts").hidden=true;$("models").hidden=false;await models();});
 async function models(){const el=$("modelList");el.replaceChildren();for(const m of await api("/modelos")){const b=node("button",m.titulo,el);b.onclick=()=>generate(m);}}
