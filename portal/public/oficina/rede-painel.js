@@ -1,5 +1,5 @@
 import { el, tabela, link } from "./ui.js";
-import { instalarImpressao } from "./rede-impressao.js?v=1";
+import { instalarImpressao } from "./rede-impressao.js?v=dashboard-20261218";
 
 export const canais = {
   rede: "Rede Arcos Dourados",
@@ -32,7 +32,7 @@ function olho() {
   svg.append(path, circle);
   return svg;
 }
-function equipamento(o, visualizar = true) {
+function equipamento(o, visualizar = true, dashboard = false) {
   const nome = [o.tipo, o.modelo, o.plaqueta].filter(Boolean).join(" · ");
   if (!o.documento) return nome;
   const grupo = el("div", null, "rede-equipamento");
@@ -42,13 +42,13 @@ function equipamento(o, visualizar = true) {
   titulo.title = "Visualizar relatório da ordem em PDF";
   titulo.className = "rede-documento";
   if (!visualizar) return titulo;
-  titulo.prepend(olho());
+  if (!dashboard) titulo.prepend(olho());
   const acao = link("", o.documento);
   acao.target = "_blank";
   acao.rel = "noopener noreferrer";
   acao.className = "rede-visualizar";
   acao.setAttribute("aria-label", "Visualizar este documento · " + nome + " (abre em nova aba)");
-  acao.append(olho(), document.createTextNode("Visualizar este documento"));
+  acao.append(olho(), document.createTextNode(dashboard ? "Ver documento" : "Visualizar este documento"));
   grupo.append(titulo, acao);
   return grupo;
 }
@@ -96,20 +96,21 @@ function abrirNota(n, titulo) {
   document.body.append(dialog);
   dialog.showModal();
 }
-function notaFiscal(notas, vazio, titulo = "") {
+function notaFiscal(notas, vazio, titulo = "", prefixo = "") {
   const wrap=el("div",null,"rede-notas");
   const itens=Array.isArray(notas)&&notas.length?notas:[{status:vazio,tom:"pendente"}];
   for(const n of itens){
     const item=el("div",null,"rede-nota");
+    const texto = (prefixo ? prefixo+" – " : "") + n.status;
     const tom=["ok","pendente","parcial","cancelada","neutro"].includes(n.tom)?n.tom:"neutro";
     if(n.arquivo){
-      const b=el("button",n.status,"rede-nota-status rede-nota-link "+tom);
+      const b=el("button",texto,"rede-nota-status rede-nota-link "+tom);
       b.type="button";
       b.prepend(olho());
       b.setAttribute("aria-label", "Visualizar " + titulo + (n.numero ? " número " + n.numero : ""));
       b.onclick=()=>abrirNota(n,titulo);
       item.append(b);
-    }else item.append(el("span",n.status,"rede-nota-status "+tom));
+    }else item.append(el("span",texto,"rede-nota-status "+tom));
     if(n.numero)item.append(el("strong","Nº "+n.numero,"rede-nota-numero"));
     wrap.append(item);
   }
@@ -183,12 +184,19 @@ function abrirEnvioRemessa(o, enviar, aoConcluir) {
   document.body.append(dialog);
   dialog.showModal();
 }
+function situacao(o, dashboard) {
+  const fase = !o.recebimentoConfirmado && o.fase === "Rascunho" ? "Rascunho · recebimento pendente" : (o.fase || "—");
+  if (!dashboard) return fase;
+  const tom = /entregue/i.test(fase) ? "entregue" : /concluída|coleta/i.test(fase) ? "coleta" : /rascunho|pendente/i.test(fase) ? "pendente" : "andamento";
+  return el("span", fase, "rede-situacao "+tom);
+}
 export function montarPainel(root, consultar, interno = false, enviarRemessa = null) {
+  const dashboard = !interno && root.closest(".rede-dashboard");
   const filtros = el("div", null, "rede-filtros"),
-    paginas = el("div", null, "rede-filtros");
-  const tabs = el("div", null, "rede-filtros"),
-    estado = el("p"),
-    lista = el("div");
+    paginas = el("div", null, "rede-filtros rede-paginacao");
+  const tabs = el("div", null, "rede-filtros rede-tabs"),
+    estado = el("p", null, "rede-estado"),
+    lista = el("div", null, "rede-lista");
   estado.setAttribute("role", "status");
   const sigla = el("input");
   sigla.type = "search";
@@ -197,7 +205,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
 
   const pesquisa = el("input");
   pesquisa.type = "search";
-  pesquisa.placeholder = "Pesquisar...";
+  pesquisa.placeholder = dashboard ? "Filtrar por OS, equipamento, plaqueta, restaurante..." : "Pesquisar...";
   pesquisa.setAttribute("aria-label", "Pesquisar equipamentos da rede");
 
   const campo = el("select");
@@ -218,6 +226,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
     ["servico","Nota fiscal do serviço"],
     ["pagamento","Status do pagamento"],
   ].forEach(([v,n])=>campo.add(new Option(n,v)));
+  if (dashboard) campo.add(new Option("Sigla exata", "sigla_exata"));
 
   const dataInicial = el("input");
   dataInicial.type = "date";
@@ -254,13 +263,20 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
   const rotFim = el("label", "Até");
   rotFim.append(dataFinal);
   periodo.append(rotIni, rotFim);
-  buscaAvancada.append(campo, pesquisa, periodo, ordenacao);
-  filtros.append(sigla, buscaAvancada);
+  if (dashboard) {
+    buscaAvancada.append(pesquisa, campo, ordenacao, periodo);
+    filtros.classList.add("rede-toolbar");
+    filtros.append(buscaAvancada);
+  } else {
+    buscaAvancada.append(campo, pesquisa, periodo, ordenacao);
+    filtros.append(sigla, buscaAvancada);
+  }
   if (interno) filtros.append(canal);
-  botao(filtros, "Atualizar", () => {
+  const atualizar = botao(filtros, "Atualizar", () => {
     pagina = 1;
     carregar();
   });
+  atualizar.classList.add("rede-atualizar");
   const filtrar = () => {
     pagina = 1;
     carregar();
@@ -275,15 +291,14 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
   for (const input of [sigla,pesquisa]) input.onkeydown = (e) => {
     if (e.key === "Enter") filtrar();
   };
-  if (!interno) instalarImpressao(filtros, consultar, () => ({
-    visao,
-    sigla:sigla.value.trim(),
-    busca:pesquisa.value.trim(),
-    campo:campo.value,
-    dataInicial:dataInicial.value,
-    dataFinal:dataFinal.value,
-    ordem:ordenacao.value,
-  }));
+  const obterFiltros = () => ({
+    visao, sigla:dashboard && campo.value==="sigla_exata" ? pesquisa.value.trim() : sigla.value.trim(),
+    busca:campo.value==="sigla_exata" ? "" : pesquisa.value.trim(),
+    campo:campo.value==="sigla_exata" ? "todos" : campo.value,
+    dataInicial:dataInicial.value, dataFinal:dataFinal.value, ordem:ordenacao.value,
+  });
+  const imprimir = !interno ? instalarImpressao(filtros, consultar, obterFiltros) : null;
+  if (imprimir) imprimir.classList.add("rede-imprimir");
   const opcoes = Object.entries(visoes).map(([k, n]) => [
     k,
     n,
@@ -294,27 +309,38 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
     }),
   ]);
   root.append(tabs, filtros, estado, lista, paginas);
+  if (dashboard) {
+    const mudarVisao = k => {visao=k;pagina=1;carregar();};
+    for (const b of dashboard.querySelectorAll("[data-rede-visao]")) b.onclick=()=>mudarVisao(b.dataset.redeVisao);
+    for (const b of dashboard.querySelectorAll("[data-rede-acao]")) b.onclick=()=>{
+      for (const nav of dashboard.querySelectorAll("[data-rede-acao]")) nav.removeAttribute("aria-current");
+      b.setAttribute("aria-current","page");
+      const acao=b.dataset.redeAcao;
+      if(acao==="painel" || acao==="equipamentos") {
+        pesquisa.value="";campo.value="todos";dataInicial.value="";dataFinal.value="";ordenacao.value="chegada_desc";
+        mudarVisao(acao==="painel"?"hoje":"todos");
+      } else if(acao==="relatorios") imprimir?.click();
+      else {campo.value=acao;pesquisa.value="";mudarVisao("todos");pesquisa.focus();}
+    };
+  }
   async function carregar() {
     const atual = ++sequencia;
     estado.textContent = "Consultando recebimentos…";
+    if(dashboard){const c=dashboard.querySelector("[data-rede-conexao]");c.textContent="Consultando sistema";c.dataset.estado="carregando";}
     lista.replaceChildren();
     paginas.replaceChildren();
     try {
-      const params = new URLSearchParams({
-        visao,
-        pagina,
-        sigla: sigla.value.trim(),
-        busca: pesquisa.value.trim(),
-        campo: campo.value,
-        dataInicial: dataInicial.value,
-        dataFinal: dataFinal.value,
-        ordem: ordenacao.value,
-      });
+      const params = new URLSearchParams({...obterFiltros(), pagina});
       if (interno && canal.value) params.set("canal", canal.value);
       const r = await consultar(params);
       if (atual !== sequencia || !root.isConnected) return;
+      if (dashboard) {
+        for (const n of dashboard.querySelectorAll("[data-rede-contagem]")) n.textContent = r.resumo[n.dataset.redeContagem] ?? "—";
+        const c=dashboard.querySelector("[data-rede-conexao]");c.textContent="Sistema online";c.dataset.estado="online";
+        dashboard.querySelector("[data-rede-atualizacao]").textContent="Última atualização: "+new Date().toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"});
+      }
       for (const [k, n, b] of opcoes) {
-        b.textContent = n + " (" + r.resumo[k] + ")";
+        b.textContent = n + " (" + (r.resumo[k] ?? "—") + ")";
         b.setAttribute("aria-pressed", String(k === visao));
       }
       estado.textContent = r.ordens.length
@@ -333,34 +359,39 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
             "Situação",
             "Previsão para coleta",
             "Entrega realizada",
-            ...(!interno?["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado","Status do pagamento"]:[]),
+            ...(!interno?(dashboard?["Notas fiscais e status","Status do pagamento"]:["Nota fiscal de remessa","Nota fiscal de retorno","Nota fiscal do serviço realizado","Status do pagamento"]):[]),
           ],
           r.ordens.map((o) => [
             chegada(o),
             [o.sigla, o.unidade].filter(Boolean).join(" · ") || "Origem não identificada",
-            equipamento(o, !interno),
+            equipamento(o, !interno, dashboard),
             "OS RX-" +
               String(o.id).padStart(6, "0") +
               (interno && o.canal ? " · " + canais[o.canal] : ""),
             o.destino || "—",
             o.pedido || "—",
-            !o.recebimentoConfirmado && o.fase === "Rascunho" ? "Rascunho · recebimento pendente" : o.fase,
+            situacao(o,dashboard),
             o.previsao ? o.previsao.split("-").reverse().join("/") : "A definir",
             diaLocal(o.entregue),
             ...(!interno?[
               (() => {
                 const grupo = el("div", null, "rede-remessa-cliente");
-                grupo.append(notaFiscal(o.notas?.remessa,"Status indisponível","Nota fiscal de remessa"));
+                grupo.append(notaFiscal(o.notas?.remessa,"Status indisponível","Nota fiscal de remessa",dashboard?"Remessa":""));
                 if (enviarRemessa) {
                   const b = el("button", "Anexar nota de remessa", "rede-upload-remessa");
                   b.type = "button";
                   b.onclick = () => abrirEnvioRemessa(o, enviarRemessa, carregar);
                   grupo.append(b);
                 }
+                if(dashboard) grupo.append(
+                  notaFiscal(o.notas?.retorno,"Status indisponível","Nota fiscal de retorno","Retorno"),
+                  notaFiscal(o.notas?.servico,"Status indisponível","Nota fiscal de serviço","Serviço"));
                 return grupo;
               })(),
-              notaFiscal(o.notas?.retorno,"Status indisponível","Nota fiscal de retorno"),
-              notaFiscal(o.notas?.servico,"Status indisponível","Nota fiscal de serviço"),
+              ...(!dashboard?[
+                notaFiscal(o.notas?.retorno,"Status indisponível","Nota fiscal de retorno"),
+                notaFiscal(o.notas?.servico,"Status indisponível","Nota fiscal de serviço"),
+              ]:[]),
               pagamento(o.pagamento),
             ]:[]),
           ]),
@@ -376,7 +407,10 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
           carregar();
         });
     } catch (e) {
-      if (atual === sequencia) estado.textContent = e.message;
+      if (atual === sequencia) {
+        estado.textContent = e.message;
+        if(dashboard){const c=dashboard.querySelector("[data-rede-conexao]");c.textContent="Consulta indisponível";c.dataset.estado="erro";}
+      }
     }
   }
   return carregar();

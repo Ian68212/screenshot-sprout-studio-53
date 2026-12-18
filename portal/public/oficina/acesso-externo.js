@@ -1,4 +1,4 @@
-import { montarPainel } from "./rede-painel.js?v=busca-avancada-20261218";
+import { montarPainel } from "./rede-painel.js?v=dashboard-20261218";
 const loginCard=document.getElementById("loginCard"),painelExterno=document.getElementById("painelExterno"),form=document.getElementById("loginForm"),status=document.getElementById("status"),root=document.getElementById("painel");
 let token=sessionStorage.getItem("rp_acesso_externo")||"";
 async function apiPainel(params){
@@ -12,8 +12,8 @@ async function enviarRemessa(os,dados){
   if(!r.ok){let m="Não foi possível anexar a nota de remessa.";try{const e=await r.json();m=e.erro||e.message||m}catch{}throw Error(m)}
   return r.json();
 }
-function mostrarLogin(mensagem=""){loginCard.hidden=false;painelExterno.hidden=true;status.textContent=mensagem;}
-async function abrirPainel(){loginCard.hidden=true;painelExterno.hidden=false;root.replaceChildren();await montarPainel(root,apiPainel,false,enviarRemessa);}
+function mostrarLogin(mensagem=""){document.body.classList.remove("rede-dashboard-ativa");loginCard.hidden=false;painelExterno.hidden=true;status.textContent=mensagem;}
+async function abrirPainel(){document.body.classList.add("rede-dashboard-ativa");loginCard.hidden=true;painelExterno.hidden=false;root.replaceChildren();await montarPainel(root,apiPainel,false,enviarRemessa);}
 form.addEventListener("submit",async e=>{e.preventDefault();const botao=form.querySelector("button");botao.disabled=true;status.textContent="Validando acesso…";try{
  const r=await fetch("/colaborador/api/acompanhamento-os/rede/login",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({usuario:form.usuario.value.trim(),senha:form.senha.value})});
  const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.erro||"Usuário ou senha inválidos.");

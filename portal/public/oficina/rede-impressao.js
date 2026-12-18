@@ -1,5 +1,5 @@
 const nomes = {
-  hoje: "Recebidos hoje", andamento: "Em andamento",
+  hoje: "Recebidos hoje", enviados_hoje:"Enviados hoje", entregues_hoje:"Entregues hoje", andamento: "Em andamento",
   coleta: "Aguardando coleta", entregues: "Entregues", todos: "Todos"
 };
 const criar = (tag, texto, classe) => {
@@ -35,11 +35,12 @@ export function instalarImpressao(filtros, consultar, obterFiltros) {
     aviso.textContent = "Preparando relatório…";
     limpar();
     try {
-      const {visao, sigla} = obterFiltros();
+      const filtrosAtuais = obterFiltros();
+      const {visao, sigla} = filtrosAtuais;
       const ordens = [];
       let pagina = 1;
       for (;;) {
-        const params = new URLSearchParams({visao, pagina:String(pagina), sigla});
+        const params = new URLSearchParams({...filtrosAtuais, pagina:String(pagina)});
         const r = await consultar(params);
         if (!Array.isArray(r.ordens)) throw Error("Resposta inválida ao consultar o relatório.");
         ordens.push(...r.ordens);
@@ -92,4 +93,5 @@ export function instalarImpressao(filtros, consultar, obterFiltros) {
       aviso.textContent = e.message || "Não foi possível preparar o relatório.";
     } finally { botao.disabled = false; }
   };
+  return botao;
 }
