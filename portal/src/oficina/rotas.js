@@ -127,6 +127,10 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 12, fieldSize: 8192 },
 }).single("arquivo");
+const uploadVideo = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 120 * 1024 * 1024, files: 2, fields: 4, fieldSize: 8192 },
+}).fields([{ name: "arquivo", maxCount: 1 }, { name: "miniatura", maxCount: 1 }]);
 const uploadFiscal = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 20, fieldSize: 4096 },
@@ -275,6 +279,20 @@ export function rotasPublicas(dir) {
       return enviarLaudo(req, res, p, dir);
     }),
   );
+  r.get(
+    "/laudos/:id/:assinatura/videos/:video",
+    wrap(async(req,res)=>{
+      const p=await consultarLaudo(q,req.params.id,req.params.assinatura);
+      const id=natural(req.params.video);
+      if(!(p.videos||[]).some(v=>Number(v.id)===id))falhar(404,"Vídeo não disponível neste documento.");
+      const [v]=await q("SELECT nome,mime,arquivo FROM of_video_recebimento WHERE id=? AND os=?",[id,p.os]);
+      if(!v)falhar(404,"Vídeo não encontrado.");
+      const nome=String(v.nome||"evidencia-video").replace(/[\r\n"]/g,"_");
+      res.set("Content-Disposition",(req.query.baixar==="1"?"attachment":"inline")+'; filename="'+nome+'"');
+      readFile(res,v);
+    })
+  );
+
   r.get(
     "/:token",
     wrap(async (req, res) => res.json(await publicado(q, req.params.token))),
@@ -844,6 +862,7 @@ export function rotasOficina(dir) {
     };
     const run = (sql) => q(sql, [os.id]);
     if (oficina) base.comprovantes = await run("SELECT c.protocolo,c.coletor FROM of_evento e JOIN of_entrega c ON c.protocolo=e.chave WHERE e.os=? AND e.tipo='entrega' ORDER BY e.id DESC");
+    if (oficina) base.videos = await run("SELECT id,nome,mime,criado_em FROM of_video_recebimento WHERE os=? ORDER BY id");
     const [situacaoFiscal] = await run(
       "SELECT COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS emitidas, COUNT(CASE WHEN tipo IN ('NF-e','NFS-e') AND estado NOT IN ('Autorizado','Cancelado') THEN 1 END) AS pendentes, COUNT(CASE WHEN (tipo='Remessa' AND estado='Registrado') OR (tipo='Retorno' AND estado='Autorizado' AND protocolo IS NOT NULL) THEN 1 END) AS remessas, COUNT(CASE WHEN JSON_EXTRACT(dados,'$.externa')=1 AND protocolo IS NOT NULL THEN 1 END) AS externas, COUNT(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 END) AS remessa_recebida, COUNT(CASE WHEN tipo='Retorno' AND ((estado='Autorizado' AND protocolo IS NOT NULL) OR estado='Registrado') THEN 1 END) AS retorno_emitido, COUNT(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfse_emitida, COUNT(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 END) AS nfe_emitida FROM of_documento WHERE os=? AND estado<>'Cancelado'",
     );
@@ -1353,6 +1372,50 @@ export function rotasOficina(dir) {
       res.set("Content-Disposition", (req.query.baixar === "1" ? "attachment" : "inline") + '; filename="' + seguro + '"');
       readFile(res,f);
     }),
+  );
+
+  r.post(
+    "/ordens/:id/videos",
+    exigir("receber"),
+    uploadVideo,
+    wrap(async (req,res)=>{
+      const osId=natural(req.params.id), arquivo=req.files?.arquivo?.[0], mini=req.files?.miniatura?.[0];
+      if(!arquivo?.buffer?.length || !String(arquivo.mimetype||"").startsWith("video/")) falhar(422,"Selecione um arquivo de vídeo válido.");
+      if(arquivo.size>120*1024*1024) falhar(422,"O vídeo deve ter no máximo 120 MB.");
+      if(mini && !["image/jpeg","image/png","image/webp"].includes(mini.mimetype)) falhar(422,"Miniatura inválida.");
+      const key=chave(req.body.chave), nome=String(arquivo.originalname||"evidencia-video").replace(/[\r\n"]/g,"_").slice(0,180);
+      const result=await transaction(async db=>{
+        const os=await obter(db,osId,true);
+        const [ja]=await db("SELECT id,nome,mime,criado_em FROM of_video_recebimento WHERE os=? AND chave=?",[os.id,key]);
+        if(ja)return ja;
+        const ins=await db("INSERT INTO of_video_recebimento(os,chave,nome,mime,arquivo,miniatura,miniatura_mime,hash,autor) VALUES(?,?,?,?,?,?,?,?,?)",
+          [os.id,key,nome,arquivo.mimetype,arquivo.buffer,mini?.buffer||null,mini?.mimetype||null,hash(arquivo.buffer),req.usuario.id]);
+        await evento(db,os.id,"video-recebimento",key,{id:ins.insertId,nome,mime:arquivo.mimetype},req.usuario);
+        await db("UPDATE of_os SET versao=versao+1 WHERE id=?",[os.id]);
+        return {id:ins.insertId,nome,mime:arquivo.mimetype,criado_em:new Date().toISOString()};
+      });
+      res.json(result);
+    })
+  );
+  r.get(
+    "/ordens/:id/videos/:video",
+    exigir("ordem-servico"),
+    wrap(async(req,res)=>{
+      const [v]=await q("SELECT v.nome,v.mime,v.arquivo FROM of_video_recebimento v JOIN of_os o ON o.id=v.os WHERE v.id=? AND v.os=? AND o.excluida_em IS NULL",[natural(req.params.video),natural(req.params.id)]);
+      if(!v)falhar(404,"Vídeo não encontrado.");
+      const nome=String(v.nome||"evidencia-video").replace(/[\r\n"]/g,"_");
+      res.set({"Accept-Ranges":"bytes","Content-Disposition":(req.query.baixar==="1"?"attachment":"inline")+'; filename="'+nome+'"'});
+      readFile(res,v);
+    })
+  );
+  r.get(
+    "/ordens/:id/videos/:video/miniatura",
+    exigir("ordem-servico"),
+    wrap(async(req,res)=>{
+      const [v]=await q("SELECT miniatura AS arquivo,miniatura_mime AS mime FROM of_video_recebimento WHERE id=? AND os=?",[natural(req.params.video),natural(req.params.id)]);
+      if(!v?.arquivo)falhar(404,"Miniatura não disponível.");
+      readFile(res,v);
+    })
   );
 
   r.post(
