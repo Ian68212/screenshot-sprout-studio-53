@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import bcrypt from "bcryptjs";
 import { falhar, hash, natural, prepararOficina, rotuloMaquina, texto } from "./base.js";
 import { situacoesRecebimento } from "./financeiro.js";
 import { arquivoDaNota, importarRemessa, lerNfeProtocolada } from "./notas-anexadas.js";
@@ -7,6 +8,35 @@ import { emitenteProducao } from "../emitente-producao.js";
 export const canais = ["rede", "franquia", "direto"];
 
 export const usaRestaurante = (canal) => canal === "rede" || canal === "franquia";
+
+let acessoExternoSchema;
+async function garantirAcessoExternoSchema(db) {
+  if (!acessoExternoSchema) acessoExternoSchema = (async () => {
+    await db(`CREATE TABLE IF NOT EXISTS of_rede_credencial (
+      acesso BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+      tipo VARCHAR(24) NOT NULL DEFAULT 'cliente',
+      usuario VARCHAR(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+      senha_hash VARCHAR(100) NOT NULL,
+      tentativas_falhas TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      bloqueado_ate DATETIME NULL,
+      ultimo_acesso DATETIME NULL,
+      criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_of_rede_credencial_usuario (usuario)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await db(`CREATE TABLE IF NOT EXISTS of_rede_sessao (
+      token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL PRIMARY KEY,
+      acesso BIGINT UNSIGNED NOT NULL,
+      expira_em DATETIME NOT NULL,
+      criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY ix_of_rede_sessao_acesso (acesso),
+      KEY ix_of_rede_sessao_expira (expira_em)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  })().catch(e => { acessoExternoSchema = null; throw e; });
+  return acessoExternoSchema;
+}
+const tiposAcessoExterno = new Set(["cliente","fornecedor","parceiro","prestador","gestor_rede","unidade_rede"]);
+const usuarioAcessoValido = v => /^[a-z0-9][a-z0-9._-]{2,63}$/.test(String(v||""));
+const senhaAcessoValida = v => typeof v === "string" && [...v].length >= 10 && Buffer.byteLength(v) <= 72;
 
 const assinatura = (acesso, finalidade) =>
   createHmac("sha256", acesso.assinatura)
@@ -25,11 +55,16 @@ function caminhoPainel(acesso) {
   return "/colaborador/oficina/rede.html#" + acesso.id + "." + assinatura(acesso, "painel");
 }
 export async function listarAcessos(db) {
-  const rows = await db(`SELECT a.id,a.nome,a.assinatura,u.sigla,u.unidade FROM of_rede_acesso a
-    LEFT JOIN of_unidade u ON u.id=a.unidade WHERE a.revogado_em IS NULL ORDER BY a.id DESC`);
+  await garantirAcessoExternoSchema(db);
+  const rows = await db(`SELECT a.id,a.nome,a.assinatura,u.sigla,u.unidade,c.usuario,c.tipo,c.ultimo_acesso
+    FROM of_rede_acesso a
+    LEFT JOIN of_unidade u ON u.id=a.unidade
+    LEFT JOIN of_rede_credencial c ON c.acesso=a.id
+    WHERE a.revogado_em IS NULL ORDER BY a.id DESC`);
   return rows.map(({ assinatura: chave, ...a }) => ({
     ...a,
-    caminho: caminhoPainel({ id: a.id, assinatura: chave }),
+    autenticado: !!a.usuario,
+    caminho: a.usuario ? "/colaborador/oficina/acesso-externo.html" : caminhoPainel({ id: a.id, assinatura: chave }),
   }));
 }
 export function caminhoDocumento(acesso, os) {
@@ -90,35 +125,99 @@ export async function ordemDoAcesso(db, acessoId, osId, chave, docId = null) {
   };
 }
 export async function novoAcesso(db, b, usuario) {
+  await garantirAcessoExternoSchema(db);
   const nome = texto(b.nome, 100);
   if (!nome || !["rede", "unidade"].includes(b.escopo))
     falhar(422, "Identifique o acesso e sua abrangência.");
   const unidade = b.escopo === "unidade" ? natural(b.unidade) : null;
   if (unidade && !(await db("SELECT id FROM of_unidade WHERE id=?", [unidade])).length)
     falhar(422, "Unidade inválida.");
+  const login = String(b.usuario || "").trim().toLowerCase();
+  const senha = String(b.senha || "");
+  const tipo = tiposAcessoExterno.has(b.tipo) ? b.tipo : (b.escopo === "rede" ? "gestor_rede" : "unidade_rede");
+  if (!usuarioAcessoValido(login)) falhar(422, "Use um usuário com 3 a 64 caracteres: letras minúsculas, números, ponto, hífen ou sublinhado.");
+  if (!senhaAcessoValida(senha)) falhar(422, "Use uma senha com pelo menos 10 caracteres.");
+  const senhaHash = await bcrypt.hash(senha, 12);
   const segredo = randomBytes(32).toString("hex");
   const r = await db("INSERT INTO of_rede_acesso(nome,unidade,assinatura,autor) VALUES(?,?,?,?)", [
-    nome,
-    unidade,
-    hash(segredo),
-    usuario.id,
+    nome, unidade, hash(segredo), usuario.id,
   ]);
-  return { id: r.insertId, caminho: caminhoPainel({ id: r.insertId, assinatura: hash(segredo) }) };
+  try {
+    await db("INSERT INTO of_rede_credencial(acesso,tipo,usuario,senha_hash) VALUES(?,?,?,?)", [r.insertId,tipo,login,senhaHash]);
+  } catch (e) {
+    await db("DELETE FROM of_rede_acesso WHERE id=?", [r.insertId]);
+    if (e?.code === "ER_DUP_ENTRY") falhar(409, "Este usuário externo já está em uso.");
+    throw e;
+  }
+  return { id: r.insertId, caminho: "/colaborador/oficina/acesso-externo.html", usuario: login, tipo };
 }
 
 export async function acessoExterno(db, segredo) {
-  const formato = /^(?:([1-9]\d{0,15})\.)?([a-f0-9]{64})$/.exec(segredo || "");
-  if (!formato) indisponivel();
   await prepararOficina();
-  const [, id, chave] = formato;
-  const [acesso] = await db(
-    "SELECT id,unidade,assinatura FROM of_rede_acesso WHERE revogado_em IS NULL AND " +
-      (id ? "id=?" : "assinatura=?"),
-    [id ? natural(id) : hash(chave)],
-  );
-  if (id) conferir(acesso, "painel", chave);
-  else if (!acesso) indisponivel();
-  return acesso;
+  await garantirAcessoExternoSchema(db);
+  const valor = String(segredo || "");
+  const legado = /^([1-9]\d{0,15})\.([a-f0-9]{64})$/.exec(valor);
+  if (legado) {
+    const [, id, chave] = legado;
+    const [acesso] = await db("SELECT id,unidade,assinatura FROM of_rede_acesso WHERE id=? AND revogado_em IS NULL", [natural(id)]);
+    conferir(acesso, "painel", chave);
+    return acesso;
+  }
+  if (!/^[a-f0-9]{64}$/.test(valor)) indisponivel();
+  const [sessao] = await db(`SELECT a.id,a.unidade,a.assinatura
+    FROM of_rede_sessao s JOIN of_rede_acesso a ON a.id=s.acesso
+    WHERE s.token_hash=? AND s.expira_em>NOW() AND a.revogado_em IS NULL`, [hash(valor)]);
+  if (sessao) return sessao;
+  const [antigo] = await db("SELECT id,unidade,assinatura FROM of_rede_acesso WHERE assinatura=? AND revogado_em IS NULL", [hash(valor)]);
+  if (!antigo) indisponivel();
+  return antigo;
+}
+
+export async function loginAcessoExterno(db, usuario, senha) {
+  await garantirAcessoExternoSchema(db);
+  const login = String(usuario || "").trim().toLowerCase();
+  if (!usuarioAcessoValido(login) || typeof senha !== "string" || Buffer.byteLength(senha) > 72) return null;
+  const [c] = await db(`SELECT c.*,a.revogado_em FROM of_rede_credencial c
+    JOIN of_rede_acesso a ON a.id=c.acesso WHERE c.usuario=?`, [login]);
+  if (!c || c.revogado_em || (c.bloqueado_ate && new Date(c.bloqueado_ate) > new Date())) {
+    await bcrypt.compare(senha, "$2a$12$C6UzMDM.H6dfI/f/IKcEe.3dS1MGwu3tUy.CjG3qS7xY9l7N5A0bG");
+    return null;
+  }
+  const ok = await bcrypt.compare(senha, c.senha_hash);
+  if (!ok) {
+    const falhas = Number(c.tentativas_falhas || 0) + 1;
+    await db("UPDATE of_rede_credencial SET tentativas_falhas=?,bloqueado_ate=? WHERE acesso=?",
+      [falhas >= 5 ? 0 : falhas, falhas >= 5 ? new Date(Date.now()+15*60000) : null, c.acesso]);
+    return null;
+  }
+  const token = randomBytes(32).toString("hex");
+  await db("DELETE FROM of_rede_sessao WHERE expira_em<=NOW() OR acesso=?", [c.acesso]);
+  await db("INSERT INTO of_rede_sessao(token_hash,acesso,expira_em) VALUES(?,?,DATE_ADD(NOW(),INTERVAL 12 HOUR))",
+    [hash(token),c.acesso]);
+  await db("UPDATE of_rede_credencial SET tentativas_falhas=0,bloqueado_ate=NULL,ultimo_acesso=NOW() WHERE acesso=?", [c.acesso]);
+  return { token, expiraEm: new Date(Date.now()+12*60*60*1000).toISOString(), tipo:c.tipo };
+}
+
+export async function alterarCredenciaisAcesso(db, acessoId, b) {
+  await garantirAcessoExternoSchema(db);
+  const id = natural(acessoId);
+  const [a] = await db("SELECT id FROM of_rede_acesso WHERE id=? AND revogado_em IS NULL", [id]);
+  if (!a) falhar(404, "Acesso não encontrado.");
+  const login = String(b.usuario || "").trim().toLowerCase();
+  const tipo = tiposAcessoExterno.has(b.tipo) ? b.tipo : null;
+  if (!usuarioAcessoValido(login) || !tipo) falhar(422, "Confira o usuário e o tipo de acesso.");
+  const senha = String(b.senha || "");
+  const senhaHash = senha ? await bcrypt.hash(senha,12) : null;
+  if (senha && !senhaAcessoValida(senha)) falhar(422, "Use uma senha com pelo menos 10 caracteres.");
+  try {
+    if (senhaHash) await db("UPDATE of_rede_credencial SET usuario=?,tipo=?,senha_hash=?,tentativas_falhas=0,bloqueado_ate=NULL WHERE acesso=?",[login,tipo,senhaHash,id]);
+    else await db("UPDATE of_rede_credencial SET usuario=?,tipo=? WHERE acesso=?",[login,tipo,id]);
+  } catch(e) {
+    if (e?.code === "ER_DUP_ENTRY") falhar(409, "Este usuário externo já está em uso.");
+    throw e;
+  }
+  await db("DELETE FROM of_rede_sessao WHERE acesso=?", [id]);
+  return {id,usuario:login,tipo};
 }
 
 // A lista só expõe estado, número e links assinados de anexos autorizados.
