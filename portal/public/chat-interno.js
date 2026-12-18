@@ -466,10 +466,10 @@ function installModeration(){
    for(const m of data.mensagens){
     const row=el("div");row.style.cssText="padding:12px 0;border-bottom:1px solid #53616a";
     row.append(el("strong","",m.remetente+" · "+when(m.criado_em)),el("p","",m.anexo_nome?"Anexo protegido: "+m.anexo_nome:m.texto));
-    if(!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
+    if(m.anexo_nome||!String(m.texto).startsWith("📎 ")){
      const del=el("button","","Excluir para todos");del.type="button";
      del.onclick=async()=>{
-      if(!confirm("Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
+      if(!confirm(m.anexo_nome?"Excluir este anexo para todos? Esta ação não pode ser desfeita.":"Excluir esta mensagem para todos? Esta ação não pode ser desfeita."))return;
       del.disabled=true;
       try{await modApi("/mensagens/"+encodeURIComponent(m.id),{method:"DELETE"});row.remove();status.textContent="Mensagem excluída para todos com sucesso.";Promise.allSettled([refreshPeople(),refreshMessages()]);}
       catch(e){status.textContent="Não foi possível excluir: "+e.message;status.setAttribute("role","alert");del.disabled=false;}
