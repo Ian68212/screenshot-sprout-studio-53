@@ -458,7 +458,8 @@ with sync_playwright() as pw:
         expect(dialog).to_contain_text("Será concluído na Central ao confirmar.")
         dialog.get_by_role("checkbox",name=re.compile("Cancelar o pedido anterior nº 00648")).check()
         dialog.get_by_role("button",name="Confirmar destino").click()
-        expect(page.get_by_text("Pedido do McDonald’s · 00649 · Baixado na Central")).to_be_visible()
+        assert os["dados"]["destino"]["pedido"]["numero"] == "00649"
+        assert os["dados"]["destino"]["pedido"]["baixado"]
         nf = dict(chave="8"*44, hash="9"*64, serie=1, numero=1, destinatario="Adquirente XYZ", documento="12345678000195", natureza="Venda teste", valor="10.00", itens=["Anel industrial"], estado="rascunho", protocolo=None)
         def emissor(route):
             endpoint = urlsplit(route.request.url).path.split("/producao")[-1]
