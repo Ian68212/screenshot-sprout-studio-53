@@ -12,7 +12,7 @@ test("somente Início, incluindo conta configurada antes da ampliação do catá
    return [params.slice(1).filter(modulo=>levels[modulo]).map(modulo=>({modulo,nivel:levels[modulo]}))];
  });
  assert.equal(await podeAcessarMenu(user,"inicio"),true);
- for(const key of ["seguranca","propostas",...NEW_MENU_MODULES]){
+ for(const key of ["seguranca","propostas",...NEW_MENU_MODULES.filter(k=>k!=="monitoramento-os")]){
    assert.ok(MODULE_KEYS.includes(key));
    assert.equal(await podeAcessarMenu(user,key),false);
    levels[key]="colaborador";
@@ -20,4 +20,14 @@ test("somente Início, incluindo conta configurada antes da ampliação do catá
    levels[key]="none";
    assert.equal(await podeAcessarMenu(user,key),false);
  }
+ assert.ok(MODULE_KEYS.includes("monitoramento-os"));
+ assert.equal(await podeAcessarMenu(user,"monitoramento-os"),false);
+ levels["ordem-servico"]="colaborador";
+ assert.equal(await podeAcessarMenu(user,"monitoramento-os"),true);
+ levels["monitoramento-os"]="none";
+ assert.equal(await podeAcessarMenu(user,"monitoramento-os"),false);
+ levels["monitoramento-os"]="colaborador";
+ assert.equal(await podeAcessarMenu(user,"monitoramento-os"),true);
+ levels["ordem-servico"]="none";
+ assert.equal(await podeAcessarMenu(user,"monitoramento-os"),false);
 });
