@@ -17,6 +17,7 @@ import {
   aviso,
 } from "./ui.js";
 import { galeria } from "./fotos.js?v=etr-quatro-vistas-20261218";
+import { evidenciasVideo } from "./videos.js?v=video-etr-20261218";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -146,6 +147,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
   const fotosPendentes = galeria(fotos, o, g.receber, { rapido, recebimento:true });
+  evidenciasVideo(ent, o, g.receber);
   if (g.receber) {
     const op = bloco(ent, rapido ? "Demais dados e confirmação do recebimento" : "Identificação e condições de chegada", !rapido && o.fase === "Rascunho"),
       campos = el("div", null, "recepcao-campos");
