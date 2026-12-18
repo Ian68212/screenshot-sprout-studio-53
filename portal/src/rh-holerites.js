@@ -256,13 +256,13 @@ async function viaPortalAtual(id){
  const [item]=await q("SELECT i.id,i.usuario_id,i.pagina_inicio,i.pagina_fim,i.liquido,i.pdf_portal,i.pdf_assinado,i.assinado_em,i.layout_versao,l.competencia,l.tipo_folha,l.arquivo,u.nome FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=?",[id]);
  if(!item)return null;
  if(item.pdf_assinado||item.assinado_em)return {...item,pdf_atual:item.pdf_assinado||item.pdf_portal};
- if(Number(item.layout_versao)>=3&&item.pdf_portal)return {...item,pdf_atual:item.pdf_portal};
+ if(Number(item.layout_versao)>=6&&item.pdf_portal)return {...item,pdf_atual:item.pdf_portal};
  const textos=await pages(item.arquivo);
  const inicio=Math.max(0,Number(item.pagina_inicio)-1),fim=Math.max(inicio,Number(item.pagina_fim)-1);
  const textoOriginal=textos.slice(inicio,fim+1).join(" ");
  const portal=await pdfPortalRodrinox({nome:item.nome,competencia:item.competencia,liquido:Number(item.liquido),textoOriginal,tipo:item.tipo_folha||"mensal"});
- await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=5 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
- return {...item,pdf_portal:portal,layout_versao:5,pdf_atual:portal};
+ await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=6 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
+ return {...item,pdf_portal:portal,layout_versao:6,pdf_atual:portal};
 }
 
 export function mountRhHolerites(router){
@@ -276,7 +276,7 @@ export function mountRhHolerites(router){
    const [loteExistente]=await q("SELECT id,competencia,tipo_folha FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
    if(loteExistente){
      if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
-     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<5 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
+     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<6 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
      if(pendenteLayout){
        const [batch]=await q("SELECT arquivo,tipo_folha FROM rp_rh_holerite_lote WHERE id=?",[loteExistente.id]);
        const textos=await pages(batch.arquivo),pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome");
@@ -286,7 +286,7 @@ export function mountRhHolerites(router){
          const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido;
          if(!pessoa||!liquido)continue;
          const portal=await pdfPortalRodrinox({nome:pessoa.nome,competencia,tipo:batch.tipo_folha||"mensal",liquido,textoOriginal:grupo.texto});
-         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=5 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
+         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=6 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
        }
      }
      const resumo=await resumoLote(q,loteExistente.id);
@@ -309,7 +309,7 @@ export function mountRhHolerites(router){
       const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
       const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
       const inicio=grupo.paginas[0]+1,fim=grupo.paginas.at(-1)+1;
-      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,3)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+      const row=await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,6)",[saved.insertId,inicio,fim,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
       itens.push({id:row.insertId,pagina:inicio,pagina_fim:fim,codigo:grupo.identidade.codigo,usuario_id:pessoa?.id||null,colaborador:pessoa?.nome||nome,liquido,status});
     }
     await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
@@ -325,7 +325,7 @@ export function mountRhHolerites(router){
            const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido,pdf=await splitPages(file.buffer,grupo.paginas);
            const nome=grupo.identidade.nome||"Não identificado",status=pessoa&&liquido?"pronto":"conferir";
            const pdfPortal=pessoa&&liquido?await pdfPortalRodrinox({nome:pessoa.nome,competencia,liquido,textoOriginal:grupo.texto,tipo:tipoFinal}):null;
-           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,3)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
+           await db("INSERT INTO rp_rh_holerite_item(lote,pagina_inicio,pagina_fim,usuario_id,nome_extraido,liquido,status,pdf,pdf_portal,layout_versao) VALUES(?,?,?,?,?,?,?,?,?,6)",[result.id,grupo.paginas[0]+1,grupo.paginas.at(-1)+1,pessoa?.id||null,nome.slice(0,200),liquido,status,pdf,pdfPortal]);
          }
          await auditar(req.usuario.id,"rh_holerite_reprocessou",String(result.id),req.ip,db);
        });
@@ -354,7 +354,7 @@ export function mountRhHolerites(router){
      if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
      const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
      const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto,tipo:item.tipo_folha||"mensal"});
-     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=5 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=6 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
      await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
      return resumoLote(db,lote);
    });
