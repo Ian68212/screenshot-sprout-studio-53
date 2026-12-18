@@ -52,3 +52,17 @@ test("RH permite revisar colaborador e valor líquido antes de criar contas",()=
  assert.match(ui,/Selecione o colaborador e confira o valor líquido/);
  assert.match(ui,/Nenhuma conta a pagar será criada até todos os holerites/);
 });
+
+test("leitor usa especificamente Código Nome do Colaborador e não o cabeçalho da empresa",()=>{
+ assert.match(source,/function identidadeHolerite/);
+ assert.match(source,/C\[oó\]digo\\s\+Nome\\s\+do\\s\+Colaborador/);
+ assert.match(source,/employeeByName\(grupo\.identidade\.nome,pessoas\)/);
+ assert.doesNotMatch(source,/n\.includes\(name\)/);
+});
+
+test("páginas idênticas do PDF são deduplicadas antes de criar holerites",()=>{
+ assert.match(source,/function gruposHolerite/);
+ assert.match(source,/vistos\.has\(digest\)/);
+ assert.match(source,/splitPages\(file\.buffer,grupo\.paginas\)/);
+ assert.match(source,/rh_holerite_reprocessou/);
+});
