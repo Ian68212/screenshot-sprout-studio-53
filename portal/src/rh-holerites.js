@@ -144,7 +144,7 @@ export function mountRhHolerites(router){
    const [item]=await q("SELECT i.*,l.competencia,u.nome,u.email,u.senha_hash,u.senha_provisoria FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=? AND i.usuario_id=? AND i.status='publicado' AND i.assinado_em IS NULL",[id,req.usuario.id]);
    if(!item)return res.status(409).json({erro:"Reabra o holerite antes de assinar."});
    const {default:bcrypt}=await import("bcryptjs");let valid=false;
-   if(item.email){const {validarSenhaHostinger}=await import("./auth-hostinger.js");valid=await validarSenhaHostinger(item.email,senha);}else valid=!!item.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,item.senha_hash);
+   if(item.email){const {validarSenhaHostinger}=await import("./hostinger-auth.js");valid=await validarSenhaHostinger(item.email,senha);}else valid=!!item.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,item.senha_hash);
    if(!valid)return res.status(401).json({erro:"Senha incorreta."});
    const instante=new Date(),evidencia=createHash("sha256").update(JSON.stringify([item.id,item.usuario_id,item.competencia,item.liquido,instante.toISOString()])).digest("hex");
    const base=await PDFDocument.load(item.pdf_portal),page=base.getPages().at(-1),font=await base.embedFont(StandardFonts.Helvetica),bold=await base.embedFont(StandardFonts.HelveticaBold),navy=rgb(.04,.16,.27),green=rgb(.03,.48,.28);
