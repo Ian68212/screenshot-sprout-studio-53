@@ -107,3 +107,8 @@ test("via do colaborador usa o novo contra-cheque visual Rodrinox",()=>{
  assert.match(source,/Bases de Cálculo/);
  assert.match(source,/CIÊNCIA E ASSINATURA ELETRÔNICA/);
 });
+
+test("migração do tipo de folha altera a tabela correta",()=>{
+ assert.match(source,/ALTER TABLE "\+table\+" "\+sql/);
+ assert.match(source,/rp_rh_holerite_lote","tipo_folha"/);
+});
