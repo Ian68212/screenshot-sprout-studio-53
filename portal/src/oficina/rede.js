@@ -36,7 +36,7 @@ async function garantirAcessoExternoSchema(db) {
 }
 const tiposAcessoExterno = new Set(["cliente","fornecedor","parceiro","prestador","gestor_rede","unidade_rede"]);
 const usuarioAcessoValido = v => /^[a-z0-9][a-z0-9._-]{2,63}$/.test(String(v||""));
-const senhaAcessoValida = v => typeof v === "string" && [...v].length >= 10 && Buffer.byteLength(v) <= 72;
+const senhaAcessoValida = v => typeof v === "string" && /^\\d{6}$/.test(v);
 
 const assinatura = (acesso, finalidade) =>
   createHmac("sha256", acesso.assinatura)
@@ -136,7 +136,7 @@ export async function novoAcesso(db, b, usuario) {
   const senha = String(b.senha || "");
   const tipo = tiposAcessoExterno.has(b.tipo) ? b.tipo : (b.escopo === "rede" ? "gestor_rede" : "unidade_rede");
   if (!usuarioAcessoValido(login)) falhar(422, "Use um usuário com 3 a 64 caracteres: letras minúsculas, números, ponto, hífen ou sublinhado.");
-  if (!senhaAcessoValida(senha)) falhar(422, "Use uma senha com pelo menos 10 caracteres.");
+  if (!senhaAcessoValida(senha)) falhar(422, "Use uma senha com exatamente 6 dígitos numéricos.");
   const senhaHash = await bcrypt.hash(senha, 12);
   const segredo = randomBytes(32).toString("hex");
   const r = await db("INSERT INTO of_rede_acesso(nome,unidade,assinatura,autor) VALUES(?,?,?,?)", [
@@ -176,7 +176,7 @@ export async function acessoExterno(db, segredo) {
 export async function loginAcessoExterno(db, usuario, senha) {
   await garantirAcessoExternoSchema(db);
   const login = String(usuario || "").trim().toLowerCase();
-  if (!usuarioAcessoValido(login) || typeof senha !== "string" || Buffer.byteLength(senha) > 72) return null;
+  if (!usuarioAcessoValido(login) || !senhaAcessoValida(senha)) return null;
   const [c] = await db(`SELECT c.*,a.revogado_em FROM of_rede_credencial c
     JOIN of_rede_acesso a ON a.id=c.acesso WHERE c.usuario=?`, [login]);
   if (!c || c.revogado_em || (c.bloqueado_ate && new Date(c.bloqueado_ate) > new Date())) {
@@ -208,7 +208,7 @@ export async function alterarCredenciaisAcesso(db, acessoId, b) {
   if (!usuarioAcessoValido(login) || !tipo) falhar(422, "Confira o usuário e o tipo de acesso.");
   const senha = String(b.senha || "");
   const senhaHash = senha ? await bcrypt.hash(senha,12) : null;
-  if (senha && !senhaAcessoValida(senha)) falhar(422, "Use uma senha com pelo menos 10 caracteres.");
+  if (senha && !senhaAcessoValida(senha)) falhar(422, "Use uma senha com exatamente 6 dígitos numéricos.");
   try {
     if (senhaHash) await db("UPDATE of_rede_credencial SET usuario=?,tipo=?,senha_hash=?,tentativas_falhas=0,bloqueado_ate=NULL WHERE acesso=?",[login,tipo,senhaHash,id]);
     else await db("UPDATE of_rede_credencial SET usuario=?,tipo=? WHERE acesso=?",[login,tipo,id]);
