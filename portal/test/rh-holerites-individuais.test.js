@@ -112,3 +112,10 @@ test("migração do tipo de folha altera a tabela correta",()=>{
  assert.match(source,/ALTER TABLE "\+table\+" "\+sql/);
  assert.match(source,/rp_rh_holerite_lote","tipo_folha"/);
 });
+
+test("visualização regenera automaticamente holerite antigo no layout atual",()=>{
+ assert.match(source,/async function viaPortalAtual/);
+ assert.match(source,/layout_versao>=3/);
+ assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=3/);
+ assert.match(source,/Cache-Control","private, no-store/);
+});
