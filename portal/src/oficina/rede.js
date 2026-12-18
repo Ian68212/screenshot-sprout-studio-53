@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { falhar, hash, natural, prepararOficina, rotuloMaquina, texto } from "./base.js";
 import { situacoesRecebimento } from "./financeiro.js";
+import { arquivoDaNota, importarRemessa, lerNfeProtocolada } from "./notas-anexadas.js";
+import { emitenteProducao } from "../emitente-producao.js";
 
 export const canais = ["rede", "franquia", "direto"];
 
@@ -160,7 +162,7 @@ export function notasDoAcompanhamento(rows, restrito = false, linkArquivo = null
 export async function arquivoFiscalDaOrdem(db, ordem, docId) {
   const doc = natural(docId);
   const [r] = await db(
-    "SELECT d.id,d.tipo,d.estado,(d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada,1 AS anexada,a.mime,a.conteudo AS arquivo FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.id=? AND d.os=? AND d.tipo IN ('Remessa','Retorno','NFS-e')",
+    "SELECT d.id,d.tipo,d.estado,(d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada,1 AS anexada,a.mime,a.conteudo AS arquivo FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.id=? AND d.os=? AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY (a.mime='application/pdf') DESC LIMIT 1",
     [doc, ordem.id],
   );
   if (!r || !notaAnexada(r)) indisponivel();
@@ -171,6 +173,72 @@ export async function arquivoFiscalDaOrdem(db, ordem, docId) {
 export async function notaDoAcesso(db, acessoId, osId, docId, chave) {
   const ordem = await ordemDoAcesso(db, acessoId, osId, chave, docId);
   return arquivoFiscalDaOrdem(db, ordem, docId);
+}
+
+export async function anexarRemessaCliente(db, acesso, osId, pdf, xml = null) {
+  const os = natural(osId);
+  if (!acesso?.id) indisponivel();
+  if (!pdf?.length || pdf.length > 5 * 1024 * 1024 || pdf.subarray(0, 5).toString() !== "%PDF-")
+    falhar(422, "Selecione o PDF válido da nota fiscal de remessa.");
+  if (xml?.length > 5 * 1024 * 1024) falhar(422, "O XML ultrapassa o limite permitido.");
+
+  const [row] = await db(
+    `SELECT o.id,o.dados,o.fase
+     FROM of_rede_acesso a
+     JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
+     WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensAtivas, ordemRede].join(" AND ")}
+       AND (a.unidade IS NULL OR (${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}))`,
+    [natural(acesso.id), os],
+  );
+  if (!row) indisponivel();
+  const ordem = { id: row.id, dados: JSON.parse(row.dados), fase: row.fase };
+
+  const [duplicado] = await db(
+    "SELECT d.id,d.os FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",
+    [hash(pdf)],
+  );
+  if (duplicado) {
+    if (String(duplicado.os) !== String(os)) falhar(409, "Este PDF de remessa já está vinculado a outra OS.");
+    return { id: duplicado.id, jaAnexado: true };
+  }
+
+  let doc;
+  if (xml?.length) {
+    const nota = lerNfeProtocolada(xml);
+    const cnpj = await emitenteProducao();
+    doc = await importarRemessa(db, ordem, nota, xml, cnpj);
+    const [pdfExistente] = await db(
+      "SELECT 1 AS ok FROM of_documento_arquivo WHERE doc=? AND os=? AND mime='application/pdf' LIMIT 1 FOR UPDATE",
+      [doc.id, os],
+    );
+    if (!pdfExistente) await arquivoDaNota(db, os, doc.id, "pdf", pdf);
+    await db(
+      "UPDATE of_documento SET dados=JSON_SET(dados,'$.origemPortalCliente',true,'$.pdfObrigatorioRecebido',true,'$.xmlComplementar',true) WHERE id=? AND os=?",
+      [doc.id, os],
+    );
+  } else {
+    const dados = {
+      numero: "",
+      forma: "",
+      pessoa: texto(ordem.dados.unidade || ordem.dados.cliente || "Cliente da rede", 200),
+      data: "",
+      total: 0,
+      parcelas: [],
+      itens: [],
+      origem: null,
+      chaveEntrada: "",
+      remessaPdfCliente: true,
+      origemPortalCliente: true,
+      pdfObrigatorioRecebido: true,
+    };
+    const r = await db(
+      "INSERT INTO of_documento(os,tipo,estado,dados,chave_oficial) VALUES(?,'Remessa','Registrado',?,NULL)",
+      [os, JSON.stringify(dados)],
+    );
+    doc = { id: r.insertId };
+    await arquivoDaNota(db, os, doc.id, "pdf", pdf);
+  }
+  return { id: doc.id, pdf: true, xml: Boolean(xml?.length) };
 }
 
 export async function painelRecebimentos(db, filtros, acesso = null) {
@@ -238,7 +306,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if(acesso && paginaRows.length){
     const ids=paginaRows.map(r=>r.id);
     const [docs,financeiro]=await Promise.all([
-      db("SELECT d.id,d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada, (SELECT a.mime FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os LIMIT 1) AS mime FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
+      db("SELECT d.id,d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada, (SELECT a.mime FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os ORDER BY (a.mime='application/pdf') DESC LIMIT 1) AS mime FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
       situacoesRecebimento(db,ids),
     ]);
     pagamentos=financeiro;
