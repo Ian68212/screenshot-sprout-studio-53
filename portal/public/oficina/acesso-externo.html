@@ -19,7 +19,7 @@
 <p class="externo-sub">Área destinada a clientes, fornecedores, parceiros e prestadores autorizados.</p>
 <form id="loginForm">
 <label>Usuário<input id="usuario" name="usuario" autocomplete="username" required></label>
-<label>Senha<input id="senha" name="senha" type="password" autocomplete="current-password" required></label>
+<label>Senha<input id="senha" name="senha" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="current-password" placeholder="6 dígitos" required></label>
 <button type="submit">Entrar</button>
 <p id="status" role="status"></p>
 </form>
