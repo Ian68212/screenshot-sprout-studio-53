@@ -235,7 +235,9 @@ router.get("/anexos/:messageId",fail(async(req,res)=>{
   res.set("Cache-Control","private, no-store");
   res.set("X-Content-Type-Options","nosniff");
   res.set("Content-Type",file.mime||"application/octet-stream");
-  res.set("Content-Disposition",(String(file.mime).startsWith("audio/")?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(file.nome));
+  const mime=String(file.mime||"").toLowerCase();
+  const inline=mime.startsWith("audio/")||(mime.startsWith("image/")&&req.query.visualizar==="1");
+  res.set("Content-Disposition",(inline?"inline":"attachment")+"; filename*=UTF-8''"+encodeURIComponent(file.nome));
   await streamDriveFile(file.drive_id,res);
 }));
 router.get("/nao-lidas", fail(async (req,res) => {
