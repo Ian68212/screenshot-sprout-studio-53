@@ -143,6 +143,7 @@ with sync_playwright() as pw:
     for largura in [390, 1366]:
         ctx = browser.new_context(viewport={"width": largura, "height": 850}, has_touch=largura==390)
         page = ctx.new_page()
+        page.on("dialog", lambda dialog: dialog.accept())
         os = dict(id=22, maquina=3, plaqueta="RX-0000003", dados={"tipo":"Máquina de sorvete","modelo":"A3"}, fase="Rascunho", versao=1,
                   fotos=[], itens=[], orcamentos=[], materiais=[], ferramentas=[], documentos=[],
                   receber=[], pagar=[], historico=[], visitas=[])
