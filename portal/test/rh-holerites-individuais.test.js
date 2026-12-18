@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source=await readFile(new URL("../src/rh-holerites.js",import.meta.url),"utf8");
+const ui=await readFile(new URL("../public/rh-gestao.js",import.meta.url),"utf8");
+
+test("holerite do contas a pagar é um PDF individual extraído do original",()=>{
+ assert.match(source,/PDFDocument/);
+ assert.match(source,/copyPages\(source,\[index\]\)/);
+ assert.match(source,/pdf MEDIUMBLOB NOT NULL/);
+ assert.match(source,/INSERT INTO rp_cp_anexo/);
+ assert.match(source,/holerite-original-/);
+ assert.doesNotMatch(source,/rp_cp_anexo[\s\S]{0,300}arquivo\]/);
+});
+
+test("contas só são criadas após conferência completa do lote",()=>{
+ assert.match(source,/status!=="pronto"/);
+ assert.match(source,/Revise os holerites não identificados antes de confirmar/);
+ assert.match(ui,/Nenhuma conta a pagar foi criada/);
+ assert.match(ui,/Confirmar e criar/);
+});
