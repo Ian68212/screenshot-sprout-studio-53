@@ -1298,7 +1298,7 @@ test(
         assert.match(htmlRede, /Número pedido Rede Arcos Dourados/);
         assert.match(htmlRede, /0089/);
         const externas = relatorioRede.fotos;
-        assert.deepEqual(externas.map(f => f.categoria), [ETR,ETR,ETR,ETR,ETPM,ETPM]);
+        assert.deepEqual(externas.map(f => f.categoria), [ETR,ETR,ETR,ETR,ETR,ETPM,ETPM]);
         const appRede = express();
         appRede.use("/colaborador/api/acompanhamento-os", rotasPublicas(new URL("../public/", import.meta.url).pathname));
         const servidorRede = await new Promise(resolve => {
