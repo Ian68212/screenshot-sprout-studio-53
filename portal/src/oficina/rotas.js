@@ -116,6 +116,8 @@ import {
   ordemDoAcesso,
   notaDoAcesso,
   anexarRemessaCliente,
+  loginAcessoExterno,
+  alterarCredenciaisAcesso,
 } from "./rede.js";
 import { confirmarDestino, consultarPedidoDestino, retirarPedidoDestino } from "./destino.js";
 import { tiposEquipamento, produtosEquipamento, produtoEquipamento, equipamentosAcabados } from "./catalogo.js";
@@ -223,6 +225,14 @@ export function rotasPublicas(dir) {
     });
     next();
   });
+  r.post(
+    "/rede/login",
+    wrap(async (req, res) => {
+      const resultado = await loginAcessoExterno(q, req.body?.usuario, req.body?.senha);
+      if (!resultado) return res.status(401).json({ erro: "Usuário ou senha inválidos." });
+      res.set("Cache-Control","no-store").json(resultado);
+    }),
+  );
   r.get(
     "/rede/painel",
     wrap(async (req, res) => {
@@ -668,6 +678,9 @@ export function rotasOficina(dir) {
   );
   post("/rede/acessos", ["configurar"], (req) =>
     transaction((db) => novoAcesso(db, req.body, req.usuario)),
+  );
+  post("/rede/acessos/:id/credenciais", ["configurar"], (req) =>
+    transaction((db) => alterarCredenciaisAcesso(db, req.params.id, req.body || {})),
   );
   post("/rede/acessos/:id/revogar", ["configurar"], (req) =>
     transaction(async (db) => {
