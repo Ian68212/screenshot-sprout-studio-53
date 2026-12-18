@@ -623,7 +623,13 @@ test(
     );
     await t.test(
       "remessa importada, retorno autorizado e NFS-e conferida permanecem distintos",
-      async () => {
+      async (sub) => {
+        const cnpjAnterior = process.env.SEFAZ_CNPJ;
+        process.env.SEFAZ_CNPJ = "00000000000191";
+        sub.after(() => {
+          if (cnpjAnterior === undefined) delete process.env.SEFAZ_CNPJ;
+          else process.env.SEFAZ_CNPJ = cnpjAnterior;
+        });
         const ordem = await create();
         await mut(ordem, "ficha", ficha, {
           cliente: unidade.cliente,
@@ -662,9 +668,10 @@ test(
           data: info.data,
           itens: [{ codigo: "AN", quantidade: "2" }],
         });
-        const chaveRetorno = "5".repeat(44);
+        const chaveRetorno = "352612" + cnpjRodrinox + "5".repeat(24);
         const xmlRetorno = rascunho
           .replaceAll(fiscal, chaveRetorno)
+          .replace("<dest>", "<emit><CNPJ>" + cnpjRodrinox + "</CNPJ></emit><dest>")
           .replace("</ide>", "<NFref><refNFe>" + chaveEntrada + "</refNFe></NFref></ide>")
           .replace("<dest>", "<det><prod><cProd>AN</cProd><qCom>2.0000</qCom></prod></det><dest>");
         const preparar = (xml) =>
