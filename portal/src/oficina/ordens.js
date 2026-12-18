@@ -924,6 +924,37 @@ export async function item(db, os, b, usuario) {
   await registrarCustoEtapa(db,b.id || r.insertId,processo,executando);
   return { id: b.id || r.insertId, etapa, descricao, executor, situacao, obs };
 }
+// Remove somente a evidência selecionada; mantém o histórico da operação e os demais arquivos.
+export async function excluirEvidenciaFoto(db, os, id, permissoes) {
+  const [f]=await db("SELECT id,legenda,categoria,item,hash FROM of_foto WHERE os=? AND id=? FOR UPDATE",[os.id,natural(id)]);
+  if(!f)falhar(404,"Foto não encontrada nesta OS.");
+  const recepcao=f.categoria===ETR&&!f.item;
+  const producao=Boolean(f.item)||f.categoria===ETPM;
+  if(recepcao?!permissoes.receber:producao?!permissoes.executar:!(permissoes.receber||permissoes.executar))falhar(403,"Permissão para editar esta evidência necessária.");
+  if(f.categoria===ETPM&&os.fase!==ETPM)falhar(409,"Reabra a etapa ETPM antes de excluir uma foto final.");
+  if(f.item&&Number(f.item)===Number(os.entrada?.desmontagemId)&&f.categoria===ETR&&["Em teste",ETPM,"Concluída","Entregue"].includes(os.fase))falhar(409,"Reabra a etapa de execução antes de excluir esta evidência obrigatória.");
+  await db("DELETE FROM of_foto WHERE os=? AND id=?",[os.id,f.id]);
+  if(os.entrada?.fotos?.some(x=>Number(x.id??x)===Number(f.id))){
+    const entrada={...os.entrada,fotos:os.entrada.fotos.filter(x=>Number(x.id??x)!==Number(f.id))};
+    await db("UPDATE of_os SET entrada=? WHERE id=?",[JSON.stringify(entrada),os.id]);
+  }
+  const [pub]=await db("SELECT dados FROM of_publicacao WHERE os=? FOR UPDATE",[os.id]);
+  if(pub?.dados){
+    const dados=JSON.parse(pub.dados);
+    if(Array.isArray(dados.fotos)&&dados.fotos.some(x=>Number(x.id??x)===Number(f.id))){
+      dados.fotos=dados.fotos.filter(x=>Number(x.id??x)!==Number(f.id));
+      await db("UPDATE of_publicacao SET dados=? WHERE os=?",[JSON.stringify(dados),os.id]);
+    }
+  }
+  return {id:f.id,legenda:f.legenda,categoria:f.categoria,item:f.item,hash:f.hash};
+}
+export async function excluirEvidenciaVideo(db,os,id){
+  const [v]=await db("SELECT id,nome,mime,hash FROM of_video_recebimento WHERE os=? AND id=? FOR UPDATE",[os.id,natural(id)]);
+  if(!v)falhar(404,"Vídeo não encontrado nesta OS.");
+  await db("DELETE FROM of_video_recebimento WHERE os=? AND id=?",[os.id,v.id]);
+  return v;
+}
+
 export async function foto(db, os, b, u, file) {
   const mime = file && (await fileTypeFromBuffer(file.buffer).catch(() => null))?.mime;
   if (!["image/jpeg", "image/png"].includes(mime)) falhar(422, "Selecione uma imagem JPEG ou PNG.");

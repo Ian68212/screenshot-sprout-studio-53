@@ -185,7 +185,16 @@ with sync_playwright() as pw:
                 assert dados["conferido"]
                 os.update(sigla="XYZ",unidade_id=78,fase="Recebida")
                 cadastro[0]["fase"]="Recebida"
+                os["fotos"]=[dict(id=301,categoria="Evidência Técnica de Recebimento (ETR)",legenda="Capa",item=None)]
                 result = {"ok":True}
+            elif endpoint == "/ordens/22/fotos/301/excluir":
+                assert os["fotos"][0]["id"]==301
+                os["fotos"]=[]
+                result={"id":301}
+            elif endpoint == "/ordens/22/fotos/301":
+                import base64
+                route.fulfill(body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRyoAAAAASUVORK5CYII="),content_type="image/png")
+                return
             elif endpoint == "/ordens/22/pedido-destino":
                 params = parse_qs(urlsplit(route.request.url).query)
                 assert params["unidadeId"] == ["78"]
@@ -298,6 +307,7 @@ with sync_playwright() as pw:
             expect(campos.get_by_role("button",name="Fotografar documento do transporte")).to_be_visible()
             expect(campos.locator(".transporte-quadro .vista-preview")).to_be_visible()
             expect(page.get_by_role("button",name="Gravar vídeo",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="Selecionar vídeo da galeria",exact=True)).to_be_visible()
             expect(page.locator(".video-quadro-adicionar .vista-preview")).to_be_visible()
             for vista in ["Capa","Cilindro interno","Cuba","Cilindro externo"]:
                 expect(page.get_by_role("button",name="Fotografar "+vista,exact=True)).to_be_visible()
@@ -316,9 +326,18 @@ with sync_playwright() as pw:
             expect(page.get_by_role("button",name="Tirar foto",exact=True)).to_be_visible()
             page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
             expect(page.locator("#title")).to_contain_text("Recebida")
+            page.locator(".rx-rec-photo img").click()
+            expect(page.locator(".foto-zoom-area")).to_be_visible()
+            page.get_by_role("button",name="Aumentar zoom").click()
+            expect(page.locator(".foto-zoom-controles")).to_contain_text("130%")
+            page.get_by_role("button",name="Excluir foto",exact=True).click()
+            page.get_by_role("button",name="Confirmar exclusão",exact=True).click()
+            expect(page.get_by_role("button",name="Capa · Aguardando foto")).to_be_visible()
             page.get_by_role("button",name="Abrir recebimento",exact=True).click()
             abertura = page.frame_locator("#recebimento-completo-modal iframe")
             expect(abertura.locator("#tag")).to_have_value("3")
+            expect(abertura.get_by_role("button",name="Gravar vídeo",exact=True)).to_be_visible()
+            expect(abertura.get_by_role("button",name="Selecionar vídeo da galeria",exact=True)).to_be_visible()
             abertura.locator("#close").click()
             # Abre outra OS completa usando a mesma fixture de equipamento.
             os.update(fase="Rascunho",sigla="",unidade_id=None)

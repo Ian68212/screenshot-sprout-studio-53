@@ -18,10 +18,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimento-media-20261218";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencia-editar-20261218";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
-import { galeria } from "./fotos.js?v=recebimento-media-20261218";
+import { galeria, fotoAmpliavel, botaoExclusao, excluirFotoOS } from "./fotos.js?v=evidencia-editar-20261218";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
@@ -874,6 +874,7 @@ async function abrirRecebimentoCompleto(o) {
     loading.remove();
     const doc=frame.contentDocument,q=s=>doc.querySelector(s);
     const style=doc.createElement("style");style.textContent="[hidden]{display:none!important}.official-source{display:none!important}.busca-cliente,.catalogo-equipamento{position:relative;min-width:0}.busca-cliente-resultados{position:absolute;z-index:10;background:white;border:1px solid #c8d6e2;border-radius:7px;box-shadow:0 5px 15px #1233;padding:8px;max-height:240px;overflow:auto;width:100%}.busca-cliente-resultados button{display:block;width:100%;text-align:left;background:white;border:0;padding:7px;color:#173b59}.busca-cliente-resultados small{display:block}.catalogo-equipamento details{font-size:11px;margin-top:4px}.catalogo-equipamento details input,.catalogo-equipamento details select{width:100%}.extra-oficial{margin-top:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.extra-oficial:not(:has(label:not([hidden]))){display:none}.extra-oficial label{display:grid;gap:4px}.extra-oficial input,.extra-oficial select{min-width:0;width:100%;border:1px solid #c8d6e2;border-radius:6px;padding:7px;background:#fbfdff}.official-gallery{margin-top:8px}.official-gallery figure{display:none}.official-gallery .acoes{display:flex;gap:8px;flex-wrap:wrap}.official-gallery button{border:1px solid #c8d6e2;background:white;color:#075ba4;border-radius:7px;padding:7px}.official-gallery label{display:block}.official-gallery select{border:1px solid #c8d6e2;border-radius:6px;padding:6px}.official-videos{margin-top:12px}.official-videos .videos-recebimento{border:1px solid #c9d9e5;border-radius:9px;background:#fff;padding:10px}.official-videos .videos-recebimento-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.official-videos .videos-recebimento-head h3{margin:0;color:#174b6c;font-size:12px}.official-videos .videos-recebimento-head small{display:block;color:#718596;font-size:9px;margin-top:2px}.official-videos .videos-recebimento-lista{display:grid;gap:7px;margin-top:8px}.official-videos .video-evidencia-card{display:grid;grid-template-columns:110px 1fr;gap:9px;border:1px solid #d7e3eb;border-radius:7px;padding:7px;background:#f8fbfd}.official-videos .video-evidencia-card img{width:110px;height:64px;object-fit:cover;border-radius:5px;background:#eaf0f4}.official-videos .video-evidencia-info strong,.official-videos .video-evidencia-info small{display:block}.official-videos .video-evidencia-info small{font-size:9px;color:#70808d}.official-videos .video-evidencia-info .acoes{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}.official-videos .video-evidencia-info a,.official-videos .video-evidencia-info button,.official-videos .videos-recebimento-head button{border:1px solid #9fc1d8;border-radius:6px;background:#f3f9fd;color:#125c8e;padding:5px 8px;font-size:9px;text-decoration:none}.official-videos .video-upload-status{font-size:9px;color:#44687f;padding:5px}.transport-info{grid-template-columns:1.05fr 1.35fr .82fr!important;gap:12px!important}.transport-field{min-width:0}.transport-box{min-height:38px;border:1px dashed #9bb3c6;border-radius:7px;background:#f8fbfd;display:flex;align-items:center;gap:7px;padding:4px 7px;color:#5f7487;overflow:hidden}.transport-box.has-file{border-style:solid;border-color:#9fc4df;background:#eef7fd}.transport-preview{width:31px;height:28px;flex:0 0 31px;border-radius:5px;overflow:hidden;background:#e4eef6;display:grid;place-items:center;color:#1765a3;font-size:10px;font-weight:800}.transport-preview img{width:100%;height:100%;object-fit:cover}.transport-main{min-width:0;flex:1}.transport-main strong,.transport-main small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.transport-rom-label{display:block;margin-top:3px;padding-top:3px;border-top:1px solid #d9e5ee;color:#536c80;font-size:8px;font-weight:700;line-height:1}.transport-main input{width:100%;margin-top:1px;border:0;background:transparent;padding:2px 0;color:#173b59;font-size:9px;outline:0}.transport-main input::placeholder{color:#93a3b1;font-style:italic}.transport-main strong{font-size:10px;color:#173b59}.transport-main small{font-size:8.5px;color:#6c7e8d;font-style:italic}.transport-actions{display:flex;align-items:center;gap:3px;flex:none}.transport-actions button{border:0;background:transparent;color:#1765a3;padding:4px;border-radius:4px;font-size:11px;min-width:0}.transport-actions button:hover{background:#dcecf8}.erro{color:#a32626;font-size:12px}@media(max-width:1100px){.transport-info{grid-template-columns:1fr 1fr!important}}@media(max-width:700px){.extra-oficial,.transport-info{grid-template-columns:1fr!important}}";
+    style.textContent+=".official-videos .videos-rapidos-acoes{display:flex;gap:6px;flex-wrap:wrap}.official-videos .exclusao-evidencia{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:6px}.official-videos .excluir-evidencia{color:#a52832;border-color:#c97a7e;background:#fff4f4}.official-videos .video-salvo{display:block;color:#1d7650}.official-videos .video-evidencia-card{min-width:0}.official-videos .video-sem-miniatura{display:grid;place-items:center;background:#e8eff4;min-height:60px}.official-videos .videos-recebimento-head{flex-wrap:wrap}@media(max-width:650px){.official-videos .videos-recebimento-head{align-items:flex-start;flex-direction:column}}";
     doc.head.append(style);
     const notify=msg=>{const t=q("#toast");t.textContent=msg;t.style.display="block";frame.contentWindow.setTimeout(()=>t.style.display="none",4500);};
     const code=siglaOS(o.id);
@@ -989,12 +990,12 @@ async function abrirRecebimentoCompleto(o) {
           const camera=doc.createElement("button");camera.type="button";camera.title="Tirar foto";camera.textContent="📷";camera.onclick=()=>inputCamera.click();
           actions.append(anexo,camera);
           if(meta){
-            const ver=doc.createElement("button");ver.type="button";ver.title="Visualizar";ver.textContent="👁";ver.onclick=()=>window.open(urlTransporte(),"_blank","noopener");
+            const ver=doc.createElement("button");ver.type="button";ver.title="Visualizar";ver.textContent="👁";ver.onclick=()=>{if(meta.mime?.startsWith("image/")){const p=modal("Documento do transporte");fotoAmpliavel(p,urlTransporte()+"?v="+encodeURIComponent(meta.atualizado_em||Date.now()),"Documento do transporte");botaoExclusao(p,"Excluir documento",async()=>{await acao(o.id,"transporte-documento/excluir",{});o.transporteDocumento=null;o.versao=Number(o.versao||0)+1;renderTransporte();fecha();notify("Documento excluído.");});}else window.open(urlTransporte(),"_blank","noopener");};
             const excluir=doc.createElement("button");excluir.type="button";excluir.title="Excluir";excluir.textContent="×";excluir.onclick=async()=>{
               if(!frame.contentWindow.confirm("Excluir o documento do transporte desta OS?"))return;
               try{
                 await api("/ordens/"+o.id+"/transporte-documento/excluir",{chave:crypto.randomUUID()});
-                o.transporteDocumento=null;renderTransporte();notify("Documento do transporte excluído.");
+                o.transporteDocumento=null;o.versao=Number(o.versao||0)+1;renderTransporte();notify("Documento do transporte excluído.");
               }catch(e){notify(e.message);}
             };
             actions.append(ver,excluir);
@@ -1008,7 +1009,7 @@ async function abrirRecebimentoCompleto(o) {
           boxTransporte.style.opacity=".55";
           try{
             const meta=await api("/ordens/"+o.id+"/transporte-documento",form);
-            o.transporteDocumento={...meta,atualizado_em:new Date().toISOString()};
+            o.transporteDocumento={...meta,atualizado_em:new Date().toISOString()};o.versao=Number(o.versao||0)+1;
             renderTransporte();notify("Documento do transporte salvo na OS.");
           }catch(e){notify(e.message);}
           finally{boxTransporte.style.opacity="";}
@@ -1292,7 +1293,7 @@ async function abrirRecebimentoCompleto(o) {
       const buttons=[...gal.querySelectorAll(".acoes button")],camera=buttons[0],gallery=buttons[1];
       q("#gallery").onclick=()=>gallery?.click();q("#gallery").hidden=!gallery;
       const box=gal.querySelector(".fotos");
-       const refresh=()=>{const images=slotsETR(o.fotos),n=images.filter(Boolean).length;for(let i=0;i<4;i++){const slot=q("#slot"+i),img=slot.querySelector("img"),f=images[i];if(f){img.src=raiz+"/ordens/"+o.id+"/fotos/"+f.id;img.hidden=false;slot.classList.add("filled");slot.querySelector("small").textContent=f.legenda===VISTAS_ETR[i]?"Registrada":"Foto anterior • vista não verificada";}else{img.hidden=true;slot.classList.remove("filled");slot.querySelector("small").textContent="Aguardando foto";}slot.style.borderColor=f?"#36935e":"#c74141";slot.style.background=f?"#effaf2":"#fff0f0";slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(f){box.querySelector('[data-foto="'+Number(f.id)+'"] img')?.click();}else gal.escolherVistaETR?.(i,true);};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=n+" de 4 fotos";q("#count").style.background=n===4?"#d9f1dd":"#fbd9d9";q("#count").style.color=n===4?"#18752c":"#b50000";};
+       const refresh=()=>{const images=slotsETR(o.fotos),n=images.filter(Boolean).length;for(let i=0;i<4;i++){const slot=q("#slot"+i),img=slot.querySelector("img"),f=images[i];if(f){img.src=raiz+"/ordens/"+o.id+"/fotos/"+f.id;img.hidden=false;slot.classList.add("filled");slot.querySelector("small").textContent=f.legenda===VISTAS_ETR[i]?"Registrada":"Foto anterior • vista não verificada";}else{img.hidden=true;slot.classList.remove("filled");slot.querySelector("small").textContent="Aguardando foto";}slot.style.borderColor=f?"#36935e":"#c74141";slot.style.background=f?"#effaf2":"#fff0f0";const remover=slot.querySelector(".remove");remover.hidden=!(f&&g.receber);remover.setAttribute("aria-label","Excluir "+VISTAS_ETR[i]);remover.onclick=e=>{e.stopPropagation();if(f)box.querySelector('[data-foto="'+Number(f.id)+'"] img')?.click();};slot.onclick=()=>{if(f){box.querySelector('[data-foto="'+Number(f.id)+'"] img')?.click();}else gal.escolherVistaETR?.(i,true);};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=n+" de 4 fotos";q("#count").style.background=n===4?"#d9f1dd":"#fbd9d9";q("#count").style.color=n===4?"#18752c":"#b50000";};
       refresh();const observer=new MutationObserver(refresh);observer.observe(box,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
       // Keep upload progress and retry actions visible; photo cards use the original V4 appearance.
       const fila=box.previousElementSibling;if(fila){const status=doc.createElement("div");status.className="official-gallery";q(".photos").after(status);const reflect=()=>{status.replaceChildren(...Array.from(fila.children,n=>{const v=doc.importNode(n,true);const orig=n.querySelectorAll("button"),copy=v.querySelectorAll("button");copy.forEach((b,i)=>b.onclick=()=>orig[i].click());if(n.tagName==="BUTTON")v.onclick=()=>n.click();return v;}));};const progressObserver=new MutationObserver(reflect);progressObserver.observe(fila,{childList:true,subtree:true,characterData:true,attributes:true});d.addEventListener("close",()=>progressObserver.disconnect(),{once:true});reflect();}
@@ -1803,8 +1804,8 @@ async function exibir() {
         fig.append(img,cap);
         const abrirFoto=()=>{
           const m=modal("Foto da OS RX-"+o.id);
-          const grande=el("img",null,"grande");
-          grande.src=img.src;grande.alt=img.alt;m.append(grande);
+          fotoAmpliavel(m,img.src,img.alt);
+          if(g.receber)botaoExclusao(m,"Excluir foto",async()=>{await excluirFotoOS(o,foto);fecha();await atualizar(o.id);aviso("Foto excluída. Registre uma nova imagem nesta vista.");});
         };
         img.onclick=abrirFoto;
         img.onkeydown=e=>{if(e.key==="Enter")abrirFoto();};

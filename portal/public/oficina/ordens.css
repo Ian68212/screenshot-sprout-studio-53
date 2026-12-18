@@ -1985,3 +1985,17 @@ dialog:has(.previa-laudo-os) {
 .recepcao-rapida .video-envio-erro{background:#fff2f2;color:#a52832}
 .video-evidencia-player{display:block;width:100%;max-height:70vh;background:#111}
 .recepcao-rapida .video-quadro .vista-preview video{width:100%;height:100%;object-fit:contain;pointer-events:none}
+
+/* Visualizador com zoom e edição individual de evidências. */
+.foto-zoom-area{width:100%;height:min(59dvh,660px);min-height:180px;display:grid;place-items:center;background:#e8eff4;border-radius:6px;overflow:hidden;touch-action:none;user-select:none;overscroll-behavior:contain;cursor:grab}
+.foto-zoom-area img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center;pointer-events:none}
+.foto-zoom-controles{display:flex;gap:6px;align-items:center;justify-content:center;margin:8px 0;flex-wrap:wrap}
+.foto-zoom-controles button{min-width:44px;min-height:38px}
+.exclusao-evidencia{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}.exclusao-evidencia small{flex-basis:100%;color:#a52832}
+button.excluir-evidencia{color:#a52832!important;background:#fff4f4!important;border:1px solid #c97a7e!important}
+.exclusao-evidencia [hidden]{display:none!important}
+.video-camera-dialog{width:min(95vw,720px);max-height:90dvh;overflow:auto;padding:16px;border-radius:10px}
+.video-camera-dialog video{width:100%;max-height:60dvh;background:#111;object-fit:contain}.video-camera-dialog button{margin:5px 3px}
+.video-evidencia-card .video-salvo{color:#1d7650;font-weight:700}
+
+.foto-zoom-area{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.foto-zoom-area img{min-width:0;min-height:0}

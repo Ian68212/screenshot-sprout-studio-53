@@ -21,7 +21,7 @@ import {vincularOS,avulso} from "../industrial/producao.js";
 import {titulosAlimentacao} from "../alimentacao-erp.js";
 import {anexar as anexarAlimentacao,baixar as baixarAlimentacao,receberPdf as receberPdfAlimentacao} from "../alimentacao-financeiro.js";
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
-import { ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { montarAnexos } from "./contas-pagar-anexos.js";
 import { mountContasPagar } from "./contas-pagar.js";
@@ -72,6 +72,8 @@ import {
   reabrirEtapa,
   item,
   foto,
+  excluirEvidenciaFoto,
+  excluirEvidenciaVideo,
   listarOrdens,
   monitoramentoFotos,
   relatorioOrdens,
@@ -1426,6 +1428,9 @@ export function rotasOficina(dir) {
       res.json(result);
     })
   );
+  r.post("/ordens/:id/videos/:video/excluir", exigir("receber"), wrap(async(req,res)=>{
+    res.json(await transaction(db=>alterar(db,req.params.id,req.body,req.usuario,"excluir-video",os=>excluirEvidenciaVideo(db,os,req.params.video))));
+  }));
   r.get(
     "/ordens/:id/videos/:video",
     exigir("ordem-servico"),
@@ -1480,6 +1485,9 @@ export function rotasOficina(dir) {
     if (!r.affectedRows) falhar(404, "Foto indisponível.");
     return { foto: b.foto, legenda: b.legenda };
   });
+  r.post("/ordens/:id/fotos/:foto/excluir", exigir("receber","executar"), wrap(async(req,res)=>{
+    res.json(await transaction(db=>alterar(db,req.params.id,req.body,req.usuario,"excluir-foto",os=>excluirEvidenciaFoto(db,os,req.params.foto,req.of))));
+  }));
   r.get(
     "/ordens/:id/fotos/:foto",
     exigir("ordem-servico"),

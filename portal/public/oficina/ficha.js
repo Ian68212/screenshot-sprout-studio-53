@@ -16,10 +16,10 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=recebimento-camera-20261218";
+import { galeria, fotoAmpliavel, botaoExclusao } from "./fotos.js?v=evidencia-editar-20261218";
 import { fotografar } from "./camera-recebimento.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
-import { evidenciasVideo } from "./videos.js?v=recebimento-media-20261218";
+import { evidenciasVideo } from "./videos.js?v=evidencia-editar-20261218";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -369,8 +369,9 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         if (transporteEnviando) return;
         if (!o.transporteDocumento) return fotografarDocumento();
         if (o.transporteDocumento.mime?.startsWith("image/")) {
-          const p = modal("Documento do transporte"), img = el("img", null, "grande");
-          img.src = urlDoc(); img.alt = "Documento do transporte"; p.append(img);
+          const p = modal("Documento do transporte");
+          fotoAmpliavel(p,urlDoc(),"Documento do transporte");
+          botaoExclusao(p,"Excluir documento",async()=>{await excluirTransporte();fecha();});
           p.append(link("Abrir documento", urlDoc()));
         } else window.open(urlDoc(), "_blank", "noopener");
       });
@@ -379,6 +380,10 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       const nome = el("strong", "Documento do transporte");
       const estado = el("span", "", "vista-status");
       quadro.append(tela, nome, estado);
+      async function excluirTransporte(){
+        if(transporteEnviando)throw Error("Aguarde o envio do documento.");
+        transporteEnviando=true;try{await acao(o.id,"transporte-documento/excluir",{});o.transporteDocumento=null;o.versao=Number(o.versao||0)+1;atualizarQuadro();}finally{transporteEnviando=false;}
+      }
       function atualizarQuadro() {
         const meta = o.transporteDocumento;
         tela.replaceChildren();
@@ -391,6 +396,8 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         estado.textContent = meta ? "Documento anexado · toque para visualizar" : "Toque para fotografar · opcional";
         quadro.setAttribute("aria-label", meta ? "Visualizar documento do transporte" : "Fotografar documento do transporte");
         transporteStatus.textContent = meta ? (meta.nome || "Documento salvo na OS.") : "Nenhum documento anexado.";
+        removerDoc.hidden=!meta;
+        if(!meta){const cancelar=removerDoc.querySelectorAll("button")[2];if(cancelar&&!cancelar.hidden)cancelar.click();}
       }
       async function enviarTransporte(arquivo) {
         if (!arquivo || transporteEnviando) return;
@@ -430,8 +437,9 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
       }
       const acoesTransporte = el("div",null,"acoes transporte-acoes");
       acoesTransporte.append(btn("Câmera do celular",()=>escolherDocumento(true)),btn("Anexar arquivo ou PDF",()=>escolherDocumento()));
+      const removerDoc=botaoExclusao(transporte,"Excluir documento",async()=>{await excluirTransporte();});
       atualizarQuadro();
-      transporte.append(transporteLabel, quadro, acoesTransporte, transporteStatus);
+      transporte.append(transporteLabel, quadro, acoesTransporte, transporteStatus, removerDoc);
       romaneio.parentElement.hidden = true;
       inputs.serieFabricante.parentElement.hidden = true;
       const principais = el("div", null, "recepcao-principal");

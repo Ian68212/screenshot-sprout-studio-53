@@ -27,6 +27,8 @@ import {
   transicao,
   reabrirEtapa,
   foto,
+  excluirEvidenciaFoto,
+  excluirEvidenciaVideo,
   item,
   listarOrdens,
   moverLixeira,
@@ -1448,6 +1450,29 @@ test(
       assert.equal(b.dados.numeroSerie,undefined);
       await mut(primeira,"etapa",transicao,{fase:"Recebida"});
       assert.equal((await obter(q,primeira.id)).fase,"Recebida");
+    });
+    await t.test("exclusão individual mantém vistas ETR, OS vizinhas e histórico",async()=>{
+      const primeira=await create(), segunda=await create();
+      await mut(primeira,"ficha",ficha,{canal:"direto",versao:(await obter(q,primeira.id)).versao});
+      const gravar=v=>transaction(async db=>foto(db,await obter(db,primeira.id,true),{chave:randomUUID(),categoria:ETR,vistaETR:v},u,{buffer:png}));
+      const capa=await gravar(0),cuba=await gravar(2);
+      await mut(primeira,"etapa",transicao,{fase:"Recebida"});
+      const excluir=(o,id,perms)=>mut(o,"excluir-foto",(db,os)=>excluirEvidenciaFoto(db,os,id,perms));
+      await assert.rejects(excluir(segunda,capa.id,{receber:true}),/não encontrada/);
+      await assert.rejects(excluir(primeira,capa.id,{executar:true}),/Permissão/);
+      await excluir(primeira,capa.id,{receber:true});
+      assert.deepEqual((await obter(q,primeira.id)).entrada.fotos.map(f=>Number(f.id)),[Number(cuba.id)]);
+      const atual=await q("SELECT id,legenda FROM of_foto WHERE os=? ORDER BY id",[primeira.id]);
+      assert.equal(atual.length,1);assert.equal(atual[0].legenda,"Cuba");
+      const nova=await gravar(0);assert.equal(nova.legenda,"Capa");
+      assert.equal((await obter(q,primeira.id)).entrada.fotos.length,2);
+      const [auditoria]=await q("SELECT COUNT(*) n FROM of_evento WHERE os=? AND tipo='excluir-foto'",[primeira.id]);assert.equal(Number(auditoria.n),1);
+      const chaveVideo=randomUUID(),mime="video/mp4",hashVideo="a".repeat(64);
+      const video=await q("INSERT INTO of_video_recebimento(os,chave,nome,mime,arquivo,hash,autor) VALUES(?,?,?,?,?,?,?)",[primeira.id,chaveVideo,"teste.mp4",mime,Buffer.from("teste"),hashVideo,u.id]);
+      await assert.rejects(mut(segunda,"excluir-video",(db,os)=>excluirEvidenciaVideo(db,os,video.insertId)),/não encontrado/);
+      await mut(primeira,"excluir-video",(db,os)=>excluirEvidenciaVideo(db,os,video.insertId));
+      assert.equal((await q("SELECT id FROM of_video_recebimento WHERE id=?",[video.insertId])).length,0);
+      assert.equal((await q("SELECT id FROM of_foto WHERE os=?",[primeira.id])).length,2);
     });
   },
 );
