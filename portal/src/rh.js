@@ -22,6 +22,7 @@ import { auditar, q, transaction } from "./db.js";
 import { resolverAcessoRh } from "./menu-permissoes.js";
 import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { acoesDisponiveisRh, assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
+import { mountRhHolerites } from "./rh-holerites.js";
 
 const router = Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
@@ -1274,6 +1275,8 @@ router.post("/chp/vinculos",exigirEquipe,exigirCHP,requireAction("rh.gerenciar",
 router.get("/chp/:id/modelo-sugerido",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await sugerirModeloCHP(identificador(req.params.id),req.query.vigencia))));
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
+mountRhHolerites(router);
+
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
   if (error instanceof multer.MulterError) {
