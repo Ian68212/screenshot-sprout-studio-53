@@ -139,7 +139,7 @@ export function mountRhHolerites(router){
  });
  router.post("/holerites/:id/assinar",async(req,res,next)=>{
   try{
-   await ready();const id=Number(req.params.id),aceito=req.body?.aceito===true,senha=String(req.body?.senha||"");
+   await ready();const id=Number(req.params.id),aceito=req.body?.aceito===true||req.body?.aceito==="true",senha=String(req.body?.senha||"");
    if(!Number.isSafeInteger(id)||id<1||!aceito||!senha||senha.length>512)return res.status(422).json({erro:"Confirme a ciência e sua senha para assinar."});
    const [item]=await q("SELECT i.*,l.competencia,u.nome,u.email,u.senha_hash,u.senha_provisoria FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=? AND i.usuario_id=? AND i.status='publicado' AND i.assinado_em IS NULL",[id,req.usuario.id]);
    if(!item)return res.status(409).json({erro:"Reabra o holerite antes de assinar."});
