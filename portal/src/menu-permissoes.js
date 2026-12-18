@@ -420,6 +420,11 @@ router.put("/niveis/:id", exigir("painel"), requireModule("admin.permissoes","ad
  }catch(e){next(e)}
 });
 
+const fixedMenuPosition=k=>k==="inicio"||k==="agenda"||k.startsWith("shortcut.")||["admin.controle","admin.ordem"].includes(k);
+export function validMenuAssignments(value){
+ return value!==null && typeof value==="object" && !Array.isArray(value) && Object.keys(value).length<=100
+  && Object.entries(value).every(([k,v])=>/^[a-z0-9.:-]{1,80}$/.test(k)&&!["constructor","prototype","__proto__"].includes(k)&&!fixedMenuPosition(k)&&CATEGORY_KEYS.has(v));
+}
 export function normalizeOrder(value){
  const config=Array.isArray(value)?{ordem:value}:value;
  const ativo=k=>k!=="gestao-empresarial" && k!=="link.bling";
@@ -428,7 +433,7 @@ export function normalizeOrder(value){
  if(ordem.includes("central-pedidos") && !ordem.some(k=>["assistencia-tecnica","ordem-servico","cadastro-clientes"].includes(k))){
    ordem.splice(ordem.indexOf("central-pedidos")+1,0,"assistencia-tecnica");
  }
- return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{}};
+ return {ordem,ocultos:config.ocultos||[],nomes:config.nomes||{},categorias:validMenuAssignments(config.categorias)?config.categorias:{}};
 }
 let orderSchema;
 function ensureOrder(){return orderSchema??=q("CREATE TABLE IF NOT EXISTS portal_menu_ordem (escopo VARCHAR(80) PRIMARY KEY, ordem TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4").catch(e=>{orderSchema=null;throw e});}
@@ -437,6 +442,6 @@ async function effectiveOrder(user){return await readOrder("user:"+user.id)||(us
 router.get("/ordem",exigir("painel"),async(req,res,next)=>{try{await ensureOrder();res.set("Cache-Control","no-store").json(normalizeOrder(await effectiveOrder(req.usuario)));}catch(e){next(e)}});
 router.get("/ordem/usuarios",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);res.json(await q("SELECT id,nome FROM usuarios ORDER BY nome"));}catch(e){next(e)}});
 router.get("/ordem/config/:scope",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);const scope=req.params.scope;if(!/^(all|admin|staff|user:[1-9][0-9]{0,18})$/.test(scope))return res.sendStatus(400);await ensureOrder();res.set("Cache-Control","no-store").json(normalizeOrder(await readOrder(scope)||await readOrder("all")||[]));}catch(e){next(e)}});
-router.put("/ordem/config/:scope",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);const scope=req.params.scope,ordem=req.body?.ordem,ocultos=req.body?.ocultos||[],nomes=req.body?.nomes||{};if(typeof nomes!=="object"||Array.isArray(nomes)||Object.keys(nomes).length>100||Object.entries(nomes).some(([k,v])=>!/^[a-z0-9.:-]{1,80}$/.test(k)||["constructor","prototype"].includes(k)||typeof v!=="string"||!v.trim()||v.length>80||/[\x00-\x1f\x7f]/.test(v)))return res.sendStatus(400);if(!Array.isArray(ocultos)||ocultos.length>100||ocultos.some(k=>typeof k!=="string"||!/^[a-z0-9.:-]{1,80}$/.test(k)||k==="admin.ordem"))return res.sendStatus(400);if(!/^(all|admin|staff|user:[1-9][0-9]{0,18})$/.test(scope)||!(ordem===null||Array.isArray(ordem)&&ordem.length<=100&&new Set(ordem).size===ordem.length&&ordem.every(k=>typeof k==="string"&&/^[a-z0-9.:-]{1,80}$/.test(k))))return res.sendStatus(400);await ensureOrder();if(ordem===null)await q("DELETE FROM portal_menu_ordem WHERE escopo=?",[scope]);else await q("INSERT INTO portal_menu_ordem(escopo,ordem) VALUES(?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem)",[scope,JSON.stringify({ordem,ocultos,nomes})]);await auditar(req.usuario.id,"organizou_menu",scope,req.ip);res.json({ok:true});}catch(e){next(e)}});
+router.put("/ordem/config/:scope",exigir("admin.usuarios"),async(req,res,next)=>{try{if(req.usuario.perfil!=="admin")return res.sendStatus(403);const scope=req.params.scope,ordem=req.body?.ordem,ocultos=req.body?.ocultos||[],nomes=req.body?.nomes||{},categorias=req.body?.categorias??{};if(!validMenuAssignments(categorias))return res.status(400).json({erro:"Categoria de menu inválida."});if(typeof nomes!=="object"||Array.isArray(nomes)||Object.keys(nomes).length>100||Object.entries(nomes).some(([k,v])=>!/^[a-z0-9.:-]{1,80}$/.test(k)||["constructor","prototype"].includes(k)||typeof v!=="string"||!v.trim()||v.length>80||/[\x00-\x1f\x7f]/.test(v)))return res.sendStatus(400);if(!Array.isArray(ocultos)||ocultos.length>100||ocultos.some(k=>typeof k!=="string"||!/^[a-z0-9.:-]{1,80}$/.test(k)||k==="admin.ordem"))return res.sendStatus(400);if(!/^(all|admin|staff|user:[1-9][0-9]{0,18})$/.test(scope)||!(ordem===null||Array.isArray(ordem)&&ordem.length<=100&&new Set(ordem).size===ordem.length&&ordem.every(k=>typeof k==="string"&&/^[a-z0-9.:-]{1,80}$/.test(k))))return res.sendStatus(400);await ensureOrder();if(ordem===null)await q("DELETE FROM portal_menu_ordem WHERE escopo=?",[scope]);else await q("INSERT INTO portal_menu_ordem(escopo,ordem) VALUES(?,?) ON DUPLICATE KEY UPDATE ordem=VALUES(ordem)",[scope,JSON.stringify({ordem,ocultos,nomes,categorias})]);await auditar(req.usuario.id,"organizou_menu",scope,req.ip);res.json({ok:true});}catch(e){next(e)}});
 
 export default router;
