@@ -161,7 +161,7 @@ function referenciaFolha(folha){
     }
     const views = painelRh
       ? { equipe: "Caixa de solicitações", equipeDocs: "Documentos dos colaboradores" }
-      : { minhas: "Minhas solicitações", documentos: "Meus documentos", seguranca: "Segurança do Trabalho", folhasAssinar:"Assinatura de folha de ponto" };
+      : { minhas: "Minhas solicitações", documentos: "Meus documentos", seguranca: "Segurança do Trabalho", holerites:"Holerites", folhasAssinar:"Assinatura de folha de ponto" };
     function badges(value) {
       if (value === "recebido" || value === "validado") {
         const enviado = value === "recebido";
@@ -188,7 +188,7 @@ function referenciaFolha(folha){
     const visao = () => telaEquipe() ? "equipe" : "colaborador";
     const carregarPessoas = () => pessoas ??= api("/colaboradores").catch(error => { pessoas = null; throw error; });
     const mensagemNaTela = text => { if (ativo()) root.querySelector(".rh-feedback").textContent = text; };
-    const quick = [["refeicao","Minha Refeição"],["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["folhasAssinar","Assinatura de folha de ponto"]];
+    const quick = [["refeicao","Minha Refeição"],["cadastro", "Meu cadastro"], ["atestado", "Enviar atestado"], ["ponto", "Ajustar ponto"], ["folha", "Minha folha de ponto"], ["documento", "Enviar documentos"], ["atendimento", "Falar com o RH"], ["seguranca", "Segurança do Trabalho"],["holerites","Meus holerites"],["folhasAssinar","Assinatura de folha de ponto"]];
     const recebimentoUrl="/colaborador/api/alimentacao/recebimentos";
     async function recebimentos(body){
       const r=await fetch(recebimentoUrl,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify(body)}:{})});
@@ -267,7 +267,7 @@ function referenciaFolha(folha){
     const head = () => {
       const manage = telaEquipe();
       const docs = telaDocumentos();
-      const action = ["seguranca","folhasAssinar"].includes(view) ? null : manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
+      const action = ["seguranca","holerites","folhasAssinar"].includes(view) ? null : manage ? (docs ? "publicar" : "solicitar") : docs ? null : "nova";
       const actionText = { nova: "Nova solicitação", publicar: "Publicar documento", solicitar: "Solicitar documento" };
       root.innerHTML = `
         <header class="rh-heading"><div class="rh-personal-title">${manage ? "" : `<span class="rh-hero-icon">${icon("documento")}</span>`}<div><h2 tabindex="-1">${manage ? "Painel do RH" : "Meu RH"}</h2>${manage ? "" : "<p>Central de serviços do colaborador · Rodrinoxpro</p>"}</div></div>
@@ -285,10 +285,10 @@ function referenciaFolha(folha){
         </div>
         <p class="rh-feedback" role="status"></p>
         ${view === "minhas" ? `<h3 class="rh-service-title">Serviços rápidos</h3><div class="rh-grid rh-personal-services">${quick.map(([key,label]) =>
-          `<button type="button" class="rh-quick" ${["seguranca","folhasAssinar"].includes(key) ? 'data-rh-view="'+key+'"' : 'data-rh-do="'+(key === "refeicao" ? "refeicao" : key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "refeicao" ? "documento" : key === "cadastro" ? "documento" : key === "folha" || key==="folhasAssinar" ? "ponto" : key)}</span><strong>${label}</strong><small>${({refeicao:"Escolha sua refeição e acompanhe o pedido",cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas",folhasAssinar:"Confira e assine sua jornada"})[key]}</small></button>`).join("")}</div>` : ""}
+          `<button type="button" class="rh-quick" ${["seguranca","holerites","folhasAssinar"].includes(key) ? 'data-rh-view="'+key+'"' : 'data-rh-do="'+(key === "refeicao" ? "refeicao" : key === "cadastro" ? "cadastro" : key === "folha" ? "folha" : "nova")+'"'} data-rh-subject="${key}"><span class="rh-service-icon">${icon(key === "refeicao" ? "documento" : key === "cadastro" ? "documento" : key === "folha" || key==="folhasAssinar" ? "ponto" : key)}</span><strong>${label}</strong><small>${({refeicao:"Escolha sua refeição e acompanhe o pedido",cadastro:"Consulte seus dados",atestado:"Envie seu comprovante",ponto:"Solicite uma correção",folha:"Consulte seus horários e registros de ponto",documento:"Anexe seus arquivos",atendimento:"Abra uma solicitação",seguranca:"Consulte seus EPIs e assinaturas",holerites:"Confira, assine e baixe seus holerites",folhasAssinar:"Confira e assine sua jornada"})[key]}</small></button>`).join("")}</div>` : ""}
         ${view === "equipe" ? '<div class="rh-grid rh-totals"></div>' : ""}
         ${manage ? '<form class="rh-filters" aria-label="Filtros"></form>' : ""}
-        ${manage || ["seguranca","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
+        ${manage || ["seguranca","holerites","folhasAssinar"].includes(view) ? "" : `<h3 class="rh-service-title">${docs ? "Documentos disponibilizados" : "Histórico de solicitações"}</h3>`}<div class="rh-workspace"><div class="rh-list" aria-live="polite"></div><aside class="rh-detail" hidden></aside></div>`;
       if(!painelRh){atualizarPendenciasSst();atualizarSinoFolhas();if(view==="minhas")atalhoReceber();}
     };
 
@@ -334,6 +334,7 @@ function referenciaFolha(folha){
       const seq = ++listaEmCurso;
       const area = root.querySelector(".rh-list");
       if (view === "seguranca") return window.fichasEpi.pessoal(area,{layoutMeuRh:true});
+      if(view==="holerites"){try{const {itens}=await api("/holerites/meus");if(!area.isConnected||seq!==listaEmCurso)return;area.replaceChildren();if(!itens.length){area.textContent="Nenhum holerite disponível.";return;}for(const item of itens){const row=document.createElement("article");row.className="rh-quick";const title=document.createElement("strong");title.textContent="Holerite · "+item.competencia.split("-").reverse().join("/");const status=document.createElement("small");status.textContent=item.assinado_em?"Assinado eletronicamente":"Pendente de assinatura";const ver=document.createElement("button");ver.textContent="Visualizar / baixar";const base="/colaborador/api/rh/holerites";ver.onclick=()=>window.abrirDocumentoSst(base+"/"+item.id+"/via.pdf",title.textContent);row.append(title,status,ver);if(!item.assinado_em){const sign=document.createElement("button");sign.textContent="Assinar holerite";sign.onclick=()=>window.assinarDocumentoMeuSst({...item,titulo:title.textContent,corpo:JSON.stringify({tipo:"sst-modelo-v1"})},async()=>{await carregarLista();},base);row.append(sign);}area.append(row);}}catch(e){area.textContent=e.message;}return;}
       if(view==="folhasAssinar"){try{const {itens}=await api("/ponto/assinaturas");if(!area.isConnected||seq!==listaEmCurso)return;area.replaceChildren();if(!itens.length){area.textContent="Nenhuma folha disponível.";return;}for(const item of itens){const row=document.createElement("article");row.className="rh-quick";const title=document.createElement("strong");title.textContent=item.titulo;const status=document.createElement("small");status.textContent=item.assinado_em?"Assinada":"Pendente de assinatura";const ver=document.createElement("button");ver.textContent="Visualizar / baixar";const base="/colaborador/api/rh/ponto/assinaturas";ver.onclick=()=>window.abrirDocumentoSst(base+"/"+item.id+"/via.pdf",item.titulo);row.append(title,status,ver);if(!item.assinado_em){const sign=document.createElement("button");sign.textContent="Assinar folha";sign.onclick=()=>window.assinarDocumentoMeuSst({...item,corpo:JSON.stringify({tipo:"sst-modelo-v1"})},async()=>{await verificarAvisos();await carregarLista();},base);row.append(sign);}area.append(row);}}catch(e){area.textContent=e.message;}return;}
       const docs = telaDocumentos();
       const params = new URLSearchParams({ visao: visao(), pagina, ...filter, ...(somentePendentes ? { pendentes: "1" } : {}) });
