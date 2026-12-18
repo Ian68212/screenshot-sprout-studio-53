@@ -1,3 +1,4 @@
+import { situacaoOrcamentoEmLote } from "./orcamento-lote.js";
 import { randomUUID } from "node:crypto";
 import { retornarPrevisaoArcos } from "./retornar-previsao-arcos.js";
 import { desvincularRemessaArcos } from "./desvincular-remessa-arcos.js";
@@ -290,7 +291,7 @@ export function rotasOficina(dir) {
       };
       await prepararOficina();
       await prepararCHP();
-      if(req.method==="POST" && /\/(orcamento|movimento|atender-material)$/.test(req.path))await prepararIndustrial();
+      if(req.method==="POST" && /\/(orcamento|orcamento-situacao-lote|movimento|atender-material)$/.test(req.path))await prepararIndustrial();
       next();
     }),
   );
@@ -1062,7 +1063,7 @@ export function rotasOficina(dir) {
     }
     return item(db,os,b,u);
   });
-  mut("orcamento", ["orcamento", "aprovar"], async (db, o, b, u, req) => {
+  async function salvarOrcamento(db, o, b, u, req) {
     if (!(b.situacao === "Aprovado" ? req.of.aprovar : req.of.orcamento))
       falhar(403, "Permissão de orçamento necessária.");
     const [anterior]=await db("SELECT id FROM of_orcamento WHERE os=? ORDER BY id DESC LIMIT 1",[o.id]);
@@ -1096,7 +1097,11 @@ export function rotasOficina(dir) {
     await vincularOS(db,o,b,u,r,req.of.aprovar);
     await db("INSERT INTO of_orcamento_versao(orcamento,autor,nome_autor,motivo,modo,validade,prazo) VALUES(?,?,?,?,?,?,?)",[r.id,u.id,u.nome,motivo||"Criação do orçamento",modo,validade,prazo]);
     return r;
-  });
+  }
+  mut("orcamento", ["orcamento", "aprovar"], salvarOrcamento);
+  post("/ordens/orcamento-situacao-lote", ["orcamento", "aprovar"], req =>
+    transaction(db => situacaoOrcamentoEmLote(db, req.body, req.usuario, req.of, salvarOrcamento))
+  );
   get("/avisos-materiais", ["executar","estoque"], async req => {
     const [fila] = req.of.estoque ? await q("SELECT COUNT(*) n FROM of_requisicao_material r JOIN of_os o ON o.id=r.os WHERE o.excluida_em IS NULL AND o.fase NOT IN ('Concluída','Entregue','Rascunho') AND r.estado='Aguardando'") : [{n:0}];
     const prontos = req.of.executar ? await q("SELECT r.id,r.os,r.material,r.quantidade,r.unidade FROM of_requisicao_material r JOIN of_os o ON o.id=r.os WHERE o.excluida_em IS NULL AND o.fase NOT IN ('Concluída','Entregue','Rascunho') AND r.solicitante=? AND r.estado='Pronto para retirada' ORDER BY r.id DESC LIMIT 100",[req.usuario.id]) : [];
