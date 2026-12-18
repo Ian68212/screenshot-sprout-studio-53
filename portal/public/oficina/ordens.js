@@ -541,6 +541,7 @@ function exibirMarcadas() {
   $("totalMarcadas").textContent =
     marcadas.size + " " + (marcadas.size === 1 ? "OS selecionada" : "OS selecionadas");
   $("situacaoOrcamentoMarcadas").disabled = !marcadas.size;
+  $("aguardandoColetaMarcadas").disabled = !marcadas.size;
   $("excluirMarcadas").disabled = !marcadas.size;
   $("dispensarProdutoMarcadas").disabled = !marcadas.size;
   $("exigirProdutoMarcadas").disabled = !marcadas.size;
@@ -572,6 +573,33 @@ function alterarSituacaoOrcamentoEmLote() {
   acoes.append(btn("Cancelar", fecha), confirmar);
   m.append(acoes);
   situacao.focus();
+}
+function disponibilizarColetaEmLote() {
+  const ordens=[...marcadas.values()];
+  if(!ordens.length)return;
+  const m=modal("Disponibilizar máquinas para coleta");
+  m.append(
+    el("p",ordens.length+" OS selecionada(s). As máquinas serão movidas para Aguardando coleta mesmo que destino, pedido ou faturamento ainda estejam pendentes."),
+    el("p","As pendências não serão apagadas: continuarão aparecendo no Monitoramento de OS até serem concluídas.")
+  );
+  const lista=el("ul",null,"confirmacao-lista");
+  for(const os of ordens)lista.append(el("li",siglaOS(os.id)));
+  const acoes=el("div",null,"confirmacao-os");
+  const cancelar=btn("Cancelar",fecha);
+  const confirmar=botao("Confirmar · Aguardando coleta",async()=>{
+    confirmar.disabled=true;
+    try{
+      const r=await api("/ordens/aguardando-coleta-lote",{chave:crypto.randomUUID(),ordens});
+      fecha();
+      modoSelecao(false);
+      await listar(true);
+      if(ordem?.id&&ordens.some(x=>x.id===ordem.id))await selecionar(ordem.id,"coleta");
+      aviso(r.alteradas+" OS disponibilizada(s) para coleta."+(r.ignoradas?" "+r.ignoradas+" já estavam em coleta/entregues.":""));
+    }catch(e){aviso(e.message);confirmar.disabled=false;}
+  },"green");
+  acoes.append(cancelar,confirmar);
+  m.append(lista,acoes);
+  cancelar.focus();
 }
 function alterarProdutoFiscalEmLote(dispensado) {
   const ordens=[...marcadas.values()];
@@ -2007,7 +2035,7 @@ async function iniciar() {
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
-  $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar);
+  $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar || g.executar);
   $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
   $("marcarPagina").onchange = (e) => {
     const incluir = e.currentTarget.checked;
@@ -2016,6 +2044,8 @@ async function iniciar() {
   };
   $("situacaoOrcamentoMarcadas").hidden = !(g.orcamento || g.aprovar);
   $("situacaoOrcamentoMarcadas").onclick = alterarSituacaoOrcamentoEmLote;
+  $("aguardandoColetaMarcadas").hidden = !g.executar;
+  $("aguardandoColetaMarcadas").onclick = disponibilizarColetaEmLote;
   $("excluirMarcadas").hidden = !g.excluir;
   $("dispensarProdutoMarcadas").hidden = !g.emitir;
   $("exigirProdutoMarcadas").hidden = !g.emitir;
