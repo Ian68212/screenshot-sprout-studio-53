@@ -170,10 +170,9 @@ with sync_playwright() as pw:
                 result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
             elif endpoint == "/ordens/22/recebimento":
                 dados = route.request.post_data_json
-                assert dados["sigla"] == "XYZ" and dados["serieFabricante"] == "001-A"
+                assert dados["sigla"] == "XYZ" and dados["plaqueta"] == "RX-0000003"
                 assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
-                assert dados["romaneio"] == "000742-A"
-                os["dados"].update(canal="rede",serieFabricante="001-A",romaneio=dados["romaneio"])
+                os["dados"].update(canal="rede")
                 assert dados["tipo"] == "Cilindro de teste"
                 assert dados["estado"] == "Recebido com cabo partido"
                 assert dados["conferido"]
@@ -286,8 +285,7 @@ with sync_playwright() as pw:
             sigla=campos.get_by_label("Sigla do restaurante de origem")
             sigla.fill("xyz")
             expect(sigla).to_have_value("XYZ")
-            campos.get_by_label("Número do romaneio",exact=True).fill("000742-A")
-            campos.get_by_label("Número de série do fabricante").fill("001-A")
+            expect(campos.get_by_label("Plaqueta número de série",exact=True)).to_have_value("RX-0000003")
             campos.get_by_label("Tipo de equipamento",exact=True).fill("Cilindro de teste")
             condicao=campos.get_by_label("Condição de chegada",exact=True)
             descricao=campos.get_by_label("Descrição da condição de chegada",exact=True)
@@ -303,7 +301,7 @@ with sync_playwright() as pw:
             page.get_by_role("button",name="Confirmar recebimento",exact=True).click()
             expect(page.locator("#title")).to_contain_text("Recebida")
             page.get_by_role("button",name="Abrir recebimento",exact=True).click()
-            expect(page.get_by_label("Número do romaneio",exact=True)).to_have_value("000742-A")
+            expect(page.get_by_label("Plaqueta número de série",exact=True)).to_have_value("RX-0000003")
             page.get_by_role("button",name="Fechar recebimento",exact=True).click()
             # Abre outra OS completa usando a mesma fixture de equipamento.
             os.update(fase="Rascunho",sigla="",unidade_id=None)
