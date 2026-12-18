@@ -491,7 +491,7 @@ with sync_playwright() as pw:
         assinar_retirada(dialog)
         expect(page.locator("#title")).to_contain_text("Entregue")
         page.locator(".tabs").get_by_role("button",name="Faturamento",exact=True).click()
-        for titulo in ["1. Remessa recebida", "2. Nota fiscal de retorno", "3. Nota fiscal de serviço", "4. Nota fiscal de produto"]:
+        for titulo in ["1. Nota fiscal de remessa", "2. Nota fiscal de retorno", "3. Nota fiscal de serviço", "4. Nota fiscal de produto"]:
             expect(page.get_by_role("heading",name=titulo,exact=True)).to_be_visible()
         expect(page.get_by_role("button",name="Emitir nota de produto (NF-e)",exact=True)).to_be_visible()
         page.get_by_role("button",name="Emitir nota de serviço (NFS-e)",exact=True).click()
