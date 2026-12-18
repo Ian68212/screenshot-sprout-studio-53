@@ -140,7 +140,17 @@ export function mountRhHolerites(router){
    await ready();const competencia=isoMonth(req.body?.competencia);if(!competencia)return res.status(422).json({erro:"Informe a competência do holerite."});
    const file=req.file,tipo=file&&await fileTypeFromBuffer(file.buffer).catch(()=>null);
    if(tipo?.mime!=="application/pdf")return res.status(422).json({erro:"Selecione o PDF original dos holerites."});
-   const sha=createHash("sha256").update(file.buffer).digest("hex"),textos=await pages(file.buffer);
+   const sha=createHash("sha256").update(file.buffer).digest("hex");
+   const [loteExistente]=await q("SELECT id,competencia FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
+   if(loteExistente){
+     if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
+     const resumo=await resumoLote(q,loteExistente.id);
+     if(resumo?.itens?.length){
+       res.set("Cache-Control","private, no-store");
+       return res.json({...resumo,retomado:true});
+     }
+   }
+   const textos=await pages(file.buffer);
    if(!textos.length||textos.length>300)return res.status(422).json({erro:"O PDF precisa conter entre 1 e 300 páginas."});
    const pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),key=req.body.chave||randomUUID();
    const result=await transaction(async db=>{
