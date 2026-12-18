@@ -115,8 +115,8 @@ test("migração do tipo de folha altera a tabela correta",()=>{
 
 test("visualização regenera automaticamente holerite antigo no layout atual",()=>{
  assert.match(source,/async function viaPortalAtual/);
- assert.match(source,/layout_versao>=5/);
- assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=5/);
+ assert.match(source,/layout_versao>=6/);
+ assert.match(source,/UPDATE rp_rh_holerite_item SET pdf_portal=\?,layout_versao=6/);
  assert.match(source,/Cache-Control","private, no-store/);
 });
 
@@ -137,4 +137,9 @@ test("contra-cheque usa logo oficial embutida e parser estruturado",()=>{
  assert.match(source,/SCI Ambiente\|QUALIFAST\|RODOVIA\|CNPJ/);
  assert.match(source,/horasExtras/);
  assert.match(source,/beneficios/);
+});
+
+test("visualização só aceita a versão 6 do layout como atual",()=>{
+ assert.match(source,/layout_versao\)>=6/);
+ assert.match(source,/layout_versao=6/);
 });
