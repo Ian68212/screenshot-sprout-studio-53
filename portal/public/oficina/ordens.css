@@ -1984,3 +1984,4 @@ dialog:has(.previa-laudo-os) {
 .recepcao-rapida .video-upload-status .vista-preview{max-width:360px}
 .recepcao-rapida .video-envio-erro{background:#fff2f2;color:#a52832}
 .video-evidencia-player{display:block;width:100%;max-height:70vh;background:#111}
+.recepcao-rapida .video-quadro .vista-preview video{width:100%;height:100%;object-fit:contain;pointer-events:none}

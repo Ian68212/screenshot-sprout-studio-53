@@ -3,7 +3,7 @@ import { raiz, el, btn, aviso, modal } from "./ui.js";
 function miniaturaDoVideo(file) {
   return new Promise((resolve) => {
     const video=document.createElement("video"), url=URL.createObjectURL(file);
-    video.preload="metadata"; video.muted=true; video.playsInline=true;
+    video.preload="auto"; video.muted=true; video.playsInline=true;
     let finalizado=false;
     const timer=setTimeout(()=>terminar(),5000);
     const terminar=(blob=null)=>{if(finalizado)return;finalizado=true;clearTimeout(timer);video.onloadeddata=null;video.onerror=null;URL.revokeObjectURL(url);resolve(blob);};
@@ -50,7 +50,7 @@ export function evidenciasVideo(parent, os, pode=false, { rapido=false }={}) {
       quadro.className="vista-rapida vista-registrada video-quadro";
       quadro.setAttribute("aria-label","Visualizar "+(v.nome||"vídeo"));
       const tela=miniTela();tela.replaceChildren(poster);
-      poster.onerror=()=>{tela.replaceChildren(el("span","▶","vista-camera-icone"));};
+      poster.onerror=()=>{const previa=el("video");previa.src=assistir.href;previa.preload="auto";previa.muted=true;previa.playsInline=true;previa.setAttribute("aria-hidden","true");previa.onerror=()=>tela.replaceChildren(el("span","▶","vista-camera-icone"));tela.replaceChildren(previa);};
       quadro.append(tela,el("span","Toque para assistir","vista-status"));
       c.append(quadro,info);
     }else c.append(poster,info);
