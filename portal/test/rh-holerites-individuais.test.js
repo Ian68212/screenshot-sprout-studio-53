@@ -38,3 +38,9 @@ test("holerite publicado possui fluxo de assinatura e via assinada sem alterar o
  assert.match(source,/item\.pdf_assinado\|\|item\.pdf_portal/);
  assert.match(source,/rp_cp_anexo[\s\S]*item\.pdf\.length,item\.pdf/);
 });
+
+test("reenvio do mesmo PDF retoma o lote existente em vez de bloquear",()=>{
+ assert.match(source,/async function resumoLote/);
+ assert.match(source,/if\(result\.repetido\)\{const existente=await resumoLote/);
+ assert.doesNotMatch(source,/Este PDF já foi carregado anteriormente/);
+});
