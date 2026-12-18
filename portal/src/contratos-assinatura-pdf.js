@@ -3,6 +3,14 @@ import {PDFDocument, StandardFonts, rgb, PDFName} from "pdf-lib";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const empresaNome = "Rodrinoxpro";
+// A apresentação profissional não substitui o nome completo da conta na auditoria.
+export function companyIdentity(name){
+ const full=String(name??"").trim();
+ const normalized=full.normalize("NFD").replace(/\p{M}/gu,"").replace(/\s+/g," ").toLowerCase();
+ return ["arraian goncalves mota","arraian mota"].includes(normalized)
+  ?{name:"Arraian Mota",role:"Administrador Corporativo"}
+  :{name:full,role:"Representante da empresa"};
+}
 export const aceiteEmpresa = "Li o documento e confirmo minha assinatura eletrônica em nome da Rodrinoxpro, como seu representante autorizado.";
 export const aceiteColaborador = "Li o documento apresentado e concordo em assiná-lo eletronicamente pelo Portal Rodrinoxpro.";
 export const maxOriginal = 20 * 1024 * 1024;
@@ -38,19 +46,21 @@ async function addReceipt(doc, info, logo) {
  const page=doc.addPage([595.28,841.89]), font=await doc.embedFont(StandardFonts.Helvetica), bold=await doc.embedFont(StandardFonts.HelveticaBold);
  const draw=(str,x,y,size=12,f=font,c=color)=>page.drawText(safe(str),{x,y,size,font:f,color:c});
  let y=646;
- const paragraph=(label,value,size=12)=>{
+ const paragraph=(label,value,size=12,role="")=>{
   draw(label,48,y,10,bold,muted);y-=21;
   for(const l of lines(font,value,size,499)){draw(l,48,y,size);y-=size+4;}
+  if(role){for(const l of lines(bold,role,12,499)){draw(l,48,y,12,bold);y-=16;}}
   y-=16;
  };
  page.drawRectangle({x:0,y:826,width:595.28,height:16,color:orange});
  if(logo){const image=await doc.embedPng(logo);const d=image.scaleToFit(172,63);page.drawRectangle({x:40,y:730,width:190,height:76,color});page.drawImage(image,{x:49,y:799-d.height,width:d.width,height:d.height});}
  else draw(empresaNome,48,765,22,bold);
  draw("Registro de assinatura eletrônica",48,697,21,bold);
- draw(info.kind==="empresa"?"CARIMBO DA EMPRESA  |  Representante autorizado":"ASSINATURA DO COLABORADOR",48,670,11,bold,orange);
+ draw(info.kind==="empresa"?"CARIMBO DA EMPRESA":"ASSINATURA DO COLABORADOR",48,670,11,bold,orange);
  paragraph("DOCUMENTO",info.title);
  paragraph("IDENTIFICAÇÃO DO REGISTRO",info.id);
- paragraph(info.kind==="empresa"?"REPRESENTANTE DA RODRINOXPRO":"COLABORADOR",info.name,15);
+ if(info.kind==="empresa"){const identity=companyIdentity(info.name);paragraph(empresaNome,identity.name,15,identity.role);}
+ else paragraph("COLABORADOR",info.name,15);
  paragraph("DATA E HORA",assinaturaDate(info.at));
  paragraph("DECLARAÇÃO DE ACEITE",info.kind==="empresa"?aceiteEmpresa:aceiteColaborador);
  paragraph(info.kind==="empresa"?"SHA-256 DO PDF ORIGINAL":"SHA-256 DO PDF APRESENTADO PARA ASSINATURA",info.hash,10);

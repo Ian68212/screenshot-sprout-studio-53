@@ -26,7 +26,7 @@ function render(){
  for(const item of items){
   const row=el("article","",list,"entry"),name=el("div","",row);el("h3",item.titulo,name);el("p",item.arquivo_nome,name);
   el("span",labels[item.status],name,"tag "+item.status);
-  const rep=el("div","",row);el("p","Rodrinoxpro · Representante",rep);el("strong",item.representante_nome,rep);el("p",dt(item.empresa_data),rep);
+  const rep=el("div","",row);el("p","Rodrinoxpro · "+(item.representante_cargo||"Representante da empresa"),rep);el("strong",item.representante_nome_exibicao||item.representante_nome,rep);el("p",dt(item.empresa_data),rep);
   const emp=el("div","",row);el("p","Colaborador",emp);el("strong",item.colaborador_nome||"Ainda não enviado",emp);el("p",item.colaborador_data?dt(item.colaborador_data):item.enviado_em?"Enviado em "+dt(item.enviado_em):"",emp);
   const actions=el("div","",row,"row-actions");
   if(item.propria_assinatura)button(actions,"✎ Conferir e assinar",()=>openPreview(item,"empresa",true),"primary");
@@ -131,8 +131,8 @@ $("employeeForm").onsubmit=async e=>{
 };
 (async()=>{
  try{
-  context=await api("/contexto");$("identity").textContent=context.representante?"Representante da Rodrinoxpro: "+context.nome:"Meus documentos · "+context.nome;
-  $("companyRep").textContent=context.nome;$("new").hidden=!context.representante;
+  context=await api("/contexto");$("identity").textContent=context.representante?"Rodrinoxpro · "+(context.nome_assinatura||context.nome)+" · "+(context.cargo_assinatura||"Representante da empresa"):"Meus documentos · "+context.nome;
+  $("companyRep").textContent=context.nome_assinatura||context.nome;$("companyRole").textContent=context.cargo_assinatura||"Representante da empresa";$("new").hidden=!context.representante;
   $("listTitle").textContent=context.representante?"Controle de assinaturas":"Meus contratos e documentos";
   const fromContracts=new URLSearchParams(location.search).get("origem")==="contratos";$("back").hidden=!fromContracts&&window.parent!==window;$("back").textContent=fromContracts?"← Contratos":"← Voltar ao portal";
   if(!context.representante)$("filter").querySelector('[value="empresa_assinou"]').remove();

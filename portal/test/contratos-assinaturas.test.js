@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import express from "express";
 import {PDFDocument} from "pdf-lib";
-import {signCompany,signEmployee,sha256,parseOriginal} from "../src/contratos-assinatura-pdf.js";
+import {signCompany,signEmployee,sha256,parseOriginal,companyIdentity} from "../src/contratos-assinatura-pdf.js";
 import {createSignatureRouter} from "../src/contratos-assinaturas.js";
 
 async function original(){
@@ -13,6 +13,10 @@ async function original(){
 const info={id:"0e60ec33-54f4-4f3c-9ba5-b755ea01b123",title:"Contrato de teste",name:"Arraian Gonçalves Mota",at:"2026-12-18T20:00:00.000Z"};
 const logo=await readFile(new URL("../public/assets/logo-horizontal-oficial-colorida.png",import.meta.url));
 
+test("Identidade profissional preserva os demais representantes",()=>{
+ assert.deepEqual(companyIdentity("Arraian Gonçalves Mota"),{name:"Arraian Mota",role:"Administrador Corporativo"});
+ assert.deepEqual(companyIdentity("Outra Pessoa"),{name:"Outra Pessoa",role:"Representante da empresa"});
+});
 test("PDF: mantém as páginas originais e adiciona os dois comprovantes",async()=>{
  const bytes=await original(),company=await signCompany(bytes,info,logo),final=await signEmployee(company,{...info,name:"Colaborador de Teste"},logo);
  assert.equal((await PDFDocument.load(bytes)).getPageCount(),1);
@@ -63,6 +67,7 @@ test("Fluxo autenticado: empresa, envio, acesso exclusivo, assinatura única e d
  const post=(path,user,data)=>fetch(base+path,{method:"POST",headers:{"x-user":String(user),"Content-Type":"application/json"},body:JSON.stringify(data)});
  const bytes=await original(),form=new FormData();form.set("titulo",info.title);form.set("arquivo",new Blob([bytes],{type:"application/pdf"}),"contrato.pdf");form.set("aceite","true");form.set("sha256",sha256(bytes));
  assert.equal((await get("/",0)).status,401);
+ const context=await get("/contexto",1).then(r=>r.json());assert.equal(context.nome,info.name);assert.equal(context.nome_assinatura,"Arraian Mota");assert.equal(context.cargo_assinatura,"Administrador Corporativo");
  assert.equal((await fetch(base,{method:"POST",headers:{"x-user":"2"},body:form})).status,403);
  const signed=await fetch(base,{method:"POST",headers:{"x-user":"1"},body:form});assert.equal(signed.status,201);const {id}=await signed.json();
  assert.equal((await get("/",2).then(r=>r.json())).length,0);
@@ -74,7 +79,7 @@ test("Fluxo autenticado: empresa, envio, acesso exclusivo, assinatura única e d
  assert.equal((await get("/"+id+"/pdf/empresa",3)).status,404);
  assert.equal((await get("/"+id+"/pdf/original",2)).status,404);
  assert.equal((await get("/"+id+"/pdf/final",2)).status,404);
- const [employeeRow]=await get("/",2).then(r=>r.json());assert.equal(employeeRow.propria_assinatura,true);
+ const [employeeRow]=await get("/",2).then(r=>r.json());assert.equal(employeeRow.propria_assinatura,true);assert.equal(employeeRow.representante_nome,info.name);assert.equal(employeeRow.representante_nome_exibicao,"Arraian Mota");assert.equal(employeeRow.representante_cargo,"Administrador Corporativo");
  const companyResponse=await get("/"+id+"/pdf/empresa",2);assert.equal(companyResponse.status,200);
  assert.equal(sha256(Buffer.from(await companyResponse.arrayBuffer())),employeeRow.empresa_sha);
  assert.equal((await post("/"+id+"/assinar",3,{aceite:true,sha256:employeeRow.empresa_sha})).status,404);

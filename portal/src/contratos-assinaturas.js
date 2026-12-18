@@ -6,7 +6,7 @@ import {readFile} from "node:fs/promises";
 import {q, transaction} from "./db.js";
 import {exigir} from "./auth.js";
 import {uploadDriveFile,readDriveFile,deleteDriveFile,folder,driveFileIsOwnerOnly} from "./drive-storage.js";
-import {signCompany,signEmployee,sha256,maxOriginal,aceiteEmpresa,aceiteColaborador} from "./contratos-assinatura-pdf.js";
+import {signCompany,signEmployee,sha256,maxOriginal,aceiteEmpresa,aceiteColaborador,companyIdentity} from "./contratos-assinatura-pdf.js";
 
 export function createSignatureRouter({q:dbQuery=q,transaction:dbTransaction=transaction,uploadDriveFile:uploadFile=uploadDriveFile,readDriveFile:readFileBytes=readDriveFile,deleteDriveFile:deleteFile=deleteDriveFile,folder:driveFolder=folder,driveFileIsOwnerOnly:isPrivate=driveFileIsOwnerOnly}={}){
 const r=express.Router(),wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
@@ -61,8 +61,8 @@ async function audit(x,req,acao,id,detail){
  await x("INSERT INTO auditoria(usuario_id,acao,detalhe,ip) VALUES(?,?,?,?)",[req.usuario.id,acao,JSON.stringify({registro:id,...detail}).slice(0,500),req.ip||null]);
 }
 function canRead(req,row){return admin(req)||row.colaborador_id!=null&&same(row.colaborador_id,req.usuario.id)&&row.status!=="empresa_assinou";}
-function payload(req,row){return {...row,propria_assinatura:row.status==="aguardando_colaborador"&&same(row.colaborador_id,req.usuario.id),pode_enviar:admin(req)&&row.status==="empresa_assinou"};}
-r.get("/contexto",(req,res)=>res.json({nome:req.usuario.nome,representante:admin(req),empresa:"Rodrinoxpro"}));
+function payload(req,row){const signer=companyIdentity(row.representante_nome);return {...row,representante_nome_exibicao:signer.name,representante_cargo:signer.role,propria_assinatura:row.status==="aguardando_colaborador"&&same(row.colaborador_id,req.usuario.id),pode_enviar:admin(req)&&row.status==="empresa_assinou"};}
+r.get("/contexto",(req,res)=>{const signer=companyIdentity(req.usuario.nome);return res.json({nome:req.usuario.nome,representante:admin(req),empresa:"Rodrinoxpro",nome_assinatura:admin(req)?signer.name:req.usuario.nome,cargo_assinatura:admin(req)?signer.role:null});});
 r.get("/avisos",wrap(async(req,res)=>{
  const [row]=await dbQuery("SELECT COUNT(*) total FROM contratos_assinaturas WHERE colaborador_id=? AND status='aguardando_colaborador'",[req.usuario.id]);
  res.json({count:Number(row.total)});
@@ -89,7 +89,7 @@ r.post("/",companyOnly,uploadPdf,wrap(async(req,res)=>{
   files.push(await storePdf(parent,id,"original",f.buffer));files.push(await storePdf(parent,id,"empresa",signed));
   await dbTransaction(async x=>{
    await x("INSERT INTO contratos_assinaturas(id,titulo,arquivo_nome,status,representante_id,representante_nome,empresa_data,original_drive,original_sha,empresa_drive,empresa_sha,aceite_empresa) VALUES(?,?,?,'empresa_assinou',?,?,?,?,?,?,?,?)",[id,titulo,fileName(f.originalname),req.usuario.id,representante,at,files[0],originalHash,files[1],companyHash,aceiteEmpresa]);
-   await audit(x,req,"contrato_assinado_empresa",id,{sha256:originalHash,resultado:companyHash});
+   await audit(x,req,"contrato_assinado_empresa",id,{sha256:originalHash,resultado:companyHash,nome_completo:representante,...companyIdentity(representante)});
   });
  }catch(e){await clean(files);throw e;}
  res.status(201).json({id,status:"empresa_assinou"});
