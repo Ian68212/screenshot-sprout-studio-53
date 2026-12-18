@@ -29,3 +29,12 @@ test("via do colaborador usa layout corporativo Rodrinox separado do original fi
  assert.match(source,/const viaPortal=item\.pdf_portal\|\|item\.pdf/);
  assert.match(source,/INSERT INTO rp_cp_anexo[\s\S]*item\.pdf\.length,item\.pdf/);
 });
+
+test("holerite publicado possui fluxo de assinatura e via assinada sem alterar o original",()=>{
+ assert.match(source,/\/holerites\/:id\/assinar/);
+ assert.match(source,/pdf_assinado MEDIUMBLOB/);
+ assert.match(source,/rh_holerite_assinado/);
+ assert.match(source,/Assinado eletronicamente por/);
+ assert.match(source,/item\.pdf_assinado\|\|item\.pdf_portal/);
+ assert.match(source,/rp_cp_anexo[\s\S]*item\.pdf\.length,item\.pdf/);
+});
