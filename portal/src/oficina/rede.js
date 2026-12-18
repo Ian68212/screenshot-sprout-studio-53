@@ -246,6 +246,13 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if (pagina > 100000) falhar(422, "Página inválida.");
   const canal = acesso ? "rede" : texto(filtros.canal, 20);
   const sigla = texto(filtros.sigla, 80);
+  const busca = texto(filtros.busca, 120).trim();
+  const campo = texto(filtros.campo, 40) || "todos";
+  const ordem = filtros.ordem === "chegada_asc" ? "chegada_asc" : "chegada_desc";
+  const dataInicial = /^\d{4}-\d{2}-\d{2}$/.test(filtros.dataInicial || "") ? filtros.dataInicial : "";
+  const dataFinal = /^\d{4}-\d{2}-\d{2}$/.test(filtros.dataFinal || "") ? filtros.dataFinal : "";
+  if (dataInicial && dataFinal && dataInicial > dataFinal) falhar(422, "A data inicial não pode ser posterior à data final.");
+
   const interno = !acesso;
   const condicoes = interno
     ? [...ordensAtivas]
@@ -266,14 +273,19 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
     condicoes.push("o.sigla=?");
     valores.push(sigla);
   }
+
   const chegada = "JSON_UNQUOTE(JSON_EXTRACT(o.entrada,'$.horario'))";
-  const hoje = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(
-    new Date(),
-  );
-  const inicio = new Date(hoje + "T00:00:00-03:00");
-  const fim = new Date(inicio.getTime() + 86400000);
+  const entregaData = "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.entrega.data'))";
+  const envioData = "(SELECT MAX(e.criado_em) FROM of_evento e WHERE e.os=o.id AND e.tipo IN ('entrega','entrega_administrativa'))";
+  const hoje = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const inicio = new Date(hoje + "T00:00:00-03:00").toISOString();
+  const fim = new Date(new Date(hoje + "T00:00:00-03:00").getTime() + 86400000).toISOString();
+  const entreHoje = expr => expr + ">='" + inicio + "' AND " + expr + "<'" + fim + "'";
+  const entregaHoje = "((" + entregaData + "='" + hoje + "') OR (" + envioData + ">='" + inicio + "' AND " + envioData + "<'" + fim + "'))";
   const intervalos = {
-    hoje: chegada + ">=? AND " + chegada + "<?",
+    hoje: entreHoje(chegada),
+    enviados_hoje: envioData + ">='" + inicio + "' AND " + envioData + "<'" + fim + "'",
+    entregues_hoje: entregaHoje,
     andamento: "o.fase NOT IN ('Concluída','Entregue')",
     coleta: "o.fase='Concluída'",
     entregues: "o.fase='Entregue'",
@@ -281,7 +293,38 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   };
   const visao = filtros.visao || "hoje";
   if (!Object.hasOwn(intervalos, visao)) falhar(422, "Selecione uma visão válida.");
-  const periodo = [inicio.toISOString(), fim.toISOString()];
+
+  if (dataInicial) {
+    condicoes.push(chegada + ">=?");
+    valores.push(new Date(dataInicial + "T00:00:00-03:00").toISOString());
+  }
+  if (dataFinal) {
+    condicoes.push(chegada + "<?");
+    valores.push(new Date(new Date(dataFinal + "T00:00:00-03:00").getTime() + 86400000).toISOString());
+  }
+
+  const expressoes = {
+    chegada,
+    origem: "CONCAT_WS(' ',o.sigla,JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.unidade')))",
+    equipamento: "CONCAT_WS(' ',JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.tipo')),JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.modelo')),o.maquina)",
+    os: "CONCAT('OS RX-',LPAD(o.id,6,'0'),' ',o.id)",
+    destino: "CONCAT_WS(' ',JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.destino.sigla')),JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.destino.unidade')),JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.destinoPreparado.sigla')),JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.destinoPreparado.unidade')))",
+    pedido: "CONCAT_WS(' ',JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.destino.pedido.numero')),JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.pedidoNumero')),(SELECT p.numero FROM cp_pedidos p WHERE p.id=o.pedido))",
+    situacao: "o.fase",
+    previsao: "JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.prazo'))",
+    entrega: "CONCAT_WS(' '," + entregaData + "," + envioData + ")",
+    remessa: "CASE WHEN EXISTS(SELECT 1 FROM of_documento d WHERE d.os=o.id AND d.tipo='Remessa' AND d.estado<>'Cancelado') THEN 'remessa anexada emitida registrada' ELSE 'aguardando nota remessa' END",
+    retorno: "CASE WHEN EXISTS(SELECT 1 FROM of_documento d WHERE d.os=o.id AND d.tipo='Retorno' AND d.estado<>'Cancelado') THEN 'retorno anexado emitido registrado' ELSE 'ainda nao gerada retorno' END",
+    servico: "CASE WHEN EXISTS(SELECT 1 FROM of_documento d WHERE d.os=o.id AND d.tipo='NFS-e' AND d.estado<>'Cancelado') THEN 'servico nfse anexada emitida registrada' ELSE 'ainda nao gerada servico' END",
+    pagamento: "CASE WHEN EXISTS(SELECT 1 FROM of_titulo t WHERE t.os=o.id AND t.tipo='contas_receber') THEN 'com lancamento contas a receber pagamento' ELSE 'sem lancamento contas a receber aguardando pagamento cliente' END",
+  };
+  expressoes.todos = "CONCAT_WS(' '," + Object.values(expressoes).join(",") + ")";
+  if (!Object.hasOwn(expressoes, campo)) falhar(422, "Selecione uma categoria de pesquisa válida.");
+  if (busca) {
+    condicoes.push("LOWER(" + expressoes[campo] + ") LIKE ?");
+    valores.push("%" + busca.toLocaleLowerCase("pt-BR") + "%");
+  }
+
   const de = " FROM of_os o WHERE " + condicoes.join(" AND ");
   const [resumo] = await db(
     "SELECT " +
@@ -289,16 +332,17 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         .map(([k, sql]) => "COUNT(DISTINCT CASE WHEN " + sql + " THEN o.id END) AS " + k)
         .join(",") +
       de,
-    [...periodo, ...valores],
+    valores,
   );
   const rows = await db(
-    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,o.criado_em AS criado,(SELECT p.numero FROM cp_pedidos p WHERE p.id=o.pedido) AS pedido_numero,${chegada} AS recebido` +
+    `SELECT o.id,o.maquina,o.sigla,o.fase,o.pedido,o.dados,o.criado_em AS criado,(SELECT p.numero FROM cp_pedidos p WHERE p.id=o.pedido) AS pedido_numero,${chegada} AS recebido,${envioData} AS enviado` +
       de +
       " AND " +
       intervalos[visao] +
-      " ORDER BY recebido DESC,o.id DESC LIMIT 51 OFFSET " +
+      " ORDER BY recebido " + (ordem === "chegada_asc" ? "ASC" : "DESC") + ",o.id " + (ordem === "chegada_asc" ? "ASC" : "DESC") +
+      " LIMIT 51 OFFSET " +
       (pagina - 1) * 50,
-    visao === "hoje" ? [...valores, ...periodo] : valores,
+    valores,
   );
   const paginaRows=rows.slice(0,50);
   const fiscais=new Map();
@@ -331,12 +375,13 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         modelo: d.modelo || "",
         canal: d.canal || "",
         recebido: row.recebido,
+        enviado: row.enviado || "",
         cadastro: row.criado,
         recebimentoConfirmado: !!row.recebido,
         origemIdentificada: !!(row.sigla || d.unidade),
         fase: row.fase === "Concluída" ? "Concluída · aguardando coleta" : row.fase,
         previsao: d.prazo || "",
-        entregue: d.entrega?.data || "",
+        entregue: d.entrega?.data || (row.fase === "Entregue" ? row.enviado : "") || "",
         pedido: infoDestino.pedido,
         destino: infoDestino.rotulo,
         ...(acesso?{
