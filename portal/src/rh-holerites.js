@@ -82,6 +82,12 @@ async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal}) {
 function safeName(name){return norm(name).replace(/\s+/g,"-").slice(0,80)||"colaborador";}
 function isoMonth(v){return /^\d{4}-(0[1-9]|1[0-2])$/.test(v||"")?v:null;}
 function sendMulter(req,res,next){upload(req,res,e=>e?res.status(e.code==="LIMIT_FILE_SIZE"?413:422).json({erro:"Envie um único PDF de até 15 MB."}):next());}
+async function resumoLote(db,lote){
+ const [batch]=await db("SELECT id,competencia,paginas FROM rp_rh_holerite_lote WHERE id=?",[lote]);
+ if(!batch)return null;
+ const rows=await db("SELECT i.id,i.pagina_inicio,i.usuario_id,i.nome_extraido,i.liquido,i.status,i.conta_pagar,u.nome FROM rp_rh_holerite_item i LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE i.lote=? ORDER BY i.pagina_inicio,i.id",[lote]);
+ return {id:batch.id,competencia:batch.competencia,retomado:true,itens:rows.map(x=>({id:x.id,pagina:Number(x.pagina_inicio),usuario_id:x.usuario_id,colaborador:x.nome||x.nome_extraido,liquido:x.liquido==null?null:Number(x.liquido),status:x.status,conta:x.conta_pagar?String(x.conta_pagar):null}))};
+}
 
 export function mountRhHolerites(router){
  router.post("/holerites/analisar",requireAction("rh.gerenciar","criar"),sendMulter,async(req,res,next)=>{
@@ -93,7 +99,7 @@ export function mountRhHolerites(router){
    if(!textos.length||textos.length>300)return res.status(422).json({erro:"O PDF precisa conter entre 1 e 300 páginas."});
    const pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome"),key=req.body.chave||randomUUID();
    const result=await transaction(async db=>{
-    const [old]=await db("SELECT id FROM rp_rh_holerite_lote WHERE sha256=? FOR UPDATE",[sha]);if(old)return {id:old.id,repetido:true};
+    const [old]=await db("SELECT id,competencia FROM rp_rh_holerite_lote WHERE sha256=? FOR UPDATE",[sha]);if(old){if(old.competencia!==competencia)throw Object.assign(Error("Este PDF já foi carregado em outra competência ("+old.competencia+")."),{status:409});return {id:old.id,repetido:true};}
     const saved=await db("INSERT INTO rp_rh_holerite_lote(chave,nome,sha256,competencia,paginas,arquivo,autor) VALUES(?,?,?,?,?,?,?)",[key,String(file.originalname||"holerites.pdf").slice(0,200),sha,competencia,textos.length,file.buffer,req.usuario.id]);
     const itens=[];
     for(let i=0;i<textos.length;i++){
@@ -107,7 +113,7 @@ export function mountRhHolerites(router){
     await auditar(req.usuario.id,"rh_holerite_analisou",String(saved.insertId),req.ip,db);
     return {id:saved.insertId,itens};
    });
-   if(result.repetido)return res.status(409).json({erro:"Este PDF já foi carregado anteriormente.",lote:result.id});
+   if(result.repetido){const existente=await resumoLote(q,result.id);return res.json(existente||{id:result.id,retomado:true,itens:[]});}
    res.status(201).json(result);
   }catch(e){
     console.error("[rh-holerites] falha ao analisar PDF",{code:e?.code||e?.name||"ERRO",message:String(e?.message||"").slice(0,180)});
