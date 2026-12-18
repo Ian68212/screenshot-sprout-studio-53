@@ -1,0 +1,20 @@
+import { api } from "./ui.js";
+const $=id=>document.getElementById(id), linkAcesso=()=>new URL("/colaborador/oficina/acesso-externo.html",location.origin).href;
+const tipoRotulo={cliente:"Cliente",fornecedor:"Fornecedor",parceiro:"Parceiro",prestador:"Prestador de serviço",gestor_rede:"Gestor de rede",unidade_rede:"Unidade da rede"};
+function erro(e){$("status").textContent=e.message||String(e)}
+$("escopo").onchange=()=>{$("unidadeBox").hidden=$("escopo").value!=="unidade"};
+$("buscar").onclick=async()=>{try{const sigla=$("busca").value.trim();if(!sigla)throw Error("Informe a sigla.");const rows=await api("/unidades?exata=1&busca="+encodeURIComponent(sigla));$("unidade").replaceChildren(new Option("Selecione a unidade",""),...rows.map(u=>new Option(u.sigla+" · "+u.unidade+" · "+u.cnpj,u.id)));if(rows.length===1)$("unidade").value=rows[0].id}catch(e){erro(e)}};
+$("criar").onclick=async()=>{const b=$("criar");b.disabled=true;$("status").textContent="";try{
+ const body={nome:$("nome").value.trim(),tipo:$("tipo").value,escopo:$("escopo").value,unidade:$("unidade").value,usuario:$("usuario").value.trim(),senha:$("senha").value};
+ if(!body.nome||!body.usuario||!body.senha||(body.escopo==="unidade"&&!body.unidade))throw Error("Preencha identificação, usuário, senha e abrangência.");
+ const r=await api("/rede/acessos",body);const box=$("credencialCriada");box.hidden=false;box.innerHTML="<strong>Acesso criado.</strong><code>"+linkAcesso()+"</code><code>Usuário: "+r.usuario+"</code><p>Envie o link, o usuário e a senha definida para a pessoa autorizada.</p>";
+ $("nome").value=$("usuario").value=$("senha").value="";await carregar();
+}catch(e){erro(e)}finally{b.disabled=false}};
+async function copiar(texto){await navigator.clipboard.writeText(texto)}
+async function carregar(){const lista=$("lista");lista.textContent="Carregando…";try{const rows=await api("/rede/acessos");lista.replaceChildren();if(!rows.length){lista.textContent="Nenhum acesso ativo.";return}
+ for(const a of rows){const card=document.createElement("div");card.className="acesso";const top=document.createElement("div");top.className="acesso-top";const info=document.createElement("div");info.innerHTML="<strong>"+a.nome+"</strong><div class=meta>"+(tipoRotulo[a.tipo]||"Acesso legado")+" · "+(a.sigla?a.sigla+" · "+a.unidade:"Toda a rede")+(a.usuario?" · Usuário: "+a.usuario:" · Link legado")+"</div>";top.append(info);card.append(top);
+ const acts=document.createElement("div");acts.className="acoes";const abrir=document.createElement("a");abrir.href=a.caminho;abrir.target="_blank";abrir.rel="noopener";abrir.textContent="Abrir acesso";const cp=document.createElement("button");cp.textContent="Copiar link";cp.onclick=()=>copiar(new URL(a.caminho,location.origin).href);acts.append(abrir,cp);
+ if(a.autenticado){const edit=document.createElement("div");edit.className="edit";const user=document.createElement("input");user.value=a.usuario||"";const tipo=document.createElement("select");for(const [v,n] of Object.entries(tipoRotulo))tipo.add(new Option(n,v));tipo.value=a.tipo||"cliente";const senha=document.createElement("input");senha.type="password";senha.placeholder="Nova senha (opcional)";const salvar=document.createElement("button");salvar.textContent="Salvar";salvar.onclick=async()=>{try{await api("/rede/acessos/"+a.id+"/credenciais",{usuario:user.value.trim(),tipo:tipo.value,senha:senha.value});senha.value="";await carregar()}catch(e){alert(e.message)}};edit.append(user,tipo,senha,salvar);card.append(edit)}
+ const rev=document.createElement("button");rev.className="danger";rev.textContent="Revogar";rev.onclick=async()=>{if(!confirm("Revogar este acesso?"))return;await api("/rede/acessos/"+a.id+"/revogar",{});await carregar()};acts.append(rev);card.append(acts);lista.append(card)}
+}catch(e){lista.textContent=e.message}}
+$("atualizar").onclick=carregar;carregar();
