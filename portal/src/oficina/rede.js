@@ -36,7 +36,7 @@ async function garantirAcessoExternoSchema(db) {
 }
 const tiposAcessoExterno = new Set(["cliente","fornecedor","parceiro","prestador","gestor_rede","unidade_rede"]);
 const usuarioAcessoValido = v => /^[a-z0-9][a-z0-9._-]{2,63}$/.test(String(v||""));
-const senhaAcessoValida = v => typeof v === "string" && /^\\d{6}$/.test(v);
+const senhaAcessoValida = v => typeof v === "string" && /^\d{6}$/.test(v);
 
 const assinatura = (acesso, finalidade) =>
   createHmac("sha256", acesso.assinatura)
