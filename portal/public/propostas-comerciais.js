@@ -7,6 +7,74 @@ let pdfLoader;
 const fields=["numero","data","destinatario","titulo","introducao","prazo","pagamento","garantia","status"];
 const feedback=(message,error=false)=>{$("feedback").textContent=message;$("feedback").style.color=error?"#ffb5a7":"#9ef2bf"};
 async function api(path,options){const r=await fetch("/colaborador/api/propostas-comerciais"+path,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json","X-Portal":"1"},...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.erro||"Falha ao acessar propostas comerciais.");return data}
+// Condições estruturadas no editor, preservando o texto original no contrato de dados da proposta.
+const paymentMethods=["Boleto bancário","Pix","Transferência bancária","Cartão de crédito","Cartão de débito","Dinheiro","Cheque"];
+const paymentModes=["vista","prazo","parcelas","entrada","data"];
+let paymentMode="vista",paymentInvalid="";
+const paymentInt=(value,min,max)=>/^\d+$/.test(String(value))&&Number(value)>=min&&Number(value)<=max;
+function paymentDateValid(value){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ const d=new Date(value+"T00:00:00Z");return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value;
+}
+function paymentDaysList(value){
+ const parts=value.trim().split(/\s*\/\s*/);
+ if(parts.length<2||parts.length>24||parts.some(x=>!paymentInt(x,1,3650)))return null;
+ const days=parts.map(Number);return days.every((x,i)=>i===0||x>days[i-1])?days:null;
+}
+function paymentShow(){
+ const method=$("paymentMethod").value,normal=paymentMethods.includes(method);
+ $("paymentOptions").hidden=!normal;$("paymentCustomFields").hidden=method!=="custom";
+ const modeIds={prazo:"paymentDueFields",parcelas:"paymentInstallFields",entrada:"paymentEntryFields",data:"paymentDateFields"};
+ for(const [mode,id] of Object.entries(modeIds))$(id).hidden=!normal||paymentMode!==mode;
+ for(const b of $("paymentSection").querySelectorAll("[data-payment-mode]"))b.setAttribute("aria-pressed",String(b.dataset.paymentMode===paymentMode));
+}
+function paymentDefaults(){
+ paymentMode="vista";$("paymentDays").value="30";$("paymentDaysPreset").value="";$("paymentInstallDays").value="30/60";$("paymentInstallPreset").value="";$("paymentEntryPct").value="50";$("paymentBalanceDays").value="30";$("paymentDate").value="";$("paymentCustom").value="";
+}
+function paymentLoad(raw){
+ paymentDefaults();const original=String(raw??"");let method="custom";$("paymentCustom").value=original;
+ if(original==="A combinar")method="A combinar";
+ else for(const candidate of paymentMethods){
+  if(original===candidate){method=candidate;break}
+  if(!original.startsWith(candidate+" · "))continue;
+  const condition=original.slice(candidate.length+3);let m;
+  if(condition==="à vista"){method=candidate;paymentMode="vista";}
+  else if((m=condition.match(/^em (\d+) dias?$/))&&paymentInt(m[1],1,3650)){method=candidate;paymentMode="prazo";$("paymentDays").value=m[1];}
+  else if((m=condition.match(/^(\d+) parcelas \((\d+(?:\/\d+)+) dias\)$/))&&paymentDaysList(m[2])?.length===Number(m[1])){method=candidate;paymentMode="parcelas";$("paymentInstallDays").value=m[2];}
+  else if((m=condition.match(/^(\d+)% de entrada \+ (\d+)% em (\d+) dias?$/))&&paymentInt(m[1],1,99)&&Number(m[1])+Number(m[2])===100&&paymentInt(m[3],1,3650)){method=candidate;paymentMode="entrada";$("paymentEntryPct").value=m[1];$("paymentBalanceDays").value=m[3];}
+  else if((m=condition.match(/^vencimento em (\d{2})\/(\d{2})\/(\d{4})$/))&&paymentDateValid(m[3]+"-"+m[2]+"-"+m[1])){method=candidate;paymentMode="data";$("paymentDate").value=m[3]+"-"+m[2]+"-"+m[1];}
+  break;
+ }
+ $("paymentMethod").value=method;if(method!=="custom")$("paymentCustom").value="";$("pagamento").value=original;paymentInvalid="";$("paymentError").hidden=true;$("paymentError").textContent="";paymentShow();
+}
+function paymentUpdate(){
+ const method=$("paymentMethod").value;let result=method,error="";
+ const daysWord=n=>Number(n)===1?"dia":"dias";
+ if(method==="custom"){result=$("paymentCustom").value.trim();if(!result)error="Descreva as condições de pagamento."}
+ else if(paymentMethods.includes(method)){
+  let term="";
+  if(paymentMode==="vista")term="à vista";
+  else if(paymentMode==="prazo"){
+   const days=$("paymentDays").value;if(!paymentInt(days,1,3650))error="Informe um prazo válido em dias (1 a 3650).";else term="em "+Number(days)+" "+daysWord(days);
+  }else if(paymentMode==="parcelas"){
+   const days=paymentDaysList($("paymentInstallDays").value);if(!days)error="Informe de 2 a 24 prazos crescentes, separados por barras (ex.: 30/60/90).";else term=days.length+" parcelas ("+days.join("/")+" dias)";
+  }else if(paymentMode==="entrada"){
+   const pct=$("paymentEntryPct").value,days=$("paymentBalanceDays").value;
+   if(!paymentInt(pct,1,99)||!paymentInt(days,1,3650))error="Informe uma entrada de 1 a 99% e o prazo válido do saldo.";else term=Number(pct)+"% de entrada + "+(100-Number(pct))+"% em "+Number(days)+" "+daysWord(days);
+  }else if(paymentMode==="data"){
+   const date=$("paymentDate").value;if(!paymentDateValid(date))error="Informe uma data válida de pagamento.";else term="vencimento em "+date.split("-").reverse().join("/");
+  }
+  result=term?method+" · "+term:"";
+ }else if(method!=="A combinar")error="Selecione uma forma de pagamento.";
+ if(result.length>240)error="As condições de pagamento devem ter até 240 caracteres.";
+ paymentInvalid=error;$("paymentError").textContent=error;$("paymentError").hidden=!error;
+ $("pagamento").value=error?"":result;paymentShow();change();
+}
+$("paymentMethod").onchange=paymentUpdate;
+for(const b of $("paymentSection").querySelectorAll("[data-payment-mode]"))b.onclick=()=>{paymentMode=b.dataset.paymentMode;paymentUpdate()};
+for(const id of ["paymentDays","paymentInstallDays","paymentEntryPct","paymentBalanceDays","paymentDate","paymentCustom"])$(id).addEventListener("input",()=>{if(id==="paymentDays")$("paymentDaysPreset").value="";if(id==="paymentInstallDays")$("paymentInstallPreset").value="";paymentUpdate()});
+$("paymentDaysPreset").onchange=()=>{if($("paymentDaysPreset").value){$("paymentDays").value=$("paymentDaysPreset").value;paymentUpdate()}};
+$("paymentInstallPreset").onchange=()=>{if($("paymentInstallPreset").value){$("paymentInstallDays").value=$("paymentInstallPreset").value;paymentUpdate()}};
 function addItem(descricao="",valor="",quantidade=1){
  const row=document.createElement("div");row.className="item-editor";row.innerHTML='<input class="item-desc" aria-label="Descrição do serviço" placeholder="Descrição do serviço" maxlength="350"><input class="item-qty" type="number" min="0.001" step="any" aria-label="Quantidade" placeholder="Qtd."><input class="item-value" type="number" min="0" step="0.01" aria-label="Valor unitário em reais" placeholder="Valor unit."><button type="button" title="Remover serviço" aria-label="Remover serviço">×</button>';
  row.querySelector(".item-desc").value=descricao;row.querySelector(".item-qty").value=quantidade;row.querySelector(".item-value").value=valor;
@@ -96,7 +164,7 @@ function recebidoQuando(p){
 }
 function controls(){
  const canEdit=!linked&&(editingId?perms.editar!==false:perms.criar!==false);
- for(const el of $("proposalForm").querySelectorAll("input,textarea,select,button"))if(!["newBtn","saveBtn","sendFinance"].includes(el.id)&&!el.closest("#financialActions"))el.disabled=!canEdit||pending;
+ for(const el of $("proposalForm").querySelectorAll("input,textarea,select,button"))if(!["newBtn","saveBtn","sendFinance"].includes(el.id)&&!el.closest("#financialActions"))el.disabled=!canEdit||pending||!!el.closest(".payment-section [hidden]");
  $("newBtn").disabled=pending;$("tabModelo").disabled=pending;$("tabSalvas").disabled=pending;$("newFromList").disabled=pending;
  $("saveBtn").disabled=!canEdit||pending||!selected;
  $("sendFinance").hidden=perms.criar===false&&!linked;
@@ -119,7 +187,7 @@ function controls(){
 function enviarAtual(){if(!editingId||!official||dirty)return feedback("Salve a proposta oficial com os dados do cliente antes de enviar.",true);if($("status").value!=="finalizada")return feedback("Marque o status como Finalizada, salve e encaminhe.",true);return send(editingId)}
 function change(){dirty=true;render()}
 function show(which){const isModel=which==="modelo";$("editor").hidden=!isModel;$("savedSection").hidden=isModel;$("tabModelo").classList.toggle("active",isModel);$("tabSalvas").classList.toggle("active",!isModel);if(!isModel)void loadSaved()}
-function fresh(){editingId=null;official=false;linked=null;accessLink=null;setAttachments();dirty=true;searchSeq++;$("proposalForm").reset();$("data").value=today();$("numero").value="";$("titulo").value="Orçamento de Serviços de Solda e Fabricação";$("introducao").value="Conforme sua solicitação, encaminhamos nossa proposta comercial para a execução dos serviços abaixo:";$("prazo").value="A combinar";$("pagamento").value="A combinar";$("garantia").value="Conforme escopo dos serviços";$("itemsEditor").replaceChildren();setCustomer(null);addItem();render();show("modelo");feedback("")}
+function fresh(){editingId=null;official=false;linked=null;accessLink=null;setAttachments();dirty=true;searchSeq++;$("proposalForm").reset();$("data").value=today();$("numero").value="";$("titulo").value="Orçamento de Serviços de Solda e Fabricação";$("introducao").value="Conforme sua solicitação, encaminhamos nossa proposta comercial para a execução dos serviços abaixo:";$("prazo").value="A combinar";paymentLoad("A combinar");$("garantia").value="Conforme escopo dos serviços";$("itemsEditor").replaceChildren();setCustomer(null);addItem();render();show("modelo");feedback("")}
 async function copyLink(path){if(!path)return;try{await navigator.clipboard.writeText(new URL(path,location.origin).href);feedback("Link de pagamento copiado.")}catch{prompt("Copie o link de pagamento:",new URL(path,location.origin).href)}}
 async function send(id){if(pending)return;const due=prompt("Informe o vencimento (AAAA-MM-DD) para lançar o título em Contas a Receber:",today());if(!due)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(due))return feedback("Informe o vencimento no formato AAAA-MM-DD.",true);if(!confirm("Confirma o envio desta proposta finalizada para Contas a Receber? O valor e os serviços ficarão bloqueados para edição."))return;pending=true;controls();try{const r=await api("/"+id+"/enviar-contas-receber",{method:"POST",body:JSON.stringify({vencimento:due})});if(String(editingId)===String(id)){linked=r;dirty=false}await loadSaved();feedback("Proposta encaminhada. Título #"+r.tituloId+" registrado; aguardando confirmação do financeiro.");await copyLink(r.link)}catch(e){feedback(e.message,true)}finally{pending=false;controls()}}
 function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=fn;return b}
@@ -157,8 +225,8 @@ async function loadSaved(silent=false){
  }catch(e){if(!silent)feedback(e.message,true)}
 }
 async function openSaved(id){try{const {proposta:p}=await api("/"+id);searchSeq++;editingId=p.id;official=p.oficial;accessLink=p.linkAcesso||null;linked=p.tituloId?{tituloId:p.tituloId,link:p.link,recebidoFinanceiro:p.recebidoFinanceiro,recebidoFinanceiroEm:p.recebidoFinanceiroEm}:null;
- for(const key of fields)if(key!=="data")$(key).value=p[key]??"";$("data").value=p.data_proposta?String(p.data_proposta).slice(0,10):today();$("itemsEditor").replaceChildren();for(const i of p.itens||[])addItem(i.descricao,i.valor,i.quantidade??1);setCustomer({...p.cliente,id:p.clienteId,email:p.destinatario});setAttachments(p.anexos||[]);dirty=false;render();show("modelo");feedback(linked?"Proposta vinculada ao financeiro.":official?"Proposta oficial carregada.":"Registro antigo: selecione um cliente cadastrado para oficializar.")}catch(e){feedback(e.message,true)}}
-async function save(e){e.preventDefault();if(pending||linked||!selected)return feedback("Selecione um cliente cadastrado.",true);const payload={...values(),itens:items(),clienteId:selected.id,manterAnexos:attachments.filter(a=>!a.file).map(a=>String(a.id))};if(!payload.itens.length)return feedback("Adicione pelo menos um serviço.",true);pending=true;controls();try{const method=editingId?"PUT":"POST";let options={method,body:JSON.stringify(payload)};
+ for(const key of fields)if(key!=="data")$(key).value=p[key]??"";paymentLoad($("pagamento").value);$("data").value=p.data_proposta?String(p.data_proposta).slice(0,10):today();$("itemsEditor").replaceChildren();for(const i of p.itens||[])addItem(i.descricao,i.valor,i.quantidade??1);setCustomer({...p.cliente,id:p.clienteId,email:p.destinatario});setAttachments(p.anexos||[]);dirty=false;render();show("modelo");feedback(linked?"Proposta vinculada ao financeiro.":official?"Proposta oficial carregada.":"Registro antigo: selecione um cliente cadastrado para oficializar.")}catch(e){feedback(e.message,true)}}
+async function save(e){e.preventDefault();if(pending||linked||!selected)return feedback("Selecione um cliente cadastrado.",true);if(paymentInvalid)return feedback(paymentInvalid,true);const payload={...values(),itens:items(),clienteId:selected.id,manterAnexos:attachments.filter(a=>!a.file).map(a=>String(a.id))};if(!payload.itens.length)return feedback("Adicione pelo menos um serviço.",true);pending=true;controls();try{const method=editingId?"PUT":"POST";let options={method,body:JSON.stringify(payload)};
  const files=attachments.filter(a=>a.file);
  if(files.length){const form=new FormData();form.append("payload",JSON.stringify(payload));for(const a of files)form.append("anexos",a.file,a.nome);options={method,body:form,headers:{"X-Portal":"1"}}}
  const r=await api(editingId?"/"+editingId:"/",options);editingId=r.id;official=true;accessLink=r.linkAcesso||null;setAttachments(r.anexos||[]);$("numero").value=r.numero;if(r.cliente)setCustomer(r.cliente);dirty=false;feedback("Proposta oficial "+r.numero+" salva no servidor.");await loadSaved()}catch(e){feedback(e.message,true)}finally{pending=false;render()}}

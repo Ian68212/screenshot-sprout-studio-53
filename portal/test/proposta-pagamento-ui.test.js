@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {JSDOM} from "jsdom";
+test("condições de pagamento, persistência textual e propostas antigas",async()=>{
+ const dom=new JSDOM(fs.readFileSync(new URL("../public/propostas-comerciais.html",import.meta.url),"utf8"),{url:"https://rodrinoxpro.com.br/colaborador/propostas-comerciais.html",runScripts:"outside-only"});
+ const w=dom.window,d=w.document,$=id=>d.getElementById(id),tick=()=>new Promise(r=>setTimeout(r,5));
+ let savedPayment="Boleto bancário · em 45 dias",sent=null;
+ const proposal=()=>({id:1,numero:"1",oficial:true,status:"rascunho",titulo:"Teste",introducao:"",prazo:"A combinar",garantia:"A combinar",pagamento:savedPayment,clienteId:3,cliente:{nome:"Cliente",ativo:true},itens:[{descricao:"Serviço",quantidade:1,valor:100}],anexos:[]});
+ w.fetch=async(url,opts={})=>({ok:true,json:async()=>{
+  if(opts.method==="PUT"){sent=JSON.parse(opts.body);return {id:1,numero:"1",anexos:[]}}
+  if(url.endsWith("/1"))return {proposta:proposal()};
+  return {propostas:[proposal()],permissoes:{criar:true,editar:true}};
+ }});
+ const input=(id,value,event="input")=>{$(id).value=value;$(id).dispatchEvent(new w.Event(event,{bubbles:true}))};
+ const mode=name=>d.querySelector('[data-payment-mode="'+name+'"]').click();
+ const value=text=>{assert.equal($("pagamento").value,text);assert.equal($("pPagamento").textContent,text)};
+ w.eval(fs.readFileSync(new URL("../public/propostas-comerciais.js",import.meta.url),"utf8"));
+ await tick();value("A combinar");
+ input("paymentMethod","Boleto bancário","change");value("Boleto bancário · à vista");
+ mode("prazo");value("Boleto bancário · em 30 dias");assert.equal($("paymentDueFields").hidden,false);
+ input("paymentDaysPreset","45","change");value("Boleto bancário · em 45 dias");
+ input("paymentDays","1");value("Boleto bancário · em 1 dia");
+ input("paymentDays","0");value("");assert.match($("paymentError").textContent,/prazo válido/);
+ mode("parcelas");assert.equal($("paymentDays").disabled,true);
+ input("paymentInstallPreset","30/60/90","change");value("Boleto bancário · 3 parcelas (30/60/90 dias)");
+ input("paymentInstallDays","60/30");assert.match($("paymentError").textContent,/crescentes/);
+ mode("entrada");value("Boleto bancário · 50% de entrada + 50% em 30 dias");
+ input("paymentEntryPct","40");value("Boleto bancário · 40% de entrada + 60% em 30 dias");
+ mode("data");input("paymentDate","2027-01-20");value("Boleto bancário · vencimento em 20/01/2027");
+ input("paymentMethod","Pix","change");mode("vista");value("Pix · à vista");
+ input("paymentMethod","Transferência bancária","change");mode("prazo");input("paymentDays","15");value("Transferência bancária · em 15 dias");
+ input("paymentMethod","custom","change");input("paymentCustom","Pix na entrada e boleto em 30 dias");value("Pix na entrada e boleto em 30 dias");
+ $("tabSalvas").click();await tick();d.querySelector(".saved-card .actions button").click();await tick();
+ value(savedPayment);assert.equal($("paymentMethod").value,"Boleto bancário");assert.equal($("paymentDays").value,"45");assert.equal($("paymentDueFields").hidden,false);
+ assert.equal($("paymentDays").disabled,false);
+ mode("parcelas");input("paymentInstallDays","30/60/90");
+ $("proposalForm").dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await tick();assert.equal(sent.pagamento,"Boleto bancário · 3 parcelas (30/60/90 dias)");
+ savedPayment="50% no pedido e saldo mediante entrega";$("tabSalvas").click();await tick();d.querySelector(".saved-card .actions button").click();await tick();value(savedPayment);assert.equal($("paymentMethod").value,"custom");assert.equal($("paymentCustom").value,savedPayment);
+ $("proposalForm").dispatchEvent(new w.Event("submit",{bubbles:true,cancelable:true}));await tick();assert.equal(sent.pagamento,savedPayment);
+ $("newBtn").click();value("A combinar");assert.equal($("paymentOptions").hidden,true);
+ dom.window.close();
+});
