@@ -107,11 +107,27 @@ async function refreshMessages(force=false){
   const mine=Number(m.remetente_id)===Number(me.id);
   const bubble=el("div","bubble"+(mine?" mine":""),m.anexo_nome?"":m.texto);
   if(m.anexo_nome){
+    const downloadUrl="/colaborador/api/chat-interno/anexos/"+encodeURIComponent(m.id);
+    const mime=String(m.anexo_mime||"").toLowerCase();
+    const isImage=mime.startsWith("image/");
     const link=el("a","attachment-link","📎 "+m.anexo_nome);
-    link.href="/colaborador/api/chat-interno/anexos/"+encodeURIComponent(m.id);
-    link.title="Baixar documento privado";
+    link.href=downloadUrl;
+    link.title=isImage?"Baixar imagem":"Baixar documento privado";
     link.setAttribute("download",m.anexo_nome);
-    if(String(m.anexo_mime||"").startsWith("audio/")){link.textContent="🎤 Mensagem de voz";const player=el("audio");player.controls=true;player.preload="none";player.src=link.href;bubble.append(player);}else bubble.append(link,el("span","attachment-size",Math.ceil(Number(m.anexo_tamanho||0)/1024)+" KB • Baixar arquivo"));
+    if(mime.startsWith("audio/")){link.textContent="🎤 Mensagem de voz";const player=el("audio");player.controls=true;player.preload="none";player.src=downloadUrl;bubble.append(player);}
+    else if(isImage){
+      const previewLink=el("a","attachment-preview-link");
+      previewLink.href=downloadUrl+"?visualizar=1";
+      previewLink.target="_blank";
+      previewLink.rel="noopener";
+      previewLink.title="Abrir imagem em tamanho completo";
+      const preview=el("img","attachment-preview");
+      preview.src=previewLink.href;
+      preview.alt=m.anexo_nome;
+      preview.loading="lazy";
+      previewLink.append(preview);
+      bubble.append(previewLink,link,el("span","attachment-size",Math.ceil(Number(m.anexo_tamanho||0)/1024)+" KB • Baixar imagem"));
+    }else bubble.append(link,el("span","attachment-size",Math.ceil(Number(m.anexo_tamanho||0)/1024)+" KB • Baixar arquivo"));
   }
   bubble.append(el("small","",when(m.criado_em)+(mine?(m.lido_em?"  ✓✓":"  ✓"):"")));
   if(chatLevel==="admin"&&!m.anexo_nome&&!String(m.texto).startsWith("📎 ")){
