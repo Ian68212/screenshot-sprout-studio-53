@@ -132,12 +132,15 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  const cep=pick(/CEP\s+([\d-]+)/i),cidade=pick(/CEP\s+[\d-]+\s+([A-ZÀ-Ý]+\/[A-Z]{2})/i,"JUNDIAÍ/SP");
  const admissao=pick(/Admiss[aã]o\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
  const cbo=pick(/CBO\s*:\s*([\d-]+)/i),funcao=pick(/Funç[aã]o\s*:\s*(.+?)\s+CPF\s*:/i);
- const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf),pis=pick(/PIS\s*:\s*([0-9. -]*?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");\n const ctps=pick(/CTPS\s*:\s*([0-9.]+)/i),serieCtps=pick(/S[eé]rie\s*:\s*(\d+)/i);
+ const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf),pis=pick(/PIS\s*:\s*([0-9. -]*?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");
+ const ctps=pick(/CTPS\s*:\s*([0-9.]+)/i),serieCtps=pick(/S[eé]rie\s*:\s*(\d+)/i);
  const salarioBase=pick(/Sal[aá]rio\s+base\s+([\d.]+,\d{2})/i),baseInss=pick(/Base\s+INSS\s+([\d.]+,\d{2})/i);
  const baseFgts=pick(/Base\s+FGTS\s+([\d.]+,\d{2})/i),valorFgts=pick(/Valor\s+FGTS(?:\s*\(8%\))?\s+([\d.]+,\d{2})/i);
  const baseIrrf=pick(/Base\s+IRRF\s+([\d.]+,\d{2})/i);
  const liquido=pick(/SAL[AÁ]RIO\s+L[IÍ]QUIDO\s+R?\$?\s*([\d.]+,\d{2})/i,liquidoFallback?(liquidoFallback/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"");
- const totalMatch=/Totais\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/i.exec(s);\n const codigoEmpresa=pick(/^\s*(\d{5})\s+/i);\n const declaracao=pick(/(Declaro ter recebido o valor l[ií]quido deste recibo\.)/i);
+ const totalMatch=/Totais\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/i.exec(s);
+ const codigoEmpresa=pick(/^\s*(\d{5})\s+/i);
+ const declaracao=pick(/(Declaro ter recebido o valor l[ií]quido deste recibo\.)/i);
  const inicio=s.search(/C[ÓO]DIGOS\s+DESCRI[ÇC][ÕO]ES/i),fim=inicio>=0?s.indexOf(" Totais ",inicio):-1,zona=inicio>=0&&fim>inicio?s.slice(inicio,fim):"";
  const afterHeader=zona.replace(/^.*?C[ÓO]DIGOS\s+DESCRI[ÇC][ÕO]ES\s+REFER[ÊE]NCIAS\s+PROVENTOS\s+DESCONTOS\s+/i,"");
  const rubricas=[],matches=[...afterHeader.matchAll(/(?:^|\s)(\d{1,6})\s+/g)];
@@ -160,7 +163,8 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  }
  const horasExtras=rubricas.filter(r=>/hora.*extra|horas extras/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
  const beneficios=rubricas.filter(r=>/insalubr|benef[ií]cio|vale/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
- const observacoes=[];if(/Feliz Anivers[aá]rio!!!/i.test(s))observacoes.push("Feliz Aniversário!!!");\n return {empresa:"Rodrinox Pro",codigoEmpresa,cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,ctps,serieCtps,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas,horasExtras,beneficios,declaracao,observacoes};
+ const observacoes=[];if(/Feliz Anivers[aá]rio!!!/i.test(s))observacoes.push("Feliz Aniversário!!!");
+ return {empresa:"Rodrinox Pro",codigoEmpresa,cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,ctps,serieCtps,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas,horasExtras,beneficios,declaracao,observacoes};
 }
 async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="mensal"}) {
  const dados=dadosHolerite(textoOriginal,nome,liquido),pdf=await PDFDocument.create(),page=pdf.addPage([900,600]);
