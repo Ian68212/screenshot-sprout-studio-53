@@ -101,11 +101,13 @@ function gruposHolerite(textos){
  return unicos;
 }
 
+const LOGO_OFICIAL_B64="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";
 let logoHolerite,heroHolerite;
 async function logoRodrinox(){
  if(logoHolerite!==undefined)return logoHolerite;
  try{logoHolerite=await readFile(new URL("../public/assets/logo-horizontal-oficial-colorida.png",import.meta.url));}
- catch{logoHolerite=null;}
+ catch{try{logoHolerite=Buffer.from(LOGO_OFICIAL_B64,"base64");}catch{logoHolerite=null;}}
+ if(!logoHolerite?.length)try{logoHolerite=Buffer.from(LOGO_OFICIAL_B64,"base64");}catch{}
  return logoHolerite;
 }
 async function heroRodrinox(){
@@ -119,42 +121,40 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  const s=String(texto||"").replace(/\s+/g," ").trim(),id=identidadeHolerite(s);
  const pick=(re,def="")=>re.exec(s)?.[1]?.trim()||def;
  const colaborador=id.nome||nomeFallback||"Colaborador";
- const empresa=pick(/\b\d{5}\s+(.+?)\s+RODOVIA\s+/i,"Rodrinox Pro");
  const cnpj=pick(/CNPJ\s*:\s*([\d.\/-]+)/i);
- const endereco=pick(/(RODOVIA\s+.+?\s+\d+)\s+CEP/i);
- const cep=pick(/CEP\s+([\d-]+)/i);
- const cidade=pick(/CEP\s+[\d-]+\s+([A-ZÀ-Ý\/ -]+?)\s+(?:13º|Referente)/i);
+ const endereco=pick(/(RODOVIA\s+PRESIDENTE\s+TANCREDO\s+DE\s+ALMEIDA\s+NEVES,\s*\d+)/i)||pick(/(RODOVIA\s+.+?,?\s+\d+)\s+CEP/i);
+ const cep=pick(/CEP\s+([\d-]+)/i),cidade=pick(/CEP\s+[\d-]+\s+([A-ZÀ-Ý]+\/[A-Z]{2})/i,"JUNDIAÍ/SP");
  const admissao=pick(/Admiss[aã]o\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
- const cbo=pick(/CBO\s*:\s*([\d-]+)/i);
- const funcao=pick(/Funç[aã]o\s*:\s*(.+?)\s+CPF\s*:/i);
- const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf);
- const pis=pick(/PIS\s*:\s*([\d. -]{5,30}?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");
- const salarioBase=pick(/Sal[aá]rio\s+base\s+([\d.]+,\d{2})/i);
- const baseInss=pick(/Base\s+INSS\s+([\d.]+,\d{2})/i);
- const baseFgts=pick(/Base\s+FGTS\s+([\d.]+,\d{2})/i);
- const valorFgts=pick(/Valor\s+FGTS(?:\s*\(8%\))?\s+([\d.]+,\d{2})/i);
+ const cbo=pick(/CBO\s*:\s*([\d-]+)/i),funcao=pick(/Funç[aã]o\s*:\s*(.+?)\s+CPF\s*:/i);
+ const cpf=pick(/CPF\s*:\s*([\d.-]+)/i,id.cpf),pis=pick(/PIS\s*:\s*([0-9. -]*?)(?=\s+CTPS\s*:)/i).replace(/\s+/g,"");
+ const salarioBase=pick(/Sal[aá]rio\s+base\s+([\d.]+,\d{2})/i),baseInss=pick(/Base\s+INSS\s+([\d.]+,\d{2})/i);
+ const baseFgts=pick(/Base\s+FGTS\s+([\d.]+,\d{2})/i),valorFgts=pick(/Valor\s+FGTS(?:\s*\(8%\))?\s+([\d.]+,\d{2})/i);
  const baseIrrf=pick(/Base\s+IRRF\s+([\d.]+,\d{2})/i);
- const liquido=pick(/SAL[AÁ]RIO\s+L[IÍ]QUIDO\s+R?\$?\s*([\d.]+,\d{2})/i,liquidoFallback?brl((liquidoFallback/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})):"");
+ const liquido=pick(/SAL[AÁ]RIO\s+L[IÍ]QUIDO\s+R?\$?\s*([\d.]+,\d{2})/i,liquidoFallback?(liquidoFallback/100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"");
  const totalMatch=/Totais\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})/i.exec(s);
- const rubricas=[];
- const zona=s.split(/C[ÓO]DIGOS\s+DESCRI[ÇC][ÕO]ES\s+REFER[ÊE]NCIAS\s+PROVENTOS\s+DESCONTOS/i)[1]?.split(/Totais/i)[0]||"";
- const codeRe=/\b(\d{1,6})\s+([A-Za-zÀ-ÿ0-9º°ª/ .()%+-]+?)(?=\s+\d{1,6}\s+[A-Za-zÀ-ÿ]|\s*$)/g;
- for(const m of zona.matchAll(codeRe)){
-   const codigo=m[1],seg=m[2].replace(/\s+/g," ").trim();
-   if(!seg)continue;
-   const nums=[...seg.matchAll(/(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d{1,3}(?:,\d{2})?%|\d{1,3}:\d{2})/g)].map(x=>x[0]);
-   let descricao=seg;
-   for(const n of nums){const ix=descricao.indexOf(n);if(ix>=0){descricao=descricao.slice(0,ix).trim();break;}}
-   if(!descricao)continue;
-   const monetarios=nums.filter(n=>/,\d{2}$/.test(n)&&!/%$/.test(n));
-   const referencia=nums.find(n=>/%$/.test(n)||/:/.test(n))||(!monetarios.length?nums[0]||"":nums.length>monetarios.length?nums[0]:"");
+ const inicio=s.search(/C[ÓO]DIGOS/i),fim=s.search(/\s+Totais\s+/i),zona=inicio>=0&&fim>inicio?s.slice(inicio,fim):"";
+ const afterHeader=zona.replace(/^.*?DESCONTOS\s+/i,"");
+ const rubricas=[],matches=[...afterHeader.matchAll(/(?:^|\s)(\d{1,6})\s+/g)];
+ for(let i=0;i<matches.length;i++){
+   const codigo=matches[i][1],from=matches[i].index+matches[i][0].length,to=i+1<matches.length?matches[i+1].index:afterHeader.length;
+   const seg=afterHeader.slice(from,to).trim();if(!seg)continue;
+   const tokens=[...seg.matchAll(/(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d{1,3}(?:,\d{2})?%|\d{1,3}:\d{2})/g)];
+   const first=tokens[0]?.index??seg.length,descricao=seg.slice(0,first).trim().replace(/\s+/g," ");
+   if(!descricao||/SCI Ambiente|QUALIFAST|RODOVIA|CNPJ/i.test(descricao))continue;
+   const nums=tokens.map(x=>x[0]),money=nums.filter(n=>/,\d{2}$/.test(n)&&!/%$/.test(n));
+   const referencia=nums.find(n=>/%$/.test(n)||/:/.test(n))||(money.length>=2?nums.find(n=>n!==money.at(-1)&&n!==money.at(-2))||"":nums.length>money.length?nums[0]||"":"");
    let provento="",desconto="";
-   if(monetarios.length===1){
-     if(/INSS|IRRF|desconto|adiantamento|pensão|pensao|falta/i.test(descricao))desconto=monetarios[0];else provento=monetarios[0];
-   }else if(monetarios.length>=2){provento=monetarios.at(-2);desconto=monetarios.at(-1);}
+   const debito=/INSS|IRRF|desconto|adiantamento|pensão|pensao|falta|vale transporte/i.test(descricao);
+   if(money.length===1){if(debito)desconto=money[0];else provento=money[0];}
+   else if(money.length>=2){
+     if(debito){desconto=money.at(-1);if(money.length>2)provento=money.at(-2);}
+     else {provento=money.at(-1);}
+   }
    rubricas.push({codigo,descricao,referencia,provento,desconto});
  }
- return {empresa,cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas};
+ const horasExtras=rubricas.filter(r=>/hora.*extra|horas extras/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
+ const beneficios=rubricas.filter(r=>/insalubr|benef[ií]cio|vale/i.test(r.descricao)&&r.provento).reduce((a,r)=>a+Number(r.provento.replace(/\./g,"").replace(",",".")),0);
+ return {empresa:"Rodrinox Pro",cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas,horasExtras,beneficios};
 }
 async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="mensal"}) {
  const dados=dadosHolerite(textoOriginal,nome,liquido),pdf=await PDFDocument.create(),page=pdf.addPage([900,600]);
@@ -213,8 +213,8 @@ async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="m
  draw(dados.totalProventos||"—",cols[3]+10,ty+8,9.5,bold,navy);draw(dados.totalDescontos||"—",cols[4]+10,ty+8,9.5,bold,navy);
  const sx=655,sw=215;
  box(sx,276,sw,62,white,line);label("Salário-base",sx+18,319);value(dados.salarioBase?"R$ "+dados.salarioBase:"—",sx+18,294,16);
- box(sx,210,sw,54,white,line);label("Horas extras",sx+18,245);value("—",sx+18,224,13);
- box(sx,144,sw,54,white,line);label("Benefícios",sx+18,179);value("—",sx+18,158,13);
+ box(sx,210,sw,54,white,line);label("Horas extras",sx+18,245);value(dados.horasExtras?dados.horasExtras.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"—",sx+18,224,13);
+ box(sx,144,sw,54,white,line);label("Benefícios",sx+18,179);value(dados.beneficios?dados.beneficios.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"—",sx+18,158,13);
  page.drawRectangle({x:sx,y:76,width:sw,height:58,color:blue,borderColor:orange,borderWidth:2});draw("Salário líquido",sx+18,113,12,bold,white);draw(dados.liquido?"R$ "+dados.liquido:"—",sx+18,86,20,bold,white);
  // Bases de cálculo
  box(30,58,840,46,white,line);page.drawRectangle({x:30,y:58,width:175,height:46,color:navy});page.drawRectangle({x:188,y:58,width:17,height:46,color:orange});
@@ -261,8 +261,8 @@ async function viaPortalAtual(id){
  const inicio=Math.max(0,Number(item.pagina_inicio)-1),fim=Math.max(inicio,Number(item.pagina_fim)-1);
  const textoOriginal=textos.slice(inicio,fim+1).join(" ");
  const portal=await pdfPortalRodrinox({nome:item.nome,competencia:item.competencia,liquido:Number(item.liquido),textoOriginal,tipo:item.tipo_folha||"mensal"});
- await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=4 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
- return {...item,pdf_portal:portal,layout_versao:4,pdf_atual:portal};
+ await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=5 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
+ return {...item,pdf_portal:portal,layout_versao:5,pdf_atual:portal};
 }
 
 export function mountRhHolerites(router){
@@ -276,7 +276,7 @@ export function mountRhHolerites(router){
    const [loteExistente]=await q("SELECT id,competencia,tipo_folha FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
    if(loteExistente){
      if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
-     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<4 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
+     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<5 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
      if(pendenteLayout){
        const [batch]=await q("SELECT arquivo,tipo_folha FROM rp_rh_holerite_lote WHERE id=?",[loteExistente.id]);
        const textos=await pages(batch.arquivo),pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome");
@@ -286,7 +286,7 @@ export function mountRhHolerites(router){
          const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido;
          if(!pessoa||!liquido)continue;
          const portal=await pdfPortalRodrinox({nome:pessoa.nome,competencia,tipo:batch.tipo_folha||"mensal",liquido,textoOriginal:grupo.texto});
-         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=4 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
+         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=5 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
        }
      }
      const resumo=await resumoLote(q,loteExistente.id);
@@ -354,7 +354,7 @@ export function mountRhHolerites(router){
      if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
      const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
      const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto,tipo:item.tipo_folha||"mensal"});
-     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=4 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=5 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
      await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
      return resumoLote(db,lote);
    });
