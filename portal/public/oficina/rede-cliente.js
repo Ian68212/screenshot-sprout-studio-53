@@ -1,4 +1,4 @@
-import { montarPainel } from "./rede-painel.js?v=dashboard-compacto-20261218";
+import { montarPainel } from "./rede-painel.js?v=dashboard-largura-total-20261218";
 const root = document.getElementById("painel");
 const segredo = location.hash.slice(1);
 if (!/^(?:[1-9]\d{0,15}\.)?[a-f0-9]{64}$/.test(segredo))

@@ -348,16 +348,7 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
   if (dashboard) {
     const mudarVisao = k => {visao=k;pagina=1;carregar();};
     for (const b of dashboard.querySelectorAll("[data-rede-visao]")) b.onclick=()=>mudarVisao(b.dataset.redeVisao);
-    for (const b of dashboard.querySelectorAll("[data-rede-acao]")) b.onclick=()=>{
-      for (const nav of dashboard.querySelectorAll("[data-rede-acao]")) nav.removeAttribute("aria-current");
-      b.setAttribute("aria-current","page");
-      const acao=b.dataset.redeAcao;
-      if(acao==="painel" || acao==="equipamentos") {
-        pesquisa.value="";campo.value="todos";dataInicial.value="";dataFinal.value="";ordenacao.value="chegada_desc";
-        mudarVisao(acao==="painel"?"hoje":"todos");
-      } else if(acao==="relatorios") imprimir?.click();
-      else {campo.value=acao;pesquisa.value="";mudarVisao("todos");pesquisa.focus();}
-    };
+
   }
   async function carregar() {
     const atual = ++sequencia;
@@ -432,10 +423,25 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
         );
         if(dashboard){
           const compactos=["Chegada","Restaurante de origem","Equipamento / plaqueta","OS","Restaurante de destino","Pedido","Situação","Prev. coleta","Entrega","Notas fiscais e status","Pagamento"];
-          [...tabelaRede.querySelectorAll("thead th")].forEach((th,i)=>{th.title=th.textContent;th.setAttribute("aria-label",th.textContent);th.textContent=compactos[i];});
-          for(const td of tabelaRede.querySelectorAll("tbody td")){
-            if(!td.children.length)td.title=td.textContent;
-            for(const e of td.querySelectorAll(".rede-documento,.rede-situacao,.rede-chegada span:last-child"))if(!e.title||e.classList.contains("rede-documento"))e.title=e.textContent;
+          // Preserve semantic table and headings even when CSS lays out records as cards.
+          tabelaRede.setAttribute("role","table");
+          tabelaRede.setAttribute("aria-label","Equipamentos da Rede");
+          for(const grupo of tabelaRede.querySelectorAll("thead,tbody"))grupo.setAttribute("role","rowgroup");
+          for(const tr of tabelaRede.querySelectorAll("tr"))tr.setAttribute("role","row");
+          const titulos=[...tabelaRede.querySelectorAll("thead th")].map(th=>th.textContent);
+          [...tabelaRede.querySelectorAll("thead th")].forEach((th,i)=>{th.title=titulos[i];th.setAttribute("aria-label",titulos[i]);th.setAttribute("scope","col");th.setAttribute("role","columnheader");th.textContent=compactos[i];});
+          for(const tr of tabelaRede.querySelectorAll("tbody tr")){
+            [...tr.cells].forEach((td,i)=>{
+              td.setAttribute("role","cell");
+              td.dataset.campo=compactos[i];
+              if(!td.children.length)td.title=td.textContent;
+              for(const e of td.querySelectorAll(".rede-documento,.rede-situacao,.rede-chegada span:last-child"))if(!e.title||e.classList.contains("rede-documento"))e.title=e.textContent;
+              const valor=el("div",null,"rede-campo-valor");
+              valor.append(...td.childNodes);
+              const rotulo=el("span",titulos[i],"rede-campo-label");
+              rotulo.setAttribute("aria-hidden","true");
+              td.append(rotulo,valor);
+            });
           }
         }
       }

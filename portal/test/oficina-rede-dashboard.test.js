@@ -23,12 +23,16 @@ test("painel externo usa os contadores reais, agrupa notas e mantém filtros, ac
     root.querySelector(".rede-nota-link").click();
     assert.equal(document.querySelector("dialog a[download]").getAttribute("href"),"/nota.pdf?baixar=1");
     document.querySelector("dialog button").click();
+    assert.equal(document.querySelector(".rede-dashboard-lateral"),null);
+    assert.ok(document.querySelector("#sair"));
+    assert.equal(root.querySelectorAll("tbody .rede-campo-label").length,11);
+    assert.equal(root.querySelector("table").getAttribute("role"),"table");
     document.querySelector("[data-rede-visao=entregues]").click();
     assert.equal(chamadas.at(-1).get("visao"),"entregues");
-    document.querySelector("[data-rede-acao=os]").click();
-    assert.equal(chamadas.at(-1).get("campo"),"os");
     const campo=root.querySelector("select[aria-label='Categoria da pesquisa']");
     const busca=root.querySelector("input[aria-label='Pesquisar equipamentos da rede']");
+    campo.value="os";campo.onchange();
+    assert.equal(chamadas.at(-1).get("campo"),"os");
     campo.value="sigla_exata";busca.value="SLP";campo.onchange();
     assert.equal(chamadas.at(-1).get("sigla"),"SLP");assert.equal(chamadas.at(-1).get("busca"),"");
     assert.equal(chamadas.at(-1).get("campo"),"todos");

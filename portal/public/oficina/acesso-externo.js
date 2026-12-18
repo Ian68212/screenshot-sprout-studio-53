@@ -1,4 +1,4 @@
-import { montarPainel } from "./rede-painel.js?v=dashboard-compacto-20261218";
+import { montarPainel } from "./rede-painel.js?v=dashboard-largura-total-20261218";
 const loginCard=document.getElementById("loginCard"),painelExterno=document.getElementById("painelExterno"),form=document.getElementById("loginForm"),status=document.getElementById("status"),root=document.getElementById("painel");
 let token=sessionStorage.getItem("rp_acesso_externo")||"";
 async function apiPainel(params){

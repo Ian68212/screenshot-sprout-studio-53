@@ -112,3 +112,67 @@ body.rede-dashboard-ativa{margin:0;min-width:0;min-height:100dvh;background:radi
 @keyframes redeLogoHalo{50%{opacity:.35}}
 @media(max-width:700px){.rede-dashboard .rede-logo-orb{width:68px}.rede-dashboard .rede-dashboard-marca{padding:3px 6px}}
 @media(prefers-reduced-motion:reduce),print{.rede-dashboard .rede-logo-orb *{animation:none!important}}
+
+/* Largura integral e uma única rolagem vertical. Sem esconder dados por
+   overflow horizontal: a tabela quebra textos e vira fichas em telas estreitas. */
+.rede-dashboard,#painelExterno.rede-dashboard{min-width:0;max-width:100%;padding:0 clamp(6px,1vw,16px) 14px}
+.rede-dashboard .rede-dashboard-corpo{display:block;min-height:0;width:100%;padding-top:10px}
+.rede-dashboard .rede-dashboard-conteudo{width:100%;min-width:0;padding:10px 10px 0}
+.rede-dashboard .rede-dashboard-topo{grid-template-columns:110px minmax(0,1fr) minmax(0,640px);gap:14px;padding:8px 5px 12px;min-height:104px}
+.rede-dashboard .rede-dashboard-titulo{min-width:0}
+.rede-dashboard .rede-dashboard-titulo h1{font-size:clamp(24px,2.6vw,40px);letter-spacing:-.025em}
+.rede-dashboard .rede-metrica{font-size:12px;min-height:70px}
+.rede-dashboard .rede-sair{display:inline-flex;align-items:center;justify-content:center;margin-top:6px;background:#123b61;color:#fff;padding:5px 14px;min-height:28px;border:1px solid #5c8eb3;border-radius:6px;font:600 12px/1.25 "Segoe UI",Arial,sans-serif;cursor:pointer}
+.rede-dashboard .rede-tabs button{font-size:12px;white-space:normal;min-height:36px;padding:6px 5px}
+.rede-dashboard .rede-toolbar :is(input,select,button){font-size:12px;min-height:36px}
+.rede-dashboard .rede-periodo input[type=date]{width:130px;max-width:100%}
+.rede-dashboard .rede-filtros,.rede-dashboard .rede-lista,.rede-dashboard .rede-toolbar,.rede-dashboard .rede-busca-avancada{min-width:0;max-width:100%}
+.rede-dashboard .rede-tabela,.rede-dashboard .tabela{width:100%;min-width:0;max-width:100%;max-height:none;overflow:visible}
+.rede-dashboard .tabela{border-radius:9px}
+.rede-dashboard table{width:100%;min-width:0;max-width:100%;table-layout:fixed;font-size:clamp(12px,.73vw,14px);line-height:1.42;font-variant-numeric:tabular-nums;letter-spacing:.005em}
+.rede-dashboard th,.rede-dashboard td{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:normal;padding:7px 6px;vertical-align:middle}
+.rede-dashboard th{font-size:clamp(11px,.7vw,13px);line-height:1.25;padding:10px 5px}
+.rede-dashboard th:first-child{border-top-left-radius:8px}.rede-dashboard th:last-child{border-top-right-radius:8px}
+.rede-dashboard th:nth-child(1){width:7%}.rede-dashboard th:nth-child(2){width:10.5%}.rede-dashboard th:nth-child(3){width:13%}.rede-dashboard th:nth-child(4){width:6%}.rede-dashboard th:nth-child(5){width:9%}.rede-dashboard th:nth-child(6){width:5%}.rede-dashboard th:nth-child(7){width:8.5%}.rede-dashboard th:nth-child(8),.rede-dashboard th:nth-child(9){width:6.5%}.rede-dashboard th:nth-child(10){width:16.5%}.rede-dashboard th:nth-child(11){width:11.5%}
+.rede-dashboard .rede-campo-label{display:none}
+.rede-dashboard .rede-campo-valor{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.rede-dashboard .rede-chegada{flex-wrap:wrap;gap:3px}
+.rede-dashboard .rede-chegada span:last-child,.rede-dashboard .rede-documento,.rede-dashboard .rede-situacao,.rede-dashboard .rede-nota-caixa .rede-nota-texto{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.rede-dashboard .rede-visualizar{min-height:25px;font-size:11.5px;padding:3px;white-space:normal;text-align:center}
+.rede-dashboard .rede-situacao{font-size:inherit;padding:5px}
+.rede-dashboard .rede-nota-status.rede-nota-caixa{font-size:clamp(11px,.69vw,12.5px);white-space:normal;min-height:28px;padding:3px 5px;line-height:1.3;gap:4px}
+.rede-dashboard .rede-nota-caixa button.rede-nota-icone{flex-basis:24px;width:24px;height:24px}
+.rede-dashboard .rede-estado{font-size:12px}
+@media(max-width:1320px){.rede-dashboard .rede-dashboard-topo{grid-template-columns:88px minmax(0,1fr) minmax(0,520px);gap:10px}.rede-dashboard .rede-metrica{padding:8px 7px;gap:5px;font-size:11px}.rede-dashboard .rede-metrica-icone{width:27px;height:27px;font-size:21px}.rede-dashboard .rede-metrica strong{font-size:26px}}
+@media(max-width:1150px){
+  .rede-dashboard .rede-dashboard-topo{grid-template-columns:88px minmax(0,1fr)}
+  .rede-dashboard .rede-dashboard-metricas{grid-column:1/-1}
+  .rede-dashboard .rede-dashboard-conteudo{padding:8px 8px 0}
+  .rede-dashboard .tabela{border:0;background:transparent;border-radius:0}
+  .rede-dashboard table,.rede-dashboard tbody{display:block;width:100%}
+  .rede-dashboard thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+  .rede-dashboard tbody{display:grid;gap:10px}
+  .rede-dashboard tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;background:#f3f9fd;border:1px solid #bdd3e4;border-radius:8px;overflow:hidden}
+  .rede-dashboard tbody td{display:flex;flex-direction:column;gap:5px;width:auto;min-width:0;padding:10px;font-size:14px;border-bottom:1px solid #d3e0eb;border-right:1px solid #d3e0eb}
+  .rede-dashboard .rede-campo-label{display:block;color:#3b5972;font-size:11px;font-weight:700;line-height:1.3}
+  .rede-dashboard td:nth-child(10){grid-column:span 2}
+  .rede-dashboard td:nth-child(11){grid-column:auto}
+  .rede-dashboard .rede-nota-status.rede-nota-caixa{font-size:13px}
+  .rede-dashboard .rede-nota-caixa button.rede-nota-icone{flex-basis:33px;width:33px;height:33px}
+  .rede-dashboard .rede-visualizar{font-size:12px;min-height:32px}
+}
+@media(max-width:700px){
+  .rede-dashboard .rede-dashboard-topo{grid-template-columns:72px minmax(0,1fr);gap:6px}
+  .rede-dashboard .rede-dashboard-titulo h1{font-size:22px}
+  .rede-dashboard .rede-metrica{min-height:60px}
+  .rede-dashboard .rede-dashboard-conteudo{padding:6px 6px 0}
+  .rede-dashboard tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rede-dashboard tbody td{font-size:13px;padding:9px}
+  .rede-dashboard td:nth-child(10),.rede-dashboard td:nth-child(11){grid-column:1/-1}
+  .rede-dashboard .rede-busca-avancada>input[type=search]{min-width:0}
+  .rede-dashboard .rede-toolbar button{flex:1 1 115px;white-space:normal}
+  .rede-dashboard .rede-periodo{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rede-dashboard .rede-periodo label{min-width:0;flex-direction:column;align-items:flex-start}
+  .rede-dashboard .rede-periodo input[type=date]{width:100%;min-width:0}
+}
+@media(max-width:360px){.rede-dashboard .rede-dashboard-metricas{grid-template-columns:repeat(2,minmax(0,1fr))}.rede-dashboard .rede-metrica-icone{display:none}.rede-dashboard .rede-tabs button{font-size:11px}.rede-dashboard .rede-logo-orb{width:60px}.rede-dashboard .rede-dashboard-titulo h1{font-size:19px}}
