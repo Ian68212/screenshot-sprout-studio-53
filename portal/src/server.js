@@ -33,7 +33,7 @@ import {tvAdmin,tvPublic} from "./tv-publicacoes.js";
 import tvEntry from "./tv-entry.js";
 import empresaDocsRouter from "./documentos-empresa.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
-import propostasComerciaisRouter from "./propostas-comerciais.js";
+import propostasComerciaisRouter,{propostaVisualizacaoPublica} from "./propostas-comerciais.js";
 import {propostaPagamentoPublico} from "./proposta-financeiro.js";
 import { tasksRouter } from "./tasks-official.js";
 import { taskAttachmentsRouter } from "./task-attachments.js";
@@ -311,6 +311,7 @@ if (publicDir) {
   r.get("/", (_req, res) => res.status(500).type("text/plain").send("Portal: arquivos da interface não encontrados no servidor."));
 }
 r.use("/api/public/proposta-pagamento", propostaPagamentoPublico);
+r.use("/api/public/proposta-comercial", propostaVisualizacaoPublica(publicDir));
 r.post("/api/telefonia/evento", wrap(receberEventoRamal));
 r.use(wrap(carregarUsuario));
 r.use((req, res, next) => {

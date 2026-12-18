@@ -16,3 +16,17 @@
 .finance-status-tag.confirmed{background:#123f37;color:#bdf2d7}
 
 #sendFinance[hidden],.finance-hint[hidden]{display:none!important}
+
+/* Anexos opcionais com miniatura individual e link somente de leitura. */
+.attachment-section{margin:17px 0;padding:12px;border:1px solid #395970;border-radius:10px;background:#0a243a}
+.attachment-section .field-heading{margin:0;gap:8px;flex-wrap:wrap}.attachment-section h3{font-size:14px;margin:0}.attachment-help{font-size:11px!important;color:#b0c8db;line-height:1.4;margin:9px 0!important}
+.attachment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.attachment-card{position:relative;min-width:0;overflow:hidden;border:1px solid #45647c;border-radius:9px;background:#102d44}
+.attachment-thumb{display:flex;align-items:center;justify-content:center;height:108px;background:#e9eef2;overflow:hidden;color:#39536b;text-decoration:none;padding:3px;position:relative}
+.attachment-thumb img,.attachment-thumb canvas{max-width:100%;max-height:100%;object-fit:contain;display:block}.attachment-thumb .attachment-placeholder{font-size:12px;line-height:1.4;text-align:center;font-weight:bold}
+.attachment-name{display:block;font-size:11px;line-height:1.35;overflow-wrap:anywhere;padding:6px 7px 2px;color:#e9f3fa}.attachment-detail{display:block;padding:0 7px 7px;font-size:10px;color:#a9c5d7}.attachment-card .attachment-remove{position:absolute;right:4px;top:4px;border:1px solid #f3a9a9;background:#922b33;color:white;width:26px;height:26px;min-height:0;border-radius:7px;padding:0;cursor:pointer}
+.attachment-error{font-size:12px;color:#ffb7ab;margin:5px 0 0!important}.paper-attachments{margin:20px 0 10px}.paper-attachments h3{font-size:15px;color:#123955}.paper-attachments .attachment-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.paper-attachments .attachment-card{background:#edf2f7;border:1px solid #bdcbd6}.paper-attachments .attachment-name{color:#102d44}.paper-attachments .attachment-detail{color:#4a6276}.paper-attachments .attachment-thumb{height:105px;background:#fff}
+.saved-card .actions{flex-wrap:wrap}.saved-card button.access-link,.preview-actions #accessBtn{background:#1e5274;border:1px solid #5689a7;color:#fff}
+.access-dialog{width:min(510px,calc(100% - 28px));background:#102d44;color:#fff;border:1px solid #46728e;border-radius:14px;padding:20px;box-shadow:0 16px 50px #0008}.access-dialog::backdrop{background:#041321ad}.access-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.access-dialog-head h2{font-size:19px;margin:0}.access-dialog p{color:#d4e6f2;font-size:13px;line-height:1.5}.access-dialog input{width:100%;padding:11px;background:#09233a;color:white;border:1px solid #54738b;border-radius:7px;font-size:13px}.access-actions{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}.access-actions a,.access-dialog button{border:1px solid #537c99;border-radius:7px;padding:10px 13px;color:white;background:#164260;text-decoration:none;cursor:pointer}.access-dialog .primary{background:#fa850d;color:#fff;font-weight:700}.access-dialog #accessCopied{margin-bottom:0;color:#a6f6c7}
+@media(max-width:800px){.paper-attachments .attachment-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{.paper-attachments .attachment-card{break-inside:avoid}}
