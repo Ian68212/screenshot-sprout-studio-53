@@ -86,3 +86,13 @@ test("análise repetida retoma lote antes de reler todo o PDF",()=>{
  assert.match(ui,/AbortController/);
  assert.match(ui,/Clique em Analisar PDF novamente para retomar o lote já salvo/);
 });
+
+test("tipo da folha separa mensal, 13º e demais eventos no financeiro",()=>{
+ assert.match(source,/function detectarTipoFolha/);
+ assert.match(source,/decimo_terceiro/);
+ assert.match(source,/tipo_folha VARCHAR\(24\)/);
+ assert.match(source,/13SAL/);
+ assert.match(ui,/Detectar automaticamente/);
+ assert.match(ui,/13º salário/);
+ assert.match(ui,/name="tipo_folha"/);
+});
