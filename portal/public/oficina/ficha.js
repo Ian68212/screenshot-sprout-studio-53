@@ -16,7 +16,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=etr-desmontagem-1";
+import { galeria } from "./fotos.js?v=etr-quatro-vistas-20261218";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -145,7 +145,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
   const fotos = el("div");
   fotos.append(el("h3", "Registro fotográfico"));
   ent.append(fotos);
-  const fotosPendentes = galeria(fotos, o, g.receber || g.executar, { rapido });
+  const fotosPendentes = galeria(fotos, o, g.receber, { rapido, recebimento:true });
   if (g.receber) {
     const op = bloco(ent, rapido ? "Demais dados e confirmação do recebimento" : "Identificação e condições de chegada", !rapido && o.fase === "Rascunho"),
       campos = el("div", null, "recepcao-campos");
@@ -326,7 +326,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         async () => {
           if (rapido) {
             mensagem.textContent = "";
-            if (fotosPendentes()) {
+            if (fotosPendentes?.()) {
               mensagem.textContent = "Há fotos pendentes. Aguarde o envio ou use Tentar novamente na foto.";
               return;
             }

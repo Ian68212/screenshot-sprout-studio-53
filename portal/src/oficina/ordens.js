@@ -1,7 +1,7 @@
 import { registrarCustoEtapa } from "./custo-equipe.js";
 import {randomUUID} from "node:crypto";
 import { aplicarModelo, prepararProcesso, gravarProcesso } from "./processos.js";
-import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, roteiroComEvidencias, VISTAS_ETR, slotsETR, pendenciasETR } from "../../public/oficina/evidencias.js";
 import { atualizarPrazo } from "./prazo.js";
 import { registrarTipo } from "./catalogo.js";
 import {
@@ -96,6 +96,11 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
       (pagina - 1) * limite,
     valores,
   );
+  const fotosPorOs=new Map();
+  if(painel&&rows.length){
+    const fs=await db("SELECT os,id,legenda,categoria,item FROM of_foto WHERE categoria=? AND item IS NULL AND os IN ("+rows.map(()=>"?").join(",")+") ORDER BY id",[ETR,...rows.map(r=>r.id)]);
+    for(const foto of fs){const k=String(foto.os);if(!fotosPorOs.has(k))fotosPorOs.set(k,[]);fotosPorOs.get(k).push(foto);}
+  }
   const ordens = rows.map(({ dados, ...ordem }) => {
     const d = JSON.parse(dados);
     const destino=d.destino||d.destinoPreparado||{};
@@ -109,6 +114,7 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
       origemAssistencia: ordem.chamado ? { chamado: Number(ordem.chamado), protocolo: d.chamadoProtocolo || "" } : null,
       ...(painel
         ? {
+            fotosPendentes: pendenciasETR(fotosPorOs.get(String(ordem.id))||[]),
             canal: d.canal || "",
             tipo: d.tipo || "",
             cliente: d.cliente || "",
@@ -136,6 +142,13 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
     paginas: Math.ceil(total[0].n / limite),
     indicadores: indicadores[0],
   };
+}
+export async function monitoramentoFotos(db){
+ const rows=await db("SELECT o.id,o.fase,o.sigla,o.dados,f.id AS foto_id,f.legenda,f.categoria,f.item FROM of_os o LEFT JOIN of_foto f ON f.os=o.id AND f.categoria=? AND f.item IS NULL WHERE o.excluida_em IS NULL ORDER BY o.id DESC,f.id",[ETR]);
+ const mapa=new Map();
+ for(const r of rows){const k=String(r.id);if(!mapa.has(k)){const d=JSON.parse(r.dados||"{}");mapa.set(k,{id:r.id,fase:r.fase,sigla:r.sigla||"",equipamento:d.tipo||d.modelo||"",fotos:[]});}if(r.foto_id)mapa.get(k).fotos.push({id:r.foto_id,legenda:r.legenda,categoria:r.categoria,item:r.item});}
+ const ordens=[...mapa.values()].map(({fotos,...o})=>({...o,pendentes:pendenciasETR(fotos)})).filter(o=>o.pendentes.length);
+ return {total:ordens.length,fotosPendentes:ordens.reduce((s,o)=>s+o.pendentes.length,0),ordens};
 }
 export async function relatorioOrdens(db, filtros = {}) {
   const { filtro, valores } = consulta(filtros);
@@ -339,7 +352,7 @@ export async function importarAssistencia(db, os, u) {
   }
   if(mudou){await db("UPDATE of_os SET dados=?,sigla=?,unidade_id=?,versao=versao+1 WHERE id=?",[JSON.stringify(d),sigla,unidadeId,os.id]);await evento(db,os.id,"importacao-assistencia",randomUUID(),{chamado:c.id,fotos:total},u);}
   // Only confirm when the physical receipt already exists and the OS identity is consistent.
-  if(registros.some(x=>x.tipo==="recebimento")&&total>=2&&identidadeValida&&d.conferido&&d.canal&&(!usaRestaurante(d.canal)||(unidadeId&&sigla))){
+  if(registros.some(x=>x.tipo==="recebimento")&&identidadeValida&&d.conferido&&d.canal&&(!usaRestaurante(d.canal)||(unidadeId&&sigla))){
     const atual=await obter(db,os.id);
     if(atual.fase==="Rascunho"){
       const resultado=await transicao(db,atual,{fase:"Recebida"},u);
@@ -674,11 +687,7 @@ export async function transicao(db, os, b, u) {
     const fotos = await db("SELECT id,hash,legenda,categoria FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id", [
       os.id, ETR,
     ]);
-    if (fotos.length < 3) falhar(422, "Salve as três fotos obrigatórias do recebimento antes de confirmar.");
-    for (const f of fotos.slice(0,3)) {
-      if (f.categoria !== ETR) await db("UPDATE of_foto SET categoria=? WHERE os=? AND id=?", [ETR, os.id, f.id]);
-      f.categoria = ETR;
-    }
+    // As vistas ausentes permanecem como pendências após o recebimento.
     const horario = new Date().toISOString();
     atualizarPrazo(d, { prazoDias: d.prazoDias }, horario);
     const [etapa] = await db("SELECT id FROM of_item WHERE os=? AND LOWER(TRIM(etapa))='desmontagem' ORDER BY id LIMIT 1", [os.id]);
@@ -690,7 +699,7 @@ export async function transicao(db, os, b, u) {
       await db("UPDATE cp_pedidos SET status='enviado_os' WHERE id=?",[os.pedido]);
       await eventoPedido(db,os.pedido,u.id,"previsao_os_convertida",{os:os.id});
     }
-    original = { ...d, sigla: os.sigla, fotos: fotos.slice(0,3), desmontagemId, autor: u.nome, horario };
+    original = { ...d, sigla: os.sigla, fotos: slotsETR(fotos).filter(Boolean), desmontagemId, autor: u.nome, horario };
   }
   if (os.fase === ETPM && b.fase !== os.fase) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
@@ -805,7 +814,8 @@ export async function foto(db, os, b, u, file) {
   const mime = file && (await fileTypeFromBuffer(file.buffer).catch(() => null))?.mime;
   if (!["image/jpeg", "image/png"].includes(mime)) falhar(422, "Selecione uma imagem JPEG ou PNG.");
   const key = chave(b.chave),
-    legenda = texto(b.legenda, 250);
+    legendaInformada = texto(b.legenda, 250);
+  let legenda=legendaInformada;
   let categoria = texto(b.categoria || (os.fase === "Rascunho" ? ETR : "Execução"), 80);
   if (b.substituir && os.fase !== "Rascunho")
     falhar(409, "A foto original do recebimento já foi confirmada.");
@@ -819,14 +829,18 @@ export async function foto(db, os, b, u, file) {
     if (old.hash !== digest) falhar(409, "Captura divergente.");
     return { id: old.id, categoria: old.categoria, legenda: old.legenda };
   }
-  if (categoria === ETPM) {
+  const vistaSolicitada=b.vistaETR==null||b.vistaETR===""?null:Number(b.vistaETR);
+  if(vistaSolicitada!==null&&(!Number.isInteger(vistaSolicitada)||vistaSolicitada<0||vistaSolicitada>=4||b.item||categoria!==ETR))falhar(422,"Vista de recebimento inválida.");
+  const entradaETR=!b.item&&(vistaSolicitada!==null||(os.fase==="Rascunho"&&categoria!==ETPM));
+  if(entradaETR){
+    const fs=await db("SELECT id,legenda,categoria,item FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id",[os.id,ETR]);
+    const slots=slotsETR(fs),vista=vistaSolicitada??(b.substituir?slots.findIndex(f=>f&&Number(f.id)===Number(b.substituir)):slots.indexOf(null));
+    if(vista>=0){if(slots[vista]&&Number(slots[vista].id)!==Number(b.substituir))falhar(409,"Esta vista já foi cadastrada. Atualize a OS.");if(b.substituir&&Number(slots[vista]?.id)!==Number(b.substituir))falhar(422,"Foto não corresponde à vista selecionada.");categoria=ETR;legenda=VISTAS_ETR[vista];}
+    else categoria="Complementar";
+  } else if (categoria === ETPM) {
     if (os.fase !== ETPM || b.item) falhar(422,"Use a etapa ETPM para registrar a máquina finalizada.");
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);
     if (Number(r.n) >= 2) falhar(409,"As duas fotos pós-manutenção já foram registradas.");
-  } else if (os.fase === "Rascunho") {
-    const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item IS NULL AND categoria=?", [os.id, ETR]);
-    if (Number(r.n) < 3 || b.substituir) categoria = ETR;
-    else if (categoria === ETR) categoria = "Complementar";
   } else if (b.item && Number(b.item) === Number(os.entrada?.desmontagemId)) {
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND item=? AND categoria=?", [os.id, b.item, ETR]);
     categoria = Number(r.n) < 2 ? ETR : "Execução";
@@ -839,6 +853,12 @@ export async function foto(db, os, b, u, file) {
     "INSERT INTO of_foto(os,chave,mime,arquivo,legenda,categoria,item,hash,autor) VALUES(?,?,?,?,?,?,?,?,?)",
     [os.id, key, mime, file.buffer, legenda, categoria, os.fase === "Rascunho" ? null : b.item || null, digest, u.id],
   );
+  if(entradaETR&&categoria===ETR&&os.entrada){
+    const fs=await db("SELECT id,hash,legenda,categoria,item,criado_em FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id",[os.id,ETR]);
+    const antigos=new Map((os.entrada.fotos||[]).map(f=>[Number(f.id),f]));
+    const fotos=slotsETR(fs).filter(Boolean).map(f=>antigos.get(Number(f.id))||{...f,registradaPosteriormente:true});
+    await db("UPDATE of_os SET entrada=? WHERE id=?",[JSON.stringify({...os.entrada,fotos}),os.id]);
+  }
   return { id: r.insertId, legenda, categoria };
 }
 

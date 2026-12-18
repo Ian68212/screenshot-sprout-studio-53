@@ -210,7 +210,8 @@ const paginasControladas={
  marketing:["/marketing.html","/marketing-tv.html"],
  "projetos-patentes":["/projetos-patentes.html"],
  propostas:["/propostas-comerciais.html"],
- "emissao-notas":["/emissao-notas.html"]
+ "emissao-notas":["/emissao-notas.html"],
+ "monitoramento-os":["/oficina/monitoramento-os.html"]
 };
 for(const [key,pages] of Object.entries(paginasControladas))r.get(pages,wrap(carregarUsuario),exigirModuloMenu(key));
 // A revogação total inclui atalhos avulsos e páginas legadas fora da matriz.

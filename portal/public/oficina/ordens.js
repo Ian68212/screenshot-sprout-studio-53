@@ -1,5 +1,5 @@
 import { entregaAdministrativa } from "./entrega-administrativa.js?v=20261215-1";
-import { ETR, ETPM } from "./evidencias.js";
+import { ETR, ETPM, VISTAS_ETR, slotsETR } from "./evidencias.js";
 import { comprovantes, retirar } from "./entregas.js?v=atalho-assinatura-1";
 import { resumoFiscal } from "./anexar-nota.js?v=dispensa-fiscal-2";
 import { confirmarRetorno } from "./reabrir-etapa.js";
@@ -18,10 +18,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=responsavel-os-20261217-catalogo";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=etr-quatro-vistas-20261218";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
-import { galeria } from "./fotos.js?v=etr-recebimento-3-20261217";
+import { galeria } from "./fotos.js?v=etr-quatro-vistas-20261218";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
@@ -698,6 +698,7 @@ function renderizarOrdens() {
     origemChip.title="Sigla/código de origem";
     destinoChip.title="Sigla/código de destino";
     rodape.append(origemChip,destinoChip,etiqueta(faseDoCartao(x)));
+    if(Array.isArray(x.fotosPendentes)){const n=x.fotosPendentes.length;const p=el("span",n?"📷 "+n+" foto(s) pendente(s)":"📷 Fotos completas","tag");p.style.cssText=n?"color:#ff8f8f;border-color:#a83b44;background:#68232e":"color:#85e5ac;border-color:#36935e;background:#143e2e";p.title=x.fotosPendentes.join(", ");b.classList.toggle("ticket-fotos-pendentes",n>0);const thumb=b.querySelector("img,.sem-foto");if(thumb){thumb.style.outline="2px solid "+(n?"#dc5757":"#3aa76b");thumb.style.outlineOffset="-2px";}rodape.append(p);}
     b.append(desc,rodape);
     if (selecionando) {
       const linha = el("div", null, "ordem-marcavel");
@@ -799,7 +800,7 @@ async function abrirRecebimentoCompleto(o) {
     d.setAttribute("aria-label","Abertura da OS");
     d.style.cssText="width:min(1500px,96vw);height:94dvh;max-width:none;max-height:none;padding:0;border:1px solid #bdcfdd;border-radius:12px;overflow:hidden;background:#edf3f8";
     document.body.append(d);
-    d.addEventListener("close",()=>{d.replaceChildren();if(ordem&&String(ordem.id)===d.dataset.os&&guia==="recebimento")exibir().catch(e=>aviso(e.message));});
+    d.addEventListener("close",()=>{d.replaceChildren();if(ordem&&String(ordem.id)===d.dataset.os&&guia==="recebimento")Promise.all([exibir(),listar(false)]).catch(e=>aviso(e.message));});
   }
   d.dataset.os=String(o.id);
   const frame=el("iframe");frame.title="Abertura da OS";frame.style.cssText="width:100%;height:100%;border:0;display:block";
@@ -810,7 +811,7 @@ async function abrirRecebimentoCompleto(o) {
     if(!response.ok)throw Error("Não foi possível carregar o modelo V4.");
     const source=new DOMParser().parseFromString(await response.text(),"text/html");
     source.querySelectorAll("script").forEach(x=>x.remove());
-    if(!source.querySelector("#form")||!source.querySelector("#slot2"))throw Error("Modelo de recebimento inválido.");
+    if(!source.querySelector("#form")||!source.querySelector("#slot3"))throw Error("Modelo de recebimento inválido.");
     frame.srcdoc="<!doctype html>"+source.documentElement.outerHTML;
     await new Promise((resolve,reject)=>{frame.onload=resolve;frame.onerror=reject;});
     if(!d.open||!frame.isConnected)return;
@@ -1226,7 +1227,7 @@ async function abrirRecebimentoCompleto(o) {
       const save=buttons.find(x=>x.textContent.trim()==="Salvar alterações"),confirm=buttons.find(x=>x.textContent.trim()==="Confirmar recebimento");
       q("#save").hidden=!save;q("#confirm").hidden=!confirm;
       q("#save").onclick=()=>{save?.click();};
-      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#equip").value.trim()){q("#equip").focus();return notify("Selecione o tipo de equipamento.");}if(!q("#checked").checked)return notify("Confira os dados do cliente.");if(o.fotos.filter(f=>f.categoria===ETR).length<3)return notify("Adicione as três fotos obrigatórias do recebimento.");confirm?.click();};
+      q("#confirm").onclick=()=>{if(!q("#form").reportValidity())return;if(!q("#equip").value.trim()){q("#equip").focus();return notify("Selecione o tipo de equipamento.");}if(!q("#checked").checked)return notify("Confira os dados do cliente.");confirm?.click();};
       const timer=setInterval(()=>{if(!d.open||!frame.isConnected){clearInterval(timer);return;}mirrors.forEach(fn=>fn());const error=document.querySelector("#aviso")?.textContent;if(error&&error!==sourceForm.dataset.erro){sourceForm.dataset.erro=error;notify(error);}},300);
       d.addEventListener("close",()=>clearInterval(timer),{once:true});
     }
@@ -1234,7 +1235,7 @@ async function abrirRecebimentoCompleto(o) {
       const buttons=[...gal.querySelectorAll(".acoes button")],camera=buttons[0],gallery=buttons[1];
       q("#gallery").onclick=()=>gallery?.click();q("#gallery").hidden=!gallery;
       const box=gal.querySelector(".fotos");
-      const refresh=()=>{const fotosEtr=(o.fotos||[]).filter(f=>f.categoria===ETR),images=(fotosEtr.length?fotosEtr:(o.fotos||[]).filter(f=>f.categoria!==ETPM)).slice(0,3);for(let i=0;i<3;i++){const slot=q("#slot"+i),img=slot.querySelector("img");if(images[i]){img.src=raiz+"/ordens/"+o.id+"/fotos/"+images[i].id;img.hidden=false;slot.classList.add("filled");}else{img.hidden=true;slot.classList.remove("filled");}slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(images[i])images[i].click();else camera?.click();};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=images.length+" de 3 fotos";q("#count").style.background=images.length===3?"#d9f1dd":"#fbd9d9";q("#count").style.color=images.length===3?"#18752c":"#b50000";};
+       const refresh=()=>{const images=slotsETR(o.fotos),n=images.filter(Boolean).length;for(let i=0;i<4;i++){const slot=q("#slot"+i),img=slot.querySelector("img"),f=images[i];if(f){img.src=raiz+"/ordens/"+o.id+"/fotos/"+f.id;img.hidden=false;slot.classList.add("filled");slot.querySelector("small").textContent=f.legenda===VISTAS_ETR[i]?"Registrada":"Foto anterior • vista não verificada";}else{img.hidden=true;slot.classList.remove("filled");slot.querySelector("small").textContent="Aguardando foto";}slot.style.borderColor=f?"#36935e":"#c74141";slot.style.background=f?"#effaf2":"#fff0f0";slot.querySelector(".remove").hidden=true;slot.onclick=()=>{if(f){box.querySelector('[data-foto="'+Number(f.id)+'"] img')?.click();}else gal.escolherVistaETR?.(i,true);};slot.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();slot.click();}};}q("#count").textContent=n+" de 4 fotos";q("#count").style.background=n===4?"#d9f1dd":"#fbd9d9";q("#count").style.color=n===4?"#18752c":"#b50000";};
       refresh();const observer=new MutationObserver(refresh);observer.observe(box,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
       // Keep upload progress and retry actions visible; photo cards use the original V4 appearance.
       const fila=box.previousElementSibling;if(fila){const status=doc.createElement("div");status.className="official-gallery";q(".photos").after(status);const reflect=()=>{status.replaceChildren(...Array.from(fila.children,n=>{const v=doc.importNode(n,true);const orig=n.querySelectorAll("button"),copy=v.querySelectorAll("button");copy.forEach((b,i)=>b.onclick=()=>orig[i].click());if(n.tagName==="BUTTON")v.onclick=()=>n.click();return v;}));};const progressObserver=new MutationObserver(reflect);progressObserver.observe(fila,{childList:true,subtree:true,characterData:true,attributes:true});d.addEventListener("close",()=>progressObserver.disconnect(),{once:true});reflect();}
@@ -1709,15 +1710,15 @@ async function exibir() {
     const eicon=el("span",null,"rx-rec-evidence-icon");eicon.append(svgRecebimento("camera"));
     const etext=el("div");
     etext.append(el("strong","Evidência Técnica de Recebimento (ETR)"));
-    const fotosEtr=o.fotos.filter(f=>f.categoria===ETR);
-    const fotosRecebimento=fotosEtr.length?fotosEtr:o.fotos.filter(f=>f.categoria!==ETPM).slice(0,3);
-    const counter=el("span",fotosRecebimento.length+" de 3 fotos","rx-rec-counter");
+    const fotosRecebimento=slotsETR(o.fotos);
+    const nFotos=fotosRecebimento.filter(Boolean).length;
+    const counter=el("span",nFotos+" de 4 fotos","rx-rec-counter");counter.style.color=nFotos===4?"#18752c":"#b50000";
     counter.prepend(svgRecebimento("camera"));
     evidenceHead.append(eicon,etext,counter);
     evidBox.append(evidenceHead);
 
     const fotos=el("div",null,"rx-rec-photos");
-    for(let n=0;n<3;n++){
+    for(let n=0;n<4;n++){
       const foto=fotosRecebimento[n];
       if(foto){
         const fig=el("figure",null,"rx-rec-photo");
@@ -1726,7 +1727,7 @@ async function exibir() {
         img.alt=foto.legenda||"ETR — Foto "+(n+1);
         img.loading="lazy";
         img.tabIndex=0;
-        const cap=el("figcaption","ETR – Foto "+(n+1));
+        const cap=el("figcaption",VISTAS_ETR[n]+(foto.legenda===VISTAS_ETR[n]?"":" · foto anterior"));
         fig.append(img,cap);
         const abrirFoto=()=>{
           const m=modal("Foto da OS RX-"+o.id);
@@ -1737,14 +1738,14 @@ async function exibir() {
         img.onkeydown=e=>{if(e.key==="Enter")abrirFoto();};
         fotos.append(fig);
       } else {
-        const add=btn("Adicionar\nFoto "+(n+1),()=>abrirRecebimentoCompleto(o));
-        add.classList.add("rx-rec-add-photo");
+        const add=btn(VISTAS_ETR[n]+" · Aguardando foto",()=>abrirRecebimentoCompleto(o));
+        add.classList.add("rx-rec-add-photo");add.style.cssText="border-color:#d25757;color:#b50000;background:#fff0f0";add.disabled=!g.receber;
         const ic=el("span");ic.append(svgRecebimento("camera"));
         add.prepend(ic);
         fotos.append(add);
       }
     }
-    evidBox.append(fotos);
+    fotos.style.gridTemplateColumns="repeat(2,minmax(0,1fr))";evidBox.append(fotos);
 
     const note=el("div",null,"rx-rec-note");
     const ni=el("span",null,"rx-rec-note-icon");ni.textContent="i";
@@ -2053,6 +2054,7 @@ async function iniciar() {
   const id = url.searchParams.get("os");
   if (id) {
     await Promise.all([listar(false), selecionar(id, url.searchParams.get("aba"))]);
+    if(url.searchParams.get("fotos")==="1"&&ordem){url.searchParams.delete("fotos");history.replaceState(null,"",url);await abrirRecebimentoCompleto(ordem);}
   } else if ((g.receber || g.executar) && matchMedia("(max-width:850px)").matches) {
     if (!g.receber) $("novaMobile").textContent = "Ações da ordem de serviço";
     $("novaMobile").onclick = escolherEntrada;

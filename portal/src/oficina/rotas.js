@@ -73,6 +73,7 @@ import {
   item,
   foto,
   listarOrdens,
+  monitoramentoFotos,
   relatorioOrdens,
   moverLixeira,
   excluirEmLote,
@@ -745,6 +746,10 @@ export function rotasOficina(dir) {
       return {ok:true};
     });
   });
+  get("/monitoramento-os", ["ordem-servico"], async req=>{
+    if(!await podeAcessarMenu(req.usuario,"monitoramento-os"))falhar(403,"Acesso ao monitoramento de OS necessário.");
+    return monitoramentoFotos(q);
+  });
   get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
   get("/relatorios/ordens", ["ordem-servico"], (req) => relatorioOrdens(q, req.query));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
@@ -1318,6 +1323,7 @@ export function rotasOficina(dir) {
       const result = await transaction(async (db) => {
         const os = await obter(db, req.params.id, true);
         if ((b.categoria === ETPM || (b.item && Number(b.item) === Number(os.entrada?.desmontagemId))) && !req.of.executar) falhar(403,"Permissão de execução necessária.");
+        if(b.vistaETR!=null&&b.vistaETR!==""&&!req.of.receber)falhar(403,"Permissão de recebimento necessária.");
         const f = await foto(db, os, b, req.usuario, req.file);
         const [ev] = await db("SELECT id FROM of_evento WHERE os=? AND chave=?", [
           os.id,
@@ -1331,6 +1337,8 @@ export function rotasOficina(dir) {
   );
   mut("legenda", ["receber", "executar"], async (db, o, b) => {
     if (o.fase !== "Rascunho") falhar(409, "O recebimento original está confirmado.");
+    const [original]=await db("SELECT categoria,item FROM of_foto WHERE id=? AND os=?",[natural(b.foto),o.id]);
+    if(original?.categoria===ETR&&!original.item)falhar(422,"A identificação da vista do recebimento é fixa.");
     const r = await db("UPDATE of_foto SET legenda=? WHERE id=? AND os=?", [
       texto(b.legenda, 250),
       natural(b.foto),

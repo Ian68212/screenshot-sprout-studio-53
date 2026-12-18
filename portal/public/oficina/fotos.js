@@ -1,8 +1,8 @@
-import { ETR, ETPM } from "./evidencias.js";
+import { ETR, ETPM, VISTAS_ETR, slotsETR } from "./evidencias.js";
 import { raiz, btn, el, campo, sel, modal, acao, aviso } from "./ui.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 const pendentes = new Map();
-export function galeria(parent, os, pode, { etapa, compacta = false, rapido = false, pos = false } = {}) {
+export function galeria(parent, os, pode, { etapa, compacta = false, rapido = false, pos = false, recebimento = false } = {}) {
   const raizFoto = raiz + "/ordens/" + os.id + "/fotos",
     box = el("div", null, "fotos"),
     fila = el("div"),
@@ -27,7 +27,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
       grande.src = img.src;
       grande.alt = img.alt;
       p.append(grande);
-      if (pode && os.fase === "Rascunho") {
+      if (pode && os.fase === "Rascunho" && !(f.categoria===ETR&&!f.item)) {
         const desc = campo(p, "Legenda", "text", f.legenda);
         p.append(
           btn("Salvar legenda", async () => {
@@ -43,13 +43,15 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     fig.dataset.foto = f.id;
   }
   for (const f of os.fotos) if (pos ? f.categoria === ETPM : (!etapa || f.item == etapa) && f.categoria !== ETPM) mostrar(f);
-  const entrada = os.fase === "Rascunho" && !etapa;
+  const entrada = recebimento || os.fase === "Rascunho" && !etapa && !pos;
   const desmontagem = etapa && etapa == os.desmontagemId;
   const contador = el("p");
+  let botoesVistas=[];
   function contar() {
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
-    else if (entrada) contador.textContent = Math.min(3, os.fotos.filter(f=>f.categoria===ETR&&!f.item).length) + " de 3 fotos obrigatórias do recebimento";
-    else if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
+    else if (entrada) contador.textContent = slotsETR(os.fotos).filter(Boolean).length + " de 4 fotos obrigatórias do recebimento";
+    if(entrada)for(const [i,botao] of botoesVistas.entries())botao.disabled=!!slotsETR(os.fotos)[i];
+    if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
   }
   if ((!compacta && entrada) || pos || desmontagem) { parent.insertBefore(contador, acoes); contar(); }
   if (!pode) return;
@@ -71,22 +73,22 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
           ...os.itens.map((i) => [i.id, i.descricao]),
         ])
       : null;
-  async function escolher(camera, substituir) {
+  async function escolher(camera, substituir, vistaETR=null) {
     if (rapido && camera && navigator.mediaDevices?.getUserMedia) {
       const { fotografar } = await import("./camera-recebimento.js");
       const foto = await fotografar();
-      if (foto) await processar([foto], substituir);
+      if (foto) await processar([foto], substituir, vistaETR);
       return;
     }
     const i = el("input");
     i.type = "file";
     i.accept = "image/*";
-    i.multiple = !camera && !substituir;
+    i.multiple = !camera && !substituir && vistaETR===null;
     if (camera) i.setAttribute("capture", "environment");
-    i.onchange = () => processar(i.files, substituir);
+    i.onchange = () => processar(i.files, substituir, vistaETR);
     i.click();
   }
-  async function processar(arquivos, substituir) {
+  async function processar(arquivos, substituir, vistaETR=null) {
       const vista = substituir
         ? os.fotos.find((f) => f.id == substituir)?.categoria
         : categoria.value;
@@ -96,17 +98,21 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
       if (substituir) document.querySelector("#modal").close();
       else if (arquivos.length && !etapa) categoria.value = entrada ? ETR : pos ? ETPM : "Avaria";
       for (const f of arquivos) {
+        const indice=entrada?(vistaETR??slotsETR(os.fotos).indexOf(null)):null;
+        if(entrada&&indice<0){aviso("As quatro vistas já estão completas.");break;}
         const k = crypto.randomUUID(),
           p = {
             file: f,
             chave: k,
-            categoria: entrada && os.fotos.filter(f=>f.categoria===ETR&&!f.item).length < 3 ? ETR : vista || categoria.value,
+            categoria: entrada ? ETR : vista || categoria.value,
+            ...(entrada?{vistaETR:indice}:{}),
             item: etapa || item?.value || "",
             os: os.id,
             substituir,
           };
         pendentes.set(k, p);
         await enviar(p);
+        if(pendentes.has(k))break;
       }
   }
   async function enviar(p) {
@@ -122,7 +128,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
       p.preparada ??= await prepareImage(p.file);
       const form = new FormData();
       form.append("arquivo", p.preparada);
-      for (const k of ["chave", "categoria", "item", "substituir"]) if (p[k]) form.append(k, p[k]);
+      for (const k of ["chave", "categoria", "item", "substituir","vistaETR"]) if (p[k]!=null&&p[k]!=="") form.append(k, p[k]);
       const f = await new Promise((ok, fail) => {
         const x = new XMLHttpRequest();
         x.open("POST", raizFoto);
@@ -169,6 +175,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     cameraBtn,
     btn("Selecionar da galeria", () => escolher(false)),
   );
+  if(entrada){parent.escolherVistaETR=(i,camera=true)=>escolher(camera,null,i);const vistas=el("div",null,"acoes");botoesVistas=VISTAS_ETR.map((nome,i)=>{const b=btn(nome,()=>escolher(false,null,i));vistas.append(b);return b;});parent.append(vistas);contar();}
   for (const p of pendentes.values())
     if (p.os === os.id && (!etapa || p.item == etapa) && !p.busy)
       fila.append(btn("Retomar envio pendente", () => enviar(p)));

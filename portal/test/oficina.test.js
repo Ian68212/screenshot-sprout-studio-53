@@ -358,7 +358,7 @@ test(
       for (let i=0;i<quantidade;i++) await transaction(async db =>
         foto(db, await obter(db,o.id,true),{chave:randomUUID(),categoria,item},u,{buffer:png}));
     }
-    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/três fotos/);
+    assert.equal((await obter(q,os.id)).fase,"Rascunho");
     const ph = await Promise.all(
       Array.from({ length: 2 }, () =>
         transaction(async (db) =>
@@ -366,14 +366,14 @@ test(
         ),
       ),
     );
-    await assert.rejects(mut(os,"receber",transicao,{fase:"Recebida"}),/três fotos/);
+    await mut(os,"receber",transicao,{fase:"Recebida"});
+    assert.equal((await obter(q,os.id)).entrada.fotos.length,2);
     const key = randomUUID();
     const repet = () =>
       transaction(async (db) =>
-        foto(db, await obter(db, os.id, true), { chave: key }, u, { buffer: png }),
+        foto(db, await obter(db, os.id, true), { chave: key, categoria:ETR,vistaETR:2 }, u, { buffer: png }),
       );
     assert.equal((await repet()).id, (await repet()).id);
-    await mut(os, "receber", transicao, { fase: "Recebida" });
     const atual = await obter(q, os.id);
     assert.equal(atual.entrada.fotos.length, 3);
     const [anel, estanho] = await q(
