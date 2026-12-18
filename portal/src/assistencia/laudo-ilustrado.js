@@ -62,7 +62,7 @@ function quebrarLinhas(valor, fonte, tamanho, limite) {
   return resultado;
 }
 
-export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFoto = arquivo, html = false) {
+export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFoto = arquivo, html = false, carregarVideo = null) {
   const d = reg.dados;
   const c = d.cabecalho;
   const fotos = (d.fotos || []).filter(Boolean);
@@ -270,6 +270,39 @@ export async function laudoIlustrado(id, reg, publicDir, linkCliente, carregarFo
       bloco("Legenda da " + nome, d.fotoLegendas[fid], x, topo + 234, coluna, 4, 9);
     }
   }
+  if (ordem && d.videos?.length) {
+    pagina = pdf.addPage(A4);
+    cabecalho();
+    escrever("Evidências por vídeo", margem, 100, 20, negrito, azul);
+    escrever("Registro complementar e opcional do recebimento. Para assistir, acesse o link ou QR Code de cada vídeo.", margem, 132, 9.2, normal, cinza);
+    let topo=164;
+    for (const [i,v] of d.videos.entries()) {
+      if (topo>650) { pagina=pdf.addPage(A4); cabecalho(); escrever("Evidências por vídeo (continuação)",margem,100,18,negrito,azul); topo=145; }
+      retangulo(margem,topo,largura,112,fundo);
+      let xTexto=margem+16;
+      if(carregarVideo){
+        try{
+          const poster=await carregarVideo(v.id);
+          if(poster?.buffer){
+            const img=poster.mime==="image/png"?await pdf.embedPng(poster.buffer):await pdf.embedJpg(Uint8Array.from(poster.buffer));
+            retangulo(margem+10,topo+10,132,88,branco);imagem(img,margem+10,topo+10,132,88);xTexto=margem+158;
+          }
+        }catch{}
+      }
+      escrever("Vídeo "+String(i+1).padStart(2,"0"),xTexto,topo+15,10,negrito,azul);
+      bloco("Nome do vídeo",v.nome||"Evidência em vídeo",xTexto,topo+34,direita-xTexto-74,2,9.2,normal,texto);
+      bloco("Link do vídeo",v.url||"",xTexto,topo+64,direita-xTexto-74,2,8.2,normal,cinza);
+      if(v.url){
+        try{
+          const qrv=await pdf.embedPng(await QRCode.toBuffer(v.url,{width:220,margin:2,errorCorrectionLevel:"M"}));
+          imagem(qrv,direita-65,topo+20,52,52);
+          linkPdf(pdf,pagina,[xTexto,A4[1]-(topo+97),direita-76,A4[1]-(topo+58)],v.url);
+        }catch{}
+      }
+      topo+=126;
+    }
+  }
+
   if (complementos.length) {
     let posicao = novaPaginaComplementar();
     for (const [i, [campo, conteudo]] of complementos.entries()) {
