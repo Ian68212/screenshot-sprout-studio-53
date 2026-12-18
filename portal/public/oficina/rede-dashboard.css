@@ -92,3 +92,23 @@ body.rede-dashboard-ativa{margin:0;min-width:0;min-height:100dvh;background:radi
 @media(min-width:1151px){.rede-dashboard-corpo{grid-template-columns:150px minmax(0,1fr)}.rede-dashboard .rede-dashboard-lateral button{font-size:12px;padding:9px;gap:8px;min-height:49px}.rede-dashboard .tabela{max-height:calc(100dvh - 270px)}}
 @media(min-width:1750px){.rede-dashboard table{font-size:12px}.rede-dashboard .rede-nota-status.rede-nota-caixa{font-size:11px}.rede-dashboard th{font-size:12px}}
 @media(max-width:700px){.rede-dashboard .rede-tabs button{white-space:normal}.rede-dashboard .rede-nota-caixa button.rede-nota-icone{flex-basis:28px;width:28px;height:28px}}
+
+/* Marca circular fornecida em "Logo Rodrinox(3).html". As camadas visuais
+   são restritas ao cabeçalho, sem os textos ou a barra da tela de carregamento. */
+.rede-dashboard .rede-dashboard-marca{padding:3px 8px;align-self:center;min-height:0}
+.rede-dashboard .rede-logo-orb{position:relative;isolation:isolate;display:block;width:clamp(74px,6vw,100px);max-width:100%;aspect-ratio:1/1;flex:none}
+.rede-dashboard .rede-logo-orb img{position:absolute;inset:7%;width:86%;height:86%;max-width:none;aspect-ratio:1/1;object-fit:contain;border-radius:50%;transform-origin:center}
+.rede-dashboard .rede-logo-base{box-shadow:0 0 12px #1268e52b}
+.rede-dashboard .rede-logo-wheel{mask-image:radial-gradient(circle closest-side,transparent 81%,#000 84%,#000 93%,transparent 96%);animation:redeLogoSpin 5s linear infinite;pointer-events:none}
+.rede-dashboard .rede-logo-precision,.rede-dashboard .rede-logo-halo,.rede-dashboard .rede-logo-ring,.rede-dashboard .rede-logo-orbit{position:absolute;inset:0;border-radius:50%;aspect-ratio:1/1;transform-origin:center;pointer-events:none}
+.rede-dashboard .rede-logo-precision{inset:1.2%;background:repeating-conic-gradient(from 0deg,#7ba9df50 0deg .6deg,transparent .6deg 12deg);mask:radial-gradient(circle closest-side,transparent 97%,#000 97.5% 99%,transparent 99.5%);animation:redeLogoSpin 24s linear infinite reverse}
+.rede-dashboard .rede-logo-halo{border:1px solid #4274b43b;animation:redeLogoHalo 3s ease-in-out infinite}
+.rede-dashboard .rede-logo-ring{inset:3%;background:conic-gradient(from 0deg,transparent 0 20%,#3cbfff 26%,#d9faff 29%,transparent 32% 65%,#ff9a28 74%,#ffe4ad 77%,transparent 80%);mask:radial-gradient(circle closest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));filter:drop-shadow(0 0 3px #54baff88);animation:redeLogoSpin 3s linear infinite}
+.rede-dashboard .rede-logo-orbit{animation:redeLogoSpin 6s linear infinite reverse}
+.rede-dashboard .rede-logo-orbit:before,.rede-dashboard .rede-logo-orbit:after{content:"";position:absolute;top:-1.5px;left:calc(50% - 1.5px);width:3px;height:3px;border-radius:50%;background:#8ee7ff;box-shadow:0 0 6px 2px #258bff}
+.rede-dashboard .rede-logo-orbit:after{top:auto;bottom:-1.5px;background:#ffad56;box-shadow:0 0 6px 2px #ff8a20}
+.rede-dashboard .rede-logo-orb:after{content:"";position:absolute;inset:5%;border-radius:50%;box-shadow:0 0 12px #328dff22,inset 0 0 7px #328dff19;pointer-events:none}
+@keyframes redeLogoSpin{to{transform:rotate(360deg)}}
+@keyframes redeLogoHalo{50%{opacity:.35}}
+@media(max-width:700px){.rede-dashboard .rede-logo-orb{width:68px}.rede-dashboard .rede-dashboard-marca{padding:3px 6px}}
+@media(prefers-reduced-motion:reduce),print{.rede-dashboard .rede-logo-orb *{animation:none!important}}
