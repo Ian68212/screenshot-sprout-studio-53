@@ -101,12 +101,18 @@ function gruposHolerite(textos){
  return unicos;
 }
 
-let logoHolerite;
+let logoHolerite,heroHolerite;
 async function logoRodrinox(){
  if(logoHolerite!==undefined)return logoHolerite;
  try{logoHolerite=await readFile(new URL("../public/assets/logo-horizontal-oficial-colorida.png",import.meta.url));}
  catch{logoHolerite=null;}
  return logoHolerite;
+}
+async function heroRodrinox(){
+ if(heroHolerite!==undefined)return heroHolerite;
+ try{heroHolerite=await readFile(new URL("../public/assets/hero-laser-homologacao.jpg",import.meta.url));}
+ catch{heroHolerite=null;}
+ return heroHolerite;
 }
 const brl=v=>String(v||"").trim();
 function dadosHolerite(texto,nomeFallback,liquidoFallback){
@@ -151,66 +157,72 @@ function dadosHolerite(texto,nomeFallback,liquidoFallback){
  return {empresa,cnpj,endereco,cep,cidade,matricula:id.codigo,colaborador,admissao,cbo,funcao,cpf,pis,salarioBase,baseInss,baseFgts,valorFgts,baseIrrf,liquido,totalProventos:totalMatch?.[1]||"",totalDescontos:totalMatch?.[2]||"",rubricas};
 }
 async function pdfPortalRodrinox({nome,competencia,liquido,textoOriginal,tipo="mensal"}) {
- const dados=dadosHolerite(textoOriginal,nome,liquido);
- const pdf=await PDFDocument.create(),page=pdf.addPage([842,595]);
+ const dados=dadosHolerite(textoOriginal,nome,liquido),pdf=await PDFDocument.create(),page=pdf.addPage([900,600]);
  const font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
- const navy=rgb(.025,.15,.27),blue=rgb(.02,.37,.66),blue2=rgb(.06,.48,.82),pale=rgb(.93,.97,1),line=rgb(.78,.86,.92),white=rgb(1,1,1),orange=rgb(1,.39,.03),gray=rgb(.30,.38,.45),green=rgb(.03,.48,.28);
+ const navy=rgb(.02,.13,.24),navy2=rgb(.015,.22,.38),blue=rgb(.015,.36,.64),blue2=rgb(.03,.48,.82),pale=rgb(.93,.97,1),pale2=rgb(.88,.94,.99),line=rgb(.76,.84,.90),white=rgb(1,1,1),orange=rgb(1,.39,.02),gray=rgb(.28,.35,.42);
  const chars=new Set(font.getCharacterSet()),clean=s=>Array.from(String(s??""),x=>chars.has(x.codePointAt(0))?x:"?").join("");
  const draw=(s,x,y,size=9,f=font,color=navy)=>page.drawText(clean(s),{x,y,size,font:f,color});
- const box=(x,y,w,h,fill=pale,border=line)=>page.drawRectangle({x,y,width:w,height:h,color:fill,borderColor:border,borderWidth:1});
- const label=(t,x,y)=>draw(t,x,y,7,bold,gray);
+ const box=(x,y,w,h,fill=pale,border=line,r=0)=>page.drawRectangle({x,y,width:w,height:h,color:fill,borderColor:border,borderWidth:1});
+ const label=(t,x,y)=>draw(t,x,y,7.5,bold,gray);
  const value=(t,x,y,size=9)=>draw(t||"—",x,y,size,bold,navy);
- // Cabeçalho visual
- page.drawRectangle({x:0,y:505,width:842,height:90,color:navy});
- page.drawRectangle({x:655,y:505,width:187,height:90,color:rgb(.03,.23,.38)});
- page.drawRectangle({x:690,y:505,width:20,height:90,color:orange});
+ // Banner superior: logo oficial à esquerda + imagem industrial à direita
+ page.drawRectangle({x:0,y:495,width:900,height:105,color:navy});
+ page.drawRectangle({x:0,y:495,width:540,height:105,color:navy2});
+ const hero=await heroRodrinox();
+ if(hero){try{const img=await pdf.embedJpg(hero),scale=Math.max(360/img.width,105/img.height),w=img.width*scale,h=img.height*scale;page.drawImage(img,{x:540,y:495,width:w,height:h});}catch{}}
+ page.drawRectangle({x:500,y:495,width:18,height:105,color:orange});
+ page.drawRectangle({x:518,y:495,width:10,height:105,color:blue2});
  const logo=await logoRodrinox();
- if(logo){try{const img=await pdf.embedPng(logo),scale=Math.min(265/img.width,70/img.height);page.drawImage(img,{x:28,y:516,width:img.width*scale,height:img.height*scale});}catch{}}
- if(!logo)draw("Rodrinoxpro",32,544,25,bold,white);
+ if(logo){try{const img=await pdf.embedPng(logo),scale=Math.min(330/img.width,82/img.height);page.drawImage(img,{x:36,y:507,width:img.width*scale,height:img.height*scale});}catch{}}
+ if(!logo)draw("Rodrinoxpro",40,548,28,bold,white);
+ // Faixa de título
+ page.drawRectangle({x:0,y:445,width:900,height:50,color:rgb(.965,.98,1)});
+ page.drawRectangle({x:30,y:454,width:36,height:36,color:orange});
+ draw("▣",40,464,17,bold,white);
  const titulo=tipo==="decimo_terceiro"?"13º SALÁRIO":tipo==="ferias"?"RECIBO DE FÉRIAS":tipo==="adiantamento"?"ADIANTAMENTO SALARIAL":tipo==="rescisao"?"RESCISÃO":"CONTRA-CHEQUE";
- draw(titulo,30,472,24,bold,navy);
- box(552,455,255,40,rgb(.88,.94,.99));
- label("Competência",570,481);value(competencia.split("-").reverse().join("/"),570,463,13);
- // Empresa e colaborador
- box(30,365,370,75);box(412,365,400,75);
- page.drawRectangle({x:30,y:415,width:370,height:25,color:rgb(.83,.91,.97)});draw("Dados da Empresa",46,423,10,bold,navy);
- page.drawRectangle({x:412,y:415,width:400,height:25,color:rgb(.83,.91,.97)});draw("Dados do Colaborador",428,423,10,bold,navy);
- value(dados.empresa||"Rodrinox Pro",46,397,10);draw("CNPJ: "+(dados.cnpj||"—"),46,381,8,font,navy);draw([dados.endereco,dados.cep,dados.cidade].filter(Boolean).join(" · ")||"—",46,369,7,font,gray);
- label("Matrícula",428,397);value(dados.matricula,480,397);label("Nome",575,397);value(dados.colaborador,610,397,9);
- label("CPF",428,381);value(dados.cpf,455,381,8);label("PIS",575,381);value(dados.pis,600,381,8);
- label("Cargo",428,369);value(dados.funcao,465,369,8);label("Admissão",575,369);value(dados.admissao,620,369,8);
- // Tabela
- const tx=30,ty=145,tw=570,th=205,headerH=25,rowH=20;
+ draw(titulo,82,458,25,bold,navy);
+ page.drawLine({start:{x:335,y:453},end:{x:335,y:487},thickness:1,color:navy});
+ box(365,453,220,36,pale2,line);label("Competência",402,477);value(competencia.split("-").reverse().join("/"),402,460,13);
+ // Dados da empresa / colaborador
+ box(30,355,390,75,pale,line);box(435,355,435,75,pale,line);
+ page.drawRectangle({x:30,y:405,width:390,height:25,color:pale2});page.drawRectangle({x:435,y:405,width:435,height:25,color:pale2});
+ page.drawRectangle({x:42,y:408,width:32,height:32,color:blue});page.drawRectangle({x:447,y:408,width:32,height:32,color:orange});
+ draw("▦",50,418,13,bold,white);draw("◯",456,418,13,bold,white);
+ draw("Dados da Empresa",86,414,11,bold,navy);draw("Dados do Colaborador",490,414,11,bold,navy);
+ value(dados.empresa||"Rodrinox Pro",86,389,10);draw("CNPJ: "+(dados.cnpj||"—"),86,373,8,font,navy);
+ draw([dados.endereco,dados.cep,dados.cidade].filter(Boolean).join(" · ")||"—",86,359,7.4,font,gray);
+ label("Matrícula:",490,389);value(dados.matricula,545,389);label("Nome:",635,389);value(dados.colaborador,672,389,8.8);
+ label("CPF:",490,373);value(dados.cpf,520,373,8);label("PIS:",635,373);value(dados.pis,662,373,8);
+ label("Cargo:",490,358);value(dados.funcao,530,358,8);label("Admissão:",635,358);value(dados.admissao,684,358,8);
+ // Tabela principal e cards laterais
+ const tx=30,ty=118,tw=610,th=220,headerH=28,rowH=21;
  box(tx,ty,tw,th,white,line);
- const cols=[0,72,330,425,500,570].map(v=>tx+v);
+ const cols=[0,70,350,445,525,610].map(v=>tx+v);
  page.drawRectangle({x:tx,y:ty+th-headerH,width:tw,height:headerH,color:blue});
- ["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"].forEach((h,i)=>draw(h,cols[i]+7,ty+th-17,8,bold,white));
- for(let i=1;i<cols.length-1;i++)page.drawLine({start:{x:cols[i],y:ty},end:{x:cols[i],y:ty+th},thickness:.7,color:line});
- const maxRows=8;
- const rows=(dados.rubricas.length?dados.rubricas:[]).slice(0,maxRows);
+ ["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"].forEach((h,i)=>draw(h,cols[i]+8,ty+th-19,8.5,bold,white));
+ for(let i=1;i<cols.length-1;i++)page.drawLine({start:{x:cols[i],y:ty},end:{x:cols[i],y:ty+th},thickness:.65,color:line});
+ const maxRows=8,rows=(dados.rubricas||[]).slice(0,maxRows);
  for(let i=0;i<maxRows;i++){
-   const y=ty+th-headerH-(i+1)*rowH;
-   if(i%2===1)page.drawRectangle({x:tx,y,width:tw,height:rowH,color:rgb(.95,.97,.99)});
-   page.drawLine({start:{x:tx,y},end:{x:tx+tw,y},thickness:.4,color:line});
-   const r=rows[i];if(!r)continue;
-   draw(r.codigo,cols[0]+10,y+6,8,font,navy);draw(clean(r.descricao).slice(0,42),cols[1]+8,y+6,8,font,navy);
-   draw(r.referencia,cols[2]+12,y+6,8,font,navy);draw(r.provento,cols[3]+10,y+6,8,font,navy);draw(r.desconto,cols[4]+10,y+6,8,font,navy);
+   const y=ty+th-headerH-(i+1)*rowH;if(i%2===1)page.drawRectangle({x:tx,y,width:tw,height:rowH,color:rgb(.94,.97,.99)});
+   page.drawLine({start:{x:tx,y},end:{x:tx+tw,y},thickness:.4,color:line});const rr=rows[i];if(!rr)continue;
+   draw(rr.codigo,cols[0]+10,y+6,8.2,font,navy);draw(clean(rr.descricao).slice(0,44),cols[1]+8,y+6,8.2,font,navy);
+   draw(rr.referencia,cols[2]+12,y+6,8.2,font,navy);draw(rr.provento,cols[3]+10,y+6,8.2,font,navy);draw(rr.desconto,cols[4]+10,y+6,8.2,font,navy);
  }
- page.drawRectangle({x:tx,y:ty,width:tw,height:24,color:rgb(.87,.93,.98)});
- draw("Totais",tx+12,ty+8,9,bold,navy);draw(dados.totalProventos||"—",cols[3]+10,ty+8,9,bold,navy);draw(dados.totalDescontos||"—",cols[4]+10,ty+8,9,bold,navy);
- // Resumo lateral
- const sx=615,sw=197;
- box(sx,285,sw,65);label("Salário-base",sx+18,329);value(dados.salarioBase?sprintf("R$ %s",dados.salarioBase):"—",sx+18,303,15);
- box(sx,218,sw,55);label("Proventos",sx+18,252);value(dados.totalProventos?"R$ "+dados.totalProventos:"—",sx+18,232,13);
- box(sx,151,sw,55);label("Descontos",sx+18,185);value(dados.totalDescontos?"R$ "+dados.totalDescontos:"—",sx+18,165,13);
- page.drawRectangle({x:sx,y:75,width:sw,height:64,color:blue,borderColor:orange,borderWidth:2});draw("Salário líquido",sx+18,116,11,bold,white);draw(dados.liquido?"R$ "+dados.liquido:"—",sx+18,88,20,bold,white);
- // Bases
- box(30,78,570,52,white,line);page.drawRectangle({x:30,y:78,width:135,height:52,color:navy});draw("Bases de Cálculo",48,99,11,bold,white);
- const bases=[["Base INSS",dados.baseInss],["Base FGTS",dados.baseFgts],["Valor FGTS",dados.valorFgts],["Base IRRF",dados.baseIrrf]];
- bases.forEach(([n,v],i)=>{const x=180+i*102;label(n,x,111);value(v?"R$ "+v:"—",x,91,10);});
- // Assinatura
- box(30,18,782,45,rgb(.97,.98,.99),line);draw("CIÊNCIA E ASSINATURA ELETRÔNICA",46,46,9,bold,navy);draw("Declaro que tive acesso ao demonstrativo desta competência.",46,31,8,font,gray);draw("Aguardando assinatura do colaborador",555,32,9,bold,orange);
- draw("Documento disponibilizado pelo Portal Rodrinox Pro · O original permanece arquivado no RH e vinculado ao financeiro.",30,5,6.8,font,gray);
+ page.drawRectangle({x:tx,y:ty,width:tw,height:24,color:pale2});draw("Totais",tx+12,ty+8,9.5,bold,white);
+ page.drawRectangle({x:tx,y:ty,width:72,height:24,color:blue});draw("Totais",tx+12,ty+8,9.5,bold,white);
+ draw(dados.totalProventos||"—",cols[3]+10,ty+8,9.5,bold,navy);draw(dados.totalDescontos||"—",cols[4]+10,ty+8,9.5,bold,navy);
+ const sx=655,sw=215;
+ box(sx,276,sw,62,white,line);label("Salário-base",sx+18,319);value(dados.salarioBase?"R$ "+dados.salarioBase:"—",sx+18,294,16);
+ box(sx,210,sw,54,white,line);label("Horas extras",sx+18,245);value("—",sx+18,224,13);
+ box(sx,144,sw,54,white,line);label("Benefícios",sx+18,179);value("—",sx+18,158,13);
+ page.drawRectangle({x:sx,y:76,width:sw,height:58,color:blue,borderColor:orange,borderWidth:2});draw("Salário líquido",sx+18,113,12,bold,white);draw(dados.liquido?"R$ "+dados.liquido:"—",sx+18,86,20,bold,white);
+ // Bases de cálculo
+ box(30,58,840,46,white,line);page.drawRectangle({x:30,y:58,width:175,height:46,color:navy});page.drawRectangle({x:188,y:58,width:17,height:46,color:orange});
+ draw("▦",48,72,13,bold,white);draw("Bases de Cálculo",82,72,12,bold,white);
+ const bases=[["Base INSS",dados.baseInss],["Base FGTS",dados.baseFgts],["Valor FGTS (8%)",dados.valorFgts],["Base IRRF",dados.baseIrrf]];
+ bases.forEach(([n,v],i)=>{const x=230+i*155;label(n,x,86);value(v?"R$ "+v:"—",x,65,11);if(i<3)page.drawLine({start:{x:x+135,y:63},end:{x:x+135,y:96},thickness:.7,color:navy});});
+ // assinatura
+ box(30,12,840,34,rgb(.98,.99,1),line);draw("CIÊNCIA E ASSINATURA ELETRÔNICA",48,33,8.5,bold,navy);draw("Declaro que tive acesso ao demonstrativo desta competência.",48,18,7.4,font,gray);draw("Aguardando assinatura do colaborador",670,19,8.3,bold,orange);
  return Buffer.from(await pdf.save());
 }
 function sprintf(fmt,...args){let i=0;return fmt.replace(/%s/g,()=>String(args[i++]??""));}
@@ -249,8 +261,8 @@ async function viaPortalAtual(id){
  const inicio=Math.max(0,Number(item.pagina_inicio)-1),fim=Math.max(inicio,Number(item.pagina_fim)-1);
  const textoOriginal=textos.slice(inicio,fim+1).join(" ");
  const portal=await pdfPortalRodrinox({nome:item.nome,competencia:item.competencia,liquido:Number(item.liquido),textoOriginal,tipo:item.tipo_folha||"mensal"});
- await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=3 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
- return {...item,pdf_portal:portal,layout_versao:3,pdf_atual:portal};
+ await q("UPDATE rp_rh_holerite_item SET pdf_portal=?,layout_versao=4 WHERE id=? AND assinado_em IS NULL",[portal,item.id]);
+ return {...item,pdf_portal:portal,layout_versao:4,pdf_atual:portal};
 }
 
 export function mountRhHolerites(router){
@@ -264,7 +276,7 @@ export function mountRhHolerites(router){
    const [loteExistente]=await q("SELECT id,competencia,tipo_folha FROM rp_rh_holerite_lote WHERE sha256=?",[sha]);
    if(loteExistente){
      if(loteExistente.competencia!==competencia)return res.status(409).json({erro:"Este PDF já foi carregado em outra competência ("+loteExistente.competencia+")."});
-     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<3 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
+     const [pendenteLayout]=await q("SELECT id FROM rp_rh_holerite_item WHERE lote=? AND layout_versao<4 AND conta_pagar IS NULL LIMIT 1",[loteExistente.id]);
      if(pendenteLayout){
        const [batch]=await q("SELECT arquivo,tipo_folha FROM rp_rh_holerite_lote WHERE id=?",[loteExistente.id]);
        const textos=await pages(batch.arquivo),pessoas=await q("SELECT id,nome FROM usuarios WHERE ativo=1 ORDER BY nome");
@@ -274,7 +286,7 @@ export function mountRhHolerites(router){
          const pessoa=employeeByName(grupo.identidade.nome,pessoas),liquido=grupo.liquido;
          if(!pessoa||!liquido)continue;
          const portal=await pdfPortalRodrinox({nome:pessoa.nome,competencia,tipo:batch.tipo_folha||"mensal",liquido,textoOriginal:grupo.texto});
-         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=3 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
+         await q("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=4 WHERE id=? AND conta_pagar IS NULL",[pessoa.id,pessoa.nome,liquido,portal,item.id]);
        }
      }
      const resumo=await resumoLote(q,loteExistente.id);
@@ -342,7 +354,7 @@ export function mountRhHolerites(router){
      if(!usuario)throw Object.assign(Error("Colaborador ativo não encontrado."),{status:404});
      const textos=await pages(item.arquivo),texto=textos[Number(item.pagina_inicio)-1]||"";
      const pdfPortal=await pdfPortalRodrinox({nome:usuario.nome,competencia:item.competencia,liquido,textoOriginal:texto,tipo:item.tipo_folha||"mensal"});
-     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=3 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
+     await db("UPDATE rp_rh_holerite_item SET usuario_id=?,nome_extraido=?,liquido=?,status='pronto',pdf_portal=?,layout_versao=4 WHERE id=? AND lote=?",[usuario.id,usuario.nome,liquido,pdfPortal,item.id,lote]);
      await auditar(req.usuario.id,"rh_holerite_revisou",String(item.id),req.ip,db);
      return resumoLote(db,lote);
    });
