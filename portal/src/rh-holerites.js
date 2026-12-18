@@ -20,12 +20,12 @@ const tables=[
  `CREATE TABLE IF NOT EXISTS rp_rh_holerite_item(
    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,lote BIGINT UNSIGNED NOT NULL,pagina_inicio INT UNSIGNED NOT NULL,pagina_fim INT UNSIGNED NOT NULL,
    usuario_id BIGINT NULL,nome_extraido VARCHAR(200) NOT NULL,liquido BIGINT UNSIGNED NULL,status VARCHAR(24) NOT NULL DEFAULT 'conferir',
-   pdf MEDIUMBLOB NOT NULL,pdf_portal MEDIUMBLOB NULL,conta_pagar BIGINT UNSIGNED NULL,arquivo_rh BIGINT UNSIGNED NULL,
+   pdf MEDIUMBLOB NOT NULL,pdf_portal MEDIUMBLOB NULL,pdf_assinado MEDIUMBLOB NULL,assinado_em DATETIME NULL,evidencia CHAR(64) NULL,conta_pagar BIGINT UNSIGNED NULL,arquivo_rh BIGINT UNSIGNED NULL,
    UNIQUE KEY holerite_lote_paginas(lote,pagina_inicio,pagina_fim),UNIQUE KEY holerite_conta(conta_pagar),INDEX(usuario_id,status),
    FOREIGN KEY(lote) REFERENCES rp_rh_holerite_lote(id)
  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 ];
-async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);const [col]=await q("SHOW COLUMNS FROM rp_rh_holerite_item LIKE 'pdf_portal'");if(!col){try{await q("ALTER TABLE rp_rh_holerite_item ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf");}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
+async function ready(){return schema??=(async()=>{for(const sql of tables)await q(sql);for(const [col,sql] of [["pdf_portal","ADD COLUMN pdf_portal MEDIUMBLOB NULL AFTER pdf"],["pdf_assinado","ADD COLUMN pdf_assinado MEDIUMBLOB NULL AFTER pdf_portal"],["assinado_em","ADD COLUMN assinado_em DATETIME NULL AFTER pdf_assinado"],["evidencia","ADD COLUMN evidencia CHAR(64) NULL AFTER assinado_em"]]){const [found]=await q("SHOW COLUMNS FROM rp_rh_holerite_item LIKE ?",[col]);if(!found){try{await q("ALTER TABLE rp_rh_holerite_item "+sql);}catch(e){if(e.code!=="ER_DUP_FIELDNAME")throw e;}}}await q(esquemaAnexos);})().catch(e=>{schema=null;throw e;});}
 const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9 ]/g," ").replace(/\s+/g," ").trim().toLowerCase();
 function cents(text){
  const matches=[...String(text).matchAll(/(?:líquido(?:\s+a\s+pagar)?|liquido(?:\s+a\s+pagar)?|valor\s+líquido|valor\s+liquido)\s*[:\-]?\s*R?\$?\s*([\d.]+,\d{2})/gi)];
@@ -131,4 +131,31 @@ export function mountRhHolerites(router){
    res.json({ok:true,total:results.length,itens:results});
   }catch(e){next(e);}
  });
+ router.get("/holerites/meus",async(req,res,next)=>{
+  try{await ready();const itens=await q("SELECT i.id,l.competencia,i.liquido,i.status,i.assinado_em,i.evidencia FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote WHERE i.usuario_id=? AND i.status IN ('publicado','assinado') ORDER BY l.competencia DESC,i.id DESC",[req.usuario.id]);res.json({itens:itens.map(x=>({...x,liquido:Number(x.liquido)}))});}catch(e){next(e);}
+ });
+ router.get("/holerites/:id/via.pdf",async(req,res,next)=>{
+  try{await ready();const [item]=await q("SELECT i.id,i.usuario_id,i.pdf_portal,i.pdf_assinado,l.competencia,u.nome FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=? AND (i.usuario_id=? OR ?=1)",[Number(req.params.id),req.usuario.id,Number(req.acessoRh?.equipe||0)]);if(!item)return res.status(404).json({erro:"Holerite indisponível."});const pdf=item.pdf_assinado||item.pdf_portal;if(!pdf)return res.status(409).json({erro:"Via do holerite ainda não foi gerada."});res.attachment("holerite-rodrinox-"+item.competencia+"-"+safeName(item.nome)+".pdf").type("application/pdf").send(pdf);}catch(e){next(e);}
+ });
+ router.post("/holerites/:id/assinar",async(req,res,next)=>{
+  try{
+   await ready();const id=Number(req.params.id),aceito=req.body?.aceito===true,senha=String(req.body?.senha||"");
+   if(!Number.isSafeInteger(id)||id<1||!aceito||!senha||senha.length>512)return res.status(422).json({erro:"Confirme a ciência e sua senha para assinar."});
+   const [item]=await q("SELECT i.*,l.competencia,u.nome,u.email,u.senha_hash,u.senha_provisoria FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=? AND i.usuario_id=? AND i.status='publicado' AND i.assinado_em IS NULL",[id,req.usuario.id]);
+   if(!item)return res.status(409).json({erro:"Reabra o holerite antes de assinar."});
+   const {default:bcrypt}=await import("bcryptjs");let valid=false;
+   if(item.email){const {validarSenhaHostinger}=await import("./auth-hostinger.js");valid=await validarSenhaHostinger(item.email,senha);}else valid=!!item.senha_hash&&Buffer.byteLength(senha)<=72&&await bcrypt.compare(senha,item.senha_hash);
+   if(!valid)return res.status(401).json({erro:"Senha incorreta."});
+   const instante=new Date(),evidencia=createHash("sha256").update(JSON.stringify([item.id,item.usuario_id,item.competencia,item.liquido,instante.toISOString()])).digest("hex");
+   const base=await PDFDocument.load(item.pdf_portal),page=base.getPages().at(-1),font=await base.embedFont(StandardFonts.Helvetica),bold=await base.embedFont(StandardFonts.HelveticaBold),navy=rgb(.04,.16,.27),green=rgb(.03,.48,.28);
+   page.drawRectangle({x:30,y:105,width:535,height:88,color:rgb(.93,.97,.95),borderColor:green,borderWidth:1});
+   page.drawText("CIÊNCIA DO COLABORADOR",{x:42,y:171,size:10,font:bold,color:navy});
+   page.drawText("Assinado eletronicamente por "+item.nome,{x:42,y:148,size:9,font:bold,color:green});
+   page.drawText("Data: "+instante.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" | Evidência: "+evidencia.slice(0,20),{x:42,y:128,size:8,font,color:navy});
+   const assinado=Buffer.from(await base.save());
+   await transaction(async db=>{const x=await db("UPDATE rp_rh_holerite_item SET pdf_assinado=?,assinado_em=?,evidencia=?,status='assinado' WHERE id=? AND usuario_id=? AND assinado_em IS NULL",[assinado,instante,evidencia,id,req.usuario.id]);if(!x.affectedRows)throw Object.assign(Error("Holerite já assinado."),{status:409});await auditar(req.usuario.id,"rh_holerite_assinado",String(id),req.ip,db);});
+   res.json({ok:true,evidencia});
+  }catch(e){next(e);}
+ });
+
 }
