@@ -163,6 +163,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
     const plaqueta = campo(campos, "Plaqueta número de série", "text", o.plaqueta);
     plaqueta.readOnly = true;
+    plaqueta.setAttribute("aria-label", "Plaqueta número de série");
     const inputs = {};
     const nomes = {
       cliente: "Cliente / razão social",
