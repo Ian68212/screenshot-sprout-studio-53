@@ -1,6 +1,7 @@
 import express from "express";
 import multer from "multer";
 import crypto from "node:crypto";
+import path from "node:path";
 import {readFile} from "node:fs/promises";
 import {q, transaction} from "./db.js";
 import {exigir} from "./auth.js";
@@ -36,7 +37,11 @@ r.use(exigir("painel"),wrap(async(req,res,next)=>{
 }));
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:maxOriginal,files:1,fields:3,fieldSize:2048}}).single("arquivo");
 function uploadPdf(req,res,next){upload(req,res,e=>e?.code==="LIMIT_FILE_SIZE"?res.status(413).json({erro:"Envie um PDF de até 20 MB."}):e?next(e):next());}
-const logoPath=new URL("../public/assets/logo-horizontal-oficial-colorida.png",import.meta.url);
+// O Nitro empacota o servidor fora da pasta de origem. Use a pasta pública
+// resolvida pelo próprio portal em produção e o caminho local nos testes.
+const logoName="logo-horizontal-oficial-colorida.png";
+const logoPath=new URL("../public/assets/"+logoName,import.meta.url);
+function logoBytes(req){return readFile(req.app.locals.portalPublicDir?path.join(req.app.locals.portalPublicDir,"assets",logoName):logoPath);}
 async function privateFolder(){
  const parent=await driveFolder("Rodrinoxpro - Assinaturas de contratos privadas");
  if(!await isPrivate(parent))throw Error("A pasta de assinaturas deve ser privada.");
@@ -77,7 +82,7 @@ r.post("/",companyOnly,uploadPdf,wrap(async(req,res)=>{
  const originalHash=sha256(f.buffer);
  if(req.body.sha256!==originalHash)return res.status(409).json({erro:"O arquivo selecionado mudou. Confira o PDF e confirme novamente."});
  let signed;
- try{signed=await signCompany(f.buffer,{id,title:titulo,name:representante,at},await readFile(logoPath));}
+ try{signed=await signCompany(f.buffer,{id,title:titulo,name:representante,at},await logoBytes(req));}
  catch(e){return res.status(400).json({erro:e.message});}
  const companyHash=sha256(signed),parent=await privateFolder(),files=[];
  try{
@@ -119,7 +124,7 @@ r.post("/:id/assinar",wrap(async(req,res)=>{
    const at=new Date().toISOString(),name=text(req.usuario.nome,200);
    if(!name)return {status:400,erro:"Seu cadastro não possui nome completo."};
    const company=await verifiedPdf(row.empresa_drive,row.empresa_sha);
-   const final=await signEmployee(company,{id,title:row.titulo,name,at},await readFile(logoPath));
+   const final=await signEmployee(company,{id,title:row.titulo,name,at},await logoBytes(req));
    const hash=sha256(final);
    finalDrive=await storePdf(await privateFolder(),id,"assinado",final);
    await x("UPDATE contratos_assinaturas SET status='concluido',colaborador_nome=?,colaborador_data=?,aceite_colaborador=?,final_drive=?,final_sha=? WHERE id=?",[name,at,aceiteColaborador,finalDrive,hash,id]);
