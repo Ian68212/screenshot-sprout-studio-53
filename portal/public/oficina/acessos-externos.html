@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acessos Externos · Rodrinox Pro</title><link rel="stylesheet" href="acessos-externos.css?v=20261218-1">
+<script type="module" src="acessos-externos.js?v=20261218-1"></script></head>
+<body><main><header><div><small>CADASTROS</small><h1>Acessos Externos</h1><p>Clientes, fornecedores, parceiros e prestadores de serviço</p></div><a href="/colaborador/painel/oficial/">Voltar ao portal</a></header>
+<section class="grid"><article class="card"><h2>Novo acesso</h2>
+<label>Identificação<input id="nome" placeholder="Ex.: Gestor da Rede Arcos Dourados"></label>
+<label>Tipo de acesso<select id="tipo"><option value="cliente">Cliente</option><option value="fornecedor">Fornecedor</option><option value="parceiro">Parceiro</option><option value="prestador">Prestador de serviço</option><option value="gestor_rede">Gestor de rede</option><option value="unidade_rede">Unidade da rede</option></select></label>
+<label>Abrangência<select id="escopo"><option value="unidade">Somente uma unidade da rede</option><option value="rede">Toda a rede Arcos Dourados</option></select></label>
+<div id="unidadeBox"><label>Sigla da unidade<input id="busca" placeholder="Ex.: SLP"></label><button id="buscar" type="button">Buscar unidade</button><label>Unidade<select id="unidade"><option value="">Selecione a unidade</option></select></label></div>
+<label>Usuário<input id="usuario" autocomplete="off" placeholder="Ex.: gestor.arcos"></label>
+<label>Senha inicial<input id="senha" type="password" autocomplete="new-password" placeholder="Mínimo 10 caracteres"></label>
+<button id="criar" class="primary" type="button">Criar acesso</button><p id="status" role="status"></p>
+<div id="credencialCriada" class="resultado" hidden></div></article>
+<article class="card lista"><div class="head"><div><h2>Acessos ativos</h2><p>Gerencie credenciais, links e revogações.</p></div><button id="atualizar" type="button">Atualizar</button></div><div id="lista"></div></article></section></main></body></html>
