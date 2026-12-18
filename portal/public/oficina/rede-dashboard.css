@@ -69,3 +69,26 @@ body.rede-dashboard-ativa{margin:0;min-width:0;min-height:100dvh;background:radi
 @media(max-width:1150px){.rede-dashboard-topo{grid-template-columns:130px minmax(0,1fr);gap:10px;padding-bottom:12px}.rede-dashboard-metricas{grid-column:1/-1}.rede-dashboard-corpo{grid-template-columns:145px minmax(0,1fr)}.rede-dashboard .rede-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.rede-dashboard .tabela{max-height:none}.rede-dashboard .rede-busca-avancada{flex-basis:100%}}
 @media(max-width:700px){.rede-dashboard,#painelExterno.rede-dashboard{padding:0 6px 10px}.rede-dashboard-topo{grid-template-columns:102px minmax(0,1fr);padding-inline:3px}.rede-dashboard-titulo h1{font-size:22px}.rede-dashboard-metricas{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.rede-dashboard .rede-metrica{min-height:58px}.rede-metrica strong{font-size:24px}.rede-dashboard-corpo{display:flex;flex-direction:column;gap:6px}.rede-dashboard-lateral{display:flex;flex-direction:row;overflow-x:auto;gap:5px;padding:5px;border:1px solid #244c75;border-radius:9px}.rede-dashboard .rede-dashboard-lateral button{min-height:40px;white-space:nowrap;width:auto;flex:none;font-size:12px;border-radius:6px;padding:7px 9px}.rede-dashboard-lateral button span{font-size:17px;flex-basis:17px}.rede-dashboard .rede-dashboard-lateral .rede-sair{margin-top:0}.rede-dashboard-conteudo{padding:7px 7px 0;border-radius:10px}.rede-dashboard .rede-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.rede-dashboard .rede-tabs button{min-height:35px}.rede-dashboard .rede-busca-avancada{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:5px}.rede-dashboard .rede-busca-avancada>input[type=search],.rede-dashboard .rede-periodo{grid-column:1/-1}.rede-dashboard .rede-busca-avancada>select{max-width:none;width:100%}.rede-dashboard .rede-periodo input[type=date]{width:112px}.rede-dashboard .rede-toolbar{padding:5px}.rede-dashboard .rede-toolbar button{flex:1}.rede-dashboard-rodape{gap:8px}}
 @media print{body.rede-dashboard-ativa{background:white!important;color:#142d48!important}body.rede-dashboard-ativa>main{display:none!important}.rel-rede{display:block}.rede-modal-nota{display:none!important}}
+
+/* Compact register: single-line labels, readable tooltips and no oversized rows.
+   On narrower screens the table, not the whole page, scrolls horizontally. */
+.rede-dashboard .rede-dashboard-conteudo{padding:9px 8px 0}
+.rede-dashboard #painel,#painelExterno.rede-dashboard #painel{gap:7px}
+.rede-dashboard .rede-tabs button{white-space:nowrap;min-height:34px;font-size:11px;padding:6px 4px}
+.rede-dashboard .rede-toolbar{padding:6px;gap:5px}
+.rede-dashboard .rede-toolbar :is(input,select,button){min-height:34px;font-size:11px;padding:6px}
+.rede-dashboard table{min-width:1560px;font-size:11px;table-layout:fixed}
+.rede-dashboard th,.rede-dashboard td{padding:5px;white-space:nowrap;overflow-wrap:normal;overflow:hidden;text-overflow:ellipsis}
+.rede-dashboard th{padding:9px 4px;font-size:11px;line-height:1.2}
+.rede-dashboard th:nth-child(1){width:6.5%}.rede-dashboard th:nth-child(2){width:10%}.rede-dashboard th:nth-child(3){width:13%}.rede-dashboard th:nth-child(4){width:5.5%}.rede-dashboard th:nth-child(5){width:8%}.rede-dashboard th:nth-child(6){width:4.5%}.rede-dashboard th:nth-child(7){width:9%}.rede-dashboard th:nth-child(8),.rede-dashboard th:nth-child(9){width:6%}.rede-dashboard th:nth-child(10){width:19.5%}.rede-dashboard th:nth-child(11){width:12%}
+.rede-dashboard .rede-chegada{gap:4px;min-width:0}.rede-dashboard .rede-chegada span:last-child{overflow:hidden;text-overflow:ellipsis}
+.rede-dashboard .rede-chegada-icone{flex-basis:22px;width:22px;height:22px}.rede-dashboard .rede-chegada-icone svg{width:16px;height:16px}
+.rede-dashboard .rede-equipamento{gap:3px}.rede-dashboard .rede-documento{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px}.rede-dashboard .rede-visualizar{min-height:22px;font-size:10px}
+.rede-dashboard .rede-situacao{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:5px;font-size:11px}.rede-dashboard .rede-situacao:before{margin-right:4px}
+.rede-dashboard .rede-nota-status.rede-nota-caixa{padding:2px 4px;min-height:26px;gap:3px;white-space:nowrap;overflow-wrap:normal;font-size:10.5px}
+.rede-dashboard .rede-nota-caixa .rede-nota-texto{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rede-dashboard .rede-nota-caixa button.rede-nota-icone{flex-basis:22px;width:22px;height:22px;padding:2px}
+.rede-dashboard .rede-nota-caixa button.rede-nota-texto:focus-visible,.rede-dashboard .rede-nota-caixa button.rede-nota-icone:focus-visible{outline-offset:-2px}
+@media(min-width:1151px){.rede-dashboard-corpo{grid-template-columns:150px minmax(0,1fr)}.rede-dashboard .rede-dashboard-lateral button{font-size:12px;padding:9px;gap:8px;min-height:49px}.rede-dashboard .tabela{max-height:calc(100dvh - 270px)}}
+@media(min-width:1750px){.rede-dashboard table{font-size:12px}.rede-dashboard .rede-nota-status.rede-nota-caixa{font-size:11px}.rede-dashboard th{font-size:12px}}
+@media(max-width:700px){.rede-dashboard .rede-tabs button{white-space:normal}.rede-dashboard .rede-nota-caixa button.rede-nota-icone{flex-basis:28px;width:28px;height:28px}}

@@ -96,23 +96,59 @@ function abrirNota(n, titulo) {
   document.body.append(dialog);
   dialog.showModal();
 }
-function notaFiscal(notas, vazio, titulo = "", prefixo = "") {
+function clipe() {
+  const svg = olho();
+  svg.replaceChildren();
+  const path = document.createElementNS("http://www.w3.org/2000/svg","path");
+  path.setAttribute("d","M21 11.5 12 20.5a6 6 0 0 1-8.5-8.5l9.8-9.8a4 4 0 0 1 5.7 5.7l-9.8 9.8a2 2 0 0 1-2.8-2.8l9-9");
+  path.setAttribute("stroke-linecap","round");
+  path.setAttribute("stroke-linejoin","round");
+  svg.append(path);
+  return svg;
+}
+function notaFiscal(notas, vazio, titulo = "", prefixo = "", upload = null) {
   const wrap=el("div",null,"rede-notas");
   const itens=Array.isArray(notas)&&notas.length?notas:[{status:vazio,tom:"pendente"}];
-  for(const n of itens){
+  for(const [i,n] of itens.entries()){
     const item=el("div",null,"rede-nota");
-    const texto = (prefixo ? prefixo+" – " : "") + n.status;
+    const full = (prefixo ? prefixo+" – " : "") + n.status + (n.numero ? " · Nº "+n.numero : "");
+    const curto = prefixo && n.status === "Aguardando o cliente enviar a nota de remessa" ? "Aguardando envio do cliente" :
+      prefixo && n.status === "Nota de retorno anexada" ? "Anexada" :
+      prefixo && n.status === "Nota de serviço anexada" ? "Anexada" : n.status;
+    const texto = (prefixo ? prefixo+" – " : "") + curto + (n.numero ? " · Nº "+n.numero : "");
     const tom=["ok","pendente","parcial","cancelada","neutro"].includes(n.tom)?n.tom:"neutro";
+    const caixa=el("div",null,"rede-nota-status rede-nota-caixa "+tom);
+    caixa.title=full;
+    const podeEnviar=i===0 && upload?.permitido;
+    const label=el(n.arquivo||podeEnviar?"button":"span",texto,"rede-nota-texto");
     if(n.arquivo){
-      const b=el("button",texto,"rede-nota-status rede-nota-link "+tom);
-      b.type="button";
-      b.prepend(olho());
-      b.setAttribute("aria-label", "Visualizar " + titulo + (n.numero ? " número " + n.numero : ""));
-      b.onclick=()=>abrirNota(n,titulo);
-      item.append(b);
-    }else item.append(el("span",texto,"rede-nota-status "+tom));
-    if(n.numero)item.append(el("strong","Nº "+n.numero,"rede-nota-numero"));
-    wrap.append(item);
+      label.type="button";
+      label.classList.add("rede-nota-link");
+      label.setAttribute("aria-label", "Visualizar " + titulo + (n.numero ? " número " + n.numero : ""));
+      label.onclick=()=>abrirNota(n,titulo);
+    } else if(podeEnviar) {
+      label.type="button";
+      label.onclick=upload.abrir;
+      label.classList.add("rede-nota-enviavel");
+    }
+    caixa.append(label);
+    if(titulo){
+      const ver=el("button",null,"rede-nota-icone rede-nota-olho");
+      ver.type="button";ver.append(olho());ver.disabled=!n.arquivo;
+      ver.title=n.arquivo?"Visualizar "+titulo:"Nenhum arquivo disponível para visualização";
+      ver.setAttribute("aria-label",ver.title);
+      if(n.arquivo)ver.onclick=()=>abrirNota(n,titulo);
+      caixa.append(ver);
+    }
+    if(i===0 && upload){
+      const anexar=el("button",null,"rede-nota-icone rede-nota-clipe");
+      anexar.type="button";anexar.append(clipe());anexar.disabled=!upload.permitido;
+      anexar.title=upload.permitido?"Anexar nota fiscal de remessa (uma única vez)":"Envio indisponível: nota já anexada ou sem autorização";
+      anexar.setAttribute("aria-label",anexar.title);
+      if(upload.permitido)anexar.onclick=upload.abrir;
+      caixa.append(anexar);
+    }
+    item.append(caixa);wrap.append(item);
   }
   return wrap;
 }
@@ -135,7 +171,7 @@ function abrirEnvioRemessa(o, enviar, aoConcluir) {
   cab.append(titulo, fechar);
 
   const form = el("form", null, "rede-upload-form");
-  const info = el("p", "O PDF é obrigatório para validar a nota de remessa. O XML é opcional e pode ser enviado junto.");
+  const info = el("p", "O PDF é obrigatório e o XML é opcional. Confira os arquivos antes de enviar: o cliente só pode anexar uma vez por OS e não pode excluir ou substituir a nota.");
   const pdfLabel = el("label", "Arquivo PDF da nota de remessa");
   const pdf = document.createElement("input");
   pdf.type = "file";
@@ -346,8 +382,8 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
       estado.textContent = r.ordens.length
         ? visoes[visao] + " · Página " + pagina
         : "Nenhum equipamento nesta consulta.";
-      if (r.ordens.length)
-        tabela(
+      if (r.ordens.length) {
+        const tabelaRede = tabela(
           lista,
           [
             "Chegada",
@@ -376,13 +412,11 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
             ...(!interno?[
               (() => {
                 const grupo = el("div", null, "rede-remessa-cliente");
-                grupo.append(notaFiscal(o.notas?.remessa,"Status indisponível","Nota fiscal de remessa",dashboard?"Remessa":""));
-                if (enviarRemessa) {
-                  const b = el("button", "Anexar nota de remessa", "rede-upload-remessa");
-                  b.type = "button";
-                  b.onclick = () => abrirEnvioRemessa(o, enviarRemessa, carregar);
-                  grupo.append(b);
-                }
+                const upload = enviarRemessa ? {
+                  permitido:o.podeAnexarRemessa === true,
+                  abrir:()=>abrirEnvioRemessa(o, enviarRemessa, carregar),
+                } : null;
+                grupo.append(notaFiscal(o.notas?.remessa,"Status indisponível","Nota fiscal de remessa",dashboard?"Remessa":"",upload));
                 if(dashboard) grupo.append(
                   notaFiscal(o.notas?.retorno,"Status indisponível","Nota fiscal de retorno","Retorno"),
                   notaFiscal(o.notas?.servico,"Status indisponível","Nota fiscal de serviço","Serviço"));
@@ -396,6 +430,15 @@ export function montarPainel(root, consultar, interno = false, enviarRemessa = n
             ]:[]),
           ]),
         );
+        if(dashboard){
+          const compactos=["Chegada","Restaurante de origem","Equipamento / plaqueta","OS","Restaurante de destino","Pedido","Situação","Prev. coleta","Entrega","Notas fiscais e status","Pagamento"];
+          [...tabelaRede.querySelectorAll("thead th")].forEach((th,i)=>{th.title=th.textContent;th.setAttribute("aria-label",th.textContent);th.textContent=compactos[i];});
+          for(const td of tabelaRede.querySelectorAll("tbody td")){
+            if(!td.children.length)td.title=td.textContent;
+            for(const e of td.querySelectorAll(".rede-documento,.rede-situacao,.rede-chegada span:last-child"))if(!e.title||e.classList.contains("rede-documento"))e.title=e.textContent;
+          }
+        }
+      }
       if (pagina > 1)
         botao(paginas, "Anterior", () => {
           pagina--;

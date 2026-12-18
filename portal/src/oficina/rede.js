@@ -274,6 +274,12 @@ export async function notaDoAcesso(db, acessoId, osId, docId, chave) {
   return arquivoFiscalDaOrdem(db, ordem, docId);
 }
 
+// One external submission per OS, across all access links/users. Existing active
+// remittance attachments (including staff uploads) cannot be overwritten externally.
+export function podeAnexarRemessaCliente(docs) {
+  return !docs.some(d => d.tipo === "Remessa" &&
+    (Number(d.enviada_cliente) === 1 || (d.estado !== "Cancelado" && Number(d.anexada) === 1)));
+}
 export async function anexarRemessaCliente(db, acesso, osId, pdf, xml = null) {
   const os = natural(osId);
   if (!acesso?.id) indisponivel();
@@ -286,11 +292,19 @@ export async function anexarRemessaCliente(db, acesso, osId, pdf, xml = null) {
      FROM of_rede_acesso a
      JOIN of_os o ON (a.unidade IS NULL OR a.unidade=o.unidade_id)
      WHERE a.id=? AND a.revogado_em IS NULL AND o.id=? AND ${[...ordensAtivas, ordemRede].join(" AND ")}
-       AND (a.unidade IS NULL OR (${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")}))`,
+       AND (a.unidade IS NULL OR (${[...ordensRecebidas, ...ordensDaRedeConfirmadas].join(" AND ")})) FOR UPDATE`,
     [natural(acesso.id), os],
   );
   if (!row) indisponivel();
   const ordem = { id: row.id, dados: JSON.parse(row.dados), fase: row.fase };
+
+  // The OS lock above serializes simultaneous requests for the same order.
+  const remessas = await db(
+    "SELECT d.tipo,d.estado,(JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.origemPortalCliente'))='true') AS enviada_cliente,EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada FROM of_documento d WHERE d.os=? AND d.tipo='Remessa' FOR UPDATE",
+    [os],
+  );
+  if (!podeAnexarRemessaCliente(remessas))
+    falhar(409, "Esta OS já possui nota de remessa anexada. Solicite qualquer correção à Rodrinox.");
 
   const [duplicado] = await db(
     "SELECT d.id,d.os FROM of_documento d JOIN of_documento_arquivo a ON a.doc=d.id AND a.os=d.os WHERE d.tipo='Remessa' AND d.estado<>'Cancelado' AND a.sha=? LIMIT 1 FOR UPDATE",
@@ -449,7 +463,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
   if(acesso && paginaRows.length){
     const ids=paginaRows.map(r=>r.id);
     const [docs,financeiro]=await Promise.all([
-      db("SELECT d.id,d.os,d.tipo,d.estado,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada, (SELECT a.mime FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os ORDER BY (a.mime='application/pdf') DESC LIMIT 1) AS mime FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
+      db("SELECT d.id,d.os,d.tipo,d.estado,(JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.origemPortalCliente'))='true') AS enviada_cliente,JSON_UNQUOTE(JSON_EXTRACT(d.dados,'$.numero')) AS numero, (d.protocolo IS NOT NULL AND d.protocolo<>'') AS confirmada, EXISTS(SELECT 1 FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os) AS anexada, (SELECT a.mime FROM of_documento_arquivo a WHERE a.doc=d.id AND a.os=d.os ORDER BY (a.mime='application/pdf') DESC LIMIT 1) AS mime FROM of_documento d WHERE d.os IN ("+ids.map(()=>"?").join(",")+") AND d.tipo IN ('Remessa','Retorno','NFS-e') ORDER BY d.id DESC",ids),
       situacoesRecebimento(db,ids),
     ]);
     pagamentos=financeiro;
@@ -484,6 +498,7 @@ export async function painelRecebimentos(db, filtros, acesso = null) {
         pedido: infoDestino.pedido,
         destino: infoDestino.rotulo,
         ...(acesso?{
+          podeAnexarRemessa: podeAnexarRemessaCliente(fiscais.get(String(row.id))||[]),
           notas: notasDoAcompanhamento(fiscais.get(String(row.id))||[],
             notasRestritas(d, acesso.unidade), doc => caminhoNotaFiscal(acesso, row.id, doc)),
           pagamento: pagamentos.get(Number(row.id)) || {status:"Sem lançamento no contas a receber",tom:"neutro"},

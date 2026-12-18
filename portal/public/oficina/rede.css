@@ -182,3 +182,12 @@ dialog:has(.rede-filtros) {
   .rede-busca-avancada{flex-basis:100%}
   .rede-periodo{width:100%;flex-wrap:wrap}
 }
+
+/* Fiscal actions are contained in the status chip, not a separate row. */
+.rede-nota-caixa{display:flex;align-items:center;gap:3px;min-width:0;width:100%}
+.rede-nota-caixa .rede-nota-texto{flex:1;min-width:0;text-align:left;color:inherit;font:inherit}
+.rede-nota-caixa button.rede-nota-texto,.rede-dashboard .rede-nota-caixa button.rede-nota-texto{background:none;border:0;padding:0;margin:0;min-height:0;border-radius:3px;cursor:pointer;color:inherit;font:inherit;box-shadow:none}
+.rede-nota-caixa button.rede-nota-icone,.rede-dashboard .rede-nota-caixa button.rede-nota-icone{display:inline-grid;place-items:center;flex:0 0 25px;width:25px;height:25px;min-height:0;padding:3px;border:1px solid currentColor;border-radius:4px;background:#ffffff70;color:inherit;cursor:pointer;box-shadow:none}
+.rede-nota-caixa button.rede-nota-icone svg{width:15px;height:15px}
+.rede-nota-caixa button.rede-nota-icone:disabled{opacity:.35;cursor:default}
+.rede-nota-caixa button.rede-nota-icone:not(:disabled):hover{background:#fff}

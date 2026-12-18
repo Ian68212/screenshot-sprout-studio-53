@@ -53,3 +53,31 @@ test("painel abre modal fiscal para visualizar e baixar, mostra ícone e aviso a
     dialog.querySelector("button").click();assert.equal(document.querySelector(".rede-modal-nota"),null);
   }finally{delete globalThis.window;delete globalThis.document;delete globalThis.Node;delete globalThis.Option;window.close();}
 });
+
+test("envio externo único por OS, inclusive entre acessos diferentes; consulta bloqueia duplicidade antes de gravar",async()=>{
+  const {anexarRemessaCliente,podeAnexarRemessaCliente}=await import("../src/oficina/rede.js");
+  const pdf=Buffer.from("%PDF-1.4 teste");
+  let docs=[],gravacoes=0;
+  const db=async(sql,params)=>{
+    if(sql.includes("FROM of_rede_acesso a")){
+      assert.match(sql,/FOR UPDATE/);
+      return params[0]===99?[]:[{id:103,dados:'{"unidade":"Rede"}',fase:"Recebida"}];
+    }
+    if(sql.includes("AS enviada_cliente")){
+      assert.match(sql,/FOR UPDATE/);
+      return docs;
+    }
+    if(sql.includes("a.sha=?"))return [];
+    if(sql.startsWith("INSERT INTO of_documento(")){gravacoes++;return {insertId:12};}
+    if(sql.startsWith("INSERT INTO of_documento_arquivo")){docs=[{tipo:"Remessa",estado:"Registrado",enviada_cliente:1,anexada:1}];return {insertId:1};}
+    throw Error(sql);
+  };
+  assert.equal(podeAnexarRemessaCliente([]),true);
+  assert.equal(podeAnexarRemessaCliente([{tipo:"Retorno",estado:"Registrado",anexada:1}]),true);
+  assert.equal(podeAnexarRemessaCliente([{tipo:"Remessa",estado:"Registrado",anexada:1}]),false);
+  assert.equal(podeAnexarRemessaCliente([{tipo:"Remessa",estado:"Cancelado",enviada_cliente:1}]),false);
+  assert.equal((await anexarRemessaCliente(db,{id:3},103,pdf)).id,12);
+  await assert.rejects(anexarRemessaCliente(db,{id:4},103,Buffer.from("%PDF-1.4 outro")),{status:409});
+  await assert.rejects(anexarRemessaCliente(db,{id:99},103,pdf),{status:404});
+  assert.equal(gravacoes,1);
+});
