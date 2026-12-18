@@ -79,3 +79,10 @@ test("confirmação do lote injeta permissões reais de Contas a Pagar",()=>{
  assert.match(source,/of:\{\.\.\.\(req\.of\|\|\{\}\),\.\.\.financeiroOf\}/);
  assert.match(source,/Seu usuário precisa de permissão para criar lançamentos em Contas a Pagar/);
 });
+
+test("análise repetida retoma lote antes de reler todo o PDF",()=>{
+ assert.match(source,/SELECT id,competencia FROM rp_rh_holerite_lote WHERE sha256=\?/);
+ assert.match(source,/return res\.json\(\{\.\.\.resumo,retomado:true\}\)/);
+ assert.match(ui,/AbortController/);
+ assert.match(ui,/Clique em Analisar PDF novamente para retomar o lote já salvo/);
+});
