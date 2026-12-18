@@ -484,7 +484,6 @@ with sync_playwright() as pw:
         expect(dialog).to_contain_text("Anel industrial")
         dialog.get_by_label("Certificado A1",exact=True).set_input_files({"name":"teste.pfx","mimeType":"application/x-pkcs12","buffer":b"fake"})
         dialog.get_by_label("Senha do A1").fill("senha-de-teste")
-        page.once("dialog",lambda confirm: confirm.accept())
         dialog.get_by_role("button",name="Autorizar NF-e em produção").click()
         expect(dialog).to_contain_text("135000000000000")
         dialog.get_by_role("button",name="Fechar",exact=True).click()
