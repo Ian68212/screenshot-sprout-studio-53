@@ -144,11 +144,59 @@ export async function listarOrdens(db, filtros = {}, painel = false) {
   };
 }
 export async function monitoramentoFotos(db){
- const rows=await db("SELECT o.id,o.fase,o.sigla,o.dados,f.id AS foto_id,f.legenda,f.categoria,f.item FROM of_os o LEFT JOIN of_foto f ON f.os=o.id AND f.categoria=? AND f.item IS NULL WHERE o.excluida_em IS NULL ORDER BY o.id DESC,f.id",[ETR]);
+ const rows=await db("SELECT o.id,o.fase,o.sigla,o.dados,f.id AS foto_id,f.legenda,f.categoria,f.item FROM of_os o LEFT JOIN of_foto f ON f.os=o.id AND f.categoria=? AND f.item IS NULL WHERE o.excluida_em IS NULL AND o.fase<>'Cancelada' ORDER BY o.id DESC,f.id",[ETR]);
  const mapa=new Map();
- for(const r of rows){const k=String(r.id);if(!mapa.has(k)){const d=JSON.parse(r.dados||"{}");mapa.set(k,{id:r.id,fase:r.fase,sigla:r.sigla||"",equipamento:d.tipo||d.modelo||"",fotos:[]});}if(r.foto_id)mapa.get(k).fotos.push({id:r.foto_id,legenda:r.legenda,categoria:r.categoria,item:r.item});}
- const ordens=[...mapa.values()].map(({fotos,...o})=>({...o,pendentes:pendenciasETR(fotos)})).filter(o=>o.pendentes.length);
- return {total:ordens.length,fotosPendentes:ordens.reduce((s,o)=>s+o.pendentes.length,0),ordens};
+ for(const r of rows){
+   const k=String(r.id);
+   if(!mapa.has(k)){
+     const d=JSON.parse(r.dados||"{}"), destino=d.destino||d.destinoPreparado||{};
+     mapa.set(k,{id:r.id,fase:r.fase,sigla:r.sigla||"",equipamento:d.tipo||d.modelo||"",dados:d,destino,fotos:[]});
+   }
+   if(r.foto_id)mapa.get(k).fotos.push({id:r.foto_id,legenda:r.legenda,categoria:r.categoria,item:r.item});
+ }
+ const ids=[...mapa.values()].map(o=>o.id);
+ const fiscal=new Map();
+ if(ids.length){
+   const docs=await db(
+     "SELECT os,"+
+     "MAX(CASE WHEN tipo='Remessa' AND estado='Registrado' THEN 1 ELSE 0 END) remessa,"+
+     "MAX(CASE WHEN tipo='Retorno' AND ((estado='Autorizado' AND protocolo IS NOT NULL) OR estado='Registrado') THEN 1 ELSE 0 END) retorno,"+
+     "MAX(CASE WHEN tipo='NFS-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 ELSE 0 END) servico,"+
+     "MAX(CASE WHEN tipo='NF-e' AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 ELSE 0 END) produto "+
+     "FROM of_documento WHERE estado<>'Cancelado' AND os IN ("+ids.map(()=>"?").join(",")+") GROUP BY os",ids);
+   for(const d of docs)fiscal.set(String(d.os),d);
+ }
+ const ordens=[...mapa.values()].map(({fotos,dados,destino,...o})=>{
+   const fotosPendentes=pendenciasETR(fotos);
+   const destinoIdentificado=!!String(destino.sigla||destino.codigo||destino.unidade||destino.cliente||"").trim();
+   const pedidoIdentificado=!!String(destino.pedido?.numero||destino.numero||dados.pedidoNumero||"").trim();
+   const f=fiscal.get(String(o.id))||{};
+   const faturamentoPendente=o.fase==="Concluída" && !(Number(f.servico)>0 || Number(f.produto)>0);
+   const pendencias=[];
+   if(fotosPendentes.length)pendencias.push("Fotos pendentes");
+   if(!destinoIdentificado)pendencias.push("Identificar destino");
+   if(destinoIdentificado&&!pedidoIdentificado)pendencias.push("Nº do pedido pendente");
+   if(faturamentoPendente)pendencias.push("Faturamento pendente");
+   if(o.fase==="Concluída")pendencias.push("Aguardando coleta");
+   return {...o,pendentes:fotosPendentes,destinoIdentificado,pedidoIdentificado,faturamentoPendente,aguardandoColeta:o.fase==="Concluída",pendenciasOperacionais:pendencias};
+ });
+ const fotos=ordens.filter(o=>o.pendentes.length);
+ const destino=ordens.filter(o=>!o.destinoIdentificado);
+ const pedido=ordens.filter(o=>o.destinoIdentificado&&!o.pedidoIdentificado);
+ const faturamento=ordens.filter(o=>o.faturamentoPendente);
+ const coleta=ordens.filter(o=>o.aguardandoColeta);
+ return {
+   total:fotos.length,
+   fotosPendentes:fotos.reduce((s,o)=>s+o.pendentes.length,0),
+   ordens:fotos,
+   grupos:{
+     fotos:{total:fotos.length,detalhe:fotos.reduce((s,o)=>s+o.pendentes.length,0)+" foto(s) pendente(s)",ordens:fotos},
+     destino:{total:destino.length,detalhe:"OS aguardando identificação do destino",ordens:destino},
+     pedido:{total:pedido.length,detalhe:"OS com destino identificado e pedido pendente",ordens:pedido},
+     faturamento:{total:faturamento.length,detalhe:"OS aguardando faturamento",ordens:faturamento},
+     coleta:{total:coleta.length,detalhe:"Máquinas disponíveis para o motorista",ordens:coleta}
+   }
+ };
 }
 export async function relatorioOrdens(db, filtros = {}) {
   const { filtro, valores } = consulta(filtros);
@@ -274,6 +322,30 @@ export async function excluirEmLote(db, b, u) {
   return { ordens: movidas };
 }
 
+
+export async function disponibilizarColetaEmLote(db,b,u){
+  if(!Array.isArray(b.ordens)||!b.ordens.length||b.ordens.length>100)
+    falhar(422,"Selecione de 1 a 100 ordens de serviço.");
+  const operacao=chave(b.chave);
+  const ordens=b.ordens.map(x=>({id:natural(x?.id),versao:natural(x?.versao)}));
+  if(new Set(ordens.map(x=>x.id)).size!==ordens.length)falhar(422,"A seleção contém ordens repetidas.");
+  const atualizadas=[], ignoradas=[];
+  for(const selecionada of ordens.sort((a,b)=>a.id-b.id)){
+    const [os]=await db("SELECT id,versao,fase,excluida_em,dados FROM of_os WHERE id=? FOR UPDATE",[selecionada.id]);
+    if(!os||os.excluida_em||os.fase==="Cancelada")falhar(409,"Uma das OS selecionadas não está disponível. Atualize a lista.");
+    if(Number(os.versao)!==selecionada.versao)falhar(409,"Uma das OS mudou. Atualize a lista antes de aplicar a ação em lote.");
+    if(os.fase==="Entregue"){ignoradas.push({id:os.id,motivo:"Já entregue"});continue;}
+    if(os.fase==="Concluída"){ignoradas.push({id:os.id,motivo:"Já aguardando coleta"});continue;}
+    if(os.fase==="Rascunho")falhar(409,"Confirme o recebimento antes de disponibilizar a máquina para coleta.");
+    const dados=JSON.parse(os.dados||"{}");
+    const registro={tipo:"Disponível para coleta",autor:u.nome,registradoEm:new Date().toISOString(),faseAnterior:os.fase,
+      destinoPendente:!String((dados.destino||dados.destinoPreparado||{}).sigla||(dados.destino||dados.destinoPreparado||{}).codigo||(dados.destino||dados.destinoPreparado||{}).unidade||"").trim()};
+    await db("UPDATE of_os SET fase='Concluída',espera='',versao=versao+1 WHERE id=?",[os.id]);
+    await evento(db,os.id,"disponivel-coleta-lote",operacao.slice(0,28)+"-"+String(os.id).slice(-7),registro,u);
+    atualizadas.push({id:os.id,fase:"Concluída",status:"Aguardando coleta",destinoPendente:registro.destinoPendente});
+  }
+  return {total:ordens.length,alteradas:atualizadas.length,ignoradas:ignoradas.length,ordens:atualizadas,naoAlteradas:ignoradas};
+}
 
 export async function dispensarProdutoEmLote(db, b, u) {
   if (!Array.isArray(b.ordens) || !b.ordens.length || b.ordens.length > 100)
