@@ -148,7 +148,10 @@ export async function clienteDoFinanceiro(db, destino, idConhecido=null) {
   const rows=await db("SELECT id,dados FROM rp_erp_registro WHERE modulo='contatos' AND "+(doc?docSql(pos)+"=?":"id=?")+" LIMIT 3",[doc||idConhecido]);
   const validos=rows.filter(r=>{const c=ler(JSON.parse(r.dados),pos);return ativo(c)&&cliente(c.papel);});
   if(validos.length!==1||(idConhecido&&String(validos[0].id)!==String(idConhecido)))return null;
-  return obterCliente(db,validos[0].id);
+  // A consulta financeira usa os dados cadastrais da mesma transação.
+  // Evita inicializar tabelas de anexos durante o lançamento financeiro.
+  const c=ler(JSON.parse(validos[0].dados),pos);
+  return {...compacto({id:validos[0].id,...c}),email:c.email||"",telefone:c.telefone||""};
 }
 async function registro(db, id, pos, bloquear = false) {
   const [r] = await db(
