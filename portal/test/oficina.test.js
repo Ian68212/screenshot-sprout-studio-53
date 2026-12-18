@@ -1433,5 +1433,21 @@ test(
         }
       } finally { await new Promise(resolve=>server.close(resolve)); }
     });
+    await t.test("recebimento rápido exige série digitada e bloqueia duplicidade sem alterar outras OS",async()=>{
+      const primeira=await create({recebimentoRapido:true}), segunda=await create({recebimentoRapido:true});
+      let a=await obter(q,primeira.id),b=await obter(q,segunda.id);
+      assert.equal(a.dados.numeroSerie,undefined);
+      assert.equal(a.dados.recebimentoRapido,true);
+      await assert.rejects(mut(primeira,"ficha",ficha,{versao:a.versao,recebimentoRapido:true,plaqueta:""}),/número de série/);
+      await assert.rejects(mut(primeira,"etapa",transicao,{fase:"Recebida"}),/número de série/);
+      await mut(primeira,"ficha",ficha,{versao:a.versao,recebimentoRapido:true,plaqueta:"000987654321",canal:"direto"});
+      a=await obter(q,primeira.id);
+      assert.equal(a.dados.numeroSerie,"000987654321");
+      await assert.rejects(mut(segunda,"ficha",ficha,{versao:b.versao,recebimentoRapido:true,plaqueta:"RX-987654321",canal:"direto"}),/já está cadastrado/);
+      b=await obter(q,segunda.id);
+      assert.equal(b.dados.numeroSerie,undefined);
+      await mut(primeira,"etapa",transicao,{fase:"Recebida"});
+      assert.equal((await obter(q,primeira.id)).fase,"Recebida");
+    });
   },
 );

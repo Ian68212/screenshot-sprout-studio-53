@@ -1958,3 +1958,16 @@ dialog:has(.previa-laudo-os) {
 .video-evidencia-info .acoes a{display:inline-flex;align-items:center;border:1px solid #a9c8dc;border-radius:6px;background:#fff;color:#0c6094;padding:6px 9px;text-decoration:none}
 .video-upload-status{padding:8px 10px;border-radius:6px;background:#eef6fb;color:#315f7a}
 @media(max-width:650px){.video-evidencia-card{grid-template-columns:1fr}.video-evidencia-card>img{width:100%;height:auto;max-height:190px}.videos-recebimento-head{align-items:flex-start;flex-direction:column}}
+
+/* Captura direta de cada vista no recebimento rápido. */
+.recepcao-rapida .vistas-rapidas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.recepcao-rapida button.vista-rapida{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;width:100%;padding:8px;background:#fff;color:#173f5b;border:1px solid #b9cbd9;border-radius:9px;text-align:center;white-space:normal}
+.recepcao-rapida .vista-preview{width:100%;aspect-ratio:4/3;display:grid;place-items:center;background:#e8eff4;border:1px solid #cadbe5;border-radius:6px;overflow:hidden}
+.recepcao-rapida .vista-preview img{width:100%;height:100%;object-fit:contain}
+.recepcao-rapida .vista-camera-icone{font-size:28px;color:#1c5b83}
+.recepcao-rapida .vista-status{color:#a52832;font-size:12px}
+.recepcao-rapida .vista-registrada .vista-status{color:#1d7650}
+.recepcao-rapida .vista-registrada{border-color:#9ac5af!important}
+.recepcao-rapida .fotos figure[hidden]{display:none!important}
+.recepcao-rapida .transporte-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.recepcao-rapida .transporte-acoes button{min-height:44px}

@@ -16,8 +16,10 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria } from "./fotos.js?v=etr-quatro-vistas-20261218";
-import { evidenciasVideo } from "./videos.js?v=video-etr-20261218";
+import { galeria } from "./fotos.js?v=recebimento-camera-20261218";
+import { fotografar } from "./camera-recebimento.js";
+import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
+import { evidenciasVideo } from "./videos.js?v=recebimento-camera-20261218";
 import { instalarBuscaCliente } from "./busca-cliente.js?v=1";
 import { camposPrazo } from "./prazo.js";
 import { canais } from "./rede-painel.js?v=previsao-lote-1";
@@ -163,8 +165,9 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     const unidades = sel(campos, "Restaurante de origem", [["", "Origem ainda não identificada"]]);
     const origemResolvida = el("small");
     const romaneio = campo(campos, "Número do romaneio", "text", o.dados.romaneio);
-    const plaqueta = campo(campos, "Plaqueta número de série", "text", o.plaqueta);
-    plaqueta.readOnly = true;
+    const plaqueta = campo(campos, "Plaqueta número de série", "text", rapido ? (o.dados.numeroSerie || "") : o.plaqueta);
+    plaqueta.readOnly = !rapido;
+    if (rapido) { plaqueta.required = true; plaqueta.placeholder = "Digite o número de série"; plaqueta.autocomplete = "off"; plaqueta.maxLength = 80; }
     plaqueta.setAttribute("aria-label", "Plaqueta número de série");
     const inputs = {};
     const nomes = {
@@ -313,7 +316,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         produtoId: produtoSelecionado(),
         clienteId,
         canal: canal.value,
-        ...(rapido ? { plaqueta: plaqueta.value } : { romaneio: romaneio.value }),
+        ...(rapido ? { plaqueta: plaqueta.value, recebimentoRapido: true } : { romaneio: romaneio.value }),
         prioridade: prioridade.value,
         ...prazo.valores(),
         sigla: usaRestaurante() ? sigla.value : "",
@@ -323,6 +326,7 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
         ...(resp.dataset.responsavelId ? { responsavelId: Number(resp.dataset.responsavelId) } : {}),
         versao: o.versao,
       });
+    let transporteEnviando = false;
     const salvar = btn(
         rapido ? "Confirmar recebimento" : "Salvar alterações",
         async () => {
@@ -336,6 +340,8 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
               try { await buscar(); }
               catch (erro) { mensagem.textContent = erro.message; return; }
             }
+            if (transporteEnviando) { mensagem.textContent = "Aguarde o envio do documento do transporte."; return; }
+            if (!plaqueta.value.trim().replace(/^RX[\s-]*/i,"").trim()) { mensagem.textContent = "Informe o número de série da plaqueta."; plaqueta.focus(); return; }
             if (!canal.value) { mensagem.textContent = "Selecione o tipo de atendimento."; canal.focus(); return; }
             if (usaRestaurante() && !unidades.value) {
               mensagem.textContent = matches.length > 1 ? "Escolha o restaurante correspondente à sigla." : "Informe uma sigla cadastrada de restaurante.";
@@ -353,65 +359,44 @@ export async function recebimento(root, o, g, abrir, rapido = false) {
     if (rapido) {
       const transporte = el("div", null, "documento-transporte-rapido");
       const transporteLabel = el("label", "Documento do transporte · opcional");
-      const transporteInput = el("input");
-      transporteInput.type = "file";
-      transporteInput.accept = "image/*,.pdf,application/pdf";
       const transporteStatus = el("small", o.transporteDocumento?.nome || "Nenhum documento anexado.");
       transporteStatus.className = "documento-transporte-status";
-      transporteLabel.append(transporteInput);
-      transporte.append(transporteLabel, transporteStatus);
-      transporteInput.addEventListener("change", async () => {
-        const arquivo = transporteInput.files?.[0];
-        if (!arquivo) return;
+      async function enviarTransporte(arquivo) {
+        if (!arquivo || transporteEnviando) return;
+        transporteEnviando = true;
         transporteStatus.textContent = "Enviando documento…";
-        const form = new FormData();
-        form.append("arquivo", arquivo);
-        form.append("chave", crypto.randomUUID());
         try {
-          const resposta = await fetch(raiz + "/ordens/" + o.id + "/transporte-documento", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "X-Portal": "1" },
-            body: form,
-          });
-          const dados = await resposta.json().catch(() => ({}));
-          if (!resposta.ok) throw Error(dados.erro || "Não foi possível anexar o documento.");
+          const form = new FormData();
+          form.append("arquivo", arquivo.type.startsWith("image/") ? await prepareImage(arquivo) : arquivo);
+          form.append("chave", crypto.randomUUID());
+          const dados = await api("/ordens/" + o.id + "/transporte-documento", form);
           o.transporteDocumento = dados;
+          o.versao = Number(o.versao || 0) + 1;
           transporteStatus.textContent = "Documento anexado.";
         } catch (erro) {
           transporteStatus.textContent = erro.message;
-          transporteInput.value = "";
-        }
-      });
+        } finally { transporteEnviando = false; }
+      }
+      function escolherDocumento(camera=false) {
+        const input = el("input");
+        input.type = "file";
+        input.accept = camera ? "image/*" : "image/*,.pdf,application/pdf";
+        if(camera) input.setAttribute("capture","environment");
+        input.onchange = () => enviarTransporte(input.files?.[0]);
+        input.click();
+      }
+      const cameraDoc = btn("📷 Fotografar documento", async () => {
+        if (transporteEnviando) return;
+        if (navigator.mediaDevices?.getUserMedia) {
+          try { await enviarTransporte(await fotografar()); }
+          catch(erro) { transporteStatus.textContent = erro.message + " Use a opção Câmera do celular se necessário."; }
+        } else escolherDocumento(true);
+      }, true);
+      const acoesTransporte = el("div",null,"acoes transporte-acoes");
+      acoesTransporte.append(cameraDoc,btn("Câmera do celular",()=>escolherDocumento(true)),btn("Anexar arquivo ou PDF",()=>escolherDocumento()));
+      transporte.append(transporteLabel, acoesTransporte, transporteStatus);
       romaneio.parentElement.hidden = true;
       inputs.serieFabricante.parentElement.hidden = true;
-      const alterarPlaqueta = btn("Alterar número de série", async () => {
-        const atual = plaqueta.value || "";
-        const informado = window.prompt("Informe o número de série desta máquina:", atual);
-        if (informado === null) return;
-        const numeroSerie = String(informado).trim().replace(/^RX[\s-]*/i, "").trim();
-        if (!numeroSerie) {
-          aviso("Informe o número de série.");
-          return;
-        }
-        try {
-          const atualizado = await api("/ordens/" + o.id + "/numero-serie", {
-            chave: crypto.randomUUID(),
-            versao: o.versao,
-            numeroSerie,
-          });
-          plaqueta.value = atualizado.numeroSerie || numeroSerie;
-          o.plaqueta = plaqueta.value;
-          o.dados.numeroSerie = plaqueta.value;
-          o.versao = Number(o.versao || 0) + 1;
-          aviso("Número de série atualizado.");
-        } catch (erro) {
-          aviso(erro.message);
-        }
-      });
-      alterarPlaqueta.type = "button";
-      alterarPlaqueta.className = "alterar-plaqueta";
-      plaqueta.parentElement.append(alterarPlaqueta);
       const principais = el("div", null, "recepcao-principal");
       principais.append(canal.parentElement, sigla.parentElement, unidades.parentElement, origemResolvida,
         transporte, inputs.tipo.closest(".catalogo-equipamento"), plaqueta.parentElement);

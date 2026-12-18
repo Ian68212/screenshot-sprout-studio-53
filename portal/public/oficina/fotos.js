@@ -41,6 +41,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
       }
     };
     fig.dataset.foto = f.id;
+    if(rapido && f.categoria===ETR&&!f.item)fig.hidden=true;
   }
   for (const f of os.fotos) if (pos ? f.categoria === ETPM : (!etapa || f.item == etapa) && f.categoria !== ETPM) mostrar(f);
   const entrada = recebimento || os.fase === "Rascunho" && !etapa && !pos;
@@ -50,7 +51,19 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
   function contar() {
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
     else if (entrada) contador.textContent = slotsETR(os.fotos).filter(Boolean).length + " de 4 fotos obrigatórias do recebimento";
-    if(entrada)for(const [i,botao] of botoesVistas.entries())botao.disabled=!!slotsETR(os.fotos)[i];
+    if(entrada)for(const [i,botao] of botoesVistas.entries()){
+      const foto=slotsETR(os.fotos)[i];
+      if(!rapido){botao.disabled=!!foto;continue;}
+      const preview=botao.querySelector(".vista-preview");
+      if(preview){
+        preview.replaceChildren();
+        if(foto){const img=el("img");img.src=raizFoto+"/"+foto.id;img.alt=VISTAS_ETR[i];preview.append(img);}
+        else preview.append(el("span","📷","vista-camera-icone"));
+      }
+      botao.querySelector(".vista-status").textContent=foto?"Foto registrada":"Toque para fotografar";
+      botao.classList.toggle("vista-registrada",!!foto);
+      botao.setAttribute("aria-label",foto?"Visualizar "+VISTAS_ETR[i]:"Fotografar "+VISTAS_ETR[i]);
+    }
     if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
   }
   if ((!compacta && entrada) || pos || desmontagem) { parent.insertBefore(contador, acoes); contar(); }
@@ -74,6 +87,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
         ])
       : null;
   async function escolher(camera, substituir, vistaETR=null) {
+    if (vistaETR!==null && pendentes.size && Array.from(pendentes.values()).some(p=>p.os===os.id&&p.vistaETR===vistaETR)){aviso("Já existe uma foto sendo enviada para esta vista.");return;}
     if (rapido && camera && navigator.mediaDevices?.getUserMedia) {
       const { fotografar } = await import("./camera-recebimento.js");
       const foto = await fotografar();
@@ -175,7 +189,21 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     cameraBtn,
     btn("Selecionar da galeria", () => escolher(false)),
   );
-  if(entrada){parent.escolherVistaETR=(i,camera=true)=>escolher(camera,null,i);const vistas=el("div",null,"acoes");botoesVistas=VISTAS_ETR.map((nome,i)=>{const b=btn(nome,()=>escolher(false,null,i));vistas.append(b);return b;});parent.append(vistas);contar();}
+  if(entrada){
+    parent.escolherVistaETR=(i,camera=true)=>escolher(camera,null,i);
+    const vistas=el("div",null,rapido?"vistas-rapidas":"acoes");
+    botoesVistas=VISTAS_ETR.map((nome,i)=>{
+      const b=btn(nome,()=>{
+        const foto=slotsETR(os.fotos)[i];
+        if(rapido&&foto){box.querySelector('[data-foto="'+Number(foto.id)+'"] img')?.click();return;}
+        return escolher(rapido,null,i);
+      });
+      if(rapido){b.className="vista-rapida";b.replaceChildren(el("span",null,"vista-preview"),el("strong",nome),el("small",null,"vista-status"));}
+      vistas.append(b);return b;
+    });
+    if(rapido)parent.insertBefore(vistas,fila);else parent.append(vistas);
+    contar();
+  }
   for (const p of pendentes.values())
     if (p.os === os.id && (!etapa || p.item == etapa) && !p.busy)
       fila.append(btn("Retomar envio pendente", () => enviar(p)));

@@ -588,6 +588,7 @@ export async function abrir(db, b, u) {
       modelo: ficha.equipamento || "",
     };
   }
+  if(b.recebimentoRapido===true)dados.recebimentoRapido=true;
   let maquina;
   if (b.plaqueta) {
     const m = /^RX-(\d+)$/i.exec(texto(b.plaqueta, 30));
@@ -625,19 +626,17 @@ export async function abrir(db, b, u) {
   return { id: r.insertId };
 }
 function normalizarNumeroSerie(valor) {
-  return String(valor || "")
-    .replace(/^RX[\s-]*/i, "")
-    .replace(/\s+/g, "")
-    .toUpperCase();
+  const serie=String(valor || "").replace(/^RX[\s-]*/i, "").replace(/\s+/g, "").toUpperCase();
+  return /^\d+$/.test(serie) ? serie.replace(/^0+(?=\d)/,"") : serie;
 }
 async function validarNumeroSerieUnico(db, os, numeroSerie) {
   const serieNormalizada = normalizarNumeroSerie(numeroSerie);
   if (!serieNormalizada) falhar(422, "Informe o número de série.");
-  const existentes = await db("SELECT id,dados,maquina FROM of_os WHERE id<>? AND excluida_em IS NULL", [os.id]);
+  const existentes = await db("SELECT id,dados,maquina FROM of_os WHERE id<>? AND excluida_em IS NULL ORDER BY id FOR UPDATE", [os.id]);
   for (const existente of existentes) {
     let dadosExistente = {};
     try { dadosExistente = JSON.parse(existente.dados || "{}"); } catch {}
-    const serieExistente = normalizarNumeroSerie(dadosExistente.numeroSerie || existente.maquina);
+    const serieExistente = normalizarNumeroSerie(dadosExistente.numeroSerie || (dadosExistente.recebimentoRapido ? "" : existente.maquina));
     if (serieExistente && serieExistente === serieNormalizada)
       falhar(409, "Este número de série já está cadastrado na OS RX-" + String(existente.id).padStart(6, "0") + ".");
   }
@@ -657,6 +656,7 @@ export async function alterarNumeroSerie(db, os, b) {
 export async function ficha(db, os, b) {
   if (Number(b.versao) !== os.versao) falhar(409, "A OS foi atualizada. Reabra antes de salvar.");
   const d = { ...os.dados };
+  if (b.recebimentoRapido===true && !normalizarNumeroSerie(b.plaqueta)) falhar(422,"Informe o número de série da plaqueta.");
   if (Object.hasOwn(b, "plaqueta") && String(b.plaqueta || "").trim()) {
     const numeroSerie = texto(b.plaqueta, 80).replace(/^RX[\s-]*/i, "").trim();
     await validarNumeroSerieUnico(db, os, numeroSerie);
@@ -787,6 +787,7 @@ export async function transicao(db, os, b, u) {
   const d = { ...os.dados };
   let original = os.entrada;
   if (os.fase === "Rascunho" && b.fase === "Recebida") {
+    if(d.recebimentoRapido && !normalizarNumeroSerie(d.numeroSerie)) falhar(422,"Informe o número de série da plaqueta.");
     if (Object.hasOwn(d, "canal") && !d.canal)
       falhar(422, "Selecione o tipo de atendimento no recebimento.");
     if (usaRestaurante(d.canal) && (!os.unidade_id || !os.sigla || !d.conferido))

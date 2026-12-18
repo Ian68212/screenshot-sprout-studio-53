@@ -58,7 +58,7 @@ export function evidenciasVideo(parent, os, pode=false) {
               x.onload=()=>{let d;try{d=JSON.parse(x.responseText)}catch{};x.status>=200&&x.status<300&&d?.id?ok(d):fail(Error(d?.erro||"Falha ao enviar o vídeo."));};
               x.onerror=x.ontimeout=()=>fail(Error("Conexão interrompida durante o envio."));x.send(form);
             });
-            os.videos??=[];os.videos.push(salvo);row.remove();card(salvo);
+            os.videos??=[];os.videos.push(salvo);os.versao=Number(os.versao||0)+1;row.remove();card(salvo);
           }catch(e){row.textContent=e.message;}
         }
       };input.click();

@@ -177,7 +177,7 @@ with sync_playwright() as pw:
                 result = [dict(id=78,sigla="XYZ",unidade="Restaurante XYZ",cliente="Adquirente XYZ",cnpj="12345678000195")]
             elif endpoint == "/ordens/22/recebimento":
                 dados = route.request.post_data_json
-                assert dados["sigla"] == "XYZ" and dados["plaqueta"] == "RX-0000003"
+                assert dados["sigla"] == "XYZ" and dados["plaqueta"] == "SERIE-TESTE-123" and dados["recebimentoRapido"] is True
                 assert dados["canal"] == "rede" and str(dados["unidadeId"]) == "78"
                 os["dados"].update(canal="rede")
                 assert dados["tipo"] == "Cilindro de teste"
@@ -292,7 +292,13 @@ with sync_playwright() as pw:
             sigla=campos.get_by_label("Sigla do restaurante de origem")
             sigla.fill("xyz")
             expect(sigla).to_have_value("XYZ")
-            expect(campos.get_by_label("Plaqueta número de série",exact=True)).to_have_value("RX-0000003")
+            serie=campos.get_by_label("Plaqueta número de série",exact=True)
+            expect(serie).to_have_value("")
+            expect(serie).to_be_editable()
+            expect(campos.get_by_role("button",name="Fotografar documento")).to_be_visible()
+            for vista in ["Capa","Cilindro interno","Cuba","Cilindro externo"]:
+                expect(page.get_by_role("button",name="Fotografar "+vista,exact=True)).to_be_visible()
+            serie.fill("SERIE-TESTE-123")
             campos.get_by_label("Tipo de equipamento",exact=True).fill("Cilindro de teste")
             condicao=campos.get_by_label("Condição de chegada",exact=True)
             descricao=campos.get_by_label("Descrição da condição de chegada",exact=True)

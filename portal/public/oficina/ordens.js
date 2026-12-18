@@ -18,10 +18,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=video-etr-20261218-2";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=recebimento-camera-20261218";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
-import { galeria } from "./fotos.js?v=etr-quatro-vistas-20261218";
+import { galeria } from "./fotos.js?v=recebimento-camera-20261218";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
@@ -144,7 +144,7 @@ function escolherEntrada() {
   );
 }
 async function criar(dados = {}, exclusivo = false) {
-  const r = await api("/ordens", { chave: crypto.randomUUID(), ...dados });
+  const r = await api("/ordens", { chave: crypto.randomUUID(), ...dados, ...(exclusivo ? {recebimentoRapido:true} : {}) });
   recebimentoExclusivo = exclusivo;
   mostrarEntrada(false);
   if ($("modal").open) fecha();
