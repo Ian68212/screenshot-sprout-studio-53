@@ -231,6 +231,22 @@ router.put("/uploads/:uploadId/bloco",requireAction("chat-interno","criar"),raw(
   [result.nextOffset,u.id,offset]);
  res.json({complete:false,offset:result.nextOffset});
 }));
+router.patch("/anexos/:messageId/nome",requireAction("chat-interno","criar"),fail(async(req,res)=>{
+  const messageId=Number(req.params.messageId);
+  const requested=String(req.body?.nome??"").trim();
+  if(!Number.isSafeInteger(messageId)||messageId<=0||!requested)return res.status(400).json({erro:"Informe um nome válido."});
+  const [file]=await q(`SELECT a.nome,a.mime FROM chat_interno_anexos a
+    INNER JOIN chat_interno_mensagens m ON m.id=a.mensagem_id
+    WHERE a.mensagem_id=? AND (m.remetente_id=? OR m.destinatario_id=?)`,[messageId,req.usuario.id,req.usuario.id]);
+  if(!file)return res.status(404).json({erro:"Imagem não encontrada."});
+  if(!String(file.mime||"").toLowerCase().startsWith("image/"))return res.status(400).json({erro:"Somente imagens podem ter o nome editado."});
+  const extension=String(file.nome||"").match(/\.[a-z0-9]{1,8}$/i)?.[0]||"";
+  let nome=safeName(requested);
+  if(!/\.[a-z0-9]{1,8}$/i.test(nome)&&extension)nome=safeName(nome+extension);
+  await q("UPDATE chat_interno_anexos SET nome=? WHERE mensagem_id=?",[nome,messageId]);
+  await q("UPDATE chat_interno_mensagens SET texto=? WHERE id=? AND texto LIKE '📎 %'",["📎 "+nome,messageId]);
+  res.json({ok:true,nome});
+}));
 router.get("/anexos/:messageId",fail(async(req,res)=>{
   const messageId=Number(req.params.messageId);
   if(!Number.isSafeInteger(messageId)||messageId<=0)return res.status(400).json({erro:"Anexo inválido"});
