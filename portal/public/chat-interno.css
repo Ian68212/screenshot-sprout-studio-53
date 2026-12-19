@@ -259,6 +259,16 @@ svg {
 .attachment-preview-link { display: block; max-width: min(420px, 100%); margin-bottom: 7px; }
 .attachment-preview { display: block; width: 100%; max-height: 360px; object-fit: contain; border: 1px solid #ffffff26; border-radius: 10px; background: #0b2235; cursor: zoom-in; }
 .attachment-size { display: block; margin-top: 4px; color: #c4dbe3; font-size: .75rem; }
+.chat-image-viewer { width: min(1100px, 94vw); height: min(92vh, 900px); padding: 0; border: 1px solid #52748e; border-radius: 14px; background: #0b1d2e; color: var(--chat-text); box-shadow: 0 20px 80px #000b; overflow: hidden; }
+.chat-image-viewer::backdrop { background: #020b14c9; backdrop-filter: blur(3px); }
+.chat-image-viewer-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.chat-image-viewer-header, .chat-image-viewer-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #112f47; }
+.chat-image-viewer-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-image-viewer-close, .chat-image-viewer-close-action, .chat-image-download { border: 1px solid #52748e; border-radius: 8px; padding: 8px 13px; background: #173d5b; color: #fff; cursor: pointer; text-decoration: none; font: inherit; }
+.chat-image-viewer-close { width: 36px; height: 36px; padding: 0; font-size: 25px; line-height: 1; }
+.chat-image-viewer-close-action { margin-left: auto; }
+.chat-image-download { background: var(--chat-accent); border-color: transparent; color: #103a34; font-weight: 700; }
+.chat-image-viewer-image { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #061321; }
 
 .chat-feedback {
   display: flex;
