@@ -8,7 +8,7 @@ test("both portal shells hide the redundant return and retain the shared hamburg
  for(const html of [employee,admin]){
   assert.match(html,/id="menuToggle"/);
   assert.match(html,/class="back" data-tab="inicio" hidden aria-hidden="true" tabindex="-1"/);
-  assert.match(html,/mobile-shell\.css\?v=menu-refeicao-20261219/);
+  assert.match(html,/mobile-shell\.css\?v=refeicao-scroll-20261219/);
   assert.match(html,/mobile-shell\.js\?v=menu-permanente-20261219/);
  }
  assert.match(css,/button\.back\[data-tab="inicio"\]\s*\{\s*display:\s*none\s*!important/);
@@ -44,8 +44,10 @@ test("meal keeps the actual shell on Android; legacy app deep links recover it w
  const meal=rh.slice(rh.indexOf("function abrirMinhaRefeicao()"),rh.indexOf("function trocarVisao",rh.indexOf("function abrirMinhaRefeicao()")));
  assert.doesNotMatch(meal,/location\.assign|RodrinoxAndroid/);
  assert.match(meal,/rh-meal-frame/);
- assert.match(meal,/matchMedia\("\(max-width:780px\)"\)/);
- assert.match(css,/\.rh-meal-frame\s*\{[^}]*height:0!important;min-height:0!important/);
+ assert.match(meal,/Math\.max\(680, h \+ 8\)/);
+ assert.doesNotMatch(meal,/frame\.style\.removeProperty\("height"\)|title\.focus/);
+ assert.match(css,/\.rh-meal-frame\s*\{[^}]*min-height:calc\(100dvh - 66px\)!important/);
+ assert.match(css,/\.rh-meal-layout\) > main\s*\{[^}]*overflow-y:auto!important/);
  assert.doesNotMatch(html,/id="meal-app-back"/);
  let dest;const context={URLSearchParams,location:{search:"?app=1",replace:x=>dest=x},window:{}};
  context.window.self=context.window.top={};

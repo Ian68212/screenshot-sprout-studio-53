@@ -87,7 +87,11 @@ def portal_navigation(browser,admin,mobile=False):
           if (!a || f.clientHeight<=0 || d.documentElement.scrollWidth>f.clientWidth+1) return false;
           if (matchMedia("(max-width:780px)").matches) {
             const top=document.querySelector(".work > .top").getBoundingClientRect(), rect=f.getBoundingClientRect();
-            return top.height>=44 && rect.top>=top.bottom-1 && rect.bottom<=innerHeight+1;
+            const main=document.querySelector(".work > main");
+            return top.height>=44 && rect.top>=top.bottom-1
+              && rect.height>=innerHeight-top.height-2
+              && rect.height>=a.getBoundingClientRect().height
+              && main.scrollHeight>=rect.height-2 && main.clientHeight<=innerHeight-top.height+2;
           }
           return Math.abs(f.clientHeight-a.getBoundingClientRect().height)<=1
             && d.documentElement.scrollHeight<=f.clientHeight+1;
@@ -124,6 +128,9 @@ def portal_navigation(browser,admin,mobile=False):
     if mobile:
         expect(page.locator("#menuToggle")).to_be_visible()
         expect(page.locator("#rp-mobile-bell")).to_be_visible()
+        frame.locator("#history-body").scroll_into_view_if_needed()
+        expect(frame.locator("#history-body")).to_be_in_viewport()
+        expect(page.locator("#menuToggle")).to_be_visible()
         page.evaluate("window.dispatchEvent(new CustomEvent('rp-notification-state',{detail:{source:'chat',count:3}}))")
         expect(page.locator("#rp-mobile-bell .rp-bell-count")).to_have_text("3")
         page.locator("#rp-mobile-bell").click()

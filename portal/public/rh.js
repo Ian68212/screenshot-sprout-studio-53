@@ -1217,7 +1217,7 @@ function referenciaFolha(folha){
 
     function abrirMinhaRefeicao() {
       // Preserve the authenticated portal shell (including the Android drawer).
-      // On phones the iframe owns the scroll, with a viewport sized by CSS.
+      // The content-sized iframe lets the portal main own the only vertical scroll.
       view = "refeicao";
       listaEmCurso++;
       detalhesEmCurso++;
@@ -1228,7 +1228,7 @@ function referenciaFolha(folha){
       const frame = document.createElement("iframe");
       frame.className = "rh-meal-frame";
       frame.title = "Minha Refeição";
-      frame.src = "/colaborador/alimentacao-minha.html?v=menu-refeicao-20261219";
+      frame.src = "/colaborador/alimentacao-minha.html?v=refeicao-scroll-20261219";
       // The Android WebView can render an iframe before load/ResizeObserver runs.
       // Keep a visible, scrollable viewport instead of the previous 0px height.
       frame.style.height = "max(680px, 82dvh)";
@@ -1242,8 +1242,7 @@ function referenciaFolha(folha){
         const resize = () => {
           if (!frame.isConnected || view !== "refeicao") { refeicaoObserver?.disconnect(); return; }
           // Avoid shrinking to zero when WebView momentarily reports empty bounds.
-          if (window.matchMedia("(max-width:780px)").matches) { frame.style.removeProperty("height"); return; }
-          const h = Math.ceil(app.getBoundingClientRect().height || app.scrollHeight || 0);
+          const h = Math.ceil(Math.max(app.getBoundingClientRect().height, app.scrollHeight || 0));
           if (Number.isFinite(h) && h > 0) frame.style.height = Math.max(680, h + 8) + "px";
         };
         if (typeof ResizeObserver === "function") {
@@ -1254,8 +1253,7 @@ function referenciaFolha(folha){
         }
         resize();
         requestAnimationFrame(() => { if (frame.isConnected) resize(); });
-        const title = app.querySelector("h1");
-        if (title && ativo()) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+        // Do not autofocus the inner title: mobile WebView outlines and scrolls it.
       });
       root.replaceChildren(frame);
       mostrarTopoRh();
