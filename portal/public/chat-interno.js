@@ -12,26 +12,47 @@ async function api(path,options={}){
  return j;
 }
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
-function openImageViewer(previewUrl,downloadUrl,name){
+function openImageViewer(previewUrl,downloadUrl,messageId,name,onRename){
+ let currentName=name||"Imagem";
  const dialog=el("dialog","chat-image-viewer");
  const shell=el("div","chat-image-viewer-shell");
  const header=el("header","chat-image-viewer-header");
- const title=el("strong","",name||"Imagem");
+ const title=el("strong","",currentName);
  const close=el("button","chat-image-viewer-close","×");
  close.type="button";close.setAttribute("aria-label","Fechar visualização");
  const image=el("img","chat-image-viewer-image");
- image.src=previewUrl;image.alt=name||"Imagem enviada";image.loading="eager";
+ image.src=previewUrl;image.alt=currentName;image.loading="eager";
  const footer=el("footer","chat-image-viewer-footer");
+ const nameRow=el("div","chat-image-name-row");
+ const nameInput=el("input","chat-image-name-input");
+ nameInput.type="text";nameInput.value=currentName;nameInput.maxLength=180;nameInput.setAttribute("aria-label","Nome da imagem");
+ const saveName=el("button","chat-image-name-save","Salvar nome");
+ saveName.type="button";
+ const nameStatus=el("span","chat-image-name-status");nameStatus.setAttribute("role","status");
  const download=el("a","chat-image-download","Baixar imagem");
- download.href=downloadUrl;download.download=name||"imagem";
+ download.href=downloadUrl;download.download=currentName;
  const closeFooter=el("button","chat-image-viewer-close-action","Fechar");
  closeFooter.type="button";
- header.append(title,close);footer.append(download,closeFooter);shell.append(header,image,footer);dialog.append(shell);
+ nameRow.append(nameInput,saveName,nameStatus);
+ header.append(title,close);footer.append(nameRow,download,closeFooter);shell.append(header,image,footer);dialog.append(shell);
  const cleanup=()=>{if(dialog.open)dialog.close();};
  close.onclick=cleanup;closeFooter.onclick=cleanup;
  dialog.addEventListener("click",event=>{if(event.target===dialog)cleanup();});
+ saveName.onclick=async()=>{
+  const novo=nameInput.value.trim();
+  if(!novo){nameStatus.textContent="Informe um nome.";return;}
+  saveName.disabled=true;nameStatus.textContent="Salvando...";
+  try{
+   const data=await api("/anexos/"+encodeURIComponent(messageId)+"/nome",{method:"PATCH",headers:{"Content-Type":"application/json","X-Portal":"1"},body:JSON.stringify({nome:novo})});
+   currentName=data.nome;title.textContent=currentName;nameInput.value=currentName;download.download=currentName;image.alt=currentName;
+   if(onRename)await onRename(currentName);
+   nameStatus.textContent="Nome salvo.";
+  }catch(error){nameStatus.textContent=error.message;}
+  finally{saveName.disabled=false;}
+ };
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
  document.body.append(dialog);dialog.showModal();
+ nameInput.focus();nameInput.select();
 }
 function when(value){if(!value)return "";const d=new Date(value);return Number.isNaN(d.getTime())?"":d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
 function initials(name){return name.trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();}
@@ -142,7 +163,12 @@ async function refreshMessages(force=false){
       previewLink.title="Visualizar imagem em tamanho ampliado";
       previewLink.addEventListener("click",event=>{
        event.preventDefault();
-       openImageViewer(previewLink.href,downloadUrl,m.anexo_nome);
+       openImageViewer(previewLink.href,downloadUrl,m.id,m.anexo_nome,async newName=>{
+        link.textContent="📎 "+newName;
+        link.title="Baixar imagem";
+        preview.alt=newName;
+        await refreshPeople();
+       });
       });
       const preview=el("img","attachment-preview");
       preview.src=previewLink.href;
