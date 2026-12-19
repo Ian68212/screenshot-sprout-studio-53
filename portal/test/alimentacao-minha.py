@@ -84,9 +84,13 @@ def portal_navigation(browser,admin,mobile=False):
     def fitted():
         page.wait_for_function("""() => {
           const f=document.querySelector('.rh-meal-frame'),d=f?.contentDocument,a=d?.querySelector('.app');
-          return a && f.clientHeight>0 && Math.abs(f.clientHeight-a.getBoundingClientRect().height)<=1
-            && d.documentElement.scrollHeight<=f.clientHeight+1
-            && d.documentElement.scrollWidth<=f.clientWidth;
+          if (!a || f.clientHeight<=0 || d.documentElement.scrollWidth>f.clientWidth+1) return false;
+          if (matchMedia("(max-width:780px)").matches) {
+            const top=document.querySelector(".work > .top").getBoundingClientRect(), rect=f.getBoundingClientRect();
+            return top.height>=44 && rect.top>=top.bottom-1 && rect.bottom<=innerHeight+1;
+          }
+          return Math.abs(f.clientHeight-a.getBoundingClientRect().height)<=1
+            && d.documentElement.scrollHeight<=f.clientHeight+1;
         }""")
     fitted()
     assert page.locator(".rh-meal-frame").bounding_box()["y"]<120
@@ -204,6 +208,7 @@ try:
         portal_navigation(browser,True)
         portal_navigation(browser,False)
         portal_navigation(browser,True,mobile=True)
+        portal_navigation(browser,False,mobile=True)
         browser.close()
 finally:
     server.shutdown()

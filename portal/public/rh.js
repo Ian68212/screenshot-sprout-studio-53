@@ -1216,12 +1216,8 @@ function referenciaFolha(folha){
     }
 
     function abrirMinhaRefeicao() {
-      // No Android nativo, navegue na WebView principal: iframes aninhados
-      // podem ficar recortados pelo scroll/viewport do app.
-      if (/RodrinoxAndroid\/\d/i.test(navigator.userAgent)) {
-        location.assign("/colaborador/alimentacao-minha.html?app=1");
-        return;
-      }
+      // Preserve the authenticated portal shell (including the Android drawer).
+      // On phones the iframe owns the scroll, with a viewport sized by CSS.
       view = "refeicao";
       listaEmCurso++;
       detalhesEmCurso++;
@@ -1232,7 +1228,7 @@ function referenciaFolha(folha){
       const frame = document.createElement("iframe");
       frame.className = "rh-meal-frame";
       frame.title = "Minha Refeição";
-      frame.src = "/colaborador/alimentacao-minha.html?v=android-cardapio-20261213.1";
+      frame.src = "/colaborador/alimentacao-minha.html?v=menu-refeicao-20261219";
       // The Android WebView can render an iframe before load/ResizeObserver runs.
       // Keep a visible, scrollable viewport instead of the previous 0px height.
       frame.style.height = "max(680px, 82dvh)";
@@ -1246,6 +1242,7 @@ function referenciaFolha(folha){
         const resize = () => {
           if (!frame.isConnected || view !== "refeicao") { refeicaoObserver?.disconnect(); return; }
           // Avoid shrinking to zero when WebView momentarily reports empty bounds.
+          if (window.matchMedia("(max-width:780px)").matches) { frame.style.removeProperty("height"); return; }
           const h = Math.ceil(app.getBoundingClientRect().height || app.scrollHeight || 0);
           if (Number.isFinite(h) && h > 0) frame.style.height = Math.max(680, h + 8) + "px";
         };

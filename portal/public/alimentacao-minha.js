@@ -55,8 +55,6 @@ async function mutate(path,body,success){if(busy)return;busy=true;render();messa
 async function refresh(){if(busy)return;busy=true;render();message("Consultando dados...");try{await load();message();$("refresh").hidden=true;await history();}catch(e){data=null;meals=[];chosen=null;confirmed=null;message(e.message,true);$("refresh").hidden=false;}finally{busy=false;render();}}
 $("cancel").onclick=()=>{if(confirmed||busy)return;chosen=null;renderMeals();renderConfirm();$("announce").textContent="Seleção cancelada.";$("meals").querySelector("button:not(:disabled)")?.focus({preventScroll:true});};
 $("confirm").onclick=()=>{if(confirmed||busy||!getMeal(chosen)?.available)return;mutate("minha/pedido",{cardapioId:chosen},"Pedido confirmado.");};
-// A versão do aplicativo usa a própria WebView como tela do cardápio.
-// Não redirecionar ?app=1 ao Meu RH: isso causava um ciclo de abrir/fechar.
 $("period").onchange=()=>history();
 $("more").onclick=()=>history(false);
 $("refresh").onclick=refresh;
