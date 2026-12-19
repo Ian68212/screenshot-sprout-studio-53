@@ -12,6 +12,27 @@ async function api(path,options={}){
  return j;
 }
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
+function openImageViewer(previewUrl,downloadUrl,name){
+ const dialog=el("dialog","chat-image-viewer");
+ const shell=el("div","chat-image-viewer-shell");
+ const header=el("header","chat-image-viewer-header");
+ const title=el("strong","",name||"Imagem");
+ const close=el("button","chat-image-viewer-close","×");
+ close.type="button";close.setAttribute("aria-label","Fechar visualização");
+ const image=el("img","chat-image-viewer-image");
+ image.src=previewUrl;image.alt=name||"Imagem enviada";image.loading="eager";
+ const footer=el("footer","chat-image-viewer-footer");
+ const download=el("a","chat-image-download","Baixar imagem");
+ download.href=downloadUrl;download.download=name||"imagem";
+ const closeFooter=el("button","chat-image-viewer-close-action","Fechar");
+ closeFooter.type="button";
+ header.append(title,close);footer.append(download,closeFooter);shell.append(header,image,footer);dialog.append(shell);
+ const cleanup=()=>{if(dialog.open)dialog.close();};
+ close.onclick=cleanup;closeFooter.onclick=cleanup;
+ dialog.addEventListener("click",event=>{if(event.target===dialog)cleanup();});
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+}
 function when(value){if(!value)return "";const d=new Date(value);return Number.isNaN(d.getTime())?"":d.toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});}
 function initials(name){return name.trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();}
 function showAvatar(avatar,name,url){
@@ -118,9 +139,11 @@ async function refreshMessages(force=false){
     else if(isImage){
       const previewLink=el("a","attachment-preview-link");
       previewLink.href=downloadUrl+"?visualizar=1";
-      previewLink.target="_blank";
-      previewLink.rel="noopener";
-      previewLink.title="Abrir imagem em tamanho completo";
+      previewLink.title="Visualizar imagem em tamanho ampliado";
+      previewLink.addEventListener("click",event=>{
+       event.preventDefault();
+       openImageViewer(previewLink.href,downloadUrl,m.anexo_nome);
+      });
       const preview=el("img","attachment-preview");
       preview.src=previewLink.href;
       preview.alt=m.anexo_nome;
