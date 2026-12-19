@@ -16,7 +16,7 @@ import {
   fecha,
   aviso,
 } from "./ui.js";
-import { galeria, fotoAmpliavel, botaoExclusao } from "./fotos.js?v=evidencia-editar-20261218";
+import { galeria, fotoAmpliavel, botaoExclusao } from "./fotos.js?v=fotos-complementares-20261219";
 import { fotografar } from "./camera-recebimento.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 import { evidenciasVideo } from "./videos.js?v=evidencia-editar-20261218";

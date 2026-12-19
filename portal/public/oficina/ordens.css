@@ -1999,3 +1999,13 @@ button.excluir-evidencia{color:#a52832!important;background:#fff4f4!important;bo
 .video-evidencia-card .video-salvo{color:#1d7650;font-weight:700}
 
 .foto-zoom-area{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.foto-zoom-area img{min-width:0;min-height:0}
+
+/* Anexos opcionais não fazem parte das quatro vistas ETR. */
+.fotos-complementares{margin:12px 0;padding:12px;border:1px solid #c9d9e5;border-radius:10px;background:#fff}
+.fotos-complementares h3{margin:0 0 5px;color:#174b6c}
+.fotos-complementares p,.fotos-complementares small{color:#657b8c;font-size:13px}
+.fotos-complementares-acoes{display:flex;gap:8px;flex-wrap:wrap;margin:9px 0}
+.fotos-complementares-acoes button{min-height:44px}
+.fotos-complementares-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:8px 0}
+.fotos-complementares-grid figure{min-width:0;margin:0}
+.fotos-complementares-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}

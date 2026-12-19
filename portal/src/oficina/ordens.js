@@ -1,7 +1,7 @@
 import { registrarCustoEtapa } from "./custo-equipe.js";
 import {randomUUID} from "node:crypto";
 import { aplicarModelo, prepararProcesso, gravarProcesso } from "./processos.js";
-import { ETR, ETPM, roteiroComEvidencias, VISTAS_ETR, slotsETR, pendenciasETR } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, COMPLEMENTAR_ETR, roteiroComEvidencias, VISTAS_ETR, slotsETR, pendenciasETR } from "../../public/oficina/evidencias.js";
 import { atualizarPrazo } from "./prazo.js";
 import { registrarTipo } from "./catalogo.js";
 import {
@@ -928,7 +928,7 @@ export async function item(db, os, b, usuario) {
 export async function excluirEvidenciaFoto(db, os, id, permissoes) {
   const [f]=await db("SELECT id,legenda,categoria,item,hash FROM of_foto WHERE os=? AND id=? FOR UPDATE",[os.id,natural(id)]);
   if(!f)falhar(404,"Foto não encontrada nesta OS.");
-  const recepcao=f.categoria===ETR&&!f.item;
+  const recepcao=[ETR,COMPLEMENTAR_ETR].includes(f.categoria)&&!f.item;
   const producao=Boolean(f.item)||f.categoria===ETPM;
   if(recepcao?!permissoes.receber:producao?!permissoes.executar:!(permissoes.receber||permissoes.executar))falhar(403,"Permissão para editar esta evidência necessária.");
   if(f.categoria===ETPM&&os.fase!==ETPM)falhar(409,"Reabra a etapa ETPM antes de excluir uma foto final.");
@@ -976,12 +976,17 @@ export async function foto(db, os, b, u, file) {
   }
   const vistaSolicitada=b.vistaETR==null||b.vistaETR===""?null:Number(b.vistaETR);
   if(vistaSolicitada!==null&&(!Number.isInteger(vistaSolicitada)||vistaSolicitada<0||vistaSolicitada>=4||b.item||categoria!==ETR))falhar(422,"Vista de recebimento inválida.");
-  const entradaETR=!b.item&&(vistaSolicitada!==null||(os.fase==="Rascunho"&&categoria!==ETPM));
+  const complementar=!b.item&&categoria===COMPLEMENTAR_ETR;
+  if(complementar){
+    legenda=legendaInformada||"Foto complementar do recebimento";
+    if(b.substituir){const [anterior]=await db("SELECT categoria,item FROM of_foto WHERE id=? AND os=?",[natural(b.substituir),os.id]);if(!anterior||anterior.categoria!==COMPLEMENTAR_ETR||anterior.item)falhar(422,"Selecione uma foto complementar para substituir.");}
+  }
+  const entradaETR=!complementar&&!b.item&&(vistaSolicitada!==null||(os.fase==="Rascunho"&&categoria!==ETPM));
   if(entradaETR){
     const fs=await db("SELECT id,legenda,categoria,item FROM of_foto WHERE os=? AND item IS NULL AND categoria=? ORDER BY id",[os.id,ETR]);
     const slots=slotsETR(fs),vista=vistaSolicitada??(b.substituir?slots.findIndex(f=>f&&Number(f.id)===Number(b.substituir)):slots.indexOf(null));
     if(vista>=0){if(slots[vista]&&Number(slots[vista].id)!==Number(b.substituir))falhar(409,"Esta vista já foi cadastrada. Atualize a OS.");if(b.substituir&&Number(slots[vista]?.id)!==Number(b.substituir))falhar(422,"Foto não corresponde à vista selecionada.");categoria=ETR;legenda=VISTAS_ETR[vista];}
-    else categoria="Complementar";
+    else categoria=COMPLEMENTAR_ETR;
   } else if (categoria === ETPM) {
     if (os.fase !== ETPM || b.item) falhar(422,"Use a etapa ETPM para registrar a máquina finalizada.");
     const [r] = await db("SELECT COUNT(*) n FROM of_foto WHERE os=? AND categoria=?", [os.id, ETPM]);

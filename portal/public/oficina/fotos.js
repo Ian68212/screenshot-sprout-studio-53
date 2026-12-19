@@ -1,4 +1,4 @@
-import { ETR, ETPM, VISTAS_ETR, slotsETR } from "./evidencias.js";
+import { ETR, ETPM, COMPLEMENTAR_ETR, fotoComplementarETR, VISTAS_ETR, slotsETR } from "./evidencias.js?v=complementares-20261219";
 import { raiz, btn, el, campo, sel, modal, acao, aviso } from "./ui.js";
 import { prepareImage } from "../homologacao/ordem-servico-fotos.js";
 const pendentes = new Map();
@@ -73,6 +73,12 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     fila = el("div"),
     acoes = el("div", null, "acoes");
   parent.append(acoes, fila, box);
+  const entrada = recebimento || os.fase === "Rascunho" && !etapa && !pos;
+  const extraPanel=entrada?el("div",null,"fotos-complementares"):null;
+  const extraBox=extraPanel?el("div",null,"fotos fotos-complementares-grid"):null;
+  const extraCount=extraPanel?el("small",""):null;
+  const extraActions=extraPanel?el("div",null,"acoes fotos-complementares-acoes"):null;
+  if(extraPanel){extraPanel.append(el("h3","Fotos complementares"),el("p","Opcional · adicione quantas fotos precisar, além das quatro oficiais."),extraActions,extraBox,extraCount);parent.append(extraPanel);}
   if (compacta) parent.classList.add("galeria-compacta");
   function mostrar(f) {
     const fig = el("figure"),
@@ -81,7 +87,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     img.alt = f.legenda || f.categoria;
     img.loading = "lazy";
     fig.append(img, el("figcaption", f.legenda || f.categoria));
-    box.append(fig);
+    (extraBox&&fotoComplementarETR(f)?extraBox:box).append(fig);
     img.tabIndex = 0;
     img.onkeydown = (e) => {
       if (e.key === "Enter") img.click();
@@ -103,7 +109,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
             fig.querySelector("figcaption").textContent = f.legenda;
             document.querySelector("#modal").close();
           }),
-          btn("Substituir pela galeria", () => escolher(false, f.id)),
+          btn("Substituir pela galeria", () => escolher(false, f.id, null, fotoComplementarETR(f))),
         );
       }
     };
@@ -111,11 +117,11 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     if(rapido && f.categoria===ETR&&!f.item)fig.hidden=true;
   }
   for (const f of os.fotos) if (pos ? f.categoria === ETPM : (!etapa || f.item == etapa) && f.categoria !== ETPM) mostrar(f);
-  const entrada = recebimento || os.fase === "Rascunho" && !etapa && !pos;
   const desmontagem = etapa && etapa == os.desmontagemId;
   const contador = el("p");
   let botoesVistas=[];
   function contar() {
+    if(extraCount){const n=os.fotos.filter(fotoComplementarETR).length;extraCount.textContent=n?n+" foto(s) complementar(es) registrada(s).":"Nenhuma foto complementar anexada."; }
     if (pos) contador.textContent = os.fotos.filter(f=>f.categoria===ETPM).length + " de 2 fotos da máquina finalizada";
     else if (entrada) contador.textContent = slotsETR(os.fotos).filter(Boolean).length + " de 4 fotos obrigatórias do recebimento";
     if(entrada)for(const [i,botao] of botoesVistas.entries()){
@@ -134,6 +140,7 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     if (desmontagem) contador.textContent = os.fotos.filter(f => f.item == etapa && f.categoria === ETR).length + " de 2 fotos obrigatórias da desmontagem · ETR";
   }
   if ((!compacta && entrada) || pos || desmontagem) { parent.insertBefore(contador, acoes); contar(); }
+  if (extraCount) contar();
   if (!pode) return;
   const categoria = sel(parent, "Vista da foto", [
     ...(pos ? [ETPM] : entrada ? [ETR] : []),
@@ -153,12 +160,15 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
           ...os.itens.map((i) => [i.id, i.descricao]),
         ])
       : null;
-  async function escolher(camera, substituir, vistaETR=null) {
+  async function escolher(camera, substituir, vistaETR=null, complementar=false) {
     if (vistaETR!==null && pendentes.size && Array.from(pendentes.values()).some(p=>p.os===os.id&&p.vistaETR===vistaETR)){aviso("Já existe uma foto sendo enviada para esta vista.");return;}
-    if (rapido && camera && navigator.mediaDevices?.getUserMedia) {
-      const { fotografar } = await import("./camera-recebimento.js");
-      const foto = await fotografar();
-      if (foto) await processar([foto], substituir, vistaETR);
+    if (entrada && camera && navigator.mediaDevices?.getUserMedia && (rapido || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent))) {
+      // Android WebView ignores capture in its native generic file chooser. Open the live rear camera directly.
+      try {
+        const { fotografar } = await import("./camera-recebimento.js");
+        const foto = await fotografar();
+        if (foto) await processar([foto], substituir, vistaETR, complementar);
+      } catch(e){aviso(e.message);}
       return;
     }
     const i = el("input");
@@ -166,34 +176,35 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
     i.accept = "image/*";
     i.multiple = !camera && !substituir && vistaETR===null;
     if (camera) i.setAttribute("capture", "environment");
-    i.onchange = () => processar(i.files, substituir, vistaETR);
+    i.onchange = () => processar(i.files, substituir, vistaETR, complementar);
     i.click();
   }
-  async function processar(arquivos, substituir, vistaETR=null) {
+  async function processar(arquivos, substituir, vistaETR=null, complementar=false) {
       const vista = substituir
         ? os.fotos.find((f) => f.id == substituir)?.categoria
         : categoria.value;
+      const extra=entrada&&(complementar||vista===COMPLEMENTAR_ETR);
       if (pos && arquivos.length + os.fotos.filter(f=>f.categoria===ETPM).length > 2) {
         aviso("Selecione somente as fotos que faltam para completar as duas evidências pós-manutenção."); return;
       }
       if (substituir) document.querySelector("#modal").close();
       else if (arquivos.length && !etapa) categoria.value = entrada ? ETR : pos ? ETPM : "Avaria";
       for (const f of arquivos) {
-        const indice=entrada?(vistaETR??slotsETR(os.fotos).indexOf(null)):null;
-        if(entrada&&indice<0){aviso("As quatro vistas já estão completas.");break;}
+        const indice=entrada&&!extra?(vistaETR??slotsETR(os.fotos).indexOf(null)):null;
+        if(entrada&&!extra&&indice<0){aviso("As quatro vistas já estão completas.");break;}
         const k = crypto.randomUUID(),
           p = {
             file: f,
             chave: k,
-            categoria: entrada ? ETR : vista || categoria.value,
-            ...(entrada?{vistaETR:indice}:{}),
+            categoria: extra ? COMPLEMENTAR_ETR : entrada ? ETR : vista || categoria.value,
+            ...(entrada&&!extra?{vistaETR:indice}:{}),
             item: etapa || item?.value || "",
             os: os.id,
             substituir,
           };
         pendentes.set(k, p);
         await enviar(p);
-        if(pendentes.has(k))break;
+        if(pendentes.has(k)&&!extra)break;
       }
   }
   async function enviar(p) {
@@ -217,8 +228,9 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
         x.timeout = 90000;
         label.textContent = "Enviando foto";
         x.upload.onprogress = (e) => {
-          if (e.lengthComputable) progress.value = (100 * e.loaded) / e.total;
+          if (e.lengthComputable&&e.total>0){const pct=Math.min(100,Math.floor(100*e.loaded/e.total));progress.setAttribute("value",String(pct));label.textContent="Enviando foto · "+pct+"%";}
         };
+        x.upload.onload=()=>{progress.setAttribute("value","100");label.textContent="100% enviado · Salvando no servidor…";};
         x.onload = () => {
           let d;
           try {
@@ -230,14 +242,14 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
         x.onerror = x.ontimeout = () => fail(Error("Conexão interrompida"));
         x.send(form);
       });
-      if (p.substituir) box.querySelector('[data-foto="' + Number(p.substituir) + '"]')?.remove();
+      if (p.substituir) parent.querySelector('[data-foto="' + Number(p.substituir) + '"]')?.remove();
       const nova = { ...f, categoria: f.categoria || p.categoria, item: p.item || null };
       if (p.substituir) os.fotos = os.fotos.filter((v) => v.id != p.substituir);
       if (!os.fotos.some((v) => v.id == f.id)) os.fotos.push(nova);
-      if (!box.querySelector('[data-foto="' + Number(f.id) + '"]')) mostrar(nova);
+      if (!parent.querySelector('[data-foto="' + Number(f.id) + '"]')) mostrar(nova);
       contar();
       pendentes.delete(p.chave);
-      row.replaceChildren(el("p", "Foto salva na OS."));
+      row.replaceChildren(el("p", "100% · Foto salva na OS."));
       cameraBtn.textContent = "Tirar próxima";
     } catch (e) {
       row.replaceChildren(
@@ -258,12 +270,13 @@ export function galeria(parent, os, pode, { etapa, compacta = false, rapido = fa
   );
   if(entrada){
     parent.escolherVistaETR=(i,camera=true)=>escolher(camera,null,i);
+    extraActions?.append(btn("Adicionar foto",()=>escolher(true,null,null,true),true),btn("Selecionar fotos da galeria",()=>escolher(false,null,null,true)));
     const vistas=el("div",null,rapido?"vistas-rapidas":"acoes");
     botoesVistas=VISTAS_ETR.map((nome,i)=>{
       const b=btn(nome,()=>{
         const foto=slotsETR(os.fotos)[i];
         if(rapido&&foto){box.querySelector('[data-foto="'+Number(foto.id)+'"] img')?.click();return;}
-        return escolher(rapido,null,i);
+        return escolher(true,null,i);
       });
       if(rapido){b.className="vista-rapida";b.replaceChildren(el("span",null,"vista-preview"),el("strong",nome),el("small",null,"vista-status"));}
       vistas.append(b);return b;

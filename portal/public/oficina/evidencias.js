@@ -1,4 +1,6 @@
 export const ETR = "Evidência Técnica de Recebimento (ETR)";
+export const COMPLEMENTAR_ETR = "Complementar";
+export const fotoComplementarETR = f => f.categoria === COMPLEMENTAR_ETR && !f.item;
 export const ETPM = "Evidência Técnica Pós-Manutenção (ETPM)";
 export function roteiroComEvidencias(fases) {
   const lista = fases.filter(f => f !== ETPM);

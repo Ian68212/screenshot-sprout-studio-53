@@ -21,7 +21,7 @@ import {vincularOS,avulso} from "../industrial/producao.js";
 import {titulosAlimentacao} from "../alimentacao-erp.js";
 import {anexar as anexarAlimentacao,baixar as baixarAlimentacao,receberPdf as receberPdfAlimentacao} from "../alimentacao-financeiro.js";
 import { modeloExecucao, salvarModelo, prepararProcesso, gravarProcesso, validarModelo } from "./processos.js";
-import { ETR, ETPM, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
+import { ETR, ETPM, COMPLEMENTAR_ETR, roteiroComEvidencias } from "../../public/oficina/evidencias.js";
 import { rotasEntrega } from "./entregas.js";
 import { montarAnexos } from "./contas-pagar-anexos.js";
 import { mountContasPagar } from "./contas-pagar.js";
@@ -1461,7 +1461,7 @@ export function rotasOficina(dir) {
       const result = await transaction(async (db) => {
         const os = await obter(db, req.params.id, true);
         if ((b.categoria === ETPM || (b.item && Number(b.item) === Number(os.entrada?.desmontagemId))) && !req.of.executar) falhar(403,"Permissão de execução necessária.");
-        if(b.vistaETR!=null&&b.vistaETR!==""&&!req.of.receber)falhar(403,"Permissão de recebimento necessária.");
+        if(((b.vistaETR!=null&&b.vistaETR!=="")||(b.categoria===COMPLEMENTAR_ETR&&!b.item))&&!req.of.receber)falhar(403,"Permissão de recebimento necessária.");
         const f = await foto(db, os, b, req.usuario, req.file);
         const [ev] = await db("SELECT id FROM of_evento WHERE os=? AND chave=?", [
           os.id,

@@ -18,10 +18,10 @@ import {
   link,
   tabela,
 } from "./ui.js";
-import { mapear, publicacao, recebimento } from "./ficha.js?v=evidencia-editar-20261218";
+import { mapear, publicacao, recebimento } from "./ficha.js?v=fotos-complementares-20261219";
 import { coleta } from "./destino.js?v=iud-fit-perfeito-20261215";
 import { operacao, cadastrarServicos } from "./operacao.js?v=validacao-fiscal-pdf-20261217";
-import { galeria, fotoAmpliavel, botaoExclusao, excluirFotoOS } from "./fotos.js?v=evidencia-editar-20261218";
+import { galeria, fotoAmpliavel, botaoExclusao, excluirFotoOS } from "./fotos.js?v=fotos-complementares-20261219";
 import { recebidos } from "./rede-interna.js?v=rascunhos-rede-20261215";
 import { canais } from "./rede-painel.js?v=dispensa-fiscal-2";
 const etapaVisivel = (fase) => fase === "Concluída" ? "Concluída · aguardando coleta" : fase === "Em diagnóstico" ? "Em orçamento" : fase;
@@ -1297,6 +1297,13 @@ async function abrirRecebimentoCompleto(o) {
       refresh();const observer=new MutationObserver(refresh);observer.observe(box,{childList:true,subtree:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});
       // Keep upload progress and retry actions visible; photo cards use the original V4 appearance.
       const fila=box.previousElementSibling;if(fila){const status=doc.createElement("div");status.className="official-gallery";q(".photos").after(status);const reflect=()=>{status.replaceChildren(...Array.from(fila.children,n=>{const v=doc.importNode(n,true);const orig=n.querySelectorAll("button"),copy=v.querySelectorAll("button");copy.forEach((b,i)=>b.onclick=()=>orig[i].click());if(n.tagName==="BUTTON")v.onclick=()=>n.click();return v;}));};const progressObserver=new MutationObserver(reflect);progressObserver.observe(fila,{childList:true,subtree:true,characterData:true,attributes:true});d.addEventListener("close",()=>progressObserver.disconnect(),{once:true});reflect();}
+    }
+    if(gal?.querySelector(".fotos-complementares")){
+      const original=gal.querySelector(".fotos-complementares"),panel=doc.createElement("div");panel.className="official-complementares";
+      q(".photos").parentElement.append(panel);
+      const reflect=()=>{const clone=doc.importNode(original,true);const orig=[...original.querySelectorAll("button,img")],copies=[...clone.querySelectorAll("button,img")];copies.forEach((b,i)=>{if(b.tagName==="BUTTON")b.type="button";b.onclick=e=>{e.preventDefault();orig[i]?.click();};if(b.tagName==="IMG")b.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();orig[i]?.click();}};});panel.replaceChildren(clone);};
+      const observer=new MutationObserver(reflect);observer.observe(original,{childList:true,subtree:true,attributes:true,characterData:true});d.addEventListener("close",()=>observer.disconnect(),{once:true});reflect();
+      style.textContent+=".official-complementares{margin-top:12px}.fotos-complementares{border:1px solid #c9d9e5;border-radius:9px;background:white;padding:10px}.fotos-complementares h3{margin:0;color:#174b6c;font-size:13px}.fotos-complementares p,.fotos-complementares small{display:block;color:#657b8c;font-size:11px;margin:5px 0}.fotos-complementares-acoes{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.fotos-complementares-acoes button{border:1px solid #9fc1d8;border-radius:7px;background:#f3f9fd;color:#125c8e;padding:9px;font-size:12px}.fotos-complementares-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}.fotos-complementares-grid figure{margin:0;min-width:0}.fotos-complementares-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;cursor:pointer}.fotos-complementares-grid figcaption{font-size:10px;color:#536c80;overflow-wrap:anywhere}";
     }
     if(videoSource){
       const videoPanel=doc.createElement("div");videoPanel.className="official-videos";
