@@ -74,3 +74,37 @@ html {
    flex:1 1 0%;height:100%!important;min-height:0!important;border-radius:0;touch-action:auto;
  }
 }
+
+/* O menu principal é a navegação de todas as telas internas, não um botão de retorno. */
+.shell > .work > main > #details > button.back[data-tab="inicio"] {
+  display: none !important;
+}
+@media(max-width:780px){
+  .shell > .work > .top {
+    display:flex !important; position:sticky !important; top:0 !important;
+    flex:0 0 66px !important; min-height:66px !important;
+    z-index:7000 !important;
+  }
+  .shell > .work > .top > #menuToggle {
+    display:grid !important; place-items:center; flex:none;
+    min-width:44px; min-height:44px; cursor:pointer;
+    visibility:visible !important;
+  }
+  .shell > .work > main > #details > #sectionTitle:not(:empty) {
+    margin-top:14px;
+  }
+  .shell > .work.rp-mobile-page-open {
+    height:100vh; height:100dvh; min-height:0;
+    display:flex !important; flex-direction:column;
+    overflow:hidden !important; padding-bottom:0 !important;
+  }
+  .work.rp-mobile-page-open > main, .work.rp-mobile-page-open > #portalModule {
+    display:none !important;
+  }
+  .work.rp-mobile-page-open > #rp-mobile-page:not([hidden]) {
+    display:flex; flex:1 1 0%; min-height:0; min-width:0;
+    overflow:hidden; background:#091f35;
+  }
+  #rp-mobile-page > iframe {display:block; width:100%; height:100%; border:0;}
+}
+#rp-mobile-page[hidden]{display:none!important}

@@ -5,6 +5,57 @@ const bell=document.createElement("button");bell.id="rp-mobile-bell";bell.type="
 const panel=document.createElement("div");panel.id="rp-mobile-notifications";panel.innerHTML='<button type="button" data-notice="email"><span>E-mail corporativo</span><span class="rp-notice-count" data-count="email">0</span></button><button type="button" data-notice="whatsapp"><span>Central de Atendimento · WhatsApp</span><span class="rp-notice-count" data-count="whatsapp">0</span></button><button type="button" data-notice="chat"><span>Chat interno</span><span class="rp-notice-count" data-count="chat">0</span></button>';
 const menuButton=header.querySelector("#menuToggle");if(menuButton)menuButton.insertAdjacentElement("afterend",logo);else header.prepend(logo);
 header.append(bell,panel);
+
+/* Keep the real, permission-filtered drawer when a directly linked internal
+   module is opened on a phone. Do not change external links or form back actions. */
+const work=header.closest(".work"), sidebar=document.querySelector(".shell > .side");
+const narrow=window.matchMedia("(max-width:780px)");
+const standaloneRoutes=new Set([
+ "/colaborador/oficina/monitoramento-os.html",
+ "/colaborador/oficina/acessos-externos.html",
+ "/colaborador/gestao-arquivos.html",
+ "/colaborador/manutencao-admin.html",
+ "/colaborador/telefonia-admin.html",
+ "/colaborador/painel/oficial/email-caixas.html",
+ "/colaborador/painel/homologacao/email-caixas.html"
+]);
+if(work&&sidebar&&menuButton){
+ const page=document.createElement("section");page.id="rp-mobile-page";page.hidden=true;page.setAttribute("aria-label","Módulo interno");
+ const frame=document.createElement("iframe");frame.title="Módulo interno";page.append(frame);work.append(page);
+ function closePage(){if(page.hidden)return;page.hidden=true;work.classList.remove("rp-mobile-page-open");frame.removeAttribute("src");}
+ function openPage(url,title){
+   frame.title=title||"Módulo interno";frame.src=url.href;page.hidden=false;work.classList.add("rp-mobile-page-open");
+   sidebar.classList.remove("open");menuButton.setAttribute("aria-expanded","false");
+ }
+ const shellPaths=new Set(["/colaborador/oficial/","/colaborador/homologacao/","/colaborador/painel/oficial/","/colaborador/painel/homologacao/"]);
+ frame.addEventListener("load",()=>{
+   if(page.hidden)return;
+   try{
+     const inner=new URL(frame.contentWindow.location.href);
+     if(inner.origin!==location.origin)return;
+     if(shellPaths.has(inner.pathname)){closePage();const home=sidebar.querySelector('[data-tab="inicio"]');home?.click();return;}
+     // Hide redundant exits to the portal, but not contextual back buttons.
+     for(const a of frame.contentDocument.querySelectorAll("a[href]")){
+       const dest=new URL(a.href,inner.href);
+       if(dest.origin===location.origin&&shellPaths.has(dest.pathname)&&!dest.search&&!dest.hash&&/voltar|painel administrativo|administração/i.test(a.textContent||""))a.style.setProperty("display","none","important");
+     }
+   }catch{}
+ });
+ document.addEventListener("click",event=>{
+   if(!narrow.matches||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+   const anchor=event.target.closest?.("a[href]");
+   if(anchor&&!event.defaultPrevented&&!anchor.hasAttribute("download")&&(!anchor.target||anchor.target==="_self")){
+     let url;try{url=new URL(anchor.href,location.href);}catch{}
+     if(url?.origin===location.origin&&standaloneRoutes.has(url.pathname)&&!anchor.hasAttribute("data-module")&&sidebar.contains(anchor)){
+       event.preventDefault();openPage(url,anchor.textContent.trim());return;
+     }
+   }
+   if(event.target.closest?.("#menu [data-tab], #menu a[href], #portalAdminMenu [data-tab], #portalAdminMenu a[href]"))closePage();
+ });
+ document.addEventListener("rp-portal-module-opening",closePage);
+ narrow.addEventListener("change",()=>{if(!narrow.matches)closePage()});
+}
+
 const counts={email:0,whatsapp:0,chat:0,pedidos:0,almoxarifado:0,retirada:0,comprasCotacao:0,comprasAprovacao:0,comprasEmissao:0,comprasRecebimento:0,comprasFinanceiro:0};
 let materiaisProntos=[];
 for(const [key,title] of [["almoxarifado","Solicitações ao almoxarifado"],["retirada","Materiais disponíveis para retirada"]]){

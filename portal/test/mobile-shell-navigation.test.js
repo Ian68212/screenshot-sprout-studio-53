@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFile} from "node:fs/promises";
+const read=p=>readFile(new URL("../public/"+p,import.meta.url),"utf8");
+const [css,script,employee,admin]=await Promise.all(["mobile-shell.css","mobile-shell.js","homologacao/index.html","painel/homologacao/index.html"].map(read));
+test("both portal shells hide the redundant return and retain the shared hamburger",()=>{
+ for(const html of [employee,admin]){
+  assert.match(html,/id="menuToggle"/);
+  assert.match(html,/class="back" data-tab="inicio" hidden aria-hidden="true" tabindex="-1"/);
+  assert.match(html,/mobile-shell\.css\?v=menu-permanente-20261219/);
+  assert.match(html,/mobile-shell\.js\?v=menu-permanente-20261219/);
+ }
+ assert.match(css,/button\.back\[data-tab="inicio"\]\s*\{\s*display:\s*none\s*!important/);
+ assert.match(css,/\.shell > \.work > \.top\s*\{\s*display:flex !important; position:sticky !important/);
+ assert.match(css,/\.top > #menuToggle\s*\{\s*display:grid !important/);
+});
+test("mobile internal link uses the real shell and closes on selection of another portal module",()=>{
+ const events={},classes=new Set(["open"]),workClasses=new Set(),nodes=[];
+ const classList=set=>({add:x=>set.add(x),remove:x=>set.delete(x)});
+ const work={classList:classList(workClasses),append:node=>nodes.push(node)};
+ const sidebar={classList:classList(classes),contains:()=>true};
+ const menuButton={setAttribute(){}};
+ const narrow={matches:true,addEventListener(){}};
+ const doc={querySelector:()=>sidebar,createElement:tag=>({tag,hidden:false,append(child){this.child=child},setAttribute(){},addEventListener(){},removeAttribute(k){delete this[k]}}),addEventListener:(event,fn)=>events[event]=fn};
+ const start=script.indexOf("const work=header.closest");
+ const end=script.indexOf("const counts=",start);
+ assert.ok(start>=0&&end>start);
+ vm.runInNewContext(script.slice(start,end),{document:doc,header:{closest:()=>work},menuButton,URL,location:{origin:"https://rodrinoxpro.com.br",href:"https://rodrinoxpro.com.br/colaborador/oficial/"},window:{matchMedia:()=>narrow}});
+ const page=nodes[0],frame=page.child;
+ const anchor={href:"https://rodrinoxpro.com.br/colaborador/gestao-arquivos.html",target:"",textContent:"Gestão de Arquivos",hasAttribute:()=>false};
+ let prevented=false;
+ events.click({button:0,target:{closest:s=>s==="a[href]"?anchor:null},preventDefault(){prevented=true}});
+ assert.equal(prevented,true);assert.equal(page.hidden,false);assert.equal(frame.src,anchor.href);assert.equal(workClasses.has("rp-mobile-page-open"),true);assert.equal(classes.has("open"),false);
+ events.click({button:0,target:{closest:s=>s.startsWith("#menu")?{}:null}});
+ assert.equal(page.hidden,true);assert.equal(workClasses.has("rp-mobile-page-open"),false);assert.equal(frame.src,undefined);
+ narrow.matches=false;prevented=false;
+ events.click({button:0,target:{closest:()=>anchor},preventDefault(){prevented=true}});
+ assert.equal(prevented,false);
+});
