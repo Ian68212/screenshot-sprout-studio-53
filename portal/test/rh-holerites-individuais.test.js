@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const source=await readFile(new URL("../src/rh-holerites.js",import.meta.url),"utf8");
+const layout=await readFile(new URL("../src/rh-holerite-layout.js",import.meta.url),"utf8");
 const ui=await readFile(new URL("../public/rh.js",import.meta.url),"utf8");
 
 test("financeiro recebe PDF original individual e portal usa via separada",()=>{
@@ -22,10 +23,10 @@ test("holerites só geram contas após conferência completa",()=>{
 
 test("leitura identifica colaborador e consolida páginas duplicadas ou continuadas",()=>{
   assert.match(source,/function identidadeHolerite/);
-  assert.match(source,/Nome\s\+do\s\+Colaborador/);
+  assert.match(source,/Nome\\s\+do\\s\+Colaborador/);
   assert.match(source,/function gruposHolerite/);
   assert.match(source,/vistos\.has\(digest\)/);
-  assert.match(source,/Continua\s\+na\s\+pr/);
+  assert.match(source,/Continua\\s\+na\\s\+pr/);
 });
 
 test("reenvio retoma lote existente sem reler desnecessariamente",()=>{
@@ -44,32 +45,32 @@ test("tipo de folha diferencia mensal, 13º, férias, adiantamento e rescisão",
 
 test("contra-cheque usa logo oficial e layout profissional completo",()=>{
   assert.match(source,/LOGO_OFICIAL_B64/);
-  assert.match(source,/CONTRA-CHEQUE/);
-  assert.match(source,/Dados da Empresa/);
-  assert.match(source,/Dados do Colaborador/);
-  assert.match(source,/Proventos \(R\$\)/);
-  assert.match(source,/Descontos \(R\$\)/);
-  assert.match(source,/Bases de Cálculo/);
-  assert.match(source,/CIÊNCIA E ASSINATURA ELETRÔNICA/);
+  assert.match(layout,/CONTRA-CHEQUE/);
+  assert.match(layout,/Dados da Empresa/);
+  assert.match(layout,/Dados do Colaborador/);
+  assert.match(layout,/Proventos \(R\$\)/);
+  assert.match(layout,/Descontos \(R\$\)/);
+  assert.match(layout,/Bases de Cálculo/);
+  assert.match(layout,/CIÊNCIA E ASSINATURA ELETRÔNICA/);
 });
 
 test("contra-cheque preserva campos cadastrais, bases e todas as rubricas",()=>{
-  for(const token of ["ctps","serieCtps","cbo","pis","baseInss","baseFgts","valorFgts","baseIrrf","observacoes","declaracao"]) assert.match(source,new RegExp(token));
-  assert.match(source,/const maxRows=12/);
-  assert.match(source,/const restantes=\(dados\.rubricas\|\|\[\]\)\.slice\(maxRows\)/);
-  assert.match(source,/Todos os valores acima foram extraídos do recibo original arquivado no RH/);
+  for(const token of ["ctps","serieCtps","cbo","pis","baseInss","baseFgts","valorFgts","baseIrrf","rubricas"]) assert.match(layout,new RegExp(token));
+  assert.match(layout,/while\(offset<dados\.rubricas\.length\)/);
+  assert.match(layout,/pdf\.copyPages\(original,original\.getPageIndices\(\)\)/);
 });
 
 test("via antiga é regenerada antes da visualização ou assinatura",()=>{
   assert.match(source,/async function viaPortalAtual/);
-  assert.match(source,/layout_versao>=8/);
-  assert.match(source,/layout_versao=8/);
+  assert.match(source,/layout_versao\)>=HOLERITE_LAYOUT_VERSION/);
+  assert.match(source,/layout_versao=\?/);
+  assert.match(layout,/HOLERITE_LAYOUT_VERSION = 9/);
   assert.match(source,/Cache-Control","private, no-store/);
 });
 
 test("assinatura eletrônica preserva o original financeiro",()=>{
   assert.match(source,/\/holerites\/:id\/assinar/);
-  assert.match(source,/Assinado eletronicamente por/);
+  assert.match(layout,/Assinado eletronicamente por/);
   assert.match(source,/rh_holerite_assinado/);
   assert.match(source,/item\.pdf_assinado\|\|item\.pdf_portal/);
 });

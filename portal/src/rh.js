@@ -22,7 +22,7 @@ import { auditar, q, transaction } from "./db.js";
 import { resolverAcessoRh } from "./menu-permissoes.js";
 import { ensureProfilePhotoSchema } from "./profile-photo.js";
 import { acoesDisponiveisRh, assuntosRh, dataRhValida, estadosRh, transicaoRh } from "./rh-politicas.js";
-import { mountRhHolerites } from "./rh-holerites.js";
+import { mountRhHolerites, viaHoleriteArquivo } from "./rh-holerites.js";
 
 const router = Router();
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
@@ -535,7 +535,10 @@ router.get("/arquivos/:id", wrap(async (req, res) => {
     await q("UPDATE rp_rh_arquivos SET lido_em=NOW() WHERE id=? AND lido_em IS NULL", [id]);
   }
   await auditar(req.usuario.id, "rh_baixou_arquivo", String(id), req.ip);
-  res.attachment(arquivo.nome).type(arquivo.mime).send(arquivo.bytes);
+  const viaAtual=!arquivo.evento_id&&arquivo.mime==="application/pdf"&&arquivo.nome.startsWith("holerite-rodrinox-")
+    ? await viaHoleriteArquivo(id,arquivo.usuario_id) : null;
+  if(viaAtual)res.set("Cache-Control","private, no-store");
+  res.attachment(arquivo.nome).type(arquivo.mime).send(viaAtual||arquivo.bytes);
 }));
 
 
