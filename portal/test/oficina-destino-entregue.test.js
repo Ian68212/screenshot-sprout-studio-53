@@ -15,3 +15,11 @@ test("confirmação consulta automaticamente o pedido informado na Central",()=>
   assert.match(ui,/const r = await consultar\(numero\.value\.trim\(\)\)/);
   assert.match(ui,/if \(r\) selecionado\(r\.pedido\)/);
 });
+
+
+test("pedido concluído da Central é aceito quando já é o pedido do destino preparado",()=>{
+  assert.match(backend,/mesmoPedidoPreparado/);
+  assert.match(backend,/destinoPreparado\?\.pedido\?\.id/);
+  assert.match(backend,/p\.status === "concluido" && !mesmoPedidoConfirmado && !mesmoPedidoPreparado/);
+  assert.match(backend,/p\.status === "concluido"[\s\S]{0,220}destinoPreparado\?\.pedido\?\.id/);
+});
