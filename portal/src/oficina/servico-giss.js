@@ -7,7 +7,7 @@ import { assinarXmlLote, consultaXml, resultadoMunicipal } from "../nfse-rps-tes
 import { vinculosSoap } from "../nfse-giss-homologacao.js";
 import { chamarGiss } from "../nfse-giss-soap.js";
 import { obter, natural, falhar, evento } from "./base.js";
-import { documento, autorizarDocumento, saldoRemessas } from "./financeiro.js";
+import { documento, autorizarDocumento } from "./financeiro.js";
 import { arquivoDaNota } from "./notas-anexadas.js";
 import { codigoDocumento } from "./clientes.js";
 import { certificadoA1Ler } from "../fiscal-certificado-vault.js";
@@ -86,7 +86,8 @@ export async function operarServicoGiss(req) {
       doc = await transaction(async db=>{
         const os = await obter(db,osId,true);
         if (adquirente(os)!==r.tomador || (!os.dados.destino && !os.dados.conferido)) falhar(409,"Confira o tomador da OS e do RPS.");
-        await saldoRemessas(db,os.id);
+        // NFS-e de serviço é independente do ciclo fiscal de remessa/retorno de mercadorias.
+        // O bloqueio de saldo de remessas permanece no fluxo de NF-e principal/produto.
         let vencimentos=String(req.body.vencimentos||"").trim().split(/\s+/);
         if(req.body.prazoRecebimento!==undefined&&req.body.prazoRecebimento!==""){
           const prazo=Number(req.body.prazoRecebimento);
