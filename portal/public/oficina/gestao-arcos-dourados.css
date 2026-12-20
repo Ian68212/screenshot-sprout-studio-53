@@ -365,3 +365,5 @@ body{overscroll-behavior-x:none}
 .header-controls>.top{display:flex;align-items:center;gap:6px;min-width:0}
 .header-controls>.top .searchwrap{flex:1 1 0;min-width:0}
 #refresh{flex:0 0 auto;height:36px;white-space:nowrap;padding:7px 9px;font-size:11px}
+
+.arcos-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0}.arcos-bulk[hidden],.arcos-no-selection .arcos-select{display:none!important}.arcos-select{width:30px;text-align:center}.arcos-select input{accent-color:#1595e1;width:15px;height:15px}.arcos-bulk #arcosFinance{background:#086bb1;color:#fff}.arcos-bulk #arcosNfse{background:#13834e;color:#fff}.arcos-bulk button:disabled{opacity:.45}#arcosBilling{width:min(960px,94vw);max-height:90vh;overflow:auto}#arcosBilling form{display:grid;gap:12px}.arcos-billing-common{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.arcos-billing-scroll{max-height:48vh;overflow:auto}.arcos-emissor-link{display:inline-block;padding:10px;color:#fff;background:#13834e;border-radius:6px}
