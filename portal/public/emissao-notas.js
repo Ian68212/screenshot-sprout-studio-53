@@ -30,7 +30,7 @@ function allFiscalRows(){
  }
  if(env==="homologacao"){
   const issued=new Set(data.test.map(x=>x.chave.slice(22,34)));
-  return [...pre,...data.drafts.filter(x=>!issued.has("888"+String(x.id).padStart(9,"0"))).map(x=>({id:"draft:"+x.id,source:"draft",type:"Venda",numero:x.id,serie:888,name:"NF-e de teste",nature:"Modelo de homologação",state:"rascunho",raw:x,xml:root+"/fiscal/rascunhos/"+x.id+"/xml"})),...data.test.map(x=>({id:"test:"+x.chave,source:"test",numero:Number(x.chave.slice(25,34)),serie:Number(x.chave.slice(22,25)),date:x.criado_em,name:"NF-e de homologação",nature:"Teste SEFAZ-SP",state:x.protocolo?"autorizada":"pendente",protocol:x.protocolo,key:x.chave,raw:x,xml:x.protocolo?root+"/fiscal/testes/"+x.chave+"/xml":null}))];
+  return [...pre,...data.drafts.filter(x=>!issued.has("888"+String(x.id).padStart(9,"0"))).map(x=>({id:"draft:"+x.id,source:"draft",type:"Venda",numero:x.id,serie:888,name:"NF-e de teste",nature:"Modelo de homologação",state:"rascunho",raw:x,xml:root+"/fiscal/rascunhos/"+x.id+"/xml"})),...data.test.map(x=>({id:"test:"+x.chave,source:"test",numero:Number(x.chave.slice(25,34)),serie:Number(x.chave.slice(22,25)),date:x.criado_em,name:"NF-e de homologação",nature:"Teste SEFAZ-SP",state:x.protocoloCancelamento?"cancelada":x.protocolo?"autorizada":"pendente",protocol:x.protocolo,key:x.chave,raw:x,xml:x.protocolo?root+"/fiscal/testes/"+x.chave+"/xml":null}))];
  }
  const prod=data.prod.map(x=>({id:"prod:"+x.chave,source:"prod",type:operation(x.natureza),numero:x.numero,serie:x.serie,date:x.data||x.criado_em,name:x.destinatario,doc:x.documento,nature:x.natureza||"NF-e",state:x.estado,amount:x.valor,key:x.chave,protocol:x.protocolo,raw:x,xml:root+"/fiscal/producao/notas/"+x.chave+"/xml"}));
  const keys=new Set(prod.map(x=>x.key));
@@ -650,10 +650,10 @@ async function eventos(row,tipoInicial="110111"){
  const help=ambient==="1"
   ?"Cancelamento em produção: será transmitido somente após confirmar a ausência de circulação e o envio. A NF-e só muda para Cancelada quando a SEFAZ devolve protocolo válido. O envio de CC-e em produção permanece indisponível."
   :"Homologação: eventos enviados ao ambiente de testes.";
- const create=busyEvent||cancel?''
+ const create=busyEvent||cancel||row.state==="cancelada"?''
   :'<form data-form="evento" data-key="'+esc(row.key)+'" data-amb="'+ambient+'">'+
    select("tipo","Evento",ambient==="1"?[["110111","Cancelamento"]]:[["110111","Cancelamento"],["110110","Carta de correção"]],tipoInicial)+
-   area("justificativa","Justificativa / texto da correção")+
+   area("justificativa",ambient==="1"?"Justificativa (15 a 255 caracteres)":"Justificativa (15 a 255 caracteres) ou correção (15 a 1000 caracteres)")+
    '<label><span><input name="confirmar" type="checkbox" required> Confirmei as condições legais para preparar o evento. O preparo não o transmite.</span></label>'+
    '<div class="formactions"><button class="primary">Preparar evento</button></div></form>';
  modal("Eventos fiscais · NF-e "+row.numero,'<p class="note warning">'+esc(help)+'</p>'+
@@ -739,7 +739,7 @@ function rowActions(row){
  ["email","Enviar por e-mail","mail",active&&xml&&env==="producao",env==="homologacao"?"Não envie testes como documentos fiscais.":docReason],
  ["whatsapp","Enviar por WhatsApp","chat",active&&xml&&env==="producao",env==="homologacao"?"Não envie testes como documentos fiscais.":docReason],
  ["mirror","Enviar espelho NF","send",true,""],
- ["cancel","Cancelar NF-e","cancel",own&&active,eventReason],
+ test&&row.state==="cancelada"?["cancel","Ver cancelamento","eye",true,""]:["cancel","Cancelar NF-e","cancel",own&&active,eventReason],
  ["other","Outras opções de NF-e","settings",nfe||row.source==="avulsa"||row.source==="os",""],
  ["cce","Carta de correção","edit",own&&active,eventReason],
  ["complement","NF-e complementar","plus",nfe&&active&&xml&&env==="producao",docReason],

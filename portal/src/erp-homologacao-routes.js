@@ -1,3 +1,4 @@
+import { prepararEventosNfe } from "./nfe-eventos-central.js";
 import { createHash, randomUUID } from "node:crypto";
 import { operarRps, situacaoRps, xmlRps } from "./erp-nfse-teste.js";
 import { testarGiss } from "./nfse-giss-homologacao.js";
@@ -144,7 +145,13 @@ export function mountFiscalTests(router,wrap){
   }));
   router.get("/fiscal/testes",wrap(async(_req,res)=>{
     await prepareTable();
-    res.json(await q("SELECT chave,protocolo,codigo,motivo,criado_em FROM rp_nfe_teste ORDER BY criado_em DESC LIMIT 100"));
+    await prepararEventosNfe();
+    res.json(await q(`SELECT t.chave,t.protocolo,t.codigo,t.motivo,t.criado_em,
+      (SELECT e.protocolo FROM rp_fiscal_evento_nfe e
+       WHERE e.chave=t.chave AND e.ambiente='2' AND e.tipo='110111'
+       AND e.estado='registrado' AND e.codigo IN ('135','155') AND e.protocolo IS NOT NULL
+       ORDER BY e.id DESC LIMIT 1) AS protocoloCancelamento
+      FROM rp_nfe_teste t ORDER BY t.criado_em DESC LIMIT 100`));
   }));
   router.get("/fiscal/testes/:chave/xml",wrap(async(req,res)=>{
     if(!/^\d{44}$/.test(req.params.chave))return res.sendStatus(400);
