@@ -20,6 +20,15 @@ test("RPS Giss usa os formatos XSD exigidos para alíquota, item LC116 e NBS",()
   assert.match(xml,/<t:Aliquota>0\.0400<\/t:Aliquota>/);
   assert.match(xml,/<t:ItemListaServico>14\.05<\/t:ItemListaServico>/);
   assert.match(xml,/<t:CodigoNbs>120029000<\/t:CodigoNbs>/);
+  const legacy=loteRpsGiss({
+    numero:"2",serie:"NFSe",emissao:"2026-12-20",competencia:"2026-12-20",
+    tomador:{documento:"42591651123456",nome:"PIL TESTE",endereco:"Rua A",numero:"1",bairro:"Centro",codigoMunicipio:"3525904",uf:"SP",cep:"13205005"},
+    descricao:"MANUTENÇÃO CORRETIVA E RECUPERAÇÃO TÉCNICA DO CILINDRO N3 DE MÁQUINA PARA PRODUÇÃO DE SORVETES.",
+    valor:"26689.65",prestador:{cnpj:"26764054000117",im:"168294"},
+    config:{aliquotaIss:"4.00",itemListaServico:"14.05",codigoTributacaoMunicipio:"449",codigoNbs:"120029000"},incluirRtc:false
+  });
+  assert.doesNotMatch(legacy,/<t:IBSCBS>/);
+  assert.doesNotMatch(legacy,/<t:trib>/);
 });
 
 test("Central Fiscal expõe mensagem municipal e diferencia RPS de número da NFS-e",()=>{
@@ -35,4 +44,11 @@ test("NFS-e rejeitada pode ser corrigida e reenviada com o mesmo RPS",()=>{
   assert.match(financeiro,/reenvioRejeitado/);
   assert.match(giss,/Este RPS já está vinculado a outro documento fiscal/);
   assert.match(ui,/Corrigir e reenviar NFS-e/);
+});
+
+
+test("lote faz fallback de compatibilidade após E160 sem trocar o RPS",()=>{
+  assert.match(lote,/retorno\?\.estado==="Recusado"&&\/\\bE160\\b\/i/);
+  assert.match(lote,/criarXml\(false\)/);
+  assert.match(lote,/compatibilidade="ABRASF 2\.04 sem grupos RTC"/);
 });
