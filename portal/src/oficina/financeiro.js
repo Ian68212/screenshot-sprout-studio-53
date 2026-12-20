@@ -8,6 +8,22 @@ import { emitenteProducao } from "../emitente-producao.js";
 import { produtoEquipamento } from "./catalogo.js";
 import { clienteDoFinanceiro, codigoDocumento } from "./clientes.js";
 
+function destinoFiscalDaOs(os) {
+  const fiscal = os.dados.destinatarioFiscal;
+  const destino = os.dados.destino;
+  const fiscalValido =
+    fiscal &&
+    String(fiscal.cliente || "").trim() &&
+    codigoDocumento(fiscal.documento);
+  return fiscalValido
+    ? fiscal
+    : destino || fiscal || {
+        cliente: os.dados.cliente,
+        documento: os.dados.cnpj,
+        clienteId: os.dados.clienteId,
+      };
+}
+
 export function parcelar(total, lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > 120)
     falhar(422, "Informe os vencimentos das parcelas.");
@@ -86,7 +102,7 @@ export async function documento(db, os, b, externa = false) {
   if (!["Remessa", "Retorno", "NF-e", "NFS-e", "Compra"].includes(tipo))
     falhar(422, "Documento inválido.");
   const faturar = ["NF-e", "NFS-e"].includes(tipo);
-  const destino = faturar ? (os.dados.destinatarioFiscal || os.dados.destino || {cliente: os.dados.cliente, documento: os.dados.cnpj}) : null;
+  const destino = faturar ? destinoFiscalDaOs(os) : null;
   if (faturar && !["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Prepare o faturamento quando a OS estiver em Aguardando coleta.");
   const data = dia(b.data),
@@ -159,19 +175,23 @@ export async function documento(db, os, b, externa = false) {
   if (tipo === "Compra" && !numeroDoc) falhar(422, "Informe o número do documento de compra.");
   if (tipo === "NFS-e") {
     const alvo = b.documentoExterno == null ? null : natural(b.documentoExterno);
-    const pendentes = alvo
-      ? await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND id=? AND tipo='NFS-e' AND chave_oficial IS NULL AND protocolo IS NULL FOR UPDATE",[os.id,alvo])
+    const vinculado = b.documentoVinculado == null ? null : natural(b.documentoVinculado);
+    const escolhido = alvo || vinculado;
+    const pendentes = escolhido
+      ? await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND id=? AND tipo='NFS-e' AND chave_oficial IS NULL AND protocolo IS NULL FOR UPDATE",[os.id,escolhido])
       : await db("SELECT id,estado,dados FROM of_documento WHERE os=? AND tipo='NFS-e' AND estado<>'Cancelado' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.solicitacao.origem'))='contas-receber' FOR UPDATE",[os.id]);
     if (alvo && (!externa || pendentes.length !== 1)) falhar(409,"O rascunho selecionado não está mais disponível para importação.");
+    if (vinculado && (externa || pendentes.length !== 1)) falhar(409,"O rascunho NFS-e vinculado à OS não está mais disponível.");
     if (pendentes.length) {
       const p = pendentes[0], anterior = JSON.parse(p.dados);
-      if (!externa || pendentes.length !== 1 || p.estado !== "Rascunho" || anterior.giss)
+      const reaproveitarInterno = !!vinculado && !externa;
+      if ((!reaproveitarInterno && !externa) || pendentes.length !== 1 || p.estado !== "Rascunho" || anterior.giss)
         falhar(409,"Já existe uma solicitação de NFS-e. Consulte o documento na central fiscal.");
       if (anterior.total !== total || codigoDocumento(anterior.destinatario) !== codigoDocumento(info.destinatario))
         falhar(409,"Valor ou destinatário diferente da solicitação fiscal vinculada. Confira antes de emitir.");
       if(anterior.parcelas.length!==info.parcelas.length)falhar(409,"A quantidade de parcelas deve coincidir com a solicitação. Ajuste o título no financeiro.");
       const atual={...anterior,numero:info.numero,data:info.data,forma:info.forma,parcelas:anterior.parcelas.map((p,i)=>({...p,data:info.parcelas[i].data}))};
-      atual.previsaoFinanceira=await agendaDaNota(db,os,atual);
+      if(externa)atual.previsaoFinanceira=await agendaDaNota(db,os,atual);
       await db("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(atual),p.id]);
       return {id:p.id,tipo,total,parcelas:atual.parcelas.length};
     }
@@ -432,19 +452,7 @@ export async function conciliar(db, os, b) {
 }
 
 function destinoParaCobranca(os) {
-  const fiscal = os.dados.destinatarioFiscal;
-  const destino = os.dados.destino;
-  const fiscalValido =
-    fiscal &&
-    String(fiscal.cliente || "").trim() &&
-    codigoDocumento(fiscal.documento);
-  return fiscalValido
-    ? fiscal
-    : destino || fiscal || {
-        cliente: os.dados.cliente,
-        documento: os.dados.cnpj,
-        clienteId: os.dados.clienteId,
-      };
+  return destinoFiscalDaOs(os);
 }
 
 export async function enviarContasReceber(db, os, b) {
