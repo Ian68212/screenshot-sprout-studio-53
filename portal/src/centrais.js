@@ -38,7 +38,44 @@ let syncing;
 async function sync(){return syncing??=(async()=>{await schema();const c=await abrirImapCompartilhado('contato@rodrinoxpro.com.br');let imported=0;try{await c.connect();await c.mailboxOpen('INBOX',{readOnly:true});const validity=String(c.mailbox.uidValidity), next=Number(c.mailbox.uidNext);if(!Number.isSafeInteger(next)||next<1)throw Error('UID indisponível');const [old]=await q('SELECT * FROM rp_demanda_cursor WHERE id=1');let last=old?.validade===validity?Number(old.ultimo):Math.max(0,next-201);const rules=new Map((await q('SELECT * FROM rp_demanda_spam')).map(r=>[r.endereco,r.acao]));const end=Math.min(next-1,last+200);if(end>last)for(let uid=last+1;uid<=end;uid++){const m=await c.fetchOne(uid,{envelope:true,internalDate:true,size:true,bodyStructure:true},{uid:true});if(!m)continue;const from=str(m.envelope?.from?.[0]?.address).toLowerCase();if(from==='central.pedidos@centraldepedidosmcd.com')continue;const subject=str(m.envelope?.subject)||'(Sem assunto)';let body='',files=[];if(m.size<=12*1024*1024){const full=await c.fetchOne(uid,{source:true},{uid:true});if(full?.source){const p=await simpleParser(full.source,{skipHtmlToText:false});body=str(p.text,40000);files=(p.attachments||[]).map((a,i)=>({indice:i,nome:str(a.filename||'Anexo'),tamanho:a.size}));}}const category=/boleto|linha digitável|cobrança/i.test(subject+' '+body+' '+files.map(f=>f.nome).join(' '))?'Financeiro · Boleto':'E-mail recebido';const rule=rules.get(from)||rules.get('@'+from.split('@').pop());const key=hash(JSON.stringify([from,m.envelope?.messageId||`${validity}:${uid}`]));const r=await q('INSERT IGNORE INTO rp_demanda(origem,chave,assunto,remetente,texto,categoria,situacao,recebido_em,anexos,uid,uidvalid) VALUES(?,?,?,?,?,?,?,?,?,?,?)',['E-mail',key,subject,from,body,category,rule==='bloquear'?'Spam':'A delegar',new Date(m.internalDate||Date.now()),JSON.stringify(files),uid,validity]);imported+=r.affectedRows||0;}await q('INSERT INTO rp_demanda_cursor VALUES(1,?,?) ON DUPLICATE KEY UPDATE validade=VALUES(validade),ultimo=VALUES(ultimo)',[validity,Math.max(last,end)]);return {importados:imported};}finally{c.close()}})().finally(()=>{syncing=null});}
 demands.post('/sincronizar',admin,wrap(async(_req,res)=>res.json(await sync())));
 export function iniciarDemandas(){const run=()=>sync().catch(e=>console.warn('[central-demandas] Sincronização indisponível',e.code||e.name));setTimeout(run,60000).unref();setInterval(run,300000).unref()}
-demands.get('/:id(\\d+)/anexo/:indice(\\d+)',wrap(async(req,res)=>{const [where,args]=filter(req);const [d]=await q(`SELECT uid,uidvalid FROM rp_demanda WHERE id=? AND ${where}`,[req.params.id,...args]);if(!d?.uid)return fail(res,'Anexo indisponível.',404);const c=await abrirImapCompartilhado('contato@rodrinoxpro.com.br');try{await c.connect();await c.mailboxOpen('INBOX',{readOnly:true});if(String(c.mailbox.uidValidity)!==d.uidvalid)return fail(res,'Mensagem mudou de pasta.',404);const m=await c.fetchOne(d.uid,{source:true},{uid:true});if(!m?.source)return fail(res,'Mensagem indisponível.',404);const a=(await simpleParser(m.source)).attachments[Number(req.params.indice)];if(!a)return fail(res,'Anexo não encontrado.',404);res.attachment(str(a.filename||'anexo').replace(/[\r\n]/g,'_')).type('application/octet-stream').send(a.content)}finally{c.close()}}));
+// Consulta somente leitura: não altera a demanda nem as flags do e-mail.
+async function originalDemand(req){
+ const [where,args]=filter(req);
+ const [d]=await q("SELECT id,origem,chave,assunto,remetente,texto,recebido_em,uid,uidvalid FROM rp_demanda WHERE id=? AND "+where,[req.params.id,...args]);
+ if(!d)return {error:"Demanda não encontrada.",status:404};
+ if(d.origem!=="E-mail")return {d};
+ if(!d.uid)return {d,error:"Mensagem sem referência na caixa.",status:404};
+ let c;
+ try{
+  c=await abrirImapCompartilhado('contato@rodrinoxpro.com.br');await c.connect();await c.mailboxOpen('INBOX',{readOnly:true});
+  if(String(c.mailbox.uidValidity)!==String(d.uidvalid))return {d,error:"A referência da caixa mudou.",status:409};
+  const meta=await c.fetchOne(d.uid,{size:true,envelope:true},{uid:true});
+  if(!meta)return {d,error:"O original não está mais na caixa de entrada.",status:404};
+  const from=str(meta.envelope?.from?.[0]?.address).toLowerCase();
+  if(hash(JSON.stringify([from,meta.envelope?.messageId||String(d.uidvalid)+":"+d.uid]))!==d.chave)return {d,error:"Identidade da mensagem divergente.",status:409};
+  if(!Number.isSafeInteger(meta.size)||meta.size>30*1024*1024)return {d,error:"Mensagem acima do limite de 30 MB.",status:413};
+  const m=await c.fetchOne(d.uid,{source:true},{uid:true});
+  if(!m?.source)return {d,error:"Original indisponível.",status:404};
+  return {d,raw:m.source,parsed:await simpleParser(m.source)};
+ }catch(e){return {d,error:"Não foi possível consultar o original na caixa.",status:503};}
+ finally{c?.close();}
+}
+demands.get('/:id(\\d+)/visualizar',wrap(async(req,res)=>{
+ const result=await originalDemand(req),{d,parsed:p}=result;
+ if(!d)return fail(res,result.error,result.status);
+ res.set("Cache-Control","private, no-store");
+ if(!p)return res.json({assunto:d.assunto,de:d.remetente,data:d.recebido_em,texto:d.texto||"",html:"",anexos:[],original:false,aviso:result.error||null});
+ res.json({assunto:p.subject||d.assunto,de:p.from?.text||d.remetente,para:p.to?.text||"",cc:p.cc?.text||"",data:p.date||d.recebido_em,texto:p.text||"",html:typeof p.html==="string"?p.html:"",original:true,anexos:(p.attachments||[]).map((a,indice)=>({indice,nome:a.filename||"Anexo "+(indice+1),tipo:a.contentType,tamanho:a.size,incorporado:!!(a.related&&a.contentId)}))});
+}));
+demands.get('/:id(\\d+)/original.eml',wrap(async(req,res)=>{
+ const r=await originalDemand(req);if(!r.raw)return fail(res,r.error||"Original indisponível.",r.status||404);
+ res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).attachment("demanda-"+r.d.id+".eml").type("application/octet-stream").send(r.raw);
+}));
+demands.get('/:id(\\d+)/anexo/:indice(\\d+)',wrap(async(req,res)=>{
+ const r=await originalDemand(req);if(!r.parsed)return fail(res,r.error||"Anexo indisponível.",r.status||404);
+ const a=r.parsed.attachments[Number(req.params.indice)];if(!a)return fail(res,"Anexo não encontrado.",404);
+ res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}).attachment(str(a.filename||"anexo").replace(/[\\/\r\n]/g,"_")).type("application/octet-stream").send(a.content);
+}));
 import { baseLocal } from './erp-local.js';
 import { podeAcessarMenu } from './menu-permissoes.js';
 async function erpSearch(mod,term){const b=await baseLocal();if(!b?.resumo?.[mod]?.colunas)return [];const cols=b.resumo[mod].colunas;const rows=await q('SELECT id,dados FROM rp_erp_registro WHERE modulo=? AND LOCATE(?,dados)>0 ORDER BY id DESC LIMIT 40',[mod,str(term,150)]);return rows.map(r=>({id:r.id,dados:Object.fromEntries(cols.map((k,i)=>[k,JSON.parse(r.dados)[i]]))}));}
