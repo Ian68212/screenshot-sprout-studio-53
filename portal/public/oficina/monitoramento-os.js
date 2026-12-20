@@ -22,7 +22,13 @@ function abrirGrupo(chave){
    const desc=text("div","");
    const detalhes=[o.equipamento,o.sigla,o.fase].filter(Boolean).join(" · ");
    const pend=(o.pendenciasOperacionais||[]).filter(x=>grupoAtivo!=="fotos"||x!=="Fotos pendentes");
-   desc.append(text("b","OS RX-"+String(o.id).padStart(6,"0")),text("span",detalhes),text("span",pend.join(" · ")||definicoes[grupoAtivo][1],"missing"));
+   const faltantes=Array.isArray(o.pendentes)?o.pendentes.filter(Boolean):[];
+   const quantidadeFotos=Math.max(faltantes.length,Number(o.fotosPendentes)||0);
+   const textoFotos=quantidadeFotos
+     ? "Faltam "+quantidadeFotos+" "+(quantidadeFotos===1?"foto":"fotos")+" para regularizar"+(faltantes.length?" · "+faltantes.join(", "):"")
+     : "Fotos pendentes";
+   const textoPendencia=grupoAtivo==="fotos"?textoFotos:(pend.join(" · ")||definicoes[grupoAtivo][1]);
+   desc.append(text("b","OS RX-"+String(o.id).padStart(6,"0")),text("span",detalhes),text("span",textoPendencia,"missing"));
    a.append(desc,text("i","Abrir OS ›"));
    return a;
  });
