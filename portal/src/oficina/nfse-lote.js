@@ -113,7 +113,7 @@ export async function emitirLoteNfseGiss(req,ids){
       });
       const fake={
         files:{arquivo:[{buffer:Buffer.from(xml,"utf8")}]},
-        body:{forma:dados.forma||"",vencimentos:(dados.parcelas||[]).map(p=>p.data).join("\n"),prazoRecebimento:dados.solicitacao?.prazos?.length===1&&Number.isInteger(dados.solicitacao.prazos[0])?String(dados.solicitacao.prazos[0]):undefined},
+        body:{forma:dados.forma||"",vencimentos:(dados.parcelas||[]).map(p=>p.data).join("\n"),prazoRecebimento:dados.solicitacao?.prazos?.length===1&&Number.isInteger(dados.solicitacao.prazos[0])?String(dados.solicitacao.prazos[0]):undefined,documentoVinculado:String(doc.id)},
         params:{id:String(doc.os)},usuario:req.usuario
       };
       let retorno=await operarServicoGiss(fake);
