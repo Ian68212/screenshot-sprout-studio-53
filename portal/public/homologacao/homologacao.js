@@ -64,6 +64,9 @@ function closePortalModule() {
   if (portalModule.hidden) return;
   portalModule.hidden = true;
   work.classList.remove("module-open");
+  const main=work.querySelector("main");
+  if(main){main.hidden=false;main.style.removeProperty("display");}
+  portalModule.style.removeProperty("display");
   // Keep the embedded session alive while switching portal views.
   sidebar.querySelector("a[data-module][aria-current]")?.removeAttribute("aria-current");
   if (Object.hasOwn(moduleRoutes, location.hash.slice(1))) {
@@ -80,8 +83,11 @@ function openPortalModule() {
   }
   document.dispatchEvent(new CustomEvent("rp-portal-module-opening", { detail: "iframe" }));
   setPortalMenu(false);
+  const main=work.querySelector("main");
+  if(main){main.hidden=true;main.style.setProperty("display","none","important");}
   work.classList.add("module-open");
   portalModule.hidden = false;
+  portalModule.style.setProperty("display","block","important");
   moduleFrame.title = route.title;
   if (moduleFrame.getAttribute("src") !== route.url) moduleFrame.src = route.url;
   for (const button of document.querySelectorAll("#menu button")) button.classList.remove("active");
