@@ -41,7 +41,7 @@ async function statusFiscalOs(run,osIds){
  const out=new Map();if(!ids.length)return out;
  const ph=ids.map(()=>"?").join(",");
  const rows=await optional(run,
-  "SELECT id,os,estado,protocolo,dados FROM of_documento WHERE tipo='NFS-e' AND estado<>'Cancelado' AND os IN ("+ph+") ORDER BY os,id DESC",
+  "SELECT id,os,estado,protocolo,dados FROM of_documento WHERE tipo='NFS-e' AND os IN ("+ph+") ORDER BY os,id DESC",
   ids
  );
  for(const r of rows){
@@ -49,7 +49,7 @@ async function statusFiscalOs(run,osIds){
   let d={};try{d=JSON.parse(r.dados||"{}")}catch{}
   const emitida=r.estado==="Autorizado"&&!!r.protocolo;
   const item={estado:r.estado,emitida,numero:emitida?String(d.numero||""):"",protocolo:emitida?String(r.protocolo||""):"",documentoId:Number(r.id)};
-  if(emitida||!atual)out.set(key,item);
+  if(emitida||!atual||(atual.estado==="Cancelado"&&r.estado!=="Cancelado"))out.set(key,item);
  }
  return out;
 }
@@ -173,7 +173,7 @@ export function mountContasReceber(router){
   const osIds=[...links.values()].filter(x=>x?.type==="os").map(x=>x.os),fiscais=await statusFiscalOs(q,osIds);
   const registros=page.map(r=>{
    const origin=links.get(String(r.id)),x=project(r,sch.cols,sch.map,p,origin),f=origin?.type==="os"?fiscais.get(Number(origin.os)):null;
-   return {...x,nfseEstado:f?.estado||"",nfseEmitida:f?.emitida===true,nfseNumero:f?.numero||"",nfseProtocolo:f?.protocolo||"",nfseDocumentoId:f?.documentoId||null};
+   return {...x,situacaoFiscal:origin?.type!=="os"?"sem_vinculo":f?.emitida?"emitida":f?.estado==="Cancelado"?"cancelada":"nao_emitida",nfseEstado:f?.estado||"",nfseEmitida:f?.emitida===true,nfseNumero:f?.numero||"",nfseProtocolo:f?.protocolo||"",nfseDocumentoId:f?.documentoId||null};
   });
   res.json({registros,campos:fields(sch.map),permissoes:p,proximo:raw.length>200?String(page.at(-1).id):null})
  }));
