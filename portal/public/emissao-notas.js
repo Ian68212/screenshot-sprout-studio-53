@@ -798,12 +798,12 @@ document.addEventListener("submit",async e=>{
     out.replaceChildren();
     for(const x of result.resultados||[]){
       const p=document.createElement("p");
-      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Processada"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
+      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
       out.append(p);
     }
    }
    await refresh();
-   $("notice").textContent=(result.autorizadas||0)+" NFS-e autorizada(s) · "+(result.falhas||0)+" com pendência.";
+   $("notice").textContent=(result.autorizadas||0)+" NFS-e autorizada(s) · "+(result.pendentes||0)+" em processamento · "+(result.falhas||0)+" falha(s).";
   }
   else if(type==="fiscalCce"){await queryCorrections(form);}
   else if(type==="fiscalMail"){
