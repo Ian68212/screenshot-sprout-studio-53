@@ -419,7 +419,7 @@ async function nfseBatchConfig(){
   '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
   '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
   '<p id="nfseConfigTestResult" class="note" role="status"></p>'+
-  '<div class="formactions"><button type="button" data-nfse-test="1">Testar configuração</button><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
+  '<div class="formactions"><button type="button" data-config-fiscal="certificado">Gerenciar certificado A1</button><button type="button" data-nfse-test="1">Testar configuração salva</button><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
 }
 async function nfseBatchReview(items){
  const rows=items.slice(0,100),ids=rows.map(x=>Number(x.raw?.id)).filter(Number.isSafeInteger);
