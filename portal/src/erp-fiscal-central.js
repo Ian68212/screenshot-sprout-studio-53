@@ -226,5 +226,33 @@ export function mountFiscalCentral(router,wrap){
   const rows=await q("SELECT d.id,d.os,d.tipo,d.estado,d.dados,d.protocolo,d.chave_oficial,d.criado_em,o.fase FROM of_documento d JOIN of_os o ON o.id=d.os WHERE o.excluida_em IS NULL AND d.tipo IN ('NF-e','NFS-e','Remessa','Retorno') ORDER BY d.id DESC LIMIT 200");
   res.json(rows.map(r=>{const d=JSON.parse(r.dados);return {id:r.id,os:r.os,tipo:r.tipo,estado:r.estado,protocolo:r.protocolo,chave:r.chave_oficial,criado:r.criado_em,fase:r.fase,numero:d.numero||d.giss?.numero||"",pessoa:d.pessoa||"",data:d.data||"",solicitacao:d.solicitacao||null,externa:d.externa===1,temGiss:Boolean(d.giss),destinatario:d.destinatario||"",forma:d.forma||"",parcelas:(d.parcelas||[]).map(p=>({data:p.data,valor:p.valor})),valor:(d.total??d.valor)==null?null:Number(d.total??d.valor)/100};}));
  }));
+ router.post(root+"/oficina/:os/:doc/excluir",wrap(async(req,res)=>{
+  if(req.usuario?.perfil!=="admin")return res.status(403).json({erro:"Somente administradores podem excluir rascunhos fiscais."});
+  if(req.body?.confirmar!==true)return res.status(422).json({erro:"Confirme a exclusão do rascunho fiscal."});
+  if(!/^[1-9]\d{0,15}$/.test(req.params.os)||!/^[1-9]\d{0,15}$/.test(req.params.doc))return res.sendStatus(400);
+  await prepararOficina();
+  const result=await transaction(async db=>{
+   const [d]=await db("SELECT id,os,tipo,estado,protocolo,chave_oficial,dados FROM of_documento WHERE id=? AND os=? FOR UPDATE",[req.params.doc,req.params.os]);
+   if(!d)return null;
+   if(String(d.estado||"").toLowerCase()!=="rascunho"||d.protocolo||d.chave_oficial)
+    throw Object.assign(Error("Este registro já iniciou um processo fiscal e não pode ser excluído como rascunho."),{status:409});
+   const [vinculos]=await db(
+    "SELECT "+
+    "(SELECT COUNT(*) FROM of_documento_arquivo a WHERE a.doc=d.id) arquivos,"+
+    "(SELECT COUNT(*) FROM of_nota_externa n WHERE n.doc=d.id) externa,"+
+    "(SELECT COUNT(*) FROM of_titulo t WHERE t.doc=d.id) titulos "+
+    "FROM of_documento d WHERE d.id=? AND d.os=?",
+    [d.id,d.os]
+   );
+   if(Number(vinculos?.arquivos)||Number(vinculos?.externa)||Number(vinculos?.titulos))
+    throw Object.assign(Error("Este rascunho possui arquivos ou lançamentos vinculados. Remova os vínculos antes de excluir."),{status:409});
+   await db("DELETE FROM of_documento WHERE id=? AND os=?",[d.id,d.os]);
+   await auditar(req.usuario.id,"fiscal_rascunho_os_excluido",JSON.stringify({documento:d.id,os:d.os,tipo:d.tipo}),req.ip,db);
+   return {id:d.id,os:d.os};
+  });
+  if(!result)return res.status(404).json({erro:"Rascunho fiscal não encontrado."});
+  res.json({ok:true,...result});
+ }));
+
 }
 
