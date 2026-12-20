@@ -96,7 +96,7 @@ export async function operarServicoGiss(req) {
           vencimentos=[dt.toISOString().slice(0,10)];r.prazoRecebimento=prazo;
         }
         const d = await documento(db,os,{tipo:"NFS-e",numero:r.numero,data:r.dia,valor:r.valor,forma:req.body.forma,
-          parcelas:vencimentos.map(data=>({data}))},true);
+          parcelas:vencimentos.map(data=>({data})),documentoVinculado:req.body.documentoVinculado},false);
         await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
         await db("UPDATE of_documento SET estado='Em processamento', dados=JSON_SET(dados,'$.giss',JSON_EXTRACT(?, '$')) WHERE id=?",[JSON.stringify(r),d.id]);
         await evento(db,os.id,"giss-envio",randomUUID(),{doc:d.id,rps:r.numero},req.usuario);
