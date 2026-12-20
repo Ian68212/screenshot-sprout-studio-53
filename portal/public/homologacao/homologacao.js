@@ -46,7 +46,8 @@ const moduleRoutes = {
   organograma: {url:"/colaborador/gestao-delegada.html?modulo=organograma",title:"Organograma"},
   recrutamento: {url:"/colaborador/gestao-delegada.html?modulo=recrutamento",title:"Recrutamento"},
   email: { url: "./email-corporativo.html?noPortal=1&v=assinatura-colaborador", title: "E-mail corporativo" },
-  propostas: { url: "/colaborador/propostas-comerciais.html?noPortal=1", title: "Propostas Comerciais" }
+  propostas: { url: "/colaborador/propostas-comerciais.html?noPortal=1", title: "Propostas Comerciais" },
+  "monitoramento-os": { url: "/colaborador/oficina/monitoramento-os.html?embedded=1", title: "Monitoramento de OS" }
 };
 const sidebar = document.querySelector(".side");
 const work = document.querySelector(".work");
