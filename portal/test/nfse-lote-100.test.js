@@ -29,12 +29,14 @@ test("Emissor seleciona o lote e só transmite após confirmação explícita",(
 test("motor Giss usa A1 do servidor, sequência exclusiva e retorno individual",()=>{
   assert.match(lote,/rp_nfse_rps_seq/);
   assert.match(lote,/certificadoA1Existe/);
+  assert.match(lote,/testarConfiguracaoLoteNfse/);
+  assert.match(lote,/vinculosSoap/);
   assert.match(lote,/operarServicoGiss/);
   assert.match(lote,/resultados\.push/);
   assert.match(rps,/QuantidadeRps/);
   assert.match(rps,/CodigoTributacaoMunicipio/);
   assert.match(historico,/nfse-lote/);
-  assert.match(historico,/contexto\|emitir/);
+  assert.match(historico,/contexto\|testar\|emitir/);
 });
 
 test("configuração NFS-e aceita Giss com limite 100 e rejeita combinação inválida",()=>{
