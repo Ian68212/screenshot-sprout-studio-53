@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+
+const html=fs.readFileSync(new URL("../public/oficina/ordens.html",import.meta.url),"utf8");
+const ui=fs.readFileSync(new URL("../public/oficina/ordens.js",import.meta.url),"utf8");
+const routes=fs.readFileSync(new URL("../src/oficina/rotas.js",import.meta.url),"utf8");
+const financeiro=fs.readFileSync(new URL("../src/oficina/financeiro.js",import.meta.url),"utf8");
+
+test("lista financeira de OS expõe filtros, seleção e envio em lote",()=>{
+  for(const id of ["financeListView","financeSearch","financeStatus","financeFiscal","financeSelectAll","financeSendSelected","financeRows"])
+    assert.match(html,new RegExp('id="'+id+'"'));
+  assert.match(ui,/Lista de OS · Contas a Receber/);
+  assert.match(ui,/ordens-contas-receber/);
+  assert.match(ui,/enviar-contas-receber-lote/);
+  assert.match(ui,/financeSelecionadas\.size >= 100/);
+});
+
+test("backend preserva a regra oficial de envio por OS e limita o lote",()=>{
+  assert.match(routes,/\/ordens-contas-receber/);
+  assert.match(routes,/\/ordens\/enviar-contas-receber-lote/);
+  assert.match(routes,/itens\.length > 100/);
+  assert.match(routes,/enviarContasReceber\(db, os, \{ vencimento, forma \}\)/);
+  assert.match(financeiro,/export async function listarEnviosContasReceber/);
+  assert.match(financeiro,/estado === "enviada"|estado,/);
+  assert.match(financeiro,/saldoEnviar/);
+});
