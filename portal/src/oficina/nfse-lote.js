@@ -32,7 +32,16 @@ async function reservarRps(cnpj,cfg){
   return transaction(async run=>{
     const configurado=Number(cfg.proximoRps);
     if(!Number.isSafeInteger(configurado)||configurado<1)falhar(409,"Configure o próximo RPS antes da emissão automática.");
-    const [hist]=await run("SELECT MAX(CAST(numero AS UNSIGNED)) ultimo FROM of_giss_rps WHERE cnpj=? AND im=? AND serie=? AND numero REGEXP '^[0-9]+
+    const [hist]=await run("SELECT MAX(CAST(numero AS UNSIGNED)) ultimo FROM of_giss_rps WHERE cnpj=? AND im=? AND serie=? AND numero<>'' AND numero NOT REGEXP '[^0-9]'",[cnpj,cfg.inscricaoMunicipal,cfg.serieRps]);
+    const inicio=Math.max(configurado,Number(hist?.ultimo||0)+1);
+    await run("INSERT INTO rp_nfse_rps_seq(provedor,cnpj,im,serie,proximo) VALUES('giss',?,?,?,?) ON DUPLICATE KEY UPDATE proximo=GREATEST(proximo,VALUES(proximo))",[cnpj,cfg.inscricaoMunicipal,cfg.serieRps,inicio]);
+    const [row]=await run("SELECT proximo FROM rp_nfse_rps_seq WHERE provedor='giss' AND cnpj=? AND im=? AND serie=? FOR UPDATE",[cnpj,cfg.inscricaoMunicipal,cfg.serieRps]);
+    const numero=Number(row?.proximo);
+    if(!Number.isSafeInteger(numero)||numero<1)falhar(409,"Sequência de RPS inválida.");
+    await run("UPDATE rp_nfse_rps_seq SET proximo=proximo+1 WHERE provedor='giss' AND cnpj=? AND im=? AND serie=?",[cnpj,cfg.inscricaoMunicipal,cfg.serieRps]);
+    return numero;
+  });
+}
 
 export async function contextoLoteNfse(ids){
   const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
