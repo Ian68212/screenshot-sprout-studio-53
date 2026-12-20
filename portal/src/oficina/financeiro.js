@@ -431,6 +431,22 @@ export async function conciliar(db, os, b) {
   return { id, estado: "Autorizado", protocolo: f.protocolo };
 }
 
+function destinoParaCobranca(os) {
+  const fiscal = os.dados.destinatarioFiscal;
+  const destino = os.dados.destino;
+  const fiscalValido =
+    fiscal &&
+    String(fiscal.cliente || "").trim() &&
+    codigoDocumento(fiscal.documento);
+  return fiscalValido
+    ? fiscal
+    : destino || fiscal || {
+        cliente: os.dados.cliente,
+        documento: os.dados.cnpj,
+        clienteId: os.dados.clienteId,
+      };
+}
+
 export async function enviarContasReceber(db, os, b) {
   if (!["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Conclua o serviço antes de enviar ao financeiro.");
@@ -442,7 +458,7 @@ export async function enviarContasReceber(db, os, b) {
   const existentes = await titulos(db, os.id, "contas_receber");
   const registrado = existentes.filter(t => !String(t.situacao).startsWith("cancelado")).reduce((s,t)=>s+t.total,0);
   if (registrado >= total) return { total, registrado, enviado: true };
-  const destino = os.dados.destinatarioFiscal || os.dados.destino || {cliente:os.dados.cliente,documento:os.dados.cnpj,clienteId:os.dados.clienteId};
+  const destino = destinoParaCobranca(os);
   const pessoa = texto(destino.cliente || os.dados.cliente, 200);
   const forma = texto(b.forma, 100);
   if (!pessoa || !forma) falhar(422, "Informe cliente e forma de pagamento.");
@@ -602,7 +618,14 @@ export async function listarEnviosContasReceber(db) {
       dados = JSON.parse(row.dados || "{}");
     } catch {}
     const destinoVisual = dados.destinoPreparado || dados.destino || {};
-    const destinoFinanceiro = dados.destinatarioFiscal || dados.destino || {};
+    const fiscalDestino = dados.destinatarioFiscal || null;
+    const fiscalValido =
+      fiscalDestino &&
+      String(fiscalDestino.cliente || "").trim() &&
+      codigoDocumento(fiscalDestino.documento);
+    const destinoFinanceiro = fiscalValido
+      ? fiscalDestino
+      : dados.destino || fiscalDestino || {};
     const destinoPendente = !!dados.destinoPreparado;
     const orc = orcamentoPorOs.get(Number(row.id));
     const total = orc?.versionado
@@ -626,8 +649,11 @@ export async function listarEnviosContasReceber(db) {
         : canceladas.length
           ? "cancelada"
           : "nao_enviada";
-    const cliente = String(
+    const clienteVisual = String(
       destinoVisual.cliente || destinoFinanceiro.cliente || dados.cliente || "",
+    ).trim();
+    const clienteFinanceiro = String(
+      destinoFinanceiro.cliente || dados.cliente || "",
     ).trim();
     const aptaFase = ["Concluída", "Entregue"].includes(row.fase);
     const elegivel =
@@ -636,7 +662,7 @@ export async function listarEnviosContasReceber(db) {
       Number.isSafeInteger(total) &&
       total > registrado &&
       total > 0 &&
-      !!cliente;
+      !!clienteFinanceiro;
     const motivo = elegivel
       ? ""
       : !aptaFase
@@ -645,7 +671,7 @@ export async function listarEnviosContasReceber(db) {
           ? "Confirme o destino preparado antes de enviar ao financeiro."
           : !Number.isSafeInteger(total) || total <= 0
             ? "Informe um orçamento ou valor final positivo."
-            : !cliente
+            : !clienteFinanceiro
               ? "Identifique o cliente/destinatário fiscal."
               : registrado >= total
                 ? "Valor já enviado integralmente."
@@ -656,7 +682,8 @@ export async function listarEnviosContasReceber(db) {
       id: Number(row.id),
       versao: Number(row.versao),
       fase: row.fase,
-      cliente,
+      cliente: clienteVisual,
+      clienteFinanceiro,
       destino: String(destinoVisual.sigla || destinoVisual.codigo || "").trim(),
       destinoNome: String(destinoVisual.unidade || destinoVisual.cliente || "").trim(),
       destinoPreparado: destinoPendente,

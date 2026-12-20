@@ -28,3 +28,10 @@ test("backend preserva a regra oficial de envio por OS e limita o lote",()=>{
   assert.match(financeiro,/Confirme o destino preparado antes de enviar ao financeiro/);
   assert.match(ui,/Destino preparado · aguardando confirmação definitiva/);
 });
+
+
+test("envio financeiro usa destino confirmado quando destinatário fiscal está incompleto e mostra o erro individual",()=>{
+  assert.match(financeiro,/function destinoParaCobranca\(os\)/);
+  assert.match(financeiro,/return fiscalValido[\s\S]{0,120}destino \|\| fiscal/);
+  assert.match(ui,/falhas\.slice\(0,3\)\.map\(x=>siglaOS\(x\.id\)\+" · "\+\(x\.erro/);
+});
