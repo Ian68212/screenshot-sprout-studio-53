@@ -114,8 +114,10 @@ export async function emitirLoteNfseGiss(req,ids){
   const cnpj=await emitenteProducao(),cepCache=new Map(),resultados=[];
   for(const rawId of ids){
     const id=natural(rawId);
+    let osErro=null;
     try{
       const [doc]=await q("SELECT id,os,estado,dados FROM of_documento WHERE id=? AND tipo='NFS-e'",[id]);
+      osErro=doc?.os||null;
       if(!doc)falhar(404,"Rascunho NFS-e não encontrado.");
       if(doc.estado==="Autorizado"){resultados.push({id,os:doc.os,ok:true,estado:"Autorizado",existente:true});continue;}
       if(doc.estado!=="Rascunho")falhar(409,"Documento não está em rascunho.");
@@ -149,7 +151,7 @@ export async function emitirLoteNfseGiss(req,ids){
       const pendente=["Recebido","Aguardando confirmação","Em processamento"].includes(retorno?.estado);
       resultados.push({id,os:doc.os,ok:autorizado,pendente,...retorno,rps:numero});
     }catch(e){
-      resultados.push({id,ok:false,pendente:false,erro:e.oficina?e.message:(e.message||"Falha na emissão da NFS-e.")});
+      resultados.push({id,os:osErro,ok:false,pendente:false,erro:e.oficina?e.message:(e.message||"Falha na emissão da NFS-e.")});
     }
   }
   return {
