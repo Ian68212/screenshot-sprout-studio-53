@@ -134,26 +134,33 @@ export async function emitirLoteNfseGiss(req,ids){
       const serieRps=rejeitado?String(dados.giss.serie||cfg.serieRps):cfg.serieRps;
       if(!Number.isSafeInteger(numero)||numero<1)falhar(409,"RPS rejeitado sem numeração válida para reenvio.");
       const emissao=hoje();
-      const xml=loteRpsGiss({
+      const criarXml=(incluirRtc=true)=>loteRpsGiss({
         numero:String(numero),serie:serieRps,emissao,competencia:emissao,
         tomador:{...cadastro,codigoMunicipio},
         descricao:descricaoFiscalServico(dados.solicitacao.servicos),
         valor:(Number(dados.total||0)/100).toFixed(2),
         prestador:{cnpj,im:cfg.inscricaoMunicipal},
-        config:cfg
+        config:cfg,incluirRtc
       });
+      let xml=criarXml(true);
       const fake={
         files:{arquivo:[{buffer:Buffer.from(xml,"utf8")}]},
         body:{forma:dados.forma||"",vencimentos:(dados.parcelas||[]).map(p=>p.data).join("\n"),prazoRecebimento:dados.solicitacao?.prazos?.length===1&&Number.isInteger(dados.solicitacao.prazos[0])?String(dados.solicitacao.prazos[0]):undefined,documentoVinculado:String(doc.id)},
         params:{id:String(doc.os)},usuario:req.usuario
       };
-      let retorno=await operarServicoGiss(fake);
+      let retorno=await operarServicoGiss(fake),compatibilidade="";
+      if(retorno?.estado==="Recusado"&&/\bE160\b/i.test(String(retorno.mensagem||""))){
+        xml=criarXml(false);
+        fake.files.arquivo[0].buffer=Buffer.from(xml,"utf8");
+        retorno=await operarServicoGiss(fake);
+        compatibilidade="ABRASF 2.04 sem grupos RTC";
+      }
       if(retorno?.doc&&["Recebido","Aguardando confirmação"].includes(retorno.estado)){
         retorno=await operarServicoGiss({files:{},body:{doc:String(retorno.doc)},params:{id:String(doc.os)},usuario:req.usuario});
       }
       const autorizado=retorno?.estado==="Autorizado";
       const pendente=["Recebido","Aguardando confirmação","Em processamento"].includes(retorno?.estado);
-      resultados.push({id,os:doc.os,ok:autorizado,pendente,...retorno,rps:numero});
+      resultados.push({id,os:doc.os,ok:autorizado,pendente,...retorno,rps:numero,...(compatibilidade?{compatibilidade}:{})});
     }catch(e){
       resultados.push({id,os:osErro,ok:false,pendente:false,erro:e.oficina?e.message:(e.message||"Falha na emissão da NFS-e.")});
     }
