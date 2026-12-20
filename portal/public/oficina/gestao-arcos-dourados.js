@@ -38,12 +38,59 @@ const arcosPicked=new Map();let arcosBusy=false;
 const fields=[["os","Nº da OS"],["date","Recebimento"],["origin","Origem"],["dest","Destino"],["equipment","Equipamento"],["order","Nº do pedido"],["status","Status operacional"],["nf","Nota fiscal / emissão"],["retorno","Tipo de Nota"],["value","Valor / saldo (R$)"],["situacaoFinanceira","Situação Financeira"],["vencimento","Previsão de recebimento"],["actions","Ações"]];
 const keys=["origin","dest","equipment","status"];
 const cash=n=>money(n/100);
+const taxKey="arcos.imposto.v1";
+let taxPrefs={rate:"",mode:"saldo",pick:false};
+try{
+ const saved=JSON.parse(localStorage.getItem(taxKey));
+ if(typeof saved?.rate==="string"&&["saldo","valor","emitida"].includes(saved.mode))taxPrefs={rate:saved.rate,mode:saved.mode,pick:false};
+}catch{}
+function updateTax(preview=false){
+ const available=result?.financeiroPermitido!==false&&Array.isArray(result?.basesImposto);
+ $("taxOpen").hidden=!available;
+ if(!available){if($("taxDialog").open)$("taxDialog").close();return}
+ const {rate,mode,pick}=preview?{rate:$("taxRate").value.trim(),mode:$("taxMode").value,pick:$("taxPick").checked}:taxPrefs;
+ const rows=result.basesImposto,selected=rows.filter(r=>arcosPicked.has(r.id));
+ const data=estimarImpostosArcos(pick?selected:rows,mode,rate);
+ const label={saldo:"A receber",valor:"Total das OS",emitida:"OS com NF"}[mode];
+ const subtitle=(pick?"Seleção · ":"")+label;
+ if(!preview){
+  $("taxOpen").querySelector("span").textContent=data.imposto===null?"Impostos estimados":"Estimativa · "+subtitle+" · "+rate+"%";
+  $("taxValue").textContent=data.imposto===null?"Simular →":!data.count?"Sem base":cash(data.imposto)+(data.revisar?" *":"");
+  return;
+ }
+ $("taxPickLabel").hidden=!result.faturamentoLote?.financeiro;
+ const periodo=result.periodo||{},br=d=>d.split("-").reverse().join("/");
+ $("taxContext").textContent=[cats[active],$("dateMode").selectedOptions[0].text,periodo.de&&periodo.ate?br(periodo.de)+" a "+br(periodo.ate):"Todos os períodos",data.count+" OS na base"].join(" · ");
+ const hints=[];
+ if(pick&&!selected.length)hints.push("Selecione OS neste filtro.");
+ if(data.revisar)hints.push(data.revisar+" OS fora da base por pendência financeira.");
+ if(data.imposto===null)hints.push("Use de 0 a 100%, com até quatro casas decimais.");
+ else hints.push("O percentual fica salvo apenas neste navegador.");
+ $("taxHint").textContent=hints.join(" ");
+ $("taxSave").disabled=data.imposto===null||pick&&!selected.length;
+ const lines=[[subtitle,data.base],["Em OS com NF",data.comNota],["Em OS sem NF",data.base-data.comNota],["Previsão incluída nas OS sem NF",data.previsao],["Impostos estimados",data.imposto],["Líquido estimado",data.liquido]];
+ $("taxDetails").replaceChildren(...lines.map(([name,value])=>{
+  const row=document.createElement("div"),amount=document.createElement("strong");
+  amount.textContent=value===null?"—":cash(value);row.append(name,amount);return row;
+ }));
+}
+$("taxOpen").onclick=()=>{
+ $("taxRate").value=taxPrefs.rate;$("taxMode").value=taxPrefs.mode;$("taxPick").checked=taxPrefs.pick;
+ updateTax(true);$("taxDialog").showModal();$("taxRate").focus();
+};
+for(const id of ["taxRate","taxMode","taxPick"])$(id).oninput=()=>updateTax(true);
+$("taxSave").onclick=()=>{
+ taxPrefs={rate:$("taxRate").value.trim(),mode:$("taxMode").value,pick:$("taxPick").checked};
+ try{localStorage.setItem(taxKey,JSON.stringify({rate:taxPrefs.rate,mode:taxPrefs.mode}))}catch{}
+ updateTax();
+};
+
 if(![...$("finStatus").options].some(o=>o.value==="Previsão sem título"))$("finStatus").add(new Option("Previsão sem título","Previsão sem título"));
 let activePeriod="0",appliedRange={from:"",to:""},loading=false;
 $("period").value=activePeriod;
 function params(extra={}){return new URLSearchParams({period:activePeriod,dateMode:$("dateMode").value,from:appliedRange.from,to:appliedRange.to,finStatus:$("finStatus").value,search:$("search").value,category:active,page,pageSize,sort,dir,...Object.fromEntries(keys.map(k=>[k,$(k).value])),...extra});}
 async function fetchRows(p,signal){const r=await fetch("../api/oficina/gestao-arcos-dourados?"+p,{credentials:"same-origin",signal,cache:"no-store"});if(!r.ok)throw Error(r.status===403?"Acesso não autorizado.":"Não foi possível consultar a gestão ("+r.status+").");if(!r.headers.get("content-type")?.includes("application/json"))throw Error("Sessão expirada ou resposta inválida. Atualize a página.");return r.json();}
-async function load(){if(activePeriod==="custom"&&(!appliedRange.from||!appliedRange.to||appliedRange.from>appliedRange.to)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;loading=false;if($("refresh"))$("refresh").disabled=false;result=null;$("rows").innerHTML='<tr><td colspan="14">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;loading=true;if($("refresh"))$("refresh").disabled=true;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="14">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}finally{if(n===seq){loading=false;if($("refresh"))$("refresh").disabled=false;}}}
+async function load(){$("taxOpen").hidden=true;if($("taxDialog").open)$("taxDialog").close();if(activePeriod==="custom"&&(!appliedRange.from||!appliedRange.to||appliedRange.from>appliedRange.to)){$("periodHint").textContent="Informe as duas datas válidas.";controller?.abort();seq++;loading=false;if($("refresh"))$("refresh").disabled=false;result=null;$("rows").innerHTML='<tr><td colspan="14">Selecione o intervalo.</td></tr>';placeholder();return;}controller?.abort();controller=new AbortController();const n=++seq;loading=true;if($("refresh"))$("refresh").disabled=true;$("count").textContent="Carregando…";try{const x=await fetchRows(params(),controller.signal);if(n!==seq)return;result=x;page=x.pagina;render(x);}catch(e){if(e.name==="AbortError"||n!==seq)return;result=null;placeholder();$("ring").style.background="none";$("rows").innerHTML='<tr><td colspan="14">'+esc(e.message)+'</td></tr>';$("count").textContent=e.message;}finally{if(n===seq){loading=false;if($("refresh"))$("refresh").disabled=false;}}}
 const fmtDate=d=>d?d.split("-").reverse().join("/"):"—";
 function previsao(d){
   if(!d.parcelas?.length)return d.previsaoServico?'<span class="finance-muted">Sem vencimento · previsão</span>':'<span class="finance-muted">Sem previsão</span>';
@@ -202,6 +249,8 @@ function arcosSync(){
  $("arcosPagePick").checked=pageRows.length>0&&pageRows.every(d=>arcosPicked.has(String(d.id)));
  $("arcosPagePick").indeterminate=pageRows.some(d=>arcosPicked.has(String(d.id)))&&!$("arcosPagePick").checked;
  $("rows").querySelectorAll("[data-arcos-pick]").forEach(c=>c.checked=arcosPicked.has(c.dataset.arcosPick));
+ if(!arcosPicked.size||!allowed)taxPrefs.pick=false;
+ updateTax();
  $("arcosSelected").textContent=arcosPicked.size+" OS selecionada(s) · "+cash([...arcosPicked.values()].reduce((a,d)=>a+arcosValue(d),0));
  $("arcosFinance").disabled=arcosBusy||!arcosPicked.size;
  $("arcosNfse").disabled=arcosBusy||!arcosPicked.size||!result?.faturamentoLote?.nfse;

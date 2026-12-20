@@ -367,3 +367,20 @@ body{overscroll-behavior-x:none}
 #refresh{flex:0 0 auto;height:36px;white-space:nowrap;padding:7px 9px;font-size:11px}
 
 .arcos-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0}.arcos-bulk[hidden],.arcos-no-selection .arcos-select{display:none!important}.arcos-select{width:30px;text-align:center}.arcos-select input{accent-color:#1595e1;width:15px;height:15px}.arcos-bulk #arcosFinance{background:#086bb1;color:#fff}.arcos-bulk #arcosNfse{background:#13834e;color:#fff}.arcos-bulk button:disabled{opacity:.45}#arcosBilling{width:min(960px,94vw);max-height:90vh;overflow:auto}#arcosBilling form{display:grid;gap:12px}.arcos-billing-common{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.arcos-billing-scroll{max-height:48vh;overflow:auto}.arcos-emissor-link{display:inline-block;padding:10px;color:#fff;background:#13834e;border-radius:6px}
+
+#taxOpen:not([hidden]){display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;margin-top:6px;background:#113f43;border:1px solid #31847e;color:#abfff0;border-radius:6px;gap:6px;flex-wrap:wrap}
+#taxOpen:hover{background:#175657}
+#taxOpen strong{font-size:13px}
+#taxDialog{width:min(490px,94vw);padding:20px;max-height:92vh;overflow:auto;font-size:14px}
+#taxDialog header,#taxDetails div{display:flex;justify-content:space-between;gap:10px;align-items:center}
+#taxDialog h2{margin:0;font-size:18px}
+#taxDialog label:not([hidden]){display:block;margin:14px 0 6px}
+#taxDialog select,#taxRate{display:block;width:100%;max-width:100%;margin-top:6px;padding:8px;height:auto;font-size:14px}
+#taxPick{width:auto;vertical-align:middle}
+#taxDialog p,#taxHint{color:#c6d9ea;line-height:1.5;font-size:12px}
+#taxDetails{margin-top:14px}
+#taxDetails div{padding:7px 0;border-bottom:1px solid #315069;font-size:13px}
+#taxDetails div:last-child{color:#6ce5c2;font-size:15px}
+#taxDetails strong{white-space:nowrap}
+#taxSave{width:100%;background:#087b65;padding:10px;height:auto}
+#taxSave:disabled{opacity:.5}

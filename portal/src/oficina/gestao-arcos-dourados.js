@@ -108,7 +108,9 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
   const consulta=financeiroPermitido
     ?query
     :{...query,finStatus:"",dateMode:["recebimento","emissao"].includes(query.dateMode)?query.dateMode:"recebimento",category:[1,2].includes(Number(query.category))?0:query.category,sort:["value","paid","saldo","vencimento","situacaoFinanceira"].includes(query.sort)?"os":query.sort};
-  return {...filtrarArcos(ordens,consulta,hoje),financeiroPermitido};
+  const painel=filtrarArcos(ordens,consulta,hoje);
+  if(!financeiroPermitido)delete painel.basesImposto;
+  return {...painel,financeiroPermitido};
 }
 export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date())){
   const keys=["origin","dest","equipment","status"],sorts=["os","date",...keys,"order","nf","remessa","retorno","value","paid","saldo","emissao","vencimento","situacaoFinanceira"];
@@ -147,10 +149,13 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
   const resumo={valor:sum(base,"valorProjetado"),recebido:sum(base,"paid"),saldo:sum(base,"saldoProjetado"),saldoLancado:sum(base,"saldo"),previsaoServico:sum(base,"previsaoServico"),pendenteNF:sum(base.filter(d=>!(d.nfEmitida??!!d.nf)),"saldoProjetado"),conferir:base.filter(d=>d.conferir).length};
   const categoria=Number(query.category)||0,sort=sorts.includes(query.sort)?query.sort:"os",dir=query.dir==="desc"?-1:1;
   const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?(sort==="saldo"?(a.saldoProjetado??a.saldo)-(b.saldoProjetado??b.saldo):sort==="value"?(a.valorProjetado??a.value)-(b.valorProjetado??b.value):a[sort]-b[sort]):String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
+  // Uma linha por OS do filtro ativo, antes de paginar. Remessa e retorno não são faturamento.
+  const basesImposto=rows.map(d=>({id:String(d.id),saldo:d.saldoProjetado??d.saldo,valor:d.valorProjetado??d.value,
+    emitida:d.nfEmitida??!!d.nf,previsao:d.previsaoServico||0,conferir:!!d.conferir}));
   const solicitado=Math.trunc(Number(query.pageSize)||20),pageSize=Math.min(1000,Math.max(1,solicitado));
   const paginas=Math.max(1,Math.ceil(rows.length/pageSize)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));
   const opcoesFiltros=Object.fromEntries(keys.map(k=>[k,[...new Set(ordens.map(d=>d[k]).filter(Boolean))].sort()]));
-  return {ordens:query.export==="1"?rows:rows.slice((pagina-1)*pageSize,pagina*pageSize),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,pageSize,indicadores,resumo,opcoesFiltros};
+  return {basesImposto,ordens:query.export==="1"?rows:rows.slice((pagina-1)*pageSize,pagina*pageSize),unidade:"centavos",dateMode:modo,periodo:{de,ate},total:rows.length,pagina,paginas,pageSize,indicadores,resumo,opcoesFiltros};
 }
 
 
