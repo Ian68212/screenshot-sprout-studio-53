@@ -69,11 +69,16 @@ const indicadores = {
   concluidas: "Concluídas",
 };
 const marcadas = new Map();
+const financeSelecionadas = new Set();
+let financeLista = [];
+let financePagina = 1;
+const financePorPagina = 50;
 let selecionando = false;
 let ordensDaPagina = [];
 let g,
   fases,
   usuario,
+  administrador = false,
   pagina = 1,
   grupo = "",
   ordem = null,
@@ -291,6 +296,245 @@ function preencherEtapas() {
     ...fases.map((f) => new Option(etapaVisivel(f), f)),
   );
 }
+
+const normalizarFinanceiro = (v) =>
+  String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const dataFinanceiraBr = (v) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? String(v).split("-").reverse().join("/") : "—";
+function financeAviso(msg="") {
+  const alvo = $("financeFeedback");
+  if (alvo) alvo.textContent = msg;
+}
+function financeStatusLabel(item) {
+  if (item.estado === "enviada") return ["Enviada", "sent"];
+  if (item.estado === "parcial") return ["Enviada parcialmente", "partial"];
+  if (item.estado === "cancelada") return ["Cancelada", "canceled"];
+  return ["Não enviada", "pending"];
+}
+function financeFiscalLabel(item) {
+  if (item.notaFiscal === "emitida") return ["Emitida", "sent"];
+  if (item.notaFiscal === "cancelada") return ["Cancelada", "canceled"];
+  return ["Não emitida", "neutral"];
+}
+function financeFiltradas() {
+  const busca = normalizarFinanceiro($("financeSearch")?.value);
+  const situacao = $("financeStatus")?.value || "";
+  const fiscal = $("financeFiscal")?.value || "";
+  return financeLista.filter((x) => {
+    if (situacao === "nao_enviada" && x.estado !== "nao_enviada") return false;
+    if (situacao === "enviadas" && !["enviada", "parcial"].includes(x.estado)) return false;
+    if (situacao === "cancelada" && x.estado !== "cancelada") return false;
+    if (situacao === "prontas" && !x.elegivel) return false;
+    if (fiscal && x.notaFiscal !== fiscal) return false;
+    if (!busca) return true;
+    return normalizarFinanceiro([
+      siglaOS(x.id), x.cliente, x.destino, x.pedido, x.equipamento, x.numeroSerie, x.fase,
+    ].join(" ")).includes(busca);
+  });
+}
+function atualizarResumoFinanceiro() {
+  const resumo = $("financeSummary");
+  if (!resumo) return;
+  const cards = [
+    ["Total de OS", financeLista.length],
+    ["Não enviadas", financeLista.filter((x) => x.estado === "nao_enviada").length],
+    ["Enviadas", financeLista.filter((x) => ["enviada", "parcial"].includes(x.estado)).length],
+    ["Canceladas", financeLista.filter((x) => x.estado === "cancelada").length],
+  ];
+  resumo.replaceChildren(...cards.map(([label,valor]) => {
+    const c = el("div", null, "finance-summary-card");
+    c.append(el("small", label), el("strong", String(valor)));
+    return c;
+  }));
+}
+function atualizarSelecaoFinanceira() {
+  const selecionadas = financeLista.filter((x) => financeSelecionadas.has(x.id) && x.elegivel);
+  $("financeSelectedCount").textContent =
+    selecionadas.length + " " + (selecionadas.length === 1 ? "OS selecionada" : "OS selecionadas");
+  $("financeSendSelected").disabled = !selecionadas.length || !g.enviarReceber || !administrador;
+  for (const cb of $("financeRows").querySelectorAll("[data-finance-check]")) {
+    cb.checked = financeSelecionadas.has(Number(cb.dataset.financeCheck));
+    cb.closest("tr")?.classList.toggle("finance-selected", cb.checked);
+  }
+  const visiveis = financeFiltradas().slice((financePagina - 1) * financePorPagina, financePagina * financePorPagina).filter((x) => x.elegivel);
+  const all = $("financeSelectAll");
+  const marcadasVisiveis = visiveis.filter((x) => financeSelecionadas.has(x.id)).length;
+  all.checked = visiveis.length > 0 && marcadasVisiveis === visiveis.length;
+  all.indeterminate = marcadasVisiveis > 0 && marcadasVisiveis < visiveis.length;
+  all.disabled = !visiveis.length;
+}
+function renderFinanceiroOS() {
+  const filtradas = financeFiltradas();
+  const paginas = Math.max(1, Math.ceil(filtradas.length / financePorPagina));
+  financePagina = Math.min(Math.max(1, financePagina), paginas);
+  const paginaRows = filtradas.slice((financePagina - 1) * financePorPagina, financePagina * financePorPagina);
+  const tbody = $("financeRows");
+  tbody.replaceChildren();
+  for (const x of paginaRows) {
+    const tr = document.createElement("tr");
+    const tdCheck = document.createElement("td");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.dataset.financeCheck = x.id;
+    check.disabled = !x.elegivel;
+    check.setAttribute("aria-label", "Selecionar " + siglaOS(x.id));
+    check.onchange = () => {
+      if (check.checked) {
+        if (financeSelecionadas.size >= 100) {
+          check.checked = false;
+          return financeAviso("Selecione no máximo 100 OS por envio.");
+        }
+        financeSelecionadas.add(x.id);
+      } else financeSelecionadas.delete(x.id);
+      atualizarSelecaoFinanceira();
+    };
+    tdCheck.append(check);
+    tr.append(tdCheck);
+
+    const os = document.createElement("td");
+    os.append(el("span", siglaOS(x.id), "finance-os-number"));
+    if (x.pedido) os.append(el("small", "Pedido: " + x.pedido, "finance-muted"));
+    tr.append(os);
+
+    const cliente = document.createElement("td");
+    cliente.append(document.createTextNode(x.cliente || "Cliente não identificado"));
+    cliente.append(el("small", x.destino ? "Destino: " + x.destino : "Destino não informado", "finance-muted"));
+    tr.append(cliente);
+
+    const equip = document.createElement("td");
+    equip.append(document.createTextNode(x.equipamento || "—"));
+    if (x.numeroSerie) equip.append(el("small", "Série: " + x.numeroSerie, "finance-muted"));
+    tr.append(equip);
+
+    tr.append(el("td", etapaVisivel(x.fase)));
+
+    const valor = document.createElement("td");
+    valor.append(el("strong", moeda(x.total)));
+    if (x.registrado > 0 && x.registrado < x.total)
+      valor.append(el("small", "Já enviado: " + moeda(x.registrado), "finance-muted"));
+    tr.append(valor);
+
+    const fiscal = document.createElement("td");
+    const [fLabel,fClass] = financeFiscalLabel(x);
+    fiscal.append(el("span", fLabel, "finance-status " + fClass));
+    tr.append(fiscal);
+
+    const cr = document.createElement("td");
+    const [cLabel,cClass] = financeStatusLabel(x);
+    cr.append(el("span", cLabel, "finance-status " + cClass));
+    if (x.saldoEnviar > 0 && x.estado !== "enviada")
+      cr.append(el("small", "A enviar: " + moeda(x.saldoEnviar), "finance-muted"));
+    if (!x.elegivel && x.motivo) cr.append(el("small", x.motivo, "finance-muted"));
+    tr.append(cr);
+
+    const cond = document.createElement("td");
+    cond.append(document.createTextNode(x.vencimento ? dataFinanceiraBr(x.vencimento) : "—"));
+    cond.append(el("small", x.forma || "Forma não informada", "finance-muted"));
+    tr.append(cond);
+
+    const action = document.createElement("td");
+    const abrir = btn("Abrir OS", () => {
+      fecharListaFinanceiro();
+      selecionar(x.id, "financeiro", true).catch((e) => aviso(e.message));
+    });
+    action.append(abrir);
+    if (x.elegivel && g.enviarReceber && administrador) {
+      const enviar = btn("Enviar", () => abrirEnvioFinanceiro([x]), true);
+      enviar.classList.add("primary");
+      action.append(enviar);
+    }
+    tr.append(action);
+    tbody.append(tr);
+  }
+  if (!paginaRows.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = 10; td.textContent = "Nenhuma OS encontrada com estes filtros."; tr.append(td); tbody.append(tr);
+  }
+
+  const pager = $("financePager");
+  pager.replaceChildren();
+  if (paginas > 1) {
+    if (financePagina > 1) pager.append(btn("‹ Anterior", () => { financePagina--; renderFinanceiroOS(); }));
+    pager.append(el("span", financePagina + " / " + paginas));
+    if (financePagina < paginas) pager.append(btn("Próxima ›", () => { financePagina++; renderFinanceiroOS(); }));
+  }
+  atualizarResumoFinanceiro();
+  atualizarSelecaoFinanceira();
+}
+async function carregarListaFinanceiro() {
+  $("financeRows").replaceChildren();
+  const tr = document.createElement("tr"), td = document.createElement("td");
+  td.colSpan = 10; td.textContent = "Carregando ordens de serviço..."; tr.append(td); $("financeRows").append(tr);
+  const r = await api("/ordens-contas-receber");
+  financeLista = Array.isArray(r.ordens) ? r.ordens : [];
+  for (const id of [...financeSelecionadas]) if (!financeLista.some((x) => x.id === id && x.elegivel)) financeSelecionadas.delete(id);
+  renderFinanceiroOS();
+}
+function abrirListaFinanceiro() {
+  document.body.classList.add("finance-list-active");
+  $("financeListView").hidden = false;
+  financePagina = 1;
+  financeAviso("");
+  carregarListaFinanceiro().catch((e) => financeAviso(e.message));
+}
+function fecharListaFinanceiro() {
+  document.body.classList.remove("finance-list-active");
+  $("financeListView").hidden = true;
+}
+function abrirEnvioFinanceiro(itens) {
+  const prontas = itens.filter((x) => x.elegivel);
+  if (!prontas.length) return financeAviso("Nenhuma das OS selecionadas está pronta para envio.");
+  const m = modal("Enviar para Contas a Receber");
+  const total = prontas.reduce((n, x) => n + x.saldoEnviar, 0);
+  m.append(
+    el("p", prontas.length + " " + (prontas.length === 1 ? "OS será enviada" : "OS serão enviadas") + " ao financeiro."),
+    el("p", "Valor total previsto para lançamento: " + moeda(total)),
+  );
+  const hoje = () => new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const prazo = campo(m, "Prazo de pagamento (dias corridos)", "number", "45");
+  prazo.min = "0"; prazo.step = "1";
+  const venc = campo(m, "Vencimento", "date");
+  const calcular = () => {
+    const n = Number(prazo.value);
+    if (!Number.isSafeInteger(n) || n < 0) return "";
+    const d = new Date(hoje() + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0,10);
+  };
+  venc.value = calcular();
+  prazo.oninput = () => { venc.value = calcular(); };
+  const forma = sel(m, "Forma de pagamento", [
+    ["","Selecione a forma de pagamento"],
+    "Boleto bancário","Pix","Transferência bancária","Depósito bancário",
+    "Cartão de crédito","Cartão de débito","Dinheiro","Cheque",
+  ]);
+  forma.required = true;
+  forma.options[0].disabled = true;
+  const lista = el("div", null, "confirmacao-lista");
+  for (const x of prontas.slice(0,20)) lista.append(el("div", siglaOS(x.id) + " · " + moeda(x.saldoEnviar)));
+  if (prontas.length > 20) lista.append(el("div", "… e mais " + (prontas.length - 20) + " OS"));
+  m.append(lista);
+  const confirmar = btn("Confirmar envio", async () => {
+    if (!venc.value || !forma.value) throw Error("Informe vencimento e forma de pagamento.");
+    confirmar.disabled = true;
+    try {
+      const r = await api("/ordens/enviar-contas-receber-lote", {
+        ordens: prontas.map((x) => ({ id: x.id })),
+        vencimento: venc.value,
+        forma: forma.value,
+      });
+      fecha();
+      financeSelecionadas.clear();
+      await carregarListaFinanceiro();
+      const detalhe = r.falhas ? " " + r.falhas + " OS não puderam ser enviadas; confira a situação na lista." : "";
+      financeAviso(r.enviadas + " OS processada(s) para Contas a Receber." + detalhe);
+    } catch (e) {
+      confirmar.disabled = false;
+      financeAviso(e.message);
+    }
+  }, true);
+  m.append(confirmar);
+}
 function ferramentas() {
   const ferramentas = $("tools");
   $("recebimentos").onclick = () => recebidos(g.configurar);
@@ -329,6 +573,11 @@ function ferramentas() {
   if (g.configurarExecucao) ferramentas.append(btn("⚙ Configurar execução", () => configurarExecucao(ordem, atualizar)));
   if (g.executar && g.configurar) ferramentas.append(btn("Entrega sem assinatura", entregaAdministrativa(() => ordem ? atualizar() : listar(false))));
   if (g.executar) ferramentas.append(btn("Execução em lote", () => escolherProcessos(null, () => ordem ? atualizar() : listar(false), {g,usuario})));
+  if (g["contas-receber"]) {
+    const listaFinanceiro = btn("▦ Lista de OS · Contas a Receber", abrirListaFinanceiro);
+    listaFinanceiro.classList.add("finance-list-button");
+    ferramentas.append(listaFinanceiro);
+  }
   ferramentas.append(
     btn("▥ Relatórios", () => abrirCentralRelatorios()),
     btn("◷ Histórico", historico),
@@ -2081,12 +2330,30 @@ async function iniciar() {
   g = a.acoes;
   fases = a.fases;
   usuario = a.usuario;
+  administrador = a.administrador === true;
   if (!g["ordem-servico"]) throw Error("Acesso a este módulo não autorizado.");
   $("previsoesOS").onclick = () => location.assign("./previsoes.html");
   $("alternarLista").onclick = () =>
     expandirLista($("alternarLista").getAttribute("aria-expanded") !== "true");
   preencherEtapas();
   ferramentas();
+  $("financeClose").onclick = fecharListaFinanceiro;
+  $("financeRefresh").onclick = () => { financeAviso(""); carregarListaFinanceiro().catch((e) => financeAviso(e.message)); };
+  $("financeSearch").oninput = () => { financePagina = 1; renderFinanceiroOS(); };
+  $("financeStatus").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
+  $("financeFiscal").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
+  $("financeSelectAll").onchange = (e) => {
+    const visiveis = financeFiltradas().slice((financePagina - 1) * financePorPagina, financePagina * financePorPagina).filter((x) => x.elegivel);
+    if (e.currentTarget.checked) {
+      for (const x of visiveis) {
+        if (financeSelecionadas.size >= 100) break;
+        financeSelecionadas.add(x.id);
+      }
+    } else for (const x of visiveis) financeSelecionadas.delete(x.id);
+    atualizarSelecaoFinanceira();
+  };
+  $("financeSendSelected").onclick = () =>
+    abrirEnvioFinanceiro(financeLista.filter((x) => financeSelecionadas.has(x.id)));
   $("selecionarOrdens").hidden = !(g.excluir || g.emitir || g.orcamento || g.aprovar || g.executar || g.receber);
   $("selecionarOrdens").onclick = () => modoSelecao(!selecionando);
   $("marcarPagina").onchange = (e) => {

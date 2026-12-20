@@ -88,7 +88,7 @@ import { buscarMaterial, composicao, orcar, movimentar, ferramenta, saldoMateria
 import { calcularServico, entradaServico } from "./servicos.js";
 import { numero } from "./base.js";
 import { solicitarMaterial, atenderMaterial, listarRequisicoes } from "./requisicoes.js";
-import { documento, conciliar, revisarDocumento, titulos, baixar, enviarContasReceber } from "./financeiro.js";
+import { documento, conciliar, revisarDocumento, titulos, baixar, enviarContasReceber, listarEnviosContasReceber } from "./financeiro.js";
 import {
   publicar,
   publicado,
@@ -513,6 +513,7 @@ export function rotasOficina(dir) {
   }));
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
+    administrador: req.usuario.perfil === "admin",
     acoes: req.of,
     fases: await roteiro(),
   }));
@@ -842,6 +843,46 @@ export function rotasOficina(dir) {
   });
   get("/painel", ["ordem-servico"], (req) => listarOrdens(q, req.query, true));
   get("/relatorios/ordens", ["ordem-servico"], (req) => relatorioOrdens(q, req.query));
+  r.get("/ordens-contas-receber", exigir("ordem-servico"), wrap(async (req,res) => {
+    if (!req.of["contas-receber"]) falhar(403, "Acesso a Contas a Receber necessário.");
+    res.json(await listarEnviosContasReceber(q));
+  }));
+  r.post("/ordens/enviar-contas-receber-lote", exigir("enviarReceber"), wrap(async (req,res) => {
+    if (req.usuario.perfil !== "admin") falhar(403, "Somente administradores podem criar títulos financeiros.");
+    const itens = Array.isArray(req.body?.ordens) ? req.body.ordens : [];
+    if (!itens.length || itens.length > 100) falhar(422, "Selecione de 1 a 100 ordens de serviço.");
+    const ids = itens.map((x) => Number(x?.id));
+    if (ids.some((id) => !Number.isSafeInteger(id) || id < 1) || new Set(ids).size !== ids.length)
+      falhar(422, "Há ordens inválidas ou repetidas na seleção.");
+    const vencimento = dia(req.body?.vencimento);
+    const forma = texto(req.body?.forma, 100);
+    if (!forma) falhar(422, "Informe a forma de pagamento.");
+
+    const resultados = [];
+    for (const id of ids) {
+      try {
+        const resultado = await transaction((db) =>
+          alterar(
+            db,
+            id,
+            { chave: randomUUID(), vencimento, forma },
+            req.usuario,
+            "enviar-contas-receber",
+            (os) => enviarContasReceber(db, os, { vencimento, forma }),
+          ),
+        );
+        resultados.push({ id, ok: true, ...resultado });
+      } catch (e) {
+        resultados.push({ id, ok: false, erro: e.oficina ? e.message : "Não foi possível enviar esta OS ao financeiro." });
+      }
+    }
+    res.json({
+      total: resultados.length,
+      enviadas: resultados.filter((r) => r.ok).length,
+      falhas: resultados.filter((r) => !r.ok).length,
+      resultados,
+    });
+  }));
   get("/ordens", modulos, (req) => listarOrdens(q, req.query));
   post("/ordens", ["receber"], async (req) => {
     const b = req.body;

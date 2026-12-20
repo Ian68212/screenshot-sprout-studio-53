@@ -154,3 +154,41 @@ main>.layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
     font-size:8.7px!important;
   }
 }
+
+
+/* Lista ampla de OS para Contas a Receber */
+body.finance-list-active #metrics,
+body.finance-list-active #aviso,
+body.finance-list-active main > .layout{display:none!important}
+.finance-list-view{background:#eef4f8;border:1px solid #9fb7c8;border-radius:10px;overflow:hidden;min-height:520px}
+.finance-list-view[hidden]{display:none!important}
+.finance-list-head{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 18px;background:linear-gradient(120deg,#0e3d5d,#0a2c45);color:#fff}
+.finance-list-head h2{margin:0;font-size:21px}.finance-list-head p{margin:4px 0 0;color:#cce0ed;font-size:12px}
+.finance-list-head-actions{display:flex;gap:8px;flex-wrap:wrap}.finance-list-head-actions button{background:#173f5b;color:white;border:1px solid #547790;border-radius:7px;padding:8px 12px}
+.finance-list-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 12px;background:#dce8f0;border-bottom:1px solid #b6cad8}
+.finance-list-summary .finance-summary-card{background:white;border:1px solid #bfd0dc;border-radius:8px;padding:9px 11px;min-width:0}
+.finance-list-summary small{display:block;color:#607888;font-size:10px;text-transform:uppercase;font-weight:700;letter-spacing:.04em}
+.finance-list-summary strong{display:block;color:#153d58;font-size:19px;margin-top:2px}
+.finance-list-filters{display:grid;grid-template-columns:minmax(260px,1.6fr) minmax(180px,.7fr) minmax(180px,.7fr);gap:8px;padding:10px 12px;background:#f7fafc;border-bottom:1px solid #cfdae2}
+.finance-list-filters input,.finance-list-filters select{width:100%;border:1px solid #b2c6d4;border-radius:7px;padding:9px 10px;background:#fff;color:#19384e}
+.finance-feedback{min-height:0;margin:0;padding:0 12px;background:#f7fafc;color:#1d5878;font-size:12px;font-weight:700}.finance-feedback:not(:empty){padding-top:8px;padding-bottom:8px;border-bottom:1px solid #d3e0e8}
+.finance-batch-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;background:#e9f1f6;border-bottom:1px solid #c3d2dc;font-size:12px}
+.finance-batch-bar label{display:flex;align-items:center;gap:6px}.finance-batch-bar input{width:auto}.finance-batch-bar strong{margin-right:auto;color:#22465d}
+.finance-batch-bar button{border-radius:7px;padding:8px 12px}.finance-batch-bar .primary{background:#1477b5;color:#fff;border:1px solid #1477b5}.finance-batch-bar button:disabled{opacity:.45;cursor:not-allowed}
+.finance-table-wrap{overflow:auto;max-height:calc(100dvh - 330px);background:white}
+.finance-os-table{width:100%;border-collapse:separate;border-spacing:0;min-width:1220px;font-size:11px;color:#18394e}
+.finance-os-table th{position:sticky;top:0;z-index:2;background:#143e59;color:#fff;text-align:left;padding:9px 8px;border-right:1px solid #365b72;white-space:nowrap}
+.finance-os-table td{padding:8px;border-bottom:1px solid #dbe5eb;border-right:1px solid #edf2f5;vertical-align:middle;background:#fff}
+.finance-os-table tr:hover td{background:#f4f9fc}.finance-os-table tr.finance-selected td{background:#e7f4fb}
+.finance-os-table .finance-os-number{font-weight:800;color:#096899;white-space:nowrap}.finance-os-table .finance-muted{display:block;color:#718796;font-size:10px;margin-top:2px}
+.finance-status{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:800;white-space:nowrap;border:1px solid transparent}
+.finance-status.sent{background:#dff5e8;color:#17633e;border-color:#a9ddbf}.finance-status.pending{background:#fff1c9;color:#805500;border-color:#ead08b}.finance-status.partial{background:#dceeff;color:#145a87;border-color:#a8cfe8}.finance-status.canceled{background:#fbe1e4;color:#8a2d38;border-color:#e7adb4}.finance-status.neutral{background:#edf1f4;color:#536b7a;border-color:#ccd7de}
+.finance-os-table button{border:1px solid #6f91a8;background:#f7fbfd;color:#173d55;border-radius:6px;padding:6px 9px;font-weight:700;white-space:nowrap}.finance-os-table button.primary{background:#1477b5;border-color:#1477b5;color:white}.finance-os-table button:disabled{opacity:.42;cursor:not-allowed}
+.finance-os-table input[type="checkbox"]{width:auto}
+#financePager{display:flex;justify-content:center;align-items:center;gap:8px;padding:10px;background:#f2f6f9;border-top:1px solid #c8d6df}
+@media(max-width:900px){
+ .finance-list-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .finance-list-filters{grid-template-columns:1fr}
+ .finance-list-head{align-items:flex-start;flex-direction:column}
+ .finance-table-wrap{max-height:none}
+}
