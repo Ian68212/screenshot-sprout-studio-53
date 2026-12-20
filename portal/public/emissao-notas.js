@@ -824,7 +824,7 @@ document.addEventListener("submit",async e=>{
     out.replaceChildren();
     for(const x of result.resultados||[]){
       const p=document.createElement("p");
-      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
+      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"")+(x.compatibilidade?" · "+x.compatibilidade:"");
       out.append(p);
     }
    }
