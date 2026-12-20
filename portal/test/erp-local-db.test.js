@@ -21,6 +21,7 @@ test("base operacional confere o lote, preserva edições e grava baixa e caixa 
   });
   await saveBackup({tables,documents:[],digest:"a".repeat(64)},"teste.zip",1,"127.0.0.1");
   assert.ok(await baseLocal());assert.ok((await testeBaseLocal()).ok);
+  const [cr]=await q("SELECT COUNT(*) total FROM rp_erp_registro WHERE modulo='contas_receber'");assert.equal(Number(cr.total),0);
   const app=express();app.use(express.json(),(req,_res,next)=>{req.usuario={id:1};next();});
   mountLocal(app,fn=>(req,res,next)=>Promise.resolve(fn(req,res)).catch(next));
   const server=app.listen(0,"127.0.0.1");await once(server,"listening");t.after(()=>new Promise(r=>server.close(r)));
