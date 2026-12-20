@@ -10,6 +10,7 @@ import { obter, natural, falhar, evento } from "./base.js";
 import { documento, autorizarDocumento, saldoRemessas } from "./financeiro.js";
 import { arquivoDaNota } from "./notas-anexadas.js";
 import { codigoDocumento } from "./clientes.js";
+import { certificadoA1Ler } from "../fiscal-certificado-vault.js";
 
 const servico = "https://ws-jundiai.giss.com.br/service-ws/nf/nfse-ws";
 const ns = "http://www.giss.com.br/tipos-v2_04.xsd";
@@ -54,11 +55,13 @@ export function lerLote(xml) {
 const adquirente = os => codigoDocumento(os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj);
 export async function operarServicoGiss(req) {
   const enviado = req.files?.certificado?.[0]?.buffer;
-  const pfx = enviado || Buffer.from(process.env.SEFAZ_PFX_BASE64 || "", "base64");
-  const senha = enviado ? req.body.senha : process.env.SEFAZ_PFX_PASSWORD;
+  let protegido=null,pfx,senha;
+  if(enviado){pfx=enviado;senha=req.body.senha;}
+  else if(process.env.SEFAZ_PFX_BASE64&&process.env.SEFAZ_PFX_PASSWORD){pfx=Buffer.from(process.env.SEFAZ_PFX_BASE64,"base64");senha=process.env.SEFAZ_PFX_PASSWORD;}
+  else {protegido=await certificadoA1Ler();pfx=protegido?.pfx;senha=protegido?.senha;}
   let identidade;
   try {
-    if (!pfx.length || !senha) falhar(422,"Selecione o certificado A1 e informe a senha.");
+    if (!pfx?.length || !senha) falhar(422,"Configure o certificado A1 no servidor antes de emitir a NFS-e.");
     identidade = abrirA1(pfx,senha);
     const cnpj = await emitenteProducao();
     const osId = natural(req.params.id);
