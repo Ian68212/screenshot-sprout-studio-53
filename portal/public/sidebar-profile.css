@@ -21,7 +21,7 @@
 #sidebarProfile #rp-global-profile .rp-name{display:none}
 #sidebarProfile #rp-global-profile .rp-menu{right:auto;left:0;min-width:0;width:max(100%,205px)}
 
-.side #menu .sidebar-utility-links{border-top:1px solid #ffffff22;margin-top:8px;padding-top:7px}
+/* O perfil já possui o sino principal de notificações no painel.\n   Remove apenas os indicadores redundantes do cartão do usuário. */\n#sidebarProfile #rp-global-profile :is(.rp-email-bell,.rp-rh-badge,.rp-alert-dot){display:none!important}\n#sidebarProfile #rp-global-profile.rp-has-alert .rp-trigger{border-color:transparent;background:transparent;box-shadow:none;animation:none}\n#sidebarProfile #rp-global-profile.rp-has-alert .rp-avatar{border-color:#87b9e1;box-shadow:0 0 0 2px #ffffff12}\n\n.side #menu .sidebar-utility-links{border-top:1px solid #ffffff22;margin-top:8px;padding-top:7px}
 .side #menu .sidebar-utility-links a{display:block;padding:6px 8px;min-height:32px;border-radius:7px;color:#eaf2fc;font-size:inherit;line-height:1.3}
 .side #menu .sidebar-utility-links a:hover{background:#244866;color:#fff}
 .side #menu .sidebar-utility-links a[hidden]{display:none}
