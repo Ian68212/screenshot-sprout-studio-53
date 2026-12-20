@@ -387,7 +387,7 @@ function batch(op){
  if(tab==="nfse"){
   const chosen=selRows(),selectedOs=chosen.filter(x=>x.source==="os"&&x.raw?.tipo==="NFS-e");
   if(selectedOs.length>1&&selectedOs.length===chosen.length){
-    nfseBatchReview(selectedOs);return;
+    void nfseBatchReview(selectedOs).catch(error);return;
   }
   if(selectedOs.length===1&&chosen.length===1){osFrame(selectedOs[0].raw.os);return;}
   const row=chosen.find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;
@@ -421,15 +421,24 @@ async function nfseBatchConfig(){
   '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
   '<div class="formactions"><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
 }
-function nfseBatchReview(items){
- const rows=items.slice(0,100),ready=rows.filter(x=>x.state==="rascunho"&&x.raw?.solicitacao?.origem==="contas-receber");
+async function nfseBatchReview(items){
+ const rows=items.slice(0,100),ids=rows.map(x=>Number(x.raw?.id)).filter(Number.isSafeInteger);
+ if(!ids.length)throw Error("Nenhum rascunho NFS-e válido foi selecionado.");
+ const ctx=await api("/fiscal/central/nfse-lote/contexto",{documentos:ids}),cfg=ctx.configuracao||{};
+ const ready=rows.filter(x=>x.state==="rascunho"&&x.raw?.solicitacao?.origem==="contas-receber");
  const pend=rows.filter(x=>!ready.includes(x));
+ const gissReady=cfg.provedor==="giss"&&cfg.ambiente==="producao"&&cfg.certificado&&cfg.inscricaoMunicipal&&cfg.serieRps&&cfg.proximoRps&&!["simples","mei"].includes(cfg.regime);
+ const nacional=cfg.provedor==="nacional";
+ const status=!cfg.provedor?"Provedor NFS-e não configurado.":nacional?"Provedor Nacional selecionado. A integração automática nacional ainda precisa do conector DPS/Sefin Nacional.":gissReady?"GissOnline configurado para emissão em produção.":"Configuração Giss incompleta ou incompatível com o regime.";
  modal("Lote de NFS-e · validação antes da emissão",
   '<p class="note"><b>'+ready.length+' de '+rows.length+' documento(s) preparado(s)</b>. O lote permanece vinculado às OS e nenhuma nota é transmitida sem confirmação.</p>'+
+  '<p class="note '+(gissReady?"":"warning")+'">'+esc(status)+'</p>'+
+  '<p class="note">Certificado A1: <b>'+(cfg.certificado?"configurado":"não configurado")+'</b> · Provedor: <b>'+esc(cfg.provedor||"não definido")+'</b> · Regime: <b>'+esc(cfg.regime||"não definido")+'</b>.</p>'+
   (pend.length?'<p class="note warning">'+pend.length+' documento(s) precisam de revisão antes da emissão.</p>':"")+
   '<div class="actions">'+rows.map(x=>'<p><b>OS RX-'+esc(String(x.raw.os).padStart(6,"0"))+'</b> · '+esc(x.name||"—")+' · '+money(x.amount)+' · '+esc(label(x.state))+'</p>').join("")+'</div>'+
-  '<p class="note warning">Emissão automática em produção exige provedor NFS-e configurado e certificado A1 disponível no servidor. Após validar esses parâmetros, o lote poderá ser transmitido sequencialmente com retorno individual por OS.</p>'+
-  '<div class="formactions"><button type="button" data-nfse-config="1">Configurar emissão automática</button><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>');
+  (gissReady&&ready.length===rows.length?
+   '<form data-form="nfseBatchEmit" data-docs="'+esc(ids.join(","))+'"><label><span><input type="checkbox" name="confirmar" required> Conferi o lote e autorizo a emissão real de '+rows.length+' NFS-e em produção.</span></label><div class="formactions"><button class="primary" type="submit">Emitir '+rows.length+' NFS-e agora</button><button type="button" data-nfse-config="1">Configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div><div id="nfseBatchResult" role="status"></div></form>'
+   :'<div class="formactions"><button type="button" data-nfse-config="1">Configurar emissão automática</button><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>'));
 }
 function directSend(items){
  const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
@@ -778,6 +787,23 @@ document.addEventListener("submit",async e=>{
     throw Error("Confira o regime: para empresas obrigadas ao Emissor Nacional, não selecione GissOnline.");
    fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
    modal("Configuração NFS-e salva",'<p class="note">Parâmetros gravados. Volte ao lote e execute a validação antes de transmitir documentos reais.</p><div class="formactions"><button type="button" data-fv-close>Fechar</button></div>');
+  }
+  else if(type==="nfseBatchEmit"){
+   if(v.confirmar!=="on")throw Error("Confirme a emissão real do lote.");
+   const ids=String(form.dataset.docs||"").split(",").map(Number).filter(Number.isSafeInteger);
+   if(!ids.length||ids.length>100)throw Error("Lote NFS-e inválido.");
+   const out=$("nfseBatchResult");if(out)out.textContent="Transmitindo o lote. Cada OS terá retorno individual…";
+   const result=await api("/fiscal/central/nfse-lote/emitir",{documentos:ids,confirmar:true});
+   if(out){
+    out.replaceChildren();
+    for(const x of result.resultados||[]){
+      const p=document.createElement("p");
+      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Processada"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
+      out.append(p);
+    }
+   }
+   await refresh();
+   $("notice").textContent=(result.autorizadas||0)+" NFS-e autorizada(s) · "+(result.falhas||0)+" com pendência.";
   }
   else if(type==="fiscalCce"){await queryCorrections(form);}
   else if(type==="fiscalMail"){
