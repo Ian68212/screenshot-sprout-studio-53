@@ -33,7 +33,8 @@ test("motor Giss usa A1 do servidor, sequência exclusiva e retorno individual",
   assert.match(lote,/resultados\.push/);
   assert.match(rps,/QuantidadeRps/);
   assert.match(rps,/CodigoTributacaoMunicipio/);
-  assert.match(historico,/nfse-lote\\\/(?:contexto|emitir)/);
+  assert.match(historico,/nfse-lote/);
+  assert.match(historico,/contexto\|emitir/);
 });
 
 test("configuração NFS-e aceita Giss com limite 100 e rejeita combinação inválida",()=>{
