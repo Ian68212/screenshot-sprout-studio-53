@@ -618,14 +618,14 @@ export async function listarEnviosContasReceber(db) {
       dados = JSON.parse(row.dados || "{}");
     } catch {}
     const destinoVisual = dados.destinoPreparado || dados.destino || {};
-    const fiscal = dados.destinatarioFiscal || null;
+    const fiscalDestino = dados.destinatarioFiscal || null;
     const fiscalValido =
-      fiscal &&
-      String(fiscal.cliente || "").trim() &&
-      codigoDocumento(fiscal.documento);
+      fiscalDestino &&
+      String(fiscalDestino.cliente || "").trim() &&
+      codigoDocumento(fiscalDestino.documento);
     const destinoFinanceiro = fiscalValido
-      ? fiscal
-      : dados.destino || fiscal || {};
+      ? fiscalDestino
+      : dados.destino || fiscalDestino || {};
     const destinoPendente = !!dados.destinoPreparado;
     const orc = orcamentoPorOs.get(Number(row.id));
     const total = orc?.versionado
