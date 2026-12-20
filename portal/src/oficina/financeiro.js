@@ -185,7 +185,14 @@ export async function documento(db, os, b, externa = false) {
     if (pendentes.length) {
       const p = pendentes[0], anterior = JSON.parse(p.dados);
       const reaproveitarInterno = !!vinculado && !externa;
-      if ((!reaproveitarInterno && !externa) || pendentes.length !== 1 || p.estado !== "Rascunho" || anterior.giss)
+      const reenvioRejeitado = reaproveitarInterno && p.estado === "Rejeitado" && !!anterior.giss;
+      if (
+        (!reaproveitarInterno && !externa) ||
+        pendentes.length !== 1 ||
+        !["Rascunho","Rejeitado"].includes(p.estado) ||
+        (p.estado === "Rascunho" && anterior.giss) ||
+        (p.estado === "Rejeitado" && !reenvioRejeitado)
+      )
         falhar(409,"Já existe uma solicitação de NFS-e. Consulte o documento na central fiscal.");
       if (anterior.total !== total || codigoDocumento(anterior.destinatario) !== codigoDocumento(info.destinatario))
         falhar(409,"Valor ou destinatário diferente da solicitação fiscal vinculada. Confira antes de emitir.");
