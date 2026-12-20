@@ -510,6 +510,7 @@ function rowActions(row){
  const docReason="Exige documento autorizado com XML disponível.";
  return [
  ["details","Visualizar nota","eye",true,""],
+ ...(row.source==="os"?[["deleteDraft","Excluir rascunho","trash",fiscalAccess.administrar&&row.state==="rascunho"&&!row.protocol&&!row.key,"Somente rascunhos sem protocolo ou chave fiscal podem ser excluídos."]]:[]),
  ...(row.source==="os"&&row.raw?.tipo==="NFS-e"&&env==="producao"?[["external","Anexar nota fiscal emitida fora do portal","plus",canImportExternal(row),"Disponível para rascunhos sem emissão iniciada."]]:[]),
  ["editDraft","Revisar dados","edit",prod&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state),"A ficha só pode ser reaberta antes do envio ou após uma rejeição confirmada."],
  ["prepareSend","Enviar NF-e","send",env==="producao"&&tab==="nfe"&&productionSelection([row]).mode==="send","Exige nota de produção disponível para envio."],
@@ -535,14 +536,14 @@ function rowActions(row){
  ["xml","Exportar XML","download",xml,"XML não disponível neste registro."]
  ].filter(([acao])=>(fiscalAccess.administrar||!["cancel","cce"].includes(acao))&&(fiscalAccess.emitir||["details","pdf","print","landscape","simple","labels","printMirror","transport","xml"].includes(acao)));
 }
-const menuIcon={eye:'<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',chat:'<path d="M20 11.5a8 8 0 0 1-8 8 9 9 0 0 1-4-.9L4 20l1.4-4A8 8 0 1 1 20 11.5Z"/><path d="m9 10 2 3 3 1"/>',send:'<path d="m3 11 18-8-7 18-4-8-7-2Z"/><path d="m10 13 5-5"/>',cancel:'<circle cx="12" cy="12" r="9"/><path d="m8 8 8 8m0-8-8 8"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/>',edit:'<path d="m4 16 12-12 4 4-12 12H4Z"/><path d="m13 7 4 4"/>',plus:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12h8m-4-4v8"/>',pdf:'<path d="M5 3h9l5 5v13H5Z"/><path d="M14 3v5h5M8 13h8m-8 4h8"/>',money:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',box:'<path d="m3 7 9-4 9 4v10l-9 4-9-4Z M3 7l9 4 9-4M12 11v10"/>',return:'<path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v4"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',print:'<path d="M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6Z"/>',tag:'<path d="M3 3h9l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1"/>',truck:'<path d="M3 5h12v12H3Zm12 5h4l3 4v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>'};
+const menuIcon={eye:'<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',chat:'<path d="M20 11.5a8 8 0 0 1-8 8 9 9 0 0 1-4-.9L4 20l1.4-4A8 8 0 1 1 20 11.5Z"/><path d="m9 10 2 3 3 1"/>',send:'<path d="m3 11 18-8-7 18-4-8-7-2Z"/><path d="m10 13 5-5"/>',cancel:'<circle cx="12" cy="12" r="9"/><path d="m8 8 8 8m0-8-8 8"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/>',edit:'<path d="m4 16 12-12 4 4-12 12H4Z"/><path d="m13 7 4 4"/>',plus:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12h8m-4-4v8"/>',pdf:'<path d="M5 3h9l5 5v13H5Z"/><path d="M14 3v5h5M8 13h8m-8 4h8"/>',money:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',box:'<path d="m3 7 9-4 9 4v10l-9 4-9-4Z M3 7l9 4 9-4M12 11v10"/>',return:'<path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v4"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',print:'<path d="M6 8V3h12v5M6 17H3V9h18v8h-3M6 14h12v7H6Z"/>',tag:'<path d="M3 3h9l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1"/>',truck:'<path d="M3 5h12v12H3Zm12 5h4l3 4v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',trash:'<path d="M3 6h18M9 6V4h6v2M6 6l1 14h10l1-14M10 10v6m4-6v6"/>'};
 function openRowMenu(anchor,row){
  if(!row)return;
  if(rowMenuAnchor===anchor&&!$("rowMenu").hidden){closeRowMenu(true);return;}
  closeRowMenu();rowMenuAnchor=anchor;anchor.setAttribute("aria-expanded","true");
  const menu=$("rowMenu");menu.dataset.row=row.id;
- const groups=new Set(["cancel","accounts","clone","print","xml"]);
- menu.innerHTML='<div class="rowmenu-head"><b>Nota '+esc(row.numero||"—")+'</b><button type="button" data-row-close aria-label="Fechar ações">×</button></div><div role="menu" aria-label="Ações fiscais" class="rowmenu-list">'+rowActions(row).map(([id,label,ic,on,reason])=>'<button type="button" role="menuitem" data-row-action="'+id+'" '+(on?'':'disabled title="'+esc(reason)+'"')+' class="'+(groups.has(id)?"rowmenu-divider ":"")+(id==="cancel"?"danger":"")+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+menuIcon[ic]+'</svg><span>'+esc(label)+(on?'':'<small>'+esc(reason||"Indisponível neste registro.")+'</small>')+'</span></button>').join("")+'</div>';
+ const groups=new Set(["deleteDraft","cancel","accounts","clone","print","xml"]);
+ menu.innerHTML='<div class="rowmenu-head"><b>Nota '+esc(row.numero||"—")+'</b><button type="button" data-row-close aria-label="Fechar ações">×</button></div><div role="menu" aria-label="Ações fiscais" class="rowmenu-list">'+rowActions(row).map(([id,label,ic,on,reason])=>'<button type="button" role="menuitem" data-row-action="'+id+'" '+(on?'':'disabled title="'+esc(reason)+'"')+' class="'+(groups.has(id)?"rowmenu-divider ":"")+(["cancel","deleteDraft"].includes(id)?"danger":"")+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+menuIcon[ic]+'</svg><span>'+esc(label)+(on?'':'<small>'+esc(reason||"Indisponível neste registro.")+'</small>')+'</span></button>').join("")+'</div>';
  menu.hidden=false;
  const a=anchor.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
  menu.style.left=Math.max(8,Math.min(innerWidth-w-8,a.right-w))+"px";
@@ -613,6 +614,16 @@ async function runRowAction(row,action){
  if(!row||!rowActions(row).some(x=>x[0]===action&&x[3]))return;
  switch(action){
  case "details":info(row);break;
+ case "deleteDraft":{
+  if(row.source!=="os"||row.state!=="rascunho"||row.protocol||row.key||!fiscalAccess.administrar)break;
+  const identificacao="OS RX-"+row.raw.os+(row.name?" · "+row.name:"");
+  if(!confirm("Excluir este rascunho fiscal?\n\n"+identificacao+"\n\nEsta ação remove somente o rascunho. Nenhuma nota fiscal autorizada será cancelada."))break;
+  await api("/fiscal/central/oficina/"+encodeURIComponent(row.raw.os)+"/"+encodeURIComponent(row.raw.id)+"/excluir",{confirmar:true});
+  selected.delete(row.id);
+  await refresh();
+  $("notice").textContent="Rascunho fiscal excluído.";
+  break;
+ }
  case "external":externalNote(row);break;
  case "editDraft":reopenFiscal(row);break;
  case "prepareSend":directSend([row]);break;
