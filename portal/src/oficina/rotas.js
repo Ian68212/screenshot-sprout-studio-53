@@ -398,7 +398,9 @@ export function rotasOficina(dir) {
     if(!req.usuario?.ativo || req.usuario.senha_provisoria || !await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))
       falhar(403,"Acesso à Gestão Arcos Dourados não autorizado.");
     const financeiroPermitido=!!req.of["contas-receber"];
-    res.json(await transaction(db=>gestaoArcos(db,req.query,{financeiroPermitido})));
+    const data=await transaction(db=>gestaoArcos(db,req.query,{financeiroPermitido}));
+    const faturar=financeiroPermitido&&req.usuario.perfil==="admin"&&!!req.of.enviarReceber;
+    res.json({...data,faturamentoLote:{financeiro:faturar, nfse:faturar&&!!req.of.emitir&&!!req.of.emissorAdministrativo&&!!req.of["emissao-notas"]}});
   }));
   r.post("/gestao-arcos-dourados/remessas/analisar",
     exigir("ordem-servico"),exigir("emitir"),uploadRemessasArcos,
