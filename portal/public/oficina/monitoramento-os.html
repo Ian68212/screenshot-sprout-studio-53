@@ -6,10 +6,50 @@ fetch("/colaborador/api/eu",{credentials:"same-origin",cache:"no-store"}).then(r
  location.replace(base+"#monitoramento-os");
 }).catch(()=>location.replace("/colaborador/oficial/#monitoramento-os"));
 })();
-</script><title>Monitoramento de OS</title><style>
-*{box-sizing:border-box}body{margin:0;background:#091c30;color:#edf5ff;font:14px/1.45 Arial,sans-serif}main{max-width:1180px;margin:auto;padding:20px 14px}header{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:18px}h1{font-size:25px;margin:0}h2{font-size:15px;margin:0}button,a{color:inherit}button{font:inherit;cursor:pointer;border:1px solid #486278;background:#152c43;border-radius:8px;padding:9px 12px}#refresh{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid #2f536c;border-radius:999px;background:transparent;color:#a9c4d8;font-size:11px;line-height:1;opacity:.9}#refresh:hover{background:#173650;color:#e8f4ff;border-color:#5e86a2}#refresh:disabled{cursor:wait;opacity:.55}.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.card{min-height:126px;text-align:left;padding:15px;border:1px solid #38536a;background:#10263a;border-radius:12px;display:flex;flex-direction:column;justify-content:space-between}.card strong{display:block;font-size:31px;font-weight:600}.card small{color:#b9cada}.card[data-kind="fotos"]{border-color:#bd5361}.card[data-kind="fotos"] strong{color:#ffb3b3}.card[data-kind="destino"]{border-color:#d79a45}.card[data-kind="destino"] strong,.card[data-kind="pedido"] strong{color:#ffd18a}.card[data-kind="faturamento"]{border-color:#7c78c9}.card[data-kind="faturamento"] strong{color:#c8c4ff}.card[data-kind="coleta"]{border-color:#3e9a75}.card[data-kind="coleta"] strong{color:#8de0b9}.panel{margin-top:18px;border:1px solid #38536a;border-radius:10px;padding:14px;background:#10263a}.panel[hidden]{display:none}.row{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #355067;padding:13px 0;text-decoration:none}.row:last-child{border:0}.row:hover{background:#1c3952}.row span{display:block;color:#adbfce;font-size:12px}.row .missing{color:#ffbd9d}.row b{color:#d5eaff}.row i{font-style:normal;white-space:nowrap;color:#9fc9e8}.status{color:#b6c9d8;font-size:12px;margin:10px 0}@media(max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){main{padding:12px}h1{font-size:20px}.cards{grid-template-columns:1fr}.row{align-items:flex-start}.row i{font-size:11px}}
-</style></head><body><main><header><div><h1>Monitoramento de OS</h1><small>Pendências operacionais e máquinas disponíveis para expedição</small></div><button id="refresh" type="button" title="Atualizar indicadores" aria-label="Atualizar indicadores"><span aria-hidden="true">↻</span><span>Atualizar</span></button></header>
+</script><title>Monitoramento de OS</title><style>*{box-sizing:border-box}
+:root{color-scheme:dark}
+html,body{width:100%;min-height:100%;margin:0}
+body{background:#0a2138;color:#eaf4ff;font:14px/1.45 Inter,Segoe UI,Arial,sans-serif}
+main{width:min(100%,1320px);max-width:none;margin:0 auto;padding:24px 28px 32px}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid #1c4663}
+h1{margin:0;color:#f3f8ff;font-size:25px;line-height:1.2;letter-spacing:-.02em}
+h2{margin:0;font-size:15px;line-height:1.25}
+header small{display:block;margin-top:6px;color:#9db8cc;font-size:12px}
+button,a{color:inherit}
+button{font:inherit;cursor:pointer}
+#refresh{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #2e5875;border-radius:999px;background:#0d2a43;color:#b7cee0;font-size:11px;line-height:1;white-space:nowrap;transition:.16s ease}
+#refresh:hover{background:#143b5b;color:#f1f8ff;border-color:#5d8ca9}
+#refresh:disabled{cursor:wait;opacity:.55}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:stretch}
+.card{min-width:0;min-height:140px;text-align:left;padding:16px;border:1px solid #28516d;background:#102d46;border-radius:14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;box-shadow:0 8px 20px #03132333;transition:transform .16s ease,background .16s ease,border-color .16s ease}
+.card:hover{transform:translateY(-2px);background:#123550;border-color:#4a7895}
+.card h2{color:#e9f3fb;font-size:14px;overflow-wrap:anywhere}
+.card strong{display:block;font-size:31px;line-height:1;font-weight:700}
+.card small{color:#a9c2d4;font-size:11px;line-height:1.35}
+.card span{color:#d8e8f4;font-size:12px;font-weight:600}
+.card[data-kind="fotos"]{border-color:#a84e64}.card[data-kind="fotos"] strong{color:#ffb1bd}
+.card[data-kind="destino"]{border-color:#a77b37}.card[data-kind="destino"] strong{color:#ffd88e}
+.card[data-kind="pedido"] strong{color:#ffd88e}
+.card[data-kind="faturamento"]{border-color:#6570a9}.card[data-kind="faturamento"] strong{color:#c9caff}
+.card[data-kind="coleta"]{border-color:#3d8e78}.card[data-kind="coleta"] strong{color:#91e2c0}
+.status{margin:12px 0 0;color:#9eb8cb;font-size:12px}
+.panel{margin-top:18px;border:1px solid #28516d;border-radius:14px;background:#102d46;overflow:hidden;box-shadow:0 8px 20px #03132333}
+.panel[hidden]{display:none}
+.panel h2{padding:15px 18px;background:#123650;border-bottom:1px solid #28516d;color:#f0f7fc}
+#rows{display:grid}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;min-width:0;padding:15px 18px;border-bottom:1px solid #21465f;text-decoration:none;transition:background .14s ease}
+.row:last-child{border-bottom:0}
+.row:hover{background:#143b56}
+.row>div{min-width:0}
+.row b{display:block;color:#e4f1fa;font-size:14px;line-height:1.25}
+.row span{display:block;max-width:100%;overflow-wrap:anywhere;color:#a9c2d4;font-size:12px;line-height:1.35}
+.row .missing{margin-top:3px;color:#ffc09f}
+.row i{font-style:normal;white-space:nowrap;color:#b9d9ed;font-size:12px;font-weight:600;padding:7px 10px;border:1px solid #2f6385;border-radius:999px;background:#123c5a}
+.row:hover i{background:#1b5276;color:#fff}
+@media(max-width:1120px){main{padding-left:22px;padding-right:22px}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){main{padding:18px 16px 24px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{min-height:132px;padding:13px}.row{grid-template-columns:minmax(0,1fr);gap:10px}.row i{justify-self:start}}
+@media(max-width:500px){header{align-items:center}h1{font-size:21px}.cards{grid-template-columns:1fr}.card{min-height:116px}.panel h2{padding:13px 14px}.row{padding:13px 14px}}</style></head><body><main><header><div><h1>Monitoramento de OS</h1><small>Pendências operacionais e máquinas disponíveis para expedição</small></div><button id="refresh" type="button" title="Atualizar indicadores" aria-label="Atualizar indicadores"><span aria-hidden="true">↻</span><span>Atualizar</span></button></header>
 <section id="cards" class="cards" aria-label="Indicadores de pendências"></section>
 <p class="status" id="status" role="status" aria-live="polite"></p>
 <section id="list" class="panel" hidden><h2 id="listTitle">Ordens</h2><div id="rows"></div></section>
-</main><script src="monitoramento-os.js?v=operacional-embutido-20261220b"></script></body></html>
+</main><script src="monitoramento-os.js?v=layout-alinhado-20261220"></script></body></html>
