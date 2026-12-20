@@ -16,7 +16,7 @@ import { mountConfiguracoesFiscais, lerConfiguracaoFiscal } from "./fiscal-confi
 import {mountCertificadoDigital} from "./fiscal-certificado-vault.js";
 import { mountConsultasFiscais } from "./fiscal-consultas.js";
 import { mountNaturezasFiscais, prepararNaturezasFiscais, aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
-import { contextoLoteNfse, emitirLoteNfseGiss, testarConfiguracaoLoteNfse, sugestoesConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
+import { contextoLoteNfse, emitirLoteNfseGiss, consultarLoteNfse, testarConfiguracaoLoteNfse, sugestoesConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 // Marco operacional solicitado em 20/12/2026, 05:43 de São Paulo. Não altera a escrituração nem a numeração.
 const corteOperacional="2026-12-20T08:43:00.000Z";
@@ -84,6 +84,12 @@ export function mountFiscalCentral(router,wrap){
  router.post(root+"/nfse-lote/testar",wrap(async(req,res)=>{
   if(!req.fiscalAccess?.emitir)return res.status(403).json({erro:"Teste fiscal não autorizado."});
   res.json(await testarConfiguracaoLoteNfse());
+ }));
+ router.post(root+"/nfse-lote/consultar",wrap(async(req,res)=>{
+  if(!req.fiscalAccess?.emitir)return res.status(403).json({erro:"Consulta fiscal não autorizada."});
+  const ids=Array.isArray(req.body?.documentos)?req.body.documentos.map(Number).filter(Number.isSafeInteger):[];
+  if(!ids.length||ids.length>100||new Set(ids).size!==ids.length)return res.status(422).json({erro:"Selecione de 1 a 100 documentos NFS-e."});
+  res.json(await consultarLoteNfse(req,ids));
  }));
  router.post(root+"/nfse-lote/emitir",wrap(async(req,res)=>{
   if(!req.fiscalAccess?.emitir)return res.status(403).json({erro:"Emissão fiscal não autorizada."});

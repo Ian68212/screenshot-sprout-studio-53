@@ -26,7 +26,7 @@ export function rotaFiscalDelegada(method,path,emitir){
  ].some(r=>r.test(path));
  if(method!=="POST"||!emitir)return false;
  return [
-  /^\/fiscal\/central\/(?:preparacoes|naturezas\/aplicar|venda-teste\/(?:modelo|gerar)|vendas\/[1-9]\d{0,15}\/preparar|nfse-avulsa(?:\/[1-9]\d{0,15}\/operar)?|nfse-lote\/(?:sugestoes|contexto|testar|emitir))$/,
+  /^\/fiscal\/central\/(?:preparacoes|naturezas\/aplicar|venda-teste\/(?:modelo|gerar)|vendas\/[1-9]\d{0,15}\/preparar|nfse-avulsa(?:\/[1-9]\d{0,15}\/operar)?|nfse-lote\/(?:sugestoes|contexto|testar|consultar|emitir))$/,
   /^\/fiscal\/producao\/(?:modelo|rascunhos|operar\/(?:status|consultar|autorizar)|preparacoes\/[1-9]\d{0,15}\/(?:validar|gerar|renumerar)|notas\/\d{44}\/revisar-ficha)$/,
   /^\/fiscal\/(?:rascunho|testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar)))$/,
  ].some(r=>r.test(path));

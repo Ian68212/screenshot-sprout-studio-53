@@ -8,7 +8,7 @@ const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),conte
 let initialContext=!!(contextOS&&contextDoc&&[contextOS,contextDoc].every(v=>/^[1-9]\d{0,15}$/.test(v)));
 let initialNfseLote=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(contextLote||"");
 let fiscalAccess={acesso:false,emitir:false,administrar:false};
-let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[],arcos:null},cursor=null,loaded=false,locked=false;
+let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[],arcos:null},cursor=null,loaded=false,locked=false,nfsePollTimer=null,nfsePollAttempts=0;
 let fiscalBase=(initialContext||initialNfseLote||entry.get("base")==="historico")?"historico":"operacional";
 const types=["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"];
 async function api(path,body){
@@ -109,6 +109,27 @@ function error(e){const message=e.message||String(e);$("error").textContent=mess
 function reset(){pg=1;selected.clear();kind="";render();}
 function clearFilters(){["search","status","from","to"].forEach(id=>$(id).value="");reset();}
 async function loadArchive(next=false){const path="/fiscal/central/arquivo"+(next&&cursor?"?cursor="+cursor:"");const res=await api(path);const m=new Map((next?data.archive:[]).map(x=>[x.chave,x]));for(const x of res.notas||[])if(!m.has(x.chave))m.set(x.chave,x);data.archive=[...m.values()];cursor=res.proximo;}
+function pendingNfseDocumentIds(){
+ return data.os.filter(x=>x.tipo==="NFS-e"&&x.estado==="Em processamento"&&x.solicitacao?.origem==="contas-receber").map(x=>Number(x.id)).filter(Number.isSafeInteger);
+}
+function scheduleNfsePoll(reset=false){
+ if(reset)nfsePollAttempts=0;
+ if(nfsePollTimer){clearTimeout(nfsePollTimer);nfsePollTimer=null;}
+ const ids=pendingNfseDocumentIds();
+ if(tab!=="nfse"||env!=="producao"||!ids.length||nfsePollAttempts>=5)return;
+ nfsePollTimer=setTimeout(async()=>{
+  nfsePollTimer=null;
+  if(locked){scheduleNfsePoll();return;}
+  nfsePollAttempts++;
+  try{
+   const r=await api("/fiscal/central/nfse-lote/consultar",{documentos:ids});
+   $("notice").textContent=(r.autorizadas||0)+" NFS-e autorizada(s) · "+(r.pendentes||0)+" em processamento · "+(r.falhas||0)+" falha(s).";
+   await refresh();
+  }catch(e){
+   $("notice").textContent="Consulta automática da NFS-e: "+(e.message||e);
+  }
+ },5000);
+}
 async function refresh(){
  if(locked)return;locked=true;$("reload").disabled=true;$("notice").textContent="Consultando registros oficiais…";
  const tasks=[["pre",api("/fiscal/central/preparacoes")],["prod",api("/fiscal/producao")],["test",api("/fiscal/testes")],["drafts",api("/fiscal/rascunhos")],["os",api("/fiscal/central/oficina")],["arcos",api("/fiscal/central/oficina?base=arcos")],["nfse",api("/fiscal/nfse-teste")],["avulsas",api("/fiscal/central/nfse-avulsa")],["archive",loadArchive(false)]];
@@ -128,6 +149,7 @@ async function refresh(){
  loaded=failures.length<tasks.length;locked=false;$("reload").disabled=false;
  $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Base operacional e histórico separados; nenhum documento fiscal foi excluído.";
  render();
+ scheduleNfsePoll();
 }
 const input=(name,label,value="",type="text",required=false)=>'<label>'+esc(label)+(required?" *":"")+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required":"")+'></label>';
 const select=(name,label,opts,value="")=>'<label>'+esc(label)+'<select name="'+name+'">'+opts.map(x=>'<option value="'+esc(Array.isArray(x)?x[0]:x)+'" '+(String(Array.isArray(x)?x[0]:x)===String(value)?"selected":"")+'>'+esc(Array.isArray(x)?x[1]:x)+'</option>').join("")+'</select></label>';
@@ -830,6 +852,7 @@ document.addEventListener("submit",async e=>{
    }
    await refresh();
    $("notice").textContent=(result.autorizadas||0)+" NFS-e autorizada(s) · "+(result.pendentes||0)+" em processamento · "+(result.falhas||0)+" falha(s).";
+   if(result.pendentes)nfsePollAttempts=0;
   }
   else if(type==="fiscalCce"){await queryCorrections(form);}
   else if(type==="fiscalMail"){
@@ -1016,7 +1039,7 @@ $("rows").addEventListener("change",e=>{const id=e.target.dataset.select;if(!id)
 $("all").addEventListener("change",()=>{const checked=$("all").checked;for(const x of filtered().slice((pg-1)*12,pg*12))checked?selected.add(x.id):selected.delete(x.id);render();});
 $("filters").addEventListener("submit",e=>{e.preventDefault();pg=1;render();});
 $("search").addEventListener("input",()=>{pg=1;render();});$("status").addEventListener("change",()=>{pg=1;render();});
-$("include").onclick=()=>include().catch(error);$("otherInclude").onclick=fiscalAlternatives;$("reload").onclick=refresh;$("clear").onclick=clearFilters;$("close").onclick=()=>{if(!$("dialogBody").querySelector('[data-busy="1"]'))$("dialog").close();};$("dialog").addEventListener("cancel",e=>{if($("dialogBody").querySelector('[data-busy="1"]'))e.preventDefault();});$("send").onclick=()=>batch("autorizar");$("consult").onclick=()=>batch("consultar");$("print").onclick=danfeSelected;$("export").onclick=exportSelected;$("test").onclick=()=>tab==="nfse"?service():testForm();$("prodStatus").onclick=productionStatus;$("os").onclick=()=>osFrame();$("sales").onclick=()=>salesQueue().catch(error);$("avulsa").onclick=avulsa;
+$("include").onclick=()=>include().catch(error);$("otherInclude").onclick=fiscalAlternatives;$("reload").onclick=()=>{nfsePollAttempts=0;refresh();};$("clear").onclick=clearFilters;$("close").onclick=()=>{if(!$("dialogBody").querySelector('[data-busy="1"]'))$("dialog").close();};$("dialog").addEventListener("cancel",e=>{if($("dialogBody").querySelector('[data-busy="1"]'))e.preventDefault();});$("send").onclick=()=>batch("autorizar");$("consult").onclick=()=>batch("consultar");$("print").onclick=danfeSelected;$("export").onclick=exportSelected;$("test").onclick=()=>tab==="nfse"?service():testForm();$("prodStatus").onclick=productionStatus;$("os").onclick=()=>osFrame();$("sales").onclick=()=>salesQueue().catch(error);$("avulsa").onclick=avulsa;
 $("fiscalBase").onchange=()=>{fiscalBase=$("fiscalBase").value;selected.clear();pg=1;render();};
 $("moreArchive").onclick=async()=>{try{$("moreArchive").disabled=true;await loadArchive(true);render();}catch(e){$("notice").textContent=e.message;}finally{$("moreArchive").disabled=false;}};
 document.addEventListener("pointerdown",e=>{if(!$("rowMenu").hidden&&!$("rowMenu").contains(e.target)&&!e.target.closest("[data-open]"))closeRowMenu();});

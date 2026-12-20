@@ -102,6 +102,37 @@ function descricaoFiscalServico(servicos=[]){
   return texto;
 }
 
+export async function consultarLoteNfse(req,ids){
+  if(!Array.isArray(ids)||!ids.length||ids.length>100)falhar(422,"Selecione de 1 a 100 documentos NFS-e.");
+  const resultados=[];
+  for(const rawId of ids){
+    const id=natural(rawId);
+    let os=null;
+    try{
+      const [doc]=await q("SELECT id,os,estado FROM of_documento WHERE id=? AND tipo='NFS-e'",[id]);
+      if(!doc)falhar(404,"Documento NFS-e não encontrado.");
+      os=doc.os;
+      if(doc.estado==="Autorizado"){
+        resultados.push({id,os,ok:true,estado:"Autorizado"});
+        continue;
+      }
+      if(!["Em processamento","Rejeitado"].includes(doc.estado))
+        falhar(409,"Documento não está aguardando consulta no Giss.");
+      const retorno=await operarServicoGiss({files:{},body:{doc:String(id)},params:{id:String(os)},usuario:req.usuario});
+      resultados.push({id,os,ok:retorno?.estado==="Autorizado",pendente:["Recebido","Aguardando confirmação","Em processamento"].includes(retorno?.estado),...retorno});
+    }catch(e){
+      resultados.push({id,os,ok:false,pendente:false,erro:e.oficina?e.message:(e.message||"Falha ao consultar a NFS-e no Giss.")});
+    }
+  }
+  return {
+    total:resultados.length,
+    autorizadas:resultados.filter(x=>x.ok&&x.estado==="Autorizado").length,
+    pendentes:resultados.filter(x=>x.pendente).length,
+    falhas:resultados.filter(x=>!x.ok&&!x.pendente).length,
+    resultados
+  };
+}
+
 export async function emitirLoteNfseGiss(req,ids){
   const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
   if(cfg.provedor!=="giss")falhar(409,"O provedor configurado para NFS-e não é o GissOnline.");
