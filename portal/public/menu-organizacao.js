@@ -64,7 +64,8 @@ async function refreshCategoryPolicy(){
 fetch("/colaborador/api/erp-historico/fiscal/acesso").then(r=>r.ok?r.json():null).then(a=>{
  if(!a?.administrar||document.getElementById("vendaRapidaNav"))return;
  const link=document.createElement("a");
- link.id="vendaRapidaNav";link.dataset.menuOrderKey="venda-rapida";link.href="/colaborador/venda-rapida.html";
+ link.id="vendaRapidaNav";link.dataset.menuOrderKey="venda-rapida";link.href="#venda-rapida";
+  link.dataset.module="venda-rapida";
  link.textContent="Venda Rápida";menu.append(link);renderCategories();
 }).catch(()=>{});
 const categoryIndex=new Map(categories.flatMap((g,i)=>g[2].map(k=>[k,i])));
