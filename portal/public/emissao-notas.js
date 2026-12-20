@@ -397,6 +397,30 @@ function batch(op){
  if(env==="homologacao"&&op==="consultar"){testForm();return;}
  modal(op==="consultar"?"Consultar situação fiscal":"Enviar notas selecionadas",'<p class="note '+(env==="producao"&&op==="autorizar"?"warning":"")+'">'+(env==="producao"&&op==="autorizar"?"ATENÇÃO: produção, com valor fiscal. A transmissão será sequencial. Confira destinatários, valores e numeração.":"Ambiente: "+esc(env))+'</p><div>'+list.map(x=>'<p>'+esc(x.numero)+" / "+esc(x.serie)+" · "+esc(x.name)+" · "+money(x.amount)+'</p>').join("")+'</div><form data-form="batch" data-op="'+op+'" data-env="'+env+'">'+certFields()+(env==="producao"&&op==="autorizar"?'<label><span><input type="checkbox" name="confirmar" required> Confirmo que são operações reais conferidas e autorizo a transmissão.</span></label>':"")+'<div class="formactions"><button class="primary">'+(op==="consultar"?"Consultar selecionadas":"Confirmar envio")+'</button></div><div id="batchResult" role="status"></div></form>');
 }
+async function nfseBatchConfig(){
+ if(!fiscalAccess.administrar)throw Error("Somente administradores podem alterar a configuração fiscal da NFS-e.");
+ fiscalSettings=await api(fiscalSettingsPath);
+ let cert={configurado:false,armazenamentoDisponivel:false};
+ try{cert=await api("/fiscal/central/certificado-digital");}catch{}
+ const n=fiscalSettings.dados.nfse||{};
+ modal("Configurar emissão automática de NFS-e",
+  '<p class="note">Defina o provedor correto antes de transmitir. Jundiaí mantém o GissOnline para contribuintes que continuam no emissor municipal; empresas obrigadas ao padrão nacional devem usar o provedor Nacional.</p>'+
+  '<p class="note '+(cert.configurado?"":"warning")+'">Certificado A1 do servidor: <b>'+(cert.configurado?"configurado":"não configurado")+'</b>'+(cert.configurado&&cert.certificado?.validoAte?" · válido até "+esc(cert.certificado.validoAte):"")+'.</p>'+
+  '<form data-form="nfseBatchConfig" data-version="'+esc(fiscalSettings.versao)+'"><div class="formgrid">'+
+  select("provedor","Provedor NFS-e",[["","Selecione"],["giss","GissOnline · Jundiaí"],["nacional","Emissor Nacional NFS-e"]],n.provedor||"")+
+  select("regime","Regime da empresa",[["","Selecione"],["normal","Regime normal"],["presumido","Lucro presumido"],["real","Lucro real"],["simples","Simples Nacional"],["mei","MEI"]],n.regime||"")+
+  input("inscricaoMunicipal","Inscrição municipal",n.inscricaoMunicipal||"","text",true)+
+  input("serieRps","Série do RPS",n.serieRps||"","text",true)+
+  input("proximoRps","Próximo RPS disponível",n.proximoRps||"","text",true)+
+  input("loteMaximo","Máximo por lote",String(n.loteMaximo||100),"number",true)+
+  input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05","text",true)+
+  input("codigoTributacaoMunicipio","Código tributação municipal",n.codigoTributacaoMunicipio||"449","text",true)+
+  input("codigoNbs","Código NBS",n.codigoNbs||"120029000","text",true)+
+  input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
+  '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
+  '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
+  '<div class="formactions"><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
+}
 function nfseBatchReview(items){
  const rows=items.slice(0,100),ready=rows.filter(x=>x.state==="rascunho"&&x.raw?.solicitacao?.origem==="contas-receber");
  const pend=rows.filter(x=>!ready.includes(x));
@@ -405,7 +429,7 @@ function nfseBatchReview(items){
   (pend.length?'<p class="note warning">'+pend.length+' documento(s) precisam de revisão antes da emissão.</p>':"")+
   '<div class="actions">'+rows.map(x=>'<p><b>OS RX-'+esc(String(x.raw.os).padStart(6,"0"))+'</b> · '+esc(x.name||"—")+' · '+money(x.amount)+' · '+esc(label(x.state))+'</p>').join("")+'</div>'+
   '<p class="note warning">Emissão automática em produção exige provedor NFS-e configurado e certificado A1 disponível no servidor. Após validar esses parâmetros, o lote poderá ser transmitido sequencialmente com retorno individual por OS.</p>'+
-  '<div class="formactions"><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>');
+  '<div class="formactions"><button type="button" data-nfse-config="1">Configurar emissão automática</button><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>');
 }
 function directSend(items){
  const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
@@ -733,6 +757,28 @@ document.addEventListener("submit",async e=>{
    fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
    modal("Configurações salvas",'<p class="note">Padrões de preenchimento gravados na base da empresa. Serão utilizados nas novas fichas de NF-e.</p><div class="formactions"><button type="button" data-config-fiscal="'+esc(form.dataset.section)+'">Voltar às configurações</button></div>');
   }
+  else if(type==="nfseBatchConfig"){
+   const version=Number(form.dataset.version);
+   if(!fiscalSettings||version!==fiscalSettings.versao)throw Error("Reabra a configuração de NFS-e para atualizar a versão.");
+   const next=structuredClone(fiscalSettings.dados);
+   next.nfse={
+    ambiente:String(v.ambiente||""),
+    provedor:String(v.provedor||""),
+    regime:String(v.regime||""),
+    loteMaximo:Number(v.loteMaximo),
+    inscricaoMunicipal:String(v.inscricaoMunicipal||"").trim(),
+    serieRps:String(v.serieRps||"").trim(),
+    proximoRps:String(v.proximoRps||"").trim(),
+    itemListaServico:String(v.itemListaServico||"").trim(),
+    codigoTributacaoMunicipio:String(v.codigoTributacaoMunicipio||"").trim(),
+    codigoNbs:String(v.codigoNbs||"").trim(),
+    aliquotaIss:String(v.aliquotaIss||"").trim()
+   };
+   if(next.nfse.provedor==="giss"&&["simples","mei"].includes(next.nfse.regime))
+    throw Error("Confira o regime: para empresas obrigadas ao Emissor Nacional, não selecione GissOnline.");
+   fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
+   modal("Configuração NFS-e salva",'<p class="note">Parâmetros gravados. Volte ao lote e execute a validação antes de transmitir documentos reais.</p><div class="formactions"><button type="button" data-fv-close>Fechar</button></div>');
+  }
   else if(type==="fiscalCce"){await queryCorrections(form);}
   else if(type==="fiscalMail"){
    const row=rows().find(x=>x.id===form.dataset.row),mirror=form.dataset.mirror==="1";
@@ -856,6 +902,7 @@ document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;
  if(b.id==="fiscalConfigToggle"){configToggle();return;}
  if(b.dataset.configFiscal){if($("dialogBody").querySelector('[data-busy="1"]'))return;try{await openFiscalConfig(b.dataset.configFiscal);}catch(err){error(err);}return;}
+ if(b.hasAttribute("data-nfse-config")){try{await nfseBatchConfig();}catch(err){error(err);}return;}
  if(b.hasAttribute("data-config-cce-more")){
   const f=$("configCceForm");if(!f||f.dataset.busy)return;f.dataset.busy="1";b.disabled=true;$("error").textContent="";
   try{await queryCorrections(f,true);}catch(err){error(err);b.hidden=false;}finally{delete f.dataset.busy;b.disabled=false;}return;
