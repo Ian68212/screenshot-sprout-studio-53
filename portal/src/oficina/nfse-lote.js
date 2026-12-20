@@ -120,7 +120,7 @@ export async function emitirLoteNfseGiss(req,ids){
       osErro=doc?.os||null;
       if(!doc)falhar(404,"Rascunho NFS-e não encontrado.");
       if(doc.estado==="Autorizado"){resultados.push({id,os:doc.os,ok:true,estado:"Autorizado",existente:true});continue;}
-      if(doc.estado!=="Rascunho")falhar(409,"Documento não está em rascunho.");
+      if(!["Rascunho","Rejeitado"].includes(doc.estado))falhar(409,"Documento não está disponível para emissão ou reenvio.");
       const dados=JSON.parse(doc.dados||"{}");
       if(dados.solicitacao?.origem!=="contas-receber")falhar(409,"Documento não pertence à fila de Contas a Receber.");
       const os=await obter(q,doc.os);
@@ -129,9 +129,13 @@ export async function emitirLoteNfseGiss(req,ids){
       if(!cadastro)falhar(409,"Cadastro fiscal do tomador não foi localizado de forma única.");
       const codigoMunicipio=await ibgePorCep(cadastro.cep,cepCache);
       if(!codigoMunicipio)falhar(409,"Não foi possível validar o código IBGE do CEP do tomador.");
-      const numero=await reservarRps(cnpj,cfg),emissao=hoje();
+      const rejeitado=doc.estado==="Rejeitado"&&dados.giss;
+      const numero=rejeitado?Number(dados.giss.numero):await reservarRps(cnpj,cfg);
+      const serieRps=rejeitado?String(dados.giss.serie||cfg.serieRps):cfg.serieRps;
+      if(!Number.isSafeInteger(numero)||numero<1)falhar(409,"RPS rejeitado sem numeração válida para reenvio.");
+      const emissao=hoje();
       const xml=loteRpsGiss({
-        numero:String(numero),serie:cfg.serieRps,emissao,competencia:emissao,
+        numero:String(numero),serie:serieRps,emissao,competencia:emissao,
         tomador:{...cadastro,codigoMunicipio},
         descricao:descricaoFiscalServico(dados.solicitacao.servicos),
         valor:(Number(dados.total||0)/100).toFixed(2),

@@ -98,7 +98,10 @@ export async function operarServicoGiss(req) {
         }
         const d = await documento(db,os,{tipo:"NFS-e",numero:r.numero,data:r.dia,valor:r.valor,forma:req.body.forma,
           parcelas:vencimentos.map(data=>({data})),documentoVinculado:req.body.documentoVinculado},false);
-        await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
+        const [existenteRps]=await db("SELECT doc FROM of_giss_rps WHERE cnpj=? AND im=? AND serie=? AND numero=? FOR UPDATE",[r.cnpj,r.im,r.serie,r.numero]);
+        if(existenteRps&&Number(existenteRps.doc)!==Number(d.id))falhar(409,"Este RPS já está vinculado a outro documento fiscal.");
+        if(existenteRps)await db("UPDATE of_giss_rps SET lote=? WHERE doc=?",[r.lote,d.id]);
+        else await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
         await db("UPDATE of_documento SET estado='Em processamento', dados=JSON_SET(dados,'$.giss',JSON_EXTRACT(?, '$')) WHERE id=?",[JSON.stringify(r),d.id]);
         await evento(db,os.id,"giss-envio",randomUUID(),{doc:d.id,rps:r.numero},req.usuario);
         return d.id;

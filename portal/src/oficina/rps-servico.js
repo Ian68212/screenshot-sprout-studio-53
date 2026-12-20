@@ -23,7 +23,7 @@ export function loteRpsGiss({numero,serie,emissao,competencia,tomador,descricao,
   const trib=grupo("trib",grupo("tribFed",grupo("piscofins",campo("CST","00"))),grupo("totTrib",campo("indTotTrib",0)));
   const ibs=grupo("IBSCBS",campo("finNFSe",0),campo("indFinal",0),campo("cIndOp","050101"),campo("indDest",0),
     grupo("valores",grupo("trib",grupo("gIBSCBS",campo("CST","000"),campo("cClassTrib","000001"))),campo("cLocalidadeIncid","3525904"),campo("pRedutor","0.00"),campo("vBC",reais(Math.max(0,centavos-iss)))));
-  const servico=grupo("Servico",grupo("Valores",campo("ValorServicos",valorTexto),campo("ValorIss",reais(iss)),campo("Aliquota",(aliquota/100).toFixed(4)),trib,ibs),
+  const servico=grupo("Servico",grupo("Valores",campo("ValorServicos",valorTexto),campo("ValorIss",reais(iss)),campo("Aliquota",aliquota.toFixed(2)),trib,ibs),
     campo("IssRetido",2),campo("ItemListaServico",config.itemListaServico),campo("CodigoTributacaoMunicipio",config.codigoTributacaoMunicipio),campo("CodigoNbs",config.codigoNbs),
     campo("Discriminacao",descricao),campo("CodigoMunicipio","3525904"),campo("CodigoPais","0076"),campo("ExigibilidadeISS",1),campo("MunicipioIncidencia","3525904"));
   const endereco=grupo("Endereco",campo("Endereco",tomador.endereco),campo("Numero",tomador.numero),tomador.complemento?campo("Complemento",tomador.complemento):"",campo("Bairro",tomador.bairro),campo("CodigoMunicipio",municipio),campo("Uf",tomador.uf),campo("Cep",cep));
