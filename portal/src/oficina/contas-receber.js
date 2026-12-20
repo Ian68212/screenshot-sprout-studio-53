@@ -6,7 +6,8 @@ import { ensureBankSchema, requireRegisteredBank } from "../contas-bancarias.js"
 import { baseLocal } from "../erp-local.js";
 import { centavos, prepararBaixa } from "../erp-baixas.js";
 import { obter, evento } from "./base.js";
-import { documento } from "./financeiro.js";
+import { documento, enviarContasReceber } from "./financeiro.js";
+import { podeAcessarMenu } from "../menu-permissoes.js";
 import { clienteDoFinanceiro, gravarCliente, codigoDocumento } from "./clientes.js";
 
 const MOD="contas_receber",MAX=999999999999;
@@ -308,6 +309,53 @@ export function mountContasReceber(router){
    await auditar(req.usuario.id,"contas_receber_solicitar_nfse",String(item.id),req.ip,run);
    return {os:os.id,doc:d.id,estado:"Rascunho",existente:false};
  }
+ router.post("/gestao-arcos-dourados/faturar-lote",wrap(async(req,res)=>{
+  const p=permissions(req),b=req.body||{};
+  if(req.usuario.perfil!=="admin"||!req.of.enviarReceber||!p.abrirOS||!await podeAcessarMenu(req.usuario,"gestao-arcos-dourados"))fail(403,"Faturamento em lote reservado à administração autorizada.");
+  if(!["financeiro","nfse"].includes(b.modo)||b.confirmar!==true)fail(422,"Confirme a operação.");
+  if(b.modo==="nfse"&&!p.solicitarNfse)fail(403,"Sem autorização para preparar NFS-e.");
+  if(!Array.isArray(b.ordens)||!b.ordens.length||b.ordens.length>100)fail(422,"Selecione de 1 a 100 OS por lote.");
+  const list=b.ordens.map(v=>({id:integer(v.id,"OS"),valor:inputAmount(v.valor),vencimento:date(v.vencimento),forma:string(v.forma,100,"forma de pagamento")}));
+  if(new Set(list.map(v=>v.id)).size!==list.length||list.some(v=>!v.vencimento||!v.forma))fail(422,"Confira as datas, formas de pagamento e seleção.");
+  const sch=await schema(),lote=randomUUID(),resultados=[];
+  for(const item of list){
+    try{
+      const result=await transaction(async run=>{
+        const os=await obter(run,item.id,true);
+        if(os.dados.canal!=="rede"||!["Concluída","Entregue"].includes(os.fase))fail(409,"A OS precisa pertencer à rede e estar concluída ou entregue.");
+        const [orc]=await run("SELECT o.preco,o.situacao,v.orcamento AS versionado FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1",[os.id]);
+        const total=orc?.versionado?Number(orc.preco):Number(os.dados.precoFinal)>0?Number(os.dados.precoFinal):Number(orc?.preco||0);
+        if(["Recusado","Reprovado","Cancelado"].includes(orc?.situacao)||total!==item.valor)fail(409,"Valor do orçamento alterado ou inválido. Atualize a consulta.");
+        const ids=async()=>[...new Set((await run("SELECT registro FROM of_titulo WHERE os=? AND tipo=? ORDER BY registro",[os.id,MOD])).map(t=>Number(t.registro)))];
+        const before=await ids();
+        if(before.length){
+          const current=await lockRows(run,before,sch,p);
+          const active=[...current.values()].map(v=>v.x).filter(x=>x.situacao!=="Cancelada");
+          if(active.some(x=>x.revisar||x.origem!=="os")||active.reduce((a,x)=>a+x.valor,0)>total)fail(409,"Confira os títulos existentes.");
+        }
+        const enviado=await enviarContasReceber(run,os,{forma:item.forma,vencimento:item.vencimento});
+        const after=await ids(),current=await lockRows(run,after,sch,p);
+        const active=[...current.values()].map(v=>v.x).filter(x=>x.situacao!=="Cancelada");
+        if(!active.length||active.some(x=>x.revisar||x.origem!=="os")||active.reduce((a,x)=>a+x.valor,0)!==total)fail(409,"Títulos não coincidem com o orçamento.");
+        let fiscal=null;
+        if(b.modo==="nfse"){
+          const x=active[0];
+          fiscal=await solicitarNfseItem(run,req,{id:Number(x.id),versao:x.versao},sch,p,lote);
+          if(fiscal.estado==="Rascunho"){
+            const [doc]=await run("SELECT dados FROM of_documento WHERE id=?",[fiscal.doc]);
+            const d=typeof doc.dados==="string"?JSON.parse(doc.dados):doc.dados;
+            if(d.solicitacao?.lote!==lote)fail(409,"Rascunho existente fora do fluxo de faturamento. Confira no emissor.");
+          }
+        }
+        await evento(run,os.id,"faturamento-lote-arcos",randomUUID(),{lote,modo:b.modo,titulos:active.map(x=>x.id),doc:fiscal?.doc||null},req.usuario);
+        await auditar(req.usuario.id,"arcos_faturamento_lote",JSON.stringify({os:os.id,lote,modo:b.modo}),req.ip,run);
+        return {titulos:active.length,novoTitulo:!!enviado.id,doc:fiscal?.doc||null,estado:fiscal?.estado||null};
+      });
+      resultados.push({id:item.id,ok:true,...result});
+    }catch(e){resultados.push({id:item.id,ok:false,erro:e.oficina?e.message:"Não foi possível processar esta OS."});}
+  }
+  res.json({lote,total:list.length,resultados,preparadas:resultados.filter(x=>x.ok&&x.estado==="Rascunho").length});
+ }));
  router.post(root+"/solicitar-nfse",wrap(async(req,res)=>{
   const p=requirePermission(req,"solicitarNfse"),[item]=items([req.body||{}]),sch=await schema();
   const result=await transaction(run=>solicitarNfseItem(run,req,item,sch,p));
