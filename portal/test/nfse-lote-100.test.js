@@ -24,6 +24,8 @@ test("Emissor seleciona o lote e só transmite após confirmação explícita",(
   assert.match(emissor,/data-form="nfseBatchEmit"/);
   assert.match(emissor,/autorizo a emissão real/);
   assert.match(emissor,/nfse-lote\/emitir/);
+  assert.match(emissor,/data-nfse-row/);
+  assert.match(emissor,/selectedOs\.length>=1/);
 });
 
 test("motor Giss usa A1 do servidor, sequência exclusiva e retorno individual",()=>{
