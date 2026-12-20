@@ -523,6 +523,147 @@ export async function situacoesRecebimento(db, osIds) {
   return resultado;
 }
 
+
+export async function listarEnviosContasReceber(db) {
+  const ordens = await db(
+    "SELECT id,fase,versao,dados,criado_em,atualizado_em FROM of_os WHERE excluida_em IS NULL ORDER BY id DESC LIMIT 1000",
+  );
+  if (!ordens.length) return { ordens: [], limite: 1000 };
+
+  const ids = ordens.map((o) => Number(o.id));
+  const ph = ids.map(() => "?").join(",");
+  const [orcamentos, documentos, titulosRows] = await Promise.all([
+    db(
+      "SELECT o.os,o.preco,o.situacao,EXISTS(SELECT 1 FROM of_orcamento_versao v WHERE v.orcamento=o.id) AS versionado " +
+        "FROM of_orcamento o JOIN (SELECT os,MAX(id) id FROM of_orcamento WHERE os IN (" +
+        ph +
+        ") GROUP BY os) x ON x.id=o.id",
+      ids,
+    ),
+    db(
+      "SELECT os," +
+        "SUM(CASE WHEN tipo IN ('NFS-e','NF-e') AND estado='Autorizado' AND protocolo IS NOT NULL THEN 1 ELSE 0 END) AS emitidas," +
+        "SUM(CASE WHEN tipo IN ('NFS-e','NF-e') AND estado='Cancelado' THEN 1 ELSE 0 END) AS canceladas " +
+        "FROM of_documento WHERE os IN (" +
+        ph +
+        ") GROUP BY os",
+      ids,
+    ),
+    db(
+      "SELECT t.os,t.id AS vinculo,t.registro,r.dados FROM of_titulo t JOIN rp_erp_registro r ON r.id=t.registro " +
+        "WHERE t.tipo='contas_receber' AND t.os IN (" +
+        ph +
+        ") ORDER BY t.os,t.id",
+      ids,
+    ),
+  ]);
+
+  const orcamentoPorOs = new Map(orcamentos.map((o) => [Number(o.os), o]));
+  const fiscalPorOs = new Map(documentos.map((d) => [Number(d.os), d]));
+  const base = await baseLocal();
+  const cols = base?.resumo?.contas_receber?.colunas || [];
+  const ix = Object.fromEntries(
+    ["Valor documento", "Valor recebido", "Situação", "Data vencimento", "Forma pagamento"].map((k) => [
+      k,
+      cols.indexOf(k),
+    ]),
+  );
+  const titulosPorOs = new Map();
+  if (Object.values(ix).every((i) => i >= 0)) {
+    for (const row of titulosRows) {
+      let d;
+      try {
+        d = JSON.parse(row.dados);
+      } catch {
+        continue;
+      }
+      const total = centavos(d[ix["Valor documento"]]) || 0;
+      const recebido = centavos(d[ix["Valor recebido"]] || "0") || 0;
+      const situacao = String(d[ix["Situação"]] || "");
+      const item = {
+        total,
+        recebido,
+        saldo: Math.max(0, total - recebido),
+        situacao,
+        vencimento: dataFinanceiraISO(d[ix["Data vencimento"]]) || "",
+        forma: String(d[ix["Forma pagamento"]] || ""),
+      };
+      const id = Number(row.os);
+      if (!titulosPorOs.has(id)) titulosPorOs.set(id, []);
+      titulosPorOs.get(id).push(item);
+    }
+  }
+
+  const resultado = ordens.map((row) => {
+    let dados = {};
+    try {
+      dados = JSON.parse(row.dados || "{}");
+    } catch {}
+    const destino = dados.destinatarioFiscal || dados.destino || {};
+    const orc = orcamentoPorOs.get(Number(row.id));
+    const total = orc?.versionado
+      ? orc.situacao === "Recusado"
+        ? 0
+        : Number(orc.preco)
+      : Number(dados.precoFinal) > 0
+        ? Number(dados.precoFinal)
+        : ["Recusado", "Reprovado"].includes(orc?.situacao)
+          ? 0
+          : Number(orc?.preco ?? 0);
+    const contas = titulosPorOs.get(Number(row.id)) || [];
+    const ativas = contas.filter((t) => !String(t.situacao).toLowerCase().startsWith("cancelad"));
+    const canceladas = contas.filter((t) => String(t.situacao).toLowerCase().startsWith("cancelad"));
+    const registrado = ativas.reduce((n, t) => n + t.total, 0);
+    const estado =
+      ativas.length > 0
+        ? registrado >= total && total > 0
+          ? "enviada"
+          : "parcial"
+        : canceladas.length
+          ? "cancelada"
+          : "nao_enviada";
+    const cliente = String(destino.cliente || dados.cliente || "").trim();
+    const aptaFase = ["Concluída", "Entregue"].includes(row.fase);
+    const elegivel = aptaFase && Number.isSafeInteger(total) && total > registrado && total > 0 && !!cliente;
+    const motivo = elegivel
+      ? ""
+      : !aptaFase
+        ? "Conclua o serviço antes do envio."
+        : !Number.isSafeInteger(total) || total <= 0
+          ? "Informe um orçamento ou valor final positivo."
+          : !cliente
+            ? "Identifique o cliente/destinatário fiscal."
+            : registrado >= total
+              ? "Valor já enviado integralmente."
+              : "Confira os dados financeiros.";
+    const fiscal = fiscalPorOs.get(Number(row.id)) || {};
+    const ultimo = ativas.at(-1) || canceladas.at(-1) || null;
+    return {
+      id: Number(row.id),
+      versao: Number(row.versao),
+      fase: row.fase,
+      cliente,
+      destino: String(destino.sigla || destino.codigo || destino.unidade || "").trim(),
+      pedido: String(destino.pedido?.numero || destino.numero || dados.pedidoNumero || "").trim(),
+      equipamento: String(dados.tipo || dados.modelo || "").trim(),
+      numeroSerie: String(dados.numeroSerie || dados.serie || "").trim(),
+      total: Number.isSafeInteger(total) ? total : 0,
+      registrado,
+      saldoEnviar: Number.isSafeInteger(total) ? Math.max(0, total - registrado) : 0,
+      estado,
+      elegivel,
+      motivo,
+      notaFiscal: Number(fiscal.emitidas || 0) > 0 ? "emitida" : Number(fiscal.canceladas || 0) > 0 ? "cancelada" : "nao_emitida",
+      titulos: contas.length,
+      vencimento: ultimo?.vencimento || "",
+      forma: ultimo?.forma || "",
+      atualizadoEm: row.atualizado_em,
+    };
+  });
+
+  return { ordens: resultado, limite: 1000 };
+}
+
 export async function titulos(db, os, tipo) {
   const base = await baseLocal();
   if (!base) return [];
