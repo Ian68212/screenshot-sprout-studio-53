@@ -513,6 +513,7 @@ export function rotasOficina(dir) {
   }));
   get("/acesso", modulos, async (req) => ({
     usuario: req.usuario.nome,
+    administrador: req.usuario.perfil === "admin",
     acoes: req.of,
     fases: await roteiro(),
   }));
