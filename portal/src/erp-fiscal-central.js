@@ -18,6 +18,8 @@ import { mountConsultasFiscais } from "./fiscal-consultas.js";
 import { mountNaturezasFiscais, prepararNaturezasFiscais, aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
 import { contextoLoteNfse, emitirLoteNfseGiss, testarConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
+// Marco operacional solicitado em 20/12/2026, 05:43 de São Paulo. Não altera a escrituração nem a numeração.
+const corteOperacional="2026-12-20T08:43:00.000Z";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
 let ready;
@@ -152,9 +154,9 @@ export function mountFiscalCentral(router,wrap){
   const cursor=Number(req.query.cursor||Number.MAX_SAFE_INTEGER);
   if(!Number.isSafeInteger(cursor)||cursor<1)return res.sendStatus(400);
   const company=await emitenteProducao();
-  const rows=await q("SELECT id,arquivo FROM rp_hist_documento WHERE modulo='nfe' AND LOWER(nome) LIKE '%.xml' AND id<? ORDER BY id DESC LIMIT 100",[cursor]);
+  const rows=await q("SELECT d.id,d.arquivo,l.criado_em FROM rp_hist_documento d JOIN rp_hist_lote l ON l.hash=d.lote WHERE d.modulo='nfe' AND LOWER(d.nome) LIKE '%.xml' AND d.id<? ORDER BY d.id DESC LIMIT 100",[cursor]);
   const map=new Map();
-  for(const row of rows){const d=archiveSummary(row.arquivo.toString("utf8"),company);if(d&&!map.has(d.chave))map.set(d.chave,{...d,arquivo:row.id});}
+  for(const row of rows){const d=archiveSummary(row.arquivo.toString("utf8"),company);if(d&&!map.has(d.chave))map.set(d.chave,{...d,arquivo:row.id,criado_em:row.criado_em});}
   res.json({notas:[...map.values()],proximo:rows.length===100?Number(rows.at(-1).id):null});
  }));
  router.get(root+"/arquivo/:id/xml",wrap(async(req,res)=>{
@@ -238,10 +240,15 @@ export function mountFiscalCentral(router,wrap){
   });
   if(!result)return res.status(409).json({erro:"Pedido não elegível para preparação de venda; confira a origem."});res.json(result);
  }));
- router.get(root+"/oficina",wrap(async(_req,res)=>{
+ router.get(root+"/oficina",wrap(async(req,res)=>{
   await prepararOficina();
-  const rows=await q("SELECT d.id,d.os,d.tipo,d.estado,d.dados,d.protocolo,d.chave_oficial,d.criado_em,o.fase FROM of_documento d JOIN of_os o ON o.id=d.os WHERE o.excluida_em IS NULL AND d.tipo IN ('NF-e','NFS-e','Remessa','Retorno') ORDER BY d.id DESC LIMIT 200");
-  res.json(rows.map(r=>{const d=JSON.parse(r.dados);return {id:r.id,os:r.os,tipo:r.tipo,estado:r.estado,protocolo:r.protocolo,chave:r.chave_oficial,criado:r.criado_em,fase:r.fase,numero:d.numero||d.giss?.numero||"",pessoa:d.pessoa||"",data:d.data||"",solicitacao:d.solicitacao||null,externa:d.externa===1,temGiss:Boolean(d.giss),destinatario:d.destinatario||"",forma:d.forma||"",parcelas:(d.parcelas||[]).map(p=>({data:p.data,valor:p.valor})),valor:(d.total??d.valor)==null?null:Number(d.total??d.valor)/100};}));
+  const operacional=req.query.base==="arcos";
+  // Os critérios reproduzem a projeção fiscal da Gestão Arcos Dourados.
+  const arcos=" AND JSON_UNQUOTE(JSON_EXTRACT(o.dados,'$.canal'))='rede' AND ((d.tipo IN ('NF-e','NFS-e') AND d.estado='Autorizado' AND COALESCE(d.protocolo,'')<>'') OR (d.tipo='Remessa' AND d.estado='Registrado') OR (d.tipo='Retorno' AND (d.estado='Registrado' OR (d.estado='Autorizado' AND COALESCE(d.protocolo,'')<>''))))";
+  const rows=await q("SELECT d.id,d.os,d.tipo,d.estado,d.dados,d.protocolo,d.chave_oficial,d.criado_em,o.fase FROM of_documento d JOIN of_os o ON o.id=d.os WHERE o.excluida_em IS NULL AND d.tipo IN ('NF-e','NFS-e','Remessa','Retorno')"+(operacional?arcos:"")+" ORDER BY d.id DESC LIMIT "+(operacional?"10001":"200"));
+  if(operacional&&rows.length>10000)return res.status(422).json({erro:"Base Arcos acima do limite. Revise a paginação antes de consolidar."});
+  const docs=rows.map(r=>{const d=JSON.parse(r.dados);return {id:r.id,os:r.os,tipo:r.tipo,estado:r.estado,protocolo:r.protocolo,chave:r.chave_oficial,criado:r.criado_em,fase:r.fase,numero:d.numero||d.giss?.numero||"",pessoa:d.pessoa||"",data:d.data||"",solicitacao:d.solicitacao||null,externa:d.externa===1,temGiss:Boolean(d.giss),destinatario:d.destinatario||"",forma:d.forma||"",parcelas:(d.parcelas||[]).map(p=>({data:p.data,valor:p.valor})),valor:(d.total??d.valor)==null?null:Number(d.total??d.valor)/100};});
+  res.json(operacional?{rows:docs,corte:corteOperacional}:docs);
  }));
  router.post(root+"/oficina/:os/:doc/excluir",wrap(async(req,res)=>{
   if(req.usuario?.perfil!=="admin")return res.status(403).json({erro:"Somente administradores podem excluir rascunhos fiscais."});
