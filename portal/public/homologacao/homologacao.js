@@ -42,7 +42,7 @@ const moduleRoutes = {
   "contratos-assinaturas":{url:"/colaborador/contratos-assinaturas.html",title:"Meus contratos para assinatura"},
   "central-demandas": {url:"/colaborador/centrais.html",title:"Central de Demandas"},
   "central-vendas": {url:"/colaborador/centrais.html?modulo=vendas",title:"Central de Vendas"},
-  "venda-rapida": {url:"/colaborador/venda-rapida.html",title:"Venda Rápida"} ,
+  "venda-rapida": {url:"/colaborador/venda-rapida.html?v=oficial3",title:"Venda Rápida"} ,
   permissoes: {url:"/colaborador/matriz-delegada.html",title:"Permissões de Acesso"},
   organograma: {url:"/colaborador/gestao-delegada.html?modulo=organograma",title:"Organograma"},
   recrutamento: {url:"/colaborador/gestao-delegada.html?modulo=recrutamento",title:"Recrutamento"},

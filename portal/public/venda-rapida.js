@@ -13,9 +13,19 @@ async function api(path="",body){
  if(!res.ok||!data)throw Object.assign(Error(data?.erro||"Confira sua sessão e a permissão de administrador."),{salva:data?.salva});
  return data;
 }
-const discount=()=>Math.round(Number($("discount").value)*100);
-const total=()=>cart.reduce((a,x)=>a+x.qtd*x.preco,0)-discount();
+const subtotal=()=>cart.reduce((a,x)=>a+x.qtd*x.preco,0);
+const discount=()=>{
+ const cents=Math.round(Number($("discount").value)*100);
+ return $("percent").classList.contains("on")?Math.round(subtotal()*cents/10000):cents;
+};
+for(const id of ["percent","real"])$(id).onclick=()=>{
+ for(const key of ["percent","real"])$(key).classList.toggle("on",key===id);
+ $("discount").value=0;calc();$("discount").focus();
+};
+const total=()=>subtotal()-discount();
 function calc(){
+ document.querySelector(".count").textContent=cart.length;
+ $("subtotal").textContent=br(subtotal());$("off").textContent=br(discount());
  $("total").textContent=br(total());
  $("effect").textContent=(tipo==="produto"?"Após autorização, baixa no estoque e ":"Após autorização, ")+($("paid").checked?"registro como recebido.":"lançamento em Contas a Receber.");
 }
@@ -39,7 +49,7 @@ function switchType(next){
  if(next===tipo||busy)return;
  if(cart.length&&!confirm("Remover os itens atuais para mudar o tipo da venda?"))return;
  version++;tipo=next;$("natureLabel").hidden=$("nature").disabled=tipo==="servico";cart=[];$("item").value="";$("items").replaceChildren();
- for(const id of ["produto","servico"])$(id).setAttribute("aria-pressed",String(id===tipo));
+ for(const id of ["produto","servico"]){$(id).setAttribute("aria-pressed",String(id===tipo));$(id).classList.toggle("on",id===tipo)}
  $("searchLabel").textContent=$(tipo).textContent;
  $("save").textContent="Salvar, finalizar e emitir "+(tipo==="produto"?"NF-e":"NFS-e");
  render();
@@ -81,7 +91,16 @@ function search(id){
 }
 search("client");search("item");
 $("discount").oninput=calc;
-$("method").onchange=()=>$("card").hidden=!$("method").value.startsWith("Cartão");
+const methods=document.querySelectorAll("[data-pay]");
+$("method").onchange=()=>{
+ const value=$("method").value;
+ $("card").hidden=!value.startsWith("Cartão");
+ methods.forEach((b,i)=>b.classList.toggle("on",i===1?!$("card").hidden:value===b.textContent.trim()));
+};
+methods.forEach((b,i)=>b.onclick=()=>{
+ $("method").value=i===1?"Cartão de crédito":b.textContent.trim();
+ $("method").onchange();
+});
 $("due").min=$("due").value=today();
 $("paid").onchange=async()=>{
  const yes=$("paid").checked;
@@ -105,6 +124,9 @@ $("save").onclick=()=>{
  if(busy||!$("sale").reportValidity())return;
  if(!client||!cart.length||loading||$("item").value.trim()||total()<=0)return notice("Selecione o cliente e os itens da lista e confira o total.");
  const body={id:crypto.randomUUID(),tipo,natureza:tipo==="produto"?JSON.parse($("nature").value):null,cliente:client.id,forma:$("method").value,parcelas:Number($("parts").value),vencimento:$("due").value,pago:$("paid").checked,conta:$("bank").value,desconto:discount(),total:total(),itens:cart.map(({id,qtd,preco})=>({id,qtd,preco})),confirmar:true};
+ const doc=tipo==="produto"?"NF-e":"NFS-e";
+ if(!confirm(["Emitir "+doc+" oficial em produção?",client.nome+" · "+client.documento,
+  ...cart.map(x=>x.qtd+" × "+x.nome),br(body.total)+" · "+body.forma+" · "+body.parcelas+"x",$("effect").textContent].join("\n")))return;
  sessionStorage.setItem(storage,JSON.stringify(body));submit(body);
 };
 function result(r){

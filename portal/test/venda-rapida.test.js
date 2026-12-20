@@ -68,3 +68,14 @@ test("reserva só o saldo livre, baixa após autorização e mantém os lotes",a
  assert.equal(v.itens[0].lotes[0].n,20000);
  await assert.rejects(stock(db,v,false,deps),/saldo livre/);
 });
+
+test("Venda Rápida no portal usa o controlador fiscal externo e respeita a CSP",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const load=file=>readFile(new URL("../public/"+file,import.meta.url),"utf8");
+ const [page,controller,shell,menu]=await Promise.all(["venda-rapida.html","venda-rapida.js","homologacao/homologacao.js","menu-organizacao.js"].map(load));
+ assert.match(menu,/dataset.module="venda-rapida"/);
+ assert.match(shell,/"venda-rapida":\s*\{url:"\/colaborador\/venda-rapida\.html/);
+ assert.match(page,/<script defer src="venda-rapida\.js/);
+ assert.doesNotMatch(page,/\son\w+=|<script>|localStorage|simulação local/i);
+ for(const [,id] of controller.matchAll(/\$\("([\w-]+)"\)/g))assert.ok(page.includes('id="'+id+'"'),id);
+});
