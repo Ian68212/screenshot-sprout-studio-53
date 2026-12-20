@@ -98,8 +98,55 @@ export async function operarServicoGiss(req) {
         }
         const d = await documento(db,os,{tipo:"NFS-e",numero:r.numero,data:r.dia,valor:r.valor,forma:req.body.forma,
           parcelas:vencimentos.map(data=>({data})),documentoVinculado:req.body.documentoVinculado},false);
-        await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
-        await db("UPDATE of_documento SET estado='Em processamento', dados=JSON_SET(dados,'$.giss',JSON_EXTRACT(?, '$')) WHERE id=?",[JSON.stringify(r),d.id]);
+        const [existenteRps]=await db("SELECT doc FROM of_giss_rps WHERE cnpj=? AND im=? AND serie=? AND numero=? FOR UPDATE",[r.cnpj,r.im,r.serie,r.numero]);
+        if(existenteRps&&Number(existenteRps.doc)!==Number(d.id))falhar(409,"Este RPS já está vinculado a outro documento fiscal.");
+        if(existenteRps)await db("UPDATE of_giss_rps SET lote=? WHERE doc=?",[r.lote,d.id]);
+        else await db("INSERT INTO of_giss_rps(doc,cnpj,im,serie,numero,lote) VALUES(?,?,?,?,?,?)",[d.id,r.cnpj,r.im,r.serie,r.numero,r.lote]);
+        await db("UPDATE of_documento SET estado='Em processamento', dados=JSON_SET(dados,'$.giss',JSON_EXTRACT(?, '
+        await evento(db,os.id,"giss-envio",randomUUID(),{doc:d.id,rps:r.numero},req.usuario);
+        return d.id;
+      });
+      op = "RecepcionarLoteRps";
+    }
+    const resposta = resultadoMunicipal(op,await chamarGiss(op,xml,identidade,acoes,servico),{...r,estado:"Em processamento"});
+    return await transaction(async db=>{
+      const os = await obter(db,osId,true);
+      const [row] = await db("SELECT * FROM of_documento WHERE os=? AND id=? FOR UPDATE",[os.id,doc]);
+      if (row.estado==="Autorizado") return {estado:row.estado};
+      const dados = JSON.parse(row.dados);
+      if (resposta.estado==="Autorizado") {
+        if (adquirente(os)!==r.tomador) falhar(409,"O tomador da OS mudou. Confira o cadastro antes da vinculação.");
+        dados.conferencia="GissOnline";
+        dados.numero=resposta.nota;
+        const inf=parseXml(resposta.xml).getElementsByTagNameNS(ns,"InfNfse")[0];
+        const emissao=Array.from(inf?.childNodes||[]).find(n=>n.localName==="DataEmissao"&&n.namespaceURI===ns)?.textContent.trim().slice(0,10);
+        if(/^\d{4}-\d{2}-\d{2}$/.test(emissao||"")&&Number.isFinite(Date.parse(emissao+"T00:00:00Z"))){
+          dados.data=emissao;
+          const prazo=dados.giss?.prazoRecebimento;
+          if(Number.isSafeInteger(prazo)&&prazo>=0&&dados.parcelas?.length===1){
+            const dt=new Date(emissao+"T00:00:00Z");dt.setUTCDate(dt.getUTCDate()+prazo);
+            const novo=dt.toISOString().slice(0,10);dados.parcelas[0].data=novo;
+            if(dados.previsaoFinanceira?.estado==="Aguardando autorização"&&dados.previsaoFinanceira.titulos.length===1)dados.previsaoFinanceira.titulos[0].novo=novo;
+          }
+        }
+        await arquivoDaNota(db,os.id,doc,"xml",Buffer.from(resposta.xml));
+        await autorizarDocumento(db,os,row,dados,["NFSE",cnpj,"giss",resposta.verificacao].join(":"),resposta.verificacao);
+        await evento(db,os.id,"giss-autorizada",randomUUID(),{doc,numero:resposta.nota},req.usuario);
+      } else {
+        if (resposta.protocolo) dados.giss.protocolo=resposta.protocolo;
+        dados.giss.mensagem=resposta.mensagem;
+        const estado=resposta.estado==="Recusado" ? "Rejeitado" : "Em processamento";
+        await db("UPDATE of_documento SET estado=?,dados=? WHERE id=?",[estado,JSON.stringify(dados),doc]);
+      }
+      return {doc,estado:resposta.estado,mensagem:resposta.mensagem};
+    });
+  } finally {
+    identidade?.key.fill(0);
+    pfx?.fill(0);
+    delete req.body.senha;
+  }
+}
+)) WHERE id=?",[JSON.stringify(r),d.id]);
         await evento(db,os.id,"giss-envio",randomUUID(),{doc:d.id,rps:r.numero},req.usuario);
         return d.id;
       });
