@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Venda Rápida · Rodrinox Pro</title><link rel="stylesheet" href="venda-rapida.css"><script defer src="venda-rapida.js"></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Venda Rápida · Rodrinox Pro</title><link rel="stylesheet" href="venda-rapida.css"><script defer src="venda-rapida.js?v=2"></script></head>
 <body><header><nav><a href="/colaborador/oficial/">‹ Portal</a><strong>Rodrinox<b>pro</b></strong><button id="historyBtn">Histórico de vendas</button></nav></header>
 <main><div class="bar"><h1>Venda Rápida</h1><span class="tag">Produção · valor fiscal</span></div>
 <div id="notice" role="alert" hidden></div>
@@ -6,7 +6,7 @@
 <div class="bar"><h2>Dados da venda</h2><div id="types"><button type="button" aria-pressed="true" id="produto">Produto</button><button type="button" aria-pressed="false" id="servico">Serviço</button></div></div>
 <label>Cliente<input id="client" autocomplete="off" placeholder="Buscar por nome, CPF ou CNPJ" required></label><div class="results" id="clients"></div>
 <label id="searchLabel" for="item">Produto</label><input id="item" autocomplete="off" placeholder="Buscar por nome ou código"><div class="results" id="items"></div>
-<div id="cart"></div>
+<div id="cart"></div><label id="natureLabel">Natureza fiscal<select id="nature" required><option value="">Carregando…</option></select></label>
 </article><aside><h2>Pagamento</h2>
 <label>Forma de pagamento<select id="method"><option>Pix</option><option>Dinheiro</option><option>Cartão de crédito</option><option>Cartão de débito</option><option>Boleto</option><option>Transferência</option></select></label>
 <small id="card" hidden>Pagamento em maquininha externa, sem integração.</small>

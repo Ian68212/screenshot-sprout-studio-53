@@ -105,7 +105,7 @@ async function validarAntesDeReservar(note,cnpj){
 export async function invoice(db,v,cnpj,hist,profile=carregarEmitenteFiscal,validate=validarAntesDeReservar){
  await bloquearSequencia(db,cnpj);
  const numero=await proximoManual(db,cnpj,hist),c=v.cliente;
- const n=await naturezaPadraoParaTipo(db,"Venda",cnpj);
+ const n=v.natureza||await naturezaPadraoParaTipo(db,"Venda",cnpj);
  check(n,"Configure a natureza fiscal padrão de Venda em Emissão de Notas.");
  const itens=v.itens.map(x=>({codigo:x.codigo,descricao:x.nome,tipo:"Produto",unidade:x.unidade,quantidade:String(x.qtd),preco:money(x.preco),ncm:x.ncm,cest:x.cest,origem:x.origem,detalhes:{versao:1,dados:{faturado:true,gtin:"SEM GTIN"}}}));
  const dados=await aplicarNaturezaNaFicha(db,"Venda",{
@@ -113,7 +113,7 @@ export async function invoice(db,v,cnpj,hist,profile=carregarEmitenteFiscal,vali
   cliente:c.nome,documento:c.documento,indicadorIE:c.ie?(/isento/i.test(c.ie)?"2":"1"):"9",ie:/isento/i.test(c.ie)?"":c.ie,cep:c.cep,uf:c.uf,municipio:c.cidade,codigoMunicipio:c.codigoMunicipio,bairro:c.bairro,endereco:c.endereco,numeroEndereco:c.numero,complemento:c.complemento||"",
   itens:JSON.stringify(itens),desconto:money(v.desconto),frete:"0",seguro:"0",outras:"0",modalidadeFrete:"9",pagamento:v.forma,compraGov:"Não",tributosInformados:"{}",retencoesInformadas:"{}",parcelas:v.parcelas.length===1&&v.parcelas[0].data===v.dia?"[]":JSON.stringify(v.parcelas.map(p=>({...p,valor:money(p.valor),forma:v.forma})))
  },{cnpj,exigirAtual:true});
- check(n.dados.faturada,"A natureza padrão deve ser faturada.");
+ check(n.dados?.faturada!==false,"A natureza padrão deve ser faturada.");
  check(dados.serie==="1","Configure a série 1 para venda direta.");
  const issuer=await profile(db,cnpj);
  const note=gerarXmlPreparacao({preparacao:{id:v.id,tipo:"Venda",ambiente:"producao",dados},emitenteXml:issuer.xml,cnpj,ambiente:"1",codigoNumerico:codigoNumericoPreparacao(cnpj,v.id)});
@@ -132,6 +132,15 @@ async function rps(v,cnpj){
  const numero=await reservarRps(cnpj,cfg);
  v.compatibilidade=build(numero,false);
  return build(numero);
+}
+async function options(){
+ await prepararNaturezasFiscais();
+ const cnpj=await emitenteProducao(),padrao=await naturezaPadraoParaTipo(q,"Venda",cnpj);
+ const rows=await q("SELECT id,versao,descricao,dados FROM rp_fiscal_natureza WHERE ativa=1 AND cnpj=? ORDER BY descricao",[cnpj]);
+ return rows.filter(x=>{
+  const d=JSON.parse(x.dados);
+  return d.tipo==="saida"&&!d.devolucao&&d.faturada&&String(d.serie)==="1"&&(Number(x.id)===padrao?.id||/venda/i.test(x.descricao));
+ }).map(x=>({id:Number(x.id),versao:Number(x.versao),nome:x.descricao,padrao:Number(x.id)===padrao?.id}));
 }
 async function create(req,b,id,pedido){
  const {tipo,forma,itens,pago,desconto}=b;
@@ -164,7 +173,11 @@ async function create(req,b,id,pedido){
  check(await certificadoProducaoDisponivel(),"Configure o certificado A1.");
  const cnpj=await emitenteProducao();
  let hist,xml;
- if(tipo==="produto"){await prepararNaturezasFiscais();hist=await historicoParaReserva(cnpj)}
+ if(tipo==="produto"){
+  v.natureza=(await options()).find(n=>n.id===b.natureza?.id&&n.versao===b.natureza?.versao);
+  check(v.natureza,"Confira a natureza fiscal ativa para Venda na série 1 e atualize a página.");
+  hist=await historicoParaReserva(cnpj);
+ }
  else xml=await rps(v,cnpj);
  await transaction(async db=>{
   let ref;
@@ -277,6 +290,7 @@ export function montarVendaRapida(router,wrap){
  router.get(root,wrap(async(req,res)=>{
   const t=String(req.query.q||"").trim().slice(0,80);
   switch(req.query.tipo){
+   case "naturezas":return res.json(await options());
    case "cliente":return res.json((await listarClientes(q,{busca:t})).registros);
    case "produto":return res.json(await buscarMaterial(q,t));
    case "servico":return res.json(await q("SELECT m.id,m.nome FROM of_modelo m JOIN of_servico_config c ON c.modelo=m.id WHERE m.nome LIKE ? AND JSON_EXTRACT(c.dados,'$.ativo')<>false ORDER BY m.nome LIMIT 50",["%"+t+"%"]));

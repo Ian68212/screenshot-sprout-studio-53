@@ -31,10 +31,14 @@ function render(){
  }
  calc();
 }
+api("?tipo=naturezas").then(rows=>{
+ $("nature").replaceChildren(new Option(rows.length?"Escolha a operação":"Configure a natureza de Venda na série 1",""));
+ for(const n of rows)$("nature").add(new Option(n.nome,JSON.stringify({id:n.id,versao:n.versao}),false,n.padrao||rows.length===1));
+}).catch(e=>{$("nature").replaceChildren(new Option("Não foi possível carregar as naturezas",""));notice(e.message)});
 function switchType(next){
  if(next===tipo||busy)return;
  if(cart.length&&!confirm("Remover os itens atuais para mudar o tipo da venda?"))return;
- version++;tipo=next;cart=[];$("item").value="";$("items").replaceChildren();
+ version++;tipo=next;$("natureLabel").hidden=$("nature").disabled=tipo==="servico";cart=[];$("item").value="";$("items").replaceChildren();
  for(const id of ["produto","servico"])$(id).setAttribute("aria-pressed",String(id===tipo));
  $("searchLabel").textContent=$(tipo).textContent;
  $("save").textContent="Salvar, finalizar e emitir "+(tipo==="produto"?"NF-e":"NFS-e");
@@ -100,7 +104,7 @@ $("sale").onsubmit=e=>e.preventDefault();
 $("save").onclick=()=>{
  if(busy||!$("sale").reportValidity())return;
  if(!client||!cart.length||loading||$("item").value.trim()||total()<=0)return notice("Selecione o cliente e os itens da lista e confira o total.");
- const body={id:crypto.randomUUID(),tipo,cliente:client.id,forma:$("method").value,parcelas:Number($("parts").value),vencimento:$("due").value,pago:$("paid").checked,conta:$("bank").value,desconto:discount(),total:total(),itens:cart.map(({id,qtd,preco})=>({id,qtd,preco})),confirmar:true};
+ const body={id:crypto.randomUUID(),tipo,natureza:tipo==="produto"?JSON.parse($("nature").value):null,cliente:client.id,forma:$("method").value,parcelas:Number($("parts").value),vencimento:$("due").value,pago:$("paid").checked,conta:$("bank").value,desconto:discount(),total:total(),itens:cart.map(({id,qtd,preco})=>({id,qtd,preco})),confirmar:true};
  sessionStorage.setItem(storage,JSON.stringify(body));submit(body);
 };
 function result(r){
