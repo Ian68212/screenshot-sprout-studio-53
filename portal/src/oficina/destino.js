@@ -164,7 +164,19 @@ function destinatarioFiscal(os) {
 
 function conferirEdicao(os, b) {
   const anterior = os.dados.destino;
-  if (os.fase !== "Concluída" && !(os.fase === "Entregue" && !anterior))
+  const preparado = os.dados.destinoPreparado;
+  const confirmaPreparadoEntregue =
+    os.fase === "Entregue" &&
+    preparado &&
+    String(b.tipoDestino ?? preparado.tipoDestino ?? "") === String(preparado.tipoDestino ?? "") &&
+    String(b.unidadeId ?? "") === String(preparado.unidadeId ?? "") &&
+    String(b.clienteId ?? "") === String(preparado.clienteId ?? "") &&
+    String(b.numero ?? "").trim() === String(preparado.numero ?? preparado.pedido?.numero ?? "").trim();
+  if (
+    os.fase !== "Concluída" &&
+    !(os.fase === "Entregue" && !anterior) &&
+    !confirmaPreparadoEntregue
+  )
     falhar(409, "Defina o destino na etapa Aguardando coleta.");
   if (Number(b.versao) !== os.versao)
     falhar(409, "A OS foi atualizada. Reabra antes de confirmar o destino.");
