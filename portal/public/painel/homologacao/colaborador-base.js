@@ -21,7 +21,22 @@ function openTab(tab, atalhoRh, carregarTarefas=true){
   work?.classList.remove("monitoramento-os-shell");
   $("sectionTitle").hidden=false;
   setPortalMenu(false);
-  const back=details.querySelector("button.back");if(back)back.hidden=["tarefas","central-pedidos","documentos"].includes(tab);$("home").hidden=tab!=="inicio";$("hero").hidden=tab!=="inicio";$("details").hidden=tab==="inicio";document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));if(tab==="gestao-compras"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.dataset.industrial="ordem-producao";frame.title="Gestão de Compras";frame.src="/colaborador/industrial/index.html?contexto=compras";$("sectionTitle").textContent="Gestão de Compras";$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="ordem-producao"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.dataset.industrial="ordem-producao";frame.title="Ordem de Produção";frame.src="/colaborador/industrial/index.html";$("sectionTitle").textContent="Ordem de Produção";$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="cadastro-fornecedores"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.title="Cadastro de Fornecedores";frame.src="/colaborador/fornecedores.html";frame.style.cssText="grid-column:1/-1;width:100%;height:85dvh;border:0";$("sectionTitle").textContent=names[tab];$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="gestao-alimentacao"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.title="Gestão de Alimentação";frame.src="/colaborador/alimentacao-gestao.html";frame.style.cssText="grid-column:1/-1;width:100%;height:85dvh;border:0";$("sectionTitle").textContent=names[tab];$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="rh"||tab==="rh.gerenciar"){const painelRh=tab==="rh.gerenciar";const area=$("items");area.classList.remove("contacts-list","ge-area");$("sectionTitle").textContent=painelRh?"Painel do RH":"Meu RH";if(window.renderRh)window.renderRh(area,painelRh,atalhoRh);else area.textContent="Não foi possível carregar o RH. Atualize a página.";return;}if(tab==="treinamentos"&&window.renderMyTrainings){$("sectionTitle").textContent="Treinamentos";$("items").replaceChildren();window.renderMyTrainings($("items"));return;}if(tab!=="inicio"){$("items").classList.remove("contacts-list","ge-area");$("sectionTitle").textContent=names[tab]||tab;const items=data.filter(x=>x.categoria===tab);if(tab==="almoxarifado"){queueMicrotask(()=>{if($("sectionTitle").textContent!==names[tab])return;const a=document.createElement("a");a.href="/colaborador/oficina/index.html?modulo=almoxarifado";a.textContent="Entregar material ou emprestar ferramenta";a.className="btn";$("items").prepend(a);});}if(tab==="assistencia-tecnica"){
+  const back=details.querySelector("button.back");if(back)back.hidden=["tarefas","central-pedidos","documentos"].includes(tab);$("home").hidden=tab!=="inicio";$("hero").hidden=tab!=="inicio";$("details").hidden=tab==="inicio";document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
+  const venda=document.getElementById("vendaRapidaNav");
+  venda?.classList.toggle("active",tab==="venda-rapida");
+  if(tab==="venda-rapida"){
+    if(location.hash!=="#venda-rapida")history.pushState(null,"","#venda-rapida");
+    $("sectionTitle").textContent="";
+    const frame=document.createElement("iframe");
+    frame.id="ppFrame";
+    frame.title="Venda Rápida";
+    frame.src="/colaborador/venda-rapida.html?v=oficial3";
+    frame.style.cssText="grid-column:1/-1;width:100%;height:88dvh;min-height:420px;border:0";
+    area.replaceChildren(frame);
+    return;
+  }
+  if(location.hash==="#venda-rapida")history.replaceState(null,"",location.pathname+location.search);
+  if(tab==="gestao-compras"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.dataset.industrial="ordem-producao";frame.title="Gestão de Compras";frame.src="/colaborador/industrial/index.html?contexto=compras";$("sectionTitle").textContent="Gestão de Compras";$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="ordem-producao"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.dataset.industrial="ordem-producao";frame.title="Ordem de Produção";frame.src="/colaborador/industrial/index.html";$("sectionTitle").textContent="Ordem de Produção";$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="cadastro-fornecedores"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.title="Cadastro de Fornecedores";frame.src="/colaborador/fornecedores.html";frame.style.cssText="grid-column:1/-1;width:100%;height:85dvh;border:0";$("sectionTitle").textContent=names[tab];$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="gestao-alimentacao"){const frame=document.createElement("iframe");frame.id="ppFrame";frame.title="Gestão de Alimentação";frame.src="/colaborador/alimentacao-gestao.html";frame.style.cssText="grid-column:1/-1;width:100%;height:85dvh;border:0";$("sectionTitle").textContent=names[tab];$("items").classList.remove("contacts-list","ge-area");$("items").replaceChildren(frame);return;}if(tab==="rh"||tab==="rh.gerenciar"){const painelRh=tab==="rh.gerenciar";const area=$("items");area.classList.remove("contacts-list","ge-area");$("sectionTitle").textContent=painelRh?"Painel do RH":"Meu RH";if(window.renderRh)window.renderRh(area,painelRh,atalhoRh);else area.textContent="Não foi possível carregar o RH. Atualize a página.";return;}if(tab==="treinamentos"&&window.renderMyTrainings){$("sectionTitle").textContent="Treinamentos";$("items").replaceChildren();window.renderMyTrainings($("items"));return;}if(tab!=="inicio"){$("items").classList.remove("contacts-list","ge-area");$("sectionTitle").textContent=names[tab]||tab;const items=data.filter(x=>x.categoria===tab);if(tab==="almoxarifado"){queueMicrotask(()=>{if($("sectionTitle").textContent!==names[tab])return;const a=document.createElement("a");a.href="/colaborador/oficina/index.html?modulo=almoxarifado";a.textContent="Entregar material ou emprestar ferramenta";a.className="btn";$("items").prepend(a);});}if(tab==="assistencia-tecnica"){
   setPortalMenu(false);
   $("sectionTitle").textContent="";
   const frame=document.createElement("iframe");
@@ -539,3 +554,15 @@ function rtAttachVoice(field){
   try{r.start();}catch(e){reset();info.textContent="Não foi possível iniciar o microfone.";}
  });
 }
+
+// O menu fiscal e o painel podem terminar de carregar em qualquer ordem.
+function sincronizarVendaRapida(){
+  const link=document.getElementById("vendaRapidaNav");
+  if(!link)return;
+  link.dataset.tab="venda-rapida";
+  if(location.hash==="#venda-rapida"&&!link.classList.contains("active"))openTab("venda-rapida");
+  else if(location.hash!=="#venda-rapida"&&link.classList.contains("active"))openTab("inicio");
+}
+document.addEventListener("rp-venda-disponivel",sincronizarVendaRapida);
+window.addEventListener("hashchange",sincronizarVendaRapida);
+sincronizarVendaRapida();

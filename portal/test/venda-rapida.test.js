@@ -75,6 +75,9 @@ test("Venda Rápida no portal usa o controlador fiscal externo e respeita a CSP"
  const [page,controller,shell,menu]=await Promise.all(["venda-rapida.html","venda-rapida.js","homologacao/homologacao.js","menu-organizacao.js"].map(load));
  assert.match(menu,/dataset.module="venda-rapida"/);
  assert.match(shell,/"venda-rapida":\s*\{url:"\/colaborador\/venda-rapida\.html/);
+ const admin=await load("painel/homologacao/colaborador-base.js");
+ assert.match(admin,/frame.src="\/colaborador\/venda-rapida\.html/);
+ assert.match(admin,/addEventListener\("hashchange",sincronizarVendaRapida\)/);
  assert.match(page,/<script defer src="venda-rapida\.js/);
  assert.doesNotMatch(page,/\son\w+=|<script>|localStorage|simulação local/i);
  for(const [,id] of controller.matchAll(/\$\("([\w-]+)"\)/g))assert.ok(page.includes('id="'+id+'"'),id);

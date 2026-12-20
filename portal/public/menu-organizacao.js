@@ -67,6 +67,7 @@ fetch("/colaborador/api/erp-historico/fiscal/acesso").then(r=>r.ok?r.json():null
  link.id="vendaRapidaNav";link.dataset.menuOrderKey="venda-rapida";link.href="#venda-rapida";
   link.dataset.module="venda-rapida";
  link.textContent="Venda Rápida";menu.append(link);renderCategories();
+ document.dispatchEvent(new Event("rp-venda-disponivel"));
 }).catch(()=>{});
 const categoryIndex=new Map(categories.flatMap((g,i)=>g[2].map(k=>[k,i])));
 const fixedPosition=k=>k==="inicio"||k==="agenda"||k.startsWith("shortcut.")||["admin.controle","admin.ordem"].includes(k);
