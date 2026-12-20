@@ -272,7 +272,28 @@ export function mountContasReceber(router){
    const forma=[...new Set(ativos.map(v=>v.tipoPagamento))].join(" / ");
    const d=await documento(run,os,{tipo:"NFS-e",numero:"",data:today(),valor:dec(total),forma,parcelas:ativos.map(v=>({data:v.vencimento,valor:dec(v.valor)}))});
    const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,prazos:ativos.map(t=>t.emissao?Math.round((Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(t.emissao+"T00:00:00Z"))/86400000):null),orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString(),...(lote?{lote}:{})};
-   await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'
+   await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'$')) WHERE id=?",[JSON.stringify(solicitacao),d.id]);
+   await evento(run,os.id,"solicitacao-nfse",randomUUID(),{doc:d.id,...solicitacao},req.usuario);
+   await auditar(req.usuario.id,"contas_receber_solicitar_nfse",String(item.id),req.ip,run);
+   return {os:os.id,doc:d.id,estado:"Rascunho",existente:false};
+ }
+ router.post(root+"/solicitar-nfse",wrap(async(req,res)=>{
+  const p=requirePermission(req,"solicitarNfse"),[item]=items([req.body||{}]),sch=await schema();
+  const result=await transaction(run=>solicitarNfseItem(run,req,item,sch,p));
+  res.json(result);
+ }));
+ router.post(root+"/solicitar-nfse-lote",wrap(async(req,res)=>{
+  const p=requirePermission(req,"solicitarNfse"),list=items(req.body?.itens),sch=await schema(),lote=randomUUID(),resultados=[];
+  for(const item of list){
+    try{
+      const r=await transaction(run=>solicitarNfseItem(run,req,item,sch,p,lote));
+      resultados.push({id:item.id,ok:true,...r});
+    }catch(e){
+      resultados.push({id:item.id,ok:false,erro:e.oficina?e.message:"Não foi possível preparar a NFS-e desta OS."});
+    }
+  }
+  res.json({lote,total:resultados.length,preparadas:resultados.filter(x=>x.ok).length,falhas:resultados.filter(x=>!x.ok).length,resultados});
+ }));
  router.post(root+"/baixar",wrap(async(req,res)=>{
   const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);
   if(!date(b.data)||b.data>today()||!conta||!Array.isArray(sch.caixa)||list.some(x=>!x.valor))fail(422,"Confira data efetiva, conta financeira e valores.");
