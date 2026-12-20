@@ -17,7 +17,7 @@ export function fiscalDefaults(){
  return {frete:"",presenca:"",naturezas:Object.fromEntries(NATUREZA_TIPOS.map(k=>[k,""])),
  nfe:{ambiente:"producao",exibirTotais:true,especie:"",abrirRetencoes:false,autorizados:[],impressao:{primeira:0,demais:0,canhoto:true},email:{...EMAIL_PADRAO}},
  nfce:{ambiente:"homologacao",grupos:Object.fromEntries(grupos.map(k=>[k,false])),autorizados:[]},
- nfse:{ambiente:"producao",provedor:"",regime:"",loteMaximo:100,inscricaoMunicipal:"",serieRps:"",proximoRps:"",itemListaServico:"14.05",codigoTributacaoMunicipio:"449",codigoNbs:"120029000",aliquotaIss:"4.00"}};
+ nfse:{ambiente:"producao",provedor:"",regime:"",loteMaximo:100,inscricaoMunicipal:"",serieRps:"",proximoRps:"",itemListaServico:"14.05.02",codigoTributacaoMunicipio:"449",codigoNbs:"1.2002.90.00",aliquotaIss:"4.00"}};
 }
 function contatos(value){
  if(!Array.isArray(value)||value.length>10)return null;
@@ -86,6 +86,10 @@ export async function lerConfiguracaoFiscal(){
    if(!n.provedor)n.provedor="giss";
    if(!n.regime)n.regime="normal";
    if(!n.inscricaoMunicipal)n.inscricaoMunicipal="168294";
+   if(!n.itemListaServico||n.itemListaServico==="14.05")n.itemListaServico="14.05.02";
+   if(!n.codigoTributacaoMunicipio)n.codigoTributacaoMunicipio="449";
+   if(!n.codigoNbs||n.codigoNbs==="120029000")n.codigoNbs="1.2002.90.00";
+   if(!n.aliquotaIss)n.aliquotaIss="4.00";
   }
  }catch{}
  return result;
