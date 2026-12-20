@@ -95,6 +95,13 @@ export async function testarConfiguracaoLoteNfse() {
   }
 }
 
+function descricaoFiscalServico(servicos=[]){
+  const texto=(servicos||[]).map(v=>String(v||"").trim()).filter(Boolean).join(" / ");
+  if(/cilindro\s*n3/i.test(texto))
+    return "MANUTENÇÃO CORRETIVA E RECUPERAÇÃO TÉCNICA DO CILINDRO N3 DE MÁQUINA PARA PRODUÇÃO DE SORVETES.";
+  return texto;
+}
+
 export async function emitirLoteNfseGiss(req,ids){
   const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
   if(cfg.provedor!=="giss")falhar(409,"O provedor configurado para NFS-e não é o GissOnline.");
@@ -124,7 +131,7 @@ export async function emitirLoteNfseGiss(req,ids){
       const xml=loteRpsGiss({
         numero:String(numero),serie:cfg.serieRps,emissao,competencia:emissao,
         tomador:{...cadastro,codigoMunicipio},
-        descricao:(dados.solicitacao.servicos||[]).join(" / "),
+        descricao:descricaoFiscalServico(dados.solicitacao.servicos),
         valor:(Number(dados.total||0)/100).toFixed(2),
         prestador:{cnpj,im:cfg.inscricaoMunicipal},
         config:cfg
