@@ -40,7 +40,7 @@ async function reservarRps(cnpj,cfg){
 
 export async function contextoLoteNfse(ids){
   const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
-  const certificado=await certificadoA1Existe().catch(()=>false);
+  const certificado=(await certificadoA1Existe().catch(()=>false))||Boolean(process.env.SEFAZ_PFX_BASE64&&process.env.SEFAZ_PFX_PASSWORD);
   const docs=ids?.length?await q("SELECT id,os,estado,dados FROM of_documento WHERE id IN ("+ids.map(()=>"?").join(",")+") AND tipo='NFS-e' ORDER BY id",ids):[];
   const configOk=cfg?.provedor&&cfg?.regime&&cfg?.inscricaoMunicipal&&cfg?.loteMaximo&&cfg?.ambiente;
   return {
