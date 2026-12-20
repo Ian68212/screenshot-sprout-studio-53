@@ -3,7 +3,7 @@ import { q, transaction } from "../db.js";
 import { abrirA1 } from "../nfe-a1.js";
 import { emitenteProducao } from "../emitente-producao.js";
 import { parseXml } from "../nfe-homologacao.js";
-import { assinarXmlLote, consultaXml, resultadoMunicipal } from "../nfse-rps-teste.js";
+import { assinarConsultaGiss, assinarXmlLote, consultaXml, resultadoMunicipal } from "../nfse-rps-teste.js";
 import { vinculosSoap } from "../nfse-giss-homologacao.js";
 import { chamarGiss } from "../nfse-giss-soap.js";
 import { obter, natural, falhar, evento } from "./base.js";
@@ -55,10 +55,18 @@ export function lerLote(xml) {
 const adquirente = os => codigoDocumento(os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj);
 // A consulta de lote pode devolver somente um erro, sem a situação final.
 // Consulte o mesmo RPS por identidade antes de qualquer decisão sobre reenvio.
-export async function consultarServicoGiss(r, chamar) {
+export async function consultarServicoGiss(r, chamar, identidade) {
   const registro = {...r, estado:"Em processamento"};
-  const consultar = async (op, dados) =>
-    resultadoMunicipal(op, await chamar(op, consultaXml(dados)), registro);
+  const consultar = async (op, dados) => {
+    const xml = consultaXml(dados);
+    const inicial = resultadoMunicipal(op, await chamar(op, xml), registro);
+    if (!identidade || inicial.estado !== "Em processamento" || !/\bE174\b/i.test(inicial.mensagem))
+      return inicial;
+    const assinado = assinarConsultaGiss(xml, identidade);
+    const final = resultadoMunicipal(op, await chamar(op, assinado), registro);
+    if (final.estado !== "Em processamento") return final;
+    return {...inicial, mensagem: inicial.mensagem + " / Consulta assinada: " + final.mensagem};
+  };
   if (!r.protocolo) return consultar("ConsultarNfsePorRps", r);
   const lote = await consultar("ConsultarLoteRps", r);
   if (lote.estado !== "Em processamento" || !/\bE174\b/i.test(lote.mensagem)) return lote;
@@ -123,7 +131,7 @@ export async function operarServicoGiss(req) {
     }
     const chamar = (metodo, conteudo) => chamarGiss(metodo,conteudo,identidade,acoes,servico);
     const resposta = op === "consulta"
-      ? await consultarServicoGiss(r, chamar)
+      ? await consultarServicoGiss(r, chamar, identidade)
       : resultadoMunicipal(op,await chamar(op,xml),{...r,estado:"Em processamento"});
     return await transaction(async db=>{
       const os = await obter(db,osId,true);

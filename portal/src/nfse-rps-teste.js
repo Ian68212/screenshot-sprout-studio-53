@@ -116,6 +116,25 @@ export function assinarXmlLote(xml, ids, identidade) {
   }
   return xml;
 }
+// As raízes de consulta não possuem Id. URI="" referencia todo o documento.
+export function assinarConsultaGiss(xml, identidade) {
+  const raiz = parseXml(xml).documentElement;
+  if (!["ConsultarLoteRpsEnvio", "ConsultarNfseRpsEnvio"].includes(raiz.localName) ||
+      raiz.getElementsByTagNameNS(ds, "Signature").length) throw xmlErro();
+  const sig = new SignedXml({
+    privateKey: identidade.key, publicCert: identidade.leaf,
+    signatureAlgorithm: ds + "rsa-sha1", canonicalizationAlgorithm: c14n,
+  });
+  sig.addReference({ xpath:"/*", isEmptyUri:true, transforms:[ds+"enveloped-signature", c14n], digestAlgorithm:ds+"sha1" });
+  sig.computeSignature(xml, { location:{ reference:"/*", action:"append" } });
+  const assinado = sig.getSignedXml();
+  const assinatura = parseXml(assinado).documentElement.lastChild;
+  const verificador = new SignedXml({publicCert:identidade.leaf, getCertFromKeyInfo:()=>null});
+  verificador.loadSignature(assinatura);
+  if (!verificador.checkSignature(assinado))
+    throw new ErroHomologacao("RPS_ASSINATURA", "Assinatura da consulta inválida.");
+  return assinado;
+}
 export function consultaXml(r) {
   const emissor = "<p:Prestador>" + prestador(r) + "</p:Prestador>";
   if (r.protocolo)
