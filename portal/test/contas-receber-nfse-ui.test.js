@@ -14,7 +14,7 @@ test("Contas a Receber mostra botão direto de emissão de NFS-e somente para t�
   assert.match(ui,/Emitir nota de serviço/);
   assert.match(ui,/data-nfse=/);
   assert.match(css,/\.nfse-row-btn/);
-  assert.match(html,/contas-receber\.js\?v=(?:emitir-nfse-os|nfse-lote-100)-20261220/);
+  assert.match(html,/contas-receber\.js\?v=(?:emitir-nfse-os|nfse-lote-100|status-nfse-emitida)-20261220/);
 });
 
 test("botão reutiliza o fluxo fiscal oficial vinculado à OS",()=>{
