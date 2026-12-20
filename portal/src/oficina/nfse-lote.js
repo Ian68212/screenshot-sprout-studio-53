@@ -1,6 +1,8 @@
 import { q, transaction } from "../db.js";
 import { lerConfiguracaoFiscal } from "../fiscal-configuracoes.js";
-import { certificadoA1Existe } from "../fiscal-certificado-vault.js";
+import { certificadoA1Existe, certificadoA1Ler } from "../fiscal-certificado-vault.js";
+import { abrirA1 } from "../nfe-a1.js";
+import { vinculosSoap } from "../nfse-giss-homologacao.js";
 import { emitenteProducao } from "../emitente-producao.js";
 import { clienteFiscalCompleto, codigoDocumento } from "./clientes.js";
 import { obter } from "./base.js";
@@ -41,6 +43,29 @@ export async function contextoLoteNfse(ids){
     configuracao:{...cfg,pronta:Boolean(configOk),certificado},
     documentos:docs.map(r=>{let d={};try{d=JSON.parse(r.dados||"{}")}catch{}return {id:r.id,os:r.os,estado:r.estado,valor:Number(d.total??d.valor??0),servicos:d.solicitacao?.servicos||[],lote:d.solicitacao?.lote||null};})
   };
+}
+
+export async function testarConfiguracaoLoteNfse() {
+  const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
+  if(!cfg?.provedor)falhar(409,"Configure o provedor NFS-e.");
+  if(cfg.provedor==="nacional")return {ok:false,provedor:"nacional",mensagem:"Integração automática com DPS/Sefin Nacional ainda não habilitada neste portal."};
+  if(cfg.provedor!=="giss")falhar(409,"Provedor NFS-e não reconhecido.");
+  if(["simples","mei"].includes(cfg.regime))falhar(409,"Confira o regime: esta configuração exige o provedor Nacional.");
+  if(!cfg.inscricaoMunicipal||!cfg.serieRps||!cfg.proximoRps)falhar(409,"Complete inscrição municipal, série e próximo RPS.");
+  let protegido=null,pfx,senha,identidade;
+  try{
+    if(process.env.SEFAZ_PFX_BASE64&&process.env.SEFAZ_PFX_PASSWORD){
+      pfx=Buffer.from(process.env.SEFAZ_PFX_BASE64,"base64");senha=process.env.SEFAZ_PFX_PASSWORD;
+    }else{
+      protegido=await certificadoA1Ler();pfx=protegido?.pfx;senha=protegido?.senha;
+    }
+    if(!pfx?.length||!senha)falhar(409,"Configure o certificado A1 no servidor.");
+    identidade=abrirA1(pfx,senha);
+    const acoes=await vinculosSoap(identidade,undefined,new URL("https://ws-jundiai.giss.com.br/service-ws/nf/nfse-ws?wsdl"));
+    return {ok:true,provedor:"giss",ambiente:cfg.ambiente,operacoes:[...acoes.keys()],mensagem:"Comunicação segura com o GissOnline validada. Nenhuma nota foi emitida."};
+  }finally{
+    identidade?.key.fill(0);pfx?.fill(0);if(protegido?.pfx&&protegido.pfx!==pfx)protegido.pfx.fill(0);
+  }
 }
 
 export async function emitirLoteNfseGiss(req,ids){
