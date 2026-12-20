@@ -207,7 +207,7 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
     return;
   }
   if (!(g.receber || g.executar)) { if (compacto) botaoDestino(() => abrir(true, true)); return; }
-  if (o.fase === "Entregue" && d) {
+  if (o.fase === "Entregue" && o.dados.destino && !o.dados.destinoPreparado) {
     if (compacto) botaoDestino(() => abrir(true, true));
     if (g.executar)
       box.append(
@@ -469,8 +469,10 @@ export function coleta(root, o, g, atualizar, { visualizarAntes = false } = {}) 
           if (previa === true) return;
           if (arcos && !unidade) throw Error("Selecione o restaurante de destino.");
           const manterPedido = o.dados.destino?.pedido && d?.pedido && String(d.unidadeId) === String(unidade?.id) && numero?.value.trim() === d.pedido.numero;
-          if (!antecipado && numero?.value.trim() && !consultada && !manterPedido)
-            throw Error("Consulte o pedido do restaurante de destino antes de confirmar.");
+          if (!antecipado && numero?.value.trim() && !consultada && !manterPedido) {
+            const r = await consultar(numero.value.trim());
+            if (r) selecionado(r.pedido);
+          }
           if (alternativa.value === "cadastro" && !cliente)
             throw Error("Selecione o destinatário nos resultados da busca.");
           if (!antecipado && numero?.value.trim() && !pedido && !manterPedido && !emissao.value)
