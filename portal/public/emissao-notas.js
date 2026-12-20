@@ -8,7 +8,8 @@ const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),conte
 let initialContext=!!(contextOS&&contextDoc&&[contextOS,contextDoc].every(v=>/^[1-9]\d{0,15}$/.test(v)));
 let initialNfseLote=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(contextLote||"");
 let fiscalAccess={acesso:false,emitir:false,administrar:false};
-let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[]},cursor=null,loaded=false,locked=false;
+let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[],arcos:null},cursor=null,loaded=false,locked=false;
+let fiscalBase=(initialContext||initialNfseLote||entry.get("base")==="historico")?"historico":"operacional";
 const types=["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"];
 async function api(path,body){
  let opts={credentials:"same-origin",cache:"no-store"};
@@ -18,9 +19,9 @@ async function api(path,body){
  return d;
 }
 function operation(v){const x=normalize(v);if(/devolu/.test(x))return "Devolução";if(/retorno/.test(x))return "Retorno";if(/remessa/.test(x))return "Remessa";if(/complement/.test(x))return "Complementar";if(/venda/.test(x))return "Venda";return "";}
-function label(s){return ({rascunho:"Rascunho",autorizada:"Autorizada",pendente:"Pendente",em_consulta:"Em consulta",rejeitada:"Rejeitada",cancelada:"Cancelada",preparacao:"Pré-cadastro",arquivo:"Autorizada no XML",recebido:"Recebido"})[s]||s||"Sem situação";}
+function label(s){return ({rascunho:"Rascunho",autorizada:"Autorizada",pendente:"Pendente",em_consulta:"Em consulta",rejeitada:"Rejeitada",cancelada:"Cancelada",preparacao:"Pré-cadastro",arquivo:"Autorizada no XML",recebido:"Recebido",registrada:"Registrada"})[s]||s||"Sem situação";}
 function stateOf(x){const s=normalize(x);return /autorizad/.test(s)?"autorizada":/cancelad/.test(s)?"cancelada":/recusad|rejeitad/.test(s)?"rejeitada":/rascunho/.test(s)?"rascunho":"pendente";}
-function rows(){
+function allFiscalRows(){
  const pre=data.pre.filter(x=>x.ambiente===env&&(tab==="nfse"?x.tipo==="Serviço":x.tipo!=="Serviço")).map(x=>({id:"pre:"+x.id,source:"pre",type:x.tipo,numero:x.dados.numero,serie:x.dados.serie,date:x.dados.emissao||x.criado_em,name:x.dados.cliente,doc:x.dados.documento,nature:x.dados.natureza,state:"preparacao",raw:x}));
  if(tab==="nfse"){
   const avulsas=data.avulsas.filter(x=>x.ambiente===(env==="homologacao"?"2":"1")).map(x=>({id:"avulsa:"+x.id,source:"avulsa",type:"Serviço",numero:x.nota||x.numero,serie:x.serie,date:x.dia||x.criado_em,name:x.documento,nature:x.descricao,state:stateOf(x.estado),amount:x.valor,protocol:x.protocolo,raw:x,xml:root+"/fiscal/central/nfse-avulsa/"+x.id+"/xml"}));
@@ -36,6 +37,29 @@ function rows(){
  const archive=data.archive.filter(x=>!keys.has(x.chave)).map(x=>({id:"archive:"+x.chave,source:"archive",type:operation(x.natureza),numero:x.numero,serie:x.serie,date:x.data,name:x.destinatario,doc:x.documento,nature:x.natureza,state:"arquivo",amount:x.valor,key:x.chave,protocol:x.protocolo,raw:x,xml:root+"/fiscal/central/arquivo/"+x.arquivo+"/xml"}));
  for(const x of archive)keys.add(x.key);
  return [...pre,...prod,...data.os.filter(x=>x.tipo!=="NFS-e"&&!keys.has(x.chave)).map(osRow),...archive];
+}
+// A base operacional é uma projeção somente de leitura. O histórico permanece intacto.
+function operationalFiscalRows(all,arcos,mode,tabName){
+ if(mode==="historico")return all;
+ if(!arcos||!Array.isArray(arcos.rows)||!Number.isFinite(Date.parse(arcos.corte)))return [];
+ const corte=Date.parse(arcos.corte);
+ const recentes=all.filter(x=>{const value=x.raw?.criado_em??x.raw?.criado;const stamp=Date.parse(value);return Number.isFinite(stamp)&&stamp>=corte;});
+ const result=[],seen=new Set();
+ const add=x=>{const k=x.key&&tabName==="nfe"&&/^\d{44}$/.test(String(x.key))?"chave:"+x.key:x.id;if(!seen.has(k)){seen.add(k);result.push(x);}};
+ if(mode==="operacional"){
+   const canonical=new Map(all.filter(x=>["prod","archive"].includes(x.source)&&x.key&&["autorizada","cancelada","arquivo"].includes(x.state)).map(x=>[String(x.key),x]));
+   for(const d of arcos.rows.filter(x=>tabName==="nfse"?x.tipo==="NFS-e":x.tipo!=="NFS-e")){
+     const original=tabName==="nfe"&&d.chave?canonical.get(String(d.chave)):null;
+     if(original){add(original);continue;}
+     const row=osRow(d);if(d.estado==="Registrado")row.state="registrada";add(row);
+   }
+ }
+ for(const row of recentes)add(row);
+ return result;
+}
+function rows(){
+ const all=allFiscalRows();
+ return env==="homologacao"?all:operationalFiscalRows(all,data.arcos,fiscalBase,tab);
 }
 const externalPath=x=>"/colaborador/api/oficina/ordens/"+encodeURIComponent(x.os)+"/notas/"+encodeURIComponent(x.id)+"/externa/";
 function osRow(x){return {id:"os:"+x.id,source:"os",type:x.tipo==="NF-e"?"Venda":x.tipo==="NFS-e"?"Serviço":x.tipo,numero:x.numero,date:x.data||x.criado,name:x.pessoa||"OS RX-"+x.os,nature:x.tipo+" · OS RX-"+x.os+(x.solicitacao?.servicos?.length?" · "+x.solicitacao.servicos.join(" / "):""),state:stateOf(x.estado),amount:x.valor,key:x.chave,protocol:x.protocolo,raw:x,external:x.externa===true,xml:x.externa===true?externalPath(x)+"xml":null};}
@@ -57,18 +81,18 @@ function render(){
  const all=rows(),list=filtered(),count=Math.max(1,Math.ceil(list.length/12));pg=Math.max(1,Math.min(pg,count));
  const visible=list.slice((pg-1)*12,pg*12),s=selRows();
  $("title").textContent=tab==="nfe"?(kind==="Entrada"?"Pré-cadastros de entrada":"Notas fiscais de saída e movimentações"):"Notas fiscais de serviço";
- $("subtitle").textContent=env==="homologacao"?"Ambiente de testes: sem valor fiscal.":"Ambiente de produção: documentos fiscais reais e pré-cadastros.";
- $("kindbar").hidden=tab!=="nfe";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("selected",b.dataset.tab===tab));document.querySelectorAll("[data-env]").forEach(b=>b.classList.toggle("selected",b.dataset.env===env));document.querySelectorAll("[data-kind]").forEach(b=>b.classList.toggle("selected",b.dataset.kind===kind));
+ $("subtitle").textContent=env==="homologacao"?"Ambiente de testes: sem valor fiscal.":fiscalBase==="historico"?"Histórico fiscal completo por origem (consulta paginada).":fiscalBase==="novas"?"Somente registros criados a partir de 20/12/2026 às 05:43.":"Base operacional: documentos válidos das OS Arcos Dourados e novos registros a partir de 20/12/2026 às 05:43.";
+ $("fiscalBase").hidden=env!=="producao";$("fiscalBase").value=fiscalBase; $("kindbar").hidden=tab!=="nfe";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("selected",b.dataset.tab===tab));document.querySelectorAll("[data-env]").forEach(b=>b.classList.toggle("selected",b.dataset.env===env));document.querySelectorAll("[data-kind]").forEach(b=>b.classList.toggle("selected",b.dataset.kind===kind));
  $("envHint").textContent=env==="homologacao"?"Nenhuma nota real será emitida.":"Revise a operação antes de transmitir.";
  $("kpis").innerHTML=[["Registros carregados",all.length],["Rascunhos / pré-cadastros",all.filter(x=>["rascunho","preparacao"].includes(x.state)).length],["Autorizadas / XML",all.filter(x=>["autorizada","arquivo"].includes(x.state)).length],["Pendentes / rejeitadas",all.filter(x=>["pendente","rejeitada","em_consulta"].includes(x.state)).length]].map(([n,v])=>'<div class="kpi"><b>'+v+'</b><span>'+esc(n)+'</span></div>').join("");
  $("rows").innerHTML=visible.length?visible.map(x=>'<tr><td><input type="checkbox" data-select="'+esc(x.id)+'" '+(selected.has(x.id)?"checked":"")+' aria-label="Selecionar nota"></td><td><b>'+esc(x.numero||"—")+'</b>'+(x.serie!=null?'<div class="small">Série '+esc(x.serie)+'</div>':"")+'</td><td>'+br(x.date)+'</td><td>'+esc(x.name||"—")+(x.doc?'<div class="small">'+esc(x.doc)+'</div>':"")+'</td><td>'+esc(x.nature||x.type||"—")+'<div class="small">'+esc(({prod:"Portal próprio",archive:"Histórico importado",pre:"Não fiscal",os:"Ordem de serviço",test:"Teste",draft:"Teste",giss:"GissOnline teste",avulsa:"NFS-e avulsa"})[x.source])+'</div></td><td><span class="chip '+esc(x.state)+'">'+esc(x.external&&x.state==="autorizada"?"Nota fiscal emitida*":label(x.state))+'</span>'+(x.external?'<div class="small">* Emissão fora do Portal Rodrinox Pro</div>':"")+'</td><td>'+money(x.amount)+'</td><td><button class="rowbtn" data-open="'+esc(x.id)+'" aria-label="Ações da nota" aria-haspopup="menu" aria-expanded="false">•••</button></td></tr>').join(""):'<tr><td colspan="8">Nenhum registro encontrado nesta consulta.</td></tr>';
  $("all").checked=visible.length>0&&visible.every(x=>selected.has(x.id));$("all").indeterminate=visible.some(x=>selected.has(x.id))&&!$("all").checked;
  $("count").textContent=list.length+" registro(s) · Página "+pg+" de "+count;$("pages").innerHTML='<button data-page="'+(pg-1)+'" '+(pg===1?"disabled":"")+'>‹ Anterior</button> <button data-page="'+(pg+1)+'" '+(pg===count?"disabled":"")+'>Próxima ›</button>';
- $("moreArchive").hidden=tab!=="nfe"||env!=="producao"||!cursor;
+ $("moreArchive").hidden=tab!=="nfe"||env!=="producao"||fiscalBase!=="historico"||!cursor;
  $("total").textContent=all.length;$("selectedCount").textContent=s.length;$("selectedTotal").textContent=money(s.reduce((a,x)=>a+(Number(x.amount)||0),0));
  const showTotals=tab!=="nfe"||fiscalSettings?.dados?.nfe?.exibirTotais!==false;
  for(const id of ["selectedTotal","fiscalListTotal","fiscalListTotalLabel","selectedTotalLabel"])$(id).hidden=!showTotals;
- const known=list.filter(x=>x.amount!=null&&x.amount!==""&&Number.isFinite(Number(x.amount)));$("fiscalListTotal").textContent=known.length?money(known.reduce((a,x)=>a+Number(x.amount),0)):"—";$("fiscalListTotal").title=String(list.length-known.length)+" registro(s) sem valor informado";
+ const known=list.filter(x=>x.amount!=null&&x.amount!==""&&Number.isFinite(Number(x.amount)));$("fiscalListTotal").textContent=known.length?money(known.reduce((a,x)=>a+Number(x.amount),0)):list.length?"—":money(0);$("fiscalListTotal").title=String(list.length-known.length)+" registro(s) sem valor informado";
  const production=tab==="nfe"&&env==="producao",flow=productionSelection(s);
  $("send").textContent=tab==="nfse"?"Emitir / consultar serviço":"↗ Enviar NF-e selecionadas";
  $("send").disabled=tab==="nfe"?(production?locked||flow.mode!=="send":!s.some(x=>x.source==="draft")):false;
@@ -87,9 +111,9 @@ function clearFilters(){["search","status","from","to"].forEach(id=>$(id).value=
 async function loadArchive(next=false){const path="/fiscal/central/arquivo"+(next&&cursor?"?cursor="+cursor:"");const res=await api(path);const m=new Map((next?data.archive:[]).map(x=>[x.chave,x]));for(const x of res.notas||[])if(!m.has(x.chave))m.set(x.chave,x);data.archive=[...m.values()];cursor=res.proximo;}
 async function refresh(){
  if(locked)return;locked=true;$("reload").disabled=true;$("notice").textContent="Consultando registros oficiais…";
- const tasks=[["pre",api("/fiscal/central/preparacoes")],["prod",api("/fiscal/producao")],["test",api("/fiscal/testes")],["drafts",api("/fiscal/rascunhos")],["os",api("/fiscal/central/oficina")],["nfse",api("/fiscal/nfse-teste")],["avulsas",api("/fiscal/central/nfse-avulsa")],["archive",loadArchive(false)]];
+ const tasks=[["pre",api("/fiscal/central/preparacoes")],["prod",api("/fiscal/producao")],["test",api("/fiscal/testes")],["drafts",api("/fiscal/rascunhos")],["os",api("/fiscal/central/oficina")],["arcos",api("/fiscal/central/oficina?base=arcos")],["nfse",api("/fiscal/nfse-teste")],["avulsas",api("/fiscal/central/nfse-avulsa")],["archive",loadArchive(false)]];
  const results=await Promise.allSettled(tasks.map(t=>t[1]));const failures=[];
- results.forEach((r,i)=>{const k=tasks[i][0];if(r.status==="rejected"){failures.push(k);return;}if(k==="prod"){data.prod=r.value.notas||[];data.series=r.value.series||[];}else if(k!=="archive")data[k]=r.value;});
+ results.forEach((r,i)=>{const k=tasks[i][0];if(r.status==="rejected"){failures.push(k);if(k==="arcos")data.arcos=null;return;}if(k==="prod"){data.prod=r.value.notas||[];data.series=r.value.series||[];}else if(k==="arcos"){if(r.value&&Array.isArray(r.value.rows)&&Number.isFinite(Date.parse(r.value.corte)))data.arcos=r.value;else if(Array.isArray(r.value)){data.arcos=null;fiscalBase="historico";}else{data.arcos=null;failures.push(k);}}else if(k!=="archive")data[k]=r.value;});
  if(initialContext){
   initialContext=false;const d=data.os.find(x=>String(x.os)===contextOS&&String(x.id)===contextDoc);
   if(d){tab=d.tipo==="NFS-e"?"nfse":"nfe";const row=rows().find(x=>d.chave&&x.key===d.chave)||rows().find(x=>x.id==="os:"+d.id);if(row){selected.add(row.id);info(row);}else osFrame(d.os);}
@@ -102,7 +126,7 @@ async function refresh(){
   if(selected.size)$("notice").textContent=selected.size+" NFS-e do lote carregada(s). Confira antes da transmissão.";
  }
  loaded=failures.length<tasks.length;locked=false;$("reload").disabled=false;
- $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Listas paginadas por origem; o histórico pode ser ampliado em Produção.";
+ $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Base operacional e histórico separados; nenhum documento fiscal foi excluído.";
  render();
 }
 const input=(name,label,value="",type="text",required=false)=>'<label>'+esc(label)+(required?" *":"")+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required":"")+'></label>';
@@ -991,6 +1015,7 @@ $("all").addEventListener("change",()=>{const checked=$("all").checked;for(const
 $("filters").addEventListener("submit",e=>{e.preventDefault();pg=1;render();});
 $("search").addEventListener("input",()=>{pg=1;render();});$("status").addEventListener("change",()=>{pg=1;render();});
 $("include").onclick=()=>include().catch(error);$("otherInclude").onclick=fiscalAlternatives;$("reload").onclick=refresh;$("clear").onclick=clearFilters;$("close").onclick=()=>{if(!$("dialogBody").querySelector('[data-busy="1"]'))$("dialog").close();};$("dialog").addEventListener("cancel",e=>{if($("dialogBody").querySelector('[data-busy="1"]'))e.preventDefault();});$("send").onclick=()=>batch("autorizar");$("consult").onclick=()=>batch("consultar");$("print").onclick=danfeSelected;$("export").onclick=exportSelected;$("test").onclick=()=>tab==="nfse"?service():testForm();$("prodStatus").onclick=productionStatus;$("os").onclick=()=>osFrame();$("sales").onclick=()=>salesQueue().catch(error);$("avulsa").onclick=avulsa;
+$("fiscalBase").onchange=()=>{fiscalBase=$("fiscalBase").value;selected.clear();pg=1;render();};
 $("moreArchive").onclick=async()=>{try{$("moreArchive").disabled=true;await loadArchive(true);render();}catch(e){$("notice").textContent=e.message;}finally{$("moreArchive").disabled=false;}};
 document.addEventListener("pointerdown",e=>{if(!$("rowMenu").hidden&&!$("rowMenu").contains(e.target)&&!e.target.closest("[data-open]"))closeRowMenu();});
 document.addEventListener("keydown",e=>{const m=$("rowMenu");if(m.hidden)return;if(e.key==="Escape"){e.preventDefault();closeRowMenu(true);return;}if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){const items=[...m.querySelectorAll("[data-row-action]:not(:disabled)")];if(!items.length)return;e.preventDefault();const i=items.indexOf(document.activeElement);items[e.key==="Home"?0:e.key==="End"?items.length-1:e.key==="ArrowDown"?(i+1)%items.length:(i<=0?items.length-1:i-1)].focus();}else if(e.key==="Tab")closeRowMenu();});
