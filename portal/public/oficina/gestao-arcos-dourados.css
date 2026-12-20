@@ -368,14 +368,14 @@ body{overscroll-behavior-x:none}
 
 .arcos-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0}.arcos-bulk[hidden],.arcos-no-selection .arcos-select{display:none!important}.arcos-select{width:30px;text-align:center}.arcos-select input{accent-color:#1595e1;width:15px;height:15px}.arcos-bulk #arcosFinance{background:#086bb1;color:#fff}.arcos-bulk #arcosNfse{background:#13834e;color:#fff}.arcos-bulk button:disabled{opacity:.45}#arcosBilling{width:min(960px,94vw);max-height:90vh;overflow:auto}#arcosBilling form{display:grid;gap:12px}.arcos-billing-common{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.arcos-billing-scroll{max-height:48vh;overflow:auto}.arcos-emissor-link{display:inline-block;padding:10px;color:#fff;background:#13834e;border-radius:6px}
 
-#taxOpen:not([hidden]){display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;margin-top:6px;background:#113f43;border:1px solid #31847e;color:#abfff0;border-radius:6px;gap:6px;flex-wrap:wrap}
-#taxOpen:hover{background:#175657}
-#taxOpen strong{font-size:13px}
+
+
+
 #taxDialog{width:min(490px,94vw);padding:20px;max-height:92vh;overflow:auto;font-size:14px}
 #taxDialog header,#taxDetails div{display:flex;justify-content:space-between;gap:10px;align-items:center}
 #taxDialog h2{margin:0;font-size:18px}
 #taxDialog label:not([hidden]){display:block;margin:14px 0 6px}
-#taxDialog select,#taxRate{display:block;width:100%;max-width:100%;margin-top:6px;padding:8px;height:auto;font-size:14px}
+#taxDialog select,#taxRates input{display:block;width:100%;max-width:100%;margin-top:6px;padding:8px;height:auto;font-size:14px}
 #taxPick{width:auto;vertical-align:middle}
 #taxDialog p,#taxHint{color:#c6d9ea;line-height:1.5;font-size:12px}
 #taxDetails{margin-top:14px}
@@ -397,3 +397,13 @@ body{overscroll-behavior-x:none}
 .tablewrap th:nth-child(1),.tablewrap td:nth-child(1){min-width:112px}.tablewrap th:nth-child(2),.tablewrap td:nth-child(2){min-width:105px}.tablewrap th:nth-child(3),.tablewrap td:nth-child(3),.tablewrap th:nth-child(4),.tablewrap td:nth-child(4){min-width:78px}.tablewrap th:nth-child(5),.tablewrap td:nth-child(5){min-width:125px}.tablewrap th:nth-child(6),.tablewrap td:nth-child(6){min-width:98px}.tablewrap th:nth-child(7),.tablewrap td:nth-child(7){min-width:125px}.tablewrap th:nth-child(8),.tablewrap td:nth-child(8),.tablewrap th:nth-child(9),.tablewrap td:nth-child(9){min-width:190px}.tablewrap th:nth-child(10),.tablewrap td:nth-child(10){min-width:135px}.tablewrap th:nth-child(11),.tablewrap td:nth-child(11){min-width:145px}.tablewrap th:nth-child(12),.tablewrap td:nth-child(12){min-width:135px}.tablewrap th:last-child,.tablewrap td:last-child{min-width:92px;white-space:normal}
 footer{padding:10px 2px 2px;align-items:center}.page-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.page-nav{display:inline-flex;align-items:center;gap:4px}.page-nav button{min-width:31px;min-height:30px;border-radius:7px;background:#123b59;border-color:#3e7293;font-size:16px;line-height:1}.page-nav button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:760px){.tablewrap table{min-width:1180px}.tablewrap thead th,.tablewrap tbody td{padding:9px 7px}footer{padding-top:8px}}
+#taxCards:not([hidden]),#taxRates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0}
+#taxCards button{display:grid;gap:4px;text-align:left;height:auto;padding:12px 16px;background:#482432;border-color:#b55262;color:#ffd8df}
+#taxCards button:nth-child(2){background:#432e19;border-color:#ba782d;color:#ffe1ae}
+#taxCards button:last-child{background:#0c4039;border-color:#228e75;color:#b5ffe0}
+#taxCards strong{font-size:19px;color:white}
+#taxCards span:after{content:" ↗";float:right}
+#taxCards button:hover{filter:brightness(1.22)}
+#taxRates{grid-template-columns:repeat(5,minmax(0,1fr));font-size:12px}
+#taxRates input{min-width:0}
+@media(max-width:620px){#taxCards:not([hidden]){grid-template-columns:1fr}#taxRates{grid-template-columns:repeat(2,minmax(0,1fr))}}

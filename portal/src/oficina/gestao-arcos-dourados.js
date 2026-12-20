@@ -98,7 +98,7 @@ export async function gestaoArcos(db, query={}, {controleNotas=false,financeiroP
     const notas=(types,states)=>[...new Set((ds.get(String(o.id))||[]).filter(n=>types.includes(n.tipo)&&states.includes(n.estado)).map(n=>String(json(n.dados).numero||"")).filter(Boolean))].join(", ");
     const orcamento=bs.get(String(o.id))?.[0];
     const {previsaoServico,saldoProjetado,valorProjetado}=projetarRecebimento({financeiroPermitido,titulos,financeiro:f,orcamento,fase:o.fase});
-    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado","Registrado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,previsaoServico,saldoProjetado,valorProjetado,situacaoFinanceira:previsaoServico?"Previsão sem título":f.situacaoFinanceira,nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
+    const ordem={id:o.id,os:"OS RX-"+String(o.id).padStart(6,"0"),date:String(e.horario||((d.destinoPreparado&&o.criado_data)||"")).slice(0,10),dataCadastro:!e.horario&&!!d.destinoPreparado,valorServico:financeiroPermitido?Number(bs.get(String(o.id))?.[0]?.preco||0):0,origin:o.sigla||"",dest:dest.sigla||dest.unidade||"",equipment:d.tipo||d.modelo||"",order:dest.pedido?.numero||ps.get(String(o.id))?.[0]?.numero||dest.numero||d.pedidoNumero||"",status:o.fase==="Concluída"?"Aguardando coleta":o.fase,nf:notas(["NF-e","NFS-e"],["Autorizado"]),remessa:notas(["Remessa"],["Registrado","Autorizado"]),retorno:notas(["Retorno"],["Autorizado","Registrado"]),plaqueta:rotuloMaquina(o.maquina),serie:d.serieFabricante||"",romaneio:d.romaneio||"",link:o.token?urlPublicada(o.id,o.token):"",...f,previsaoServico,saldoProjetado,valorProjetado,situacaoFinanceira:previsaoServico?"Previsão sem título":f.situacaoFinanceira,temProduto:notasAutorizadas.some(n=>n.tipo==="NF-e"),nfEmitida:notasAutorizadas.length>0,nfExterna:notasAutorizadas.some(n=>json(n.dados).externa===1),parcelas,emissoes,emissao:emissoes[0]||"",prazos:prazoDasParcelas(parcelas,emissoes)};
     ordem.notasFiscais=projetarNotasFiscais(d,ds.get(String(o.id))||[],es.get(String(o.id))||[]);
     if(controleNotas){
       ordem.controle=controleDaOrdem({dados:d,ordem,documentos:ds.get(String(o.id))||[],titulos,ultimoOrcamento:bs.get(String(o.id))?.[0]});
@@ -150,7 +150,18 @@ export function filtrarArcos(ordens,query={},hoje=new Intl.DateTimeFormat("sv-SE
   const categoria=Number(query.category)||0,sort=sorts.includes(query.sort)?query.sort:"os",dir=query.dir==="desc"?-1:1;
   const rows=base.filter(d=>match(d,categoria)).sort((a,b)=>(typeof a[sort]==="number"?(sort==="saldo"?(a.saldoProjetado??a.saldo)-(b.saldoProjetado??b.saldo):sort==="value"?(a.valorProjetado??a.value)-(b.valorProjetado??b.value):a[sort]-b[sort]):String(a[sort]).localeCompare(String(b[sort]),"pt-BR",{numeric:true}))*dir);
   // Uma linha por OS do filtro ativo, antes de paginar. Remessa e retorno não são faturamento.
-  const basesImposto=rows.map(d=>({id:String(d.id),saldo:d.saldoProjetado??d.saldo,valor:d.valorProjetado??d.value,
+  // A referência trimestral inclui as OS de serviço fora da seleção e da página.
+  const trimestre=d=>{
+    if(!d.nfEmitida||d.temProduto||d.conferir)return null;
+    const periodos=new Set((d.emissoes||[]).map(data=>data.slice(0,4)+"T"+Math.ceil(Number(data.slice(5,7))/3)));
+    return periodos.size===1?[...periodos][0]:null;
+  };
+  const totais=new Map();
+  for(const d of ordens){
+    const chave=trimestre(d),valor=d.valorProjetado??d.value;
+    if(chave&&Number.isSafeInteger(valor)&&valor>0)totais.set(chave,(totais.get(chave)||0)+valor);
+  }
+  const basesImposto=rows.map(d=>({produto:!!d.temProduto,trimestre:trimestre(d),receitaTrimestre:totais.get(trimestre(d))||0,id:String(d.id),saldo:d.saldoProjetado??d.saldo,valor:d.valorProjetado??d.value,
     emitida:d.nfEmitida??!!d.nf,previsao:d.previsaoServico||0,conferir:!!d.conferir}));
   const solicitado=Math.trunc(Number(query.pageSize)||20),pageSize=Math.min(1000,Math.max(1,solicitado));
   const paginas=Math.max(1,Math.ceil(rows.length/pageSize)),pagina=Math.min(paginas,Math.max(1,Math.trunc(Number(query.page)||1)));

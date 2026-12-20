@@ -23,3 +23,22 @@ test("não presume alíquota, exclui inconsistências e arredonda uma vez",()=>{
  for(const r of ["","-1","101","2,12345"])assert.equal(calc(b,"saldo",r).imposto,null);
  assert.equal(calc(b,"saldo","10").imposto,1);assert.equal(calc(b,"saldo","10").revisar,1);
 });
+const sim=runInNewContext(readFileSync(new URL("../public/oficina/arcos-impostos.js",import.meta.url),"utf8")+"\nsimularArcos");
+const rates=["4","0,65","3","4,80","2,88"];
+test("simulação de serviços separa adicional e concilia centavos",()=>{
+ const rows=[{saldo:138786180},{saldo:10000000,produto:true}];
+ const r=sim(rows,"saldo",rates,"unico");
+ assert.equal(r.adicional,3841158);
+ assert.equal(r.imposto,25117079);
+ assert.equal(r.liquido,113669101);
+ assert.equal(r.itens.reduce((x,y)=>x+y,0)+r.adicional,r.imposto);
+ assert.equal(sim(rows,"saldo",["","1","1","1","1"],"reserva").imposto,null);
+});
+test("filtro mantém a receita do trimestre, separa trimestres e provisiona previsões",()=>{
+ const rows=["2026-01-10","2026-03-20","2026-04-02","2026-01-11"].map((date,i)=>({id:i+1,nfEmitida:true,emissoes:[date],value:10000000,saldo:10000000,temProduto:i===3}));
+ const b=filtrarArcos(rows,{dateMode:"emissao",period:"custom",from:"2026-01-10",to:"2026-01-10"}).basesImposto;
+ assert.equal(b.length,1);
+ assert.equal(sim(b,"emitida",rates,"trimestre").adicional,20000);
+ assert.equal(sim(filtrarArcos(rows).basesImposto,"valor",rates,"trimestre").adicional,40000);
+ assert.equal(sim([{saldo:10000}],"saldo",rates,"trimestre").imposto,1853);
+});
