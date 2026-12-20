@@ -177,9 +177,17 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
   };
 }
 
-function destinatarioFiscal(os) {
-  const anterior = os.dados.destinatarioFiscal || os.dados.destino;
-  return anterior ? {cliente: anterior.cliente, documento: anterior.documento} : {cliente: os.dados.cliente, documento: os.dados.cnpj};
+function destinatarioFiscal(os, destinoNovo = null) {
+  const fiscal = os.dados.destinatarioFiscal;
+  const destino = destinoNovo || os.dados.destino;
+  const valido = (v) =>
+    v &&
+    String(v.cliente || "").trim() &&
+    (normalizeCnpj(v.documento) || normalizeCpf(v.documento));
+  const escolhido = valido(fiscal) ? fiscal : valido(destino) ? destino : null;
+  return escolhido
+    ? { cliente: escolhido.cliente, documento: escolhido.documento }
+    : { cliente: os.dados.cliente, documento: os.dados.cnpj };
 }
 
 function conferirEdicao(os, b) {
@@ -339,7 +347,7 @@ export async function confirmarDestino(db, os, b, usuario, direitos = {}) {
     responsavel: usuario.nome,
   };
   await db("UPDATE of_os SET dados=? WHERE id=?", [
-    JSON.stringify({ ...os.dados, destinoPreparado: null, destinatarioFiscal: destinatarioFiscal(os), destino }),
+    JSON.stringify({ ...os.dados, destinoPreparado: null, destinatarioFiscal: destinatarioFiscal(os, destino), destino }),
     os.id,
   ]);
   if (pedido)
