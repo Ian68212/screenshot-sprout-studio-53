@@ -86,6 +86,8 @@ export async function lerConfiguracaoFiscal(){
    if(!n.provedor)n.provedor="giss";
    if(!n.regime)n.regime="normal";
    if(!n.inscricaoMunicipal)n.inscricaoMunicipal="168294";
+   if(!n.serieRps)n.serieRps="NFSe";
+   if(!n.proximoRps)n.proximoRps="1";
    if(!n.itemListaServico||n.itemListaServico==="14.05")n.itemListaServico="14.05.02";
    if(!n.codigoTributacaoMunicipio)n.codigoTributacaoMunicipio="449";
    if(!n.codigoNbs||n.codigoNbs==="120029000")n.codigoNbs="1.2002.90.00";

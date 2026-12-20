@@ -24,3 +24,9 @@ test("lote usa destino confirmado quando destinatário fiscal legado está incom
   assert.match(lote,/function destinoFiscalValido\(os\)/);
   assert.match(lote,/const destino=destinoFiscalValido\(os\)/);
 });
+
+
+test("primeira integração Giss usa série NFSe e inicia RPS em 1 quando não há sequência configurada",()=>{
+  assert.match(cfg,/n\.serieRps="NFSe"/);
+  assert.match(cfg,/n\.proximoRps="1"/);
+});
