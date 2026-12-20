@@ -238,11 +238,9 @@ export function mountContasReceber(router){
   await transaction(async run=>{const rows=await lockRows(run,list.map(x=>x.id),sch,p);for(const item of list){const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeEditar)fail(409,"Título não permite alteração de categoria.");const d=rowData(r,sch.cols).slice();d[sch.map.categoria]=categoria;await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(d),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_categoria",String(item.id),req.ip,run)}});
   res.json({ok:true})
  }));
- router.post(root+"/solicitar-nfse",wrap(async(req,res)=>{
-  const p=requirePermission(req,"solicitarNfse"),[item]=items([req.body||{}]),sch=await schema();
-  const origin=(await origins(q,[item.id])).get(String(item.id));
-  if(origin?.type!=="os")fail(409,"Selecione um título com vínculo único a uma OS ativa.");
-  const result=await transaction(async run=>{
+ async function solicitarNfseItem(run,req,item,sch,p,lote=null){
+   const origin=(await origins(run,[item.id],true)).get(String(item.id));
+   if(origin?.type!=="os")fail(409,"Selecione um título com vínculo único a uma OS ativa.");
    const os=await obter(run,origin.os,true);
    const links=await run("SELECT registro FROM of_titulo WHERE os=? AND tipo=? ORDER BY registro",[os.id,MOD]);
    const ids=[...new Set(links.map(t=>Number(t.registro)))];
@@ -250,10 +248,19 @@ export function mountContasReceber(router){
    const rows=await lockRows(run,ids,sch,p),x=rows.get(String(item.id)).x;
    verifyVersion(x,item.versao);
    if(x.origem!=="os"||x.osVinculada!==origin.os||x.revisar||x.situacao==="Cancelada")fail(409,"Título indisponível para faturamento.");
-   const existentes=await run("SELECT id,tipo,estado FROM of_documento WHERE os=? AND tipo IN ('NFS-e','NF-e') AND estado<>'Cancelado' ORDER BY id DESC FOR UPDATE",[os.id]);
+   const existentes=await run("SELECT id,tipo,estado,dados FROM of_documento WHERE os=? AND tipo IN ('NFS-e','NF-e') AND estado<>'Cancelado' ORDER BY id DESC FOR UPDATE",[os.id]);
    const servico=existentes.filter(d=>d.tipo==="NFS-e");
    if(servico.length>1)fail(409,"Há mais de uma NFS-e vinculada. Confira a central fiscal.");
-   if(servico.length===1)return {os:os.id,doc:servico[0].id,estado:servico[0].estado,existente:true};
+   if(servico.length===1){
+     if(lote&&servico[0].estado==="Rascunho"){
+       let dados={};try{dados=JSON.parse(servico[0].dados||"{}")}catch{}
+       if(dados.solicitacao?.origem==="contas-receber"){
+         dados.solicitacao={...dados.solicitacao,lote};
+         await run("UPDATE of_documento SET dados=? WHERE id=?",[JSON.stringify(dados),servico[0].id]);
+       }
+     }
+     return {os:os.id,doc:servico[0].id,estado:servico[0].estado,existente:true};
+   }
    if(existentes.length)fail(409,"Já existe uma NF-e principal. Confira o faturamento da OS antes de solicitar outra nota.");
    const [orc]=await run("SELECT o.*,v.orcamento AS versionado,s.dados AS servicos FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id LEFT JOIN of_orcamento_servicos s ON s.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1",[os.id]);
    const nomes=(orc?.servicos?JSON.parse(orc.servicos):[orc]).map(v=>String(v?.nome||"").trim()).filter(Boolean);
@@ -264,12 +271,46 @@ export function mountContasReceber(router){
     fail(409,"O valor ou as condições dos títulos não coincidem com o orçamento vigente. Confira a OS e o financeiro.");
    const forma=[...new Set(ativos.map(v=>v.tipoPagamento))].join(" / ");
    const d=await documento(run,os,{tipo:"NFS-e",numero:"",data:today(),valor:dec(total),forma,parcelas:ativos.map(v=>({data:v.vencimento,valor:dec(v.valor)}))});
-   const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,prazos:ativos.map(t=>t.emissao?Math.round((Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(t.emissao+"T00:00:00Z"))/86400000):null),orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString()};
-   await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'$')) WHERE id=?",[JSON.stringify(solicitacao),d.id]);
+   const solicitacao={origem:"contas-receber",titulo:item.id,servicos:nomes,prazos:ativos.map(t=>t.emissao?Math.round((Date.parse(t.vencimento+"T00:00:00Z")-Date.parse(t.emissao+"T00:00:00Z"))/86400000):null),orcamento:orc.id,autor:req.usuario.id,responsavel:req.usuario.nome,data:new Date().toISOString(),...(lote?{lote}:{})};
+   await run("UPDATE of_documento SET dados=JSON_SET(dados,'$.solicitacao',JSON_EXTRACT(?,'
+ router.post(root+"/baixar",wrap(async(req,res)=>{
+  const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);
+  if(!date(b.data)||b.data>today()||!conta||!Array.isArray(sch.caixa)||list.some(x=>!x.valor))fail(422,"Confira data efetiva, conta financeira e valores.");
+  await ensureBankSchema();
+  await transaction(async run=>{
+   const rows=await lockRows(run,list.map(x=>x.id),sch,p);
+   await requireRegisteredBank(run,conta,b.data);
+   for(const [i,item] of list.entries()){
+    const {r,x}=rows.get(String(item.id));verifyVersion(x,item.versao);if(!x.podeBaixar||item.valor>x.saldo||list.length>1&&item.valor!==x.saldo)fail(409,"Saldo, vínculo ou situação do título #"+x.id+" não permite esta baixa.");
+    const result=prepararBaixa(MOD,sch.cols,rowData(r,sch.cols),dec(item.valor),b.data,conta,sch.caixa);if(!result)fail(409,"Não foi possível conciliar o título #"+x.id+". Confira os dados de origem.");
+    await run("INSERT INTO rp_erp_registro(modulo,dados,operacao) VALUES('caixa_bancos',?,?)",[JSON.stringify(result.caixa),i===0?operacao:randomUUID()]);
+    await run("UPDATE rp_erp_registro SET dados=?,versao=versao+1 WHERE id=? AND modulo=?",[JSON.stringify(result.dados),item.id,MOD]);await auditar(req.usuario.id,"contas_receber_baixar",String(item.id),req.ip,run)
+   }
+  });res.json({ok:true,quantidade:list.length})
+ }))
+}
+
+)) WHERE id=?",[JSON.stringify(solicitacao),d.id]);
    await evento(run,os.id,"solicitacao-nfse",randomUUID(),{doc:d.id,...solicitacao},req.usuario);
    await auditar(req.usuario.id,"contas_receber_solicitar_nfse",String(item.id),req.ip,run);
    return {os:os.id,doc:d.id,estado:"Rascunho",existente:false};
-  });res.json(result);
+ }
+ router.post(root+"/solicitar-nfse",wrap(async(req,res)=>{
+  const p=requirePermission(req,"solicitarNfse"),[item]=items([req.body||{}]),sch=await schema();
+  const result=await transaction(run=>solicitarNfseItem(run,req,item,sch,p));
+  res.json(result);
+ }));
+ router.post(root+"/solicitar-nfse-lote",wrap(async(req,res)=>{
+  const p=requirePermission(req,"solicitarNfse"),list=items(req.body?.itens),sch=await schema(),lote=randomUUID(),resultados=[];
+  for(const item of list){
+    try{
+      const r=await transaction(run=>solicitarNfseItem(run,req,item,sch,p,lote));
+      resultados.push({id:item.id,ok:true,...r});
+    }catch(e){
+      resultados.push({id:item.id,ok:false,erro:e.oficina?e.message:"Não foi possível preparar a NFS-e desta OS."});
+    }
+  }
+  res.json({lote,total:resultados.length,preparadas:resultados.filter(x=>x.ok).length,falhas:resultados.filter(x=>!x.ok).length,resultados});
  }));
  router.post(root+"/baixar",wrap(async(req,res)=>{
   const p=requirePermission(req,"baixar"),b=req.body||{},list=items(b.itens),sch=await schema(),conta=string(b.conta,120,"conta financeira"),operacao=key(b.operacao);
