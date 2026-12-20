@@ -92,10 +92,18 @@ export async function emitirLoteNfseGiss(req,ids){
       if(retorno?.doc&&["Recebido","Aguardando confirmação"].includes(retorno.estado)){
         retorno=await operarServicoGiss({files:{},body:{doc:String(retorno.doc)},params:{id:String(doc.os)},usuario:req.usuario});
       }
-      resultados.push({id,os:doc.os,ok:retorno?.estado==="Autorizado",...retorno,rps:numero});
+      const autorizado=retorno?.estado==="Autorizado";
+      const pendente=["Recebido","Aguardando confirmação","Em processamento"].includes(retorno?.estado);
+      resultados.push({id,os:doc.os,ok:autorizado,pendente,...retorno,rps:numero});
     }catch(e){
-      resultados.push({id,ok:false,erro:e.oficina?e.message:(e.message||"Falha na emissão da NFS-e.")});
+      resultados.push({id,ok:false,pendente:false,erro:e.oficina?e.message:(e.message||"Falha na emissão da NFS-e.")});
     }
   }
-  return {total:resultados.length,autorizadas:resultados.filter(x=>x.ok&&x.estado==="Autorizado").length,falhas:resultados.filter(x=>!x.ok).length,resultados};
+  return {
+    total:resultados.length,
+    autorizadas:resultados.filter(x=>x.ok&&x.estado==="Autorizado").length,
+    pendentes:resultados.filter(x=>x.pendente).length,
+    falhas:resultados.filter(x=>!x.ok&&!x.pendente).length,
+    resultados
+  };
 }
