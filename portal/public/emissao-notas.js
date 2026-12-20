@@ -419,7 +419,8 @@ async function nfseBatchConfig(){
   input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
   '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
   '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
-  '<div class="formactions"><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
+  '<p id="nfseConfigTestResult" class="note" role="status"></p>'+
+  '<div class="formactions"><button type="button" data-nfse-test="1">Testar configuração</button><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
 }
 async function nfseBatchReview(items){
  const rows=items.slice(0,100),ids=rows.map(x=>Number(x.raw?.id)).filter(Number.isSafeInteger);
@@ -929,6 +930,13 @@ document.addEventListener("click",async e=>{
  if(b.id==="fiscalConfigToggle"){configToggle();return;}
  if(b.dataset.configFiscal){if($("dialogBody").querySelector('[data-busy="1"]'))return;try{await openFiscalConfig(b.dataset.configFiscal);}catch(err){error(err);}return;}
  if(b.hasAttribute("data-nfse-config")){try{await nfseBatchConfig();}catch(err){error(err);}return;}
+ if(b.hasAttribute("data-nfse-test")){
+  const out=$("nfseConfigTestResult");b.disabled=true;if(out)out.textContent="Testando certificado e comunicação com o provedor…";
+  try{const r=await api("/fiscal/central/nfse-lote/testar",{});if(out)out.textContent=r.mensagem||"Configuração validada.";}
+  catch(err){if(out)out.textContent=err.message;else error(err);}
+  finally{b.disabled=false;}
+  return;
+ }
  if(b.hasAttribute("data-config-cce-more")){
   const f=$("configCceForm");if(!f||f.dataset.busy)return;f.dataset.busy="1";b.disabled=true;$("error").textContent="";
   try{await queryCorrections(f,true);}catch(err){error(err);b.hidden=false;}finally{delete f.dataset.busy;b.disabled=false;}return;
