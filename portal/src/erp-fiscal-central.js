@@ -16,7 +16,7 @@ import { mountConfiguracoesFiscais, lerConfiguracaoFiscal } from "./fiscal-confi
 import {mountCertificadoDigital} from "./fiscal-certificado-vault.js";
 import { mountConsultasFiscais } from "./fiscal-consultas.js";
 import { mountNaturezasFiscais, prepararNaturezasFiscais, aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
-import { contextoLoteNfse, emitirLoteNfseGiss, testarConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
+import { contextoLoteNfse, emitirLoteNfseGiss, testarConfiguracaoLoteNfse, sugestoesConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 // Marco operacional solicitado em 20/12/2026, 05:43 de São Paulo. Não altera a escrituração nem a numeração.
 const corteOperacional="2026-12-20T08:43:00.000Z";
@@ -73,6 +73,9 @@ export function mountFiscalCentral(router,wrap){
  mountCertificadoDigital(router,wrap);
  mountConsultasFiscais(router,wrap);
  mountNaturezasFiscais(router,wrap);
+ router.post(root+"/nfse-lote/sugestoes",wrap(async(_req,res)=>{
+  res.json(await sugestoesConfiguracaoLoteNfse());
+ }));
  router.post(root+"/nfse-lote/contexto",wrap(async(req,res)=>{
   const ids=Array.isArray(req.body?.documentos)?req.body.documentos.map(Number).filter(Number.isSafeInteger):[];
   if(!ids.length||ids.length>100||new Set(ids).size!==ids.length)return res.status(422).json({erro:"Selecione de 1 a 100 documentos NFS-e."});

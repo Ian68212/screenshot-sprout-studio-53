@@ -423,9 +423,10 @@ function batch(op){
 async function nfseBatchConfig(){
  if(!fiscalAccess.administrar)throw Error("Somente administradores podem alterar a configuração fiscal da NFS-e.");
  fiscalSettings=await api(fiscalSettingsPath);
- let cert={configurado:false,armazenamentoDisponivel:false};
+ let cert={configurado:false,armazenamentoDisponivel:false},sug={serieRps:"",proximoRps:"",origem:"configuracao"};
  try{cert=await api("/fiscal/central/certificado-digital");}catch{}
- const n=fiscalSettings.dados.nfse||{};
+ try{sug=await api("/fiscal/central/nfse-lote/sugestoes",{});}catch{}
+ const n=fiscalSettings.dados.nfse||{},serieRps=n.serieRps||sug.serieRps||"",proximoRps=n.proximoRps||sug.proximoRps||"";
  modal("Configurar emissão automática de NFS-e",
   '<p class="note">Defina o provedor correto antes de transmitir. Jundiaí mantém o GissOnline para contribuintes que continuam no emissor municipal; empresas obrigadas ao padrão nacional devem usar o provedor Nacional.</p>'+
   '<p class="note '+(cert.configurado?"":"warning")+'">Certificado A1 do servidor: <b>'+(cert.configurado?"configurado":"não configurado")+'</b>'+(cert.configurado&&cert.certificado?.validoAte?" · válido até "+esc(cert.certificado.validoAte):"")+'.</p>'+
@@ -433,14 +434,15 @@ async function nfseBatchConfig(){
   select("provedor","Provedor NFS-e",[["","Selecione"],["giss","GissOnline · Jundiaí"],["nacional","Emissor Nacional NFS-e"]],n.provedor||"")+
   select("regime","Regime da empresa",[["","Selecione"],["normal","Regime normal"],["presumido","Lucro presumido"],["real","Lucro real"],["simples","Simples Nacional"],["mei","MEI"]],n.regime||"")+
   input("inscricaoMunicipal","Inscrição municipal",n.inscricaoMunicipal||"","text",true)+
-  input("serieRps","Série do RPS",n.serieRps||"","text",true)+
-  input("proximoRps","Próximo RPS disponível",n.proximoRps||"","text",true)+
+  input("serieRps","Série do RPS",serieRps,"text",true)+
+  input("proximoRps","Próximo RPS disponível",proximoRps,"text",true)+
   input("loteMaximo","Máximo por lote",String(n.loteMaximo||100),"number",true)+
   input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05","text",true)+
   input("codigoTributacaoMunicipio","Código tributação municipal",n.codigoTributacaoMunicipio||"449","text",true)+
   input("codigoNbs","Código NBS",n.codigoNbs||"120029000","text",true)+
   input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
   '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
+  '<p class="note">Rodrinox: provedor <b>GissOnline</b>, regime <b>não-Simples</b> e IM <b>'+esc(n.inscricaoMunicipal||"168294")+'</b>. '+(sug.origem==="historico-giss"?"A série e o próximo RPS foram sugeridos pelo histórico Giss.":"Confira série e próximo RPS antes da primeira emissão real.")+'</p>'+
   '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
   '<p id="nfseConfigTestResult" class="note" role="status"></p>'+
   '<div class="formactions"><button type="button" data-config-fiscal="certificado">Gerenciar certificado A1</button><button type="button" data-nfse-test="1">Testar configuração salva</button><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
@@ -453,7 +455,7 @@ async function nfseBatchReview(items){
  const pend=rows.filter(x=>!ready.includes(x));
  const gissReady=cfg.provedor==="giss"&&cfg.ambiente==="producao"&&cfg.certificado&&cfg.inscricaoMunicipal&&cfg.serieRps&&cfg.proximoRps&&!["simples","mei"].includes(cfg.regime);
  const nacional=cfg.provedor==="nacional";
- const status=!cfg.provedor?"Provedor NFS-e não configurado.":nacional?"Provedor Nacional selecionado. A integração automática nacional ainda precisa do conector DPS/Sefin Nacional.":gissReady?"GissOnline configurado para emissão em produção.":"Configuração Giss incompleta ou incompatível com o regime.";
+ const status=!cfg.provedor?"Provedor NFS-e não configurado.":nacional?"Provedor Nacional selecionado. A integração automática nacional ainda precisa do conector DPS/Sefin Nacional.":gissReady?"GissOnline configurado para emissão em produção.":(!cfg.serieRps||!cfg.proximoRps)?"GissOnline identificado. Confira a série e o próximo RPS para liberar a emissão.":"Configuração Giss incompleta ou incompatível com o regime.";
  modal("Lote de NFS-e · validação antes da emissão",
   '<p class="note"><b>'+ready.length+' de '+rows.length+' documento(s) preparado(s)</b>. O lote permanece vinculado às OS e nenhuma nota é transmitida sem confirmação.</p>'+
   '<p class="note '+(gissReady?"":"warning")+'">'+esc(status)+'</p>'+
