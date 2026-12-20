@@ -78,6 +78,7 @@ let ordensDaPagina = [];
 let g,
   fases,
   usuario,
+  administrador = false,
   pagina = 1,
   grupo = "",
   ordem = null,
@@ -350,7 +351,7 @@ function atualizarSelecaoFinanceira() {
   const selecionadas = financeLista.filter((x) => financeSelecionadas.has(x.id) && x.elegivel);
   $("financeSelectedCount").textContent =
     selecionadas.length + " " + (selecionadas.length === 1 ? "OS selecionada" : "OS selecionadas");
-  $("financeSendSelected").disabled = !selecionadas.length || !g.enviarReceber || usuario == null;
+  $("financeSendSelected").disabled = !selecionadas.length || !g.enviarReceber || !administrador;
   for (const cb of $("financeRows").querySelectorAll("[data-finance-check]")) {
     cb.checked = financeSelecionadas.has(Number(cb.dataset.financeCheck));
     cb.closest("tr")?.classList.toggle("finance-selected", cb.checked);
@@ -437,7 +438,7 @@ function renderFinanceiroOS() {
       selecionar(x.id, "financeiro", true).catch((e) => aviso(e.message));
     });
     action.append(abrir);
-    if (x.elegivel && g.enviarReceber) {
+    if (x.elegivel && g.enviarReceber && administrador) {
       const enviar = btn("Enviar", () => abrirEnvioFinanceiro([x]), true);
       enviar.classList.add("primary");
       action.append(enviar);
@@ -2329,6 +2330,7 @@ async function iniciar() {
   g = a.acoes;
   fases = a.fases;
   usuario = a.usuario;
+  administrador = a.administrador === true;
   if (!g["ordem-servico"]) throw Error("Acesso a este módulo não autorizado.");
   $("previsoesOS").onclick = () => location.assign("./previsoes.html");
   $("alternarLista").onclick = () =>
