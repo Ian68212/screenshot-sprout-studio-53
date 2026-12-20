@@ -153,16 +153,19 @@ export function resultadoMunicipal(op, xml, r) {
     [nome, contrato] = operacoes[op],
     ns = schema(contrato);
   if (raiz.localName !== nome || raiz.namespaceURI !== ns) throw xmlErro();
-  const mensagens = Array.from(raiz.getElementsByTagNameNS(tipos, "MensagemRetorno"))
+  const mensagens = ["MensagemRetorno", "MensagemRetornoLote"]
+    .flatMap(nome => Array.from(raiz.getElementsByTagNameNS(tipos, nome)))
     .map((x) => [valor(x, "Codigo"), valor(x, "Mensagem"), valor(x, "Correcao")].filter(Boolean).join(" · "))
     .join(" / ")
     .slice(0, 680);
+  const detalhe = /\bE174\b/i.test(mensagens) && !/assinad/i.test(mensagens)
+    ? mensagens + " (ABRASF 2.04: RPS não assinado. Assine o RPS.)" : mensagens;
   const repetido = /\bE10\b|duplicidade|j[áa].{0,30}(?:recebid|informad|utilizad|enviad|exist)/i.test(
     mensagens,
   );
   const recusa = {
     estado: repetido ? "Aguardando confirmação" : "Recusado",
-    mensagem: mensagens || "O município processou o lote com erro.",
+    mensagem: detalhe || "O município processou o lote com erro.",
   };
   if (op === "RecepcionarLoteRps") {
     const protocolo = valor(raiz, "Protocolo", ns);
@@ -175,13 +178,13 @@ export function resultadoMunicipal(op, xml, r) {
   if (op === "ConsultarLoteRps" && situacao !== "4") {
     if (situacao === "3") return recusa;
     if (["1", "2"].includes(situacao))
-      return { estado: "Recebido", mensagem: mensagens || "O lote aguarda processamento no município." };
-    if (mensagens) return { estado: r.estado, mensagem: mensagens };
+      return { estado: "Recebido", mensagem: detalhe || "O lote aguarda processamento no município." };
+    if (mensagens) return { estado: r.estado, mensagem: detalhe };
     throw xmlErro();
   }
   const comp =
     op === "ConsultarLoteRps" ? filho(filho(raiz, "ListaNfse", ns), "CompNfse") : filho(raiz, "CompNfse");
-  if (!comp && mensagens) return { estado: r.estado, mensagem: mensagens };
+  if (!comp && mensagens) return { estado: r.estado, mensagem: detalhe };
   const inf = filho(filho(comp, "Nfse"), "InfNfse"),
     declaracao = filho(filho(inf, "DeclaracaoPrestacaoServico"), "InfDeclaracaoPrestacaoServico");
   const id = filho(filho(declaracao, "Rps"), "IdentificacaoRps"),

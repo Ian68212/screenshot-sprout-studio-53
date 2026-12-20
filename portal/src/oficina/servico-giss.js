@@ -53,6 +53,20 @@ export function lerLote(xml) {
   return { r, ids };
 }
 const adquirente = os => codigoDocumento(os.dados.destinatarioFiscal?.documento || os.dados.destino?.documento || os.dados.cnpj);
+// A consulta de lote pode devolver somente um erro, sem a situação final.
+// Consulte o mesmo RPS por identidade antes de qualquer decisão sobre reenvio.
+export async function consultarServicoGiss(r, chamar) {
+  const registro = {...r, estado:"Em processamento"};
+  const consultar = async (op, dados) =>
+    resultadoMunicipal(op, await chamar(op, consultaXml(dados)), registro);
+  if (!r.protocolo) return consultar("ConsultarNfsePorRps", r);
+  const lote = await consultar("ConsultarLoteRps", r);
+  if (lote.estado !== "Em processamento" || !/\bE174\b/i.test(lote.mensagem)) return lote;
+  const direto = await consultar("ConsultarNfsePorRps", {...r, protocolo:null});
+  if (direto.estado === "Autorizado") return direto;
+  return {...lote, mensagem: "Lote: " + lote.mensagem + " / RPS: " + direto.mensagem};
+}
+
 export async function operarServicoGiss(req) {
   const enviado = req.files?.certificado?.[0]?.buffer;
   let protegido=null,pfx,senha;
@@ -74,8 +88,7 @@ export async function operarServicoGiss(req) {
       r = row && JSON.parse(row.dados).giss;
       if (!r || r.cnpj!==cnpj) falhar(404,"RPS não encontrado nesta OS.");
       if (row.estado==="Autorizado") return {estado:row.estado};
-      op = r.protocolo ? "ConsultarLoteRps" : "ConsultarNfsePorRps";
-      xml = consultaXml(r);
+      op = "consulta";
     } else {
       const bytes = req.files?.arquivo?.[0]?.buffer;
       if (!bytes?.length || bytes.length>400000) falhar(422,"Selecione o XML do lote de até 400 KB.");
@@ -108,12 +121,20 @@ export async function operarServicoGiss(req) {
       });
       op = "RecepcionarLoteRps";
     }
-    const resposta = resultadoMunicipal(op,await chamarGiss(op,xml,identidade,acoes,servico),{...r,estado:"Em processamento"});
+    const chamar = (metodo, conteudo) => chamarGiss(metodo,conteudo,identidade,acoes,servico);
+    const resposta = op === "consulta"
+      ? await consultarServicoGiss(r, chamar)
+      : resultadoMunicipal(op,await chamar(op,xml),{...r,estado:"Em processamento"});
     return await transaction(async db=>{
       const os = await obter(db,osId,true);
       const [row] = await db("SELECT * FROM of_documento WHERE os=? AND id=? FOR UPDATE",[os.id,doc]);
       if (row.estado==="Autorizado") return {estado:row.estado};
       const dados = JSON.parse(row.dados);
+      if (op === "consulta" && (dados.giss?.protocolo !== r.protocolo ||
+          dados.giss?.numero !== r.numero || dados.giss?.serie !== r.serie))
+        falhar(409,"O RPS mudou durante a consulta. Atualize a OS.");
+      if (row.estado === "Rejeitado" && resposta.estado !== "Autorizado")
+        return {doc,estado:"Recusado",mensagem:dados.giss.mensagem};
       if (resposta.estado==="Autorizado") {
         if (adquirente(os)!==r.tomador) falhar(409,"O tomador da OS mudou. Confira o cadastro antes da vinculação.");
         dados.conferencia="GissOnline";

@@ -17,3 +17,23 @@ test("recusa lotes com vários RPS ou sem tomador",()=>{
   assert.throws(()=>lerLote(xml.replace("QuantidadeRps>1","QuantidadeRps>2")));
   assert.throws(()=>lerLote(xml.replace(tomador,"")));
 });
+
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { assinarXmlLote } from "../src/nfse-rps-teste.js";
+import { parseXml } from "../src/nfe-homologacao.js";
+
+test("o RPS e o lote enviados possuem assinaturas individuais sobre os IDs corretos",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"giss-teste-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=Teste",
+    "-keyout","key","-out","cert"],{cwd:dir,stdio:"ignore"});
+  const {ids}=lerLote(xml);
+  const signed=assinarXmlLote(xml,ids,{key:await readFile(join(dir,"key")),leaf:await readFile(join(dir,"cert"),"utf8")});
+  const ds="http://www.w3.org/2000/09/xmldsig#";
+  const assinaturas=Array.from(parseXml(signed).getElementsByTagNameNS(ds,"Signature"));
+  assert.deepEqual(assinaturas.map(sig=>[sig.parentNode.localName,sig.getElementsByTagNameNS(ds,"Reference")[0].getAttribute("URI")]),
+    [["Rps","#RPS27"],["EnviarLoteRpsEnvio","#LT27"]]);
+});

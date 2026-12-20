@@ -268,3 +268,39 @@ test(
     });
   },
 );
+
+import { consultarServicoGiss } from "../src/oficina/servico-giss.js";
+const erroAssinatura = mensagem("E174").replace(">EX<",">V999<");
+test("V999 · E174 sem situação consulta só o mesmo RPS, sem reenvio",async()=>{
+  const r={...registro,numero:"2",protocolo:"ABC"};
+  const ops=[];
+  const retorno=await consultarServicoGiss(r,async(op,xml)=>{
+    ops.push(op);
+    if(op==="ConsultarLoteRps"){
+      assert.match(xml,/<p:Protocolo>ABC</);
+      return resposta(op,erroAssinatura);
+    }
+    assert.match(xml,/<t:Numero>2<\/t:Numero>/);
+    assert.doesNotMatch(xml,/Protocolo/);
+    return resposta(op,comprovante(r));
+  });
+  assert.deepEqual(ops,["ConsultarLoteRps","ConsultarNfsePorRps"]);
+  assert.equal(retorno.estado,"Autorizado");
+  assert.equal(r.protocolo,"ABC");
+});
+test("E174 na consulta não libera emissão, nem aceita uma NFS-e de outro RPS",async()=>{
+  const r={...registro,protocolo:"ABC"};
+  const retorno=await consultarServicoGiss(r,async op=>resposta(op,erroAssinatura));
+  assert.equal(retorno.estado,"Em processamento");
+  assert.match(retorno.mensagem,/V999 · E174 .*RPS não assinado.*\/ RPS: V999/);
+  await assert.rejects(consultarServicoGiss(r,async op=>resposta(op,
+    op==="ConsultarLoteRps"?erroAssinatura:comprovante({...registro,numero:"32"}))),{codigo:"RPS_RETORNO"});
+});
+test("situação 3 mantém rejeição e detalhe do lote sem consultar novamente",async()=>{
+  const retorno=await consultarServicoGiss({...registro,protocolo:"ABC"},async op=>{
+    assert.equal(op,"ConsultarLoteRps");
+    return resposta(op,"<p:Situacao>3</p:Situacao>"+erroAssinatura.replaceAll("MensagemRetorno","MensagemRetornoLote"));
+  });
+  assert.equal(retorno.estado,"Recusado");
+  assert.match(retorno.mensagem,/E174 .*RPS não assinado/);
+});
