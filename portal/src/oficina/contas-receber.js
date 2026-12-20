@@ -57,6 +57,8 @@ async function origins(run,ids,lock=false){
  const result=new Map(ids.map(id=>[String(id),{type:"manual",label:"ERP local"}]));if(!ids.length)return result;
  const ph=ids.map(()=>"?").join(","),suffix=lock?" FOR UPDATE":"";
  function add(id,origin){const k=String(id),old=result.get(k);if(!old)return;result.set(k,old.type==="manual"?origin:{type:"multiple",label:"Vínculos múltiplos · conferir"})}
+ const vendas=await optional(run,"SELECT titulo FROM rp_venda_titulo WHERE titulo IN ("+ph+")"+suffix,ids);
+ for(const v of vendas)add(v.titulo,{type:"venda",label:"Venda rápida"});
  const os=await optional(run,"SELECT t.registro,t.os,t.tipo,o.id AS osAtiva FROM of_titulo t LEFT JOIN of_os o ON o.id=t.os AND o.excluida_em IS NULL WHERE t.registro IN ("+ph+")"+suffix,ids);
  for(const r of os)add(r.registro,r.tipo===MOD&&r.osAtiva?{type:"os",label:"OS RX-"+r.os,os:Number(r.os)}:{type:"multiple",label:"Vínculo incompatível"});
  const ind=await optional(run,"SELECT id,dados FROM ind_registro WHERE grupo='titulos' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(dados,'$.registro')) AS UNSIGNED) IN ("+ph+")"+suffix,ids);
@@ -84,7 +86,7 @@ export function project(r,cols,map,p,origin={type:"manual",label:"ERP local"},no
  const open=!revisar&&["open","partial"].includes(state),late=open&&due<now,saldo=revisar?null:state==="canceled"?0:valor-recebido;
  const situacao=revisar?"Conferir":state==="canceled"?"Cancelada":state==="paid"?"Recebida":state==="partial"?"Parcial":late?"Atrasada":"Em aberto";
  const x=Object.fromEntries(MUTABLE.filter(k=>!["valor","emissao","vencimento"].includes(k)).map(k=>[k,get(k)]));
- return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,propostaId:origin.type==="proposta"?origin.propostaId:null,comprovanteProposta:origin.type==="proposta"&&!!origin.comprovante,propostaRecebida:origin.type==="proposta"&&!!origin.recebidoFinanceiroEm,recebidoFinanceiroEm:origin.type==="proposta"?origin.recebidoFinanceiroEm||null:null,podeConfirmarProposta:Boolean(p.confirmarProposta&&origin.type==="proposta"&&!origin.recebidoFinanceiroEm),osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditarIntegrado:Boolean(p.editar&&p.abrirOS&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os","proposta"].includes(origin.type))};
+ return {...x,id:String(integer(r.id,"Registro")),versao:integer(r.versao,"Versão"),valor,recebido,saldo,vencimento:due||"",emissao:iso(get("emissao"))||"",dataRecebimento:iso(get("dataRecebimento"))||"",situacao,situacaoOrigem:raw,aberta:open,atrasada:late,revisar,origem:origin.type,origemLabel:origin.label,propostaId:origin.type==="proposta"?origin.propostaId:null,comprovanteProposta:origin.type==="proposta"&&!!origin.comprovante,propostaRecebida:origin.type==="proposta"&&!!origin.recebidoFinanceiroEm,recebidoFinanceiroEm:origin.type==="proposta"?origin.recebidoFinanceiroEm||null:null,podeConfirmarProposta:Boolean(p.confirmarProposta&&origin.type==="proposta"&&!origin.recebidoFinanceiroEm),osVinculada:origin.type==="os"&&p.abrirOS?origin.os:null,podeEditarIntegrado:Boolean(p.editar&&p.abrirOS&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeAlterarVencimento:Boolean(p.editar&&!revisar&&origin.type==="os"&&open&&saldo>0&&["aberto","parcial"].includes(raw)),podeEditar:Boolean(p.editar&&!revisar&&origin.type==="manual"&&raw==="aberto"&&recebido===0&&!get("dataRecebimento")),podeBaixar:Boolean(p.baixar&&open&&saldo>0&&["aberto","parcial"].includes(raw)&&["manual","os","proposta","venda"].includes(origin.type))};
 }
 function fields(map){return MUTABLE.filter(k=>map[k]>=0)}
 export function materialize(b,cols,map,original=null){
@@ -171,8 +173,15 @@ export function mountContasReceber(router){
   const p=permissions(req),sch=await schema(),cursor=req.query.cursor==null||req.query.cursor==="0"?0:integer(req.query.cursor,"Cursor");
   const raw=await q("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo=? AND id>? ORDER BY id LIMIT 201",[MOD,cursor]),page=raw.slice(0,200),links=await origins(q,page.map(r=>r.id));
   const osIds=[...links.values()].filter(x=>x?.type==="os").map(x=>x.os),fiscais=await statusFiscalOs(q,osIds);
+  const diretas=new Map();
+  if(page.length)try{
+   const rows=await q("SELECT t.titulo,v.tipo,v.numero,n.estado FROM rp_venda_titulo t JOIN rp_venda_rapida v ON v.id=t.venda LEFT JOIN rp_nfe_producao n ON v.tipo='produto' AND n.chave=CONVERT(v.ref USING ascii) WHERE t.titulo IN ("+page.map(()=>"?").join(",")+")",page.map(r=>r.id));
+   for(const row of rows)diretas.set(String(row.titulo),row);
+  }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e}
   const registros=page.map(r=>{
    const origin=links.get(String(r.id)),x=project(r,sch.cols,sch.map,p,origin),f=origin?.type==="os"?fiscais.get(Number(origin.os)):null;
+   const direta=diretas.get(String(r.id));
+   if(direta)return {...x,origemLabel:"Venda rápida",situacaoFiscal:direta.estado==="cancelada"?"cancelada":"emitida",nfseEmitida:direta.tipo==="servico",nfseNumero:direta.tipo==="servico"?direta.numero:"",podeEditar:false};
    return {...x,situacaoFiscal:origin?.type!=="os"?"sem_vinculo":f?.emitida?"emitida":f?.estado==="Cancelado"?"cancelada":"nao_emitida",nfseEstado:f?.estado||"",nfseEmitida:f?.emitida===true,nfseNumero:f?.numero||"",nfseProtocolo:f?.protocolo||"",nfseDocumentoId:f?.documentoId||null};
   });
   res.json({registros,campos:fields(sch.map),permissoes:p,proximo:raw.length>200?String(page.at(-1).id):null})

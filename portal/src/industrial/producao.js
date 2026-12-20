@@ -26,7 +26,7 @@ function fontes(m) {
       .map((n) => ({ n, origem: "Saldo anterior" }));
   return m.fontes;
 }
-function consumir(m, n, corte, serie) {
+export function consumir(m, n, corte, serie) {
   const lista = fontes(m),
     usos = [];
   function debitar(j, q) {

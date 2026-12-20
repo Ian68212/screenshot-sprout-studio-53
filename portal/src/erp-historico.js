@@ -1,3 +1,4 @@
+import { montarVendaRapida } from "./venda-rapida.js";
 import { prepararOficina } from "./oficina/base.js";
 import { podeAcessarMenu } from "./menu-permissoes.js";
 import { moduleActions } from "./module-actions.js";
@@ -162,5 +163,6 @@ mountFiscalTests(router,wrap);
 mountFiscalCentral(router,wrap);
 mountEventosNfe(router,wrap);
 mountNfseAvulsa(router,wrap);
+montarVendaRapida(router,wrap);
 export default router;
 

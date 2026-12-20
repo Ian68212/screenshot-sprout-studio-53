@@ -175,3 +175,4 @@ export async function operarServicoGiss(req) {
     delete req.body.senha;
   }
 }
+export {servico as endpointGiss};

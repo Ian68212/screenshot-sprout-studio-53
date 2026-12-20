@@ -54,7 +54,10 @@ export async function reservaOficina(db, id, lock=true) {
       "SELECT COALESCE(SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))),0) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque=?" + (lock ? " FOR UPDATE" : ""),
       [id],
     );
-    return Number(reserva.n);
+    try {
+      const [v]=await db("SELECT COALESCE(SUM(quantidade),0) n FROM rp_venda_reserva WHERE estoque=?"+(lock?" FOR UPDATE":""),[id]);
+      return Number(reserva.n)+Number(v?.n||0);
+    }catch(e){if(e.code!=="ER_NO_SUCH_TABLE")throw e;return Number(reserva.n)}
   } catch (e) {
     if (e.code === "ER_NO_SUCH_TABLE") return 0;
     throw e;
@@ -81,6 +84,7 @@ export async function buscarMaterial(db, termo, pagina = null) {
   if(rows.length){
     const ids=rows.map(r=>r.id), marks=ids.map(()=>"?").join(",");
     for(const sql of [
+      "SELECT estoque,SUM(quantidade) n FROM rp_venda_reserva WHERE estoque IN ("+marks+") GROUP BY estoque",
       "SELECT estoque,quantidade n FROM ind_reserva WHERE estoque IN ("+marks+")",
       "SELECT m.estoque,SUM(IF(m.tipo='Reserva',m.qtd,IF(p.tipo='Reserva',-m.qtd,0))) n FROM of_movimento m LEFT JOIN of_movimento p ON p.id=m.origem WHERE m.estoque IN ("+marks+") GROUP BY m.estoque"
     ]){

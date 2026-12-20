@@ -13,7 +13,7 @@ const hoje=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).f
 const natural=v=>{const s=String(v??"");if(!/^[1-9]\d{0,15}$/.test(s)||!Number.isSafeInteger(Number(s)))throw Object.assign(Error("Identificador inválido."),{oficina:true,status:422});return Number(s)};
 const falhar=(status,message)=>{throw Object.assign(Error(message),{oficina:true,status})};
 
-async function ibgePorCep(cep,cache){
+export async function ibgePorCep(cep,cache){
   const key=String(cep??"").replace(/\D/g,"");
   if(cache.has(key))return cache.get(key);
   if(!/^\d{8}$/.test(key))return "";
@@ -26,7 +26,7 @@ async function ibgePorCep(cep,cache){
   cache.set(key,codigo);return codigo;
 }
 
-async function reservarRps(cnpj,cfg){
+export async function reservarRps(cnpj,cfg){
   await q("CREATE TABLE IF NOT EXISTS rp_nfse_rps_seq (provedor VARCHAR(20) NOT NULL,cnpj CHAR(14) NOT NULL,im VARCHAR(30) NOT NULL,serie VARCHAR(5) NOT NULL,proximo BIGINT UNSIGNED NOT NULL,atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,PRIMARY KEY(provedor,cnpj,im,serie)) ENGINE=InnoDB");
   await q("CREATE TABLE IF NOT EXISTS of_giss_rps (doc BIGINT UNSIGNED PRIMARY KEY, cnpj CHAR(14) NOT NULL, im VARCHAR(15) NOT NULL, serie VARCHAR(5) NOT NULL, numero VARCHAR(15) NOT NULL, lote VARCHAR(15) NOT NULL, UNIQUE KEY por_rps(cnpj,im,serie,numero), UNIQUE KEY por_lote(cnpj,im,lote)) ENGINE=InnoDB");
   return transaction(async run=>{

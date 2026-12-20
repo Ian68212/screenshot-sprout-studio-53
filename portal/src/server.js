@@ -376,6 +376,7 @@ r.use((req, res, next) => {
       && origin === "https://rodrinoxpro.com.br"
       && req.is("application/json");
     const sameOriginHistory = req.method === "POST" && origin === "https://rodrinoxpro.com.br" && (
+      (req.path === "/api/erp-historico/fiscal/rapida" && req.is("application/json")) ||
       (/^\/api\/erp-historico\/(?:importar|ordens\/importar|fiscal\/rascunho|fiscal\/producao\/modelo|fiscal\/central\/(?:venda-teste\/(?:modelo|gerar)|eventos|nfse-avulsa|vendas\/[1-9]\d{0,15}\/preparar|naturezas(?:\/(?:aplicar|padroes|[1-9]\d{0,15}\/estado))?|consultas\/importar|certificado-digital\/excluir)|local\/conferir|local\/(?:registros|baixas)\/[a-z_]+)$/.test(req.path) && req.is("application/json")) ||
       (/^\/api\/erp-historico\/fiscal\/(?:testar\/(?:status|autorizar|nfse-(?:conexao|enviar|consultar))|producao\/(?:rascunhos|operar\/(?:status|autorizar|consultar))|central\/(?:eventos\/[1-9]\d{0,15}\/enviar|nfse-avulsa\/[1-9]\d{0,15}\/operar|certificado-digital))$/.test(req.path) && req.is("multipart/form-data")) ||
       (/^\/api\/bling\/ordens-servico\/[1-9]\d{0,17}\/anexos$/.test(req.path) && req.is("multipart/form-data"))

@@ -69,3 +69,4 @@ export function mountNfseAvulsa(router,wrap){
   finally{identity?.key.fill(0);pfx?.fill(0);if(req.body)delete req.body.senha;if(conn){try{if(locked)await conn.execute("SELECT RELEASE_LOCK(?)",[lock]);conn.release();}catch{conn.destroy();}}}
  }));
 }
+export {prepare as prepararAvulsa};

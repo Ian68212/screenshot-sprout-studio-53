@@ -1,0 +1,23 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Venda Rápida · Rodrinox Pro</title><link rel="stylesheet" href="venda-rapida.css"><script defer src="venda-rapida.js"></script></head>
+<body><header><nav><a href="/colaborador/oficial/">‹ Portal</a><strong>Rodrinox<b>pro</b></strong><button id="historyBtn">Histórico de vendas</button></nav></header>
+<main><div class="bar"><h1>Venda Rápida</h1><span class="tag">Produção · valor fiscal</span></div>
+<div id="notice" role="alert" hidden></div>
+<form id="sale"><fieldset id="fields"><article>
+<div class="bar"><h2>Dados da venda</h2><div id="types"><button type="button" aria-pressed="true" id="produto">Produto</button><button type="button" aria-pressed="false" id="servico">Serviço</button></div></div>
+<label>Cliente<input id="client" autocomplete="off" placeholder="Buscar por nome, CPF ou CNPJ" required></label><div class="results" id="clients"></div>
+<label id="searchLabel" for="item">Produto</label><input id="item" autocomplete="off" placeholder="Buscar por nome ou código"><div class="results" id="items"></div>
+<div id="cart"></div>
+</article><aside><h2>Pagamento</h2>
+<label>Forma de pagamento<select id="method"><option>Pix</option><option>Dinheiro</option><option>Cartão de crédito</option><option>Cartão de débito</option><option>Boleto</option><option>Transferência</option></select></label>
+<small id="card" hidden>Pagamento em maquininha externa, sem integração.</small>
+<div class="pair"><label>Parcelas<input id="parts" type="number" required value="1" min="1" max="36"></label><label>1º vencimento<input id="due" type="date" required></label></div>
+<label><input type="checkbox" id="paid"> Já recebi o valor integral</label>
+<label hidden id="bankLabel">Conta de recebimento<select id="bank" disabled required><option value="">Selecionar conta</option></select></label>
+<label>Desconto (R$)<input type="number" id="discount" step="0.01" min="0" value="0"></label>
+<div class="bar total">Total <strong id="total"></strong></div>
+<small id="effect"></small>
+<button class="save" id="save" type="button">Salvar, finalizar e emitir NF-e</button>
+</aside></fieldset></form>
+<section id="result" hidden></section>
+<dialog id="history"><div class="bar"><h2>Últimas vendas</h2><button id="close">Fechar</button></div><div id="rows"></div></dialog>
+</main></body></html>

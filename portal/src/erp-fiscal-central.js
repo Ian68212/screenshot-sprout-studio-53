@@ -222,7 +222,7 @@ export function mountFiscalCentral(router,wrap){
    const [row]=await q(sql,origem==="prod"?[id,company]:[id]);xml=row?.autorizada?.toString("utf8");cancelada=row?.estado==="cancelada";
   }else return res.sendStatus(400);
   if(!xml)return res.status(404).json({erro:"XML autorizado não disponível. Nenhum DANFE foi criado."});
-  try{const d=lerDanfe(xml,company),pdf=await danfePadrao(xml,company,{cancelada,informacoes:await lerInformacoesDanfe(true),...(await lerConfiguracaoFiscal()).dados.nfe.impressao});res.set("X-DANFE-Origem","padrao-empresa");res.attachment("DANFE-"+d.key+".pdf").type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
+  try{const d=lerDanfe(xml,company),pdf=await danfePadrao(xml,company,{cancelada,informacoes:await lerInformacoesDanfe(true),...(await lerConfiguracaoFiscal()).dados.nfe.impressao});res.set("X-DANFE-Origem","padrao-empresa");res.set("Content-Disposition",(req.query.abrir==="1"?"inline":"attachment")+'; filename="DANFE-'+d.key+'.pdf"').type("application/pdf").send(pdf);}catch(e){res.status(422).json({erro:"Não foi possível gerar o modelo de DANFE a partir deste XML."});}
  }));
  async function filaReady(){await prepare();await ensurePedidosSchema();await prepararOficina();await q("CREATE TABLE IF NOT EXISTS rp_fiscal_pedido (pedido BIGINT UNSIGNED PRIMARY KEY, versao_pedido BIGINT UNSIGNED NOT NULL, preparacao BIGINT UNSIGNED NOT NULL UNIQUE, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");}
  router.get(root+"/vendas",wrap(async(_req,res)=>{

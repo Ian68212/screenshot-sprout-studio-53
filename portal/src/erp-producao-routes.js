@@ -215,6 +215,11 @@ export function mountProducao(router,wrap){
     const op=req.params.op;
     if(!["status","consultar","autorizar"].includes(op))return res.sendStatus(404);
     await receber(arquivo.single("certificado"),req,res);
+    return operarProducao(req,res,op);
+  })));
+}
+
+export async function operarProducao(req,res,op,rapida=false){
     let pfx=req.file?.buffer,identity,connection,locked=false,lock;
     try{
       if(op==="autorizar" && req.body?.confirmar!=="1")throw new ErroHomologacao("CONFIRMACAO","Confirme o envio da nota selecionada.",400);
@@ -239,6 +244,7 @@ export function mountProducao(router,wrap){
       if(!locked)return res.status(409).json({erro:"Outra operação já está em andamento para esta chave."});
       const [r]=await run("SELECT * FROM rp_nfe_producao WHERE cnpj=? AND chave=?",[cnpj,chave]);
       if(!r)return res.sendStatus(404);
+      if(rapida && (r.assinada || r.estado!=="rascunho"))op="consultar";
       if(r.hash!==hash)return res.status(409).json({erro:"O rascunho mudou. Confira a versão atual."});
       await prepararOficina();
       const [vinculo]=await run("SELECT id,os,tipo FROM of_documento WHERE chave_oficial=?",[chave]);
@@ -294,5 +300,4 @@ export function mountProducao(router,wrap){
         catch{connection.destroy();}
       }
     }
-  })));
 }

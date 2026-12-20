@@ -410,7 +410,7 @@ function transport(w, inf, d, c) {
 }
 function paymentCode(c, value, field) {
   const name = str(value).normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-  const names = { dinheiro: "01", cheque: "02", boleto: "15", "boleto bancario": "15", deposito: "16", "deposito bancario": "16", pix: "17", transferencia: "18", "transferencia bancaria": "18", "sem pagamento": "90" };
+  const names = { "cartao de credito": "03", "cartao de debito": "04", dinheiro: "01", cheque: "02", boleto: "15", "boleto bancario": "15", deposito: "16", "deposito bancario": "16", pix: "17", transferencia: "18", "transferencia bancaria": "18", "sem pagamento": "90" };
   const code = names[name] || name.match(/^(01|02|15|16|17|18|90)(?:\s*-.*)?$/)?.[1];
   c.need(!!code, field, "Selecione uma forma de pagamento suportada: dinheiro, cheque, boleto, depósito, PIX, transferência ou sem pagamento."); return code;
 }
@@ -430,7 +430,7 @@ function payments(w, inf, d, c, total, emissao, numero) {
     rows.forEach((p, i) => { const dup = w.add(cobr, "dup"); w.add(dup, "nDup", String(i + 1).padStart(3, "0")); w.add(dup, "dVenc", p.due); w.add(dup, "vDup", fixed(p.val)); });
   }
   const pag = w.add(inf, "pag");
-  for (const p of rows) { const det = w.add(pag, "detPag"); if (!noPay) w.add(det, "indPag", p.due && p.due > emissao.slice(0, 10) ? "1" : "0"); w.add(det, "tPag", p.code); w.add(det, "vPag", noPay ? "0.00" : fixed(p.val)); }
+  for (const p of rows) { const det = w.add(pag, "detPag"); if (!noPay) w.add(det, "indPag", p.due && p.due > emissao.slice(0, 10) ? "1" : "0"); w.add(det, "tPag", p.code); w.add(det, "vPag", noPay ? "0.00" : fixed(p.val)); if(["03","04"].includes(p.code))w.add(w.add(det,"card"),"tpIntegra","2"); }
   return rows.map(p => p.observation).filter(Boolean);
 }
 
