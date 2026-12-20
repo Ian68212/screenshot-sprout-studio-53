@@ -300,6 +300,10 @@ const normalizarFinanceiro = (v) =>
   String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const dataFinanceiraBr = (v) =>
   /^\d{4}-\d{2}-\d{2}$/.test(v || "") ? String(v).split("-").reverse().join("/") : "—";
+function financeAviso(msg="") {
+  const alvo = $("financeFeedback");
+  if (alvo) alvo.textContent = msg;
+}
 function financeStatusLabel(item) {
   if (item.estado === "enviada") return ["Enviada", "sent"];
   if (item.estado === "parcial") return ["Enviada parcialmente", "partial"];
@@ -377,7 +381,7 @@ function renderFinanceiroOS() {
       if (check.checked) {
         if (financeSelecionadas.size >= 100) {
           check.checked = false;
-          return aviso("Selecione no máximo 100 OS por envio.");
+          return financeAviso("Selecione no máximo 100 OS por envio.");
         }
         financeSelecionadas.add(x.id);
       } else financeSelecionadas.delete(x.id);
@@ -469,7 +473,8 @@ function abrirListaFinanceiro() {
   document.body.classList.add("finance-list-active");
   $("financeListView").hidden = false;
   financePagina = 1;
-  carregarListaFinanceiro().catch((e) => aviso(e.message));
+  financeAviso("");
+  carregarListaFinanceiro().catch((e) => financeAviso(e.message));
 }
 function fecharListaFinanceiro() {
   document.body.classList.remove("finance-list-active");
@@ -477,7 +482,7 @@ function fecharListaFinanceiro() {
 }
 function abrirEnvioFinanceiro(itens) {
   const prontas = itens.filter((x) => x.elegivel);
-  if (!prontas.length) return aviso("Nenhuma das OS selecionadas está pronta para envio.");
+  if (!prontas.length) return financeAviso("Nenhuma das OS selecionadas está pronta para envio.");
   const m = modal("Enviar para Contas a Receber");
   const total = prontas.reduce((n, x) => n + x.saldoEnviar, 0);
   m.append(
@@ -521,10 +526,10 @@ function abrirEnvioFinanceiro(itens) {
       financeSelecionadas.clear();
       await carregarListaFinanceiro();
       const detalhe = r.falhas ? " " + r.falhas + " OS não puderam ser enviadas; confira a situação na lista." : "";
-      aviso(r.enviadas + " OS processada(s) para Contas a Receber." + detalhe);
+      financeAviso(r.enviadas + " OS processada(s) para Contas a Receber." + detalhe);
     } catch (e) {
       confirmar.disabled = false;
-      aviso(e.message);
+      financeAviso(e.message);
     }
   }, true);
   m.append(confirmar);
@@ -2331,7 +2336,7 @@ async function iniciar() {
   preencherEtapas();
   ferramentas();
   $("financeClose").onclick = fecharListaFinanceiro;
-  $("financeRefresh").onclick = () => carregarListaFinanceiro().catch((e) => aviso(e.message));
+  $("financeRefresh").onclick = () => { financeAviso(""); carregarListaFinanceiro().catch((e) => financeAviso(e.message)); };
   $("financeSearch").oninput = () => { financePagina = 1; renderFinanceiroOS(); };
   $("financeStatus").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
   $("financeFiscal").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
