@@ -636,7 +636,7 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             (d.dados.numero || "") +
             " " +
             (d.protocolo || "") +
-            (d.dados.conferencia === "GissOnline" ? " · Autorizada pelo GissOnline" : d.dados.conferencia === "PDF externo" ? " · PDF externo sem validação eletrônica" : d.dados.conferencia === "manual"
+            (d.dados.conferencia === "GissOnline" ? (d.estado==="Cancelado"?" · Cancelada pelo GissOnline":" · Autorizada pelo GissOnline") : d.dados.conferencia === "PDF externo" ? " · PDF externo sem validação eletrônica" : d.dados.conferencia === "manual"
               ? " · Conferida no portal pelo operador"
               : d.dados.conferencia
                 ? " · Consulta SEFAZ confirmada"
@@ -698,7 +698,13 @@ export async function operacao(p, o, g, reabrir, aba = "todas") {
             }),
           );
       }
-      if (d.arquivo && d.tipo !== "Remessa" && g["emissao-notas"])
+      if(d.tipo==="NFS-e"&&d.dados.conferencia==="GissOnline"&&g["emissao-notas"]){
+        const url="/colaborador/api/erp-historico/fiscal/central/nfse-oficial/"+d.id;
+        const pdf=link("Abrir PDF da NFS-e "+d.dados.numero,url+"/pdf");
+        pdf.target="_blank";pdf.rel="noopener";
+        grupo.append(pdf,link("Baixar PDF",url+"/pdf?baixar=1"),link("Baixar XML",url+"/xml"));
+        if(d.estado==="Cancelado")grupo.append(link("Comprovante de cancelamento",url+"/recibo"));
+      }else if (d.arquivo && d.tipo !== "Remessa" && g["emissao-notas"])
         grupo.append(
           link(
             "Baixar nota anexada " + d.id,

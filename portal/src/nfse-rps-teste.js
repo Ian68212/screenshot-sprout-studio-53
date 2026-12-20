@@ -150,6 +150,7 @@ export function consultaXml(r) {
   );
 }
 export const operacoes = {
+  CancelarNfse: ["CancelarNfseResposta", "cancelar-nfse-resposta"],
   RecepcionarLoteRps: ["EnviarLoteRpsResposta", "enviar-lote-rps-resposta"],
   ConsultarLoteRps: ["ConsultarLoteRpsResposta", "consultar-lote-rps-resposta"],
   ConsultarNfsePorRps: ["ConsultarNfseRpsResposta", "consultar-nfse-rps-resposta"],

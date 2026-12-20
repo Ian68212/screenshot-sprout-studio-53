@@ -18,6 +18,7 @@ import { ensureHistory, saveBackup, attachRecoveredPhotos, orderProgress } from 
 export function rotaFiscalDelegada(method,path,emitir){
  if (method==="GET" || method==="HEAD") return [
   /^\/fiscal\/acesso$/,
+  /^\/fiscal\/central\/nfse-oficial\/[1-9]\d{0,14}\/(?:xml|pdf|recibo)$/,
   /^\/fiscal\/central\/(?:preparacoes|oficina|arquivo|arquivo\/[1-9]\d{0,15}\/xml|configuracoes|informacoes-empresa|catalogo-produtos|produto-fiscal|item-produto|item-historico|cep-ibge|vendas|nfse-avulsa(?:\/[1-9]\d{0,15}\/xml)?|danfe\/(?:arquivo|archive|prod|test)\/[1-9]\d{0,43})$/,
   /^\/fiscal\/central\/naturezas(?:\/(?:modelo|padroes|[1-9]\d{0,15}))?$/,
   /^\/fiscal\/central\/consultas\/[a-z-]+(?:\/[a-z-]+\/[1-9]\d{0,15}(?:\/xml)?)?$/,

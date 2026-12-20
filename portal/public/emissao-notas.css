@@ -232,3 +232,17 @@ body>.head .fiscal-config-menu button:hover,body>.head .fiscal-config-menu butto
 .nf-document-pdf .nf-download-arrow{color:#bd6454}
 @media(max-width:600px){.nf-document-actions{grid-template-columns:1fr}.nf-document-download{min-height:70px;padding:12px 14px}}
 @media(prefers-reduced-motion:reduce){.nf-document-download{transition:none}.nf-document-download:hover{transform:none}}
+
+/* Atalhos da nota de serviço vinculada à OS */
+.nfse-acoes{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:9px 0 4px;white-space:normal}
+.nfse-acoes a,.nfse-acoes button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:6px 11px;border:1px solid #acc6db;border-radius:6px;color:#0b5386;background:white;font:600 13px/1.35 "Segoe UI",sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.nfse-acoes a:first-child,.nfse-acoes button[data-servico="emitir"]{color:white;background:#105e95;border-color:#105e95}
+.nfse-acoes button[data-servico="cancelar"]{color:#9e2b26;border-color:#e5b7b1}
+.nfse-acoes :is(a,button):hover{box-shadow:0 0 0 2px #155d9130}
+.nfse-resumo{border-left:4px solid #176399;background:#f1f6fb;padding:14px 16px;margin:12px 0;overflow-wrap:anywhere}
+.nfse-resumo p{margin:6px 0}
+form[data-form="cancelarServico"]{display:grid;gap:15px}
+form[data-form="cancelarServico"] label{display:grid;gap:5px}
+form[data-form="cancelarServico"] textarea{min-height:78px;resize:vertical}
+form[data-form="cancelarServico"] input[type="checkbox"]{width:auto}
+form[data-form="cancelarServico"] .nfse-perigo{background:#a92c25;color:white;border-color:#a92c25}
