@@ -43,6 +43,24 @@ async function reservarRps(cnpj,cfg){
   });
 }
 
+export async function sugestoesConfiguracaoLoteNfse(){
+  const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
+  const cnpj=await emitenteProducao().catch(()=>null);
+  if(!cnpj)return {serieRps:cfg.serieRps||"",proximoRps:cfg.proximoRps||"",origem:"configuracao"};
+  await q("CREATE TABLE IF NOT EXISTS of_giss_rps (doc BIGINT UNSIGNED PRIMARY KEY, cnpj CHAR(14) NOT NULL, im VARCHAR(15) NOT NULL, serie VARCHAR(5) NOT NULL, numero VARCHAR(15) NOT NULL, lote VARCHAR(15) NOT NULL, UNIQUE KEY por_rps(cnpj,im,serie,numero), UNIQUE KEY por_lote(cnpj,im,lote)) ENGINE=InnoDB");
+  const [hist]=await q("SELECT serie,MAX(CAST(numero AS UNSIGNED)) ultimo FROM of_giss_rps WHERE cnpj=? AND numero<>'' AND numero NOT REGEXP '[^0-9]' GROUP BY serie ORDER BY ultimo DESC LIMIT 1",[cnpj]);
+  const serie=cfg.serieRps||hist?.serie||"";
+  const proximo=cfg.proximoRps||(hist?.ultimo?String(Number(hist.ultimo)+1):"");
+  return {serieRps:serie,proximoRps:proximo,origem:hist?"historico-giss":"configuracao"};
+}
+
+function destinoFiscalValido(os){
+  const fiscal=os.dados.destinatarioFiscal;
+  const destino=os.dados.destino;
+  const fiscalOk=fiscal&&String(fiscal.cliente||"").trim()&&codigoDocumento(fiscal.documento);
+  return fiscalOk?fiscal:(destino||fiscal||{});
+}
+
 export async function contextoLoteNfse(ids){
   const cfg=(await lerConfiguracaoFiscal()).dados.nfse;
   const certificado=(await certificadoA1Existe().catch(()=>false))||Boolean(process.env.SEFAZ_PFX_BASE64&&process.env.SEFAZ_PFX_PASSWORD);
@@ -97,7 +115,7 @@ export async function emitirLoteNfseGiss(req,ids){
       const dados=JSON.parse(doc.dados||"{}");
       if(dados.solicitacao?.origem!=="contas-receber")falhar(409,"Documento não pertence à fila de Contas a Receber.");
       const os=await obter(q,doc.os);
-      const destino=os.dados.destinatarioFiscal||os.dados.destino||{};
+      const destino=destinoFiscalValido(os);
       const cadastro=await clienteFiscalCompleto(q,destino,destino.clienteId||null);
       if(!cadastro)falhar(409,"Cadastro fiscal do tomador não foi localizado de forma única.");
       const codigoMunicipio=await ibgePorCep(cadastro.cep,cepCache);
