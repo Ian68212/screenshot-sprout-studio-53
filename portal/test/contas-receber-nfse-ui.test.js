@@ -25,3 +25,10 @@ test("botão reutiliza o fluxo fiscal oficial vinculado à OS",()=>{
   assert.match(api,/tipo:"NFS-e"/);
   assert.match(api,/origem:"contas-receber"/);
 });
+
+
+test("emissão direta não é bloqueada pelo próprio estado busy do runWrite",()=>{
+  const trecho=ui.match(/async function solicitarNfseTitulo[\s\S]*?return r;\n}/)?.[0]||"";
+  assert.match(trecho,/if\(stale\|\|loading\)throw Error/);
+  assert.doesNotMatch(trecho,/stale\|\|loading\|\|busy/);
+});

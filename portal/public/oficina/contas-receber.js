@@ -87,7 +87,7 @@ function setView(v){view=v;$("tableWrap").classList.toggle("hidden",v!=="table")
 let contextoIntegrado=null;
 async function solicitarNfseTitulo(x,errorId="formAlert"){
  if(!podeEmitirNfse(x))throw Error("Este título não está disponível para emissão de nota de serviço.");
- if(stale||loading||busy)throw Error("Atualize a consulta antes de emitir a nota de serviço.");
+ if(stale||loading)throw Error("Atualize a consulta antes de emitir a nota de serviço.");
  const r=await request("/solicitar-nfse",{id:x.id,versao:x.versao});
  if(!r.os||!r.doc)throw Error("Solicitação fiscal sem identificação.");
  let aberto=false;
