@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contas a Receber | Rodrinox Pro</title>
-<link rel="stylesheet" href="contas-receber.css?v=status-nfse-emitida-20261220">
+<link rel="stylesheet" href="contas-receber.css?v=status-nfse-emitida-20261220-v2">
 </head>
 <body>
 <main class="shell">
@@ -146,7 +146,7 @@
       <button type="button" class="icon-btn" data-close="accountDialog" aria-label="Fechar"><span data-icon="x"></span></button>
     </div>
     <div class="modal-body">
-      <div id="formAlert" class="warning hidden" role="alert"></div><p class="note" id="formOrigin"></p><p><a class="btn-soft" id="openFiscalOs" href="#" target="_blank" rel="noopener noreferrer" hidden style="display:none">Abrir notas fiscais da OS</a> <button type="button" class="btn-soft" id="emitirNfseOs" hidden style="display:none">Emitir nota fiscal de serviço</button></p>
+      <div id="formAlert" class="warning hidden" role="alert"></div><p class="note" id="formOrigin"></p><div id="formFiscalStatus"></div><p><a class="btn-soft" id="openFiscalOs" href="#" target="_blank" rel="noopener noreferrer" hidden style="display:none">Abrir notas fiscais da OS</a> <button type="button" class="btn-soft" id="emitirNfseOs" hidden style="display:none">Emitir nota fiscal de serviço</button></p>
       <div class="form-grid">
         <label class="span2">Cliente / Razão social<input class="field" name="cliente" maxlength="180" required></label>
         <label>Fantasia / Sigla<input class="field" name="fantasia" maxlength="90"></label>
@@ -229,7 +229,7 @@
   <div id="toastText">Alteração salva.</div>
 </div>
 
-<script src="contas-receber.js?v=status-nfse-emitida-20261220" defer></script>
+<script src="contas-receber.js?v=status-nfse-emitida-20261220-v2" defer></script>
 </body>
 </html>
 
