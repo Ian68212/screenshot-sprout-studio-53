@@ -529,7 +529,12 @@ function abrirEnvioFinanceiro(itens) {
       fecha();
       financeSelecionadas.clear();
       await carregarListaFinanceiro();
-      const detalhe = r.falhas ? " " + r.falhas + " OS não puderam ser enviadas; confira a situação na lista." : "";
+      const falhas=(r.resultados||[]).filter(x=>!x.ok);
+      const detalhe = falhas.length
+        ? " " + falhas.length + " OS não puderam ser enviadas: " +
+          falhas.slice(0,3).map(x=>siglaOS(x.id)+" · "+(x.erro||"Falha não identificada.")).join(" | ") +
+          (falhas.length>3?" | …":"")
+        : "";
       financeAviso(r.enviadas + " OS processada(s) para Contas a Receber." + detalhe);
     } catch (e) {
       confirmar.disabled = false;
