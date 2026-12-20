@@ -17,7 +17,7 @@ export function fiscalDefaults(){
  return {frete:"",presenca:"",naturezas:Object.fromEntries(NATUREZA_TIPOS.map(k=>[k,""])),
  nfe:{ambiente:"producao",exibirTotais:true,especie:"",abrirRetencoes:false,autorizados:[],impressao:{primeira:0,demais:0,canhoto:true},email:{...EMAIL_PADRAO}},
  nfce:{ambiente:"homologacao",grupos:Object.fromEntries(grupos.map(k=>[k,false])),autorizados:[]},
- nfse:{ambiente:"producao",provedor:"",regime:"",loteMaximo:100,inscricaoMunicipal:"",serieRps:"",proximoRps:"",itemListaServico:"14.05.02",codigoTributacaoMunicipio:"449",codigoNbs:"1.2002.90.00",aliquotaIss:"4.00"}};
+ nfse:{ambiente:"producao",provedor:"",regime:"",loteMaximo:100,inscricaoMunicipal:"",serieRps:"",proximoRps:"",itemListaServico:"14.05",codigoTributacaoMunicipio:"449",codigoNbs:"120029000",aliquotaIss:"4.00"}};
 }
 function contatos(value){
  if(!Array.isArray(value)||value.length>10)return null;
@@ -52,6 +52,8 @@ export function validarConfiguracaoFiscal(input){
   if(!plain(n.inscricaoMunicipal,30)||!plain(n.serieRps,5)||!plain(n.proximoRps,15)||!plain(n.itemListaServico,20)||!plain(n.codigoTributacaoMunicipio,30)||!plain(n.codigoNbs,20)||!plain(n.aliquotaIss,10))return null;
   if(n.serieRps&&!/^[A-Za-z0-9]{1,5}$/.test(n.serieRps))return null;
   if(n.proximoRps&&!/^[1-9]\d{0,14}$/.test(n.proximoRps))return null;
+  if(n.itemListaServico&&!/^\d{2}\.\d{2}$/.test(n.itemListaServico))return null;
+  if(n.codigoNbs&&!/^\d{9}$/.test(n.codigoNbs))return null;
   if(n.aliquotaIss&&!/^\d{1,2}(?:\.\d{1,4})?$/.test(n.aliquotaIss))return null;
   out.nfse={ambiente:n.ambiente,provedor:n.provedor,regime:n.regime,loteMaximo:n.loteMaximo,inscricaoMunicipal:n.inscricaoMunicipal.trim(),serieRps:n.serieRps.trim(),proximoRps:n.proximoRps.trim(),itemListaServico:n.itemListaServico.trim(),codigoTributacaoMunicipio:n.codigoTributacaoMunicipio.trim(),codigoNbs:n.codigoNbs.trim(),aliquotaIss:n.aliquotaIss.trim()};
  }
@@ -88,9 +90,9 @@ export async function lerConfiguracaoFiscal(){
    if(!n.inscricaoMunicipal)n.inscricaoMunicipal="168294";
    if(!n.serieRps)n.serieRps="NFSe";
    if(!n.proximoRps)n.proximoRps="1";
-   if(!n.itemListaServico||n.itemListaServico==="14.05")n.itemListaServico="14.05.02";
+   if(!n.itemListaServico||n.itemListaServico==="14.05.02")n.itemListaServico="14.05";
    if(!n.codigoTributacaoMunicipio)n.codigoTributacaoMunicipio="449";
-   if(!n.codigoNbs||n.codigoNbs==="120029000")n.codigoNbs="1.2002.90.00";
+   if(!n.codigoNbs||n.codigoNbs==="1.2002.90.00")n.codigoNbs="120029000";
    if(!n.aliquotaIss)n.aliquotaIss="4.00";
   }
  }catch{}

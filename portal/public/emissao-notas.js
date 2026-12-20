@@ -437,10 +437,10 @@ async function nfseBatchConfig(){
   input("serieRps","Série do RPS",serieRps,"text",true)+
   input("proximoRps","Próximo RPS disponível",proximoRps,"text",true)+
   input("loteMaximo","Máximo por lote",String(n.loteMaximo||100),"number",true)+
-  input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05.02","text",true)+
+  input("itemListaServico","Item LC 116 / RPS",n.itemListaServico||"14.05","text",true)+
   input("codigoTributacaoMunicipio","Código tributação municipal",n.codigoTributacaoMunicipio||"449","text",true)+
-  input("codigoNbs","Código NBS",n.codigoNbs||"1.2002.90.00","text",true)+
-  input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
+  input("codigoNbs","Código NBS do RPS (9 dígitos)",n.codigoNbs||"120029000","text",true)+
+  input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+'<p class="note">No XML do RPS, 4% é transmitido como <b>0.0400</b>. O campo acima permanece em percentual para facilitar a conferência.</p>'+
   '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
   '<p class="note">Rodrinox: provedor <b>GissOnline</b>, regime <b>não-Simples</b> e IM <b>'+esc(n.inscricaoMunicipal||"168294")+'</b>. '+(sug.origem==="historico-giss"?"A série e o próximo RPS foram sugeridos pelo histórico Giss.":"Confira série e próximo RPS antes da primeira emissão real.")+'</p>'+
   '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
@@ -824,7 +824,7 @@ document.addEventListener("submit",async e=>{
     out.replaceChildren();
     for(const x of result.resultados||[]){
       const p=document.createElement("p");
-      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
+      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"")+(x.compatibilidade?" · "+x.compatibilidade:"");
       out.append(p);
     }
    }
