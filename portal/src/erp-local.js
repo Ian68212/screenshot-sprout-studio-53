@@ -15,6 +15,64 @@ const tabelaDados = `CREATE TABLE IF NOT EXISTS rp_erp_registro (
   UNIQUE KEY origem(modulo,linha_origem), UNIQUE KEY operacao(operacao), KEY busca(modulo,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
+const AJUSTE_CR_ZERO = "20261220-contas-receber-zero";
+const tabelaAjustes = `CREATE TABLE IF NOT EXISTS rp_ajuste_dados (
+  id VARCHAR(80) PRIMARY KEY, detalhes LONGTEXT NOT NULL, aplicado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
+async function ajusteOpcional(run, sql, args = []) {
+  try { return await run(sql, args); }
+  catch (error) {
+    if (error.code === "ER_NO_SUCH_TABLE") return { affectedRows: 0, ausente: true };
+    throw error;
+  }
+}
+
+async function zerarContasReceberUmaVez(run) {
+  const [feito] = await run("SELECT id FROM rp_ajuste_dados WHERE id=? FOR UPDATE", [AJUSTE_CR_ZERO]);
+  if (feito) return { ativo: true, executado: false };
+
+  const [antes] = await run("SELECT COUNT(*) total FROM rp_erp_registro WHERE modulo='contas_receber'");
+  const detalhes = { titulosAntes: Number(antes?.total || 0) };
+
+  const os = await ajusteOpcional(run, "DELETE FROM of_titulo WHERE tipo='contas_receber'");
+  detalhes.vinculosOs = Number(os.affectedRows || 0);
+
+  const industrial = await ajusteOpcional(
+    run,
+    "DELETE FROM ind_registro WHERE grupo='titulos' AND JSON_UNQUOTE(JSON_EXTRACT(dados,'$.tipo'))='contas_receber'",
+  );
+  detalhes.vinculosIndustriais = Number(industrial.affectedRows || 0);
+
+  const arquivos = await ajusteOpcional(
+    run,
+    "DELETE a FROM rp_proposta_pagamento_arquivo a JOIN rp_proposta_oficial o ON o.proposta_id=a.proposta_id WHERE o.titulo_id IS NOT NULL",
+  );
+  detalhes.arquivosProposta = Number(arquivos.affectedRows || 0);
+
+  const recebimentos = await ajusteOpcional(
+    run,
+    "DELETE r FROM rp_proposta_recebimento_financeiro r JOIN rp_proposta_oficial o ON o.proposta_id=r.proposta_id WHERE o.titulo_id IS NOT NULL",
+  );
+  detalhes.recebimentosProposta = Number(recebimentos.affectedRows || 0);
+
+  const propostas = await ajusteOpcional(
+    run,
+    "UPDATE rp_proposta_oficial SET titulo_id=NULL,token=NULL,pix=NULL,pix_saldo=NULL,boleto_saldo=NULL,enviada_em=NULL,enviado_por=NULL WHERE titulo_id IS NOT NULL",
+  );
+  detalhes.propostasDesvinculadas = Number(propostas.affectedRows || 0);
+
+  for (const tabela of ["rp_c6_historico", "rp_c6_gestao", "rp_c6_rascunho"]) {
+    const r = await ajusteOpcional(run, "DELETE FROM " + tabela);
+    detalhes[tabela] = Number(r.affectedRows || 0);
+  }
+
+  const removidos = await run("DELETE FROM rp_erp_registro WHERE modulo='contas_receber'");
+  detalhes.titulosRemovidos = Number(removidos.affectedRows || 0);
+  await run("INSERT INTO rp_ajuste_dados(id,detalhes) VALUES(?,?)", [AJUSTE_CR_ZERO, JSON.stringify(detalhes)]);
+  return { ativo: true, executado: true, detalhes };
+}
+
 let preparando;
 export async function baseLocal() {
   if (!preparando) preparando = iniciar().catch(error => { preparando = undefined; throw error; });
@@ -26,6 +84,7 @@ async function iniciar() {
   await ensureHistory();
   await q(tabelaBase);
   await q(tabelaDados);
+  await q(tabelaAjustes);
   return transaction(async run => {
     const lotes = await run("SELECT hash,resumo FROM rp_hist_lote ORDER BY criado_em DESC,hash");
     const completo = lotes.find(l => modulos.every(m => Array.isArray(JSON.parse(l.resumo)[m]?.colunas)));
@@ -38,7 +97,9 @@ async function iniciar() {
       const esperado = modulos.reduce((n,m) => n + resumo[m].quantidade, 0);
       if (r.affectedRows !== esperado) throw Error("CONTAGEM_DIVERGENTE");
     }
-    return { lote:base.lote, resumo };
+    const ajuste = await zerarContasReceberUmaVez(run);
+    if (ajuste.ativo && resumo.contas_receber) resumo.contas_receber = { ...resumo.contas_receber, quantidade: 0 };
+    return { lote:base.lote, resumo, ajustes:{ contasReceberZerado:ajuste.ativo } };
   });
 }
 export async function testeBaseLocal() {
@@ -66,8 +127,11 @@ export async function testeBaseLocal() {
     });
   } catch (err) { if (err !== rollback) throw err; }
   const [pendente] = await q("SELECT id FROM rp_erp_registro WHERE operacao=?", [sonda]);
+  const contasReceberZerado = base.ajustes?.contasReceberZerado === true;
   const ok = !pendente && Number(docs.total) === esperados && !Number(docs.divergentes) &&
-    categorias.every(g => g.esperado === g.origem && g.origem === g.vinculados && !g.divergentes);
+    categorias.every(g => contasReceberZerado && g.modulo === "contas_receber"
+      ? g.esperado === 0 && g.vinculados === 0 && !g.divergentes
+      : g.esperado === g.origem && g.origem === g.vinculados && !g.divergentes);
   let homologacao = null;
   try {
     const [h] = await q("SELECT chave,protocolo,autorizada FROM rp_nfe_teste WHERE protocolo IS NOT NULL ORDER BY criado_em DESC LIMIT 1");
