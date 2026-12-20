@@ -328,7 +328,7 @@ function financeFiltradas() {
     if (fiscal && x.notaFiscal !== fiscal) return false;
     if (!busca) return true;
     return normalizarFinanceiro([
-      siglaOS(x.id), x.cliente, x.destino, x.pedido, x.equipamento, x.numeroSerie, x.fase,
+      siglaOS(x.id), x.cliente, x.destino, x.destinoNome, x.pedido, x.equipamento, x.numeroSerie, x.fase,
     ].join(" ")).includes(busca);
   });
 }
@@ -398,7 +398,10 @@ function renderFinanceiroOS() {
 
     const cliente = document.createElement("td");
     cliente.append(document.createTextNode(x.cliente || "Cliente não identificado"));
-    cliente.append(el("small", x.destino ? "Destino: " + x.destino : "Destino não informado", "finance-muted"));
+    const destinoTexto=[x.destino,x.destinoNome].filter(Boolean).join(" · ");
+    cliente.append(el("small", destinoTexto ? "Destino: " + destinoTexto : "Destino não informado", "finance-muted"));
+    if(x.destinoPreparado)
+      cliente.append(el("small","Destino preparado · aguardando confirmação definitiva","finance-muted"));
     tr.append(cliente);
 
     const equip = document.createElement("td");
