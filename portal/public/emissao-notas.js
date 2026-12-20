@@ -4,8 +4,9 @@ const money=v=>v==null||v===""||!Number.isFinite(Number(v))?"—":Number(v).toLo
 const day=v=>/^\d{4}-\d{2}-\d{2}/.test(String(v||""))?String(v).slice(0,10):"";
 const br=v=>day(v)?day(v).split("-").reverse().join("/"):"—";
 const normalize=v=>String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
-const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),contextDoc=entry.get("documento");
+const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),contextDoc=entry.get("documento"),contextLote=entry.get("nfseLote");
 let initialContext=!!(contextOS&&contextDoc&&[contextOS,contextDoc].every(v=>/^[1-9]\d{0,15}$/.test(v)));
+let initialNfseLote=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(contextLote||"");
 let fiscalAccess={acesso:false,emitir:false,administrar:false};
 let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[]},cursor=null,loaded=false,locked=false;
 const types=["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"];
@@ -92,6 +93,13 @@ async function refresh(){
  if(initialContext){
   initialContext=false;const d=data.os.find(x=>String(x.os)===contextOS&&String(x.id)===contextDoc);
   if(d){tab=d.tipo==="NFS-e"?"nfse":"nfe";const row=rows().find(x=>d.chave&&x.key===d.chave)||rows().find(x=>x.id==="os:"+d.id);if(row){selected.add(row.id);info(row);}else osFrame(d.os);}
+ }
+ if(initialNfseLote){
+  initialNfseLote=false;tab="nfse";env="producao";selected.clear();
+  for(const d of data.os.filter(x=>x.tipo==="NFS-e"&&x.solicitacao?.lote===contextLote)){
+    const row=rows().find(x=>x.id==="os:"+d.id);if(row)selected.add(row.id);
+  }
+  if(selected.size)$("notice").textContent=selected.size+" NFS-e do lote carregada(s). Confira antes da transmissão.";
  }
  loaded=failures.length<tasks.length;locked=false;$("reload").disabled=false;
  $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Listas paginadas por origem; o histórico pode ser ampliado em Produção.";
@@ -376,11 +384,61 @@ function batch(op){
   if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
   directSend(items);return;
  }
- if(tab==="nfse"){const selectedOs=selRows().filter(x=>x.source==="os");if(selectedOs.length===1&&selRows().length===1){osFrame(selectedOs[0].raw.os);return;}const row=selRows().find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;}
+ if(tab==="nfse"){
+  const chosen=selRows(),selectedOs=chosen.filter(x=>x.source==="os"&&x.raw?.tipo==="NFS-e");
+  if(selectedOs.length>=1&&selectedOs.length===chosen.length){
+    void nfseBatchReview(selectedOs).catch(error);return;
+  }
+  const row=chosen.find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;
+ }
  const list=selRows().filter(x=>env==="producao"?x.source==="prod"&&(op==="consultar"||["rascunho","rejeitada"].includes(x.state)):x.source==="draft");
  if(!list.length){if(env==="homologacao")testForm();return;}
  if(env==="homologacao"&&op==="consultar"){testForm();return;}
  modal(op==="consultar"?"Consultar situação fiscal":"Enviar notas selecionadas",'<p class="note '+(env==="producao"&&op==="autorizar"?"warning":"")+'">'+(env==="producao"&&op==="autorizar"?"ATENÇÃO: produção, com valor fiscal. A transmissão será sequencial. Confira destinatários, valores e numeração.":"Ambiente: "+esc(env))+'</p><div>'+list.map(x=>'<p>'+esc(x.numero)+" / "+esc(x.serie)+" · "+esc(x.name)+" · "+money(x.amount)+'</p>').join("")+'</div><form data-form="batch" data-op="'+op+'" data-env="'+env+'">'+certFields()+(env==="producao"&&op==="autorizar"?'<label><span><input type="checkbox" name="confirmar" required> Confirmo que são operações reais conferidas e autorizo a transmissão.</span></label>':"")+'<div class="formactions"><button class="primary">'+(op==="consultar"?"Consultar selecionadas":"Confirmar envio")+'</button></div><div id="batchResult" role="status"></div></form>');
+}
+async function nfseBatchConfig(){
+ if(!fiscalAccess.administrar)throw Error("Somente administradores podem alterar a configuração fiscal da NFS-e.");
+ fiscalSettings=await api(fiscalSettingsPath);
+ let cert={configurado:false,armazenamentoDisponivel:false};
+ try{cert=await api("/fiscal/central/certificado-digital");}catch{}
+ const n=fiscalSettings.dados.nfse||{};
+ modal("Configurar emissão automática de NFS-e",
+  '<p class="note">Defina o provedor correto antes de transmitir. Jundiaí mantém o GissOnline para contribuintes que continuam no emissor municipal; empresas obrigadas ao padrão nacional devem usar o provedor Nacional.</p>'+
+  '<p class="note '+(cert.configurado?"":"warning")+'">Certificado A1 do servidor: <b>'+(cert.configurado?"configurado":"não configurado")+'</b>'+(cert.configurado&&cert.certificado?.validoAte?" · válido até "+esc(cert.certificado.validoAte):"")+'.</p>'+
+  '<form data-form="nfseBatchConfig" data-version="'+esc(fiscalSettings.versao)+'"><div class="formgrid">'+
+  select("provedor","Provedor NFS-e",[["","Selecione"],["giss","GissOnline · Jundiaí"],["nacional","Emissor Nacional NFS-e"]],n.provedor||"")+
+  select("regime","Regime da empresa",[["","Selecione"],["normal","Regime normal"],["presumido","Lucro presumido"],["real","Lucro real"],["simples","Simples Nacional"],["mei","MEI"]],n.regime||"")+
+  input("inscricaoMunicipal","Inscrição municipal",n.inscricaoMunicipal||"","text",true)+
+  input("serieRps","Série do RPS",n.serieRps||"","text",true)+
+  input("proximoRps","Próximo RPS disponível",n.proximoRps||"","text",true)+
+  input("loteMaximo","Máximo por lote",String(n.loteMaximo||100),"number",true)+
+  input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05","text",true)+
+  input("codigoTributacaoMunicipio","Código tributação municipal",n.codigoTributacaoMunicipio||"449","text",true)+
+  input("codigoNbs","Código NBS",n.codigoNbs||"120029000","text",true)+
+  input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
+  '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
+  '<p class="note warning">O portal não deve receber senha do Giss em texto no código. Certificado e credenciais devem ficar somente no armazenamento protegido/variáveis da hospedagem.</p>'+
+  '<p id="nfseConfigTestResult" class="note" role="status"></p>'+
+  '<div class="formactions"><button type="button" data-config-fiscal="certificado">Gerenciar certificado A1</button><button type="button" data-nfse-test="1">Testar configuração salva</button><button class="primary" type="submit">Salvar configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div></form>');
+}
+async function nfseBatchReview(items){
+ const rows=items.slice(0,100),ids=rows.map(x=>Number(x.raw?.id)).filter(Number.isSafeInteger);
+ if(!ids.length)throw Error("Nenhum rascunho NFS-e válido foi selecionado.");
+ const ctx=await api("/fiscal/central/nfse-lote/contexto",{documentos:ids}),cfg=ctx.configuracao||{};
+ const ready=rows.filter(x=>x.state==="rascunho"&&x.raw?.solicitacao?.origem==="contas-receber");
+ const pend=rows.filter(x=>!ready.includes(x));
+ const gissReady=cfg.provedor==="giss"&&cfg.ambiente==="producao"&&cfg.certificado&&cfg.inscricaoMunicipal&&cfg.serieRps&&cfg.proximoRps&&!["simples","mei"].includes(cfg.regime);
+ const nacional=cfg.provedor==="nacional";
+ const status=!cfg.provedor?"Provedor NFS-e não configurado.":nacional?"Provedor Nacional selecionado. A integração automática nacional ainda precisa do conector DPS/Sefin Nacional.":gissReady?"GissOnline configurado para emissão em produção.":"Configuração Giss incompleta ou incompatível com o regime.";
+ modal("Lote de NFS-e · validação antes da emissão",
+  '<p class="note"><b>'+ready.length+' de '+rows.length+' documento(s) preparado(s)</b>. O lote permanece vinculado às OS e nenhuma nota é transmitida sem confirmação.</p>'+
+  '<p class="note '+(gissReady?"":"warning")+'">'+esc(status)+'</p>'+
+  '<p class="note">Certificado A1: <b>'+(cfg.certificado?"configurado":"não configurado")+'</b> · Provedor: <b>'+esc(cfg.provedor||"não definido")+'</b> · Regime: <b>'+esc(cfg.regime||"não definido")+'</b>.</p>'+
+  (pend.length?'<p class="note warning">'+pend.length+' documento(s) precisam de revisão antes da emissão.</p>':"")+
+  '<div class="actions">'+rows.map(x=>'<p><b>OS RX-'+esc(String(x.raw.os).padStart(6,"0"))+'</b> · '+esc(x.name||"—")+' · '+money(x.amount)+' · '+esc(label(x.state))+'</p>').join("")+'</div>'+
+  (gissReady&&ready.length===rows.length?
+   '<form data-form="nfseBatchEmit" data-docs="'+esc(ids.join(","))+'"><label><span><input type="checkbox" name="confirmar" required> Conferi o lote e autorizo a emissão real de '+rows.length+' NFS-e em produção.</span></label><div class="formactions"><button class="primary" type="submit">Emitir '+rows.length+' NFS-e agora</button><button type="button" data-nfse-config="1">Configuração NFS-e</button><button type="button" data-fv-close>Cancelar</button></div><div id="nfseBatchResult" role="status"></div></form>'
+   :'<div class="formactions"><button type="button" data-nfse-config="1">Configurar emissão automática</button><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>'));
 }
 function directSend(items){
  const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
@@ -655,7 +713,7 @@ async function info(row){
  if(token!==fiscalViewVersion||!dialog.open)return;
  try{
   const content=window.rpFiscalViewer.render(doc,row);
-  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+(row.external?'<p class="note">Nota fiscal emitida* · Emissão fora do Portal Rodrinox Pro. Documentos conferidos pelo usuário.</p>'+attachmentLinks(row):"")+content+'<div class="formactions fv-footer">'+(fiscalAccess.emitir&&row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(fiscalAccess.emitir&&row.raw?.reservado&&productionSelection([row]).mode==="send"?'<button data-nf-link="'+esc(row.id)+'">Conferir e enviar NF-e</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?'<button data-os="'+esc(row.raw.os)+'">'+(row.raw?.solicitacao&&row.state==="rascunho"?"Emitir NFS-e da OS":"Abrir documentos da OS")+'</button>':"")+(fiscalAccess.emitir&&row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(fiscalAccess.administrar&&["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
+  $("dialogBody").innerHTML='<div class="fv-topline"><span>Consulta · '+esc(label(row.state))+'</span><span>'+esc(env==="homologacao"?"Homologação — sem valor fiscal":"Produção")+'</span></div>'+(warning?'<p class="fv-notice fv-warning">'+esc(warning)+'</p>':"")+(row.external?'<p class="note">Nota fiscal emitida* · Emissão fora do Portal Rodrinox Pro. Documentos conferidos pelo usuário.</p>'+attachmentLinks(row):"")+content+'<div class="formactions fv-footer">'+(fiscalAccess.emitir&&row.source==="pre"?'<button data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(fiscalAccess.emitir&&row.raw?.reservado&&productionSelection([row]).mode==="send"?'<button data-nf-link="'+esc(row.id)+'">Conferir e enviar NF-e</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'">Baixar XML</a>':"")+(row.source==="os"?(row.raw?.tipo==="NFS-e"&&row.raw?.solicitacao?.origem==="contas-receber"&&row.state==="rascunho"?'<button data-nfse-row="'+esc(row.id)+'">Emitir NFS-e da OS</button>':'<button data-os="'+esc(row.raw.os)+'">Abrir documentos da OS</button>'):"")+(fiscalAccess.emitir&&row.source==="archive"?'<button data-model="'+esc(row.id)+'">Usar como modelo de venda</button><button data-venda="'+esc(row.id)+'">Gerar venda de teste pelo SKU</button>':"")+(row.source==="avulsa"&&row.raw.ambiente==="2"&&!(["autorizada","rejeitada"].includes(row.state))?'<button data-avulsa-op="'+esc(row.id)+'" data-op="'+(row.state==="rascunho"?"enviar":"consultar")+'">'+(row.state==="rascunho"?"Enviar RPS de teste":"Consultar RPS")+')</button>':"")+(danfeLink(row)?'<a href="'+esc(danfeLink(row))+'">DANFE / PDF</a>':"")+(fiscalAccess.administrar&&["prod","test"].includes(row.source)&&row.protocol&&row.state!=="cancelada"?'<button data-events="'+esc(row.id)+'">Cancelamento / CC-e</button>':"")+'<button type="button" data-fv-close>Fechar</button></div>';
   $("fvHeaderActions").innerHTML=(fiscalAccess.emitir&&row.source==="prod"&&row.raw?.fichaEditavel===true&&!row.protocol&&["rascunho","rejeitada"].includes(row.state)?'<button type="button" data-fiscal-reopen="'+esc(row.id)+'" class="primary">Revisar dados</button>':"")+(fiscalAccess.emitir&&row.source==="pre"?'<button type="button" data-fv-edit="'+esc(row.id)+'" class="primary">Editar pré-cadastro</button>':"")+(row.xml?'<a href="'+esc(row.xml)+'" class="fv-header-link">Baixar XML</a>':"");
   dialog.scrollTop=0;
  }catch(e){$("dialogBody").innerHTML='<p class="fv-notice fv-warning">'+esc(e.message)+'</p>'+window.rpFiscalViewer.fallback(row,null);}
@@ -707,6 +765,45 @@ document.addEventListener("submit",async e=>{
    else throw Error("Seção de configuração inválida.");
    fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
    modal("Configurações salvas",'<p class="note">Padrões de preenchimento gravados na base da empresa. Serão utilizados nas novas fichas de NF-e.</p><div class="formactions"><button type="button" data-config-fiscal="'+esc(form.dataset.section)+'">Voltar às configurações</button></div>');
+  }
+  else if(type==="nfseBatchConfig"){
+   const version=Number(form.dataset.version);
+   if(!fiscalSettings||version!==fiscalSettings.versao)throw Error("Reabra a configuração de NFS-e para atualizar a versão.");
+   const next=structuredClone(fiscalSettings.dados);
+   next.nfse={
+    ambiente:String(v.ambiente||""),
+    provedor:String(v.provedor||""),
+    regime:String(v.regime||""),
+    loteMaximo:Number(v.loteMaximo),
+    inscricaoMunicipal:String(v.inscricaoMunicipal||"").trim(),
+    serieRps:String(v.serieRps||"").trim(),
+    proximoRps:String(v.proximoRps||"").trim(),
+    itemListaServico:String(v.itemListaServico||"").trim(),
+    codigoTributacaoMunicipio:String(v.codigoTributacaoMunicipio||"").trim(),
+    codigoNbs:String(v.codigoNbs||"").trim(),
+    aliquotaIss:String(v.aliquotaIss||"").trim()
+   };
+   if(next.nfse.provedor==="giss"&&["simples","mei"].includes(next.nfse.regime))
+    throw Error("Confira o regime: para empresas obrigadas ao Emissor Nacional, não selecione GissOnline.");
+   fiscalSettings=await api(fiscalSettingsPath,{dados:next,versao:version});
+   modal("Configuração NFS-e salva",'<p class="note">Parâmetros gravados. Volte ao lote e execute a validação antes de transmitir documentos reais.</p><div class="formactions"><button type="button" data-fv-close>Fechar</button></div>');
+  }
+  else if(type==="nfseBatchEmit"){
+   if(v.confirmar!=="on")throw Error("Confirme a emissão real do lote.");
+   const ids=String(form.dataset.docs||"").split(",").map(Number).filter(Number.isSafeInteger);
+   if(!ids.length||ids.length>100)throw Error("Lote NFS-e inválido.");
+   const out=$("nfseBatchResult");if(out)out.textContent="Transmitindo o lote. Cada OS terá retorno individual…";
+   const result=await api("/fiscal/central/nfse-lote/emitir",{documentos:ids,confirmar:true});
+   if(out){
+    out.replaceChildren();
+    for(const x of result.resultados||[]){
+      const p=document.createElement("p");
+      p.textContent="OS RX-"+String(x.os||"").padStart(6,"0")+" · "+(x.ok?(x.estado||"Autorizada"):x.pendente?(x.estado||"Em processamento"):(x.erro||"Falha na emissão"))+(x.rps?" · RPS "+x.rps:"");
+      out.append(p);
+    }
+   }
+   await refresh();
+   $("notice").textContent=(result.autorizadas||0)+" NFS-e autorizada(s) · "+(result.pendentes||0)+" em processamento · "+(result.falhas||0)+" falha(s).";
   }
   else if(type==="fiscalCce"){await queryCorrections(form);}
   else if(type==="fiscalMail"){
@@ -831,6 +928,15 @@ document.addEventListener("click",async e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;
  if(b.id==="fiscalConfigToggle"){configToggle();return;}
  if(b.dataset.configFiscal){if($("dialogBody").querySelector('[data-busy="1"]'))return;try{await openFiscalConfig(b.dataset.configFiscal);}catch(err){error(err);}return;}
+ if(b.hasAttribute("data-nfse-config")){try{await nfseBatchConfig();}catch(err){error(err);}return;}
+ if(b.dataset.nfseRow){const row=rows().find(x=>x.id===b.dataset.nfseRow);if(row)void nfseBatchReview([row]).catch(error);return;}
+ if(b.hasAttribute("data-nfse-test")){
+  const out=$("nfseConfigTestResult");b.disabled=true;if(out)out.textContent="Testando certificado e comunicação com o provedor…";
+  try{const r=await api("/fiscal/central/nfse-lote/testar",{});if(out)out.textContent=r.mensagem||"Configuração validada.";}
+  catch(err){if(out)out.textContent=err.message;else error(err);}
+  finally{b.disabled=false;}
+  return;
+ }
  if(b.hasAttribute("data-config-cce-more")){
   const f=$("configCceForm");if(!f||f.dataset.busy)return;f.dataset.busy="1";b.disabled=true;$("error").textContent="";
   try{await queryCorrections(f,true);}catch(err){error(err);b.hidden=false;}finally{delete f.dataset.busy;b.disabled=false;}return;

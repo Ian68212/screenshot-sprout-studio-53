@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contas a Receber | Rodrinox Pro</title>
-<link rel="stylesheet" href="contas-receber.css?v=emitir-nfse-os-20261220">
+<link rel="stylesheet" href="contas-receber.css?v=nfse-lote-100-20261220">
 </head>
 <body>
 <main class="shell">
@@ -119,6 +119,7 @@
           <button class="side-action" data-batch="boletos" id="c6PrepareBtn" disabled title="Selecione um título para preparar a cobrança C6"><i data-icon="barcode"></i><span>Boletos C6 Bank</span></button>
           <button class="side-action" data-batch="emails" disabled title="Integração bancária ou de envio pendente"><i data-icon="mail"></i><span>Enviar boletos por e-mail</span></button>
           <button class="side-action" data-batch="recibos"><i data-icon="printer"></i><span>Imprimir demonstrativos</span></button>
+          <button class="side-action" id="nfseBatchBtn" disabled title="Selecione títulos de OS aptos para preparar o lote fiscal"><i data-icon="file"></i><span>Enviar para emissor de NFS-e</span></button>
           <button class="side-action" id="c6EmailBtn" data-batch="cobranca" disabled title="Preparar mensagem de cobrança sem enviar"><i data-icon="mail-open"></i><span>Preparar e-mail de cobrança</span></button>
         </div>
         <div class="summary-title"><h3>Informações</h3><span class="summary-icon" data-icon="info"></span></div>
@@ -228,7 +229,7 @@
   <div id="toastText">Alteração salva.</div>
 </div>
 
-<script src="contas-receber.js?v=emitir-nfse-os-20261220" defer></script>
+<script src="contas-receber.js?v=nfse-lote-100-20261220" defer></script>
 </body>
 </html>
 

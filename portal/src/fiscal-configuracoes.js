@@ -3,6 +3,7 @@ import { randomBytes, createCipheriv } from "node:crypto";
 
 export const NATUREZA_TIPOS=Object.freeze(["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"]);
 const fretes=new Set(["","0","1","2","3","4","9"]),presencas=new Set(["","0","1","2","3","4","5","9"]),ambientes=new Set(["producao","homologacao"]);
+const provedoresNfse=new Set(["","giss","nacional"]),regimesNfse=new Set(["","normal","presumido","real","simples","mei"]);
 const grupos=["combustiveis","armamentos","veiculos","bebidas","transportadora"];
 const ufs=new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
 const plain=(v,max,multiline=false)=>typeof v==="string"&&v.length<=max&&!(multiline?/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/:/[\u0000-\u001f\u007f]/).test(v);
@@ -14,7 +15,8 @@ export const EMAIL_PADRAO=Object.freeze({assunto:"NF-e [NUMERO_NF]",cc:"",mensag
 export function fiscalDefaults(){
  return {frete:"",presenca:"",naturezas:Object.fromEntries(NATUREZA_TIPOS.map(k=>[k,""])),
  nfe:{ambiente:"producao",exibirTotais:true,especie:"",abrirRetencoes:false,autorizados:[],impressao:{primeira:0,demais:0,canhoto:true},email:{...EMAIL_PADRAO}},
- nfce:{ambiente:"homologacao",grupos:Object.fromEntries(grupos.map(k=>[k,false])),autorizados:[]}};
+ nfce:{ambiente:"homologacao",grupos:Object.fromEntries(grupos.map(k=>[k,false])),autorizados:[]},
+ nfse:{ambiente:"producao",provedor:"",regime:"",loteMaximo:100,inscricaoMunicipal:"",serieRps:"",proximoRps:"",itemListaServico:"14.05",codigoTributacaoMunicipio:"449",codigoNbs:"120029000",aliquotaIss:"4.00"}};
 }
 function contatos(value){
  if(!Array.isArray(value)||value.length>10)return null;
@@ -28,7 +30,7 @@ function contatos(value){
  return result;
 }
 export function validarConfiguracaoFiscal(input){
- if(!obj(input)||Object.keys(input).some(k=>!["frete","presenca","naturezas","nfe","nfce"].includes(k)))return null;
+ if(!obj(input)||Object.keys(input).some(k=>!["frete","presenca","naturezas","nfe","nfce","nfse"].includes(k)))return null;
  if(!fretes.has(input.frete)||!presencas.has(input.presenca)||!exact(input.naturezas,NATUREZA_TIPOS))return null;
  const out=fiscalDefaults();out.frete=input.frete;out.presenca=input.presenca;
  for(const key of NATUREZA_TIPOS){
@@ -41,6 +43,16 @@ export function validarConfiguracaoFiscal(input){
   if(!a||!exact(p,["primeira","demais","canhoto"])||!count(p.primeira)||!count(p.demais)||!bool(p.canhoto))return null;
   if(!exact(e,["assunto","cc","mensagem"])||!plain(e.assunto,160)||!e.assunto.trim()||!plain(e.cc,254)||e.cc&&!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(e.cc)||!plain(e.mensagem,5000,true)||!e.mensagem.trim())return null;
   out.nfe={ambiente:n.ambiente,exibirTotais:n.exibirTotais,especie:n.especie.trim(),abrirRetencoes:n.abrirRetencoes,autorizados:a,impressao:{primeira:p.primeira,demais:p.demais,canhoto:p.canhoto},email:{assunto:e.assunto.trim(),cc:e.cc.trim(),mensagem:e.mensagem.trim()}};
+ }
+ if(Object.hasOwn(input,"nfse")){
+  const n=input.nfse;
+  const keys=["ambiente","provedor","regime","loteMaximo","inscricaoMunicipal","serieRps","proximoRps","itemListaServico","codigoTributacaoMunicipio","codigoNbs","aliquotaIss"];
+  if(!exact(n,keys)||!ambientes.has(n.ambiente)||!provedoresNfse.has(n.provedor)||!regimesNfse.has(n.regime)||!Number.isSafeInteger(n.loteMaximo)||n.loteMaximo<1||n.loteMaximo>100)return null;
+  if(!plain(n.inscricaoMunicipal,30)||!plain(n.serieRps,5)||!plain(n.proximoRps,15)||!plain(n.itemListaServico,20)||!plain(n.codigoTributacaoMunicipio,30)||!plain(n.codigoNbs,20)||!plain(n.aliquotaIss,10))return null;
+  if(n.serieRps&&!/^[A-Za-z0-9]{1,5}$/.test(n.serieRps))return null;
+  if(n.proximoRps&&!/^[1-9]\d{0,14}$/.test(n.proximoRps))return null;
+  if(n.aliquotaIss&&!/^\d{1,2}(?:\.\d{1,4})?$/.test(n.aliquotaIss))return null;
+  out.nfse={ambiente:n.ambiente,provedor:n.provedor,regime:n.regime,loteMaximo:n.loteMaximo,inscricaoMunicipal:n.inscricaoMunicipal.trim(),serieRps:n.serieRps.trim(),proximoRps:n.proximoRps.trim(),itemListaServico:n.itemListaServico.trim(),codigoTributacaoMunicipio:n.codigoTributacaoMunicipio.trim(),codigoNbs:n.codigoNbs.trim(),aliquotaIss:n.aliquotaIss.trim()};
  }
  if(Object.hasOwn(input,"nfce")){
   const n=input.nfce;
@@ -102,7 +114,7 @@ export function mountConfiguracoesFiscais(router,wrap){
    const [row]=await run("SELECT dados,versao FROM rp_fiscal_configuracao WHERE id=1 FOR UPDATE"),old=decode(row);
    if(old.versao!==version)return null;
    // Compatibilidade com clientes antigos e migração sem sobrescrever preferências.
-   for(const k of ["nfe","nfce"])if(!Object.hasOwn(raw,k))data[k]=old.dados[k];
+   for(const k of ["nfe","nfce","nfse"])if(!Object.hasOwn(raw,k))data[k]=old.dados[k];
    await run("UPDATE rp_fiscal_configuracao SET dados=?,versao=versao+1,atualizado_por=? WHERE id=1",[JSON.stringify(data),req.usuario.id]);
    await auditar(req.usuario.id,"fiscal_configuracao_atualizada","Preferências NF-e/NFC-e",req.ip,run);
    return {dados:data,versao:version+1};

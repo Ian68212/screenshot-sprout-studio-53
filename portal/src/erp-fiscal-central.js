@@ -16,6 +16,7 @@ import { mountConfiguracoesFiscais, lerConfiguracaoFiscal } from "./fiscal-confi
 import {mountCertificadoDigital} from "./fiscal-certificado-vault.js";
 import { mountConsultasFiscais } from "./fiscal-consultas.js";
 import { mountNaturezasFiscais, prepararNaturezasFiscais, aplicarNaturezaNaFicha } from "./fiscal-naturezas.js";
+import { contextoLoteNfse, emitirLoteNfseGiss, testarConfiguracaoLoteNfse } from "./oficina/nfse-lote.js";
 const ns="http://www.portalfiscal.inf.br/nfe";
 const field=(node,tag)=>Array.from(node?.childNodes||[]).find(e=>e.localName===tag&&e.namespaceURI===ns);
 const value=(node,tag)=>field(node,tag)?.textContent||"";
@@ -70,6 +71,22 @@ export function mountFiscalCentral(router,wrap){
  mountCertificadoDigital(router,wrap);
  mountConsultasFiscais(router,wrap);
  mountNaturezasFiscais(router,wrap);
+ router.post(root+"/nfse-lote/contexto",wrap(async(req,res)=>{
+  const ids=Array.isArray(req.body?.documentos)?req.body.documentos.map(Number).filter(Number.isSafeInteger):[];
+  if(!ids.length||ids.length>100||new Set(ids).size!==ids.length)return res.status(422).json({erro:"Selecione de 1 a 100 documentos NFS-e."});
+  res.json(await contextoLoteNfse(ids));
+ }));
+ router.post(root+"/nfse-lote/testar",wrap(async(req,res)=>{
+  if(!req.fiscalAccess?.emitir)return res.status(403).json({erro:"Teste fiscal não autorizado."});
+  res.json(await testarConfiguracaoLoteNfse());
+ }));
+ router.post(root+"/nfse-lote/emitir",wrap(async(req,res)=>{
+  if(!req.fiscalAccess?.emitir)return res.status(403).json({erro:"Emissão fiscal não autorizada."});
+  if(req.body?.confirmar!==true)return res.status(422).json({erro:"Confirme a emissão real do lote."});
+  const ids=Array.isArray(req.body?.documentos)?req.body.documentos.map(Number).filter(Number.isSafeInteger):[];
+  if(!ids.length||ids.length>100||new Set(ids).size!==ids.length)return res.status(422).json({erro:"Selecione de 1 a 100 documentos NFS-e."});
+  res.json(await emitirLoteNfseGiss(req,ids));
+ }));
  router.get(root+"/preparacoes",wrap(async(_req,res)=>{
   await prepare();await prepararReservaManual();const rows=await q("SELECT p.id,p.tipo,p.ambiente,p.dados,p.versao,p.criado_em,r.numero reservado FROM rp_fiscal_preparacao p LEFT JOIN rp_nfe_reserva_manual r ON r.preparacao=p.id WHERE r.chave_fiscal IS NULL ORDER BY p.id DESC LIMIT 200");
   res.json(rows.map(r=>({...r,dados:JSON.parse(r.dados)})));
