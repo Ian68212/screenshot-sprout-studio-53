@@ -132,6 +132,7 @@ export const nav = [
   { to: "/", label: "Início" },
   { to: "/empresa", label: "A empresa" },
   { to: "/servicos", label: "Serviços" },
+  { to: "/loja.html", label: "Loja", external: true },
   { to: "/estrutura", label: "Estrutura" },
   { to: "/projetos", label: "Projetos" },
   { to: "/galeria", label: "Galeria" },

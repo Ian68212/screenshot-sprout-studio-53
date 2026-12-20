@@ -192,6 +192,7 @@
 /* O menu completo só aparece quando há largura real para todos os itens. */
 @media (min-width: 1536px) {
   .site-header-inner {
+    max-width: 88rem;
     display: grid;
     grid-template-columns: minmax(150px, 190px) minmax(0, 1fr) 170px;
     column-gap: clamp(1rem, 1.5vw, 1.75rem);
