@@ -4,8 +4,9 @@ const money=v=>v==null||v===""||!Number.isFinite(Number(v))?"—":Number(v).toLo
 const day=v=>/^\d{4}-\d{2}-\d{2}/.test(String(v||""))?String(v).slice(0,10):"";
 const br=v=>day(v)?day(v).split("-").reverse().join("/"):"—";
 const normalize=v=>String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
-const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),contextDoc=entry.get("documento");
+const entry=new URLSearchParams(location.search),contextOS=entry.get("os"),contextDoc=entry.get("documento"),contextLote=entry.get("nfseLote");
 let initialContext=!!(contextOS&&contextDoc&&[contextOS,contextDoc].every(v=>/^[1-9]\d{0,15}$/.test(v)));
+let initialNfseLote=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(contextLote||"");
 let fiscalAccess={acesso:false,emitir:false,administrar:false};
 let tab="nfe",env="producao",kind="",pg=1,selected=new Set(),data={pre:[],prod:[],archive:[],test:[],drafts:[],os:[],nfse:null,avulsas:[],series:[]},cursor=null,loaded=false,locked=false;
 const types=["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"];
@@ -92,6 +93,13 @@ async function refresh(){
  if(initialContext){
   initialContext=false;const d=data.os.find(x=>String(x.os)===contextOS&&String(x.id)===contextDoc);
   if(d){tab=d.tipo==="NFS-e"?"nfse":"nfe";const row=rows().find(x=>d.chave&&x.key===d.chave)||rows().find(x=>x.id==="os:"+d.id);if(row){selected.add(row.id);info(row);}else osFrame(d.os);}
+ }
+ if(initialNfseLote){
+  initialNfseLote=false;tab="nfse";env="producao";selected.clear();
+  for(const d of data.os.filter(x=>x.tipo==="NFS-e"&&x.solicitacao?.lote===contextLote)){
+    const row=rows().find(x=>x.id==="os:"+d.id);if(row)selected.add(row.id);
+  }
+  if(selected.size)$("notice").textContent=selected.size+" NFS-e do lote carregada(s). Confira antes da transmissão.";
  }
  loaded=failures.length<tasks.length;locked=false;$("reload").disabled=false;
  $("notice").textContent=failures.length?"Consulta parcial. Fontes indisponíveis: "+failures.join(", ")+". Nenhum resultado foi inventado.":"Base oficial consultada. Listas paginadas por origem; o histórico pode ser ampliado em Produção.";
@@ -376,11 +384,28 @@ function batch(op){
   if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
   directSend(items);return;
  }
- if(tab==="nfse"){const selectedOs=selRows().filter(x=>x.source==="os");if(selectedOs.length===1&&selRows().length===1){osFrame(selectedOs[0].raw.os);return;}const row=selRows().find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;}
+ if(tab==="nfse"){
+  const chosen=selRows(),selectedOs=chosen.filter(x=>x.source==="os"&&x.raw?.tipo==="NFS-e");
+  if(selectedOs.length>1&&selectedOs.length===chosen.length){
+    nfseBatchReview(selectedOs);return;
+  }
+  if(selectedOs.length===1&&chosen.length===1){osFrame(selectedOs[0].raw.os);return;}
+  const row=chosen.find(x=>x.source==="avulsa"&&x.raw.ambiente==="2");if(row){avulsaOperar(row,op==="consultar"?"consultar":"enviar");return;}service();return;
+ }
  const list=selRows().filter(x=>env==="producao"?x.source==="prod"&&(op==="consultar"||["rascunho","rejeitada"].includes(x.state)):x.source==="draft");
  if(!list.length){if(env==="homologacao")testForm();return;}
  if(env==="homologacao"&&op==="consultar"){testForm();return;}
  modal(op==="consultar"?"Consultar situação fiscal":"Enviar notas selecionadas",'<p class="note '+(env==="producao"&&op==="autorizar"?"warning":"")+'">'+(env==="producao"&&op==="autorizar"?"ATENÇÃO: produção, com valor fiscal. A transmissão será sequencial. Confira destinatários, valores e numeração.":"Ambiente: "+esc(env))+'</p><div>'+list.map(x=>'<p>'+esc(x.numero)+" / "+esc(x.serie)+" · "+esc(x.name)+" · "+money(x.amount)+'</p>').join("")+'</div><form data-form="batch" data-op="'+op+'" data-env="'+env+'">'+certFields()+(env==="producao"&&op==="autorizar"?'<label><span><input type="checkbox" name="confirmar" required> Confirmo que são operações reais conferidas e autorizo a transmissão.</span></label>':"")+'<div class="formactions"><button class="primary">'+(op==="consultar"?"Consultar selecionadas":"Confirmar envio")+'</button></div><div id="batchResult" role="status"></div></form>');
+}
+function nfseBatchReview(items){
+ const rows=items.slice(0,100),ready=rows.filter(x=>x.state==="rascunho"&&x.raw?.solicitacao?.origem==="contas-receber");
+ const pend=rows.filter(x=>!ready.includes(x));
+ modal("Lote de NFS-e · validação antes da emissão",
+  '<p class="note"><b>'+ready.length+' de '+rows.length+' documento(s) preparado(s)</b>. O lote permanece vinculado às OS e nenhuma nota é transmitida sem confirmação.</p>'+
+  (pend.length?'<p class="note warning">'+pend.length+' documento(s) precisam de revisão antes da emissão.</p>':"")+
+  '<div class="actions">'+rows.map(x=>'<p><b>OS RX-'+esc(String(x.raw.os).padStart(6,"0"))+'</b> · '+esc(x.name||"—")+' · '+money(x.amount)+' · '+esc(label(x.state))+'</p>').join("")+'</div>'+
+  '<p class="note warning">Emissão automática em produção exige provedor NFS-e configurado e certificado A1 disponível no servidor. Após validar esses parâmetros, o lote poderá ser transmitido sequencialmente com retorno individual por OS.</p>'+
+  '<div class="formactions"><button type="button" data-os="'+esc(ready[0]?.raw?.os||"")+'">Abrir primeira OS para conferência</button><button type="button" data-fv-close>Fechar</button></div>');
 }
 function directSend(items){
  const flow=productionSelection(items);if(flow.mode!=="send"){$("notice").textContent=flow.hint;return;}
