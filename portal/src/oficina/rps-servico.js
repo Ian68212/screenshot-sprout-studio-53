@@ -12,7 +12,7 @@ export function loteRpsGiss({numero,serie,emissao,competencia,tomador,descricao,
   if(!/^\d{4}-\d{2}-\d{2}$/.test(emissao)||!/^\d{4}-\d{2}-\d{2}$/.test(competencia))throw Error("Confira emissão e competência.");
   if(!/^\d{14}$/.test(cnpj)||!im)throw Error("Prestador ou inscrição municipal não configurados.");
   const tdoc=doc(tomador?.documento),cep=doc(tomador?.cep),municipio=String(tomador?.codigoMunicipio||"");
-  if(!/^(?:\d{11}|\d{14})$/.test(tdoc)||!tomador?.nome||!tomador?.endereco||!tomador?.numero||!tomador?.bairro||!/^\d{7}$/.test(municipio)||!^[A-Z]{2}$/.test(String(tomador?.uf||""))||!/^\d{8}$/.test(cep))
+  if(!/^(?:\d{11}|\d{14})$/.test(tdoc)||!tomador?.nome||!tomador?.endereco||!tomador?.numero||!tomador?.bairro||!/^\d{7}$/.test(municipio)||!/^[A-Z]{2}$/.test(String(tomador?.uf||""))||!/^\d{8}$/.test(cep))
     throw Error("Cadastro fiscal do tomador incompleto para NFS-e.");
   if(!descricao||String(descricao).length>1300)throw Error("Descrição do serviço inválida ou acima de 1.300 caracteres.");
   const valorTexto=money(valor),centavos=Math.round(Number(valorTexto)*100),aliquota=Number(config?.aliquotaIss||0);
