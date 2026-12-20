@@ -1,7 +1,7 @@
 "use strict";
 (()=>{
 const $=id=>document.getElementById(id),fmt=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}),today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo"}).format(new Date());
-let editingId=null,saved=[],selected=null,official=false,linked=null,dirty=false,perms={},pending=false,searchSeq=0,timer,listSeq=0,listSignature="",accessLink=null,attachments=[];
+let editingId=null,saved=[],selected=null,official=false,linked=null,dirty=false,perms={},pending=false,searchSeq=0,timer,listSeq=0,listSignature="",accessLink=null,attachments=[],createdBy=null;
 const MAX_FILES=8,MAX_FILE=6*1024*1024,MAX_SIZE=20*1024*1024;
 let pdfLoader;
 const fields=["numero","data","destinatario","titulo","introducao","prazo","pagamento","garantia","status"];
@@ -149,7 +149,9 @@ $("copyAccess").onclick=async()=>{try{await navigator.clipboard.writeText($("acc
 $("addAttachment").onclick=()=>$("attachmentFiles").click();
 $("attachmentFiles").onchange=e=>{selectAttachments([...e.target.files]);e.target.value=""};
 function render(){
- const v=values();$("pNumero").textContent="Nº "+(v.numero||"A gerar");$("pData").textContent=v.data?v.data.split("-").reverse().join("/"):"—";$("pDestinatario").textContent=v.destinatario||$("clienteNome").value||"—";$("pTitulo").textContent=v.titulo||"Título da proposta";$("pIntroducao").textContent=v.introducao;$("pPrazo").textContent=v.prazo;$("pPagamento").textContent=v.pagamento;$("pGarantia").textContent=v.garantia;
+ const v=values();$("pNumero").textContent="Nº "+(v.numero||"A gerar");
+ const author=$("proposalAuthor");
+ if(author){author.hidden=!createdBy;author.textContent=createdBy?"Lançada por: "+createdBy:"";}$("pData").textContent=v.data?v.data.split("-").reverse().join("/"):"—";$("pDestinatario").textContent=v.destinatario||$("clienteNome").value||"—";$("pTitulo").textContent=v.titulo||"Título da proposta";$("pIntroducao").textContent=v.introducao;$("pPrazo").textContent=v.prazo;$("pPagamento").textContent=v.pagamento;$("pGarantia").textContent=v.garantia;
  const customerPreview=$("pCliente");customerPreview.replaceChildren();customerPreview.hidden=$("customerFields").hidden;
  if(!customerPreview.hidden)for(const [label,id] of [["Nome / Razão social","clienteNome"],["Telefone","clienteTelefone"],["Endereço","clienteEndereco"],["CPF / CNPJ","clienteDocumento"]])if($(id).value){const line=document.createElement("div"),b=document.createElement("strong");b.textContent=label+": ";line.append(b,document.createTextNode($(id).value));customerPreview.append(line)}
  $("pItens").replaceChildren();items().forEach((item,i)=>{const tr=document.createElement("tr");for(const t of [String(i+1).padStart(2,"0"),item.descricao,String(item.quantidade).replace(".",","),fmt.format(item.valor),fmt.format(sub(item))]){const td=document.createElement("td");td.textContent=t;tr.append(td)}$("pItens").append(tr)});$("pTotal").textContent=fmt.format(total());controls();
@@ -187,7 +189,7 @@ function controls(){
 function enviarAtual(){if(!editingId||!official||dirty)return feedback("Salve a proposta oficial com os dados do cliente antes de enviar.",true);if($("status").value!=="finalizada")return feedback("Marque o status como Finalizada, salve e encaminhe.",true);return send(editingId)}
 function change(){dirty=true;render()}
 function show(which){const isModel=which==="modelo";$("editor").hidden=!isModel;$("savedSection").hidden=isModel;$("tabModelo").classList.toggle("active",isModel);$("tabSalvas").classList.toggle("active",!isModel);if(!isModel)void loadSaved()}
-function fresh(){editingId=null;official=false;linked=null;accessLink=null;setAttachments();dirty=true;searchSeq++;$("proposalForm").reset();$("data").value=today();$("numero").value="";$("titulo").value="Orçamento de Serviços de Solda e Fabricação";$("introducao").value="Conforme sua solicitação, encaminhamos nossa proposta comercial para a execução dos serviços abaixo:";$("prazo").value="A combinar";paymentLoad("A combinar");$("garantia").value="Conforme escopo dos serviços";$("itemsEditor").replaceChildren();setCustomer(null);addItem();render();show("modelo");feedback("")}
+function fresh(){editingId=null;official=false;linked=null;accessLink=null;createdBy=null;setAttachments();dirty=true;searchSeq++;$("proposalForm").reset();$("data").value=today();$("numero").value="";$("titulo").value="Orçamento de Serviços de Solda e Fabricação";$("introducao").value="Conforme sua solicitação, encaminhamos nossa proposta comercial para a execução dos serviços abaixo:";$("prazo").value="A combinar";paymentLoad("A combinar");$("garantia").value="Conforme escopo dos serviços";$("itemsEditor").replaceChildren();setCustomer(null);addItem();render();show("modelo");feedback("")}
 async function copyLink(path){if(!path)return;try{await navigator.clipboard.writeText(new URL(path,location.origin).href);feedback("Link de pagamento copiado.")}catch{prompt("Copie o link de pagamento:",new URL(path,location.origin).href)}}
 async function send(id){if(pending)return;const due=prompt("Informe o vencimento (AAAA-MM-DD) para lançar o título em Contas a Receber:",today());if(!due)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(due))return feedback("Informe o vencimento no formato AAAA-MM-DD.",true);if(!confirm("Confirma o envio desta proposta finalizada para Contas a Receber? O valor e os serviços ficarão bloqueados para edição."))return;pending=true;controls();try{const r=await api("/"+id+"/enviar-contas-receber",{method:"POST",body:JSON.stringify({vencimento:due})});if(String(editingId)===String(id)){linked=r;dirty=false}await loadSaved();feedback("Proposta encaminhada. Título #"+r.tituloId+" registrado; aguardando confirmação do financeiro.");await copyLink(r.link)}catch(e){feedback(e.message,true)}finally{pending=false;controls()}}
 function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=fn;return b}
@@ -206,7 +208,9 @@ async function loadSaved(silent=false){
     const row=document.createElement("article");row.className="saved-card";
     const info=document.createElement("div"),strong=document.createElement("strong"),small=document.createElement("small");
     strong.textContent=(p.numero?"Nº "+p.numero+" · ":"")+p.titulo;
-    small.textContent=(p.clienteNome||p.destinatario||"Sem cliente")+" · "+(p.tituloId?"Contas a Receber · #"+p.tituloId:p.status==="finalizada"?"Finalizada":"Rascunho")+(p.oficial?"":" · Registro anterior");info.append(strong,small);
+    small.textContent=(p.clienteNome||p.destinatario||"Sem cliente")+" · "+(p.tituloId?"Contas a Receber · #"+p.tituloId:p.status==="finalizada"?"Finalizada":"Rascunho")+(p.oficial?"":" · Registro anterior");
+    const author=document.createElement("small");author.className="proposal-author-line";author.textContent="Lançada por: "+(p.criadoPorNome||p.criadoPorLogin||("Usuário #"+p.usuario_id));
+    info.append(strong,small,author);
     if(p.tituloId){const tag=document.createElement("span");tag.className="finance-status-tag"+(p.recebidoFinanceiroEm||p.recebidoFinanceiro?" confirmed":"");tag.textContent=recebidoLabel(p)+recebidoQuando(p);info.append(tag)}
     const actions=document.createElement("div");actions.className="actions";actions.append(button(p.tituloId?"Visualizar":"Abrir / Editar",()=>openSaved(p.id)));
     if(p.tituloId&&p.link)actions.append(button("Copiar link de pagamento",()=>copyLink(p.link)));
@@ -224,7 +228,7 @@ async function loadSaved(silent=false){
   controls();
  }catch(e){if(!silent)feedback(e.message,true)}
 }
-async function openSaved(id){try{const {proposta:p}=await api("/"+id);searchSeq++;editingId=p.id;official=p.oficial;accessLink=p.linkAcesso||null;linked=p.tituloId?{tituloId:p.tituloId,link:p.link,recebidoFinanceiro:p.recebidoFinanceiro,recebidoFinanceiroEm:p.recebidoFinanceiroEm}:null;
+async function openSaved(id){try{const {proposta:p}=await api("/"+id);searchSeq++;editingId=p.id;official=p.oficial;accessLink=p.linkAcesso||null;createdBy=p.criadoPorNome||p.criadoPorLogin||("Usuário #"+p.usuario_id);linked=p.tituloId?{tituloId:p.tituloId,link:p.link,recebidoFinanceiro:p.recebidoFinanceiro,recebidoFinanceiroEm:p.recebidoFinanceiroEm}:null;
  for(const key of fields)if(key!=="data")$(key).value=p[key]??"";paymentLoad($("pagamento").value);$("data").value=p.data_proposta?String(p.data_proposta).slice(0,10):today();$("itemsEditor").replaceChildren();for(const i of p.itens||[])addItem(i.descricao,i.valor,i.quantidade??1);setCustomer({...p.cliente,id:p.clienteId,email:p.destinatario});setAttachments(p.anexos||[]);dirty=false;render();show("modelo");feedback(linked?"Proposta vinculada ao financeiro.":official?"Proposta oficial carregada.":"Registro antigo: selecione um cliente cadastrado para oficializar.")}catch(e){feedback(e.message,true)}}
 async function save(e){e.preventDefault();if(pending||linked||!selected)return feedback("Selecione um cliente cadastrado.",true);if(paymentInvalid)return feedback(paymentInvalid,true);const payload={...values(),itens:items(),clienteId:selected.id,manterAnexos:attachments.filter(a=>!a.file).map(a=>String(a.id))};if(!payload.itens.length)return feedback("Adicione pelo menos um serviço.",true);pending=true;controls();try{const method=editingId?"PUT":"POST";let options={method,body:JSON.stringify(payload)};
  const files=attachments.filter(a=>a.file);
