@@ -1,5 +1,6 @@
 import { q, transaction, auditar } from "./db.js";
 import { randomBytes, createCipheriv } from "node:crypto";
+import { emitenteProducao } from "./emitente-producao.js";
 
 export const NATUREZA_TIPOS=Object.freeze(["Venda","Remessa","Retorno","Devolução","Complementar","Entrada"]);
 const fretes=new Set(["","0","1","2","3","4","9"]),presencas=new Set(["","0","1","2","3","4","5","9"]),ambientes=new Set(["producao","homologacao"]);
@@ -76,7 +77,18 @@ function decode(row){
  return {dados:v,versao:Number(row.versao)};
 }
 export async function lerConfiguracaoFiscal(){
- await ensure();const [row]=await q("SELECT dados,versao FROM rp_fiscal_configuracao WHERE id=1");return decode(row);
+ await ensure();
+ const [row]=await q("SELECT dados,versao FROM rp_fiscal_configuracao WHERE id=1");
+ const result=decode(row);
+ try{
+  if((await emitenteProducao())==="26764054000117"){
+   const n=result.dados.nfse;
+   if(!n.provedor)n.provedor="giss";
+   if(!n.regime)n.regime="normal";
+   if(!n.inscricaoMunicipal)n.inscricaoMunicipal="168294";
+  }
+ }catch{}
+ return result;
 }
 function cscKey(){
  const raw=String(process.env.FISCAL_CSC_KEY||"").trim();
