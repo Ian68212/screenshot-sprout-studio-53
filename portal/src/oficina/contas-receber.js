@@ -36,6 +36,23 @@ function rowData(r,cols){let d;try{d=typeof r.dados==="string"?JSON.parse(r.dado
 function permissions(req){const u=req.usuario;if(!u?.ativo)fail(401,"Entre no portal.");if(u.senha_provisoria||!req.of?.["contas-receber"])fail(403,"Acesso a Contas a Receber não autorizado.");return {c6:u.perfil==="admin",c6Gestao:u.perfil==="admin"||Boolean(req.of.receberValor),confirmarProposta:u.perfil==="admin"||Boolean(req.of.receberValor),criar:u.perfil==="admin",editar:u.perfil==="admin",baixar:Boolean(req.of.receberValor),abrirOS:Boolean(req.of["ordem-servico"]),editarCadastro:Boolean(req.of.editarCliente),solicitarNfse:Boolean(req.of.emitir&&req.of.emissorAdministrativo&&req.of["emissao-notas"]&&req.of["ordem-servico"])}}
 function requirePermission(req,action){const p=permissions(req);if(!p[action])fail(403,"Você não tem permissão para esta operação em Contas a Receber.");return p}
 async function optional(run,sql,args){try{return await run(sql,args)}catch(e){if(e.code==="ER_NO_SUCH_TABLE")return [];throw e}}
+async function statusFiscalOs(run,osIds){
+ const ids=[...new Set(osIds.map(Number).filter(Number.isSafeInteger))];
+ const out=new Map();if(!ids.length)return out;
+ const ph=ids.map(()=>"?").join(",");
+ const rows=await optional(run,
+  "SELECT id,os,estado,protocolo,dados FROM of_documento WHERE tipo='NFS-e' AND estado<>'Cancelado' AND os IN ("+ph+") ORDER BY os,id DESC",
+  ids
+ );
+ for(const r of rows){
+  const key=Number(r.os),atual=out.get(key);if(atual?.emitida)continue;
+  let d={};try{d=JSON.parse(r.dados||"{}")}catch{}
+  const emitida=r.estado==="Autorizado"&&!!r.protocolo;
+  const item={estado:r.estado,emitida,numero:emitida?String(d.numero||""):"",protocolo:emitida?String(r.protocolo||""):"",documentoId:Number(r.id)};
+  if(emitida||!atual)out.set(key,item);
+ }
+ return out;
+}
 async function origins(run,ids,lock=false){
  const result=new Map(ids.map(id=>[String(id),{type:"manual",label:"ERP local"}]));if(!ids.length)return result;
  const ph=ids.map(()=>"?").join(","),suffix=lock?" FOR UPDATE":"";
@@ -153,7 +170,12 @@ export function mountContasReceber(router){
  router.get(root,wrap(async(req,res)=>{
   const p=permissions(req),sch=await schema(),cursor=req.query.cursor==null||req.query.cursor==="0"?0:integer(req.query.cursor,"Cursor");
   const raw=await q("SELECT id,versao,dados FROM rp_erp_registro WHERE modulo=? AND id>? ORDER BY id LIMIT 201",[MOD,cursor]),page=raw.slice(0,200),links=await origins(q,page.map(r=>r.id));
-  res.json({registros:page.map(r=>project(r,sch.cols,sch.map,p,links.get(String(r.id)))),campos:fields(sch.map),permissoes:p,proximo:raw.length>200?String(page.at(-1).id):null})
+  const osIds=[...links.values()].filter(x=>x?.type==="os").map(x=>x.os),fiscais=await statusFiscalOs(q,osIds);
+  const registros=page.map(r=>{
+   const origin=links.get(String(r.id)),x=project(r,sch.cols,sch.map,p,origin),f=origin?.type==="os"?fiscais.get(Number(origin.os)):null;
+   return {...x,nfseEstado:f?.estado||"",nfseEmitida:f?.emitida===true,nfseNumero:f?.numero||"",nfseProtocolo:f?.protocolo||"",nfseDocumentoId:f?.documentoId||null};
+  });
+  res.json({registros,campos:fields(sch.map),permissoes:p,proximo:raw.length>200?String(page.at(-1).id):null})
  }));
  router.post(root+"/criar",wrap(async(req,res)=>{requirePermission(req,"criar");res.json(await createMany(req,[req.body]))}));
  router.post(root+"/importar",wrap(async(req,res)=>{requirePermission(req,"criar");res.json(await createMany(req,req.body?.itens))}));
