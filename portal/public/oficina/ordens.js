@@ -72,7 +72,7 @@ const marcadas = new Map();
 const financeSelecionadas = new Set();
 let financeLista = [];
 let financePagina = 1;
-const financePorPagina = 50;
+let financePorPagina = 50;
 let selecionando = false;
 let ordensDaPagina = [];
 let g,
@@ -454,13 +454,21 @@ function renderFinanceiroOS() {
     td.colSpan = 10; td.textContent = "Nenhuma OS encontrada com estes filtros."; tr.append(td); tbody.append(tr);
   }
 
-  const pager = $("financePager");
-  pager.replaceChildren();
-  if (paginas > 1) {
-    if (financePagina > 1) pager.append(btn("‹ Anterior", () => { financePagina--; renderFinanceiroOS(); }));
-    pager.append(el("span", financePagina + " / " + paginas));
-    if (financePagina < paginas) pager.append(btn("Próxima ›", () => { financePagina++; renderFinanceiroOS(); }));
-  }
+  const totalFiltradas = filtradas.length;
+  const inicio = totalFiltradas ? (financePagina - 1) * financePorPagina + 1 : 0;
+  const fim = totalFiltradas ? Math.min(financePagina * financePorPagina, totalFiltradas) : 0;
+  const pageSize = $("financePageSize");
+  const pageSummary = $("financePageSummary");
+  const pageLabel = $("financePageLabel");
+  const prevPage = $("financePrevPage");
+  const nextPage = $("financeNextPage");
+  if (pageSize) pageSize.value = String(financePorPagina);
+  if (pageSummary) pageSummary.textContent = totalFiltradas
+    ? `Mostrando ${inicio}–${fim} de ${totalFiltradas} OS`
+    : "Nenhuma OS para exibir";
+  if (pageLabel) pageLabel.textContent = `Página ${financePagina} de ${paginas}`;
+  if (prevPage) prevPage.disabled = financePagina <= 1;
+  if (nextPage) nextPage.disabled = financePagina >= paginas;
   atualizarResumoFinanceiro();
   atualizarSelecaoFinanceira();
 }
@@ -2350,6 +2358,19 @@ async function iniciar() {
   $("financeSearch").oninput = () => { financePagina = 1; renderFinanceiroOS(); };
   $("financeStatus").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
   $("financeFiscal").onchange = () => { financePagina = 1; renderFinanceiroOS(); };
+  $("financePageSize").onchange = (e) => {
+    const tamanho = Number(e.target.value);
+    financePorPagina = [20, 50, 100, 500, 1000].includes(tamanho) ? tamanho : 50;
+    financePagina = 1;
+    renderFinanceiroOS();
+  };
+  $("financePrevPage").onclick = () => {
+    if (financePagina > 1) { financePagina--; renderFinanceiroOS(); }
+  };
+  $("financeNextPage").onclick = () => {
+    const paginas = Math.max(1, Math.ceil(financeFiltradas().length / financePorPagina));
+    if (financePagina < paginas) { financePagina++; renderFinanceiroOS(); }
+  };
   $("financeSelectAll").onchange = (e) => {
     const visiveis = financeFiltradas().slice((financePagina - 1) * financePorPagina, financePagina * financePorPagina).filter((x) => x.elegivel);
     if (e.currentTarget.checked) {
