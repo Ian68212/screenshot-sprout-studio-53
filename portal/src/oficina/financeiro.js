@@ -434,6 +434,8 @@ export async function conciliar(db, os, b) {
 export async function enviarContasReceber(db, os, b) {
   if (!["Concluída", "Entregue"].includes(os.fase))
     falhar(409, "Conclua o serviço antes de enviar ao financeiro.");
+  if (os.dados.destinoPreparado)
+    falhar(409, "Confirme o destino preparado antes de enviar ao financeiro.");
   const [orc] = await db("SELECT o.preco,o.situacao,v.orcamento AS versionado FROM of_orcamento o LEFT JOIN of_orcamento_versao v ON v.orcamento=o.id WHERE o.os=? ORDER BY o.id DESC LIMIT 1", [os.id]);
   const total = orc?.versionado ? (orc.situacao==="Recusado" ? 0 : Number(orc.preco)) : Number(os.dados.precoFinal) > 0 ? Number(os.dados.precoFinal) : ["Recusado","Reprovado"].includes(orc?.situacao) ? 0 : Number(orc?.preco ?? 0);
   if (!Number.isSafeInteger(total) || total <= 0) falhar(422, "Informe um orçamento válido ou valor final positivo.");
@@ -599,7 +601,9 @@ export async function listarEnviosContasReceber(db) {
     try {
       dados = JSON.parse(row.dados || "{}");
     } catch {}
-    const destino = dados.destinatarioFiscal || dados.destino || {};
+    const destinoVisual = dados.destinoPreparado || dados.destino || {};
+    const destinoFinanceiro = dados.destinatarioFiscal || dados.destino || {};
+    const destinoPendente = !!dados.destinoPreparado;
     const orc = orcamentoPorOs.get(Number(row.id));
     const total = orc?.versionado
       ? orc.situacao === "Recusado"
@@ -622,20 +626,30 @@ export async function listarEnviosContasReceber(db) {
         : canceladas.length
           ? "cancelada"
           : "nao_enviada";
-    const cliente = String(destino.cliente || dados.cliente || "").trim();
+    const cliente = String(
+      destinoVisual.cliente || destinoFinanceiro.cliente || dados.cliente || "",
+    ).trim();
     const aptaFase = ["Concluída", "Entregue"].includes(row.fase);
-    const elegivel = aptaFase && Number.isSafeInteger(total) && total > registrado && total > 0 && !!cliente;
+    const elegivel =
+      aptaFase &&
+      !destinoPendente &&
+      Number.isSafeInteger(total) &&
+      total > registrado &&
+      total > 0 &&
+      !!cliente;
     const motivo = elegivel
       ? ""
       : !aptaFase
         ? "Conclua o serviço antes do envio."
-        : !Number.isSafeInteger(total) || total <= 0
-          ? "Informe um orçamento ou valor final positivo."
-          : !cliente
-            ? "Identifique o cliente/destinatário fiscal."
-            : registrado >= total
-              ? "Valor já enviado integralmente."
-              : "Confira os dados financeiros.";
+        : destinoPendente
+          ? "Confirme o destino preparado antes de enviar ao financeiro."
+          : !Number.isSafeInteger(total) || total <= 0
+            ? "Informe um orçamento ou valor final positivo."
+            : !cliente
+              ? "Identifique o cliente/destinatário fiscal."
+              : registrado >= total
+                ? "Valor já enviado integralmente."
+                : "Confira os dados financeiros.";
     const fiscal = fiscalPorOs.get(Number(row.id)) || {};
     const ultimo = ativas.at(-1) || canceladas.at(-1) || null;
     return {
@@ -643,8 +657,12 @@ export async function listarEnviosContasReceber(db) {
       versao: Number(row.versao),
       fase: row.fase,
       cliente,
-      destino: String(destino.sigla || destino.codigo || destino.unidade || "").trim(),
-      pedido: String(destino.pedido?.numero || destino.numero || dados.pedidoNumero || "").trim(),
+      destino: String(destinoVisual.sigla || destinoVisual.codigo || "").trim(),
+      destinoNome: String(destinoVisual.unidade || destinoVisual.cliente || "").trim(),
+      destinoPreparado: destinoPendente,
+      pedido: String(
+        destinoVisual.pedido?.numero || destinoVisual.numero || dados.pedidoNumero || "",
+      ).trim(),
       equipamento: String(dados.tipo || dados.modelo || "").trim(),
       numeroSerie: String(dados.numeroSerie || dados.serie || "").trim(),
       total: Number.isSafeInteger(total) ? total : 0,

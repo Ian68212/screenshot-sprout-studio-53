@@ -24,4 +24,7 @@ test("backend preserva a regra oficial de envio por OS e limita o lote",()=>{
   assert.match(financeiro,/export async function listarEnviosContasReceber/);
   assert.match(financeiro,/estado === "enviada"|estado,/);
   assert.match(financeiro,/saldoEnviar/);
+  assert.match(financeiro,/dados\.destinoPreparado \|\| dados\.destino/);
+  assert.match(financeiro,/Confirme o destino preparado antes de enviar ao financeiro/);
+  assert.match(ui,/Destino preparado · aguardando confirmação definitiva/);
 });
