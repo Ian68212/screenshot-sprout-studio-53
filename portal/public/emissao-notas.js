@@ -437,9 +437,9 @@ async function nfseBatchConfig(){
   input("serieRps","Série do RPS",serieRps,"text",true)+
   input("proximoRps","Próximo RPS disponível",proximoRps,"text",true)+
   input("loteMaximo","Máximo por lote",String(n.loteMaximo||100),"number",true)+
-  input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05","text",true)+
+  input("itemListaServico","Item da lista de serviço",n.itemListaServico||"14.05.02","text",true)+
   input("codigoTributacaoMunicipio","Código tributação municipal",n.codigoTributacaoMunicipio||"449","text",true)+
-  input("codigoNbs","Código NBS",n.codigoNbs||"120029000","text",true)+
+  input("codigoNbs","Código NBS",n.codigoNbs||"1.2002.90.00","text",true)+
   input("aliquotaIss","Alíquota ISS (%)",n.aliquotaIss||"4.00","text",true)+
   '</div><label>Ambiente<select name="ambiente"><option value="producao" '+((n.ambiente||"producao")==="producao"?"selected":"")+'>Produção</option><option value="homologacao" '+(n.ambiente==="homologacao"?"selected":"")+'>Homologação</option></select></label>'+
   '<p class="note">Rodrinox: provedor <b>GissOnline</b>, regime <b>não-Simples</b> e IM <b>'+esc(n.inscricaoMunicipal||"168294")+'</b>. '+(sug.origem==="historico-giss"?"A série e o próximo RPS foram sugeridos pelo histórico Giss.":"Confira série e próximo RPS antes da primeira emissão real.")+'</p>'+
