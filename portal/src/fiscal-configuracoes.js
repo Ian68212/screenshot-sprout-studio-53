@@ -114,7 +114,7 @@ export function mountConfiguracoesFiscais(router,wrap){
    const [row]=await run("SELECT dados,versao FROM rp_fiscal_configuracao WHERE id=1 FOR UPDATE"),old=decode(row);
    if(old.versao!==version)return null;
    // Compatibilidade com clientes antigos e migração sem sobrescrever preferências.
-   for(const k of ["nfe","nfce"])if(!Object.hasOwn(raw,k))data[k]=old.dados[k];
+   for(const k of ["nfe","nfce","nfse"])if(!Object.hasOwn(raw,k))data[k]=old.dados[k];
    await run("UPDATE rp_fiscal_configuracao SET dados=?,versao=versao+1,atualizado_por=? WHERE id=1",[JSON.stringify(data),req.usuario.id]);
    await auditar(req.usuario.id,"fiscal_configuracao_atualizada","Preferências NF-e/NFC-e",req.ip,run);
    return {dados:data,versao:version+1};
