@@ -84,11 +84,15 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
   if (p) {
     if (String(p.id) !== String(b.pedidoId))
       falhar(409, "O pedido já existe. Consulte o número e confira o restaurante na Central.");
+    const mesmoPedidoConfirmado =
+      String(os.dados.destino?.pedido?.id ?? "") === String(p.id);
+    const mesmoPedidoPreparado =
+      String(os.dados.destinoPreparado?.pedido?.id ?? "") === String(p.id);
     if (
       p.arquivado || p.excluido_em ||
-      (p.status === "concluido" && os.dados.destino?.pedido?.id !== p.id)
+      (p.status === "concluido" && !mesmoPedidoConfirmado && !mesmoPedidoPreparado)
     )
-      falhar(409, "O pedido está arquivado, excluído ou já baixado.");
+      falhar(409, "O pedido está arquivado, excluído ou já baixado em outra destinação.");
     if(p.status==="cancelado"){
       if(b.reativar!==true)falhar(409,"Este pedido havia sido cancelado. Confirme a reativação e o vínculo com esta OS.");
       if(!direitos.baixar)falhar(403,"Você precisa de permissão para reativar pedidos na Central.");
@@ -123,7 +127,11 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
     [os.id, p.id, String(p.id)],
   );
   if (outra) falhar(409, "O pedido selecionado já está vinculado a outra OS.");
-  let baixado = os.dados.destino?.pedido?.id === p.id && os.dados.destino.pedido.baixado === true;
+  let baixado =
+    (String(os.dados.destino?.pedido?.id ?? "") === String(p.id) &&
+      os.dados.destino?.pedido?.baixado === true) ||
+    (p.status === "concluido" &&
+      String(os.dados.destinoPreparado?.pedido?.id ?? "") === String(p.id));
   if(p.status==="cancelado"){
     // Não reativar a OS anterior; permitir somente um novo vínculo de destino.
     const [legado]=await db("SELECT t.bling_id,t.bling_numero,c.os_id cancelada FROM cp_ordens_servico t LEFT JOIN of_historico_cancelamento c ON c.os_id=t.bling_id AND c.pedido=t.pedido_id WHERE t.pedido_id=?",[p.id]);
@@ -154,7 +162,19 @@ async function confirmarPedido(db, os, u, b, usuario, direitos) {
     });
     baixado = true;
   }
-  return { id: p.id, numero: p.numero, baixado, ...(String(os.dados.destino?.pedido?.id)===String(p.id)&&os.dados.destino.pedido.reativado?{reativado:true}:{}) };
+  return {
+    id: p.id,
+    numero: p.numero,
+    baixado,
+    ...(
+      (String(os.dados.destino?.pedido?.id ?? "") === String(p.id) &&
+        os.dados.destino?.pedido?.reativado) ||
+      (String(os.dados.destinoPreparado?.pedido?.id ?? "") === String(p.id) &&
+        os.dados.destinoPreparado?.pedido?.reativado)
+        ? { reativado: true }
+        : {}
+    ),
+  };
 }
 
 function destinatarioFiscal(os) {
