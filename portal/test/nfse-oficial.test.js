@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {runInNewContext} from "node:vm";
-import {pdfMunicipal,validarPedido,pedidoCancelamento,lerCancelamento,montarNfseOficial} from "../src/oficina/nfse-oficial.js";
+import {lerComprovanteMunicipal,pdfMunicipal,validarPedido,pedidoCancelamento,lerCancelamento,montarNfseOficial} from "../src/oficina/nfse-oficial.js";
 
 const n={os:8,numero:"41",codigo:"ABC",im:"1234",cnpj:"11222333000181",estado:"Autorizado",valor:"100.00"};
 const b={os:"8",numero:"41",codigo:"ABC",motivo:"2",justificativa:"O serviço não foi prestado.",confirmar:true};
@@ -74,4 +74,26 @@ test("a linha da OS alterna entre revisão, consulta e arquivos, sem botão para
  assert.doesNotMatch(render({...autorizada,estado:"Cancelado"}),/Cancelar NFS-e/);
  ctx.fiscalAccess.administrar=false;
  assert.doesNotMatch(render(autorizada),/Cancelar NFS-e/);
+});
+
+test("Jundiaí: evento resumido só confirma com XML municipal completo e RPS cancelado",()=>{
+ const fiscal={...nota,rps:{numero:"7",serie:"NFSe"},tomador:"00000000000191"};
+ const xml=`<CompNfse xmlns="http://www.giss.com.br/tipos-v2_04.xsd"><Nfse><InfNfse>
+ <Numero>41</Numero><CodigoVerificacao>ABC</CodigoVerificacao>
+ <OrgaoGerador><CodigoMunicipio>3525904</CodigoMunicipio></OrgaoGerador>
+ <DeclaracaoPrestacaoServico><InfDeclaracaoPrestacaoServico>
+ <Rps><IdentificacaoRps><Numero>7</Numero><Serie>NFSe</Serie><Tipo>1</Tipo></IdentificacaoRps><Status>2</Status></Rps>
+ <Servico><Valores><ValorServicos>100.00</ValorServicos></Valores></Servico>
+ <Prestador><CpfCnpj><Cnpj>11222333000181</Cnpj></CpfCnpj><InscricaoMunicipal>1234</InscricaoMunicipal></Prestador>
+ <TomadorServico><IdentificacaoTomador><CpfCnpj><Cnpj>00000000000191</Cnpj></CpfCnpj></IdentificacaoTomador></TomadorServico>
+ </InfDeclaracaoPrestacaoServico></DeclaracaoPrestacaoServico></InfNfse></Nfse>
+ <NfseCancelamento><Confirmacao><Pedido><InfPedidoCancelamento>
+ <IdentificacaoNfse><Numero>41</Numero><CpfCnpj><Cnpj>11222333000181</Cnpj></CpfCnpj><CodigoMunicipio>0</CodigoMunicipio></IdentificacaoNfse>
+ <CodigoCancelamento>0</CodigoCancelamento></InfPedidoCancelamento></Pedido>
+ <DataHora>2026-12-20T07:25:56.756-03:00</DataHora></Confirmacao></NfseCancelamento></CompNfse>`;
+ assert.equal(lerComprovanteMunicipal(xml,fiscal).estado,"confirmado");
+ for(const campo of ["ABC","3525904","100.00","1234",fiscal.tomador,fiscal.cnpj,"<Status>2","<Numero>7","<Serie>NFSe","<Numero>41","<IdentificacaoNfse><Numero>41","<CodigoMunicipio>0","<CodigoCancelamento>0","<DataHora>","<NfseCancelamento>"]){
+   assert.throws(()=>lerComprovanteMunicipal(xml.replace(campo,campo==="<NfseCancelamento>"?"<NfseCancelamento><Confirmacao/>":campo+"9"),fiscal),campo);
+ }
+ assert.throws(()=>lerCancelamento('<p:ConsultarNfseRpsResposta xmlns:p="http://www.giss.com.br/consultar-nfse-rps-resposta-v2_04.xsd">'+xml+'</p:ConsultarNfseRpsResposta>',fiscal,true));
 });

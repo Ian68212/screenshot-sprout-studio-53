@@ -73,7 +73,7 @@ function nfseLinks(row){
  if(!row.oficial)return "";
  const url=esc(row.oficial);
  return '<a href="'+url+'/pdf" target="_blank" rel="noopener">Abrir PDF</a>'+
-  '<a href="'+url+'/pdf?baixar=1">Baixar PDF</a><a href="'+url+'/xml">Baixar XML</a>'+
+  '<a href="'+url+'/pdf?baixar=1">Baixar PDF</a><a href="'+url+'/xml">'+(row.state==="cancelada"?"XML original":"Baixar XML")+'</a>'+
   (row.raw.giss?.cancelamento?.estado==="confirmado"?'<a href="'+url+'/recibo">Comprovante de cancelamento</a>':"");
 }
 function nfseControles(row){
@@ -124,8 +124,12 @@ async function executarCancelamento(row,op,body){
  try{
   resultado=await api("/fiscal/central/nfse-oficial/"+row.raw.id+"/"+op,body);
  }catch(e){
-  modal("Cancelamento sem confirmação",'<p class="note warning">'+esc(e.message)+' Atualize a lista e confira o estado da nota.</p>');
-  await refresh();return;
+  await refresh();
+  const atual=rows().find(x=>x.id===row.id);
+  if(atual?.state==="cancelada"){info(atual);return;}
+  modal("Cancelamento sem confirmação",'<p class="note warning">'+esc(e.message)+'</p>'+
+    (atual?.raw.giss?.cancelamento?.estado==="pendente"?nfseControles(atual):'<button data-fv-close>Voltar à lista</button>'));
+  return;
  }
  await refresh();
  const atual=rows().find(x=>x.id===row.id);

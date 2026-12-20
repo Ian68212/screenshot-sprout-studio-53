@@ -24,7 +24,7 @@ const unico=(no,nome,ns=tipos)=>{
 const valor=(no,nome)=>unico(no,nome)?.textContent.trim()||"";
 const pendencia="Sem confirmação municipal. Consulte o cancelamento antes de qualquer outra ação.";
 
-export async function pdfMunicipal(n,request=fetch){
+async function arquivoMunicipal(n,formato,request){
   const options={redirect:"error",signal:AbortSignal.timeout(18000)};
   const r=await request(portal+"/service-declaracao/api/nota-autenticacao/",{
     ...options,method:"POST",headers:{"Content-Type":"application/json"},
@@ -36,18 +36,22 @@ export async function pdfMunicipal(n,request=fetch){
      item.codigoVerificador!==n.codigo||!Number.isSafeInteger(item.id)||item.id<1||
      Math.round(Number(item.valorServico)*100)!==Math.round(Number(n.valor)*100))
     falhar(502,"O GissOnline não confirmou a identificação e o valor da nota.");
-  const pdf=await request(portal+"/service-relatorio/api/relatorio/nota-autenticacao/pdf/"+
+  const arquivo=await request(portal+"/service-relatorio/api/relatorio/nota-autenticacao/"+formato+"/" +
     municipio+"/"+item.id+"/codigo-verificacao/"+encodeURIComponent(n.codigo),options);
-  if(!pdf.ok||!pdf.headers.get("content-type")?.startsWith("application/pdf"))
-    falhar(502,"PDF indisponível no GissOnline. Tente novamente.");
+  if(!arquivo.ok||(formato==="pdf"&&!arquivo.headers.get("content-type")?.startsWith("application/pdf")))
+    falhar(502,"Arquivo indisponível no GissOnline. Tente novamente.");
   const chunks=[];
   let size=0;
-  for await(const chunk of pdf.body){
+  for await(const chunk of arquivo.body){
     size+=chunk.length;
-    if(size>10000000)falhar(502,"PDF municipal acima do limite.");
+    if(size>(formato==="pdf"?10000000:900000))falhar(502,"Arquivo municipal acima do limite.");
     chunks.push(chunk);
   }
-  const bytes=Buffer.concat(chunks);
+  return Buffer.concat(chunks);
+}
+
+export async function pdfMunicipal(n,request=fetch){
+  const bytes=await arquivoMunicipal(n,"pdf",request);
   if(!bytes.subarray(0,5).equals(Buffer.from("%PDF-"))||!bytes.subarray(-1024).includes("%%EOF"))
     falhar(502,"Arquivo municipal incompleto.");
   return bytes;
@@ -92,22 +96,57 @@ export function pedidoCancelamento(n,motivo,identidade){
   return signed;
 }
 
+// Jundiaí pode devolver zeros e omitir a IM no evento. Só aceitamos esse
+// formato dentro da nota completa, com o RPS cancelado e os dados conferidos.
+export function lerComprovanteMunicipal(xml,n){
+  const comp=parseXml(xml).documentElement;
+  if(comp.namespaceURI!==tipos||comp.localName!=="CompNfse")falhar(502,pendencia);
+  const nota=unico(unico(comp,"Nfse"),"InfNfse");
+  const declaracao=unico(unico(nota,"DeclaracaoPrestacaoServico"),"InfDeclaracaoPrestacaoServico");
+  const rps=unico(declaracao,"Rps"),id=unico(rps,"IdentificacaoRps");
+  const prestador=unico(declaracao,"Prestador");
+  const tomador=unico(unico(unico(declaracao,"TomadorServico"),"IdentificacaoTomador"),"CpfCnpj");
+  const total=valor(unico(unico(declaracao,"Servico"),"Valores"),"ValorServicos");
+  if(valor(nota,"Numero")!==n.numero||valor(nota,"CodigoVerificacao")!==n.codigo||
+     valor(unico(nota,"OrgaoGerador"),"CodigoMunicipio")!==municipio||
+     valor(unico(prestador,"CpfCnpj"),"Cnpj")!==n.cnpj||valor(prestador,"InscricaoMunicipal")!==n.im||
+     !n.tomador||valor(tomador,n.tomador.length===14?"Cnpj":"Cpf")!==n.tomador||
+     !total||Number(total)!==Number(n.valor)||valor(rps,"Status")!=="2"||
+     valor(id,"Numero")!==String(n.rps.numero)||valor(id,"Serie")!==n.rps.serie||valor(id,"Tipo")!=="1")
+    falhar(502,pendencia);
+  return confirmarEvento(comp,n,true);
+}
+
+async function recuperarCancelamento(n,usuario,pedido){
+  const xml=(await arquivoMunicipal(n,"xml",fetch)).toString("utf8");
+  const resultado=lerComprovanteMunicipal(xml,{...n,cancelamento:pedido});
+  return gravar(n,usuario,pedido,resultado,xml);
+}
+
 export function lerCancelamento(xml,n,consulta=false){
   const raiz=parseXml(xml).documentElement;
   const ns=schema(consulta?"consultar-nfse-rps-resposta":"cancelar-nfse-resposta");
   if(raiz.namespaceURI!==ns||raiz.localName!==(consulta?"ConsultarNfseRpsResposta":"CancelarNfseResposta"))
     falhar(502,pendencia);
   const ret=consulta?unico(raiz,"CompNfse"):unico(raiz,"RetCancelamento",ns);
-  const conf=unico(unico(ret,"NfseCancelamento"),"Confirmacao");
-  const inf=unico(unico(conf,"Pedido"),"InfPedidoCancelamento");
-  const id=unico(inf,"IdentificacaoNfse"),hora=valor(conf,"DataHora");
   const erros=Array.from(raiz.getElementsByTagNameNS(tipos,"MensagemRetorno"));
   if(!consulta&&!ret&&erros.length&&erros.every(x=>/^E\d+$/.test(valor(x,"Codigo")))){
     return {estado:"recusado",mensagem:erros.map(x=>["Codigo","Mensagem","Correcao"].map(k=>valor(x,k)).join(" ")).join(" / ").slice(0,650)};
   }
-  if(erros.length||!id||valor(id,"Numero")!==n.numero||valor(unico(id,"CpfCnpj"),"Cnpj")!==n.cnpj||
-     valor(id,"CodigoMunicipio")!==municipio||valor(id,"InscricaoMunicipal")!==n.im||
-     valor(inf,"CodigoCancelamento")!==n.cancelamento.motivo||!/^\d{4}-\d\d-\d\dT/.test(hora)||!Number.isFinite(Date.parse(hora)))
+  if(erros.length)falhar(502,pendencia);
+  return confirmarEvento(ret,n,false);
+}
+
+function confirmarEvento(ret,n,notaConferida){
+  const conf=unico(unico(ret,"NfseCancelamento"),"Confirmacao");
+  const inf=unico(unico(conf,"Pedido"),"InfPedidoCancelamento");
+  const id=unico(inf,"IdentificacaoNfse"),hora=valor(conf,"DataHora");
+  const cidade=valor(id,"CodigoMunicipio"),motivo=valor(inf,"CodigoCancelamento");
+  const semIM=!Array.from(id?.childNodes||[]).some(x=>x.localName==="InscricaoMunicipal");
+  const resumo=notaConferida&&cidade==="0"&&motivo==="0"&&semIM;
+  const completo=cidade===municipio&&valor(id,"InscricaoMunicipal")===n.im&&motivo===n.cancelamento.motivo;
+  if(!id||valor(id,"Numero")!==n.numero||valor(unico(id,"CpfCnpj"),"Cnpj")!==n.cnpj||
+     !(resumo||completo)||!/^\d{4}-\d\d-\d\dT/.test(hora)||!Number.isFinite(Date.parse(hora)))
     falhar(502,pendencia);
   return {estado:"confirmado",hora,mensagem:"Cancelamento confirmado pelo GissOnline. Confira os recebíveis vinculados à OS."};
 }
@@ -151,6 +190,10 @@ async function cancelar(n,req,op){
   if(n.estado!=="Autorizado")falhar(409,"Atualize a situação da NFS-e.");
   const pedido=consulta||conferir?n.cancelamento:validarPedido(n,req.body);
   if(consulta&&pedido?.estado!=="pendente")falhar(409,"Nenhum cancelamento pendente.");
+  if(consulta){
+    try{return await recuperarCancelamento(n,req.usuario,pedido);}
+    catch{ /* Se o XML público ainda não estiver disponível, consultar via A1. */ }
+  }
   const a1=process.env.SEFAZ_PFX_BASE64&&process.env.SEFAZ_PFX_PASSWORD?
     {pfx:Buffer.from(process.env.SEFAZ_PFX_BASE64,"base64"),senha:process.env.SEFAZ_PFX_PASSWORD}:await certificadoA1Ler();
   let identidade,reservado=false;
@@ -177,7 +220,11 @@ async function cancelar(n,req,op){
     const retorno=lerCancelamento(resposta,{...n,cancelamento:pedido});
     return await gravar(n,req.usuario,pedido,retorno,resposta);
   }catch(e){
-    if(reservado||consulta)falhar(409,pendencia);
+    if(reservado){
+      try{return await recuperarCancelamento(n,req.usuario,pedido);}
+      catch{falhar(409,pendencia);}
+    }
+    if(consulta)falhar(409,pendencia);
     if(e.oficina)throw e;
     falhar(502,"Não foi possível validar a nota e o A1 junto ao GissOnline. Nenhum pedido enviado.");
   }finally{
