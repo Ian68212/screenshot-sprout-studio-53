@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
-export const HOLERITE_LAYOUT_VERSION = 10;
+export const HOLERITE_LAYOUT_VERSION = 11;
 const moneyPattern = /^(?:R\$\s*)?([\d.]+,\d{2})$/;
 const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 const amount = s => moneyPattern.exec(String(s || "").trim())?.[1] || "";
@@ -160,6 +160,7 @@ export async function renderHolerite({originalPdf,nome,competencia,liquido,tipo=
   let dados=null;try{dados=await readHoleriteOriginal(originalPdf);}catch{}
   const ok=verified(dados,liquido);
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.setSubject(ok ? "Rodrinox Pro | Holerite conferido" : "Rodrinox Pro | Holerite aguardando conferência");
   const page=pdf.addPage([W,MAX_H]),w=writer(page,font,bold);
   const rowHeight=(writer,r)=>Math.max(21,...[r.codigo,r.descricao,r.referencia,r.provento,r.desconto].map((v,i)=>writer.wrap(v,cols[i+1]-cols[i]-16,10,font).length*12+7));
   const H=ok?Math.min(MAX_H,Math.max(590,483+dados.rubricas.reduce((n,r)=>n+rowHeight(w,r),0))):MAX_H;
@@ -180,12 +181,9 @@ export async function renderHolerite({originalPdf,nome,competencia,liquido,tipo=
   const signature=()=>{w.rect(M,signatureY,CW,signatureH,pale,line);w.fit("CIÊNCIA E ASSINATURA ELETRÔNICA",M+12,signatureY+signatureH-8,440,14,10,bold);w.fit("Declaro que tive acesso ao demonstrativo desta competência.",M+12,signatureY+24,480,17,8,font,gray);w.fit("Aguardando assinatura do colaborador",551,signatureY+25,307,17,9,bold,orange);};
   if(!ok){
     w.rect(M,460,CW,135,pale,line);
-    w.fit("Documento original de pagamento",M+18,574,CW-36,32,20,bold);
+    w.fit("Holerite em conferência",M+18,574,CW-36,32,20,bold);
     w.fit("Colaborador: "+nome,M+18,538,CW-36,32,13,bold);
-    w.fit("Os dados não puderam ser conferidos automaticamente com segurança. As páginas seguintes preservam integralmente o recibo original, sem alterações.",M+18,506,CW-36,35,12,font);
-    signature();
-    const original=await PDFDocument.load(originalPdf,{updateMetadata:false});
-    for(const p of await pdf.copyPages(original,original.getPageIndices()))pdf.addPage(p);
+    w.fit("Os dados não puderam ser conferidos automaticamente. Solicite a revisão à Central de RH.",M+18,506,CW-36,35,12,font);
     return Buffer.from(await pdf.save());
   }
   const top=H-100,bottom=top-131;
@@ -246,4 +244,27 @@ export async function stampHolerite(base, nome, instante, evidencia) {
   w.fit("Assinado eletronicamente por "+nome,M+12,signatureY+25,475,21,9,bold,green);
   w.fit("Data: "+instante.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" | Evidência: "+evidencia.slice(0,20),530,signatureY+26,325,22,8,font,navy);
   return Buffer.from(await pdf.save());
+}
+
+// New PDFs carry a subject; legacy signed PDFs must never pass if they contain original pages.
+export async function holeriteModeloConferido(buffer){
+  if(!buffer?.length)return false;
+  try{
+    const pdf=await PDFDocument.load(buffer,{updateMetadata:false});
+    const subject=pdf.getSubject();
+    if(subject==="Rodrinox Pro | Holerite conferido")return true;
+    if(subject==="Rodrinox Pro | Holerite aguardando conferência")return false;
+    const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc=await getDocument({data:new Uint8Array(buffer),useSystemFonts:true,isEvalSupported:false}).promise;
+    try{
+      for(let i=1;i<=doc.numPages;i++){
+        const content=await (await doc.getPage(i)).getTextContent();
+        const t=norm(content.items.map(x=>x.str||"").join(" ")).replace(/\s+/g," ");
+        if(/DOCUMENTO ORIGINAL DE PAGAMENTO|PAGINAS SEGUINTES PRESERVAM|RECIBO DE PAGAMENTO DE SALARIO/.test(t))return false;
+        if(i===1&&!["DADOS DA EMPRESA","DADOS DO COLABORADOR","SALARIO LIQUIDO","CIENCIA E ASSINATURA ELETRONICA"].every(x=>t.includes(x)))return false;
+        if(i>1&&!/HOLERITE|CONTRA-CHEQUE/.test(t))return false;
+      }
+      return doc.numPages>0;
+    }finally{await doc.destroy();}
+  }catch{return false;}
 }

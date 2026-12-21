@@ -535,8 +535,10 @@ router.get("/arquivos/:id", wrap(async (req, res) => {
     await q("UPDATE rp_rh_arquivos SET lido_em=NOW() WHERE id=? AND lido_em IS NULL", [id]);
   }
   await auditar(req.usuario.id, "rh_baixou_arquivo", String(id), req.ip);
-  const viaAtual=!arquivo.evento_id&&arquivo.mime==="application/pdf"&&arquivo.nome.startsWith("holerite-rodrinox-")
-    ? await viaHoleriteArquivo(id,arquivo.usuario_id) : null;
+  if(arquivo.nome.startsWith("holerite-original-")&&!req.acessoRh.equipe)throw new ErroRh(403,"O arquivo original é exclusivo da Central de RH.");
+  const holerite=!arquivo.evento_id&&arquivo.mime==="application/pdf"&&arquivo.nome.startsWith("holerite-rodrinox-");
+  const viaAtual=holerite ? await viaHoleriteArquivo(id,arquivo.usuario_id) : null;
+  if(holerite&&!viaAtual)throw new ErroRh(409,"Holerite em conferência pela Central de RH.");
   if(viaAtual)res.set("Cache-Control","private, no-store");
   res.attachment(arquivo.nome).type(arquivo.mime).send(viaAtual||arquivo.bytes);
 }));

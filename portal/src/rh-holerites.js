@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
-import { HOLERITE_LAYOUT_VERSION, renderHolerite, stampHolerite } from "./rh-holerite-layout.js";
+import { HOLERITE_LAYOUT_VERSION, renderHolerite, stampHolerite, holeriteModeloConferido } from "./rh-holerite-layout.js";
 import { q, transaction, auditar } from "./db.js";
 import { contasPagarService } from "./oficina/contas-pagar.js";
 import { esquema as esquemaAnexos } from "./oficina/contas-pagar-anexos.js";
@@ -161,7 +161,7 @@ export async function viaHoleriteArquivo(arquivoId,usuarioId){
  const [item]=await q("SELECT id FROM rp_rh_holerite_item WHERE arquivo_rh=? AND usuario_id=? LIMIT 1",[arquivoId,usuarioId]);
  if(!item)return null;
  const atual=await viaPortalAtual(item.id);
- return atual?.pdf_atual||null;
+ return await holeriteModeloConferido(atual?.pdf_atual)?atual.pdf_atual:null;
 }
 
 export function mountRhHolerites(router){
@@ -269,7 +269,7 @@ export function mountRhHolerites(router){
       const [locked]=await db("SELECT conta_pagar FROM rp_rh_holerite_item WHERE id=? FOR UPDATE",[item.id]);if(locked?.conta_pagar)return;
       const nome="holerite-original-"+batch.competencia+"-"+safeName(item.nome)+".pdf";
       await db("INSERT INTO rp_cp_anexo(registro_id,nome,mime,tamanho,corpo,autor) VALUES(?,?,?,?,?,?)",[conta,nome,"application/pdf",item.pdf.length,item.pdf,req.usuario.id]);
-      const viaPortal=(Number(item.layout_versao)<HOLERITE_LAYOUT_VERSION||!item.pdf_portal?await pdfPortalRodrinox({nome:item.nome,competencia:batch.competencia,liquido:Number(item.liquido),originalPdf:item.pdf,tipo:batch.tipo_folha||"mensal"}):item.pdf_portal)||item.pdf,portalNome="holerite-rodrinox-"+batch.competencia+"-"+safeName(item.nome)+".pdf";
+      const viaPortal=(Number(item.layout_versao)<HOLERITE_LAYOUT_VERSION||!item.pdf_portal?await pdfPortalRodrinox({nome:item.nome,competencia:batch.competencia,liquido:Number(item.liquido),originalPdf:item.pdf,tipo:batch.tipo_folha||"mensal"}):item.pdf_portal),portalNome="holerite-rodrinox-"+batch.competencia+"-"+safeName(item.nome)+".pdf";
       const arquivo=await db("INSERT INTO rp_rh_arquivos(evento_id,usuario_id,autor_id,chave,titulo,nome,mime,tamanho,bytes) VALUES(NULL,?,?,?,?,?,?,?,?)",[item.usuario_id,req.usuario.id,randomUUID(),"Holerite "+batch.competencia,portalNome,"application/pdf",viaPortal.length,viaPortal]);
       await db("UPDATE rp_rh_holerite_item SET conta_pagar=?,arquivo_rh=?,status='publicado',pdf_portal=?,layout_versao=? WHERE id=?",[conta,arquivo.insertId,viaPortal,HOLERITE_LAYOUT_VERSION,item.id]);
       await auditar(req.usuario.id,"rh_holerite_publicou",String(item.id),req.ip,db);
@@ -286,17 +286,28 @@ export function mountRhHolerites(router){
  router.get("/holerites/meus",async(req,res,next)=>{
   try{await ready();const itens=await q("SELECT i.id,l.competencia,i.liquido,i.status,i.assinado_em,i.evidencia FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote WHERE i.usuario_id=? AND i.status IN ('publicado','assinado') ORDER BY l.competencia DESC,i.id DESC",[req.usuario.id]);res.json({itens:itens.map(x=>({...x,liquido:Number(x.liquido)}))});}catch(e){next(e);}
  });
+ router.get("/holerites/equipe",async(req,res,next)=>{
+  try{
+   if(!req.acessoRh?.equipe)return res.status(403).json({erro:"Acesso exclusivo da Central de RH."});
+   await ready();const competencia=isoMonth(req.query.competencia);
+   if(!competencia)return res.status(422).json({erro:"Informe a competência."});
+   const itens=await q("SELECT i.id,i.status,l.tipo_folha,COALESCE(u.nome,i.nome_extraido) nome FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE l.competencia=? ORDER BY nome,i.id DESC",[competencia]);
+   res.set("Cache-Control","private, no-store").json({itens});
+  }catch(e){next(e);}
+ });
  router.get("/holerites/:id/via.pdf",async(req,res,next)=>{
   try{
+   if(req.query.original==="1"&&!req.acessoRh?.equipe)return res.status(403).json({erro:"O arquivo original é exclusivo da Central de RH."});
    await ready();const id=Number(req.params.id);
    const [permitido]=await q("SELECT i.id FROM rp_rh_holerite_item i WHERE i.id=? AND (i.usuario_id=? OR ?=1)",[id,req.usuario.id,Number(req.acessoRh?.equipe||0)]);
    if(!permitido)return res.status(404).json({erro:"Holerite indisponível."});
    if(req.query.original==="1"){
-     const [original]=await q("SELECT i.pdf,l.competencia,u.nome FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=?",[id]);
+     const [original]=await q("SELECT i.pdf,l.competencia,COALESCE(u.nome,i.nome_extraido,'colaborador') nome FROM rp_rh_holerite_item i JOIN rp_rh_holerite_lote l ON l.id=i.lote LEFT JOIN usuarios u ON u.id=i.usuario_id WHERE i.id=?",[id]);
      if(!original?.pdf)return res.status(404).json({erro:"Original indisponível."});
      return res.set("Cache-Control","private, no-store").attachment("holerite-original-"+original.competencia+"-"+safeName(original.nome)+".pdf").type("application/pdf").send(original.pdf);
    }
    const item=await viaPortalAtual(id);if(!item?.pdf_atual)return res.status(409).json({erro:"Via do holerite ainda não foi gerada."});
+   if(!await holeriteModeloConferido(item.pdf_atual))return res.status(409).json({erro:"Holerite em conferência pela Central de RH."});
    res.set("Cache-Control","private, no-store");
    res.attachment("holerite-rodrinox-"+item.competencia+"-"+safeName(item.nome)+".pdf").type("application/pdf").send(item.pdf_atual);
   }catch(e){next(e);}
@@ -313,6 +324,7 @@ export function mountRhHolerites(router){
    if(!valid)return res.status(401).json({erro:"Senha incorreta."});
    const instante=new Date(),evidencia=createHash("sha256").update(JSON.stringify([item.id,item.usuario_id,item.competencia,item.liquido,instante.toISOString()])).digest("hex");
    if(!item.pdf_portal||Number(item.layout_versao)<HOLERITE_LAYOUT_VERSION)return res.status(409).json({erro:"Não foi possível atualizar o holerite. Reabra o documento."});
+   if(!await holeriteModeloConferido(item.pdf_portal))return res.status(409).json({erro:"Holerite em conferência pela Central de RH."});
    const assinado=await stampHolerite(item.pdf_portal,item.nome,instante,evidencia);
    await transaction(async db=>{const x=await db("UPDATE rp_rh_holerite_item SET pdf_assinado=?,assinado_em=?,evidencia=?,status='assinado' WHERE id=? AND usuario_id=? AND assinado_em IS NULL",[assinado,instante,evidencia,id,req.usuario.id]);if(!x.affectedRows)throw Object.assign(Error("Holerite já assinado."),{status:409});await auditar(req.usuario.id,"rh_holerite_assinado",String(id),req.ip,db);});
    res.json({ok:true,evidencia});

@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {PDFDocument,StandardFonts} from "pdf-lib";
 import {getDocument} from "pdfjs-dist/legacy/build/pdf.mjs";
-import {readHoleriteOriginal,renderHolerite,stampHolerite,HOLERITE_LAYOUT_VERSION} from "../src/rh-holerite-layout.js";
+import {readHoleriteOriginal,renderHolerite,stampHolerite,holeriteModeloConferido,HOLERITE_LAYOUT_VERSION} from "../src/rh-holerite-layout.js";
 
 async function sample({mismatch=false,extraRows=0}={}){
   const pdf=await PDFDocument.create(),page=pdf.addPage([595,842]),font=await pdf.embedFont(StandardFonts.Helvetica);
@@ -48,20 +48,24 @@ test("extracts visually ordered rubrics, values, bases and ignores the duplicate
   assert.equal(dados.liquido,"800,00");assert.equal(dados.baseFgts,"1.000,00");assert.equal(dados.valorFgts,"80,00");
   const pdf=await renderHolerite({originalPdf,nome:"COLABORADOR TESTE",competencia:"2026-12",tipo:"decimo_terceiro",liquido:80000});
   const pages=await getTexts(pdf);
-  assert.equal(pages.length,1);assert.equal(HOLERITE_LAYOUT_VERSION,10);assert.match(pages[0].text,/HOLERITE/);assert.doesNotMatch(pages[0].text,/CONTRA.?CHEQUE/i);const heading=pages[0].items.find(x=>x.str==="HOLERITE");assert.ok(heading.transform[4]>499&&heading.transform[5]>pages[0].height-84);assert.ok(pages[0].height<760);assert.match(pages[0].text,/13º salário/);assert.match(pages[0].text,/R\$ 800,00/);assert.match(pages[0].text,/50005/);assert.match(pages[0].text,/50831/);
+  assert.equal(pages.length,1);assert.equal(HOLERITE_LAYOUT_VERSION,11);assert.match(pages[0].text,/HOLERITE/);assert.doesNotMatch(pages[0].text,/CONTRA.?CHEQUE/i);const heading=pages[0].items.find(x=>x.str==="HOLERITE");assert.ok(heading.transform[4]>499&&heading.transform[5]>pages[0].height-84);assert.ok(pages[0].height<760);assert.match(pages[0].text,/13º salário/);assert.match(pages[0].text,/R\$ 800,00/);assert.match(pages[0].text,/50005/);assert.match(pages[0].text,/50831/);
   assert.ok(pages[0].items.filter(x=>x.str?.trim()).every(x=>x.transform[4]>=29&&x.transform[4]+x.width<=871&&x.transform[5]>=19&&x.transform[5]+x.height<=760));
   assert.match(pages[0].text,/COLABORADOR TESTE COM NOME EXTENSO/);
   const stamped=await stampHolerite(pdf,"COLABORADOR TESTE",new Date("2026-12-19T08:00:00Z"),"abcdef0123456789abcdef");
-  assert.match((await getTexts(stamped))[0].text,/Assinado eletronicamente por COLABORADOR TESTE/);
+  assert.match((await getTexts(stamped))[0].text,/Assinado eletronicamente por COLABORADOR TESTE/);assert.equal(await holeriteModeloConferido(stamped),true);
+  const legacy=await PDFDocument.load(stamped);legacy.setSubject("");assert.equal(await holeriteModeloConferido(await legacy.save()),true);
 });
 
-test("unreconciled values keep the original PDF intact behind a clearly marked cover",async()=>{
+test("unreconciled values never expose original pages or a signable model",async()=>{
   const originalPdf=await sample({mismatch:true});
   const pdf=await renderHolerite({originalPdf,nome:"COLABORADOR TESTE",competencia:"2026-12",liquido:80000});
   const pages=await getTexts(pdf);
-  assert.equal(pages.length,2);assert.match(pages[0].text,/HOLERITE/);assert.doesNotMatch(pages[0].text,/CONTRA.?CHEQUE/i);assert.match(pages[0].text,/não puderam ser conferidos/);assert.match(pages[1].text,/SALÁRIO LÍQUIDO/);
-  const stamped=await stampHolerite(pdf,"COLABORADOR TESTE",new Date(),"abcdef0123456789abcdef");
-  const after=await getTexts(stamped);assert.equal(after[1].text,pages[1].text);assert.match(after[0].text,/Assinado eletronicamente por/);
+  assert.equal(pages.length,1);assert.match(pages[0].text,/HOLERITE/);assert.match(pages[0].text,/não puderam ser conferidos/);assert.doesNotMatch(pages[0].text,/RECIBO DE PAGAMENTO|CIÊNCIA E ASSINATURA/);
+  assert.equal(await holeriteModeloConferido(pdf),false);assert.equal(await holeriteModeloConferido(originalPdf),false);
+  assert.match((await getTexts(originalPdf))[0].text,/RECIBO DE PAGAMENTO/);
+  const legacy=await PDFDocument.load(pdf);legacy.setSubject("");const original=await PDFDocument.load(originalPdf);
+  for(const page of await legacy.copyPages(original,original.getPageIndices()))legacy.addPage(page);
+  assert.equal(await holeriteModeloConferido(await legacy.save()),false);
 });
 
 
