@@ -1,3 +1,4 @@
+import {mountNovoPonto} from "./rh-novo-ponto.js";
 import {exportarCHP} from "./rh-chp-export.js";
 import {listarModelosCHP,salvarModeloCHP,aplicarLoteCHP,listarRascunhosCHP,listarVinculosCHP,salvarVinculoCHP,sugerirModeloCHP} from "./rh-chp-modelos.js";
 import {historicoCHP,salvarCHP,equipeCHP,dashboardCHP,evolucaoCHP} from "./rh-chp.js";
@@ -1301,6 +1302,7 @@ router.get("/chp/:id/modelo-sugerido",exigirEquipe,exigirCHP,chpWrap(async(req,r
 router.get("/chp/:id",exigirEquipe,exigirCHP,chpWrap(async(req,res)=>res.json(await historicoCHP(identificador(req.params.id)))));
 router.post("/chp/:id",exigirEquipe,exigirCHP,requireAction("rh.gerenciar","editar"),limiteEscrita,chpWrap(async(req,res)=>res.status(201).json(await salvarCHP(identificador(req.params.id),req.body,req.usuario.id,req.ip))));
 mountRhHolerites(router);
+mountNovoPonto(router,{exigirEquipe,requireAction,limiteEscrita,wrap});
 
 router.use((error, req, res, _next) => {
   if (error instanceof ErroRh) return res.status(error.status).json({ erro: error.message });
