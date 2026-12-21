@@ -31,7 +31,7 @@ export function Header() {
     <header className="fixed inset-x-0 top-0 z-50">
       <div
         className={cn(
-          "bg-navy-deep text-navy-foreground/80 transition-all duration-300",
+          "site-header-contact bg-navy-deep text-navy-foreground/80 transition-all duration-300",
           scrolled ? "h-0 overflow-hidden" : "h-9"
         )}
       >
@@ -58,7 +58,7 @@ export function Header() {
 
       <div
         className={cn(
-          "border-b bg-card/95 backdrop-blur transition-shadow",
+          "site-header-strip border-b bg-card/95 backdrop-blur transition-shadow",
           scrolled && "shadow-card"
         )}
       >
@@ -111,6 +111,7 @@ export function Header() {
             className="site-header-toggle text-primary"
             aria-label={open ? "Fechar menu" : "Abrir menu"}
             aria-expanded={open}
+            aria-controls="site-mobile-navigation"
             onClick={() => setOpen(!open)}
           >
             {open ? <X className="h-7 w-7" /> : <Menu className="h-7 w-7" />}
@@ -120,6 +121,7 @@ export function Header() {
         {/* MENU MOBILE */}
         {open && (
           <nav
+            id="site-mobile-navigation"
             className="site-header-mobile-nav border-t bg-card"
             aria-label="Menu móvel"
           >

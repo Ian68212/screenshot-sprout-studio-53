@@ -41,7 +41,7 @@ export function Footer() {
   const footerServices = serviceItems.length ? serviceItems.map(s=>({slug:s.slug,title:s.titulo})) : services;
   return (
     <footer className="bg-navy-deep text-navy-foreground/75">
-      <div className="container-site grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-4">
+      <div className="site-footer-grid container-site grid gap-12 py-16 md:grid-cols-2 lg:grid-cols-4">
         <div>
           <div className="inline-flex max-w-full items-center rounded-md bg-white px-3 py-2"><img src={srcLogo} onError={() => setLogoFalhou(true)} alt="Rodrinox Pro — Soluções, Inovação e Resultados" className="h-auto max-h-20 w-auto max-w-full object-contain" width={270} height={90} loading="lazy" /></div>
           <p className="mt-5 text-sm leading-relaxed">{footerText}</p>
@@ -89,7 +89,7 @@ export function WhatsAppFab() {
       target="_blank"
       rel="noreferrer"
       aria-label="Conversar pelo WhatsApp"
-      className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-whatsapp text-accent-foreground shadow-card transition-transform hover:scale-110"
+      className="site-whatsapp-fab fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-whatsapp text-accent-foreground shadow-card transition-transform hover:scale-110"
     >
       <MessageCircle className="h-7 w-7" />
     </a>
@@ -104,7 +104,7 @@ export function InstagramFab() {
       rel="noopener noreferrer"
       aria-label="Abrir Instagram da Rodrinox Pro"
       title="Instagram · @rodrinoxpro"
-      className="group fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/30 bg-gradient-to-tr from-[#FEDA75] via-[#E1306C] to-[#833AB4] text-white shadow-[0_8px_24px_rgba(193,53,132,.38)] transition-all duration-300 hover:-translate-y-1 hover:scale-105 hover:shadow-[0_12px_30px_rgba(193,53,132,.52)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1306C]"
+      className="site-instagram-fab group fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/30 bg-gradient-to-tr from-[#FEDA75] via-[#E1306C] to-[#833AB4] text-white shadow-[0_8px_24px_rgba(193,53,132,.38)] transition-all duration-300 hover:-translate-y-1 hover:scale-105 hover:shadow-[0_12px_30px_rgba(193,53,132,.52)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E1306C]"
     >
       <Instagram className="h-8 w-8 stroke-[2.1] drop-shadow-sm" />
     </a>

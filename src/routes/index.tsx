@@ -49,24 +49,24 @@ function Home() {
   return (
     <>
       {/* Banner principal */}
-      <section className="relative h-[92vh] min-h-[600px] overflow-hidden bg-navy-deep">
+      <section className="site-home-hero relative h-[92vh] min-h-[600px] overflow-hidden bg-navy-deep">
         {homeSlides.map((s, idx) => (
           <div key={idx} className={cn("absolute inset-0 transition-opacity duration-1000", idx === i ? "opacity-100" : "opacity-0")} aria-hidden={idx !== i}>
             <img src={s.image} alt="" className={cn("h-full w-full object-cover", idx === i && "animate-hero-zoom")} width={1920} height={1088} />
             <div className="bg-hero-overlay absolute inset-0" />
           </div>
         ))}
-        <div className="container-site relative flex h-full flex-col justify-center pt-24">
-          <div key={i} className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
+        <div className="site-home-hero-inner container-site relative flex h-full flex-col justify-center pt-24">
+          <div key={i} className="site-home-hero-copy max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-700">
             <p className="eyebrow">{cur.eyebrow}</p>
             <h1 className="mt-4 text-4xl font-extrabold leading-[1.05] text-navy-foreground md:text-7xl">{cur.title}</h1>
             <p className="mt-6 max-w-xl text-lg text-navy-foreground/80">{cur.text}</p>
-            <div className="mt-9 flex flex-wrap gap-4">
+            <div className="site-home-hero-actions mt-9 flex flex-wrap gap-4">
               <Link to="/orcamento" className={cn(btn.base, btn.accent)}>Solicitar orçamento <ArrowRight className="h-4 w-4" /></Link>
               <Link to="/servicos" className={cn(btn.base, btn.outlineLight)}>Conheça os serviços</Link>
             </div>
           </div>
-          <div className="absolute bottom-10 left-5 right-5 flex items-center justify-between md:left-8 md:right-8">
+          <div className="site-home-hero-controls absolute bottom-10 left-5 right-5 flex items-center justify-between md:left-8 md:right-8">
             <div className="flex gap-2">
               {homeSlides.map((_, idx) => (
                 <button key={idx} onClick={() => setI(idx)} aria-label={`Banner ${idx + 1}`} className={cn("h-1 transition-all", idx === i ? "w-12 bg-accent" : "w-6 bg-navy-foreground/40")} />
@@ -82,10 +82,10 @@ function Home() {
 
       {/* Sobre */}
       <section className="py-24 md:py-32">
-        <div className="container-site grid items-center gap-14 lg:grid-cols-2">
+        <div className="site-home-stack container-site grid items-center gap-14 lg:grid-cols-2">
           <Reveal>
             <SectionTitle eyebrow="Quem somos" title={String(introTitle ?? "Seu próximo projeto merece um parceiro à altura.")} text={String(intro.texto ?? "Na Rodrinox Pro, acreditamos que grandes resultados começam com soluções bem planejadas. Conectamos necessidades industriais a caminhos eficientes, com atenção aos detalhes, tecnologia e relacionamento próximo.")} />
-            <div className="mt-10 grid gap-6 sm:grid-cols-3">
+            <div className="site-home-values mt-10 grid gap-6 sm:grid-cols-3">
               {liveValues.map((v: { title: string; text: string }, n: number) => (
                 <div key={v.title} className="border-t-2 border-accent pt-4">
                   <span className="font-display text-sm font-bold text-accent">0{n + 1}</span>
@@ -112,7 +112,7 @@ function Home() {
             <SectionTitle eyebrow="Serviços e soluções" title="Soluções para mover a sua indústria." />
             <Link to="/servicos" className={cn(btn.base, btn.navy, "self-start md:self-auto")}>Todos os serviços</Link>
           </div>
-          <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="site-home-services mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {visibleServices.map((s, n) => (
               <Reveal key={s.slug} delay={(n % 4) * 80}>
                 <Link to="/servicos" hash={s.slug} className="group relative block aspect-[3/4] overflow-hidden bg-navy-deep">
@@ -134,7 +134,7 @@ function Home() {
       <section className="bg-primary py-24 md:py-32">
         <div className="container-site">
           <SectionTitle light eyebrow="Nosso jeito de trabalhar" title="Do primeiro contato à melhor solução." text="Um processo objetivo para transformar a sua necessidade em uma proposta clara." />
-          <div className="mt-16 grid gap-px bg-navy-foreground/10 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="site-home-process mt-16 grid gap-px bg-navy-foreground/10 sm:grid-cols-2 xl:grid-cols-4">
             {processSteps.map((p, n) => (
               <Reveal key={p.title} delay={n * 100} className="bg-primary p-8">
                 <span className="font-display text-5xl font-extrabold text-accent/90">0{n + 1}</span>
@@ -148,7 +148,7 @@ function Home() {
 
       {/* Projetos especiais */}
       <section className="py-24 md:py-32">
-        <div className="container-site grid items-center gap-14 lg:grid-cols-2">
+        <div className="site-home-stack container-site grid items-center gap-14 lg:grid-cols-2">
           <Reveal className="order-2 lg:order-1">
             <img src={mediaUrl(featuredProjects.imagem_id, images.projetos)} alt="Desenvolvimento de projeto industrial" className="aspect-[4/3] w-full object-cover shadow-card" loading="lazy" width={1280} height={960} />
           </Reveal>

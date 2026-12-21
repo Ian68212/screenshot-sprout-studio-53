@@ -48,7 +48,7 @@ export function SectionTitle({ eyebrow, title, text, light, center }: { eyebrow:
 
 export function PageHero({ eyebrow, title, text, image }: { eyebrow: string; title: string; text?: string; image: string }) {
   return (
-    <section className="relative flex min-h-[420px] items-end overflow-hidden bg-navy-deep pt-32 md:min-h-[480px]">
+    <section className="site-page-hero relative flex min-h-[420px] items-end overflow-hidden bg-navy-deep pt-32 md:min-h-[480px]">
       <img src={image} alt="" className="animate-hero-zoom absolute inset-0 h-full w-full object-cover" width={1920} height={1080} />
       <div className="bg-hero-overlay absolute inset-0" />
       <div className="container-site relative pb-14 md:pb-20">
