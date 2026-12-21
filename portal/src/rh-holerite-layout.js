@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
-export const HOLERITE_LAYOUT_VERSION = 9;
+export const HOLERITE_LAYOUT_VERSION = 10;
 const moneyPattern = /^(?:R\$\s*)?([\d.]+,\d{2})$/;
 const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 const amount = s => moneyPattern.exec(String(s || "").trim())?.[1] || "";
@@ -123,8 +123,9 @@ function verified(d, expected) {
   return p===cents(d.totalProventos)&&s===cents(d.totalDescontos)&&p-s===cents(d.liquido)&&(!expected||cents(d.liquido)===Number(expected));
 }
 
-const W=900,H=760, M=30, CW=W-2*M;
-const navy=rgb(.02,.13,.24), blue=rgb(.015,.36,.64), pale=rgb(.92,.96,.99), line=rgb(.76,.84,.90), white=rgb(1,1,1), orange=rgb(1,.39,.02), gray=rgb(.28,.35,.42);
+const W=900,MAX_H=760, M=30, CW=W-2*M;
+const cols=[30,100,490,620,745,870],headers=["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"];
+const navy=rgb(.025,.13,.23), blue=rgb(.02,.32,.55), pale=rgb(.95,.97,.985), line=rgb(.82,.87,.91), white=rgb(1,1,1), orange=rgb(1,.39,.02), gray=rgb(.28,.35,.42);
 const titles={mensal:"Folha mensal",decimo_terceiro:"13º salário",ferias:"Férias",adiantamento:"Adiantamento salarial",rescisao:"Rescisão",outros:"Outros"};
 const signatureY=20,signatureH=47;
 const money=v=>v?"R$ "+v:"—";
@@ -144,11 +145,11 @@ function writer(page,font,bold){
   }
   const draw=(s,x,y,size=10,f=font,color=navy)=>page.drawText(clean(s),{x,y,size,font:f,color});
   // Fit every label/value to its actual rectangle, never to a character count.
-  function fit(s,x,top,w,h,size=10,f=font,color=navy) {
+  function fit(s,x,top,w,h,size=10,f=font,color=navy,align="left") {
     let lines=wrap(s,w,size,f);
     while(lines.length*size*1.18>h&&size>4){size-=.25;lines=wrap(s,w,size,f);}
     if(lines.length*size*1.18>h)throw Error("Texto excede a área do holerite");
-    lines.forEach((str,i)=>draw(str,x,top-size-i*size*1.18,size,f,color));
+    lines.forEach((str,i)=>draw(str,align==="right"?x+w-width(str,size,f):x,top-size-i*size*1.18,size,f,color));
   }
   const label=(s,x,top,w)=>fit(s,x,top,w,12,8,bold,gray);
   const field=(labelText,value,x,top,w,h=34)=>{label(labelText,x,top,w);fit(value||"—",x,top-13,w,h-13,10,bold);};
@@ -159,14 +160,23 @@ export async function renderHolerite({originalPdf,nome,competencia,liquido,tipo=
   let dados=null;try{dados=await readHoleriteOriginal(originalPdf);}catch{}
   const ok=verified(dados,liquido);
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
-  const page=pdf.addPage([W,H]),w=writer(page,font,bold);
-  w.rect(0,H-84,W,84,navy,navy);w.rect(485,H-84,14,84,orange,orange);
-  let logoDrawn=false;
-  if(logo?.length){try{const img=await pdf.embedPng(logo),scale=Math.min(310/img.width,62/img.height);page.drawImage(img,{x:M,y:H-73,width:img.width*scale,height:img.height*scale});logoDrawn=true;}catch{}}
-  if(!logoDrawn)w.fit("Rodrinoxpro",M,H-20,430,55,28,bold,white);
-  w.fit("CONTRA-CHEQUE",M,H-95,440,30,24,bold);
-  w.fit(titles[tipo]||titles.mensal,M,H-123,440,20,13,bold,blue);
-  w.rect(620,H-139,250,43,pale,line);w.field("Competência",String(competencia).split("-").reverse().join("/"),632,H-102,225,33);
+  const page=pdf.addPage([W,MAX_H]),w=writer(page,font,bold);
+  const rowHeight=(writer,r)=>Math.max(21,...[r.codigo,r.descricao,r.referencia,r.provento,r.desconto].map((v,i)=>writer.wrap(v,cols[i+1]-cols[i]-16,10,font).length*12+7));
+  const H=ok?Math.min(MAX_H,Math.max(590,483+dados.rubricas.reduce((n,r)=>n+rowHeight(w,r),0))):MAX_H;
+  page.setSize(W,H);
+  let logoImage=null;
+  if(logo?.length){try{logoImage=await pdf.embedPng(logo);}catch{}}
+  const month=String(competencia).split("-").reverse().join("/");
+  function header(pg,wr,height,continued=false){
+    wr.rect(0,height-84,W,84,navy,navy);wr.rect(485,height-84,14,84,orange,orange);
+    if(logoImage){const scale=Math.min(310/logoImage.width,62/logoImage.height),h=logoImage.height*scale;pg.drawImage(logoImage,{x:M,y:height-42-h/2,width:logoImage.width*scale,height:h});}
+    else wr.fit("Rodrinoxpro",M,height-20,430,55,28,bold,white);
+    wr.fit("HOLERITE",520,height-13,340,36,30,bold,white);
+    wr.fit(continued?"Continuação":(titles[tipo]||titles.mensal),521,height-49,210,23,13,bold,white);
+    wr.fit("Competência",746,height-45,124,13,9,font,rgb(.76,.85,.92),"right");
+    wr.fit(month,746,height-59,124,18,14,bold,white,"right");
+  }
+  header(page,w,H);
   const signature=()=>{w.rect(M,signatureY,CW,signatureH,pale,line);w.fit("CIÊNCIA E ASSINATURA ELETRÔNICA",M+12,signatureY+signatureH-8,440,14,10,bold);w.fit("Declaro que tive acesso ao demonstrativo desta competência.",M+12,signatureY+24,480,17,8,font,gray);w.fit("Aguardando assinatura do colaborador",551,signatureY+25,307,17,9,bold,orange);};
   if(!ok){
     w.rect(M,460,CW,135,pale,line);
@@ -178,10 +188,10 @@ export async function renderHolerite({originalPdf,nome,competencia,liquido,tipo=
     for(const p of await pdf.copyPages(original,original.getPageIndices()))pdf.addPage(p);
     return Buffer.from(await pdf.save());
   }
-  const top=606,bottom=475;
-  w.rect(M,bottom,315,top-bottom,pale,line);w.rect(355,bottom,515,top-bottom,pale,line);
-  w.rect(M,top-24,315,24,blue,blue);w.rect(355,top-24,515,24,blue,blue);
-  w.fit("Dados da Empresa",M+11,top-5,293,19,12,bold,white);w.fit("Dados do Colaborador",366,top-5,493,19,12,bold,white);
+  const top=H-100,bottom=top-131;
+  w.rect(M,bottom,315,top-bottom,white,line);w.rect(355,bottom,515,top-bottom,white,line);
+  w.rect(M,top-24,315,24,pale,line);w.rect(355,top-24,515,24,pale,line);
+  w.fit("Dados da Empresa",M+11,top-5,293,19,12,bold,blue);w.fit("Dados do Colaborador",366,top-5,493,19,12,bold,blue);
   w.field("Razão social",dados.empresa,M+11,top-31,293,35);
   w.field("CNPJ / Código", [dados.cnpj,dados.codigoEmpresa].filter(Boolean).join(" · "),M+11,top-66,293,30);
   w.field("Endereço",dados.endereco,M+11,top-96,293,32);
@@ -191,38 +201,38 @@ export async function renderHolerite({originalPdf,nome,competencia,liquido,tipo=
   w.field("CPF",dados.cpf,685,top-66,174,33);
   w.field("CBO",dados.cbo,366,top-101,82,30);w.field("PIS",dados.pis,459,top-101,140,30);
   w.field("CTPS",dados.ctps,610,top-101,125,30);w.field("Série",dados.serieCtps,746,top-101,113,30);
-  const cols=[30,100,490,620,745,870],headers=["Cód.","Descrição","Referência","Proventos (R$)","Descontos (R$)"];
   function tableHead(pageWriter,top){pageWriter.rect(M,top-26,CW,26,blue,blue);headers.forEach((s,i)=>pageWriter.fit(s,cols[i]+8,top-6,cols[i+1]-cols[i]-16,17,10,bold,white));return top-26;}
   function tableRows(pageWriter,rows,top,minY){
     let y=tableHead(pageWriter,top),count=0;
     for(const r of rows){
       const vals=[r.codigo,r.descricao,r.referencia,r.provento,r.desconto];
-      const h=Math.max(18,...vals.map((v,i)=>pageWriter.wrap(v,cols[i+1]-cols[i]-16,10,font).length*12+7));
+      const h=rowHeight(pageWriter,r);
       if(y-h<minY)break;
       const bg=count%2?pale:white;
-      vals.forEach((v,i)=>{pageWriter.rect(cols[i],y-h,cols[i+1]-cols[i],h,bg,line);pageWriter.fit(v,cols[i]+8,y-4,cols[i+1]-cols[i]-16,h-5,10,font);});
+      vals.forEach((v,i)=>{pageWriter.rect(cols[i],y-h,cols[i+1]-cols[i],h,bg,line);pageWriter.fit(v,cols[i]+8,y-4,cols[i+1]-cols[i]-16,h-5,10,font,navy,i>=2?"right":"left");});
       y-=h;count++;
     }
     return {count,y};
   }
-  const firstRows=tableRows(w,dados.rubricas,465,210);
+  const firstRows=tableRows(w,dados.rubricas,bottom-12,210);
   w.rect(M,firstRows.y-25,CW,25,pale,line);
-  w.fit("Totais do recibo",M+9,firstRows.y-6,580,19,11,bold);
-  w.fit(money(dados.totalProventos),628,firstRows.y-6,109,20,11,bold);
-  w.fit(money(dados.totalDescontos),753,firstRows.y-6,109,20,11,bold);
+  w.fit(firstRows.count<dados.rubricas.length?"Totais do recibo (todas as páginas)":"Totais do recibo",M+9,firstRows.y-6,580,19,11,bold);
+  w.fit(money(dados.totalProventos),628,firstRows.y-6,109,20,11,bold,navy,"right");
+  w.fit(money(dados.totalDescontos),753,firstRows.y-6,109,20,11,bold,navy,"right");
   const summaryY=126;
   const summary=[["Salário-base",money(dados.salarioBase)],["Total de proventos",money(dados.totalProventos)],["Total de descontos",money(dados.totalDescontos)],["Salário líquido",money(dados.liquido)]];
-  summary.forEach(([label,value],i)=>{const x=M+i*210;w.rect(x,summaryY,210,50,i===3?blue:pale,line);w.fit(label,x+10,summaryY+42,190,17,10,bold,i===3?white:gray);w.fit(value,x+10,summaryY+25,190,22,16,bold,i===3?white:navy);});
+  summary.forEach(([label,value],i)=>{const x=M+i*210;w.rect(x,summaryY,210,50,i===3?navy:pale,line);w.fit(label,x+10,summaryY+42,190,17,10,bold,i===3?white:gray);w.fit(value,x+10,summaryY+25,190,22,16,bold,i===3?white:navy);});
   w.rect(M,78,CW,40,white,line);w.rect(M,78,160,40,navy,navy);w.fit("Bases de Cálculo",M+10,105,140,20,11,bold,white);
   [["Base INSS",dados.baseInss],["Base FGTS",dados.baseFgts],["Valor FGTS",dados.valorFgts],["Base IRRF",dados.baseIrrf]].forEach(([l,v],i)=>w.field(l,money(v),200+i*170,111,157,31));
   signature();
   let offset=firstRows.count;
   while(offset<dados.rubricas.length){
-    const pg=pdf.addPage([W,H]),cw=writer(pg,font,bold);
-    cw.rect(0,H-75,W,75,navy,navy);
-    cw.fit("CONTRA-CHEQUE · Continuação",M,H-15,CW,34,22,bold,white);
-    cw.fit((dados.colaborador||nome)+" · "+competencia,M,H-49,CW,20,10,font,white);
-    const next=tableRows(cw,dados.rubricas.slice(offset),H-95,55);if(!next.count)throw Error("Rubrica excede a área disponível");
+    const remaining=dados.rubricas.slice(offset);
+    const height=Math.min(MAX_H,Math.max(330,210+remaining.reduce((n,r)=>n+rowHeight(w,r),0)));
+    const pg=pdf.addPage([W,height]),cw=writer(pg,font,bold);
+    header(pg,cw,height,true);
+    cw.fit(dados.colaborador||nome,M,height-98,CW,22,12,bold,navy);
+    const next=tableRows(cw,remaining,height-125,55);if(!next.count)throw Error("Rubrica excede a área disponível");
     offset+=next.count;
   }
   return Buffer.from(await pdf.save());
