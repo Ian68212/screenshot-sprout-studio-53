@@ -93,14 +93,14 @@ jobs:
           mkdir -p output
           cp android-app/app/build/outputs/apk/debug/app-debug.apk output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk
 
-      - name: Verify build 99 identity and official signing certificate
+      - name: Verify build 101 identity and official signing certificate
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
           apk=output/Rodrinox-Pro-Android-NAO-APROVADO-TESTE.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 93c12adda3db9aa988fb497a828a89a3c3fd1428a15bbc4c8d28573622894d96'
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='99' versionName='1.0.39-teste'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='br.com.rodrinoxpro.portal.teste' versionCode='101' versionName='1.0.41-teste'"
           sha256sum "$apk"
 
       - name: Upload installable APK

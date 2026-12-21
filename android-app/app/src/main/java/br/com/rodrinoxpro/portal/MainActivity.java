@@ -204,17 +204,13 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 " + PortalDeviceSession.USER_AGENT);
+        settings.setUserAgentString(settings.getUserAgentString() + " RodrinoxAndroid/1.0 " + (telephone ? "" : "RodrinoxDownloads/1 ") + PortalDeviceSession.USER_AGENT);
 
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(configured, true);
 
         attachWebViewClients(configured);
-        if (!telephone) {
-            configured.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
-                startPortalDownload(url, userAgent, contentDisposition, mimeType));
-        }
         return configured;
     }
 
@@ -460,13 +456,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        configured.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (ActivityNotFoundException ignored) {
-                Toast.makeText(this, "Não há aplicativo disponível para abrir este arquivo.", Toast.LENGTH_SHORT).show();
-            }
-        });
+        // All portal downloads stay inside Android's download manager with the current session.
+        configured.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+            startPortalDownload(url, userAgent, contentDisposition, mimeType));
     }
 
     static Uri pageUri(WebView view) {

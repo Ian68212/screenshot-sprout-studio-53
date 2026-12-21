@@ -41,3 +41,5 @@ Atualizado em 2026-12-14. Este documento é a referência técnica persistente p
 - Publicação pública depende de aprovação explícita no workflow e evidência de testes; a versão exibida no site deve corresponder ao APK realmente publicado.
 - Não usar `latest` como evidência de versão; verificar nome, versionCode/versionName, SHA e asset.
 - Manter changelog por release com recursos concluídos, limitações e instruções de instalação.
+
+- 1.0.41 (build 101), candidato de teste: o visualizador mantém o PDF interno e o download usa a URL HTTPS autenticada, com DownloadManager e cookies de sessão. O APK público aprovado não foi alterado. A compilação e a homologação em dispositivo real são necessárias antes de publicar.
