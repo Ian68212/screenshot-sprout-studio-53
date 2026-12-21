@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {parseEvo} from "../src/rh-novo-ponto-parser.js";
+const header="No\tTMNo\tEnNo\tName\tEvent\tMode\tDateTime\r\n";
+const row="1\t1\t001\tPessoa Teste\t\t8\t2026-12-01 07:00:00";
+const parse=(body,serial="TEST123")=>parseEvo(Buffer.from(header+body+"\r\n"),serial);
+test("preserva zeros, evento, modo e hora local",()=>{const [r]=parse(row);assert.equal(r.employee,"001");assert.equal(r.datetime,"2026-12-01 07:00:00");assert.equal(r.event,"");assert.equal(r.mode,"8");});
+test("reexportação com número de linha diferente preserva chave",()=>assert.equal(parse(row)[0].key,parse(row.replace(/^1/,"22"))[0].key));
+test("serial distinto tem chave distinta; repetições no mesmo arquivo são preservadas",()=>{assert.notEqual(parse(row)[0].key,parse(row,"TEST124")[0].key);const [a,b]=parse(row+"\r\n"+row);assert.notEqual(a.key,b.key);});
+test("data impossível ou arquivo incompleto rejeitados",()=>{assert.throws(()=>parse(row.replace("12-01","02-30")));assert.throws(()=>parse("1\t2"));assert.throws(()=>parseEvo(Buffer.from("invalid"),"TEST"));});

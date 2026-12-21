@@ -2,8 +2,8 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 const hoje = new Date().toLocaleDateString("sv-SE",{timeZone:"America/Sao_Paulo"});
 let inicio = hoje.slice(0,7)+"-01", fim = hoje, lista=[], registros=[], ajustes=[], acoes={}, pagina="Início", ocupado=false, carregado=false;
-const menus=["Início","Folha de Ponto","Ajustes de Ponto","Tratativas e Ocorrências","Banco de Horas","Gestão de Jornada","Afastamentos","Férias","13º Salário","Relatórios","Assinaturas de Folha de Ponto","Causas Trabalhistas","Integração Secullum","Configurações"];
-const icones=["⌂","◷","☷","⚠","▱","▦","✚","☀","♔","▥","✎","⚖","⇄","⚙"];
+const menus=["Início","Folha de Ponto","Ajustes de Ponto","Tratativas e Ocorrências","Banco de Horas","Gestão de Jornada","Afastamentos","Férias","13º Salário","Relatórios","Assinaturas de Folha de Ponto","Causas Trabalhistas","Integração Secullum","Novo Ponto Rodrinox","Configurações"];
+const icones=["⌂","◷","☷","⚠","▱","▦","✚","☀","♔","▥","✎","⚖","⇄","◷","⚙"];
 const abas=["Visão Geral","Pontos do Dia","Ajustes Pendentes","Ocorrências","Relatórios","Gestão de Equipe"];
 const botoes=(id,itens,icons=[])=>{$(id).innerHTML=itens.map((s,i)=>'<button data-nav="'+esc(s)+'">'+(icons[i]||'')+' '+esc(s)+'</button>').join("");};
 botoes("nav",menus,icones);botoes("tabs",abas);
@@ -158,7 +158,7 @@ async function carregar(){
  $("syncTime").textContent=[ultima?"Última leitura de marcações em "+new Date(ultima).toLocaleString("pt-BR")+".":"",...avisos].filter(Boolean).join(" ");
 
  }catch(e){pill.textContent="Falha na consulta";pill.className="pill red";$("syncTime").textContent=e.message;aviso(e.message);}
- finally{ocupado=false;timerRetomada=setTimeout(carregar,301000);render();if(!$("sub").hidden)abrir(pagina);if(periodo!==inicio+"/"+fim)carregar();}
+ finally{ocupado=false;timerRetomada=setTimeout(carregar,301000);render();if(!$("sub").hidden&&pagina!=="Novo Ponto Rodrinox")abrir(pagina);if(periodo!==inicio+"/"+fim)carregar();}
 }
 function relatorio(){
  const linhas=[["Nº folha","Nome","Setor","Normais","Extras","Banco de horas","Situação"],...filtrada().map(x=>[x.numeroFolha,x.nome,x.setor,fmt(x.normais),fmt(x.extra),fmt(x.saldo),x.status])];
@@ -191,6 +191,7 @@ function abrir(nome){
    if(nome==="Pontos do Dia"&&!ocupado&&(inicio!==hoje||fim!==hoje)){inicio=hoje;fim=hoje;carregar();}
    renderRows();return;
  }
+ if(nome==="Novo Ponto Rodrinox"){abrirNovoPonto();return;}
  if(nome==="Assinaturas de Folha de Ponto"){historicoFolhas();return;}
  let html="";
  if(cadastros.includes(nome)){
@@ -302,3 +303,23 @@ function carregarHolerites(){
  f.onsubmit=async e=>{e.preventDefault();const file=f.elements.arquivo.files[0];if(!file)return;const fd=new FormData();fd.append("arquivo",file);fd.append("competencia",f.elements.competencia.value);fd.append("chave",crypto.randomUUID());const b=f.querySelector("button");b.disabled=true;status.textContent="Lendo e separando os holerites…";preview.replaceChildren();try{const r=await fetch("/colaborador/api/rh/holerites/analisar",{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1"},body:fd}),data=await r.json();if(!r.ok)throw Error(data.erro||"Não foi possível analisar o PDF.");lote=data.id;const prontos=data.itens.filter(x=>x.status==="pronto").length;status.textContent=data.itens.length+" página(s) identificadas · "+prontos+" prontas · "+(data.itens.length-prontos)+" para conferir.";preview.innerHTML=tabela(["Página","Colaborador","Valor líquido","Situação"],data.itens.map(x=>[x.pagina,x.colaborador,x.liquido==null?"—":(x.liquido/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}),x.status==="pronto"?"Pronto":"Conferir"]));if(prontos===data.itens.length){const due=document.createElement("input");due.type="date";due.required=true;due.value=hoje;due.setAttribute("aria-label","Vencimento das contas");const confirm=document.createElement("button");confirm.type="button";confirm.className="primary";confirm.textContent="Confirmar e criar "+prontos+" contas a pagar";confirm.onclick=async()=>{if(!due.value)return;confirm.disabled=true;status.textContent="Criando contas individuais e anexando cada holerite original…";try{const x=await api("/holerites/"+lote+"/confirmar",{vencimento:due.value});status.textContent=x.total+" holerite(s) publicados e vinculados individualmente ao Contas a Pagar.";confirm.remove();due.remove();}catch(err){status.textContent=err.message;confirm.disabled=false;}};preview.append(document.createElement("hr"),document.createTextNode("Vencimento: "),due,confirm);}else{const note=document.createElement("p");note.textContent="A confirmação foi bloqueada porque há páginas sem identificação segura. Nenhuma conta a pagar foi criada.";preview.append(note);}}catch(err){status.textContent=err.message;}finally{b.disabled=false;}};
 }
 $("carregarHolerites").onclick=carregarHolerites;
+
+async function abrirNovoPonto(){
+ const host=$("sub");
+ host.innerHTML='<section class="panel"><h3>Novo Ponto Rodrinox</h3><div class="content"><span class="pill amber">Homologação</span><p>Coleta EVO independente. O ponto oficial e a Secullum permanecem intactos.</p><p><b>Comunicação automática:</b> aguardando validação do protocolo e do servidor TCP.</p><form data-evo-form><label>Número de série do equipamento<input name="serial" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="Número de série EVO"></label><label>Arquivo original de marcações (.CSV)<input name="arquivo" type="file" accept=".csv,.tsv,text/tab-separated-values,text/csv" required></label><button class="primary" type="submit">Importar para homologação</button></form><p data-evo-status role="status">Carregando…</p><div data-evo-dados></div><button type="button" data-evo-refresh>Atualizar consulta</button></div></section>';
+ const f=host.querySelector("[data-evo-form]"),msg=host.querySelector("[data-evo-status]"),dados=host.querySelector("[data-evo-dados]"),btn=f.querySelector("button");
+ async function consultar(){
+   try{const r=await api("/novo-ponto");if(!host.contains(f))return;
+     dados.innerHTML='<div class="kpis"><div class="tile">Marcações importadas<strong>'+esc(r.totais.total)+'</strong></div><div class="tile">IDs por terminal<strong>'+esc(r.totais.colaboradores)+'</strong></div><div class="tile">Equipamentos com registros<strong>'+esc(r.totais.terminais)+'</strong></div></div><h3>Últimas marcações (até 100)</h3>'+tabela(["Data e hora","Identificador","Colaborador","Terminal","Modo"],r.ultimos.map(x=>[x.horario,x.identificador,x.nome,x.terminal,x.modo]))+'<h3>Histórico de importações</h3>'+tabela(["Data","Série","Registros","Novos"],r.lotes.map(x=>[x.criado_em,x.serial,x.total,x.novos]));
+   }catch(e){msg.textContent=e.message;throw e;}
+ }
+ f.onsubmit=async e=>{
+   e.preventDefault();if(!confirm("Importar somente na base de homologação, sem alterar a folha oficial?"))return;
+   btn.disabled=true;msg.textContent="Validando e armazenando arquivo…";
+   try{const r=await fetch("/colaborador/api/rh/novo-ponto/importar",{method:"POST",credentials:"same-origin",headers:{"X-Portal":"1"},body:new FormData(f)}),x=await r.json();if(!r.ok)throw Error(x.erro||"Importação indisponível.");
+     msg.textContent=x.total+" registros lidos, "+x.novos+" novas marcações, "+(x.total-x.novos)+" já identificadas. A folha oficial não foi alterada.";await consultar();
+   }catch(err){msg.textContent=err.message;}finally{btn.disabled=false;}
+ };
+ host.querySelector("[data-evo-refresh]").onclick=()=>consultar().catch(()=>{});
+ try{await consultar();if(msg.textContent==="Carregando…")msg.textContent="Pronto para importar. Nenhum dado é enviado à Secullum.";}catch{}
+}
