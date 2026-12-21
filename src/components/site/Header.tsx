@@ -1,6 +1,6 @@
 
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mail, Menu, Phone, X } from "lucide-react";
 import logo from "@/assets/rodrinox-oficial.png";
 import { company, nav } from "@/content/site";
@@ -19,6 +19,8 @@ export function Header() {
   const phoneHref = String(contact.telefone_link ?? company.phoneHref);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 40);
@@ -27,8 +29,27 @@ export function Header() {
     return () => window.removeEventListener("scroll", on);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    const onOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onOutside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onOutside);
+    };
+  }, [open]);
+
   return (
-    <header className="fixed inset-x-0 top-0 z-50">
+    <header ref={headerRef} className="fixed inset-x-0 top-0 z-50">
       <div
         className={cn(
           "site-header-contact bg-navy-deep text-navy-foreground/80 transition-all duration-300",
@@ -58,12 +79,12 @@ export function Header() {
 
       <div
         className={cn(
-          "site-header-strip border-b bg-card/95 backdrop-blur transition-shadow",
+          "site-header-strip border-b bg-white transition-shadow",
           scrolled && "shadow-card"
         )}
       >
         <div className="site-header-inner container-site flex h-20 items-center gap-6">
-          <Link to="/" aria-label="Rodrinox Pro — início" className="site-header-brand shrink-0">
+          <Link to="/" aria-label="Rodrinox Pro — início" onClick={() => setOpen(false)} className="site-header-brand shrink-0">
             <img
               src={logoUrl || logo}
               alt="Rodrinox Pro"
@@ -73,46 +94,14 @@ export function Header() {
             />
           </Link>
 
-          {/* MENU DESKTOP */}
-          <nav
-            className="site-header-nav items-center"
-            aria-label="Menu principal"
-          >
-            {nav.map((n) =>
-              "external" in n && n.external ? (
-                <a
-                  key={n.to}
-                  href={n.to}
-                  className="site-header-link relative py-2 text-sm font-medium text-primary/80 transition-colors hover:text-primary"
-                >
-                  {n.label}
-                </a>
-              ) : (
-                <Link
-                  key={n.to}
-                  to={n.to}
-                  activeOptions={{ exact: n.to === "/" }}
-                  className="site-header-link relative py-2 text-sm font-medium text-primary/80 transition-colors hover:text-primary after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-0 after:bg-accent after:transition-all hover:after:w-full data-[status=active]:text-primary data-[status=active]:after:w-full"
-                >
-                  {n.label}
-                </Link>
-              )
-            )}
-          </nav>
-
-          <Link
-            to="/orcamento"
-            className={cn("site-header-cta", btn.base, btn.accent)}
-          >
-            Solicitar orçamento
-          </Link>
-
           <button
+            ref={toggleRef}
+            type="button"
             className="site-header-toggle text-primary"
             aria-label={open ? "Fechar menu" : "Abrir menu"}
             aria-expanded={open}
             aria-controls="site-mobile-navigation"
-            onClick={() => setOpen(!open)}
+            onClick={() => setOpen((value) => !value)}
           >
             {open ? <X className="h-7 w-7" /> : <Menu className="h-7 w-7" />}
           </button>
@@ -123,7 +112,7 @@ export function Header() {
           <nav
             id="site-mobile-navigation"
             className="site-header-mobile-nav border-t bg-card"
-            aria-label="Menu móvel"
+            aria-label="Menu principal"
           >
             <div className="container-site flex flex-col py-4">
               {nav.map((n) =>
