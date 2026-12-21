@@ -1,0 +1,21 @@
+"use strict";
+const $=id=>document.getElementById(id), form=$("form"), apiBase="/colaborador/api/ecommerce";
+const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}), names={"mercado-livre":"Mercado Livre",shopee:"Shopee"};
+let drafts=[],editId=null,canEdit=false,loaded=false;
+const node=(tag,value)=>{const el=document.createElement(tag);el.textContent=value;return el};
+function page(id){for(const section of document.querySelectorAll(".page"))section.hidden=section.id!==id;for(const b of document.querySelectorAll("[data-page]"))b.setAttribute("aria-pressed",String(b.dataset.page===id));}
+async function api(path="",method="GET",body){const r=await fetch(apiBase+path,{method,credentials:"same-origin",cache:"no-store",headers:{"X-Portal":"1","Content-Type":"application/json","Accept":"application/json"},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error((await r.json().catch(()=>({}))).erro||"Operação indisponível ("+r.status+").");return r.json()}
+const margin=d=>Number(d.price)*(1-Number(d.fee)/100)-Number(d.cost)-Number(d.shipping);
+function render(){const query=$("search").value.toLowerCase(),channel=$("filter").value;const rows=$("rows");rows.replaceChildren();if(!loaded){const tr=node("tr",""),td=node("td","Dados indisponíveis.");td.colSpan=6;tr.append(td);rows.append(tr);return;}
+ for(const d of drafts.filter(d=>(!channel||channel===d.channel)&&(d.sku+" "+d.title).toLowerCase().includes(query))){const tr=node("tr",""),product=node("td",d.title);product.append(node("small",d.sku));tr.append(product,...[names[d.channel],d.quantity,brl.format(d.price),brl.format(margin(d))].map(v=>node("td",v)));const actions=node("td","");if(canEdit){const edit=node("button","Editar");edit.onclick=()=>openEditor(d);const del=node("button","Excluir");del.className="secondary";del.onclick=async()=>{if(!confirm("Excluir este rascunho?"))return;del.disabled=true;try{await api("/drafts/"+d.id,"DELETE");await load()}catch(e){$("status").textContent=e.message;del.disabled=false}};actions.append(edit,del)}else actions.textContent="Leitura";tr.append(actions);rows.append(tr);}
+ if(!rows.children.length){const tr=node("tr",""),td=node("td","Nenhum rascunho encontrado.");td.colSpan=6;tr.append(td);rows.append(tr);}
+}
+async function load(){try{const data=await api();drafts=data.drafts;canEdit=data.canEdit;loaded=true;$("count").textContent=drafts.length;$("connected").textContent=data.channels.filter(c=>c.connected).length;$("new").hidden=!canEdit;$("status").textContent="Marketplaces ainda não conectados.";}catch(e){loaded=false;canEdit=false;drafts=[];$("new").hidden=true;$("status").textContent=e.message;$("count").textContent="—";$("connected").textContent="—";}render()}
+function values(){const d=Object.fromEntries(new FormData(form));for(const k of ["quantity","cost","price","fee","shipping"])d[k]=Number(d[k]);return d;}
+function estimate(){const d=values();$("margin").textContent="Resultado estimado por unidade: "+brl.format(margin(d))+(d.price>0?" ("+(100*margin(d)/d.price).toFixed(1)+"% do preço)":"")+". Não inclui tributos não informados."}
+function openEditor(d){if(!canEdit)return;editId=d?.id??null;form.reset();for(const [k,v] of Object.entries({channel:"mercado-livre",sku:"",title:"",quantity:0,cost:0,price:"",fee:0,shipping:0,...d})){if(form.elements.namedItem(k))form.elements.namedItem(k).value=v}$("editor-title").textContent=d?"Editar rascunho":"Novo rascunho";$("form-error").textContent="";estimate();$("editor").showModal()}
+form.addEventListener("input",estimate);form.addEventListener("submit",async e=>{e.preventDefault();if(!canEdit)return;$("save").disabled=true;try{await api("/drafts"+(editId?"/"+editId:""),editId?"PUT":"POST",values());$("editor").close();await load()}catch(e){$("form-error").textContent=e.message}finally{$("save").disabled=false}});
+for(const b of document.querySelectorAll("[data-page],[data-go]"))b.onclick=()=>page(b.dataset.page||b.dataset.go);
+for(const b of document.querySelectorAll("[data-close]"))b.onclick=()=>$(b.dataset.close).close();
+for(const b of document.querySelectorAll("[data-config]"))b.onclick=()=>{$("connect-title").textContent="Integração · "+names[b.dataset.config];$("connect").showModal()};
+$("refresh").onclick=load;$("new").onclick=()=>openEditor();$("search").oninput=render;$("filter").onchange=render;load();

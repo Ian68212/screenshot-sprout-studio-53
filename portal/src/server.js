@@ -31,6 +31,7 @@ import contratosAssinaturasRouter from "./contratos-assinaturas.js";
 import marketingRouter from "./marketing.js";
 import {tvAdmin,tvPublic} from "./tv-publicacoes.js";
 import tvEntry from "./tv-entry.js";
+import ecommerceRouter from "./ecommerce.js";
 import empresaDocsRouter from "./documentos-empresa.js";
 import projetosPatentesRouter from "./projetos-patentes.js";
 import propostasComerciaisRouter,{propostaVisualizacaoPublica} from "./propostas-comerciais.js";
@@ -208,6 +209,7 @@ function exigirModuloMenu(key){
     next();
   });
 }
+r.get("/ecommerce.html",wrap(carregarUsuario),exigir("painel"),delegatedModule("e-commerce"));
 const paginasControladas={
  "ambiente-virtual":["/ambiente-virtual.html","/ambiente-virtual-windows.zip"],
  marketing:["/marketing.html","/marketing-tv.html"],
@@ -576,6 +578,7 @@ r.use("/api/estoque-local/epis", exigirModuloMenu("estoque-local"), epiEstoque);
 r.use("/api/sst/fichas-epi", exigirModuloMenu("seguranca"), epiGestao);
 r.use("/api/sst", exigirModuloMenu("seguranca"), sstRouter);
 r.use("/api/central-demandas", exigir("painel"), demands);
+r.use("/api/ecommerce", exigir("painel"), delegatedModule("e-commerce"), ecommerceRouter);
 r.use("/api/central-vendas", exigir("painel"), sales);
 r.use("/api/public/loja", store);
 r.use("/api/contas-bancarias", exigir("painel"), contasBancarias);

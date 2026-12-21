@@ -1,0 +1,5 @@
+# E-commerce — etapa inicial
+O menu Comercial → E-commerce aparece nos painéis do colaborador e administrativo para o administrador geral e usuários liberados pela matriz. O nível colaborador permite leitura; o nível admin permite criar, editar e excluir rascunhos.
+Os rascunhos são persistidos na tabela rp_ecommerce_drafts, criada de forma idempotente no primeiro acesso à API, sem alterar estoque, financeiro ou fiscal. SKU é único por canal. Custos, taxas e quantidade são estimativas manuais.
+Mercado Livre e Shopee permanecem desconectados. Para habilitar sincronização, implementar autorização oficial de vendedor, armazenamento seguro de tokens no servidor, associação dos SKUs ao estoque oficial, importação idempotente dos pedidos, expedição e conciliação fiscal/financeira. Nenhum dado de venda fictício é apresentado.
+Antes de publicar: validar com administrador, usuário liberado para leitura e usuário sem acesso; verificar CRUD, duplicidade, auditoria, layout mobile e reabertura dos rascunhos após recarregar.
