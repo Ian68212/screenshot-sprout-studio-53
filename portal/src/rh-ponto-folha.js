@@ -41,8 +41,10 @@ const theme={
  afastamento:{text:"Afastamento",bg:[.94,.96,.98],ink:[.29,.37,.44]},
  semMarcacoes:{text:"Sem marcações",bg:[.94,.96,.98],ink:[.29,.37,.44]}
 };
-export async function pdfFolhaColaborador(v,prova,codigo){
+export const FOLHA_MODELO_VERSAO=2;
+export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false}={}){
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.setSubject("Rodrinox Pro | Folha de ponto simplificada v2");
   const W=595,H=842,M=28,CW=W-2*M,navy=rgb(.035,.14,.23),orange=rgb(.98,.43,.09),white=rgb(1,1,1),muted=rgb(.29,.37,.44),line=rgb(.85,.89,.92);
   const chars=new Set(font.getCharacterSet()),clean=s=>Array.from(String(s??""),x=>chars.has(x.codePointAt(0))?x:"?").join("");
   const rows=Array.isArray(v.linhas)?v.linhas:[];
@@ -62,7 +64,8 @@ export async function pdfFolhaColaborador(v,prova,codigo){
     page=pdf.addPage([W,H]);rect(0,H-76,W,76,navy);rect(277,H-76,6,76,orange);
     text("Rodrinoxpro",M,H-34,22,bold,white,240);text("RECURSOS HUMANOS",M,H-52,9,font,white,240);
     text("FOLHA DE PONTO",299,H-34,18,bold,white,270);text(dateBR(v.inicio)+" a "+dateBR(v.fim),299,H-52,10,font,white,270);
-    text(v.nome,M,H-100,15,bold,navy,CW);
+    text(v.nome,M,H-100,15,bold,navy,CW-(copiaAssinada?155:0));
+    if(copiaAssinada)text("CÓPIA SIMPLIFICADA",W-M-150,H-100,10,bold,muted,150);
     let x=M;
     for(const [key,label] of [["regular","No horário"],["diferenca","Horário diferente / conferir"],["falta","Falta"],["folga","Folga / outros"]]){
       const t=theme[key];rect(x,H-127,9,9,rgb(...t.ink));text(label,x+13,H-126,9,font,muted);
@@ -86,12 +89,17 @@ export async function pdfFolhaColaborador(v,prova,codigo){
     text(t.text,M+CW-statusW+1,y-17,9,bold,ink,statusW-2,"center");
     page.drawLine({start:{x:M,y:y-ROW},end:{x:M+CW,y:y-ROW},thickness:.4,color:line});y-=ROW;
   }
-  const needed=prova?150:90;
+  const signatureHeight=copiaAssinada?86:prova?126:63;
+  const needed=signatureHeight+24;
   if(y-needed<34)header();
-  y-=12;rect(M,y-(prova?126:63),CW,prova?126:63,rgb(.94,.96,.98));
-  text("CIÊNCIA E ASSINATURA ELETRÔNICA",M+10,y-17,10,bold,navy,CW-20);
-  text("Declaro que tive acesso aos registros de jornada deste período.",M+10,y-33,9,font,muted,CW-20);
-  if(prova){
+  y-=12;rect(M,y-signatureHeight,CW,signatureHeight,rgb(.94,.96,.98));
+  text(copiaAssinada?"FOLHA JÁ ASSINADA":"CIÊNCIA E ASSINATURA ELETRÔNICA",M+10,y-17,10,bold,navy,CW-20);
+  text(copiaAssinada?"Cópia para consulta. A assinatura e o PDF original foram preservados no RH.":"Declaro que tive acesso aos registros de jornada deste período.",M+10,y-33,9,font,muted,CW-20);
+  if(copiaAssinada){
+    text("Assinatura registrada: "+(prova?.nome||v.nome),M+10,y-49,10,bold,navy,CW-20);
+    text("Data: "+(prova?.instante||"—"),M+10,y-62,9,font,muted,CW-20);
+    if(codigo)text("Código da assinatura original: "+codigo,M+10,y-76,8,font,muted,CW-20);
+  }else if(prova){
     const foto=await pdf.embedJpg(Buffer.from(prova.foto,"base64")),sig=await pdf.embedPng(Buffer.from(prova.assinatura,"base64"));
     page.drawImage(foto,{x:M+10,y:y-93,...foto.scaleToFit(64,53)});page.drawImage(sig,{x:M+86,y:y-93,...sig.scaleToFit(190,53)});
     text(prova.nome,M+292,y-55,10,bold,navy,CW-302);
@@ -99,8 +107,18 @@ export async function pdfFolhaColaborador(v,prova,codigo){
     text("Código: "+codigo,M+10,y-111,8,font,muted,CW-20);
   }else{text("Aguardando assinatura do colaborador",M+10,y-49,10,bold,rgb(.48,.30,.04),CW-20);}
   // Compact the final page for short periods while keeping every row and the signature visible.
-  const delta=Math.max(0,Math.min(H-440,y-(prova?126:63)-46));
+  const delta=Math.max(0,Math.min(H-440,y-signatureHeight-46));
   for(const [i,p] of pdf.getPages().entries()){p.drawText("Rodrinoxpro  |  "+(i+1)+"/"+pdf.getPageCount(),{x:M,y:18+(p===page?delta:0),size:8,font,color:muted});}
   if(delta>0){page.translateContent(0,-delta);page.setSize(W,H-delta);}
   return Buffer.from(await pdf.save());
+}
+
+// Preserve signed originals byte-for-byte. Historical employee views are explicitly labeled
+// copies of the frozen records, not newly signed documents.
+export async function viaFolhaColaborador(registro){
+  const via=JSON.parse(registro.via);
+  if(!registro.assinado_em)return pdfFolhaColaborador(via);
+  const prova=JSON.parse(String(registro.provas||"{}"));
+  if(prova.modeloFolha===FOLHA_MODELO_VERSAO&&prova.pdf)return Buffer.from(prova.pdf,"base64");
+  return pdfFolhaColaborador(via,{nome:prova.nome||via.nome,instante:prova.instante||String(registro.assinado_em)},registro.evidencia,{copiaAssinada:true});
 }

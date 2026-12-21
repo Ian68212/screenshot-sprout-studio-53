@@ -15,12 +15,13 @@ const d=document.createElement("dialog");d.className="epi-dialog epi-app sst-sig
   (async()=>{
     let alvo="";
     if(email){const pub=await request("/distribuicao/publicos");const p=pub.pessoas.find(x=>x.email===email);if(!p)throw Error("Abra a via pelo Meu RH do colaborador.");alvo="?usuario="+encodeURIComponent(p.id);}
-    const r=await fetch(api+"/"+id+"/via.pdf"+alvo,{cache:"no-store"});
+    const viaUrl=api+"/"+id+(api.endsWith("/ponto/assinaturas")?"/folha-v2.pdf?visualizacao="+Date.now():"/via.pdf"+alvo);
+    const r=await fetch(viaUrl,{cache:"no-store"});
     if(!r.ok)throw Error("Não foi possível abrir a via individual.");
     const rev=r.headers.get("X-Via-Revisao"),blob=await r.blob();
     if(!rev||!d.open)return;
     d.dataset.revisao=rev;
-    const full=document.createElement("button");full.type="button";full.textContent="Visualizar documento em tela cheia";full.onclick=()=>window.abrirDocumentoSst(api+"/"+id+"/via.pdf"+alvo,doc.titulo);leitor.className="sst-sign-preview";await sstRenderPdf(leitor,blob);leitor.before(full);d.dataset.documentoConferivel="1";
+    const full=document.createElement("button");full.type="button";full.textContent="Visualizar documento em tela cheia";full.onclick=()=>window.abrirDocumentoSst(viaUrl,doc.titulo);leitor.className="sst-sign-preview";await sstRenderPdf(leitor,blob);leitor.before(full);d.dataset.documentoConferivel="1";
   })().catch(e=>leitor.textContent=e.message);
 }else if(a?.tipo==="sst-anexo-v1"){const link=document.createElement("a");link.href=api+"/"+encodeURIComponent(id)+"/arquivo?visualizar=1";link.textContent="Visualizar documento antes de assinar";link.onclick=ev=>{ev.preventDefault();window.abrirDocumentoSst(link.href,doc.titulo);};intro.after(link);}else{const pre=document.createElement("pre");pre.style.whiteSpace="pre-wrap";pre.textContent=doc.corpo;intro.after(pre);}}const f=d.querySelector("form"),v=f.querySelector("video"),c=f.querySelector("canvas"),ctx=c.getContext("2d"),msg=f.querySelector("[role=status]"),photo=f.querySelector("[data-photo]");let stream,blob,url,ink=false,down=false;ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#102c48";
 d.onclose=()=>{stream?.getTracks().forEach(t=>t.stop());if(url)URL.revokeObjectURL(url);d.remove();};f.querySelector("[data-cancel]").onclick=()=>d.close();f.querySelector("[data-camera]").onclick=async()=>{try{stream?.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640}},audio:false});if(!d.open){stream.getTracks().forEach(t=>t.stop());return;}v.srcObject=stream;v.hidden=false;await v.play();photo.disabled=false;}catch(err){msg.textContent="Não foi possível acessar a câmera: "+err.message;}};
