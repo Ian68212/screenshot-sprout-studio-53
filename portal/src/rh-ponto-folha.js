@@ -10,7 +10,11 @@ const days=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
 
 // Classify the frozen official calculation, not the current shift or day of week.
 // The Secullum totals are daily: the colour applies to the day, never guesses which punch was late.
-export function situacaoFolha(linha,afastamentos=[]){
+export const TOLERANCIA_VISUAL_PADRAO=5;
+export const TOLERANCIA_VISUAL_MAXIMA=30;
+export function toleranciaVisualValida(v){return Number.isInteger(v)&&v>=0&&v<=TOLERANCIA_VISUAL_MAXIMA;}
+export function situacaoFolha(linha,afastamentos=[],tolerancia=TOLERANCIA_VISUAL_PADRAO){
+  if(!toleranciaVisualValida(tolerancia))tolerancia=TOLERANCIA_VISUAL_PADRAO;
   const marks=Array.isArray(linha.marcacoes)?linha.marcacoes:[];
   const hasHour=marks.some(hour),other=marks.some(v=>!blank(v)&&!hour(v));
   const incomplete=marks.some((v,i)=>i%2===0&&hour(v)!==hour(marks[i+1]));
@@ -18,7 +22,7 @@ export function situacaoFolha(linha,afastamentos=[]){
   const get=names=>{for(const name of names){if(fields.has(name))return fields.get(name);}return null;};
   const faltas=get(["FALTAS","FALTA"]),atraso=get(["ATRAS","ATRASO","ATRASOS"]),adiant=get(["ADIAN","ADIANT","ADIANTAMENTO","ADIANTAMENTOS","SAIDAANTECIPADA","SAIDASANTECIPADAS"]),carga=get(["CARGA","CARGAHORARIA"]);
   const folga=get(["FOLGA","FOLGAS"]),dsr=get(["DSR"]);
-  const extra=[...fields].some(([key,min])=>/^(?:EX|EXTRA|EXTRAS)\d+$/.test(key)&&min>0);
+  const extras=[...fields].filter(([key])=>/^(?:EX|EXTRA|EXTRAS)\d+$/.test(key)).map(([,min])=>min);
   const afastado=afastamentos.some(a=>day(a.inicio)&&day(a.fim)&&day(a.inicio)<=linha.dia&&day(a.fim)>=linha.dia);
   if(!hasHour){
     if(afastado)return "afastamento";
@@ -28,12 +32,15 @@ export function situacaoFolha(linha,afastamentos=[]){
     return "semMarcacoes";
   }
   if(incomplete||other||afastado)return "conferir";
-  if(faltas>0||atraso>0||adiant>0||extra)return "diferenca";
-  if(faltas===0&&atraso===0&&adiant===0)return "regular";
-  return "conferir";
+  if(faltas>0)return "diferenca";
+  if(faltas!==0||atraso===null||adiant===null||extras.some(min=>min===null))return "conferir";
+  const diferenca=Math.abs(atraso)+Math.abs(adiant)+extras.reduce((total,min)=>total+Math.abs(min),0);
+  if(diferenca===0)return "regular";
+  return diferenca<=tolerancia?"tolerancia":"diferenca";
 }
 const theme={
  regular:{text:"No horário",bg:[.88,.96,.90],ink:[.08,.36,.19]},
+ tolerancia:{text:"Dentro da tolerância",bg:[.88,.96,.90],ink:[.08,.36,.19]},
  diferenca:{text:"Horário diferente",bg:[1,.95,.78],ink:[.48,.30,.04]},
  falta:{text:"Falta",bg:[1,.88,.88],ink:[.61,.12,.15]},
  conferir:{text:"Conferir",bg:[1,.95,.78],ink:[.48,.30,.04]},
@@ -41,10 +48,11 @@ const theme={
  afastamento:{text:"Afastamento",bg:[.94,.96,.98],ink:[.29,.37,.44]},
  semMarcacoes:{text:"Sem marcações",bg:[.94,.96,.98],ink:[.29,.37,.44]}
 };
-export const FOLHA_MODELO_VERSAO=2;
-export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false}={}){
+export const FOLHA_MODELO_VERSAO=3;
+export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false,tolerancia=TOLERANCIA_VISUAL_PADRAO}={}){
+  if(!toleranciaVisualValida(tolerancia))tolerancia=TOLERANCIA_VISUAL_PADRAO;
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
-  pdf.setSubject("Rodrinox Pro | Folha de ponto simplificada v2");
+  pdf.setSubject("Rodrinox Pro | Folha de ponto simplificada v3");
   const W=595,H=842,M=28,CW=W-2*M,navy=rgb(.035,.14,.23),orange=rgb(.98,.43,.09),white=rgb(1,1,1),muted=rgb(.29,.37,.44),line=rgb(.85,.89,.92);
   const chars=new Set(font.getCharacterSet()),clean=s=>Array.from(String(s??""),x=>chars.has(x.codePointAt(0))?x:"?").join("");
   const rows=Array.isArray(v.linhas)?v.linhas:[];
@@ -71,7 +79,8 @@ export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false}={
       const t=theme[key];rect(x,H-127,9,9,rgb(...t.ink));text(label,x+13,H-126,9,font,muted);
       x+=13+font.widthOfTextAtSize(label,9)+15;
     }
-    y=H-140;
+    text("Tolerância visual: "+tolerancia+" min/dia (somente cores; sem alterar o cálculo de ponto).",M,H-143,9,font,muted,CW);
+    y=H-153;
   }
   function tableHeader(){
     rect(M,y-23,CW,23,navy);text("DATA",M+8,y-15,9,bold,white,dateW-12);
@@ -81,7 +90,7 @@ export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false}={
   header();tableHeader();
   for(const r of rows){
     if(y-ROW<48){header();tableHeader();}
-    const t=theme[situacaoFolha(r,v.afastamentos||[])],bg=rgb(...t.bg),ink=rgb(...t.ink);
+    const t=theme[situacaoFolha(r,v.afastamentos||[],tolerancia)],bg=rgb(...t.bg),ink=rgb(...t.ink);
     rect(M,y-ROW,CW,ROW,bg);rect(M,y-ROW,3,ROW,ink);
     const d=new Date(r.dia+"T12:00:00Z"),weekday=days[d.getUTCDay()]||"";
     text(dateBR(r.dia).slice(0,5)+"  "+weekday,M+8,y-17,10,bold,navy,dateW-13);
@@ -115,10 +124,10 @@ export async function pdfFolhaColaborador(v,prova,codigo,{copiaAssinada=false}={
 
 // Preserve signed originals byte-for-byte. Historical employee views are explicitly labeled
 // copies of the frozen records, not newly signed documents.
-export async function viaFolhaColaborador(registro){
+export async function viaFolhaColaborador(registro,tolerancia=TOLERANCIA_VISUAL_PADRAO){
   const via=JSON.parse(registro.via);
-  if(!registro.assinado_em)return pdfFolhaColaborador(via);
+  if(!registro.assinado_em)return pdfFolhaColaborador(via,null,null,{tolerancia});
   const prova=JSON.parse(String(registro.provas||"{}"));
-  if(prova.modeloFolha===FOLHA_MODELO_VERSAO&&prova.pdf)return Buffer.from(prova.pdf,"base64");
-  return pdfFolhaColaborador(via,{nome:prova.nome||via.nome,instante:prova.instante||String(registro.assinado_em)},registro.evidencia,{copiaAssinada:true});
+  if(prova.modeloFolha===FOLHA_MODELO_VERSAO&&prova.toleranciaVisual===tolerancia&&prova.pdf)return Buffer.from(prova.pdf,"base64");
+  return pdfFolhaColaborador(via,{nome:prova.nome||via.nome,instante:prova.instante||String(registro.assinado_em)},registro.evidencia,{copiaAssinada:true,tolerancia});
 }
