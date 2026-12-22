@@ -38,3 +38,25 @@ events['rp-open-notices']({detail:{anchor:bell}});events.keydown({key:'Escape',p
 events['rp-open-notices']({detail:{anchor:bell}});events.click({target:{closest:()=>true}});assert.equal(panel.hidden,true);assert.equal(work.classList.contains('rp-notices-page-open'),false);
 assert.match(source,/inset:0 0 0 auto;width:min\(440px,100vw\)/);assert.match(source,/\.work\.rp-notices-page-open > #rp-unified-notices\{position:relative;inset:auto;width:100%/);assert.match(source,/\.work\.rp-notices-page-open > :not\(\.top\):not\(#rp-unified-notices\)\{display:none!important\}/);assert.match(source,/\.rp-n-list\{flex:1 1 0;min-height:0;overflow-y:auto/);
 });
+
+
+test('Módulo de e-mail permite que a central móvel oculte a tela sem desmontar o iframe',()=>{
+ const script=fs.readFileSync(new URL('../public/homologacao/homologacao.js',import.meta.url),'utf8');
+ const css=fs.readFileSync(new URL('../public/homologacao/homologacao.css',import.meta.url),'utf8');
+ const source=fs.readFileSync(new URL('../public/menu-organizacao.js',import.meta.url),'utf8');
+ const inline=new Map();
+ const portalModule={hidden:true,style:{setProperty(k,v,p){inline.set(k,{v,p})},removeProperty(k){inline.delete(k)}}};
+ const moduleFrame={title:'',src:'',getAttribute(k){return this[k]}};
+ const main={hidden:false,style:{setProperty(){},removeProperty(){}}};
+ const classes=new Set(), work={classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)},querySelector:()=>main};
+ let dispatches=0;
+ const context={portalModule,moduleFrame,work,sidebar:{querySelectorAll:()=>[]},location:{hash:'#email'},moduleRoutes:{email:{title:'E-mails',url:'/email?noPortal=1'}},document:{dispatchEvent(){dispatches++},querySelectorAll:()=>[]},CustomEvent:class{},setPortalMenu(){},openTab(){}};
+ const start=script.indexOf('function openPortalModule()');
+ const end=script.indexOf('document.addEventListener("rp-portal-module-opening"',start);
+ vm.runInNewContext(script.slice(start,end)+'\nopenPortalModule();',context);
+ assert.equal(dispatches,1); assert.equal(portalModule.hidden,false); assert.equal(main.hidden,true);
+ assert.equal(classes.has('module-open'),true); assert.equal(moduleFrame.src,'/email?noPortal=1');
+ assert.equal(inline.has('display'),false,'o iframe não pode forçar display inline e vencer a regra exclusiva de notificações');
+ assert.match(css,/#portalModule\{flex:1;min-height:0;/);
+ assert.match(source,/\.work\.rp-notices-page-open > :not\(\.top\):not\(#rp-unified-notices\)\{display:none!important\}/);
+});

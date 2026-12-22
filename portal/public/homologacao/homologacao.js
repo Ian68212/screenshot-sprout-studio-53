@@ -88,7 +88,8 @@ function openPortalModule() {
   if(main){main.hidden=true;main.style.setProperty("display","none","important");}
   work.classList.add("module-open");
   portalModule.hidden = false;
-  portalModule.style.setProperty("display","block","important");
+  // A visibilidade do módulo deve respeitar as telas exclusivas da shell (notificações e módulos móveis).
+  portalModule.style.removeProperty("display");
   moduleFrame.title = route.title;
   if (moduleFrame.getAttribute("src") !== route.url) moduleFrame.src = route.url;
   for (const button of document.querySelectorAll("#menu button")) button.classList.remove("active");
