@@ -120,3 +120,36 @@ html {
   #rp-mobile-page > iframe {display:block; width:100%; height:100%; border:0;}
 }
 #rp-mobile-page[hidden]{display:none!important}
+
+/* Painel do RH no celular: uma área vertical nativa, sem bloquear as tabelas. */
+@media(max-width:780px){
+ .shell:has(#details:not([hidden]) .rh-admin-layout),
+ .shell > .work:has(#details:not([hidden]) .rh-admin-layout){
+   height:100vh!important;height:100dvh!important;
+   min-height:0!important;max-height:100dvh!important;overflow:hidden!important;
+ }
+ .shell > .work:has(#details:not([hidden]) .rh-admin-layout){
+   display:flex!important;flex-direction:column;padding-bottom:0!important;
+ }
+ .shell > .work:has(#details:not([hidden]) .rh-admin-layout) > .top{
+   flex:0 0 66px!important;
+ }
+ .shell > .work:has(#details:not([hidden]) .rh-admin-layout) > main{
+   display:block!important;flex:1 1 0%;height:auto!important;
+   min-height:0!important;max-height:none!important;
+   overflow-x:hidden!important;overflow-y:auto!important;
+   touch-action:auto; -webkit-overflow-scrolling:touch;
+   padding-bottom:calc(20px + env(safe-area-inset-bottom))!important;
+ }
+ .work:has(#details:not([hidden]) .rh-admin-layout) :is(#details,#items,.rh-admin-layout){
+   height:auto!important;min-height:0!important;max-height:none!important;
+   overflow:visible!important;
+ }
+ /* A tabela mantém a rolagem horizontal, mas deixa o gesto vertical
+    passar para o main, inclusive quando o toque começa em uma célula. */
+ .work .rh-admin-layout :is(.rh-table-wrap,.rh-detail){
+   height:auto!important;max-height:none!important;
+   overscroll-behavior-y:auto!important;touch-action:auto;
+ }
+ .work .rh-admin-layout .rh-detail{overflow:visible!important}
+}
