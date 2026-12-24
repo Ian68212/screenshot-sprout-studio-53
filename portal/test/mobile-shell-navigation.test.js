@@ -8,7 +8,7 @@ test("both portal shells hide the redundant return and retain the shared hamburg
  for(const html of [employee,admin]){
   assert.match(html,/id="menuToggle"/);
   assert.match(html,/class="back" data-tab="inicio" hidden aria-hidden="true" tabindex="-1"/);
-  assert.match(html,/mobile-shell\.css\?v=refeicao-scroll-20261219/);
+  assert.match(html,/mobile-shell\.css\?v=rh-scroll-20261224/);
   assert.match(html,/mobile-shell\.js\?v=menu-permanente-20261219/);
  }
  assert.match(css,/button\.back\[data-tab="inicio"\]\s*\{\s*display:\s*none\s*!important/);
@@ -54,4 +54,13 @@ test("meal keeps the actual shell on Android; legacy app deep links recover it w
  vm.runInNewContext(nav,context);assert.equal(dest,"/colaborador/oficial/?rh=refeicao");
  context.location.search="?app=1&retorno=admin";vm.runInNewContext(nav,context);assert.equal(dest,"/colaborador/painel/oficial/?rh=refeicao");
  dest=undefined;context.window.self={};vm.runInNewContext(nav,context);assert.equal(dest,undefined);
+});
+
+test("Painel do RH mobile uses a single vertical scroll and lets table gestures propagate",()=>{
+ const adminMobile=css.slice(css.indexOf("/* Painel do RH no celular"));
+ assert.match(adminMobile,/\.rh-admin-layout\) > main\{[^}]*min-height:0!important;[^}]*overflow-y:auto!important/s);
+ assert.match(adminMobile,/:is\(#details,#items,\.rh-admin-layout\)\{[^}]*overflow:visible!important/s);
+ assert.match(adminMobile,/:is\(\.rh-table-wrap,\.rh-detail\)\{[^}]*overscroll-behavior-y:auto!important;touch-action:auto/s);
+ assert.match(adminMobile,/@media\(max-width:780px\)/);
+ assert.doesNotMatch(adminMobile,/touch-action:pan-y/);
 });
